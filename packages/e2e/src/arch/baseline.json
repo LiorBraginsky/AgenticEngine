@@ -24,7 +24,6 @@
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/store.ts",
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/write-gate.ts",
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/models/tool-support.test.ts -> apps/daemon/domains/settings/local-models.ts",
     "apps/daemon/domains/projects/master-agent.daemon.test.ts -> apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
     "apps/daemon/domains/providers/brain-provider.test.ts -> apps/daemon/domains/models/testing/fake-anthropic-fetch.ts",
     "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/models/testing/fake-anthropic-fetch.ts",
@@ -280,7 +279,6 @@
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/store.ts",
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/memory/write-gate.ts",
     "apps/daemon/domains/models/openai-compat-brain.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/models/tool-support.test.ts -> apps/daemon/domains/settings/local-models.ts",
     "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/models/testing/fake-anthropic-fetch.ts",
     "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
     "apps/daemon/domains/secrets/provider-precedence.test.ts -> apps/daemon/domains/providers/provider.ts",
@@ -291,8 +289,7 @@
   "R12": [
     "apps/overlay/src/ws/connection-manager.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
     "apps/overlay/src/ws/early-ack.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
-    "apps/overlay/src/ws/typed-close.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
-    "packages/e2e/src/who-answers.test.ts -> packages/kernel/src/auth/token-store.ts"
+    "apps/overlay/src/ws/typed-close.realio.test.ts -> packages/kernel/src/auth/token-store.ts"
   ],
   "R13": [],
   "R14": [
@@ -428,16 +425,7 @@
     "scripts/smoke/daemon-smoke.ts openai"
   ],
   "R15": [
-    "apps/daemon/domains/connectors/catalog.ts {added_id,auth,category,description,docs_url,id,name,params,transport}",
     "apps/daemon/domains/connectors/catalog.ts {help,kind,label,name}",
-    "apps/daemon/domains/connectors/store.ts {exists,id,name,secret_keys,transport}",
-    "apps/daemon/domains/connectors/types.ts {checked_at,enabled,error,error_kind,id,name,source,status,tools,transport}",
-    "apps/daemon/domains/connectors/types.ts {description,has_app,name,policy,read_only,title}",
-    "apps/daemon/domains/memory/store.ts {authored_by,confidence,expiry,fact,id,provenance,scope}",
-    "apps/daemon/domains/proactivity/service.ts {action,canSay,createdAt,id,seq,state,text,trigger,why}",
-    "apps/daemon/domains/proactivity/service.ts {checks,level,mutedUntil,silenced}",
-    "apps/daemon/domains/rituals/http-routes.ts {active,commitments,due,rituals,started}",
-    "apps/daemon/domains/settings/schema.ts {key,label,why}",
-    "apps/overlay/src/conversation/fake-daemon.test-util.ts {actions,content,created_at,id,input,role}"
+    "apps/daemon/domains/settings/schema.ts {key,label,why}"
   ]
 }

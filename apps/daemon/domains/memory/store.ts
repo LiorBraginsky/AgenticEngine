@@ -1,3 +1,4 @@
+import type { DistilledFactView } from "@agentic/contracts";
 import { type Database, openDb } from "@agentic/kernel";
 import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstatSync, readSync, writeSync, closeSync } from "node:fs";
 import { join } from "node:path";
@@ -103,15 +104,7 @@ interface TailRow {
   correction: string | null;
 }
 
-export interface DistilledFactRow {
-  id: string;
-  fact: string;
-  provenance: string;
-  scope: string;
-  expiry: number | null;
-  confidence: number;
-  authored_by: string;
-}
+export type DistilledFactRow = DistilledFactView;
 
 export interface DistillationEventRow {
   facts_produced: number;

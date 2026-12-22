@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "../../kernel/src/auth/token-store.js";
+import { TokenStore } from "@agentic/kernel";
 import { loadTurns } from "../../../apps/overlay/src/settings/api.js";
 
 let dataDir: string;

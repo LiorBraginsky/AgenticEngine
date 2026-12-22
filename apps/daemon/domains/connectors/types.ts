@@ -1,3 +1,4 @@
+import type { ConnectorToolView, ConnectorView as ConnectorViewReply } from "@agentic/contracts";
 import { CONNECTOR_ID_RE } from "@agentic/protocol";
 import { z } from "zod4";
 import { maxUnits, zod3Record } from "./zod3-compat.js";
@@ -76,24 +77,8 @@ export type ConnectorStatus = "disabled" | "idle" | "connecting" | "ready" | "er
 
 export type ConnectorErrorKind = "not_installed" | "missing_secret" | "auth" | "key_rejected" | "timeout" | "network" | "closed" | "server";
 
-export interface ConnectorToolView {
-  name: string;
-  title?: string;
-  description?: string;
-  policy: Policy;
-  read_only: boolean;
-  has_app: boolean;
-}
+export type { ConnectorToolView };
 
-export interface ConnectorView {
-  id: string;
-  name: string;
-  enabled: boolean;
-  source: "manual" | "claude-desktop";
-  status: ConnectorStatus;
-  error?: string;
+export interface ConnectorView extends Omit<ConnectorViewReply, "error_kind"> {
   error_kind?: ConnectorErrorKind;
-  checked_at?: number;
-  transport: { type: "stdio"; command: string; args: string[] } | { type: "http"; url: string };
-  tools: ConnectorToolView[];
 }

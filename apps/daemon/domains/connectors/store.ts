@@ -1,3 +1,4 @@
+import type { ImportCandidate } from "@agentic/contracts";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
@@ -29,13 +30,7 @@ export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
 
 export type StoreError = { ok: false; error: "bad_request" | "secret_store_failed"; message: string };
 
-export interface ImportCandidate {
-  name: string;
-  id: string;
-  transport: { type: "stdio"; command: string; args: string[] } | { type: "http"; url: string };
-  secret_keys: string[];
-  exists: boolean;
-}
+export type { ImportCandidate };
 
 const ClaudeDesktopServer = z.object({
   command: z.string().min(1).max(4096).optional(),

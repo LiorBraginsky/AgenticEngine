@@ -1,5 +1,5 @@
 import { type Database, openDb } from "@agentic/kernel";
-import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, writeSync, closeSync } from "node:fs";
+import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstatSync, readSync, writeSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
@@ -25,6 +25,7 @@ export const CANDIDATE_TOP_K = 10;
  */
 export const ALL_FACTS_CAP = 50;
 export const APPEND_LIST_CAP = 8;
+const ONE_CHAR_PER_BYTE = "latin1";
 
 /** Input to insert one fact + its derived FTS/topic rows (v2-02). `canonical` and
  * `topics` are SUPPLIED by the caller (v2-03 distiller) — the store stores+matches,
@@ -259,6 +260,7 @@ export class MemoryStore {
     const now = Date.now();
     const base = this.nextTurnIndex(threadId);
     const ids: string[] = [];
+    const mirrorLines: Record<string, unknown>[] = [];
     const insert = this.db.query(
       "INSERT INTO messages (id, thread_id, turn_index, role, content, created_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
@@ -272,7 +274,7 @@ export class MemoryStore {
         insert.run(id, threadId, base + i, m.role, m.content, now, sessionId);
         insertFts.run(id, m.content);
         ids.push(id);
-        this.mirror(threadId, { event: "message", id, turn_index: base + i, role: m.role, content: m.content, session_id: sessionId, created_at: now });
+        mirrorLines.push({ event: "message", id, turn_index: base + i, role: m.role, content: m.content, session_id: sessionId, created_at: now });
       });
       this.db.query("UPDATE threads SET last_active_at = ? WHERE thread_id = ?").run(now, threadId);
       // v2-02: bump the per-thread mutation marker atomically with the message insert
@@ -286,6 +288,7 @@ export class MemoryStore {
       ).run(threadId);
     });
     tx();
+    this.mirrorCommitted(threadId, mirrorLines);
     // hybrid-retrieval chunk-03: notify AFTER commit, never from inside the tx above —
     // the drain's debounce lives on the subscriber side (Task 5's EmbeddingDrain.kick()).
     this.notifyWrite();
@@ -980,20 +983,23 @@ export class MemoryStore {
    * plaintext after a forget either"), so forget is a rewrite, not append-only, for the mirror.
    */
   redactMirrorMessage(threadId: string, messageId: string | ReadonlySet<string>): void {
-    const ids: ReadonlySet<unknown> = typeof messageId === "string" ? new Set([messageId]) : messageId;
+    const forgotten: ReadonlySet<string> = typeof messageId === "string" ? new Set([messageId]) : messageId;
+    const ids: ReadonlySet<unknown> = forgotten;
     let fd: number; // one open file for the read and the write: no window between a check and a use of the path
     try { fd = openSync(join(this.threadsDir, `${threadId}.jsonl`), "r+"); } catch (e) { if ((e as { code?: unknown }).code === "ENOENT") return; throw e; }
     try {
-      const lines = readFileSync(fd, "utf8").split("\n");
+      const lines = readFileSync(fd, ONE_CHAR_PER_BYTE).split("\n");
       const rewritten = lines.map((line) => {
         if (!line) return line; // preserve trailing newline's empty string
-        let parsed: Record<string, unknown>;
-        try { parsed = JSON.parse(line) as Record<string, unknown>; } catch { return line; } // unparseable line — leave intact
+        let json: unknown;
+        try { json = JSON.parse(line); } catch { return [...forgotten].some((id) => line.includes(id)) ? JSON.stringify(REDACTION_MARKER) : line; }
+        if (typeof json !== "object" || json === null || Array.isArray(json)) return line; // null, a number, a list: not an entry — leave intact
+        const parsed = json as Record<string, unknown>;
         if (parsed["event"] === "message" && ids.has(parsed["id"])) return JSON.stringify({ ...parsed, content: REDACTION_MARKER });
         if (parsed["event"] === "edit" && ids.has(parsed["target_message_id"])) return JSON.stringify({ ...parsed, replacement: REDACTION_MARKER });
         return line;
       });
-      if (rewritten.some((line, i) => line !== lines[i])) { ftruncateSync(fd, 0); writeSync(fd, rewritten.join("\n"), 0); } // unchanged: not rewritten
+      if (rewritten.some((line, i) => line !== lines[i])) { ftruncateSync(fd, 0); writeSync(fd, rewritten.join("\n"), 0, ONE_CHAR_PER_BYTE); } // unchanged: not rewritten
     } finally { closeSync(fd); }
   }
 
@@ -1657,7 +1663,26 @@ export class MemoryStore {
     return row.n;
   }
 
-  private mirror(threadId: string, payload: Record<string, unknown>): void {
-    appendFileSync(join(this.threadsDir, `${threadId}.jsonl`), JSON.stringify(payload) + "\n");
+  private mirrorCommitted(threadId: string, payloads: readonly Record<string, unknown>[]): void {
+    try {
+      for (const payload of payloads) this.mirror(threadId, payload);
+    } catch (err) {
+      console.error(`[memory] mirror write failed for thread ${threadId}: ${(err as { code?: unknown }).code ?? "unknown error"}`);
+    }
   }
+
+  private mirror(threadId: string, payload: Record<string, unknown>): void {
+    const fd = openSync(join(this.threadsDir, `${threadId}.jsonl`), "a+");
+    try {
+      appendFileSync(fd, `${endsInsideLine(fd) ? "\n" : ""}${JSON.stringify(payload)}\n`);
+    } finally { closeSync(fd); }
+  }
+}
+
+function endsInsideLine(fd: number): boolean {
+  const { size } = fstatSync(fd);
+  if (size === 0) return false;
+  const last = Buffer.alloc(1);
+  readSync(fd, last, 0, 1, size - 1);
+  return last.toString("latin1") !== "\n";
 }

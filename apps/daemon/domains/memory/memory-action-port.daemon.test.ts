@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -735,4 +735,72 @@ test("hybrid-05 FIX4: a rejecting ranker never propagates — search() resolves 
   expect(res).toEqual({ ok: true, action: "search", results: [] });
 
   store.close();
+});
+
+function refuseInserts(store: MemoryStore, table: string) {
+  store.rawDb().run(`CREATE TEMP TRIGGER refuse_${table} BEFORE INSERT ON main.${table} BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+}
+
+function quietly<T>(run: () => T): { result: T; logged: string } {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const result = run();
+    return { result, logged: log.mock.calls.flat().map(String).join("\n") };
+  } finally {
+    log.mockRestore();
+  }
+}
+
+test("remember: when the action cannot be recorded, the model hears a failure and no fact is kept", () => {
+  const { store, port } = freshHarness();
+  const t = store.createThread();
+  refuseInserts(store, "memory_action_events");
+  const { result, logged } = quietly(() => port.remember(freshCtx(t), { fact: "User lives in Berlin" }));
+  expect(result).toMatchObject({ ok: false });
+  expect(countRows(store, "distilled_facts")).toBe(0);
+  expect(logged).toContain("disk full");
+  expect(logged).not.toContain("Berlin");
+  store.close();
+});
+
+test("remember: a replacement that cannot be recorded leaves the old fact as it was", () => {
+  const { store, port } = freshHarness();
+  const t = store.createThread();
+  const { factId } = port.remember(freshCtx(t), { fact: "User lives in Berlin" }) as { factId: string };
+  refuseInserts(store, "memory_action_events");
+  const { result } = quietly(() =>
+    port.remember(freshCtx(t, new Map([[1, factId]])), { fact: "User lives in Munich", replaces_ordinal: 1, expected_text: "User lives in Berlin" }),
+  );
+  expect(result).toMatchObject({ ok: false });
+  expect(store.readFactById(factId)?.fact).toBe("User lives in Berlin");
+  expect(countRows(store, "distilled_facts")).toBe(1);
+  store.close();
+});
+
+test("forget: when any part of it cannot be written, the model hears a failure and the fact is still there", () => {
+  for (const table of ["memory_action_events", "forgotten_facts"]) {
+    const { store, port } = freshHarness();
+    const t = store.createThread();
+    const { factId } = port.remember(freshCtx(t), { fact: "User lives in Berlin" }) as { factId: string };
+    refuseInserts(store, table);
+    const { result } = quietly(() => port.forget(freshCtx(t, new Map([[1, factId]])), { ordinal: 1, expected_text: "User lives in Berlin" }));
+    expect(result).toMatchObject({ ok: false });
+    expect(store.readFactById(factId)?.fact).toBe("User lives in Berlin");
+    expect(countRows(store, "forgotten_facts")).toBe(0);
+    store.close();
+  }
+});
+
+test("forget and remember answer with a refusal, never an exception, when the database is gone", () => {
+  const { store, port } = freshHarness();
+  const t = store.createThread();
+  store.close();
+  const { result } = quietly(() => [
+    port.remember(freshCtx(t), { fact: "User lives in Berlin" }),
+    port.forget(freshCtx(t, new Map([[1, "some-id"]])), { ordinal: 1, expected_text: "User lives in Berlin" }),
+  ]);
+  expect(result).toEqual([
+    { ok: false, code: "rejected_by_scan", message: "That memory action couldn't be completed." },
+    { ok: false, code: "stale_target", message: "That memory action couldn't be completed." },
+  ]);
 });

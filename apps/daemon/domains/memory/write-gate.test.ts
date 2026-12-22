@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
-import { closeSync, existsSync, fstatSync, futimesSync, mkdtempSync, openSync, readFileSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, futimesSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
@@ -1019,4 +1019,89 @@ test("a message forget and a day forget leave every fact table unchanged; the fa
   expect(injected).toContain("prefers TypeScript");
   expect(injected).toContain("user's name is Lior");
   store.close();
+});
+
+test("forgetMessage: a mirror line that is valid JSON but not an object (null) does not stop the redaction", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  appendFileSync(mirrorPath, "null\n42\n");
+  expect(gate.forgetMessage(ids[0]!, CTX)).toMatchObject({ ok: true });
+  const after = readFileSync(mirrorPath, "utf8");
+  expect(after).not.toContain("turn 1 question");
+  expect(after).toContain("turn 1 answer");
+  expect(after.split("\n")).toContain("null"); // a line it cannot read is left as it was
+  store.close();
+});
+
+/** Cuts the mirror inside its last line, the way a write stopped by a crash or a full disk leaves it. */
+function tearLastLine(mirrorPath: string): string {
+  const bytes = readFileSync(mirrorPath);
+  truncateSync(mirrorPath, bytes.length - 40);
+  return readFileSync(mirrorPath, "utf8").split("\n").at(-1)!;
+}
+
+test("a write after a torn mirror line starts on its own line and stays readable", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const torn = tearLastLine(mirrorPath);
+  const [id] = gate.appendTurn(t, [{ role: "user", content: "after the crash" }], "s4", CTX);
+  const lines = readFileSync(mirrorPath, "utf8").split("\n");
+  expect(lines.at(-3)).toBe(torn);
+  expect(JSON.parse(lines.at(-2)!)).toMatchObject({ event: "message", id, content: "after the crash" });
+  expect(lines.at(-1)).toBe("");
+  store.close();
+});
+
+test("forgetMessage: only the unreadable mirror line that holds the forgotten message's id becomes the marker", () => {
+  const { store, gate, dir, t, ids } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8").split("\n");
+  const target = before.findIndex((l) => l.includes(ids[0]!));
+  const tornTarget = before[target]!.slice(0, before[target]!.indexOf("question") + 4);
+  // Another message's line, cut in the middle of a two-byte letter.
+  const tornOther = Buffer.from(`{"event":"message","id":"${ids[2]}","content":"привіт`).subarray(0, -1);
+  const head = Buffer.from(before.slice(0, target).map((l) => `${l}\n`).join(""));
+  const rest = Buffer.from(`\n${before.slice(target + 1).join("\n")}`);
+  const file = (line: string): Buffer => Buffer.concat([head, Buffer.from(line), Buffer.from("\n"), tornOther, rest]);
+  writeFileSync(mirrorPath, file(tornTarget));
+
+  expect(gate.forgetMessage(ids[0]!, CTX)).toMatchObject({ ok: true });
+
+  const after = readFileSync(mirrorPath);
+  const expected = file(JSON.stringify(REDACTION_MARKER));
+  expect(after.subarray(0, expected.length).equals(expected)).toBe(true);
+  expect(after.toString("utf8")).not.toContain("turn 1 ques");
+  const added = after.subarray(expected.length).toString("utf8").trimEnd().split("\n");
+  expect(added.map((l) => (JSON.parse(l) as { event: string }).event)).toEqual(["forget"]);
+  new WriteGate(store, new RuleBasedScanner()); // the repair at daemon start
+  expect(readFileSync(mirrorPath).equals(after)).toBe(true);
+  store.close();
+});
+
+test("a turn the database rolls back leaves none of its words in the mirror", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  const before = readFileSync(mirrorPath, "utf8");
+  store.rawDb().exec("CREATE TEMP TRIGGER full_disk BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+  expect(() => gate.appendTurn(t, [{ role: "user", content: "words of a lost turn" }, { role: "assistant", content: "ok" }], "s4", CTX)).toThrow("disk is full");
+  store.rawDb().exec("DROP TRIGGER full_disk");
+  expect(readFileSync(mirrorPath, "utf8")).toBe(before);
+  store.close();
+});
+
+test("a mirror that cannot be written does not lose the turn, and the log names the error only", () => {
+  const { store, gate, dir, t } = threeTurns();
+  const mirrorPath = join(dir, "threads", `${t}.jsonl`);
+  rmSync(mirrorPath);
+  mkdirSync(mirrorPath);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const [id] = gate.appendTurn(t, [{ role: "user", content: "kept in the database" }], "s4", CTX);
+    expect(store.readThreadTail(t, 1)).toEqual([{ role: "user", content: "kept in the database" }]);
+    expect(store.pendingMessageEmbeddings("m", 100).map((p) => p.id)).toContain(id!);
+    expect(logged.mock.calls).toEqual([[`[memory] mirror write failed for thread ${t}: EISDIR`]]);
+  } finally {
+    logged.mockRestore();
+    store.close();
+  }
 });

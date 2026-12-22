@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import queue
+import re
 import struct
 import subprocess
 import sys
@@ -424,6 +425,70 @@ class QuietLibrariesTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.split(), ["1", "1", "error"])
         self.assertEqual(p.stderr.splitlines(), ["somelib ERROR real library error", "voice-worker INFO loaded a model"])
+
+
+class DebugLogTest(unittest.TestCase):
+    """AGENTIC_VOICE_DEBUG=1 shows where an error happened, never the words that caused it."""
+
+    def run_debug(self, script: list[str]) -> str:
+        env = {**os.environ, "AGENTIC_VOICE_DEBUG": "1", "PYTHONIOENCODING": "utf-8"}
+        requests = json.dumps({"op": "tts", "id": "1", "text": "секретний текст", "lang": "uk"}) + "\n"
+        code = "\n".join(["import logging, sys, warnings", "import voice_worker as vw", *script, "sys.argv = ['vw', '--fake']", "sys.exit(vw.main())"])
+        with tempfile.TemporaryFile() as stderr:
+            p = subprocess.Popen([sys.executable, "-c", code], cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
+            kill = threading.Timer(DEADLINE_S, p.kill)
+            kill.start()
+            try:
+                assert p.stdin is not None and p.stdout is not None
+                p.stdin.write(requests.encode())
+                p.stdin.flush()
+                while not re.search(rb'"(done|error)"', p.stdout.readline()):
+                    self.assertIsNone(p.poll())
+                p.stdin.close()
+                self.assertEqual(p.wait(), 0)
+            finally:
+                kill.cancel()
+                p.kill()
+                p.wait()
+                p.stdout.close()
+            stderr.seek(0)
+            return stderr.read().decode()
+
+    def test_a_traceback_names_the_place_and_type_but_not_the_message(self) -> None:
+        err = self.run_debug(
+            [
+                "def broken_voice(self, text, lang, out):",
+                "    try:",
+                "        raise KeyError(text)",
+                "    except KeyError as e:",
+                "        raise RuntimeError(f'cannot say {text}') from e",
+                "    yield b''",
+                "vw.FakeModels.tts = broken_voice",
+            ]
+        )
+        self.assertIn("in broken_voice", err)
+        self.assertIn("RuntimeError", err)
+        self.assertIn("KeyError", err)
+        self.assertNotIn("секретний", err)
+
+    def test_the_libraries_own_chatter_stays_out(self) -> None:
+        err = self.run_debug(
+            [
+                "def chatty_voice(self, text, lang, out):",
+                "    logging.getLogger('somelib').info('speaking %s', text)",
+                "    warnings.warn(f'odd word in {text}')",
+                "    print('unknown number', text, flush=True)",
+                "    try:",
+                "        raise ValueError(text)",
+                "    except ValueError:",
+                "        logging.getLogger('somelib').exception('phonemizer failed')",
+                "    yield b'\\0\\0'",
+                "vw.FakeModels.tts = chatty_voice",
+            ]
+        )
+        self.assertIn("phonemizer failed", err)
+        self.assertIn("in chatty_voice", err)
+        self.assertNotIn("секретний", err)
 
 
 class TtsFallbackRetryTest(unittest.TestCase):

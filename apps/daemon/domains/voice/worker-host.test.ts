@@ -195,3 +195,25 @@ describe("resolveWorkerScript", () => {
     );
   });
 });
+
+describe("a worker that dies while a request is still in the pipe", () => {
+  // Run in a child process: an unhandled rejection there ends the process, the way it would end
+  // the daemon. The worker never reads its stdin and exits, so the queued write fails with EPIPE.
+  test("rejects the request and leaves the process running", async () => {
+    const host = resolve(import.meta.dir, "worker-host.ts");
+    const code = [
+      `const { ProcessVoiceWorker } = await import(${JSON.stringify(host)});`,
+      `const w = new ProcessVoiceWorker(["sh", "-c", "sleep 0.3"]);`,
+      `const r = await w.vad(new Int16Array(2_000_000).fill(4660)).then(() => "resolved", (e) => "rejected: " + e.message);`,
+      `console.log("vad " + r);`,
+    ].join("\n");
+    const child = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    expect(out).toContain("vad rejected: voice worker");
+    expect(exit).toBe(0);
+    // The failed write is logged, by its error code only: no request content (4660 is "NBI" in base64).
+    expect(err).toContain("[voice] a request could not reach the worker (EPIPE)");
+    expect(err).not.toContain("NBI");
+    expect(err).not.toContain("syscall");
+  }, 20_000);
+});

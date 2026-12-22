@@ -28,6 +28,19 @@ export type SocketData = {
   bridge?: true;
 };
 
+/**
+ * Ends a turn that failed outside the provider's typed errors with session_end {reason:"error"},
+ * so the overlay is not left waiting with no frame. `sessionId`: the session already acked to the
+ * overlay; without one, a fresh ack carries the client's id first. Logs the error's name and
+ * message only, never turn content.
+ */
+function endTurnWithError(ws: { send(data: string): number }, where: string, err: unknown, clientSessionId: string | undefined, sessionId: string | undefined): void {
+  console.error(`[daemon] ${where} failed:`, err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
+  const session_id = sessionId ?? crypto.randomUUID();
+  if (sessionId === undefined) send(ws, { type: "session_ack", session_id, client_session_id: clientSessionId });
+  send(ws, { type: "session_end", session_id, reason: "error" });
+}
+
 function send(ws: { send(data: string): number }, out: Envelope): void {
   // Outbound is validated against the frozen contract too (defence in depth).
   const check = parseEnvelope(out);
@@ -104,7 +117,14 @@ export function createSocketHandlers(deps: SocketDeps) {
       let priorState: ProviderSessionState | undefined;
       let hydratedCount = 0;
       if (inbound.type === "session_start") {
-        const begin = await lifecycle.beginTurn(inbound);
+        let begin: Awaited<ReturnType<ThreadLifecycle["beginTurn"]>>;
+        try {
+          begin = await lifecycle.beginTurn(inbound);
+        } catch (err) {
+          // The store could not resolve the conversation: end the turn with an error now.
+          endTurnWithError(ws, "turn start", err, inbound.client_session_id, undefined);
+          return;
+        }
         turnThreadId = begin.threadId;
         ws.data.activeThreadId = turnThreadId;
         idleConsolidator.cancel(turnThreadId); // talking again: distill once it is quiet
@@ -175,12 +195,24 @@ export function createSocketHandlers(deps: SocketDeps) {
       // voice: the reply text streams to the voice session (speak the first sentence early).
       const tapId = inbound.type === "session_start" ? inbound.client_session_id : undefined;
       const turnStarted = Date.now();
-      const result = await turnProvider.advance(priorState, inbound, {
-        emitEarly: (env) => send(ws, env),
-        ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
-        ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
-        ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}) } : {}),
-      });
+      // The session the provider acked early, if it did: a provider that throws later ends that one.
+      let ackedSid: string | undefined;
+      let result: Awaited<ReturnType<AgentProvider["advance"]>>;
+      try {
+        result = await turnProvider.advance(priorState, inbound, {
+          emitEarly: (env) => {
+            if (env.type === "session_ack") ackedSid = env.session_id;
+            send(ws, env);
+          },
+          ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
+          ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
+          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}) } : {}),
+        });
+      } catch (err) {
+        // A provider reports failures as a typed result; one that throws ends the turn the same way.
+        endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));
+        return;
+      }
 
       // One entry per user turn (its first answer); a later step of the same turn (tool_result,
       // tool_cancel) is recorded only when it fails, so a failure is never hidden behind it.

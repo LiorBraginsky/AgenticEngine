@@ -44,6 +44,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import warnings
 import wave
 from array import array
@@ -71,7 +72,7 @@ FAKE_TTS_SAMPLES_PER_CHAR = OUT_RATE // 50  # 0.2 s of silence per 10 characters
 FAKE_TTS_CHUNK = OUT_RATE // 10  # 0.1 s chunks
 
 log = logging.getLogger("voice-worker")
-DEBUG = os.environ.get("AGENTIC_VOICE_DEBUG") == "1"  # tracebacks on stderr; still no audio or text
+DEBUG = os.environ.get("AGENTIC_VOICE_DEBUG") == "1"
 
 
 # ---------------------------------------------------------------- catalogue
@@ -919,10 +920,26 @@ class Worker:
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
 
+class WordlessFormatter(logging.Formatter):
+    def formatException(self, ei: Any) -> str:
+        parts = []
+        for e in reversed(causes(ei[1])):
+            parts.append("".join(traceback.format_tb(e.__traceback__)) + type(e).__name__)
+        return "\n".join(parts)
+
+
+def causes(e: BaseException | None) -> list[BaseException]:
+    chain: list[BaseException] = []
+    while e is not None and e not in chain:
+        chain.append(e)
+        e = e.__cause__ or (None if e.__suppress_context__ else e.__context__)
+    return chain
+
+
 def quiet_libraries() -> None:
     """The model libraries' chatter (download bars, one line per HTTP request, deprecation and
     max_length warnings on every transcript) was half of daemon.log and hid the real errors.
-    Kept: this worker's own lines and any library line at ERROR. AGENTIC_VOICE_DEBUG=1 keeps all."""
+    Kept: this worker's own lines and any library line at ERROR."""
     for name in ("HF_HUB_DISABLE_PROGRESS_BARS", "TQDM_DISABLE"):
         os.environ.setdefault(name, "1")
     os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
@@ -938,14 +955,17 @@ def main() -> int:
     ap.add_argument("--fake", action="store_true", help="deterministic stdlib-only models for tests")
     args = ap.parse_args()
 
-    # stdout is the protocol channel only. Keep a private copy of it, then point fd 1 at stderr so
-    # any library print or progress bar lands in the log, never in the middle of a JSON line.
+    # stdout is the protocol channel only. Keep a private copy of it, then discard fd 1: a library
+    # print would break a JSON line, and in the log it could quote speech.
     proto_fd = os.dup(1)
-    os.dup2(2, 1)
+    discard = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(discard, 1)
+    os.close(discard)
     out = Out(proto_fd)
-    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="voice-worker %(levelname)s %(message)s")
-    if not DEBUG:
-        quiet_libraries()
+    stderr_log = logging.StreamHandler(sys.stderr)
+    stderr_log.setFormatter(WordlessFormatter("voice-worker %(levelname)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[stderr_log])
+    quiet_libraries()
 
     try:
         models: Models = FakeModels() if args.fake else RealModels()

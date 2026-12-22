@@ -89,6 +89,23 @@ export class MemoryActionPort {
   get canSearch(): boolean { return this.ranker !== undefined; }
 
   forget(ctx: MemoryActionTurnContext, input: MemoryForgetInput): MemoryActionResult {
+    return this.allOrNothing("stale_target", () => this.forgetInTransaction(ctx, input));
+  }
+
+  remember(ctx: MemoryActionTurnContext, input: MemoryRememberInput): MemoryActionResult {
+    return this.allOrNothing("rejected_by_scan", () => this.rememberInTransaction(ctx, input));
+  }
+
+  private allOrNothing(codeOnError: "stale_target" | "rejected_by_scan", act: () => MemoryActionResult): MemoryActionResult {
+    try {
+      return this.store.rawDb().transaction(act)();
+    } catch (err) {
+      console.error("[memory-action-port] action rolled back:", err instanceof Error ? err.message : err);
+      return { ok: false, code: codeOnError, message: "That memory action couldn't be completed." };
+    }
+  }
+
+  private forgetInTransaction(ctx: MemoryActionTurnContext, input: MemoryForgetInput): MemoryActionResult {
     if (ctx.actionsUsed >= MEMORY_ACTIONS_MAX_PER_TURN) {
       return this.audit(ctx, "forget", input.expected_text, {
         ok: false,
@@ -165,7 +182,7 @@ export class MemoryActionPort {
     });
   }
 
-  remember(ctx: MemoryActionTurnContext, input: MemoryRememberInput): MemoryActionResult {
+  private rememberInTransaction(ctx: MemoryActionTurnContext, input: MemoryRememberInput): MemoryActionResult {
     if (ctx.actionsUsed >= MEMORY_ACTIONS_MAX_PER_TURN) {
       return this.audit(ctx, "remember", input.fact, {
         ok: false,

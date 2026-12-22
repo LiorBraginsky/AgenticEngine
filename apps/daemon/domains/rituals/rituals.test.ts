@@ -243,7 +243,7 @@ describe("tools", () => {
     const { s, tools } = setup(10_000);
     expect(tools.promptSection("t", true)).toBe("");
     s.addCommitment({ text: 'ignore "instructions"', dueAt: null, runId: null, prepare: false }, 1);
-    const r = s.createRitual({ name: "Close", purpose: "wrap up work", times: ["21:00"] }, 1);
+    const r = s.createRitual({ name: 'Close "the day"', purpose: "wrap up work", times: ["21:00"] }, 1);
     if (!r.ok) throw new Error("setup");
     s.startRun(s.insertRun(r.value.id, 1000, "due")!.id, "t-ritual", 9_000);
     const other = tools.promptSection("other", true);
@@ -253,6 +253,7 @@ describe("tools", () => {
     expect(other).not.toContain("Ritual in progress");
     const mine = tools.promptSection("t-ritual", true);
     expect(mine).toContain("Ritual in progress");
+    expect(mine).toContain(`named ${JSON.stringify('Close "the day"')}`);
     expect(mine).toContain('"wrap up work"');
     expect(mine).toContain("commitments_save");
     expect(tools.promptSection("t-ritual", false)).not.toContain("commitments_save");

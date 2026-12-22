@@ -67,6 +67,7 @@ describe("a test cannot pass without checking anything", () => {
   test("an expect in a catch needs a try that cannot end quietly", async () => {
     expect(await exits("try { act(); } catch (e) { expect(e).toBe(1); }")).toEqual([2]);
     expect(await exits("try { act(); expect.unreachable(); } catch (e) { expect(e).toBe(1); }")).toEqual([]);
+    expect(await exits("let full;\ntry { full = open(); } catch { return; }\nexpect(full).toBe(1);")).toEqual([3]);
   });
 
   test("test.if, test.each and it are covered; a helper's own return and product code are not", async () => {

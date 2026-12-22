@@ -40,6 +40,7 @@ const silentTestExit = {
     schema: [],
     messages: {
       branch: "This test passes without checking anything when the condition goes the other way. Put an expect on {{names}} before the if, or use test.if(...) when the condition is about the machine.",
+      gaveUp: "This test passes without checking anything when the try block throws. Let it throw, or use test.if(...) when the condition is about the machine.",
       caught: "This test passes when nothing is thrown. Use expect(...).toThrow() or expect(promise).rejects, or call expect.unreachable() at the end of the try block.",
     },
   },
@@ -80,9 +81,9 @@ const silentTestExit = {
         for (const { node, body } of exits) {
           for (let child = node, at = node.parent; at !== body; child = at, at = at.parent) {
             if (reported.has(at)) continue;
-            if (at.type === "CatchClause" && node.type !== "ReturnStatement" && !alwaysThrows(at.parent.block)) {
+            if (at.type === "CatchClause" && (node.type === "ReturnStatement" || !alwaysThrows(at.parent.block))) {
               reported.add(at);
-              context.report({ node: at, messageId: "caught" });
+              context.report({ node: at, messageId: node.type === "ReturnStatement" ? "gaveUp" : "caught" });
             }
             if (at.type !== "IfStatement" || child === at.test) continue;
             if (node.type !== "ReturnStatement" && checks(at.consequent) && checks(at.alternate)) continue;

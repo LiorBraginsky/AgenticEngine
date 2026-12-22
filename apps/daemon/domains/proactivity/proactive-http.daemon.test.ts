@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 import { SIGNAL_IDS, type HostSignals } from "./policy.js";
 import type { Delivery, ProactivityPort } from "./types.js";
 
@@ -14,6 +14,7 @@ let token: string;
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "proactive-http-"));
+  token = seedTestToken(dataDir);
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
@@ -28,7 +29,6 @@ beforeAll(async () => {
     },
   });
   PORT = server.port!;
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

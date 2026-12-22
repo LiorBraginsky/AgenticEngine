@@ -7,7 +7,7 @@ import { Blocked, transcript, type FlowCtx } from "./flow.js";
 import { bunTest } from "./flows-daemon.js";
 import { afterStop, guardDescendants, instanceEnv, recordDaemon } from "./instances.js";
 import { listeners, stopPid, until } from "./proc.js";
-import { readAuthToken, REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
+import { REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
 
 const TAURI = join(REPO_ROOT, "apps/overlay/src-tauri");
 const APP = join(TAURI, "target/release/bundle/macos/overlay.app");
@@ -102,6 +102,8 @@ export async function f12BuiltApp(run: Run, ctx: FlowCtx, build: boolean): Promi
   const dataDir = join(home, ".agentic-engine");
   ensureDir(dataDir, { mode: 0o700 });
   writeFileAtomic(join(dataDir, "settings.json"), JSON.stringify(localModelSettings(model.baseUrl)), { mode: 0o600, temp: "unique" });
+  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+  writeFileAtomic(join(dataDir, "auth-token"), token, { mode: 0o600, temp: "unique" });
   const port = await freePort();
   const env: Record<string, string> = {
     HOME: home,
@@ -121,14 +123,12 @@ export async function f12BuiltApp(run: Run, ctx: FlowCtx, build: boolean): Promi
   };
   const drained = Promise.all([drain(proc.stdout), drain(proc.stderr)]).catch(() => undefined);
   try {
-    const tokenFile = join(dataDir, "auth-token");
     await until("the bundled daemon to listen", async () => {
       if (proc.exitCode !== null) throw new Error(`the bundled daemon exited (${proc.exitCode}): ${log.text.slice(-2000)}`);
-      return pathExists(tokenFile) && (await listeners(port)).length > 0 ? true : undefined;
+      return (await listeners(port)).length > 0 ? true : undefined;
     }, 30_000);
     const pid = await recordDaemon(run, ctx, port, "bundled daemon executable", binary);
     ctx.check("the bundled daemon starts and listens on 127.0.0.1 (its pid owns the port)", pid === proc.pid, { pid, started: proc.pid });
-    const token = readAuthToken(dataDir);
     const noToken = await fetch(`http://127.0.0.1:${port}/settings`, { headers: { origin: ALLOWED_ORIGIN } });
     await noToken.arrayBuffer();
     ctx.check("without the token it refuses (401)", noToken.status === 401, noToken.status);

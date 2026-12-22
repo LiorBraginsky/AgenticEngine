@@ -680,6 +680,36 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.worker.sttAudio.slice(before).every((n) => n < 1.6 * SEC)).toBe(true);
   });
 
+  test("a failed caption is dropped quietly: no unhandled rejection, no error, and the next caption and the turn still come", async () => {
+    const t = setup({ interim: true });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (err: unknown) => void unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const realStt = t.worker.stt.bind(t.worker);
+      let calls = 0;
+      t.worker.stt = async (pcm: Int16Array) => {
+        if (++calls === 1) throw new Error("caption STT failed");
+        return realStt(pcm);
+      };
+      while (calls === 0) {
+        t.taker.feed(new Int16Array(4 * VAD_FRAME).fill(9000));
+        t.advance(128);
+        await t.taker.vadSettled();
+      }
+      await new Promise<void>((r) => setImmediate(r));
+      expect(unhandled).toEqual([]);
+      expect(t.partials).toEqual([]);
+      await t.say(0.9, 1.2);
+      expect(t.partials).toEqual(["utterance 1"]);
+      await t.silence(1.5);
+      expect(t.turns).toHaveLength(1);
+      expect([...t.errors, ...t.turnErrors]).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("a blip gives no caption", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 0.2);

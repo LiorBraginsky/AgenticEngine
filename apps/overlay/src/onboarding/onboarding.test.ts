@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import type { VoiceChoice } from "./language.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
 
@@ -12,7 +13,7 @@ const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLE
 const step = (host: HTMLElement): string | null => host.querySelector(".onboarding-card")!.getAttribute("data-step");
 const ONBOARDING_STEPS = 5;
 const init = { presence: DEFAULT_PRESENCE, usage: "both" as const, hotkeys: { ...DEFAULT_HOTKEYS } };
-const voice = { languages: ["en"], voices: {} };
+const voice: VoiceChoice = { languages: ["en"], voices: {} };
 const ways = (host: HTMLElement): [string, string, boolean][] =>
   [...host.querySelectorAll<HTMLElement>(".ob-way")].map((w) => [
     w.dataset["usage"] ?? "",

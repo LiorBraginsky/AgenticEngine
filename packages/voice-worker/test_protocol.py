@@ -21,8 +21,10 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 WORKER = HERE / "voice_worker.py"
@@ -482,6 +484,99 @@ class DebugLogTest(unittest.TestCase):
         self.assertIn("phonemizer failed", err)
         self.assertIn("in chatty_voice", err)
         self.assertNotIn("секретний", err)
+
+
+class MacSayTest(unittest.TestCase):
+    """The `say` program is always a stand-in here: no sound, no real speech."""
+
+    def setUp(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        self.vw = voice_worker
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        for patch in (
+            mock.patch.object(tempfile, "tempdir", scratch.name),
+            mock.patch.dict(sys.modules, {"numpy": mock.MagicMock()}),
+            mock.patch.object(voice_worker.shutil, "which", return_value="/fake/say"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def speak(self, text: str, fails: bool = False) -> list[str]:
+        seen: list[list[str]] = []
+
+        def fake_say(argv: list[str], **_: Any) -> None:
+            seen.append(argv)
+            self.assertEqual(argv[0], "say")
+            path = argv[argv.index("-o") + 1]
+            self.assertEqual([str(p) for p in self.scratch.iterdir()], [path])
+            with wave.open(path, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(24000)
+                w.writeframes(b"\0\0")
+            if fails:
+                raise subprocess.CalledProcessError(1, "say")
+
+        with mock.patch.object(self.vw.subprocess, "run", fake_say):
+            list(self.vw.MacSay().stream(text, "en"))
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def test_a_reply_that_starts_with_a_dash_is_text_and_never_an_option(self) -> None:
+        for text in ("-f/etc/hosts", "--output-file=/x", "- first point"):
+            argv = self.speak(text)
+            self.assertEqual(argv[argv.index("--") + 1 :] if "--" in argv else argv, [text])
+
+    def test_the_spoken_audio_file_is_gone_after_say_works_and_after_it_fails(self) -> None:
+        self.speak("Hello.")
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.speak("Hello.", fails=True)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+
+class ErrorTextTest(unittest.TestCase):
+    """An error answer reaches the daemon log, and a library's message can quote what was said."""
+
+    def answers(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        sent: list[dict[str, Any]] = []
+
+        class _Models:
+            def tts(self, text: str, lang: str, out: Any) -> Any:
+                raise RuntimeError(f"cannot say {text}")
+                yield b""
+
+            def vad(self, raw: bytes) -> list[float]:
+                raise RuntimeError("cannot hear secret words")
+
+        class _Out:
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+
+        async def handle() -> None:
+            worker = vw.Worker(_Models(), _Out())
+            worker.handle_line(json.dumps(request).encode())
+            await asyncio.wait_for(asyncio.gather(*worker.tasks), DEADLINE_S)
+
+        with self.assertLogs("voice-worker", level="ERROR") as logs:
+            asyncio.run(handle())
+        self.assertNotIn("secret words", "".join(logs.output))
+        return sent
+
+    def test_a_failed_reply_names_the_error_type_and_not_the_text(self) -> None:
+        sent = self.answers({"id": "1", "op": "tts", "text": "secret words", "lang": "en"})
+        self.assertEqual(sent, [{"id": "1", "error": "tts failed (RuntimeError)"}])
+
+    def test_a_failure_while_a_request_is_read_names_only_the_error_type_too(self) -> None:
+        sent = self.answers({"id": "2", "op": "vad", "pcm": pcm(quiet(FRAME))})
+        self.assertEqual(sent, [{"id": "2", "error": "vad failed (RuntimeError)"}])
 
 
 class TtsCleanupTest(unittest.TestCase):

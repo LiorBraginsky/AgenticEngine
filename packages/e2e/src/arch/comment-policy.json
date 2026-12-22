@@ -1,6 +1,16 @@
 {
   "directive": "^(///\\s*<reference\\b|(//|/\\*)\\s*(eslint-(disable|enable)(-next-line|-line)?( [@\\w/-]+(, ?[@\\w/-]+)*)?( --.*)?(\\s*\\*/)?$|@ts-expect-error|@ts-ignore|@vite-ignore|[#@]__PURE__)|# v\\d+(\\.\\d+)*$)",
   "link": "^(//|#|/\\*|<!--)[^\\n]*(https?://\\S+\\.\\S+|GHSA(-[0-9a-z]{4}){3})[^\\n]*$",
+  "programText": [
+    "apps/overlay/src/presence/avatar/blots.ts",
+    "apps/overlay/src/presence/avatar/body.ts",
+    "apps/overlay/src/presence/avatar/glsl.ts",
+    "apps/overlay/src/presence/avatar/lines.ts",
+    "apps/overlay/src/presence/avatar/orb.ts",
+    "apps/overlay/src/presence/gl-orb.ts",
+    "packages/contracts/src/approval-card.ts",
+    "packages/e2e/src/mic-shim.ts"
+  ],
   "allowed": [
     {
       "file": ".github/workflows/app-build.yml",

@@ -172,6 +172,7 @@ describe("architecture", () => {
       silencedCommentRule(path, read(path) ?? "").map((line) => `R17 comments: ${path}:${line} name the ESLint rule this turns off; engine/no-comments cannot be turned off.`),
     );
     const stale = staleAllowed(policy, read).map((entry) => `R17 comments: no such comment any more, delete its comment-policy.json entry: ${entry}`);
+    stale.push(...policy.programText.filter((path) => !/`[^`]*(\/\/ |\/\*)/.test(read(path) ?? "")).map((path) => `R17 comments: ${path} has no comment inside a template string any more, delete it from programText in comment-policy.json.`));
     console.log(`R17 comments: ${scanned.length} files, ${stray.length} stray, ${stale.length} stale`);
     if (stray.length + silenced.length + stale.length > 0) throw new Error([...stray, ...silenced, ...stale].join("\n"));
   });

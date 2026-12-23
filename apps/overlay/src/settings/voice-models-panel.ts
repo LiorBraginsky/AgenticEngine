@@ -1,6 +1,7 @@
 import { loadVoiceModels, removeVoiceModel, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
 import { h } from "./dom.js";
 import type { ModelState, VoiceModelsView } from "./types.js";
+import { background } from "../lifecycle/background.js";
 
 export interface VoiceModelsPanelDeps {
   api: SettingsApiDeps;
@@ -64,7 +65,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
       const b = h("button", { className: "secondary", text: label, attrs: { type: "button", "data-download": id } });
       b.disabled = !canDownload || pending.has(id);
       if (!canDownload) b.title = "Downloads are available on macOS only";
-      b.addEventListener("click", () => void startDownload(id));
+      b.addEventListener("click", () => background(startDownload(id), "settings/voice-models-panel"));
       return b;
     };
     switch (s?.state) {
@@ -81,7 +82,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
             if (confirming !== id) {
               confirming = id;
               render();
-            } else void startRemove(id);
+            } else background(startRemove(id), "settings/voice-models-panel");
           });
           cell.append(b);
         }
@@ -197,7 +198,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     if (destroyed || timer !== null || !view || !isBusy(view) || failures >= MAX_FAILED_POLLS) return;
     timer = setTimer(() => {
       timer = null;
-      void refresh();
+      background(refresh(), "settings/voice-models-panel");
     }, pollMs);
   }
 

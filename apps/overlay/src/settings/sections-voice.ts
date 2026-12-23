@@ -4,6 +4,7 @@ import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsV
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
+import { background } from "../lifecycle/background.js";
 
 const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
   auto: "Same as I speak (auto)",
@@ -154,15 +155,15 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
   if (!api) return null;
   const box = h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]);
   const act = (run: () => Promise<boolean>) => () =>
-    void run().then((ok) => {
+    background(run().then((ok) => {
       if (!ok) {
         box.querySelector("[data-proactive-error]")?.remove();
         box.append(h("p", { className: "hint", attrs: { "data-proactive-error": "" }, text: "Not saved: Engine is not reachable." }));
         return;
       }
-      void fill();
+      background(fill(), "settings/sections-voice");
       api.reload();
-    });
+    }), "settings/sections-voice");
   const fill = async (): Promise<void> => {
     const s = await api.status();
     if (s === null) {
@@ -197,6 +198,6 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
     }
     box.replaceChildren(...kids.filter((k): k is Node => k !== null));
   };
-  void fill();
+  background(fill(), "settings/sections-voice");
   return box;
 }

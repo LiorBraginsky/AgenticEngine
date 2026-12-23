@@ -4,6 +4,7 @@ import { noteEvent } from "../lifecycle/note-event.js";
 import { loadSettings, requestVoiceDownload, type createSerial, type SettingsApiDeps } from "../settings/api.js";
 import { choiceDownloads } from "./language.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./usage.js";
+import { background } from "../lifecycle/background.js";
 
 const warnNotSaved = (): void => {
   console.warn("onboarding: main way, shortcuts and voice models were not saved");
@@ -13,7 +14,7 @@ const warnNotSaved = (): void => {
 export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof createSerial>): () => Promise<unknown> {
   let latest = 0;
   let stored: Promise<unknown> = Promise.resolve();
-  void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
+  background(listen<unknown>(EV_USAGE_CHOSEN, (event) => {
     const choice = choiceFromPayload(event.payload);
     if (choice === undefined) return;
     const generation = ++latest;
@@ -23,11 +24,11 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
           write(() => (generation === latest ? writeEngineUsage(api, c) : Promise.resolve("refused" as const))),
         apply: () => { invoke("apply_hotkeys").catch(() => {}); },
         download: (voice) => {
-          void (async () => {
+          background((async () => {
             const now = await loadSettings(api);
             if (now.kind !== "ok") return;
             for (const m of choiceDownloads(now.view.settings, voice)) await requestVoiceDownload(api, m);
-          })();
+          })(), "onboarding/usage-saver");
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
       },
@@ -36,6 +37,6 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
       (saved) => { if (!saved && generation === latest) warnNotSaved(); },
       () => { if (generation === latest) warnNotSaved(); },
     );
-  });
+  }), "onboarding/usage-saver");
   return () => stored;
 }

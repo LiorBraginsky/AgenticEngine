@@ -20,6 +20,7 @@ import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
 import { DAEMON_HTTP_BASE } from "@agentic/contracts";
+import { background } from "./lifecycle/background.js";
 
 export const EV_SETTINGS_FOCUS = "settings://focus";
 
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
   };
   showConn("connecting");
   const aboutRoot = document.getElementById("about-root");
-  if (aboutRoot) void mountAbout(aboutRoot, { version: getVersion });
+  if (aboutRoot) background(mountAbout(aboutRoot, { version: getVersion }), "settings");
   const resetRoot = document.getElementById("reset-root");
   if (resetRoot) mountReset(resetRoot, {
     reset: () => invoke<unknown>("reset_engine"),
@@ -84,13 +85,13 @@ async function main(): Promise<void> {
     onConn: showConn,
     onSaved: (settings) => {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
-      void emit(EV_PRESENCE_PREF, { ...pref, source: "engine" });
+      background(emit(EV_PRESENCE_PREF, { ...pref, source: "engine" }), "settings");
       quick?.sync(settings);
       const look = setAppearance(localStorage, parseAppearance(settings.appearance));
       applyTheme(look.theme);
-      void emit(EV_APPEARANCE_PREF, look);
+      background(emit(EV_APPEARANCE_PREF, look), "settings");
       applyHotkeys();
-      void voiceModels?.refresh();
+      background(voiceModels?.refresh(), "settings");
     },
   });
   const connectorsRoot = document.getElementById("connectors-root");
@@ -103,7 +104,7 @@ async function main(): Promise<void> {
   const quick = quickRoot
     ? mountProviderSetup(quickRoot, {
         api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
-        onDone: () => void controller.load(),
+        onDone: () => background(controller.load(), "settings"),
       })
     : null;
   const focusQuickSetup = (): void => {
@@ -112,9 +113,9 @@ async function main(): Promise<void> {
     quickRoot?.scrollIntoView({ block: "start" });
   };
   if (location.hash === "#quick-setup") focusQuickSetup();
-  void listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => {
+  background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => {
     if (e.payload.section === "quick-setup") focusQuickSetup();
-  });
+  }), "settings");
   const voiceModelsRoot = document.getElementById("voice-models-root");
   voiceModelsRoot?.removeAttribute("hidden");
   const voiceModels = voiceModelsRoot
@@ -122,18 +123,18 @@ async function main(): Promise<void> {
     : null;
   const installedRoot = document.getElementById("installed-models-root");
   const installed = installedRoot ? mountInstalledModels(installedRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } }) : null;
-  void installed?.refresh();
+  background(installed?.refresh(), "settings");
   const whoRoot = document.getElementById("who-root");
   whoRoot?.removeAttribute("hidden");
   const voiceLabels = new Map<string, string>();
   const whoApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
   const who = whoRoot ? mountWhoPanel(whoRoot, { api: whoApi, labelFor: (id) => voiceLabels.get(id) }) : null;
-  void who?.refresh();
-  void loadVoiceModels(whoApi).then((r) => {
+  background(who?.refresh(), "settings");
+  background(loadVoiceModels(whoApi).then((r) => {
     if (r.kind !== "ok") return;
     for (const m of r.view.models) voiceLabels.set(m.id, m.label);
-    void who?.refresh();
-  });
+    background(who?.refresh(), "settings");
+  }), "settings");
   const afterLoad = (): void => {
     const d = controller.draft();
     if (!d) return;
@@ -143,7 +144,7 @@ async function main(): Promise<void> {
   await Promise.all([controller.load(), voiceModels?.refresh()]);
   afterLoad();
   applyHotkeys();
-  window.addEventListener("blur", () => void controller.flush());
+  window.addEventListener("blur", () => background(controller.flush(), "settings"));
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;
@@ -151,12 +152,12 @@ async function main(): Promise<void> {
     if (controller.undo()) e.preventDefault();
   });
   window.addEventListener("focus", () => {
-    void controller.load().then(afterLoad);
-    void connectors?.refresh();
-    void voiceModels?.refresh();
-    void who?.refresh();
-    void installed?.refresh();
+    background(controller.load().then(afterLoad), "settings");
+    background(connectors?.refresh(), "settings");
+    background(voiceModels?.refresh(), "settings");
+    background(who?.refresh(), "settings");
+    background(installed?.refresh(), "settings");
   });
 }
 
-void main();
+background(main(), "settings");

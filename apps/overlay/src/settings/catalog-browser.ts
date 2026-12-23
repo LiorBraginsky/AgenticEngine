@@ -1,6 +1,7 @@
 import { addCatalogModel, searchCatalog, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import type { CatalogEntry } from "./types.js";
+import { background } from "../lifecycle/background.js";
 
 export interface CatalogBrowserDeps {
   api: SettingsApiDeps;
@@ -37,7 +38,7 @@ export function mountCatalogBrowser(deps: CatalogBrowserDeps): { el: HTMLElement
 
   function rowOf(m: CatalogEntry): HTMLElement {
     const b = h("button", { className: "secondary", text: "Add", attrs: { type: "button", "data-action": "catalog-add", "data-repo": m.repo } });
-    b.addEventListener("click", () => void add(m, b));
+    b.addEventListener("click", () => background(add(m, b), "settings/catalog-browser"));
     const facts = [m.publisher, `${count(m.downloads)} downloads`, m.licence].filter((f) => f !== "").join(" · ");
     return h("div", { className: "em-row", attrs: { "data-repo": m.repo } }, [
       h("span", { className: "em-name", text: m.repo.slice(m.repo.indexOf("/") + 1) }),
@@ -59,9 +60,9 @@ export function mountCatalogBrowser(deps: CatalogBrowserDeps): { el: HTMLElement
     show(r.results.length === 0 ? "Nothing found. Try other words." : "");
   }
 
-  go.addEventListener("click", () => void search(input.value));
+  go.addEventListener("click", () => background(search(input.value), "settings/catalog-browser"));
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") void search(input.value);
+    if (e.key === "Enter") background(search(input.value), "settings/catalog-browser");
   });
   return { el, search };
 }

@@ -1,6 +1,7 @@
 import type { TaskAnswer, TaskFailure, TaskStatus, TaskStepKind, TaskStepStatus } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { prepareTaskTables } from "./schema.js";
+import { writeStepText, type StepText } from "./texts.js";
 
 export interface Task {
   id: string;
@@ -35,8 +36,14 @@ export interface TaskStep {
   endedAt: number | null;
 }
 
-export interface NewStep {
-  kind: TaskStepKind;
+interface PersonStep {
+  kind: "user";
+  status: TaskStepStatus;
+  said: StepText;
+}
+
+interface WorkStep {
+  kind: Exclude<TaskStepKind, "user">;
   status: TaskStepStatus;
   name?: string;
   callId?: string;
@@ -44,6 +51,8 @@ export interface NewStep {
   output?: string;
   modelRef?: string;
 }
+
+export type NewStep = PersonStep | WorkStep;
 
 const TASK_COLUMNS = `id, thread_id AS threadId, title, status, reason, model_ref AS modelRef, context_chars AS contextChars,
   retry_at AS retryAt, result, created_at AS createdAt, updated_at AS updatedAt, ended_at AS endedAt`;
@@ -57,13 +66,13 @@ export class TaskStore {
     return prepareTaskTables(db) ? new TaskStore(db) : undefined;
   }
 
-  create(task: { threadId: string; title: string; modelRef?: string }, brief: string, now: number): Task {
+  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number): Task {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
         .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?)")
         .run(id, task.threadId, task.title, task.modelRef ?? null, now, now);
-      this.addStep(id, { kind: "user", status: "done", input: brief }, now);
+      this.addStep(id, { kind: "user", status: "done", said: brief }, now);
     })();
     return this.task(id)!;
   }
@@ -87,6 +96,7 @@ export class TaskStore {
   }
 
   addStep(taskId: string, step: NewStep, now: number): number | undefined {
+    const { name, callId, input, output, modelRef }: Partial<WorkStep> = step.kind === "user" ? { input: writeStepText(step.said) } : step;
     const added = this.db
       .query(
         `INSERT INTO task_steps (task_id, n, kind, status, name, call_id, input, output, model_ref, created_at, ended_at)
@@ -99,11 +109,11 @@ export class TaskStore {
         $task: taskId,
         $kind: step.kind,
         $status: step.status,
-        $name: step.name ?? null,
-        $callId: step.callId ?? null,
-        $input: step.input ?? null,
-        $output: step.output ?? null,
-        $modelRef: step.modelRef ?? null,
+        $name: name ?? null,
+        $callId: callId ?? null,
+        $input: input ?? null,
+        $output: output ?? null,
+        $modelRef: modelRef ?? null,
         $now: now,
       }) as { n: number } | null;
     return added?.n;

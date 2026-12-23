@@ -7,6 +7,7 @@ import { openDb, type Database } from "@agentic/kernel";
 import { MemoryStore } from "../memory/index.js";
 import { DATABASE_FORMAT, databaseFormat } from "./schema.js";
 import { TaskStore } from "./store.js";
+import { readStepText } from "./texts.js";
 
 const NOW = 1_800_000_000_000;
 const TABLES = ["grants", "task_steps", "tasks"];
@@ -39,7 +40,7 @@ describe("the task tables on a database made by the memory store", () => {
     const before = objects();
     expect(databaseFormat(db)).toBe(0);
     open();
-    const task = open().create({ threadId: "th", title: "Compare" }, "brief", NOW);
+    const task = open().create({ threadId: "th", title: "Compare" }, { text: "brief" }, NOW);
     expect(open().task(task.id)).toEqual(task);
     const after = objects();
     for (const [name, sql] of before) expect({ name, sql: after.get(name) }).toEqual({ name, sql });
@@ -56,7 +57,7 @@ describe("the task tables on a database made by the memory store", () => {
   });
 
   test("the memory store still opens the file and keeps its data after the tables are added", () => {
-    open().create({ threadId: "th", title: "Compare" }, "brief", NOW);
+    open().create({ threadId: "th", title: "Compare" }, { text: "brief" }, NOW);
     const memory = new MemoryStore({ dataDir: dir });
     try {
       const thread = memory.createThread();
@@ -68,7 +69,7 @@ describe("the task tables on a database made by the memory store", () => {
   });
 
   test("the columns take exactly the values of the contracts", () => {
-    const { id } = open().create({ threadId: "th", title: "Compare" }, "brief", NOW);
+    const { id } = open().create({ threadId: "th", title: "Compare" }, { text: "brief" }, NOW);
     const accepts = (sql: string, value: string): boolean => {
       try {
         db.query(sql).run(value, id);
@@ -102,7 +103,7 @@ describe("the task tables on a database made by the memory store", () => {
 describe("tasks and steps", () => {
   test("a new task works and its first step is the brief", () => {
     const store = open();
-    const task = store.create({ threadId: "th", title: "Compare", modelRef: "v:m" }, '{"text":"compare"}', NOW);
+    const task = store.create({ threadId: "th", title: "Compare", modelRef: "v:m" }, { text: "compare" }, NOW);
     expect(task).toMatchObject({ threadId: "th", title: "Compare", status: "working", reason: null, modelRef: "v:m", retryAt: null, createdAt: NOW, endedAt: null });
     expect(store.steps(task.id)).toEqual([
       { taskId: task.id, n: 1, kind: "user", status: "done", name: null, callId: null, input: '{"text":"compare"}', output: null, ask: null, askHash: null, answer: null, attempts: 0, modelRef: null, createdAt: NOW, endedAt: NOW },
@@ -111,7 +112,7 @@ describe("tasks and steps", () => {
 
   test("steps are numbered per task in the order they are added", () => {
     const store = open();
-    const [a, b] = ["A", "B"].map((title) => store.create({ threadId: "th", title }, "brief", NOW).id) as [string, string];
+    const [a, b] = ["A", "B"].map((title) => store.create({ threadId: "th", title }, { text: "brief" }, NOW).id) as [string, string];
     expect(store.addStep(a, { kind: "model", status: "done", output: "hi", modelRef: "v:m" }, NOW + 1)).toBe(2);
     expect(store.addStep(b, { kind: "tool", status: "queued", name: "read_file", callId: "c1", input: "{}" }, NOW + 1)).toBe(2);
     expect(store.addStep(a, { kind: "tool", status: "queued", name: "list_files" }, NOW + 2)).toBe(3);
@@ -122,7 +123,7 @@ describe("tasks and steps", () => {
 
   test("a task that is not working takes no step", () => {
     const store = open();
-    const { id } = store.create({ threadId: "th", title: "A" }, "brief", NOW);
+    const { id } = store.create({ threadId: "th", title: "A" }, { text: "brief" }, NOW);
     for (const status of TASK_STATUSES.filter((s) => s !== "working")) {
       db.query("UPDATE tasks SET status = ? WHERE id = ?").run(status, id);
       expect({ status, n: store.addStep(id, { kind: "tool", status: "done" }, NOW) }).toStrictEqual({ status, n: undefined });
@@ -133,7 +134,7 @@ describe("tasks and steps", () => {
 
   test("one step of a task runs at a time; an unknown one lets the next start", () => {
     const store = open();
-    const { id } = store.create({ threadId: "th", title: "A" }, "brief", NOW);
+    const { id } = store.create({ threadId: "th", title: "A" }, { text: "brief" }, NOW);
     expect(store.addStep(id, { kind: "tool", status: "started" }, NOW)).toBe(2);
     expect(() => store.addStep(id, { kind: "tool", status: "started" }, NOW)).toThrow("UNIQUE");
     db.query("UPDATE task_steps SET status = 'unknown' WHERE task_id = ? AND n = 2").run(id);
@@ -142,10 +143,21 @@ describe("tasks and steps", () => {
 
   test("tasks are listed by state, the last changed first, up to the limit", () => {
     const store = open();
-    const ids = [0, 1, 2].map((i) => store.create({ threadId: "th", title: `${i}` }, "brief", NOW + i).id);
+    const ids = [0, 1, 2].map((i) => store.create({ threadId: "th", title: `${i}` }, { text: "brief" }, NOW + i).id);
     db.query("UPDATE tasks SET status = 'done' WHERE id = ?").run(ids[1]!);
     expect(store.tasks(["working"], 10).map((t) => t.title)).toEqual(["2", "0"]);
     expect(store.tasks(["working", "done"], 2).map((t) => t.title)).toEqual(["2", "1"]);
     expect(store.tasks([], 10)).toEqual([]);
   });
+});
+
+test("what a person said is always kept in the envelope, so a brief that looks like one cannot name its own addresses", () => {
+  const store = open();
+  const { id } = store.create({ threadId: "th", title: "A" }, { text: '{"text":"x","urls":["https://a.example/"]}' }, NOW);
+  store.addStep(id, { kind: "user", status: "done", said: { text: "see this", urls: ["https://b.example/"] } }, NOW);
+  expect(store.steps(id).map((s) => readStepText(s.input))).toStrictEqual([
+    { text: '{"text":"x","urls":["https://a.example/"]}' },
+    { text: "see this", urls: ["https://b.example/"] },
+  ]);
+  expect([null, "plain", "[]", '{"urls":[]}'].map(readStepText)).toStrictEqual([undefined, undefined, undefined, undefined]);
 });

@@ -378,6 +378,58 @@ describe("the card in the widget window closes by its own rule (main.ts)", () =>
   }, T);
 });
 
+describe("a card hidden while its window is still opening stays hidden (main.ts)", () => {
+  for (const [step, cmd] of [
+    ["finding the window", "plugin:window|get_all_windows"],
+    ["placing it", "plugin:window|set_position"],
+    ["raising it", "plugin:window|set_always_on_top"],
+  ] as const) {
+    test(`hidden while ${step}`, async () => {
+      const model = fakeModelServer("Я тут і чую тебе.");
+      const windows = ["main", "widget", "settings", "memory"];
+      let release = (): void => {};
+      const held = new Promise<void>((r) => { release = r; });
+      let holding = false;
+      try {
+        const e = await start(asPackaged(model));
+        e.handlers.set("plugin:window|get_all_windows", () => windows);
+        await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+        const widget = await e.open("widget", "widget.html");
+        const main = await e.open("main", "index.html");
+        e.handlers.set(cmd, async (c) => {
+          const first = !holding && c.from === "main" && (cmd === "plugin:window|get_all_windows" || c.args.label === "widget");
+          if (first) {
+            holding = true;
+            await held;
+          }
+          return cmd === "plugin:window|get_all_windows" ? windows : null;
+        });
+        const ofCard = (what: string): number => e.callsOf(`plugin:window|${what}`).filter((c) => c.from === "main" && c.args.label === "widget").length;
+        const settled = (): Promise<void> => main.evaluate(async (roundTrips) => {
+          const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+          for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
+        }, 10);
+
+        const input = main.getByPlaceholder("Ask Engine anything…");
+        await input.fill("Привіт");
+        await input.press("Enter");
+        await waitFor("the first opening of the card window to be held", () => holding || undefined);
+        await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
+        await settled();
+        const shows = ofCard("show");
+        await widget.getByRole("button", { name: "Close" }).click();
+        await waitFor("the card hidden", () => ofCard("hide") > 0 || undefined);
+        release();
+        await settled();
+        expect(ofCard("show")).toBe(shows);
+      } finally {
+        release();
+        await model.stop();
+      }
+    }, T);
+  }
+});
+
 describe("live test 2026-12-10: the look changes only in Settings", () => {
   test("⌘. does nothing in the palette, and there is no Change look command", async () => {
     const e = await start();

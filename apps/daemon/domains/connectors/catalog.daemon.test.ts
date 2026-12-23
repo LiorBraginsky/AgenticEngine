@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
@@ -250,4 +250,20 @@ test("Engine examples: added from the catalog, its apps reach the overlay, and t
   const bad = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine-examples", tool_name: "save_checklist", arguments: { list_id: "../x", items: [] } } });
   expect(bad.status).toBe(200);
   expect(await bad.json()).toMatchObject({ result: { isError: true } });
+});
+
+test("Engine examples: a note is kept in the engine's own data folder, and other connectors are not told where that is", async () => {
+  const d = await boot();
+  const other = join(tempDir(), "env.ts");
+  const out = `${other}.json`;
+  writeFileSync(other, `require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify(Object.keys(process.env)))`);
+  await d.api("/connectors/catalog/engine-examples/add", { method: "POST", json: {} });
+  await d.api("/connectors", { method: "POST", json: { name: "other", transport: { type: "stdio", command: process.execPath, args: [other] } } });
+  await d.api("/connectors/engine-examples", { method: "PATCH", json: { tools: { add_note: "auto" } } });
+  const saved = await d.api("/connectors/apps/call", { method: "POST", json: { connector_id: "engine-examples", tool_name: "add_note", arguments: { text: "water the plants" } } });
+  expect(saved.status).toBe(200);
+  expect(readFileSync(join(process.env.AGENTIC_DATA_DIR!, "examples", "notes.json"), "utf8")).toContain("water the plants");
+  const seen = await waitFor(async () => (existsSync(out) && readFileSync(out, "utf8").endsWith("]") ? (JSON.parse(readFileSync(out, "utf8")) as string[]) : undefined));
+  expect(seen).toContain("HOME");
+  expect(seen).not.toContain("AGENTIC_DATA_DIR");
 });

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
+import { stdioEnv } from "./stdio-env.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
@@ -24,8 +25,6 @@ export const RETRY_BACKOFF_MS = 30_000;
 export const TOOLS_DEADLINE_MS = 1_500;
 export const APP_CALL_DEADLINE_MS = 45_000;
 export const OAUTH_START_DEADLINE_MS = CONNECT_TIMEOUT_MS;
-
-const BASE_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
 export interface ConnectorTool {
   name: string;
@@ -469,12 +468,7 @@ export class ConnectorManager implements ConnectorToolPort {
     if (rec.transport.type !== "stdio") throw new Error("not a stdio connector");
     const resolved = this.store.resolveValues(rec.transport.env);
     if (!resolved.ok) throw new Error(`missing secret ${resolved.missing}`);
-    const env: Record<string, string> = {};
-    for (const k of BASE_ENV_KEYS) {
-      const v = hostEnv()[k];
-      if (v !== undefined) env[k] = v;
-    }
-    Object.assign(env, resolved.values);
+    const env = { ...stdioEnv(rec.transport), ...resolved.values };
     const transport = new StdioClientTransport({
       command: rec.transport.command,
       args: rec.transport.args,

@@ -30,8 +30,11 @@ into every future conversation.
 2. **Two stores.**
    - **Archive:** every message, lossless, append-only, searchable (SQLite + FTS5).
    - **Fact store:** distilled facts, shared across threads, injected into each turn.
+   - **Period records:** day, week and month summaries, built only while the person has turned them on
+     ([[0028-period-records-switches-and-rules]]). Derived data, never injected by themselves.
    Retrieval engines (vectors, graphs) are swappable providers, never the source of truth.
-3. **Incremental distillation, stability first.** After a conversation, the distiller extracts
+3. **Incremental distillation, stability first.** After a conversation, and only while automatic
+   facts are on ([[0028-period-records-switches-and-rules]]), the distiller extracts
    facts from that conversation only and, per fact, either replaces one contradicting existing
    fact, appends to a same-kind fact, or adds a new one. **A fact persists unchanged until** a
    genuinely contradicting fact replaces it, the user edits it, or it is forgotten. Fact ids are

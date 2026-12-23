@@ -36,7 +36,7 @@ function isInvalidKey(err: unknown): boolean {
 // https://ai.google.dev/gemini-api/docs/generate-content/api-errors
 const LIMITS: LimitRules = {
   tooLong: { codes: [], message: /input token count .*exceeds the maximum number of tokens/i },
-  noCredit: { codes: [], message: /prepayment credits are depleted/i },
+  noCredit: { codes: [], message: /prepayment credits are depleted|exceeded its monthly spending cap/i },
 };
 
 export function classifyGoogleError(err: unknown): { kind: ModelErrorKind; detail: string } {

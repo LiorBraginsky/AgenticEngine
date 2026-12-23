@@ -183,7 +183,7 @@ test("switched off in Settings during a session: the session ends quietly, once,
   } finally {
     w.close();
   }
-  expect(w.shown.at(-1)).toEqual({ state: "idle", detail: undefined });
+  expect(w.shown.at(-1)).toStrictEqual({ state: "idle", detail: undefined });
   expect(w.shown.some((s) => s.state === "error")).toBe(false);
   expect(w.settingsCalls).toEqual(["GET /settings/turns"]);
   expect(w.sockets.length).toBe(1);

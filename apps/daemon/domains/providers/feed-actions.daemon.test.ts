@@ -493,7 +493,7 @@ test("a remember's fact id never reaches the messages table, the thread mirror o
       const ids = d.returned.flat();
       expect(ids.length).toBe(3);
       const feed = await d.feed();
-      expect(feed.map((l) => l.actions?.[0]?.fact_id)).toEqual([undefined, undefined, ids[2]]);
+      expect(feed.map((l) => l.actions?.[0]?.fact_id)).toStrictEqual([undefined, undefined, ids[2]]);
       const rows = JSON.stringify(d.store.rawDb().query("SELECT * FROM messages").all());
       const mirror = readdirSync(join(dataDir, "threads")).map((f) => readFileSync(join(dataDir, "threads", f), "utf8")).join("\n");
       expect(mirror).toContain("Done.");

@@ -12,7 +12,7 @@ test("recalled ids once each, then the labelled calls in order; identical connec
       { tool: "f", outcome: "done", label: { kind: "forgot", place: "Memory", summary: "Forgot a fact" } },
       { tool: "f", outcome: "done", label: { kind: "forgot", place: "Memory", summary: "Forgot a fact" } },
     ]).map((r) => [r.kind, r.outcome, r.link, r.count]),
-  ).toEqual([
+  ).toStrictEqual([
     ["recalled", "done", "a", 1],
     ["recalled", "done", "b", 1],
     ["connector", "done", undefined, 2],

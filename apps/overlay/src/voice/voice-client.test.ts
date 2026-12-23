@@ -96,12 +96,12 @@ test("VoiceClient passes the server's close code on; an error and its own close(
   b.client.connect();
   b.fake.fire("error");
   b.fake.fire("close", { code: 1006 });
-  expect(b.codes).toEqual([undefined]);
+  expect(b.codes).toStrictEqual([undefined]);
   const c = setup();
   c.client.connect();
   c.fake.fire("open");
   c.client.close();
-  expect(c.codes).toEqual([undefined]);
+  expect(c.codes).toStrictEqual([undefined]);
 });
 
 test("VoiceClient.close() does not throw when the socket's own close does, and still ends the session once", () => {

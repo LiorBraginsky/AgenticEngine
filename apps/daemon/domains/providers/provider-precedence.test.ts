@@ -31,9 +31,15 @@ describe("opts.apiKey precedence — resolver NOT invoked when apiKey provided",
       fetch: fakeAnthropicFetch(fakeClient, {
         onApiKey: (k) => {
           keyAtNetwork = k ?? undefined;
-          resolverCalled = false;
         },
       }),
+      resolverOpts: {
+        account: "provider-precedence-test",
+        keychainGet: () => {
+          resolverCalled = true;
+          return { ok: false, reason: "missing" };
+        },
+      },
       maxRetries: 0,
     });
 

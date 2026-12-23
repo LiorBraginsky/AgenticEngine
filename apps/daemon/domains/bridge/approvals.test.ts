@@ -77,18 +77,18 @@ test("speakCommand is one-to-one: decoding the spoken words gives back the comma
       .join(" ");
   const alphabet = ["a", "b", "rf", "2", "src", "x1", "-", "--", "/", ".", " ", "space", "flag", "dot", "double", "slash", "dash"];
   let seed = 7;
-  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
-  let checked = 0;
+  const rand = (n: number) => ((seed = (seed * 48271) % 2147483647), seed % n);
+  const accepted = new Set<string>();
   for (let i = 0; i < 20000; i++) {
     let cmd = "";
     const len = 1 + rand(8);
     for (let j = 0; j < len; j++) cmd += alphabet[rand(alphabet.length)];
     const spoken = speakCommand(cmd);
     if (spoken === undefined) continue;
-    checked++;
+    accepted.add(cmd);
     expect(decode(spoken)).toBe(cmd);
   }
-  expect(checked).toBeGreaterThan(500);
+  expect(accepted.size).toBeGreaterThanOrEqual(500);
 });
 
 test("describeRequest: plain commands and paths are said verbatim; anything speech would change is refused", () => {

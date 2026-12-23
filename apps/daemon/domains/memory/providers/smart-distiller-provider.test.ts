@@ -4,6 +4,8 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "../store.js";
 import { WriteGate } from "../write-gate.js";
+import { ConsolidationHook } from "../consolidation-hook.js";
+import { registerDistiller } from "../distiller-registration.js";
 import { RuleBasedScanner } from "../scanner/memory-scanner.js";
 import {
   SmartDistillerProvider,
@@ -118,6 +120,27 @@ describe("delta distill contract (v2-03 incremental)", () => {
     expect(delta.candidateIds).toEqual([]);
     expect(delta.threadId).toBe(threadId);
 
+    store.close();
+  });
+
+  test("only the messages after the watermark reach the model, not the whole thread again", async () => {
+    const store = freshStore();
+    const { client, getCalls } = capturingClient("[]");
+    const provider = new SmartDistillerProvider(fakeAnthropicOpts(client));
+    const hook = new ConsolidationHook(store);
+    registerDistiller(hook, store, provider, new RuleBasedScanner());
+    const threadId = store.createThread();
+    store.appendMessages(threadId, [{ role: "user", content: "already distilled" }], "s1");
+    await hook.dismiss([threadId]);
+
+    store.appendMessages(threadId, [{ role: "user", content: "new since then" }], "s2");
+    await provider.distill(store, threadId);
+
+    const sent = getCalls().map((c) => wireText((c["messages"] as Array<{ content: string }>).at(-1)?.content));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("already distilled");
+    expect(sent[1]).toContain("new since then");
+    expect(sent[1]).not.toContain("already distilled");
     store.close();
   });
 

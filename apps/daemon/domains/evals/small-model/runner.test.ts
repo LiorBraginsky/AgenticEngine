@@ -163,6 +163,17 @@ describe("small-model eval", () => {
     };
     const runs = await runEval([{ label: "broken", client: broken }], [byId("small-talk")], 1);
     expect(runs[0]!.pass).toBe(false);
+
+    const unreadable: ModelClient = {
+      get ref(): ModelClient["ref"] {
+        throw new Error("no model behind this client");
+      },
+      capabilities: broken.capabilities,
+      stream: broken.stream,
+    };
+    const both = await runEval([{ label: "unreadable", client: unreadable }, { label: "fine", client: scripted([() => text("Hello! All good.")]) }], [byId("small-talk")], 1);
+    expect(both.map((r) => [r.model, r.pass])).toEqual([["unreadable", false], ["fine", true]]);
+    expect(both[0]!.outcome).toMatchObject({ ok: false, error: "no model behind this client" });
   });
 
   test("earlier turns of the thread reach the model after the facts", async () => {

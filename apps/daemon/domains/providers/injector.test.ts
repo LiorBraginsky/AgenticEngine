@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,6 +61,7 @@ describe("buildInjector", () => {
     const memoryActionPort = freshMemoryActionPort();
     const active = buildInjector({ LLM_PROVIDER: "anthropic-api" }, { memoryActionPort });
     expect(active.id).toBe("llm");
+    expect(active.supportsMemoryActions).toBe(true);
     expect(active).not.toBe(brainProvider);
   });
 
@@ -71,15 +72,26 @@ describe("buildInjector", () => {
     expect(active).toBe(mockProvider);
   });
 
-  it("(viii) a connectorToolPort alone also yields a distinct llm instance (Phase 3a D3)", () => {
+  it("(viii) a connectorToolPort alone also yields a distinct llm instance (Phase 3a D3)", async () => {
+    let listed = 0;
     const connectorToolPort = {
-      hasEnabledConnectors: () => false,
-      listTools: async () => [],
+      hasEnabledConnectors: () => true,
+      listTools: async () => {
+        listed += 1;
+        return [];
+      },
       callTool: async () => ({}),
       readResource: async () => ({}),
     };
     const active = buildInjector({ LLM_PROVIDER: "llm" }, { connectorToolPort });
     expect(active.id).toBe("llm");
     expect(active).not.toBe(brainProvider);
+    const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in this test"));
+    try {
+      await active.advance(undefined, { type: "session_start", trigger: "user", text: "hi", client_session_id: "injector-test" });
+    } finally {
+      network.mockRestore();
+    }
+    expect(listed).toBe(1);
   });
 });

@@ -58,6 +58,9 @@ test("RRF: a fact ranked #1 in BOTH legs scores 2/(60+1); tie-break is rowid DES
   const b = seedFact(store, "alpha fact two", "alpha", [1, 0, 0, 0]);
   const ranker = new HybridRanker(store, scripted({ "alpha": [1, 0, 0, 0] }), { legKFacts: 20, rrfK: 60 });
   const hits = await ranker.searchFacts("alpha", 10);
+  const first = hits[0];
+  expect(first?.legHits).toEqual({ bm25: 1, cosine: 1 });
+  expect(first?.score).toBeCloseTo(2 / 61, 10);
   const ids = hits.map((h) => h.id);
   expect(ids.indexOf(b)).toBeLessThan(ids.indexOf(a));
   store.close();

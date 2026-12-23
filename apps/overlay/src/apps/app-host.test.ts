@@ -83,6 +83,7 @@ test("mountApp: iframe is sandboxed with allow-scripts ONLY", () => {
 test("mountApp: srcdoc is set after the bridge connects, with the CSP meta first", async () => {
   const { host } = setup();
   const iframe = host.querySelector("iframe")!;
+  expect(iframe.getAttribute("srcdoc")).toBeNull();
   await waitFor(() => iframe.getAttribute("srcdoc") !== null);
   const srcdoc = iframe.getAttribute("srcdoc")!;
   expect(srcdoc.startsWith("<!doctype html><meta http-equiv=\"Content-Security-Policy\"")).toBe(true);

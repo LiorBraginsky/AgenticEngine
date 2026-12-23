@@ -121,6 +121,21 @@ test("settlePending also waits for work that a finishing piece of work started",
   expect(order).toEqual(["persist", "distill", "settled"]);
 });
 
+test("settlePending waits for the rest when one piece of work fails", async () => {
+  const pending = new Set<Promise<unknown>>();
+  const order: string[] = [];
+  const soon = () => new Promise<void>((r) => setTimeout(r, 0));
+  const failing = soon().then(soon).then(() => {
+    order.push("failed");
+    throw new Error("persist failed");
+  });
+  trackPending(pending, failing).catch(() => {});
+  void trackPending(pending, soon().then(soon).then(soon).then(soon).then(() => void order.push("distill")));
+  await settlePending(pending);
+  order.push("settled");
+  expect(order).toEqual(["failed", "distill", "settled"]);
+});
+
 test("settlePending waits for a close handler that was scheduled but had not registered its work yet", async () => {
   const pending = new Set<Promise<unknown>>();
   const order: string[] = [];

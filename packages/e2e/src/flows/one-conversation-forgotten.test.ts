@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { MemoryStore } from "../../../../apps/daemon/domains/memory/index.js";
 import { Installation, localModelSettings, type Daemon } from "../safety-net/harness.js";
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 
 const KEPT = "my sister is called Dana";
 const REDACTED = "[forgotten]";
@@ -66,9 +67,8 @@ beforeAll(async () => {
   }
 
   const d2 = await inst.start();
-  const before = model.chats().length;
   const answer = await say(d2, "what do you know so far?");
-  const asked = model.chats()[before]!;
+  const asked = requestOfTurn(model.chats(), "what do you know so far?");
   const threads = await d2.api<{ threads: { title?: string | null; status?: string }[] }>("GET", "/memory/threads");
   const conversation = await d2.api<{ messages: { content: string }[] }>("GET", "/memory/conversation");
   await inst.stop();

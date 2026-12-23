@@ -22,8 +22,8 @@ export interface GateDeps {
   around: () => Surroundings;
 }
 
-export type Started = { do: "run"; action: Action } | { do: "waiting" | "refused" | "not_ready" };
-export type Restarted = { do: "run"; action: Action; targetChanged: boolean } | { do: "unknown" | "not_ready" };
+export type Started = ({ do: "run" } & Prepared) | { do: "waiting" | "refused" | "not_ready" };
+export type Restarted = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "unknown" | "not_ready" };
 export type AnswerRefusal = "not_found" | "not_waiting" | "changed" | "not_offered";
 export type Answered = { ok: true; allowTool?: { connectorId: string; tool: string } } | { ok: false; error: AnswerRefusal };
 
@@ -62,7 +62,7 @@ export class Gate {
         }
         const targetChanged = step.askHash !== hashOf(step, prepared.target, null);
         this.markStarted(step, step.askHash);
-        return { do: "run", action: prepared.action, targetChanged };
+        return { do: "run", ...prepared, targetChanged };
       })
       .immediate();
   }
@@ -127,7 +127,7 @@ export class Gate {
     }
     if (step.kind === "user") store.db.query("UPDATE task_steps SET status = 'done', ended_at = ? WHERE task_id = ? AND n = ?").run(now, taskId, n);
     else this.markStarted(step, hashOf(step, prepared.target, null));
-    return { do: "run", action: prepared.action };
+    return { do: "run", ...prepared };
   }
 
   private situation(step: TaskStep, answer: TaskAnswer | null = step.answer): Parameters<typeof decide>[2] {

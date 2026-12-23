@@ -205,7 +205,7 @@ class FakeWorkerProtocol(unittest.TestCase):
         lines = self.w.until(lambda m: m.get("id") == "v")
         self.assertEqual(lines[-1], {"id": "v", "probs": [0.9]})
         self.assertFalse(any(m.get("done") for m in lines), "vad waited for the whole tts")
-        self.assertLess(len(lines), 1000, "vad waited for every chunk of the tts")
+        self.assertLess(len(lines), 500, "vad waited for every chunk of the tts")
         self.w.send({"op": "cancel", "id": "long"})
         self.w.until(lambda m: m.get("done"))
 

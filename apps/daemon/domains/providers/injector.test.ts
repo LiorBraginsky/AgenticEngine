@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,7 +86,12 @@ describe("buildInjector", () => {
     const active = buildInjector({ LLM_PROVIDER: "llm" }, { connectorToolPort });
     expect(active.id).toBe("llm");
     expect(active).not.toBe(brainProvider);
-    await active.advance(undefined, { type: "session_start", trigger: "user", text: "hi", client_session_id: "injector-test" });
+    const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in this test"));
+    try {
+      await active.advance(undefined, { type: "session_start", trigger: "user", text: "hi", client_session_id: "injector-test" });
+    } finally {
+      network.mockRestore();
+    }
     expect(listed).toBe(1);
   });
 });

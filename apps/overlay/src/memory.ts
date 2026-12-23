@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 import { createMemoryController } from "./memory/controller.js";
@@ -6,7 +7,10 @@ import { applyTheme } from "./ui/ds.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
-import { background } from "./lifecycle/background.js";
+import { background, noteBackgroundFailures } from "./lifecycle/background.js";
+import { noteEvent } from "./lifecycle/note-event.js";
+
+noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 const THREADS_URL = `${DAEMON_HTTP_BASE}/memory/threads`;
 

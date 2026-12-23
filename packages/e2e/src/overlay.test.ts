@@ -254,6 +254,25 @@ describe("background failures", () => {
       expect(report.args).toEqual({ name: "background-failed" });
     }
   }, T);
+
+  test("Settings, Memory and the corner orb report one by the same word and nothing else", async () => {
+    const breakOneTask = `(() => {
+      const shell = window.__TAURI_INTERNALS__;
+      const invoke = shell.invoke;
+      shell.invoke = (cmd, args) => cmd === "plugin:event|listen" && ["settings://focus", "presence-level"].includes(args.event)
+        ? Promise.reject(new Error("a private sentence"))
+        : invoke(cmd, args);
+      const byId = document.getElementById.bind(document);
+      document.getElementById = (id) => id === "mem-title" ? null : byId(id);
+    })();`;
+    const e = await start({ initScripts: [breakOneTask] });
+    for (const [label, page] of [["settings", "settings.html"], ["memory", "memory.html"], ["orb", "orb.html"]] as const) {
+      await e.open(label, page);
+      const reports = () => e.callsOf("note_event").filter((c) => c.from === label).map((c) => c.args);
+      await waitFor(`the report from ${label}`, () => reports().length > 0 || undefined);
+      expect(reports()).toEqual([{ name: "background-failed" }]);
+    }
+  }, T);
 });
 
 describe("settings: model", () => {

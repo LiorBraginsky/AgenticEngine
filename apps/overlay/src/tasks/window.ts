@@ -61,6 +61,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   let notStopped: readonly string[] = [];
   const offered = new Set<string>();
   const shownHash = new Map<string, string>();
+  const changed = new Set<string>();
   const announced = el("p", "tk-announced");
   announced.setAttribute("role", "status");
   const stage = el("div");
@@ -90,7 +91,11 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     ]);
     const scroller = el("div", "tk-body", [body]);
     const more = el("p", "tk-more", [SCROLL_FOR_MORE]);
-    const cue = (): void => { more.hidden = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2; };
+    const cue = (): void => {
+      more.hidden = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2;
+      if (scroller.scrollHeight > scroller.clientHeight) scroller.tabIndex = 0;
+      else scroller.removeAttribute("tabindex");
+    };
     scroller.addEventListener("scroll", cue);
     scroller.addEventListener("toggle", cue, true);
     stage.replaceChildren(el("div", "tk-card", [top, scroller, screen.kind === "card" ? more : null, foot ?? null]));
@@ -167,7 +172,9 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     const key = keyOf(task);
     const step = `${task.id} ${task.card.n}`;
     const before = shownHash.get(step);
-    const note = before === undefined || before === task.card.hash ? undefined : CHANGED;
+    if (before !== undefined && before !== task.card.hash) changed.add(key);
+    const note = changed.has(key) ? CHANGED : undefined;
+    const hadFocus = stage.contains(document.activeElement);
     shownHash.set(step, task.card.hash);
     const mode = reply?.mode ?? "auto";
     offered.add(key);
@@ -182,10 +189,17 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     screen = { kind: "card", taskId: task.id, key, mode, view };
     painted = "";
     paint(view.el, view.foot);
-    announced.textContent = view.title.textContent;
-    if (open) return view;
+    if (hadFocus) view.title.focus();
+    const announce = (): void => { announced.textContent = [note, view.title.textContent].filter((s) => s !== undefined).join(" "); };
+    if (open) {
+      announce();
+      return view;
+    }
     open = openedItself = true;
-    background(shell.show().then(view.settle, () => {
+    background(shell.show().then(() => {
+      view.settle();
+      announce();
+    }, () => {
       if (screen.kind !== "card" || screen.view !== view) return;
       open = openedItself = false;
       screen = { kind: "list" };

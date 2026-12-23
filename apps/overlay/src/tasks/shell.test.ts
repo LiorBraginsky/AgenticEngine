@@ -46,7 +46,14 @@ test("it stands in the bottom right corner and grows upwards, and keeps its bott
   state.at = { x: 1000, y: 30 };
   s.fit();
   await s.hide();
-  expect(calls).toEqual([`size ${TASKS_WIDTH} 585`, "at 1000 25", "hide"]);
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 585`, "at 1000 215", "hide"]);
+  calls.length = 0;
+  s.moved();
+  state.content = 300;
+  state.at = { x: 1000, y: 600 };
+  s.fit();
+  await s.hide();
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 300`, "at 1000 600", "hide"]);
 });
 
 test("the shell makes the same window: hidden, never focused by itself, as wide as the page believes", () => {

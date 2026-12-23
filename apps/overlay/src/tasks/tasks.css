@@ -99,7 +99,7 @@ button.tk-row:hover { background: var(--ds-sel); }
 .tk-title { margin: 10px 0 4px; font: 600 15px/1.3 var(--ds-font); overflow-wrap: anywhere; }
 .tk-empty .tk-title { font-weight: 500; }
 .tk-line, .tk-note, .tk-said { margin: 0 0 var(--ds-space-2); overflow-wrap: anywhere; }
-.tk-for, .tk-name, .tk-line-small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tk-for, .tk-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tk-more { margin: 0; padding: 6px 16px 0; border-top: 0.5px solid var(--ds-line); color: var(--ds-warn); font-size: var(--ds-text-small); }
 .tk-more[hidden] { display: none; }
 .tk-note { color: var(--ds-text-2); }

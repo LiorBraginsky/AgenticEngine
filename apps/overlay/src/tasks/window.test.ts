@@ -109,8 +109,12 @@ test("a card that changed says so and ignores presses for another half second", 
   t.set([asking(1, { hash: "hash-b" })]);
   await t.poll();
   expect(t.text()).toContain("This request changed. Please check it again.");
+  expect(t.root.querySelector('[role="status"]')?.textContent).toBe("This request changed. Please check it again. Save a file to Documents?");
   t.press('[data-answer="once"]');
   expect(t.answers).toEqual([]);
+  t.load = { kind: "ok", reply: { mode: "manual", tasks: [asking(1, { hash: "hash-b" })] } };
+  await t.poll();
+  expect(t.text()).toContain("This request changed. Please check it again.");
   await t.answer("once");
   expect(t.answers.map(([, a]) => a.hash)).toEqual(["hash-b"]);
 });

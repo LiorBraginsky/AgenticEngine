@@ -10,7 +10,7 @@ export interface CardHandlers {
   onLayoutChange?(): void;
 }
 
-const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you" };
+const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task" };
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   host.replaceChildren();

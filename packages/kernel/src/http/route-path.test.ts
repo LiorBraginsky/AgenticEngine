@@ -21,6 +21,7 @@ const bindings: Bindings<RouteId> = {
   rituals: httpBinding("rituals"),
   settings: httpBinding("settings"),
   proactive: httpBinding("proactive"),
+  tasks: httpBinding("tasks"),
   socket: {
     routes: {
       "socket.main": { data: () => "socket.main" },
@@ -64,6 +65,11 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "commitments.delete": ANY_SEGMENT,
   "commitments.update": ANY_SEGMENT,
   "proactive.item": [UUID, "ffffffff-ffff-ffff-ffff-ffffffffffff"],
+  "tasks.view": [UUID],
+  "tasks.answer": [UUID],
+  "tasks.stop": [UUID],
+  "tasks.continue": [UUID],
+  "tasks.message": [UUID],
 };
 
 describe("pathOf(id) is routed to id by the real router", () => {

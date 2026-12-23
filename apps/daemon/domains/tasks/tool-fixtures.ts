@@ -9,5 +9,5 @@ export async function use(tool: TaskTool, step: TaskStep, maxChars = 10_000, bet
   const prepared = tool.prepare(step);
   if ("refused" in prepared) return { text: `refused: ${prepared.refused}` };
   between();
-  return tool.run(step, { action: prepared.action, maxChars, signal: new AbortController().signal });
+  return tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal });
 }

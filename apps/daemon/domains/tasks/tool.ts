@@ -1,11 +1,9 @@
 import type { ModelToolDef } from "../models/index.js";
-import type { Action } from "./decide.js";
 import type { Prepared } from "./gate.js";
 import type { TaskStep } from "./store.js";
 import type { StepText } from "./texts.js";
 
-export interface ToolRun {
-  action: Action;
+export interface ToolRun extends Prepared {
   maxChars: number;
   signal: AbortSignal;
 }
@@ -24,6 +22,53 @@ export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T 
   } catch {
     return undefined;
   }
+}
+
+const FAILURES: Readonly<Record<string, string>> = {
+  EACCES: "The system does not allow this here.",
+  EPERM: "The system does not allow this here.",
+  EROFS: "This disk can only be read.",
+  ENOSPC: "The disk is full.",
+  ENAMETOOLONG: "This name is too long.",
+};
+
+function failureText(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code !== "string") throw err;
+  return FAILURES[code] ?? `The system could not do this (${code}).`;
+}
+
+export function withFailuresInWords(tool: TaskTool): TaskTool {
+  const { prepare, run, finished } = tool;
+  return {
+    ...tool,
+    prepare: (step) => {
+      try {
+        return prepare(step);
+      } catch (err) {
+        return { refused: failureText(err) };
+      }
+    },
+    run: async (step, options) => {
+      try {
+        return await run(step, options);
+      } catch (err) {
+        return { text: failureText(err) };
+      }
+    },
+    ...(finished === undefined
+      ? {}
+      : {
+          finished: (step) => {
+            try {
+              return finished(step);
+            } catch (err) {
+              failureText(err);
+              return false;
+            }
+          },
+        }),
+  };
 }
 
 export const BAD_CALL = { refused: "The call does not fit this tool. Check its fields and try again." } as const;

@@ -2,7 +2,7 @@ import { hostAddresses, pinnedGet, type HostAddress, type PinnedReply } from "@a
 import { z } from "zod";
 import { isPrivateHost, isPublicIp, pageAddress } from "./addresses.js";
 import { REFUSALS } from "./decide.js";
-import { decodePage, htmlText, type PageText } from "./page-text.js";
+import { decodePage, htmlText, linkTo, type PageText } from "./page-text.js";
 import type { StepText } from "./texts.js";
 import { BAD_CALL, part, readCall, type TaskTool } from "./tool.js";
 
@@ -25,23 +25,31 @@ const NET: PageNet = {
 
 type Fetched = { reply: PinnedReply; at: URL } | { problem: string };
 
-async function publicAddresses(url: URL, net: PageNet): Promise<HostAddress[] | undefined> {
+function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => reject(new Error("stopped"));
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+async function publicAddresses(url: URL, net: PageNet, signal: AbortSignal): Promise<HostAddress[] | undefined> {
   if (isPrivateHost(url.hostname)) return undefined;
   const literal = url.hostname.replace(/^\[|\]$/g, "");
-  const found = isPublicIp(literal) ? [{ address: literal, family: literal.includes(":") ? 6 : 4 }] : await net.resolve(url.hostname);
+  const found = isPublicIp(literal) ? [{ address: literal, family: literal.includes(":") ? 6 : 4 }] : await unlessStopped(net.resolve(url.hostname), signal);
   return found.length > 0 && found.every((a) => isPublicIp(a.address)) ? found : undefined;
 }
 
 async function follow(start: URL, net: PageNet, signal: AbortSignal): Promise<Fetched> {
   let at = start;
   for (let hop = 0; hop <= REDIRECTS_MAX; hop++) {
-    const addresses = await publicAddresses(at, net);
+    const addresses = await publicAddresses(at, net, signal);
     if (addresses === undefined) return { problem: REFUSALS.private };
-    signal.throwIfAborted();
     const reply = await net.get(at, addresses, signal);
     const location = reply.status >= 300 && reply.status < 400 ? reply.header("location") : undefined;
     if (location === undefined) return { reply, at };
-    const next = URL.canParse(location, at.href) ? pageAddress(new URL(location, at).href) : undefined;
+    const next = linkTo(location, at);
     if (next === undefined) return { problem: "The page sends to an address that cannot be opened." };
     at = next;
   }
@@ -60,10 +68,10 @@ function textOf(reply: PinnedReply, at: URL): PageText | string {
   return isHtml ? htmlText(body, at) : { text: body, urls: [] };
 }
 
-async function readPage(raw: string, offset: number, maxChars: number, net: PageNet, signal: AbortSignal): Promise<StepText> {
+async function readPage(raw: string, offset: number, maxChars: number, net: PageNet, signal: AbortSignal, timeoutMs: number): Promise<StepText> {
   const url = pageAddress(raw);
   if (url === undefined) return { text: REFUSALS.address };
-  const limited = AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]);
+  const limited = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   let fetched: Fetched;
   try {
     fetched = await follow(url, net, limited);
@@ -79,7 +87,7 @@ async function readPage(raw: string, offset: number, maxChars: number, net: Page
   return { text: `${at.href}\n\n${part(page.text + cut, offset, maxChars - at.href.length)}`, urls: [...new Set([at.href, ...page.urls])] };
 }
 
-export function pageTool(net: PageNet = NET): TaskTool {
+export function pageTool(net: PageNet = NET, timeoutMs = PAGE_TIMEOUT_MS): TaskTool {
   return {
     def: {
       name: "read_page",
@@ -98,7 +106,7 @@ export function pageTool(net: PageNet = NET): TaskTool {
     run: async (step, { action, maxChars, signal }) => {
       const call = readCall(PageCall, step);
       if (call === undefined || action.kind !== "open") return { text: BAD_CALL.refused };
-      return readPage(action.url, call.offset ?? 0, maxChars, net, signal);
+      return readPage(action.url, call.offset ?? 0, maxChars, net, signal, timeoutMs);
     },
   };
 }

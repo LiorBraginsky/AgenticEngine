@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createServer } from "node:tls";
 import { join } from "node:path";
 import { pinnedGet, type PinnedGetOptions } from "./pinned-get.js";
 
@@ -21,10 +22,15 @@ const start = (key: string, cert: string) =>
       const { pathname, search } = new URL(req.url);
       seen.push({ host: req.headers.get("host"), cookie: req.headers.get("cookie"), path: pathname + search });
       if (pathname === "/moved") return new Response(null, { status: 302, headers: { location: "/next" } });
+      if (pathname === "/long") return new Response(endless());
       if (pathname === "/hang") return new Promise<Response>(() => undefined);
       return new Response("0123456789", { headers: { "content-type": "text/plain" } });
     },
   });
+
+function endless(): ReadableStream<Uint8Array> {
+  return new ReadableStream({ pull: (out) => out.enqueue(new Uint8Array(1024)) });
+}
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "pinned-get-"));
@@ -53,6 +59,24 @@ test("connects to the given address, not to what the name leads to, and still ch
 test("keeps only the beginning of a long reply", async () => {
   const reply = await get("/", { maxBytes: 4 });
   expect([new TextDecoder().decode(reply.body), reply.cut]).toStrictEqual(["0123", true]);
+  for (const maxBytes of [1024, 64 * 1024, 100_000]) {
+    const long = await get("/long", { maxBytes });
+    expect([long.body.length, long.cut]).toStrictEqual([maxBytes, true]);
+  }
+});
+
+test("a reply that breaks off in the middle is an error, not a short page", async () => {
+  const broken = createServer({ key: readFileSync(join(dir, "k")), cert: ca }, (socket) => {
+    socket.on("error", () => undefined);
+    socket.once("data", () => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nonly this", () => socket.destroy()));
+  });
+  await new Promise<void>((ready) => broken.listen(0, "127.0.0.1", ready));
+  try {
+    const { port } = broken.address() as { port: number };
+    await expect(pinnedGet(new URL(`https://${NAME}:${port}/`), { addresses: LOCAL, headers: {}, maxBytes: 1000, signal: new AbortController().signal, ca })).rejects.toThrow();
+  } finally {
+    broken.close();
+  }
 });
 
 test("does not follow a redirect by itself", async () => {

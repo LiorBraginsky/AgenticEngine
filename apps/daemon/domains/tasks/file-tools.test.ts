@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type Database } from "@agentic/kernel";
@@ -202,13 +202,59 @@ describe("writing", () => {
 
   test("after a crash a finished write is recognised, an unfinished or doubtful one is not", async () => {
     const finished = (call: object): boolean => tools.write_file!.finished!(stepOf({ path: at("demo", "a.md"), ...call }));
-    const calls = [{ content: "whole" }, { content: "more", append: true }, { delete: true }];
-    for (const call of calls) {
+    for (const call of [{ content: "whole" }, { delete: true }]) {
       expect(finished(call)).toBe(false);
       await write(call);
       expect(finished(call)).toBe(true);
     }
-    expect(finished({ content: "2", find: "two" })).toBe(false);
+    await write({ content: "2 more" });
+    expect([finished({ content: "2", find: "two" }), finished({ content: "more", append: true }), finished({ content: "2" })]).toStrictEqual([false, false, false]);
+  });
+
+  test("a deletion done before a crash is seen again as a done deletion, not as a wrong call", async () => {
+    const step = { ...stepOf({ path: at("demo", "a.md"), delete: true }), status: "started" as const };
+    const before = tools.write_file!.prepare(step);
+    await use(tools.write_file!, step);
+    const after = tools.write_file!.prepare(step);
+    expect(after).toMatchObject({ action: { change: "delete" } });
+    expect(after).not.toStrictEqual(before);
+    expect(tools.write_file!.finished!(step)).toBe(true);
+  });
+
+  test("a change past the part the card shows still stops the write", async () => {
+    const long = "x\n".repeat(20_000);
+    for (const call of [{ content: "mine" }, { delete: true }]) {
+      writeFileSync(at("demo", "a.md"), long);
+      expect(await write(call, () => writeFileSync(at("demo", "a.md"), `${long}theirs`))).toContain("changed");
+      expect(read("demo", "a.md")).toEndWith("theirs");
+    }
+  });
+
+  test("the bytes around an edit and the file's mode stay as they were", async () => {
+    const bytes = (text: string) => new Uint8Array(Buffer.from(`\uFEFF${text}\r\nend 😀\r\n`));
+    writeFileSync(at("demo", "a.md"), bytes("two"));
+    chmodSync(at("demo", "a.md"), 0o750);
+    await write({ find: "two", content: "2" });
+    expect(new Uint8Array(readFileSync(at("demo", "a.md")))).toStrictEqual(bytes("2"));
+    expect(statSync(at("demo", "a.md")).mode & 0o777).toBe(0o750);
+  });
+
+  test("half a character, a read-only file and text in another encoding are refused", async () => {
+    writeFileSync(at("demo", "a.md"), "a😀b");
+    for (const call of [{ find: "\ud83d", content: "x" }, { content: "\ud83d" }]) expect(await write(call)).toContain("half of a character");
+    chmodSync(at("demo", "a.md"), 0o444);
+    expect(await write({ content: "x" })).toContain("read-only");
+    expect(read("demo", "a.md")).toBe("a😀b");
+    writeFileSync(at("demo", "latin"), new Uint8Array([0x63, 0xe9]));
+    expect(await run("read_file", { path: at("demo", "latin") })).toBe("This is not a text file.");
+  });
+
+  test("what the system refuses is said in words, not thrown", async () => {
+    const path = at("demo", "n".repeat(300));
+    for (const [name, call] of [["read_file", { path }], ["list_files", { path }], ["write_file", { path, content: "x" }]] as const) {
+      expect(await run(name, call)).toBe("refused: This name is too long.");
+    }
+    expect(await run("list_files", { path: at("demo") }, undefined, () => rmSync(at("demo"), { recursive: true }))).toContain("system could not");
   });
 });
 

@@ -32,8 +32,8 @@ test("writing keeps the mode, makes missing folders and leaves no temporary file
   chmodSync(at("a.sh"), 0o777);
   expect(replaceUserFile(at("a.sh"), "new", statSync(at("a.sh")).mode & 0o777)).toBe(true);
   expect([readFileSync(at("a.sh"), "utf8"), statSync(at("a.sh")).mode & 0o777]).toStrictEqual(["new", 0o777]);
-  expect(replaceUserFile(at("x", "y", "z".repeat(200)), "deep", undefined)).toBe(true);
-  expect([readdirSync(dir), readdirSync(at("x", "y"))]).toStrictEqual([["a.sh", "x"], ["z".repeat(200)]]);
+  expect(replaceUserFile(at("x", "y", "z".repeat(255)), "deep", undefined)).toBe(true);
+  expect([readdirSync(dir), readdirSync(at("x", "y"))]).toStrictEqual([["a.sh", "x"], ["z".repeat(255)]]);
 });
 
 test("writing does not touch another file that is a hard link to the same data", () => {
@@ -49,7 +49,7 @@ test("writing and deleting refuse a path that goes through a link or stands on a
   writeFileSync(at("outside", "f"), "kept");
   symlinkSync(at("outside"), at("way"));
   symlinkSync(at("outside", "f"), at("link"));
-  for (const path of ["way/f", "way/new", "link", "outside"]) expect({ path, wrote: replaceUserFile(at(path), "x", undefined) }).toStrictEqual({ path, wrote: false });
+  for (const path of ["way/f", "way/new", "way/more/new", "link", "outside"]) expect({ path, wrote: replaceUserFile(at(path), "x", undefined) }).toStrictEqual({ path, wrote: false });
   for (const path of ["way/f", "link", "outside", "none"]) expect({ path, gone: deleteUserFile(at(path)) }).toStrictEqual({ path, gone: false });
   expect([readdirSync(dir).sort(), readdirSync(at("outside")), readFileSync(at("outside", "f"), "utf8")]).toStrictEqual([["link", "outside", "way"], ["f"], "kept"]);
   expect([deleteUserFile(at("outside", "f")), readdirSync(at("outside"))]).toStrictEqual([true, []]);

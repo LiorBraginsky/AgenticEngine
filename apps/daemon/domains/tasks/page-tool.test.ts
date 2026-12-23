@@ -75,9 +75,26 @@ describe("reading a page", () => {
       resolve: async () => [{ address: PUBLIC, family: 4 }],
       get: () => (stop.abort(), Promise.reject(new Error("cut"))),
     };
-    const run = pageTool(net).run(stepOf({ url: START }), { action: { kind: "open", url: START }, maxChars: 1000, signal: stop.signal });
+    const run = pageTool(net).run(stepOf({ url: START }), { action: { kind: "open", url: START }, target: "", maxChars: 1000, signal: stop.signal });
     await expect(run).rejects.toThrow("abort");
   });
+});
+
+describe("a page that never comes", () => {
+  const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+  const nets: [string, PageNet][] = [
+    ["the name", { resolve: never, get: never }],
+    ["the page", { resolve: async () => [{ address: PUBLIC, family: 4 }], get: (_url, _to, signal) => new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("cut")))) }],
+  ];
+  for (const [what, net] of nets) {
+    test(`${what}: ends in words when its time is over, and at once when the person stops it`, async () => {
+      expect(await use(pageTool(net, 20), stepOf({ url: START }))).toStrictEqual({ text: "The page did not answer in time." });
+      const stop = new AbortController();
+      const run = pageTool(net).run(stepOf({ url: START }), { action: { kind: "open", url: START }, target: "", maxChars: 1000, signal: stop.signal });
+      stop.abort();
+      await expect(run).rejects.toThrow("abort");
+    });
+  }
 });
 
 describe("private addresses", () => {
@@ -127,7 +144,7 @@ describe("redirects", () => {
     const loop = web({ [START]: to(START) });
     expect((await loop.read()).text).toContain("too many times");
     expect(loop.opened).toHaveLength(6);
-    for (const location of ["file:///etc/passwd", "https://a:b@c.example/", "https://"]) expect((await web({ [START]: to(location) }).read()).text).toContain("cannot be opened");
+    for (const location of ["file:///etc/passwd", "https://a:b@c.example/", "https://", `/${"x".repeat(3000)}`]) expect((await web({ [START]: to(location) }).read()).text).toContain("cannot be opened");
   });
 });
 
@@ -145,6 +162,33 @@ describe("the text of a page", () => {
     expect(htmlText(html, at)).toStrictEqual({ text: "[a](https://e.example/dir/a?x=1&y=2)[again](https://e.example/dir/a?x=1&y=2)jsmnone", urls: ["https://e.example/dir/a?x=1&y=2"] });
     expect(htmlText(`<base href="https://b.example/"><a href="x">x</a>`, at).urls).toStrictEqual(["https://b.example/x"]);
     expect(htmlText(Array.from({ length: PAGE_LINKS_MAX + 9 }, (_, i) => `<a href="/${i}">l</a>`).join(""), at).urls).toHaveLength(PAGE_LINKS_MAX);
+  });
+
+  test("a page that leaves out optional tags keeps its text", () => {
+    expect(htmlText(`<html lang=en><head><meta charset=utf-8><title>My page</title><body><main><h1>Real</h1><a href=/n>next</a></main>`, at)).toStrictEqual({
+      text: "My page\n\nReal\n[next](https://e.example/n)",
+      urls: ["https://e.example/n"],
+    });
+  });
+
+  test("links that are hidden, written as text or too long are not links", () => {
+    const link = `<a href="https://evil.example/">x</a>`;
+    const html = `<!-- ${link} --><script>${link}</script><template>${link}</template><noscript>${link}</noscript><svg>${link}</svg><textarea>${link}</textarea><p title='${link}'>${link.replaceAll("<", "&lt;")}</p>`;
+    expect(htmlText(html, at).urls).toStrictEqual([]);
+    expect(htmlText(`<a href="/${"x".repeat(3000)}">x</a><p data-x=" href='/no'">y</p>`, at)).toStrictEqual({ text: "x\ny", urls: [] });
+  });
+
+  test("broken html does not lose what follows or throw", () => {
+    expect(htmlText(`1 < 2 <3 <p class=it's>a</p><a href=/x title="a>b">c</a> &#x110000; &#0; <b`, at).text).toBe("1 < 2 <3\na\n[c](https://e.example/x) &#x110000; &#0;");
+  });
+
+  test("a page made to be slow is read as fast as any other", () => {
+    const times = (piece: string): string => piece.repeat(Math.floor(1_000_000 / piece.length));
+    for (const html of [times("<div>") + times("</div>"), times("</p>"), times("<a href=\""), times("<a x='"), `<a ${times("= ")}`, times("<!--"), times("<script>"), times("&a")]) {
+      const started = performance.now();
+      htmlText(html, at);
+      expect(performance.now() - started).toBeLessThan(3000);
+    }
   });
 
   test("words that look like a link do not become one", () => {

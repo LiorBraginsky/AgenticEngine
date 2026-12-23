@@ -52,7 +52,6 @@ export function pinnedGet(url: URL, { addresses, headers, maxBytes, signal, ca }
         };
         res.on("data", (chunk: Buffer) => {
           const room = maxBytes - total;
-          if (room <= 0) return;
           chunks.push(chunk.subarray(0, room));
           total += Math.min(chunk.length, room);
           if (chunk.length <= room) return;

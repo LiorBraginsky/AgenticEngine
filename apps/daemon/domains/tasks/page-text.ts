@@ -2,8 +2,14 @@ import { pageAddress } from "./addresses.js";
 
 export const PAGE_LINKS_MAX = 300;
 
-const SKIPPED = "script,style,noscript,template,svg,iframe,object,head > :not(title)";
-const BLOCKS = "p,div,section,article,header,footer,nav,main,aside,ul,ol,li,table,tr,blockquote,pre,h1,h2,h3,h4,h5,h6,br,hr,title,dt,dd,form,figure";
+const ADDRESS_CHARS_MAX = 2000;
+const HIDDEN = new Set(["script", "style", "noscript", "template", "svg", "iframe", "object", "noembed", "noframes"]);
+const ONLY_TEXT = new Set(["title", "textarea", "xmp"]);
+const CELLS = new Set(["td", "th"]);
+const BLOCKS = new Set(
+  ("address article aside blockquote body br dd div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 " +
+    "head header hr li main nav ol option p pre section table textarea title tr ul").split(" "),
+);
 const NAMED: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -32,7 +38,7 @@ const NAMED: Readonly<Record<string, string>> = {
 };
 
 function decodeEntities(raw: string): string {
-  return raw.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (whole, hex?: string, decimal?: string, name?: string) => {
+  return raw.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z]{2,8}));/gi, (whole, hex?: string, decimal?: string, name?: string) => {
     if (name !== undefined) return NAMED[name] ?? whole;
     const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
@@ -56,67 +62,108 @@ export interface PageText {
   urls: string[];
 }
 
+interface Tag {
+  name: string;
+  closing: boolean;
+  attributes: string;
+  end: number;
+}
+
+function tagAt(html: string, start: number): Tag | undefined {
+  const closing = html[start + 1] === "/";
+  const from = start + (closing ? 2 : 1);
+  if (!/[a-z]/i.test(html[from] ?? "")) return undefined;
+  let quote = "";
+  let last = "";
+  let at = from;
+  for (; at < html.length; at++) {
+    const c = html[at]!;
+    if (quote !== "") {
+      if (c === quote) quote = "";
+    } else if (c === ">") break;
+    else if ((c === '"' || c === "'") && last === "=") quote = c;
+    if (c.trim() !== "") last = c;
+  }
+  const [name = ""] = /^[^\s/>]+/.exec(html.slice(from, Math.min(at, from + 40))) ?? [];
+  return { name: name.toLowerCase(), closing, attributes: html.slice(from + name.length, at), end: at + 1 };
+}
+
+function hrefOf(attributes: string): string | undefined {
+  for (const [, name, double, single, bare] of attributes.matchAll(/([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S*)))?/g)) {
+    if (name?.toLowerCase() === "href") return double ?? single ?? bare;
+  }
+  return undefined;
+}
+
+function closingOf(html: string, name: string, from: number): number {
+  const closing = new RegExp(`</${name}(?=[\\s/>])`, "gi");
+  closing.lastIndex = from;
+  return closing.exec(html)?.index ?? html.length;
+}
+
 export function htmlText(html: string, address: URL): PageText {
-  let text = "";
-  let skipping = 0;
-  let base = address;
-  const links: (string | undefined)[] = [];
+  const out: string[] = [];
   const urls = new Set<string>();
+  let base = address;
+  let link: string | undefined;
+  const closeLink = (): void => {
+    if (link !== undefined) out.push(`](${link})`);
+    link = undefined;
+  };
 
-  new HTMLRewriter()
-    .on(SKIPPED, {
-      element(el) {
-        if (el.selfClosing || !el.canHaveContent) return;
-        skipping++;
-        el.onEndTag(() => void skipping--);
-      },
-    })
-    .on("base[href]", {
-      element(el) {
-        base = linkTo(el.getAttribute("href"), address) ?? base;
-      },
-    })
-    .on(BLOCKS, {
-      element(el) {
-        text += "\n";
-        if (el.canHaveContent && !el.selfClosing) el.onEndTag(() => void (text += "\n"));
-      },
-    })
-    .on("td,th", {
-      element() {
-        text += " ";
-      },
-    })
-    .on("a[href]", {
-      element(el) {
-        if (skipping > 0) return;
-        const link = linkTo(el.getAttribute("href"), base);
-        const known = link !== undefined && (urls.has(link.href) || urls.size < PAGE_LINKS_MAX);
-        if (known) urls.add(link.href);
-        links.push(known ? link.href : undefined);
-        if (known) text += "[";
-        el.onEndTag(() => {
-          const href = links.pop();
-          if (href !== undefined) text += `](${href})`;
-        });
-      },
-    })
-    .onDocument({
-      text(chunk) {
-        if (skipping === 0) text += chunk.text;
-      },
-    })
-    .transform(html);
+  for (let at = 0; at < html.length; ) {
+    const next = html.indexOf("<", at);
+    if (next === -1) {
+      out.push(decodeEntities(html.slice(at)));
+      break;
+    }
+    out.push(decodeEntities(html.slice(at, next)));
+    if (html[next + 1] === "!" || html[next + 1] === "?") {
+      const comment = html.startsWith("<!--", next);
+      const end = html.indexOf(comment ? "-->" : ">", next + 2);
+      at = end === -1 ? html.length : end + (comment ? 3 : 1);
+      continue;
+    }
+    const tag = tagAt(html, next);
+    if (tag === undefined) {
+      out.push("<");
+      at = next + 1;
+      continue;
+    }
+    at = tag.end;
+    if (BLOCKS.has(tag.name)) out.push("\n");
+    else if (CELLS.has(tag.name)) out.push(" ");
+    if (tag.name === "a") {
+      closeLink();
+      const to = tag.closing ? undefined : linkTo(hrefOf(tag.attributes), base)?.href;
+      if (to !== undefined && (urls.has(to) || urls.size < PAGE_LINKS_MAX)) {
+        urls.add(to);
+        link = to;
+        out.push("[");
+      }
+    } else if (tag.name === "base" && !tag.closing) {
+      base = linkTo(hrefOf(tag.attributes), address) ?? base;
+    }
+    const hidden = HIDDEN.has(tag.name);
+    if (tag.closing || !(hidden || ONLY_TEXT.has(tag.name)) || (tag.name === "svg" && tag.attributes.endsWith("/"))) continue;
+    const end = closingOf(html, tag.name, at);
+    if (!hidden) out.push(decodeEntities(html.slice(at, end)));
+    at = end;
+  }
+  closeLink();
 
-  const lines = decodeEntities(text)
+  const lines = out
+    .join("")
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim());
   return { text: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), urls: [...urls] };
 }
 
-function linkTo(href: string | null, base: URL): URL | undefined {
+export function linkTo(href: string | undefined, base: URL): URL | undefined {
+  if (href === undefined || href.length > ADDRESS_CHARS_MAX) return undefined;
   try {
-    return pageAddress(new URL(decodeEntities(href ?? ""), base).href);
+    const url = pageAddress(new URL(decodeEntities(href), base).href);
+    return url !== undefined && url.href.length <= ADDRESS_CHARS_MAX ? url : undefined;
   } catch {
     return undefined;
   }

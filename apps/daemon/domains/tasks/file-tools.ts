@@ -5,7 +5,7 @@ import { lineDiff } from "./diff.js";
 import { placeOf, type Place } from "./places.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { readStepText, type StepText } from "./texts.js";
-import { BAD_CALL, part, readCall, type TaskTool } from "./tool.js";
+import { BAD_CALL, part, readCall, withFailuresInWords, type TaskTool } from "./tool.js";
 
 export const FILE_BYTES_MAX = 10 * 1024 * 1024;
 export const WRITE_CHARS_MAX = 16_000;
@@ -61,20 +61,22 @@ interface Change {
   target: string;
 }
 
-function changeOf(call: WriteCall, home: string): Change | { refused: string } {
+function changeOf(call: WriteCall, home: string, maybeDone: boolean): Change | { refused: string } {
   const place = placeOf(call.path, home);
   if (place === undefined) return NO_PLACE;
   if (place.path.toLowerCase().split("/").includes(".git")) return { refused: "Files of git itself are not written directly. Use git commands." };
   if (place.isFolder) return { refused: PROBLEMS.not_a_file };
   const file = place.exists ? readUserFile(place.path, FILE_BYTES_MAX) : undefined;
   if (file !== undefined && "problem" in file) return { refused: PROBLEMS[file.problem] };
+  if (file !== undefined && (file.mode & 0o200) === 0) return { refused: "This file is marked as read-only." };
   const target = sha(JSON.stringify([placeId(place), file === undefined ? null : sha(file.bytes)]));
   const before = file === undefined ? undefined : decoded(file.bytes);
   const change = { place, before, mode: file?.mode, target };
-  if ("delete" in call) return file === undefined ? { refused: PROBLEMS.missing } : { ...change, after: undefined };
+  if ("delete" in call) return file === undefined && !maybeDone ? { refused: PROBLEMS.missing } : { ...change, after: undefined };
   if (call.content.length > WRITE_CHARS_MAX) {
     return { refused: `One call writes at most ${WRITE_CHARS_MAX} characters. Write the first part, then add the rest with append.` };
   }
+  if (!call.content.isWellFormed() || ("find" in call && !call.find.isWellFormed())) return { refused: "The text has half of a character in it. Send it whole." };
   if ("find" in call) {
     if (file === undefined) return { refused: PROBLEMS.missing };
     if (before === undefined) return { refused: NOT_TEXT };
@@ -151,7 +153,7 @@ function writeTool(home: string): TaskTool {
   const prepare: TaskTool["prepare"] = (step) => {
     const call = readCall(WriteCall, step);
     if (call === undefined) return BAD_CALL;
-    const change = changeOf(call, home);
+    const change = changeOf(call, home, step.status === "started");
     if ("refused" in change) return change;
     const { place, before, after, target } = change;
     const kind = after === undefined ? "delete" : place.exists ? "change" : "create";
@@ -181,13 +183,12 @@ function writeTool(home: string): TaskTool {
     },
     afterCrash: "check",
     prepare,
-    run: async (step, { action }) => {
+    run: async (step, { target }) => {
       const call = readCall(WriteCall, step);
       if (call === undefined) return { text: BAD_CALL.refused };
-      const now = prepare(step);
-      if ("refused" in now) return { text: now.refused };
-      const change = changeOf(call, home);
-      if ("refused" in change || JSON.stringify(now.action) !== JSON.stringify(action)) return { text: CHANGED };
+      const change = changeOf(call, home, false);
+      if ("refused" in change) return { text: change.refused };
+      if (change.target !== target) return { text: CHANGED };
       const { path } = change.place;
       if (change.after === undefined) return { text: deleteUserFile(path) ? `Deleted ${path}` : CHANGED };
       return { text: replaceUserFile(path, change.after, change.mode) ? `Saved ${path}` : CHANGED };
@@ -195,12 +196,9 @@ function writeTool(home: string): TaskTool {
     finished: (step) => {
       const call = readCall(WriteCall, step);
       if (call === undefined) return false;
-      const place = placeOf(call.path, home);
-      if ("delete" in call) return place?.exists === false;
-      if (place === undefined || !place.exists || "find" in call) return false;
-      const file = readUserFile(place.path, FILE_BYTES_MAX);
-      const text = "problem" in file ? undefined : decoded(file.bytes);
-      return call.append === true ? text?.endsWith(call.content) === true : text === call.content;
+      const change = changeOf(call, home, true);
+      if ("refused" in change || "find" in call || ("append" in call && call.append === true)) return false;
+      return change.before === change.after && change.place.exists === (change.after !== undefined);
     },
   };
 }
@@ -229,5 +227,5 @@ function resultTool(store: TaskStore): TaskTool {
 }
 
 export function fileTools({ store, home }: FileToolsDeps): TaskTool[] {
-  return [listTool(home), readTool(home), writeTool(home), resultTool(store)];
+  return [listTool(home), readTool(home), writeTool(home), resultTool(store)].map(withFailuresInWords);
 }

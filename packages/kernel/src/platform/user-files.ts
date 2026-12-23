@@ -30,6 +30,9 @@ export function readUserFile(path: string, maxBytes: number): UserFile {
 
 export function replaceUserFile(path: string, text: string, mode: number | undefined): boolean {
   const folder = dirname(path);
+  let standing = folder;
+  while (pathEntry(standing) === undefined && dirname(standing) !== standing) standing = dirname(standing);
+  if (realPath(standing) !== standing) return false;
   mkdirSync(folder, { recursive: true });
   const temp = join(folder, `.${basename(path).slice(0, 60)}.${crypto.randomUUID()}.tmp`);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode ?? 0o666);

@@ -3,7 +3,6 @@
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts",
-    "apps/daemon/scripts/retrieval-golden.fixture.ts -> apps/daemon/domains/memory/rephrase-matrix.fixture.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approval-card.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approvals.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/naming.ts",

@@ -8,7 +8,7 @@ import { WriteGate } from "./write-gate.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { normalizeFactText } from "./providers/smart-distiller-provider.js";
-import { ANCHOR, SAME_CANONICAL, DIFFERENT_CANONICAL_RESIDUAL, NEGATIVE_CONTROLS } from "./rephrase-matrix.fixture.js";
+import { ANCHOR, SAME_CANONICAL, DIFFERENT_CANONICAL_RESIDUAL, NEGATIVE_CONTROLS } from "../../../../test-setup/fixtures/rephrase-matrix.fixture.js";
 import { encodeVector } from "./embedding/vector-codec.js";
 import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import type { EmbeddingProvider } from "./embedding/embedding-provider.js";

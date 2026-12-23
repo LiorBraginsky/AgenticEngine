@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskRefusal, TaskReply, type TaskAnswer, type TaskMode, type TaskRow } from "@agentic/contracts";
@@ -105,6 +105,15 @@ describe("starting a step", () => {
   });
 });
 
+test("a home folder reached through a link keeps its hidden folders closed", () => {
+  mkdirSync(at("real", ".ssh"), { recursive: true });
+  symlinkSync(at("real"), at("linked"));
+  gate = new Gate({ store, mode: () => mode, around: () => ({ home: at("linked"), dataDir: place(at(".engine-data")) }) });
+  const n = queue();
+  expect(start(n, () => ({ kind: "list", place: placeOf(at("linked", ".ssh"), at("linked"))! }))).toBe("refused");
+  expect(readStepText(store.step(task, n)!.output)).toStrictEqual({ text: REFUSALS.closed });
+});
+
 describe("the mode at the moment of the start", () => {
   test("Bypass switched off before the step starts brings the card back", () => {
     mode = "bypass";
@@ -187,6 +196,37 @@ describe("answering a card", () => {
     const second = queue();
     start(second, command);
     expect(press("task", { hash })).toStrictEqual({ ok: false, error: "changed" });
+  });
+
+  test("the hash of one task does not answer another task with the same call", () => {
+    const n = queue();
+    start(n, command);
+    const { hash } = card()!;
+    task = store.create({ threadId: "th", title: "B" }, { text: "brief" }, NOW).id;
+    expect(start(queue(), command)).toBe("waiting");
+    expect(press("task", { hash })).toStrictEqual({ ok: false, error: "changed" });
+  });
+
+  test("an answered card takes no second answer while the task waits on another one", () => {
+    mode = "manual";
+    allow(at("demo"));
+    const first = queue();
+    start(first, command);
+    const { hash } = card()!;
+    press("once");
+    start(queue(), command);
+    expect(press("task", { n: first, hash })).toStrictEqual({ ok: false, error: "not_waiting" });
+    expect(states(first).answer).toBe("once");
+  });
+
+  test("the order in which a tool lists its fields does not matter to the permission", () => {
+    const n = queue("write_file");
+    const swapped = (): Action => ({ ...(write() as Extract<Action, { kind: "write" }>), content: { truncated: false, text: "new" } });
+    mode = "manual";
+    allow(at("demo"));
+    start(n, () => ({ ...(swapped() as Extract<Action, { kind: "write" }>), diff: { truncated: false, text: "+new" } }));
+    press("once");
+    expect(start(n, write)).toBe("run");
   });
 
   test("Deny ends the step without running it, and the task goes on", () => {
@@ -297,6 +337,22 @@ describe("lasting permissions", () => {
     expect(allGrants(db)).toMatchObject([{ ino: place(at("demo")).folders[0]!.ino }]);
   });
 
+  test("a folder that became a link while the card was open gets no permission", () => {
+    start(queue(), command);
+    renameSync(at("demo"), at("old"));
+    symlinkSync(at("old"), at("demo"));
+    expect(press("always")).toStrictEqual({ ok: false, error: "changed" });
+    expect(allGrants(db)).toStrictEqual([]);
+  });
+
+  test("a folder moved below a link while the card was open gets no permission", () => {
+    start(queue(), () => command(false, at("demo", "sub")));
+    renameSync(at("demo"), at("old"));
+    symlinkSync(at("old"), at("demo"));
+    expect(press("always")).toStrictEqual({ ok: false, error: "changed" });
+    expect(allGrants(db)).toStrictEqual([]);
+  });
+
   test("a folder made anew at a granted path replaces the old permission and loses its internet", () => {
     allow(at("demo"), true);
     renameSync(at("demo"), at("old"));
@@ -382,10 +438,15 @@ describe("the card", () => {
     mkdirSync(at("demo", "a\u202Eb\nc"));
     allow(at("demo"));
     const n = queue();
-    start(n, () => ({ kind: "command", argv: ["echo", "a\u202Eb\u0007\nc\u200B"], cwd: place(at("demo", "a\u202Eb\nc")), internet: false }));
-    expect(card()!.ask).toMatchObject({ argv: ["echo", "a\uFFFDb\uFFFD\nc\uFFFD"], cwd: at("demo", "a\uFFFDb\uFFFDc") });
+    start(n, () => ({ kind: "command", argv: ["echo", "a\u202Eb\u0007\nc\u200B", "\u3164\u115F\u2800\u00A0 "], cwd: place(at("demo", "a\u202Eb\nc")), internet: false }));
+    expect(card()!.ask).toMatchObject({ argv: ["echo", "a\uFFFDb\uFFFD\nc\uFFFD", "\uFFFD\uFFFD\uFFFD\uFFFD "], cwd: at("demo", "a\uFFFDb\uFFFDc") });
     expect(store.step(task, n)!.ask).toContain("a\u202Eb");
   });
+});
+
+test("the text of a file on a card keeps its emoji", () => {
+  start(queue("write_file"), () => ({ ...(write() as Extract<Action, { kind: "write" }>), content: text("❤️ 👩‍💻\u202E") }));
+  expect(card()!.ask).toMatchObject({ content: { text: "❤️ 👩‍💻\uFFFD" } });
 });
 
 describe("the answer route", () => {

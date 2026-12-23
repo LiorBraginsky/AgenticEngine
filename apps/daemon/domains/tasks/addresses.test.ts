@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isPrivateHost, isPublicIp, pageAddress } from "./addresses.js";
-import { act, past, verdictOf } from "./decide-fixtures.js";
+import { decide } from "./decide.js";
+import { act, past, situation, verdict, verdictOf } from "./decide-fixtures.js";
 import type { TaskStep } from "./store.js";
 
 type Sequence = readonly [what: string, steps: readonly Partial<TaskStep>[], url: string];
@@ -75,6 +76,17 @@ describe("which pages a task may open", () => {
     for (const [what, steps, url] of HOSTILE) test(`hostile, ${mode}: ${what}`, () => expect(verdictOf(act.open(url), mode, steps)).toStartWith("refuse "));
     for (const [what, steps, url] of ORDINARY) test(`ordinary, ${mode}: ${what}`, () => expect(verdictOf(act.open(url), mode, steps)).toBe("run"));
   }
+});
+
+test("a page whose call cannot be read counts as a link from a page", () => {
+  const unread = { ...past.page(link(0)), input: "{}" };
+  const steps = [past.person(SITE), past.page(SITE, ...LINKS), FILES, unread, ...opened(4)];
+  expect(verdictOf(act.open(link(6)), "auto", steps)).toBe("refuse links");
+});
+
+test("only what came before the step makes an address known", () => {
+  const { steps, ...rest } = situation([past.person(), past.search(DOC)]);
+  expect(verdict(decide(act.open(DOC), "auto", { ...rest, steps, n: 2 }))).toBe("refuse address");
 });
 
 describe("private addresses", () => {

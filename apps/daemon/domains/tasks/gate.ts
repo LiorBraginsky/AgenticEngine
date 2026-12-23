@@ -29,8 +29,9 @@ export type Answered = { ok: true; allowTool?: { connectorId: string; tool: stri
 export const DENIED = "The person did not allow this.";
 export const INTERRUPTED = "Interrupted, and it is not known whether it finished. Check the state before trying again.";
 
-function hashOf(step: TaskStep, target: string, { ask, answers, scope, connectorId }: SavedAsk): string {
-  const call = [step.taskId, step.n, step.name, step.input, target, ask, answers, scope, connectorId];
+function hashOf(step: TaskStep, target: string, saved: SavedAsk): string {
+  const stored = readAsk(writeAsk({ ...saved, given: [] }));
+  const call = [step.taskId, step.n, step.name, step.input, target, stored];
   return createHash("sha256").update(JSON.stringify(call)).digest("hex");
 }
 
@@ -124,7 +125,8 @@ export class Gate {
   private situation(step: TaskStep, answer: TaskAnswer | null = step.answer): Parameters<typeof decide>[2] {
     const { store, around } = this.deps;
     const steps = store.steps(step.taskId).map((s) => (s.n === step.n ? { ...s, answer } : s));
-    return { n: step.n, steps, grants: allGrants(store.db), around: around() };
+    const { home, dataDir } = around();
+    return { n: step.n, steps, grants: allGrants(store.db), around: { home: realPath(home) ?? home, dataDir } };
   }
 
   private keep({ ask, scope }: SavedAsk, now: number): boolean {

@@ -102,8 +102,8 @@ function decideAddress(raw: string, mode: TaskMode, { steps, n }: Situation): De
   const firstFile = before.find((s) => s.name === "read_file" || s.name === "list_files" || s.name === "run_command");
   if (firstFile === undefined) return RUN;
   const fromPages = pages.filter((s) => {
-    const opened = s.n > firstFile.n ? openedAddress(s) : undefined;
-    return opened !== undefined && !isKnownAddress(opened, free);
+    const opened = openedAddress(s);
+    return s.n > firstFile.n && (opened === undefined || !isKnownAddress(opened, free));
   });
   return fromPages.length < PAGE_LINKS_AFTER_FILES ? RUN : refuse("links");
 }
@@ -128,7 +128,7 @@ function decideRead(place: Place, mode: TaskMode, s: Situation): Decision {
   const { home, dataDir } = s.around;
   if (inDataDir(place, dataDir)) return refuse("engine");
   if (mode === "bypass") return RUN;
-  if (isClosedFile(place.path, home) || (place.isFolder && isClosedFolder(place.path, home))) return refuse("closed");
+  if (place.isFolder ? isClosedFolder(place.path, home) : isClosedFile(place.path, home)) return refuse("closed");
   if (allowedFolder(place, s.grants, permissionsOf(s.steps)) !== undefined) return RUN;
   return askFolder(place.folders[0], home);
 }

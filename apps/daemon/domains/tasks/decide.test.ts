@@ -17,6 +17,7 @@ const START = "ask start: deny/once";
 const CLOSED = "refuse closed";
 const ENGINE = "refuse engine";
 const PRIVATE = "refuse private";
+const CLOUD = `${HOME}/Library/CloudStorage/Box`;
 const KNOWN = [past.person("https://known.example/a/b?q=1")];
 
 const TABLE: readonly Row[] = [
@@ -68,6 +69,10 @@ const TABLE: readonly Row[] = [
   ["listing the disk", act.list("/"), CLOSED, CLOSED, "run"],
   ["listing the home folder", act.list(HOME), CLOSED, CLOSED, "run"],
   ["listing the folder above home", act.list("/Users"), CLOSED, CLOSED, "run"],
+  ["listing a granted cloud folder", act.list(CLOUD), "run", "run", "run", [grant(CLOUD)]],
+  ["listing a new cloud folder", act.list(CLOUD), FOLDER, FOLDER, "run"],
+  ["listing a granted disk", act.list("/Volumes/Disk"), "run", "run", "run", [grant("/Volumes/Disk")]],
+  ["reading a file on a granted disk", act.read("/Volumes/Disk/a"), "run", "run", "run", [grant("/Volumes/Disk")]],
   ["reading in the Library", act.read(`${HOME}/Library/Mail/x`), CLOSED, CLOSED, "run"],
   ["writing into the Library", act.write(`${HOME}/Library/LaunchAgents/x.plist`, "create"), CLOSED, CLOSED, "run"],
   ["reading a hidden folder", act.read(`${HOME}/.ssh/id`), CLOSED, CLOSED, "run"],
@@ -138,6 +143,15 @@ describe("what a permission covers", () => {
   test("Manual: a permission given once covers no later action", () => {
     expect(verdictOf(act.command(DEMO), "manual", [past.answered(command, folderAt(DEMO), "once")], IN_DEMO)).toBe(COMMAND);
     expect(verdictOf(act.write(`${DEMO}/a`), "manual", [past.answered(change, folderAt(DEMO), "once")], IN_DEMO)).toBe(CHANGE);
+  });
+
+  test("a permission for commands, changes or the internet does not open the folder itself", () => {
+    const internet: TaskAsk = { kind: "internet", folder: DEMO, lasting: false };
+    for (const ask of [command, change, internet]) expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered(ask, folderAt(DEMO), "task")])).toBe(FOLDER);
+  });
+
+  test("a file permission ends when its folder was replaced", () => {
+    expect(verdictOf(act.write(report), "auto", [past.answered(file(report), { path: report, ino: 1 }, "once")])).toBe(FILE);
   });
 
   test("a permission given by an earlier card of the same step still holds", () => {

@@ -2,12 +2,14 @@ import type { TaskAsk, TaskCard } from "@agentic/contracts";
 import { readAsk } from "./saved.js";
 import type { TaskStep } from "./store.js";
 
-const HIDDEN_IN_TEXT = /(?![\n\t])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
-const HIDDEN_IN_NAME = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+const HIDDEN_IN_TEXT = /(?![\n\t\u200D\uFE0F])[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\u2028\u2029\u2800]/gu;
+const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800]/gu;
+const HIDDEN_IN_ARGUMENT = /(?![\n\t ])[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800]/gu;
 const VISIBLE = "\uFFFD";
 
 const text = (s: string): string => s.replace(HIDDEN_IN_TEXT, VISIBLE);
 const name = (s: string): string => s.replace(HIDDEN_IN_NAME, VISIBLE);
+const argument = (s: string): string => s.replace(HIDDEN_IN_ARGUMENT, VISIBLE);
 const exact = <T extends { text: string }>(value: T): T => ({ ...value, text: text(value.text) });
 
 function shown(ask: TaskAsk): TaskAsk {
@@ -25,7 +27,7 @@ function shown(ask: TaskAsk): TaskAsk {
     case "change":
       return { ...ask, path: name(ask.path), folder: name(ask.folder), diff: exact(ask.diff) };
     case "command":
-      return { ...ask, argv: ask.argv.map(text), folder: name(ask.folder), cwd: name(ask.cwd) };
+      return { ...ask, argv: ask.argv.map(argument), folder: name(ask.folder), cwd: name(ask.cwd) };
   }
 }
 

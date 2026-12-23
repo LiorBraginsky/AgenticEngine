@@ -20,8 +20,3 @@ export function memDebug(
   const line = JSON.stringify({ stage, ...payload });
   console.error(`[memory-debug] ${stage} ${line}`);
 }
-
-export function previewStr(s: string, maxLen = 80): string {
-  if (s.length <= maxLen) return s;
-  return s.slice(0, maxLen);
-}

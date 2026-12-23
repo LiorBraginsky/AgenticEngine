@@ -1,4 +1,4 @@
-import type { TaskRow } from "@agentic/contracts";
+import type { TaskCard, TaskRow } from "@agentic/contracts";
 import { el } from "../ui/ds.js";
 import { agoText, lineOf, lineText } from "./words.js";
 
@@ -12,6 +12,9 @@ export function groupOf(task: TaskRow): GroupId {
   if (task.status === "waiting" || task.status === "failed") return "needs";
   return task.status === "working" ? "working" : "done";
 }
+
+export type AskingTask = TaskRow & { card: TaskCard };
+export const asks = (task: TaskRow): task is AskingTask => task.status === "waiting" && task.card !== null;
 
 export interface FoldedGroups {
   has(id: GroupId): boolean;
@@ -48,7 +51,7 @@ export interface TaskListOptions {
   tasks: readonly TaskRow[];
   now: number;
   folded: FoldedGroups;
-  onCard(task: TaskRow): void;
+  onCard(task: AskingTask): void;
 }
 
 function taskRow(task: TaskRow, { now, onCard }: TaskListOptions): HTMLElement {
@@ -60,7 +63,7 @@ function taskRow(task: TaskRow, { now, onCard }: TaskListOptions): HTMLElement {
   ];
   parts[0]?.setAttribute("aria-hidden", "true");
   let row: HTMLElement;
-  if (task.card === null) row = el("div", "tk-row", parts);
+  if (!asks(task)) row = el("div", "tk-row", parts);
   else {
     const opener = el("button", "tk-row", parts);
     opener.type = "button";

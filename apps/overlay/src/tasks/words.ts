@@ -25,7 +25,7 @@ export function costText({ usd, unknownCalls }: TaskRow["cost"], ended: boolean)
 
 const baseName = (path: string): string => nameText(path.replace(/\/+$/, "").split("/").at(-1) || path);
 const parentOf = (path: string): string => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/";
-const inHome = (folder: string): boolean => /^\/Users\/[^/]+\/[^/]+\/?$/.test(folder);
+const inHome = (folder: string): boolean => /^\/Users\/(?!Shared\/)[^/]+\/[^/]+\/?$/.test(folder);
 const placeOf = (folder: string): string[] => (inHome(folder) ? [] : [`In ${nameText(parentOf(folder))}`]);
 
 function toolName(tool: string, connector: string): string {
@@ -38,7 +38,13 @@ function toolName(tool: string, connector: string): string {
 const CHANGES = { create: "Create", change: "Change", delete: "Delete" } as const;
 
 const SAFE_WORD = /^[\w@%+=:,./-]+$/;
-const commandText = (argv: readonly string[]): string => argv.map((a) => (SAFE_WORD.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`)).join(" ");
+const ESCAPES: Readonly<Record<string, string>> = { "\n": "\\n", "\t": "\\t", "'": "\\'", "\\": "\\\\" };
+
+function wordText(word: string): string {
+  if (SAFE_WORD.test(word)) return word;
+  return /[\n\t]/.test(word) ? `$'${word.replace(/[\n\t'\\]/g, (c) => ESCAPES[c] ?? c)}'` : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+const commandText = (argv: readonly string[]): string => argv.map(wordText).join(" ");
 
 function wants(ask: TaskAsk): string {
   switch (ask.kind) {
@@ -180,10 +186,13 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
 const ORDER: readonly TaskAnswer[] = ["deny", "always", "task", "once"];
 const LABELS: Readonly<Record<TaskAnswer, string>> = { deny: "Deny", always: "Always allow", task: "Allow for this task", once: "Allow once" };
 
-export function answerButtons(kind: TaskAsk["kind"], answers: readonly TaskAnswer[]): { answer: TaskAnswer; label: string }[] {
+export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { answer: TaskAnswer; label: string }[] {
   const label = (answer: TaskAnswer): string => {
-    if (kind === "start") return answer === "deny" ? "Don’t start" : "Start";
-    if (kind === "internet" && answer !== "deny") return "Allow";
+    if (ask.kind === "start") {
+      const verb = ask.starts === "task" ? "start" : "add";
+      return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
+    }
+    if (ask.kind === "internet" && answer !== "deny") return "Allow";
     return LABELS[answer];
   };
   return ORDER.filter((a) => answers.includes(a)).map((answer) => ({ answer, label: label(answer) }));

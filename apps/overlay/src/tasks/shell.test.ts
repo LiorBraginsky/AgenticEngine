@@ -8,6 +8,7 @@ const read = (path: string): unknown => JSON.parse(readFileSync(join(SRC_TAURI, 
 
 function shell() {
   const calls: string[] = [];
+  const state = { content: 200, at: { x: 1000, y: 500 } };
   const log = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args].join(" ")); };
   const s = createTasksShell({
     show: log("show"),
@@ -15,27 +16,37 @@ function shell() {
     setFocusable: log("focusable"),
     setSize: log("size"),
     setPosition: log("at"),
+    position: async () => state.at,
+    measure: () => ({ content: state.content, screen: 900 }),
     area: async () => ({ left: 0, top: 25, width: 1440, height: 875 }),
   });
-  return { s, calls };
+  return { s, calls, state };
 }
 
 test("the window cannot take the keyboard while it comes up, and can afterwards", async () => {
   const { s, calls } = shell();
   await s.show();
-  expect(calls.filter((c) => !c.startsWith("at"))).toEqual(["focusable false", "show", "focusable true"]);
+  expect(calls).toEqual(["focusable false", `size ${TASKS_WIDTH} 200`, "at 1044 688", "at 1044 688", "show", "focusable true"]);
 });
 
-test("it stands in the bottom right corner and grows upwards, until the person moves it", async () => {
-  const { s, calls } = shell();
-  s.fit(300, 900);
+test("it stands in the bottom right corner and grows upwards, and keeps its bottom edge on screen where the person moved it", async () => {
+  const { s, calls, state } = shell();
+  state.content = 300;
+  s.fit();
   await s.hide();
   expect(calls).toEqual([`size ${TASKS_WIDTH} 300`, "at 1044 588", "hide"]);
   calls.length = 0;
   s.moved();
-  s.fit(5000, 900);
+  state.content = 400;
+  s.fit();
   await s.hide();
-  expect(calls).toEqual([`size ${TASKS_WIDTH} 585`, "hide"]);
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 400`, "at 1000 400", "hide"]);
+  calls.length = 0;
+  state.content = 5000;
+  state.at = { x: 1000, y: 30 };
+  s.fit();
+  await s.hide();
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 585`, "at 1000 25", "hide"]);
 });
 
 test("the shell makes the same window: hidden, never focused by itself, as wide as the page believes", () => {

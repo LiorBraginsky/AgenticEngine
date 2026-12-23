@@ -6,7 +6,7 @@ import { build } from "vite";
 import { pageCsp } from "./csp.js";
 
 const OVERLAY = join(import.meta.dir, "..");
-const PAGES = { main: "index.html", widget: "widget.html", orb: "orb.html", memory: "memory.html", settings: "settings.html" };
+const PAGES = { main: "index.html", widget: "widget.html", orb: "orb.html", tasks: "tasks.html", memory: "memory.html", settings: "settings.html" };
 const built = new Map<string, string>();
 let root = "";
 

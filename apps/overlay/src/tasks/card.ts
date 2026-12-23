@@ -7,6 +7,7 @@ export const SETTLE_MS = 500;
 export interface TaskCardView {
   el: HTMLElement;
   foot: HTMLElement;
+  title: HTMLElement;
   settle(): void;
   say(text: string): void;
   release(): void;
@@ -24,9 +25,7 @@ export interface TaskCardOptions {
 const TRUNCATED = "Only the beginning is shown.";
 
 function exactText({ text, truncated }: { text: string; truncated: boolean }): Node[] {
-  const box = el("pre", "tk-code", [text]);
-  box.tabIndex = 0;
-  return [box, ...(truncated ? [el("p", "tk-note", [TRUNCATED])] : [])];
+  return [el("pre", "tk-code", [text]), ...(truncated ? [el("p", "tk-note", [TRUNCATED])] : [])];
 }
 
 export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCardOptions): TaskCardView {
@@ -38,7 +37,7 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
   said.setAttribute("role", "status");
   said.hidden = note === undefined;
 
-  const buttons = answerButtons(card.ask.kind, card.answers).map(({ answer, label }, i, all) => {
+  const buttons = answerButtons(card.ask, card.answers).map(({ answer, label }, i, all) => {
     const b = button(label, {
       ...(i === all.length - 1 && answer !== "deny" ? { kind: "primary" as const } : {}),
       onClick: () => {
@@ -60,12 +59,13 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
   fold.dataset["noDrag"] = "";
   const title = el("h2", "tk-title", [words.title]);
   title.id = "tk-card-title";
+  title.tabIndex = -1;
   const root = el("section", "tk-ask", [
     title,
     ...words.lines.map((line) => el("p", "tk-line", [line])),
     ...(words.code ? exactText(words.code) : []),
     words.folded ? el("details", "tk-folded", [fold, ...exactText(words.folded)]) : null,
-    words.forTask ? el("p", "tk-note", [`For: ${lineText(task.title)}`]) : null,
+    words.forTask ? el("p", "tk-note tk-for", [`For: ${lineText(task.title)}`]) : null,
     ...words.notes.map((line) => el("p", "tk-note", [line])),
   ]);
   const foot = el("div", "tk-answer", [said, el("div", "tk-buttons", buttons)]);
@@ -74,6 +74,7 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
   return {
     el: root,
     foot,
+    title,
     settle: () => { shownAt = now(); },
     say: (text) => {
       said.textContent = text;

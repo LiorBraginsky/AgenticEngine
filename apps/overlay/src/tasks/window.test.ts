@@ -125,6 +125,30 @@ test("an answer refused because the card changed shows the new card with the rea
   expect(t.answers.map(([, a]) => a.hash)).toEqual(["hash-a", "hash-b"]);
 });
 
+test("a question that comes back changed after its answer says so", async () => {
+  const { t } = await opened([asking(1)]);
+  t.result = { kind: "ok", task: task(1) };
+  t.set([task(1)]);
+  await t.answer("once");
+  t.set([asking(1, { hash: "hash-b" })]);
+  await t.poll();
+  expect(t.shell).toEqual(["show", "hide", "show"]);
+  expect(t.text()).toContain("This request changed. Please check it again.");
+});
+
+test("only a waiting task can ask", async () => {
+  const { t } = await opened([{ ...asking(1), status: "stopped" }]);
+  expect(t.shell).toEqual([]);
+});
+
+test("a card opened by the person takes the focus to its title, and one that came by itself is only announced", async () => {
+  const { t } = await opened([asking(1)]);
+  expect(t.root.querySelector('[role="status"]')?.textContent).toBe("Save a file to Documents?");
+  t.press('[data-do="back"]');
+  t.press(`[data-task="${idOf(1)}"]`);
+  expect(document.activeElement?.textContent).toBe("Save a file to Documents?");
+});
+
 test("an answer that did not arrive keeps the card and can be given again", async () => {
   const { t } = await opened([asking(1)]);
   t.result = { kind: "failed" };
@@ -179,9 +203,18 @@ test("Stop all asks first, stops only what still runs, and says what it could no
   t.press('[data-do="stop-all"]');
   t.stopWorks = false;
   t.press(".ds-btn-primary");
+  expect(t.stops).toEqual([]);
+  t.at += SETTLE_MS;
+  t.press(".ds-btn-primary");
   await flush();
   expect(t.stops).toEqual([idOf(1), idOf(2)]);
   expect(t.text()).toContain("Couldn’t stop 2 tasks. Try again.");
+  t.set([task(1, { status: "done" }), task(2)]);
+  await t.poll();
+  expect(t.text()).toContain("Couldn’t stop 1 task. Try again.");
+  t.set([task(1, { status: "done" }), task(2, { status: "stopped" })]);
+  await t.poll();
+  expect(t.text()).not.toContain("Couldn’t stop");
 });
 
 test("Engine out of reach: the last list stays, with a word about it", async () => {
@@ -194,7 +227,10 @@ test("Engine out of reach: the last list stays, with a word about it", async () 
 });
 
 test("Bypass is marked on the card and on the list", async () => {
-  const { t } = await opened([asking(1)], "bypass");
+  const { t } = await opened([asking(1)]);
+  expect(t.root.querySelector(".tk-tag")).toBeNull();
+  t.load = { kind: "ok", reply: { mode: "bypass", tasks: [asking(1)] } };
+  await t.poll();
   expect(t.root.querySelector(".tk-tag")?.textContent).toBe("Bypass");
   t.press('[data-do="back"]');
   expect(t.root.querySelector(".tk-tag")?.textContent).toBe("Bypass");

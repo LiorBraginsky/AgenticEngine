@@ -1,9 +1,9 @@
-import type { TaskAnswer, TaskCard, TaskRow, TasksReply } from "@agentic/contracts";
+import type { TaskAnswer, TaskMode, TaskRow, TasksReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el, icon } from "../ui/ds.js";
 import type { TasksApi } from "./api.js";
-import { renderTaskCard, type TaskCardView } from "./card.js";
-import { renderTaskList, type FoldedGroups } from "./list.js";
+import { renderTaskCard, SETTLE_MS, type TaskCardView } from "./card.js";
+import { asks, renderTaskList, type AskingTask, type FoldedGroups } from "./list.js";
 
 export const OPEN_POLL_MS = 2_000;
 export const HIDDEN_POLL_MS = 5_000;
@@ -31,15 +31,15 @@ export interface TasksWindow {
   key(name: string): boolean;
 }
 
-type Asking = TaskRow & { card: TaskCard };
-type Screen = { kind: "list" } | { kind: "stop" } | { kind: "card"; taskId: string; key: string; view: TaskCardView };
+type Screen = { kind: "list" } | { kind: "stop" } | { kind: "card"; taskId: string; key: string; mode: TaskMode; view: TaskCardView };
 
 const CHANGED = "This request changed. Please check it again.";
 const NOT_SENT = "Couldn’t send your answer. Try again.";
 const NOT_REACHED = "Engine isn’t answering. Trying again…";
 
-const keyOf = (task: Asking): string => `${task.id} ${task.card.n} ${task.card.hash}`;
-const asks = (task: TaskRow): task is Asking => task.card !== null;
+const SCROLL_FOR_MORE = "Scroll to see all of it.";
+
+const keyOf = (task: AskingTask): string => `${task.id} ${task.card.n} ${task.card.hash}`;
 const isActive = (task: TaskRow): boolean => task.status === "working" || task.status === "waiting";
 const tasksCount = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
 
@@ -58,10 +58,15 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   let timer: unknown;
   let latest = 0;
   let painted = "";
-  let listNote: string | undefined;
+  let notStopped: readonly string[] = [];
   const offered = new Set<string>();
+  const shownHash = new Map<string, string>();
+  const announced = el("p", "tk-announced");
+  announced.setAttribute("role", "status");
+  const stage = el("div");
+  root.replaceChildren(announced, stage);
 
-  const waiting = (): Asking[] => (reply?.tasks ?? []).filter(asks);
+  const waiting = (): AskingTask[] => (reply?.tasks ?? []).filter(asks);
 
   function paint(body: HTMLElement, foot?: HTMLElement): void {
     const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset : undefined;
@@ -84,15 +89,21 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
       hideButton,
     ]);
     const scroller = el("div", "tk-body", [body]);
-    root.replaceChildren(el("div", "tk-card", [top, scroller, foot ?? null]));
+    const more = el("p", "tk-more", [SCROLL_FOR_MORE]);
+    const cue = (): void => { more.hidden = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2; };
+    scroller.addEventListener("scroll", cue);
+    scroller.addEventListener("toggle", cue, true);
+    stage.replaceChildren(el("div", "tk-card", [top, scroller, screen.kind === "card" ? more : null, foot ?? null]));
     scroller.scrollTop = screen.kind === "card" ? 0 : scrolled;
+    cue();
     if (at !== undefined) [...root.querySelectorAll<HTMLElement>("[data-task], [data-group], [data-do]")].find((e) => Object.values(e.dataset).includes(at))?.focus();
   }
 
   function paintList(): void {
     const tasks = reply?.tasks ?? [];
-    const list = renderTaskList({ tasks, now: now(), folded, onCard: (t) => { if (asks(t)) showCard(t); } });
-    const note = reached ? listNote : NOT_REACHED;
+    const list = renderTaskList({ tasks, now: now(), folded, onCard: openCard });
+    const left = tasks.filter((t) => isActive(t) && notStopped.includes(t.id)).length;
+    const note = !reached ? NOT_REACHED : left > 0 ? `Couldn’t stop ${tasksCount(left)}. Try again.` : undefined;
     const body = el("div", undefined, [note === undefined ? null : el("p", "tk-said", [note]), list]);
     const next = `${reply?.mode ?? ""} ${body.innerHTML}`;
     if (next === painted) return;
@@ -107,9 +118,12 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     if (active.length === 0) return;
     screen = { kind: "stop" };
     painted = "";
+    notStopped = [];
+    const askedAt = now();
     const keep = button("Keep going", { onClick: toList });
     keep.dataset["do"] = "keep";
     const stop = button("Stop all", { kind: "primary", onClick: () => {
+      if (now() - askedAt < SETTLE_MS) return;
       keep.disabled = stop.disabled = true;
       background(stopTasks(active), "tasks/window");
     } });
@@ -122,8 +136,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
 
   async function stopTasks(active: readonly TaskRow[]): Promise<void> {
     const stopped = await Promise.all(active.map((t) => api.stop(t.id)));
-    const left = stopped.filter((ok) => !ok).length;
-    listNote = left === 0 ? undefined : `Couldn’t stop ${tasksCount(left)}. Try again.`;
+    notStopped = active.filter((_, i) => stopped[i] !== true).map((t) => t.id);
     screen = { kind: "list" };
     await refresh();
     paintList();
@@ -139,27 +152,38 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   function hide(): void {
     open = false;
     openedItself = false;
+    notStopped = [];
+    announced.textContent = "";
     screen = { kind: "list" };
     painted = "";
     background(shell.hide().then(() => { if (!open && screen.kind === "list") paintList(); }), "tasks/window");
   }
 
-  function showCard(task: Asking, note?: string): void {
+  function openCard(task: AskingTask): void {
+    showCard(task).title.focus();
+  }
+
+  function showCard(task: AskingTask): TaskCardView {
     const key = keyOf(task);
+    const step = `${task.id} ${task.card.n}`;
+    const before = shownHash.get(step);
+    const note = before === undefined || before === task.card.hash ? undefined : CHANGED;
+    shownHash.set(step, task.card.hash);
+    const mode = reply?.mode ?? "auto";
     offered.add(key);
-    listNote = undefined;
     const view = renderTaskCard({
       task,
       card: task.card,
-      mode: reply?.mode ?? "auto",
+      mode,
       ...(note === undefined ? {} : { note }),
       now,
       onAnswer: (answer) => background(send(task, view, answer), "tasks/window"),
     });
-    screen = { kind: "card", taskId: task.id, key, view };
+    screen = { kind: "card", taskId: task.id, key, mode, view };
     painted = "";
     paint(view.el, view.foot);
-    if (open) return;
+    announced.textContent = view.title.textContent;
+    if (open) return view;
     open = openedItself = true;
     background(shell.show().then(view.settle, () => {
       if (screen.kind !== "card" || screen.view !== view) return;
@@ -167,9 +191,10 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
       screen = { kind: "list" };
       offered.delete(key);
     }), "tasks/window");
+    return view;
   }
 
-  async function send(task: Asking, view: TaskCardView, answer: TaskAnswer): Promise<void> {
+  async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
     const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });
     latest += 1;
     if (result.kind === "ok" && reply !== undefined) {
@@ -191,15 +216,14 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   function settleScreen(): void {
     if (screen.kind === "stop") return;
     if (screen.kind === "card") {
-      const { taskId, key } = screen;
+      const { taskId, key, mode } = screen;
       const same = waiting().find((t) => t.id === taskId);
-      if (same !== undefined && keyOf(same) === key) return;
-      const sameStep = same !== undefined && key.startsWith(`${same.id} ${same.card.n} `);
-      if (same !== undefined) return showCard(same, sameStep ? CHANGED : undefined);
+      if (same !== undefined && keyOf(same) === key && reply?.mode === mode) return;
+      if (same !== undefined) return void showCard(same);
       screen = { kind: "list" };
     }
     const next = waiting().find((t) => !offered.has(keyOf(t)));
-    if (next !== undefined) return showCard(next);
+    if (next !== undefined) return void showCard(next);
     if (openedItself) return hide();
     paintList();
   }

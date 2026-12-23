@@ -13,11 +13,13 @@ export interface TasksWindowHandle {
   setFocusable(on: boolean): Promise<void>;
   setSize(width: number, height: number): Promise<void>;
   setPosition(x: number, y: number): Promise<void>;
-  area(): Promise<LogicalArea | null>;
+  position(): Promise<{ x: number; y: number }>;
+  area(under: "pointer" | "window"): Promise<LogicalArea | null>;
+  measure(): { content: number; screen: number };
 }
 
 export interface FittedShell extends TasksShell {
-  fit(contentHeight: number, screenHeight: number): void;
+  fit(): void;
   moved(): void;
 }
 
@@ -26,31 +28,38 @@ export function createTasksShell(win: TasksWindowHandle): FittedShell {
   let height = 0;
   let movedByHand = false;
 
-  async function place(): Promise<void> {
-    if (movedByHand) return;
-    const area = await win.area();
+  async function toCorner(): Promise<void> {
+    const area = await win.area("pointer");
     if (area === null) return;
     await win.setPosition(Math.round(area.left + area.width - TASKS_WIDTH - MARGIN), Math.round(area.top + area.height - height - MARGIN));
+  }
+
+  async function keepBottomEdge(before: number): Promise<void> {
+    const [at, area] = await Promise.all([win.position(), win.area("window")]);
+    await win.setPosition(Math.round(at.x), Math.round(Math.max(area?.top ?? 0, at.y + before - height)));
+  }
+
+  async function resize(): Promise<void> {
+    const { content, screen } = win.measure();
+    const next = clampWidgetHeight(Math.ceil(content), screen);
+    if (next === height) return;
+    const before = height;
+    height = next;
+    await win.setSize(TASKS_WIDTH, next);
+    await (movedByHand ? keepBottomEdge(before) : toCorner());
   }
 
   return {
     show: () => serial(async () => {
       movedByHand = false;
       await win.setFocusable(false);
-      await place();
+      await resize();
+      await toCorner();
       await win.show();
       await win.setFocusable(true);
     }),
     hide: () => serial(() => win.hide()),
-    fit(contentHeight, screenHeight) {
-      const next = clampWidgetHeight(Math.ceil(contentHeight), screenHeight);
-      if (next === height) return;
-      height = next;
-      background(serial(async () => {
-        await win.setSize(TASKS_WIDTH, next);
-        await place();
-      }), "tasks/shell");
-    },
+    fit: () => background(serial(resize), "tasks/shell"),
     moved: () => { movedByHand = true; },
   };
 }

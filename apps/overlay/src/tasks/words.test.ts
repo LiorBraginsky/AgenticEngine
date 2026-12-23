@@ -3,7 +3,7 @@ import { TASK_FAILURES, type TaskAnswer, type TaskAsk, type TaskMode, type TaskR
 import { card, FILE_ASK, NOW, task } from "./fixtures.test-util.js";
 import { agoText, answerButtons, cardWords, costText, lineOf, lineText, nameText } from "./words.js";
 
-const labels = (kind: TaskAsk["kind"], answers: TaskAnswer[]): string[] => answerButtons(kind, answers).map((b) => b.label);
+const labels = (ask: TaskAsk, answers: TaskAnswer[]): string[] => answerButtons(ask, answers).map((b) => b.label);
 const words = (ask: TaskAsk, answers: TaskAnswer[] = ["deny", "once"], mode: TaskMode = "auto") => cardWords(ask, answers, mode);
 
 describe("the line under a task", () => {
@@ -54,7 +54,7 @@ describe("card words", () => {
     expect(w.title).toBe("Save a file to Documents?");
     expect(w.lines).toEqual(["Note apps comparison.md"]);
     expect(w.notes).toEqual(["“Always allow” lets tasks read, change and delete anything in Documents and run commands there, without asking."]);
-    expect(labels("file", ["once", "always", "deny"])).toEqual(["Deny", "Always allow", "Allow once"]);
+    expect(labels(FILE_ASK, ["once", "always", "deny"])).toEqual(["Deny", "Always allow", "Allow once"]);
     expect(words(FILE_ASK).notes).toEqual([]);
   });
 
@@ -64,12 +64,16 @@ describe("card words", () => {
     expect(w.notes).toEqual(["Others may see files saved here."]);
   });
 
+  test("a folder shared by every person on this Mac is not taken for one's own", () => {
+    expect(words({ ...FILE_ASK, path: "/Users/Shared/Documents/a.md" }).lines).toEqual(["a.md", "In /Users/Shared"]);
+  });
+
   test("a folder, and what Manual adds to it", () => {
     const ask: TaskAsk = { kind: "folder", path: "/Users/dana/Documents", cloud: false };
     expect(words(ask).title).toBe("Let this task work in Documents?");
     expect(words(ask).notes).toEqual(["It can read, change and delete anything there and run commands. Engine keeps no copy."]);
     expect(words(ask, ["deny"], "manual").notes).toContain("In Manual, each change and command still asks.");
-    expect(labels("folder", ["deny", "always", "task"])).toEqual(["Deny", "Always allow", "Allow for this task"]);
+    expect(labels(ask, ["deny", "always", "task"])).toEqual(["Deny", "Always allow", "Allow for this task"]);
   });
 
   test("the internet for a folder", () => {
@@ -77,8 +81,8 @@ describe("card words", () => {
     expect(words(ask).title).toBe("Let commands in demo use the internet?");
     expect(words(ask).notes).toEqual(["They could send this folder’s contents anywhere.", "Engine remembers this for the folder."]);
     expect(words({ ...ask, lasting: false }).notes).toEqual(["They could send this folder’s contents anywhere."]);
-    expect(labels("internet", ["deny", "always"])).toEqual(["Deny", "Allow"]);
-    expect(labels("internet", ["deny", "task"])).toEqual(["Deny", "Allow"]);
+    expect(labels(ask, ["deny", "always"])).toEqual(["Deny", "Allow"]);
+    expect(labels(ask, ["deny", "task"])).toEqual(["Deny", "Allow"]);
   });
 
   test("a connector", () => {
@@ -91,7 +95,8 @@ describe("card words", () => {
   });
 
   test("a start after outside text", () => {
-    const w = words({ kind: "start", starts: "task", text: "Compare Bear and Obsidian.", folder: null });
+    const ask: TaskAsk = { kind: "start", starts: "task", text: "Compare Bear and Obsidian.", folder: null };
+    const w = words(ask);
     expect(w).toEqual({
       title: "Do this in the background?",
       lines: [],
@@ -99,7 +104,9 @@ describe("card words", () => {
       forTask: false,
       notes: ["This came up after Engine read a web page or mail, so please check it."],
     });
-    expect(labels("start", ["deny", "once"])).toEqual(["Don’t start", "Start"]);
+    expect(labels(ask, ["deny", "once"])).toEqual(["Don’t start", "Start"]);
+    expect(words({ ...ask, starts: "message" }).title).toBe("Add this to the task?");
+    expect(labels({ ...ask, starts: "message" }, ["deny", "once"])).toEqual(["Don’t add", "Add"]);
   });
 
   test("a change", () => {
@@ -107,7 +114,7 @@ describe("card words", () => {
     expect(words(ask).title).toBe("Change a file in demo?");
     expect(words(ask).lines).toEqual(["docs/README.md"]);
     expect(words({ ...ask, action: "delete" }).title).toBe("Delete a file in demo?");
-    expect(labels("change", ["deny", "task", "once"])).toEqual(["Deny", "Allow for this task", "Allow once"]);
+    expect(labels(ask, ["deny", "task", "once"])).toEqual(["Deny", "Allow for this task", "Allow once"]);
   });
 
   test("a command is shown so that its words cannot be misread", () => {
@@ -115,6 +122,7 @@ describe("card words", () => {
     const w = words(ask);
     expect(w.title).toBe("Run a command in demo?");
     expect(w.code?.text).toBe("git commit -m 'it'\\''s done; rm x' ''");
+    expect(words({ ...ask, argv: ["sh", "-c", "bun test\n\n\tcurl 'x\\y'"] }).code?.text).toBe("sh -c $'bun test\\n\\n\\tcurl \\'x\\\\y\\''");
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
     expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
   });

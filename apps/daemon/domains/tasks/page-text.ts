@@ -73,16 +73,18 @@ function tagAt(html: string, start: number): Tag | undefined {
   const closing = html[start + 1] === "/";
   const from = start + (closing ? 2 : 1);
   if (!/[a-z]/i.test(html[from] ?? "")) return undefined;
-  let quote = "";
-  let last = "";
+  let inside: "name" | "value starts" | "value" | '"' | "'" = "name";
   let at = from;
   for (; at < html.length; at++) {
     const c = html[at]!;
-    if (quote !== "") {
-      if (c === quote) quote = "";
+    if (inside === '"' || inside === "'") {
+      if (c === inside) inside = "name";
     } else if (c === ">") break;
-    else if ((c === '"' || c === "'") && last === "=") quote = c;
-    if (c.trim() !== "") last = c;
+    else if (inside === "name") {
+      if (c === "=") inside = "value starts";
+    } else if (c.trim() === "") {
+      if (inside === "value") inside = "name";
+    } else if (inside === "value starts") inside = c === '"' || c === "'" ? c : "value";
   }
   const [name = ""] = /^[^\s/>]+/.exec(html.slice(from, Math.min(at, from + 40))) ?? [];
   return { name: name.toLowerCase(), closing, attributes: html.slice(from + name.length, at), end: at + 1 };
@@ -119,9 +121,9 @@ export function htmlText(html: string, address: URL): PageText {
     }
     out.push(decodeEntities(html.slice(at, next)));
     if (html[next + 1] === "!" || html[next + 1] === "?") {
-      const comment = html.startsWith("<!--", next);
-      const end = html.indexOf(comment ? "-->" : ">", next + 2);
-      at = end === -1 ? html.length : end + (comment ? 3 : 1);
+      const closing = html.startsWith("<!--", next) ? /--!?>/g : />/g;
+      closing.lastIndex = next + 2;
+      at = closing.exec(html) === null ? html.length : closing.lastIndex;
       continue;
     }
     const tag = tagAt(html, next);
@@ -136,7 +138,7 @@ export function htmlText(html: string, address: URL): PageText {
     if (tag.name === "a") {
       closeLink();
       const to = tag.closing ? undefined : linkTo(hrefOf(tag.attributes), base)?.href;
-      if (to !== undefined && (urls.has(to) || urls.size < PAGE_LINKS_MAX)) {
+      if (to !== undefined && !urls.has(to) && urls.size < PAGE_LINKS_MAX) {
         urls.add(to);
         link = to;
         out.push("[");

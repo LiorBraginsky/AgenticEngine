@@ -159,7 +159,7 @@ describe("the text of a page", () => {
 
   test("links are full web addresses, once each, up to a limit", () => {
     const html = `<a href="a?x=1&amp;y=2#z">a</a><a href="/dir/a?x=1&amp;y=2">again</a><a href="javascript:x">js</a><a href="mailto:a@b.example">m</a><a>none</a>`;
-    expect(htmlText(html, at)).toStrictEqual({ text: "[a](https://e.example/dir/a?x=1&y=2)[again](https://e.example/dir/a?x=1&y=2)jsmnone", urls: ["https://e.example/dir/a?x=1&y=2"] });
+    expect(htmlText(html, at)).toStrictEqual({ text: "[a](https://e.example/dir/a?x=1&y=2)againjsmnone", urls: ["https://e.example/dir/a?x=1&y=2"] });
     expect(htmlText(`<base href="https://b.example/"><a href="x">x</a>`, at).urls).toStrictEqual(["https://b.example/x"]);
     expect(htmlText(Array.from({ length: PAGE_LINKS_MAX + 9 }, (_, i) => `<a href="/${i}">l</a>`).join(""), at).urls).toHaveLength(PAGE_LINKS_MAX);
   });
@@ -180,6 +180,15 @@ describe("the text of a page", () => {
 
   test("broken html does not lose what follows or throw", () => {
     expect(htmlText(`1 < 2 <3 <p class=it's>a</p><a href=/x title="a>b">c</a> &#x110000; &#0; <b`, at).text).toBe("1 < 2 <3\na\n[c](https://e.example/x) &#x110000; &#0;");
+  });
+
+  test("odd comments and unquoted values end where a browser ends them", () => {
+    expect(htmlText(`<!-- a --!>one<!-- b -->two<a href=/s?q=">three</a> four <b class="c">five</b>`, at).text).toBe("onetwo[three](https://e.example/s?q=%22) four five");
+  });
+
+  test("a long address repeated many times does not make the text huge", () => {
+    const html = `<base href="https://b.example/${"x".repeat(1900)}/">${"<a href=x>".repeat(20_000)}`;
+    expect(htmlText(html, at).text.length).toBeLessThan(3000);
   });
 
   test("a page made to be slow is read as fast as any other", () => {

@@ -2,7 +2,7 @@ import type { Database } from "@agentic/kernel";
 
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 60_000;
-const FORMAT = 1;
+export const FORMAT = 1;
 const BUSY_WAIT_MS = 1_000;
 
 export class ErasedText {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
 import { ErasedText } from "./erased-text.js";
+import { PeriodRecords } from "./period-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
 import type { DistilledFact } from "./memory-provider.js";
 import { normalizeFactText, dedupConnectorKey } from "./normalize-fact-text.js";
@@ -136,6 +137,7 @@ export function toFtsOrQuery(raw: string): string {
 
 export class MemoryStore {
   private readonly db: Database;
+  readonly periodRecords: PeriodRecords | null;
   private readonly erasedText: ErasedText;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
@@ -152,6 +154,7 @@ export class MemoryStore {
     this.ensureForgottenFactsCanonicalColumn();
     ensureMessageInputColumn(this.db);
     this.erasedText.cleanOldFile();
+    this.periodRecords = PeriodRecords.open(this.db);
   }
 
   setWriteObserver(fn: () => void): void {

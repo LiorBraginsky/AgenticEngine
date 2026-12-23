@@ -70,12 +70,7 @@ describe("D1 requirement 2 — remembered-section/THIS-conversation discriminato
 
 describe("D1 requirement 3 — never-claim-stateless + nothing-relevant framing", () => {
   test('MEMORY_SELF_CONCEPT instructs not to claim stateless', () => {
-    const lower = MEMORY_SELF_CONCEPT.toLowerCase();
-    const hasNeverStateless =
-      lower.includes("never claim") ||
-      lower.includes("do not claim") ||
-      lower.includes("don't claim");
-    expect(hasNeverStateless).toBe(true);
+    expect(MEMORY_SELF_CONCEPT).toContain("do NOT claim you are stateless");
   });
 
   test('MEMORY_SELF_CONCEPT contains "nothing relevant" framing for absent memories', () => {

@@ -61,6 +61,7 @@ describe("buildInjector", () => {
     const memoryActionPort = freshMemoryActionPort();
     const active = buildInjector({ LLM_PROVIDER: "anthropic-api" }, { memoryActionPort });
     expect(active.id).toBe("llm");
+    expect(active.supportsMemoryActions).toBe(true);
     expect(active).not.toBe(brainProvider);
   });
 
@@ -71,15 +72,21 @@ describe("buildInjector", () => {
     expect(active).toBe(mockProvider);
   });
 
-  it("(viii) a connectorToolPort alone also yields a distinct llm instance (Phase 3a D3)", () => {
+  it("(viii) a connectorToolPort alone also yields a distinct llm instance (Phase 3a D3)", async () => {
+    let listed = 0;
     const connectorToolPort = {
-      hasEnabledConnectors: () => false,
-      listTools: async () => [],
+      hasEnabledConnectors: () => true,
+      listTools: async () => {
+        listed += 1;
+        return [];
+      },
       callTool: async () => ({}),
       readResource: async () => ({}),
     };
     const active = buildInjector({ LLM_PROVIDER: "llm" }, { connectorToolPort });
     expect(active.id).toBe("llm");
     expect(active).not.toBe(brainProvider);
+    await active.advance(undefined, { type: "session_start", trigger: "user", text: "hi", client_session_id: "injector-test" });
+    expect(listed).toBe(1);
   });
 });

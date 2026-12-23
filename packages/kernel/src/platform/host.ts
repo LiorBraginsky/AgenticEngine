@@ -1,3 +1,4 @@
+import "./test-isolation-guard.js";
 import { homedir, tmpdir } from "node:os";
 
 export function hostEnv(): Record<string, string | undefined> {

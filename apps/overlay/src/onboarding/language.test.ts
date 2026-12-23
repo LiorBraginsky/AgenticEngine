@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { choiceDownloads, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, parseVoiceChoice, parseVoiceLanguage, recommendedVoices, voiceFor, withVoiceChoice } from "./language.js";
+import { choiceDownloads, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, parseVoiceChoice, parseVoiceLanguage, RECOMMENDED_STT, voiceFor, withVoiceChoice } from "./language.js";
 import { DEFAULT_HOTKEYS, VOICE_LANGUAGES, type EngineSettings } from "../settings/types.js";
 
 const base = {
@@ -27,12 +27,11 @@ test("withVoiceChoice sets only the picked models; with no pick the settings are
   expect(withVoiceChoice(base, { languages: ["en", "uk"], voices: {} })).toBe(base);
 });
 
-test("recommendedVoices: the default STT whatever the languages, each language's own voice; English is the only default language", () => {
+test("one recommended STT whatever the languages, each language's own voice; English is the only default language", () => {
   for (const l of VOICE_LANGUAGES) expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
   expect(DEFAULT_LANGUAGE).toBe("en");
-  expect(recommendedVoices(["en"])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: { en: "kokoro-en" } });
-  expect(recommendedVoices(["ru", "uk"])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: { ru: "qwen3-tts-ru", uk: "holos-uk" } });
-  expect(recommendedVoices([])).toEqual({ stt: "parakeet-tdt-0.6b-v3", voices: {} });
+  expect(RECOMMENDED_STT).toBe("parakeet-tdt-0.6b-v3");
+  expect([LANGUAGE_PACKS.en.tts, LANGUAGE_PACKS.ru.tts, LANGUAGE_PACKS.uk.tts]).toEqual(["kokoro-en", "qwen3-tts-ru", "holos-uk"]);
 });
 
 test("parseVoiceLanguage accepts only voice languages", () => {

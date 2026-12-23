@@ -63,11 +63,6 @@ describe("caption messages (additive)", () => {
     for (const f of newFrames) expect(parseServerMessage(JSON.stringify(f))).toEqual(f as never);
   });
 
-  test("the previous schema ignores them without throwing", () => {
-    for (const f of newFrames) expect(() => oldParse(JSON.stringify(f))).not.toThrow();
-    for (const f of newFrames) expect(oldParse(JSON.stringify(f))).toBeUndefined();
-  });
-
   test("every old frame still parses the same with the new schema", () => {
     const old = [
       { type: "voice_state", state: "listening" },

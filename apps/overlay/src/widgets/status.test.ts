@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { OFFLINE_HINT, OFFLINE_TITLE, parseRestartOutcome, renderLoader, renderStatus, restartMessage } from "./status.js";
+import { OFFLINE_HINT, OFFLINE_TITLE, parseRestartOutcome, renderStatus, restartMessage } from "./status.js";
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -7,27 +7,6 @@ function makeHost(): HTMLElement {
   document.body.appendChild(host);
   return host;
 }
-
-test("renderLoader produces a .status-loader inside the host", () => {
-  const host = makeHost();
-  renderLoader(host);
-  const loader = host.querySelector(".status-loader");
-  expect(loader).not.toBeNull();
-});
-
-test("renderLoader wraps content in .color-picker-widget dark-card chrome", () => {
-  const host = makeHost();
-  renderLoader(host);
-  const card = host.querySelector(".color-picker-widget");
-  expect(card).not.toBeNull();
-});
-
-test("renderLoader replaces previous content (host is cleared)", () => {
-  const host = makeHost();
-  renderLoader(host);
-  renderLoader(host);
-  expect(host.querySelectorAll(".color-picker-widget").length).toBe(1);
-});
 
 test("renderStatus error produces .status-card.status-error with textContent containing the message", () => {
   const host = makeHost();

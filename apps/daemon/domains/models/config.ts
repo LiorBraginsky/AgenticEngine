@@ -204,7 +204,3 @@ export function roleIsSet(role: ModelRole, env: Record<string, string | undefine
   const raw = env[ENV_VAR[role]];
   return raw !== undefined && raw !== "";
 }
-
-export function roleModelRef(role: ModelRole, env: Record<string, string | undefined>): ModelRef {
-  return roleTarget(role, env).ref;
-}

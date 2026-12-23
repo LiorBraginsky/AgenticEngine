@@ -1,6 +1,6 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, withRememberedIndex } from "../domains/providers/index.js";
-import { type ConsolidationHook, type IdleConsolidator, memDebug, previewStr, type ThreadLifecycle } from "../domains/memory/index.js";
+import { type ConsolidationHook, type IdleConsolidator, memDebug, type ThreadLifecycle } from "../domains/memory/index.js";
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
 import type { ExternalAgents } from "./features.js";
@@ -135,10 +135,10 @@ export function createSocketHandlers(deps: SocketDeps) {
       memDebug("inject", {
         threadId: turnThreadId,
         turnType: inbound.type,
-        userText: previewStr(inbound.type === "session_start" ? (inbound.text ?? "") : ""),
+        userTextLen: inbound.type === "session_start" ? (inbound.text ?? "").length : 0,
         priorContext: (priorState?.messages ?? []).map((m) => ({
           role: m.role,
-          preview: previewStr(m.content),
+          len: m.content.length,
         })),
       });
 

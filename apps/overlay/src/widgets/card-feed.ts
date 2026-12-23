@@ -15,14 +15,17 @@ function turnsOf(feed: ConversationFeed): Turn[] {
 
 export function createCardFeed(loadPage: LoadPage, feed: ConversationFeed = createConversationFeed({ loadPage })): CardFeed {
   let pending: string | undefined;
+  let storedBefore: ReadonlySet<string> | undefined;
   return {
     requestSent(prompt) {
       pending = typeof prompt === "string" ? prompt : undefined;
+      storedBefore = feed.storedIds();
     },
     textShown(content) {
-      if (pending !== undefined) feed.appendLive("user", pending);
+      if (pending !== undefined) feed.appendLive("user", pending, storedBefore);
       pending = undefined;
-      feed.appendLive("engine", content);
+      feed.appendLive("engine", content, storedBefore);
+      storedBefore = undefined;
       return turnsOf(feed);
     },
     async refresh() {
@@ -33,6 +36,7 @@ export function createCardFeed(loadPage: LoadPage, feed: ConversationFeed = crea
     },
     reset() {
       pending = undefined;
+      storedBefore = undefined;
       feed.clear();
     },
   };

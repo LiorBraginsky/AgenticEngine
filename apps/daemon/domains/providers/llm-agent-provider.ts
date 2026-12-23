@@ -19,7 +19,6 @@ import {
   type MemoryActionPort,
   type MemoryActionResult,
   type MemoryActionTurnContext,
-  previewStr,
 } from "../memory/index.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
@@ -125,7 +124,7 @@ async function dispatchTool(
   }
 }
 
-function actionInputPreview(name: string, input: unknown): string {
+function actionInputText(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
   return typeof src === "string" ? src : "";
@@ -363,7 +362,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               memDebug("search", {
                 threadId: turnCtx.threadId,
                 scope,
-                query: previewStr(query),
+                queryLen: query.length,
                 resultCount: result.results.length,
                 withheldCount: result.results.filter((r) => r.withheld).length,
               });
@@ -373,14 +372,14 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
                 tool: tu.name,
                 outcome: result.ok ? "applied" : `refused-${result.code}`,
                 ...(result.ok && result.factId !== undefined ? { factId: result.factId } : {}),
-                factPreview: previewStr(actionInputPreview(tu.name, tu.input)),
+                factLen: actionInputText(tu.name, tu.input).length,
               });
               if (tu.name === "memory_search" && !result.ok) {
                 const { scope, query } = searchDebugFields(tu.input);
                 memDebug("search", {
                   threadId: turnCtx.threadId,
                   scope,
-                  query: previewStr(query),
+                  queryLen: query.length,
                   resultCount: 0,
                   refused: result.code,
                 });

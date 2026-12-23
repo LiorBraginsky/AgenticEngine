@@ -1,11 +1,3 @@
-//! "Open at Login" (tray checkbox, off by default): a per-user LaunchAgent that opens the app
-//! when the user logs in. No crate and no capability: it is one plist file in
-//! `~/Library/LaunchAgents/`; launchd reads it at the next login. Unchecking deletes the file.
-//!
-//! Only offered for a bundled app (`…/X.app/Contents/MacOS/<exe>`): a `tauri dev` binary in
-//! `target/` must never register itself. The agent runs `/usr/bin/open <X.app>`, so the app
-//! starts through LaunchServices like a Dock click, not as a bare executable.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -109,9 +101,12 @@ pub fn refresh(home: &Path, app: &Path) -> std::io::Result<()> {
 }
 
 pub fn context() -> Option<(PathBuf, PathBuf)> {
-    let home = PathBuf::from(std::env::var("HOME").ok()?);
-    let app = bundle_of(&std::env::current_exe().ok()?)?;
-    is_stable_location(&app).then_some((home, app))
+    context_of(std::env::var("HOME").ok(), &std::env::current_exe().ok()?)
+}
+
+fn context_of(home: Option<String>, exe: &Path) -> Option<(PathBuf, PathBuf)> {
+    let app = bundle_of(exe)?;
+    is_stable_location(&app).then_some((PathBuf::from(home?), app))
 }
 
 #[cfg(test)]
@@ -137,6 +132,18 @@ mod tests {
         assert!(!is_stable_location(Path::new(
             "/private/var/folders/x/T/AppTranslocation/ABC-123/d/overlay.app"
         )));
+    }
+
+    #[test]
+    fn open_at_login_is_offered_only_to_an_installed_app() {
+        let home = || Some("/Users/l".to_string());
+        assert_eq!(
+            context_of(home(), Path::new("/Applications/overlay.app/Contents/MacOS/overlay")),
+            Some((PathBuf::from("/Users/l"), PathBuf::from("/Applications/overlay.app")))
+        );
+        assert_eq!(context_of(home(), Path::new("/repo/src-tauri/target/debug/overlay")), None);
+        assert_eq!(context_of(home(), Path::new("/Volumes/overlay/overlay.app/Contents/MacOS/overlay")), None);
+        assert_eq!(context_of(None, Path::new("/Applications/overlay.app/Contents/MacOS/overlay")), None);
     }
 
     #[test]

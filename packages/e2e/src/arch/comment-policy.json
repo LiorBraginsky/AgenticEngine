@@ -23,54 +23,9 @@
       "why": "approved"
     },
     {
-      "file": "apps/overlay/src-tauri/src/login_item.rs",
-      "text": "//! \"Open at Login\" (tray checkbox, off by default): a per-user LaunchAgent that opens the app\n//! when the user logs in. No crate and no capability: it is one plist file in\n//! `~/Library/LaunchAgents/`; launchd reads it at the next login. Unchecking deletes the file.\n//!\n//! Only offered for a bundled app (`…/X.app/Contents/MacOS/<exe>`): a `tauri dev` binary in\n//! `target/` must never register itself. The agent runs `/usr/bin/open <X.app>`, so the app\n//! starts through LaunchServices like a Dock click, not as a bare executable.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/reset.rs",
-      "text": "/// The connector accounts to delete, listed before anything is stopped or deleted. None when the\n/// Keychain cannot be listed (locked): then the reset refuses, rather than wiping the connectors'\n/// settings and leaving their tokens behind with no UI to remove them.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "/// A supervisor thread is watching the daemon (it may be in a back-off before a restart).\n/// Claimed with a swap, so at most one supervisor runs and Restart Engine never races it.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after\n/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).",
-      "why": "waits for the owner"
-    },
-    {
       "file": "apps/overlay/src-tauri/src/sidecar.rs",
       "text": "// non-unix: no mode bits",
       "why": "approved"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "/// The webview reports a first-run step it alone sees (microphone, onboarding). Only the names\n/// in `EVENT_NAMES`, only from the main and widget windows.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "// A restart that did not spawn counts too, so a daemon that cannot start gives up.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "// Clear the dead child; if the spawn below fails, the next check sees Missing.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "// The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).\n// The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and\n// runs in the data dir rather than whatever directory the app was launched from.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "apps/overlay/src-tauri/src/sidecar.rs",
-      "text": "// An inherited value (e.g. `launchctl setenv`) must not choose what the app runs.",
-      "why": "waits for the owner"
     },
     {
       "file": "apps/overlay/src/presence/avatar/blots.ts",
@@ -101,16 +56,6 @@
       "file": "apps/overlay/src/types/mcp-sdk-buffer.d.ts",
       "text": "// types only: the MCP SDK's bundled .d.ts mentions Node's Buffer, which the overlay does not have",
       "why": "approved"
-    },
-    {
-      "file": "packages/kernel/src/log/log-cap.ts",
-      "text": "// Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.",
-      "why": "waits for the owner"
-    },
-    {
-      "file": "packages/kernel/src/log/log-cap.ts",
-      "text": "// Through the open handle when there is one: a link swapped in at the path after the\n// check above can then never be the thing that is emptied.",
-      "why": "waits for the owner"
     },
     {
       "file": "packages/protocol/src/index.ts",

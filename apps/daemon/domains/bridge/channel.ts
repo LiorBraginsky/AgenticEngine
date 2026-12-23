@@ -238,8 +238,7 @@ function defaultSocket(url: string, token: string): ChannelSocket {
 
 export function daemonEndpoint(env: Record<string, string | undefined> = Bun.env): { url: string; token: string } {
   const port = parseDaemonPort(env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
-  const dataDir = env.AGENTIC_DATA_DIR ?? resolveDataDir();
-  const token = readText(join(dataDir, "auth-token")).trim();
+  const token = readText(join(resolveDataDir(env), "auth-token")).trim();
   return { url: `ws://${DAEMON_HOST}:${port}${BRIDGE_WS_PATH}`, token };
 }
 

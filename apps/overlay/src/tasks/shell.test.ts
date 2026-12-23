@@ -1,0 +1,57 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createTasksShell, TASKS_WIDTH } from "./shell.js";
+
+const SRC_TAURI = join(import.meta.dir, "../../src-tauri");
+const read = (path: string): unknown => JSON.parse(readFileSync(join(SRC_TAURI, path), "utf8"));
+
+function shell() {
+  const calls: string[] = [];
+  const log = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args].join(" ")); };
+  const s = createTasksShell({
+    show: log("show"),
+    hide: log("hide"),
+    setFocusable: log("focusable"),
+    setSize: log("size"),
+    setPosition: log("at"),
+    area: async () => ({ left: 0, top: 25, width: 1440, height: 875 }),
+  });
+  return { s, calls };
+}
+
+test("the window cannot take the keyboard while it comes up, and can afterwards", async () => {
+  const { s, calls } = shell();
+  await s.show();
+  expect(calls.filter((c) => !c.startsWith("at"))).toEqual(["focusable false", "show", "focusable true"]);
+});
+
+test("it stands in the bottom right corner and grows upwards, until the person moves it", async () => {
+  const { s, calls } = shell();
+  s.fit(300, 900);
+  await s.hide();
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 300`, "at 1044 588", "hide"]);
+  calls.length = 0;
+  s.moved();
+  s.fit(5000, 900);
+  await s.hide();
+  expect(calls).toEqual([`size ${TASKS_WIDTH} 585`, "hide"]);
+});
+
+test("the shell makes the same window: hidden, never focused by itself, as wide as the page believes", () => {
+  const { app } = read("tauri.conf.json") as { app: { windows: Record<string, unknown>[] } };
+  expect(app.windows.find((w) => w["label"] === "tasks")).toMatchObject({ url: "tasks.html", width: TASKS_WIDTH, visible: false, focus: false, focusable: false });
+});
+
+test("the window may only show, hide, size and place itself", () => {
+  const { windows, permissions } = read("capabilities/tasks.json") as { windows: string[]; permissions: string[] };
+  expect(windows).toEqual(["tasks"]);
+  expect(permissions.toSorted()).toEqual([
+    "core:default",
+    "core:window:allow-hide",
+    "core:window:allow-set-focusable",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size",
+    "core:window:allow-show",
+  ]);
+});

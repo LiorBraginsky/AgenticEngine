@@ -1,0 +1,201 @@
+import { afterEach, expect, test } from "bun:test";
+import type { TaskAnswerRequest, TaskMode, TaskRow } from "@agentic/contracts";
+import type { AnswerResult, TasksLoad } from "./api.js";
+import { SETTLE_MS } from "./card.js";
+import { asking, idOf, NOW, task } from "./fixtures.test-util.js";
+import { foldedGroups } from "./list.js";
+import { createTasksWindow, HIDDEN_POLL_MS, OFF_POLL_MS, OPEN_POLL_MS, type TasksWindow } from "./window.js";
+
+let current: TasksWindow | undefined;
+afterEach(() => {
+  current?.stop();
+  current = undefined;
+  document.body.replaceChildren();
+});
+
+const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+
+async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
+  const root = document.createElement("main");
+  document.body.appendChild(root);
+  const t = {
+    root,
+    at: NOW,
+    load: { kind: "ok", reply: { mode, tasks } } as TasksLoad,
+    set: (next: TaskRow[]) => { t.load = { kind: "ok", reply: { mode, tasks: next } }; },
+    answers: [] as [string, TaskAnswerRequest][],
+    result: { kind: "gone" } as AnswerResult,
+    stops: [] as string[],
+    stopWorks: true,
+    shell: [] as string[],
+    showWorks: true,
+    waits: [] as number[],
+    tick: undefined as (() => void) | undefined,
+    text: () => root.textContent ?? "",
+    press: (sel: string) => {
+      const b = root.querySelector<HTMLElement>(sel);
+      if (b === null) throw new Error(`no ${sel} in ${root.innerHTML}`);
+      b.click();
+    },
+    poll: async () => { t.tick?.(); await flush(); },
+    answer: async (a: string) => { t.at += SETTLE_MS; t.press(`[data-answer="${a}"]`); await flush(); },
+  };
+  current = createTasksWindow({
+    root,
+    api: {
+      load: async () => t.load,
+      answer: async (id, a) => { t.answers.push([id, a]); return t.result; },
+      stop: async (id) => { t.stops.push(id); return t.stopWorks; },
+    },
+    shell: {
+      show: async () => { t.shell.push("show"); if (!t.showWorks) throw new Error("no window"); },
+      hide: async () => { t.shell.push("hide"); },
+    },
+    folded: foldedGroups({ getItem: () => null, setItem: () => {} }),
+    now: () => t.at,
+    setTimer: (fn, ms) => { t.waits.push(ms); t.tick = fn; return 0; },
+    clearTimer: () => {},
+  });
+  current.start();
+  await flush();
+  return { t, tasks: current };
+}
+
+test("a question brings the window up by itself, without asking for the keyboard, and its answer carries the hash", async () => {
+  const { t } = await opened([asking(1)]);
+  expect(t.shell).toEqual(["show"]);
+  expect(t.text()).toContain("Save a file to Documents?");
+  expect(t.root.contains(document.activeElement)).toBe(false);
+  t.result = { kind: "ok", task: task(1) };
+  t.set([task(1)]);
+  await t.answer("once");
+  expect(t.answers).toEqual([[idOf(1), { n: 4, hash: "hash-a", answer: "once" }]]);
+  expect(t.shell).toEqual(["show", "hide"]);
+});
+
+test("a task without a question never brings the window up", async () => {
+  const { t } = await opened([task(1), task(2, { status: "failed", reason: "key" })]);
+  await t.poll();
+  expect(t.shell).toEqual([]);
+});
+
+test("tasks turned off: nothing shows and Engine is asked rarely", async () => {
+  const { t } = await opened([]);
+  t.load = { kind: "off" };
+  await t.poll();
+  expect(t.shell).toEqual([]);
+  expect(t.waits.at(-1)).toBe(OFF_POLL_MS);
+});
+
+test("the list is read every two seconds only while the window is open", async () => {
+  const { t } = await opened([asking(1)]);
+  expect(t.waits.at(-1)).toBe(OPEN_POLL_MS);
+  t.press('[data-do="hide"]');
+  await t.poll();
+  expect(t.waits.at(-1)).toBe(HIDDEN_POLL_MS);
+});
+
+test("the same question answered elsewhere leaves this window too", async () => {
+  const { t } = await opened([asking(1)]);
+  t.set([task(1)]);
+  await t.poll();
+  expect(t.shell).toEqual(["show", "hide"]);
+  expect(t.root.querySelector("[data-answer]")).toBeNull();
+});
+
+test("a card that changed says so and ignores presses for another half second", async () => {
+  const { t } = await opened([asking(1)]);
+  t.at += SETTLE_MS;
+  t.set([asking(1, { hash: "hash-b" })]);
+  await t.poll();
+  expect(t.text()).toContain("This request changed. Please check it again.");
+  t.press('[data-answer="once"]');
+  expect(t.answers).toEqual([]);
+  await t.answer("once");
+  expect(t.answers.map(([, a]) => a.hash)).toEqual(["hash-b"]);
+});
+
+test("an answer refused because the card changed shows the new card with the reason", async () => {
+  const { t } = await opened([asking(1)]);
+  t.result = { kind: "changed" };
+  t.set([asking(1, { hash: "hash-b" })]);
+  await t.answer("once");
+  expect(t.text()).toContain("This request changed. Please check it again.");
+  await t.answer("deny");
+  expect(t.answers.map(([, a]) => a.hash)).toEqual(["hash-a", "hash-b"]);
+});
+
+test("an answer that did not arrive keeps the card and can be given again", async () => {
+  const { t } = await opened([asking(1)]);
+  t.result = { kind: "failed" };
+  await t.answer("once");
+  expect(t.text()).toContain("Couldn’t send your answer. Try again.");
+  await t.answer("once");
+  expect(t.answers).toHaveLength(2);
+});
+
+test("a hidden card stays unanswered, does not come back by itself, and opens from the list", async () => {
+  const { t, tasks } = await opened([asking(1)]);
+  t.press('[data-do="back"]');
+  expect(t.text()).toContain("Needs you · 1");
+  await t.poll();
+  expect(t.text()).toContain("Needs you · 1");
+  expect(tasks.key("Escape")).toBe(true);
+  await t.poll();
+  expect(t.shell).toEqual(["show", "hide"]);
+  t.press(`[data-task="${idOf(1)}"]`);
+  expect(t.text()).toContain("Save a file to Documents?");
+  expect(t.answers).toEqual([]);
+});
+
+test("the next question follows the answered one, and its first half second is quiet too", async () => {
+  const { t } = await opened([asking(1), asking(2)]);
+  t.result = { kind: "ok", task: task(1) };
+  t.set([task(1), asking(2)]);
+  await t.answer("once");
+  t.press('[data-answer="once"]');
+  expect(t.answers.map(([id]) => id)).toEqual([idOf(1)]);
+  await t.answer("deny");
+  expect(t.answers.map(([id]) => id)).toEqual([idOf(1), idOf(2)]);
+});
+
+test("a window that could not be shown is tried again", async () => {
+  const { t } = await opened([]);
+  t.showWorks = false;
+  t.set([asking(1)]);
+  await t.poll();
+  t.showWorks = true;
+  await t.poll();
+  expect(t.shell).toEqual(["show", "show"]);
+});
+
+test("Stop all asks first, stops only what still runs, and says what it could not stop", async () => {
+  const { t } = await opened([asking(1), task(2), task(3, { status: "done" })]);
+  t.press('[data-do="back"]');
+  t.press('[data-do="stop-all"]');
+  expect(t.text()).toContain("Stop 2 tasks?You can continue them later from the same place.");
+  t.press('[data-do="keep"]');
+  expect(t.stops).toEqual([]);
+  t.press('[data-do="stop-all"]');
+  t.stopWorks = false;
+  t.press(".ds-btn-primary");
+  await flush();
+  expect(t.stops).toEqual([idOf(1), idOf(2)]);
+  expect(t.text()).toContain("Couldn’t stop 2 tasks. Try again.");
+});
+
+test("Engine out of reach: the last list stays, with a word about it", async () => {
+  const { t } = await opened([asking(1)]);
+  t.press('[data-do="back"]');
+  t.load = { kind: "unreachable" };
+  await t.poll();
+  expect(t.text()).toContain("Engine isn’t answering. Trying again…");
+  expect(t.text()).toContain("Needs you · 1");
+});
+
+test("Bypass is marked on the card and on the list", async () => {
+  const { t } = await opened([asking(1)], "bypass");
+  expect(t.root.querySelector(".tk-tag")?.textContent).toBe("Bypass");
+  t.press('[data-do="back"]');
+  expect(t.root.querySelector(".tk-tag")?.textContent).toBe("Bypass");
+});

@@ -1,5 +1,5 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
-import { background, createRouter, LOOPBACK_HOST, serve, TokenStore, Upgrade } from "@agentic/kernel";
+import { background, createRouter, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
@@ -21,11 +21,9 @@ export function requestFailed(err: unknown): Response {
   return new Response("internal error", { status: 500 });
 }
 
-export const DAEMON_HOST = LOOPBACK_HOST;
 export { DAEMON_PORT } from "@agentic/contracts";
 import { DAEMON_PORT, parseDaemonPort } from "@agentic/contracts";
 
-export { resolveDataDir } from "@agentic/kernel";
 import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
 

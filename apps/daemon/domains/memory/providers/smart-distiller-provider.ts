@@ -76,46 +76,6 @@ export interface DigestResult {
   empty: boolean;
 }
 
-export function buildDigest(store: MemoryStore): DigestResult {
-  const threads = store.listThreads();
-  const parts: string[] = [];
-  const M = SMART_DIGEST_MAX_MSGS_PER_THREAD;
-
-  for (const { thread_id } of threads) {
-    const allMessages = store.readThreadMessagesForDistill(thread_id);
-
-    const filtered = allMessages.filter(
-      (m) =>
-        m.content !== REDACTION_MARKER &&
-        !store.isMessageQuarantined(m.id) &&
-        !store.isFactTombstoned(m.id),
-    );
-
-    if (filtered.length === 0) continue;
-
-    let slice = filtered;
-    if (filtered.length > M) {
-      console.warn(
-        `[smart-distiller] thread ${thread_id}: ${filtered.length} messages exceeds limit ${M}; ` +
-          `truncating to the last ${M} messages. Some older messages will not be distilled this run.`,
-      );
-      slice = filtered.slice(-M);
-    }
-
-    const lines: string[] = [`=== thread ${thread_id} ===`];
-    for (const m of slice) {
-      lines.push(`[${m.role}|${m.id}] ${m.content}`);
-    }
-    parts.push(lines.join("\n"));
-  }
-
-  if (parts.length === 0) {
-    return { text: "", empty: true };
-  }
-
-  return { text: parts.join("\n\n"), empty: false };
-}
-
 export function extractJsonArray(raw: string): string {
   const trimmed = raw.trim();
   const first = trimmed.indexOf("[");

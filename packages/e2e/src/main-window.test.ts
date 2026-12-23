@@ -87,6 +87,30 @@ const cardPlaces = (e: Engine): { x: number; y: number }[] =>
   e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "widget")
     .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
 
+function brain(ready: () => Promise<void>, settings: Record<string, unknown> = {}): EngineOptions {
+  const fake = fakeOpenAIFetch([{ text: "Here is your answer." }]);
+  const model = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (req) => {
+      const body = await req.text();
+      await ready();
+      return fake.fetch(req.url, { method: req.method, headers: req.headers, body });
+    },
+  });
+  cleanups.push(() => model.stop(true));
+  return {
+    llmProvider: null,
+    settings: {
+      version: 1,
+      agent: "default",
+      models: { brain: "openai-compat:fake-model@fake", fast: null, memory: null },
+      endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
+      ...settings,
+    },
+  };
+}
+
 async function ask(main: Page, text: string): Promise<void> {
   const input = main.getByPlaceholder("Ask Engine anything…");
   await input.fill(text);
@@ -262,27 +286,8 @@ describe("a proactive card, from offer to close (main.ts)", () => {
 
   test("a card waits for a running turn even when nothing of that turn is on screen", async () => {
     const reply = Promise.withResolvers<void>();
-    const fake = fakeOpenAIFetch([{ text: "Here is your answer." }]);
-    const model = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: async (req) => {
-        const body = await req.text();
-        await reply.promise;
-        return fake.fetch(req.url, { method: req.method, headers: req.headers, body });
-      },
-    });
-    cleanups.push(() => { reply.resolve(); return model.stop(true); });
-    const e = await start({
-      llmProvider: null,
-      settings: {
-        version: 1,
-        agent: "default",
-        models: { brain: "openai-compat:fake-model@fake", fast: null, memory: null },
-        endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
-        ...SPEAK_FIRST.settings,
-      },
-    });
+    cleanups.push(() => reply.resolve());
+    const e = await start(brain(() => reply.promise, SPEAK_FIRST.settings));
     const main = await openMain(e);
     await pause(main);
     await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });

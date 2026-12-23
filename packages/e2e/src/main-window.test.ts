@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page, Route } from "playwright-core";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
-import { Engine, REPO_ROOT, closeBrowser, waitFor, type EngineOptions } from "./harness.js";
+import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor, type EngineOptions } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 
 const T = 60_000;
@@ -41,7 +41,7 @@ afterEach(async () => {
     await e.stop();
     expect(errors).toEqual([]);
   }
-});
+}, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
 async function start(opts: EngineOptions = {}): Promise<Engine> {

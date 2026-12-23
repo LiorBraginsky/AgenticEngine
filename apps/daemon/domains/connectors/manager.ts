@@ -19,7 +19,7 @@ import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./co
 import type { ConnectorStore } from "./store.js";
 import type { ConnectorErrorKind, ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
 
-export const CONNECT_TIMEOUT_MS = 15_000;
+const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
 export const RETRY_BACKOFF_MS = 30_000;
 export const TOOLS_DEADLINE_MS = 1_500;

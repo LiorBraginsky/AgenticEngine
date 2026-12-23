@@ -165,16 +165,10 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
     };
     let (glyph, tip) = match status {
         "connected" => ("●", "AgenticEngine — connected"),
-        "busy" => ("◐", "AgenticEngine — working…"),
         _ => ("○", "AgenticEngine — daemon unreachable"),
     };
     let _ = tray.set_title(Some(glyph));
     let _ = tray.set_tooltip(Some(tip));
-}
-
-#[tauri::command]
-fn set_tray_status(app: tauri::AppHandle, status: String) {
-    apply_tray_status(&app, &status);
 }
 
 fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
@@ -462,7 +456,6 @@ pub fn run() {
             reset::reset_engine,
             restart_daemon,
             set_pill_mode,
-            set_tray_status,
             set_window_bare,
             sidecar::note_event,
             voice_muted

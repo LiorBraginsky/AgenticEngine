@@ -148,36 +148,6 @@ html, body {
 .text-reply-content::-webkit-scrollbar-track { background: transparent; }
 .text-reply-content::-webkit-scrollbar-thumb { background: var(--ds-ctl-line); border-radius: 2px; }
 
-.status-loader-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 64px;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-.status-loader {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--ds-line);
-  border-top-color: var(--ds-text-2);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  flex-shrink: 0;
-}
-
-.status-loader-label {
-  font: 400 var(--ds-text-caption)/1 var(--ds-font);
-  color: var(--ds-text-2);
-  user-select: none;
-}
-
 .status-card {
   display: flex;
   align-items: flex-start;

@@ -406,13 +406,6 @@ export class MemoryStore {
     });
   }
 
-  isMessageTombstoned(messageId: string): boolean {
-    const row = this.db
-      .query("SELECT 1 FROM mutations WHERE target_message_id = ? AND kind = 'tombstone'")
-      .get(messageId);
-    return row !== null;
-  }
-
   tombstoneFact(provenance: string, ctx: { actor: string; authored_by: "human" | "machine" }, reason?: string): boolean {
     if (isMessageId(provenance)) {
       throw new Error(

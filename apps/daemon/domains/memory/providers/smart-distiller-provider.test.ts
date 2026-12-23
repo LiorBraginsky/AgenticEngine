@@ -9,11 +9,9 @@ import {
   SmartDistillerProvider,
   SmartDistillError,
   normalizeFactText,
-  SMART_SYSTEM_PROMPT,
   SMART_DELTA_SYSTEM_PROMPT,
   SMART_MAX_TOKENS,
   parseOps,
-  parseFacts,
 } from "./smart-distiller-provider.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
@@ -490,80 +488,8 @@ describe("v2-06 D — robust JSON-array extraction (parseOps)", () => {
   });
 });
 
-describe("v2-06 D — robust JSON-array extraction (parseFacts)", () => {
-  const goodFact = {
-    fact: "User lives in Tel Aviv",
-    provenance: "thread:abc",
-    scope: "cross-thread",
-    expiry: null,
-    confidence: 0.9,
-  };
-  const goodFactsJson = JSON.stringify([goodFact]);
-
-  test("anchored triple-fence ```json\\n[...]\\n``` — still parsed correctly", () => {
-    const wrapped = "```json\n" + goodFactsJson + "\n```";
-    const facts = parseFacts(wrapped);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-  });
-
-  test("leading single-backtick before array — tolerantly extracted", () => {
-    const wrapped = "`" + goodFactsJson + "`";
-    const facts = parseFacts(wrapped);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-  });
-
-  test("prose preamble before array — tolerantly extracted", () => {
-    const wrapped = "Here are the facts I found:\n" + goodFactsJson;
-    const facts = parseFacts(wrapped);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-  });
-
-  test("array then trailing prose — tolerantly extracted", () => {
-    const wrapped = goodFactsJson + "\n\nLet me know if you need anything else.";
-    const facts = parseFacts(wrapped);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-  });
-
-  test("clean bare array — unchanged (baseline, must still work)", () => {
-    const facts = parseFacts(goodFactsJson);
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-  });
-
-  test("genuinely non-array / non-JSON body — still throws SmartDistillError", () => {
-    expect(() => parseFacts("This is not JSON at all!")).toThrow(SmartDistillError);
-  });
-});
-
-describe("parseFacts — scope is no longer asked for (one conversation)", () => {
-  const base = { fact: "User lives in Tel Aviv", provenance: "thread:abc", expiry: null, confidence: 0.9 };
-
-  test("an answer without scope yields the fact, stored cross-thread", () => {
-    const facts = parseFacts(JSON.stringify([base]));
-    expect(facts).toHaveLength(1);
-    expect(facts[0]!.fact).toBe("User lives in Tel Aviv");
-    expect(facts[0]!.scope).toBe("cross-thread");
-  });
-
-  test("a scope the model still sends is accepted and ignored", () => {
-    const facts = parseFacts(JSON.stringify([
-      { ...base, scope: "thread-local" },
-      { ...base, fact: "User likes tea", scope: "global" },
-      { ...base, fact: "User has a cat", scope: 42 },
-    ]));
-    expect(facts.map((f) => f.fact)).toEqual(["User lives in Tel Aviv", "User likes tea", "User has a cat"]);
-    expect(facts.every((f) => f.scope === "cross-thread")).toBe(true);
-  });
-
-  test("neither distiller prompt asks the model for a scope", () => {
-    expect(SMART_SYSTEM_PROMPT).not.toContain('"scope"');
-    expect(SMART_SYSTEM_PROMPT).not.toContain("thread-local");
-    expect(SMART_DELTA_SYSTEM_PROMPT.toLowerCase()).not.toContain("scope");
-  });
+test("the distiller prompt does not ask the model for a scope", () => {
+  expect(SMART_DELTA_SYSTEM_PROMPT.toLowerCase()).not.toContain("scope");
 });
 
 test("normalizeFactText: NFKC + lowercase + strip REMEMBERED_LABEL + collapse whitespace + strip trailing punct", () => {
@@ -586,18 +512,6 @@ test("normalizeFactText: NFKC + lowercase + strip REMEMBERED_LABEL + collapse wh
 });
 
 describe("D-V6e — distiller language preservation", () => {
-  test('SMART_SYSTEM_PROMPT contains "user\'s language" instruction (case-insensitive)', () => {
-    expect(SMART_SYSTEM_PROMPT.toLowerCase()).toContain("user's language");
-  });
-
-  test('SMART_SYSTEM_PROMPT references the "fact" field in the language instruction', () => {
-    expect(SMART_SYSTEM_PROMPT.toLowerCase()).toContain('"fact"');
-  });
-
-  test('SCOPE guard: SMART_SYSTEM_PROMPT does NOT contain "canonical" as a JSON field name (that field is v2-03)', () => {
-    expect(SMART_SYSTEM_PROMPT).not.toContain('"canonical"');
-  });
-
   test('SMART_DELTA_SYSTEM_PROMPT instructs language preservation in user language', () => {
     expect(SMART_DELTA_SYSTEM_PROMPT.toLowerCase()).toContain("user");
     expect(SMART_DELTA_SYSTEM_PROMPT.toLowerCase()).toContain("language");

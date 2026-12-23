@@ -47,11 +47,6 @@ export interface DistilledFact {
   authored_by: "machine";
 }
 
-export interface DistillResult {
-  threadId: string;
-  facts: DistilledFact[];
-}
-
 export interface RetrievedSlice {
   messages: SessionMessage[];
   injectedFactIds: string[];

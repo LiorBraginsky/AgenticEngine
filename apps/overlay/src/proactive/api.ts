@@ -2,7 +2,7 @@ import type { CardEvent, Outbox, ProactiveStatus } from "@agentic/contracts";
 import { parseReply } from "@agentic/daemon-client";
 import { clientOf, reached, refusalBody, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
 
-export { CHECK_STATES, OutboxItem, ProactiveAction, ProactiveStatus } from "@agentic/contracts";
+export { OutboxItem, ProactiveAction, ProactiveStatus } from "@agentic/contracts";
 export type { CardEvent, Outbox } from "@agentic/contracts";
 
 export type ProactiveApiDeps = SettingsApiDeps;

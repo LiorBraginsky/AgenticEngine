@@ -36,7 +36,6 @@ export const ProactiveOfferSchema = z.object({
   action: ProactiveActionSchema.optional(),
 });
 export type ProactiveOffer = z.infer<typeof ProactiveOfferSchema>;
-export type ArmedTrigger = ProactiveOffer["trigger"];
 
 export interface Delivery {
   delivered: "spoken" | "card" | "dropped" | "queued";

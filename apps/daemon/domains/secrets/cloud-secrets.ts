@@ -3,7 +3,6 @@ import type { KeychainSetFn } from "./secret-store.js";
 import { testKeychain } from "./test-keychain.js";
 
 export const KEYCHAIN_SERVICE = "agentic-engine";
-export const KEYCHAIN_ACCOUNT = "ANTHROPIC_API_KEY";
 
 const FIX_COMMAND = "bun run --cwd apps/daemon keychain-set";
 

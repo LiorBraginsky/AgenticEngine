@@ -1,5 +1,6 @@
 import type { ConversationAction } from "@agentic/contracts";
 import { isHttpUrl } from "../connectors/connectors-api.js";
+import { background } from "../lifecycle/background.js";
 
 export type FeedAction = ConversationAction;
 
@@ -132,7 +133,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
       u.textContent = state === "busy" ? "Undoing…" : "Undo";
       u.disabled = state === "busy" || inFlight.has(factId);
       u.setAttribute("aria-label", `Undo: forget ${a.text ?? "this fact"}`);
-      u.addEventListener("click", () => void runUndo(key, factId));
+      u.addEventListener("click", () => background(runUndo(key, factId), "conversation/action-line"));
       li.appendChild(u);
       if (state === "error") {
         const e = document.createElement("span");

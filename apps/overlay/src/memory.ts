@@ -6,6 +6,7 @@ import { applyTheme } from "./ui/ds.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
+import { background } from "./lifecycle/background.js";
 
 const THREADS_URL = `${DAEMON_HTTP_BASE}/memory/threads`;
 
@@ -45,4 +46,4 @@ async function main(): Promise<void> {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) shown(); });
 }
 
-void main();
+background(main(), "memory");

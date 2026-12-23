@@ -51,7 +51,7 @@ export interface ModelUsage {
 
 export type ModelStopReason = "end" | "tool_use" | "max_tokens" | "other";
 
-export type ModelErrorKind = "auth" | "rate_limit" | "unavailable" | "bad_request";
+export type ModelErrorKind = "auth" | "rate_limit" | "unavailable" | "bad_request" | "too_long" | "no_credit";
 
 export type ModelEvent =
   | { type: "text"; delta: string }

@@ -4,7 +4,7 @@ import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js"
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { DistillSkippedError, SmartDistillError } from "./providers/smart-distiller-provider.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
-import { memDebug, previewStr } from "./debug-log.js";
+import { memDebug } from "./debug-log.js";
 import { applyFactOp } from "./apply-fact-op.js";
 
 async function distillOneThread(
@@ -52,9 +52,9 @@ async function distillOneThread(
     ops: delta.ops.map((op) => ({
       op: op.op,
       ...(op.targetOrdinal !== undefined ? { targetOrdinal: op.targetOrdinal } : {}),
-      ...(op.expectedTargetText !== undefined ? { why: previewStr(op.expectedTargetText) } : {}),
-      factPreview: previewStr(op.fact),
-      canonicalPreview: previewStr(op.canonical ?? ""),
+      ...(op.expectedTargetText !== undefined ? { expectedTargetLen: op.expectedTargetText.length } : {}),
+      factLen: op.fact.length,
+      canonicalLen: (op.canonical ?? "").length,
     })),
     candidateIds: delta.candidateIds,
   });
@@ -102,7 +102,7 @@ async function distillOneThread(
         const norm = normalizeFactText(op.fact);
         const canonical = op.canonical || normalizeFactText(op.fact);
         if (store.isForgottenNormalizedText(norm, canonical) && !store.hasHumanFactWithNormalizedText(norm, canonical)) {
-          memDebug("distill", { threadId, forgottenSuppressed: previewStr(op.fact), canonical: previewStr(canonical) });
+          memDebug("distill", { threadId, forgottenSuppressed: true, factLen: op.fact.length, canonicalLen: canonical.length });
           continue;
         }
 
@@ -118,7 +118,7 @@ async function distillOneThread(
         }, providerId);
 
         if (result.outcome === "deduped" || result.outcome === "demoted-deduped") {
-          memDebug("distill", { threadId, dedupSkipped: previewStr(op.fact) });
+          memDebug("distill", { threadId, dedupSkipped: true, factLen: op.fact.length });
         }
       }
 

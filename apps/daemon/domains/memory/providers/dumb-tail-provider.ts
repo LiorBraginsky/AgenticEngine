@@ -3,7 +3,7 @@ import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
-import { memDebug, previewStr } from "../debug-log.js";
+import { memDebug } from "../debug-log.js";
 
 const RETRIEVE_SLICE_N = 20;
 
@@ -41,7 +41,6 @@ export class DumbTailProvider implements MemoryProvider {
           id: m.id,
           role: m.role,
           len: m.content.length,
-          preview: previewStr(m.content),
         })),
       candidates: [],
     });
@@ -62,7 +61,7 @@ export class DumbTailProvider implements MemoryProvider {
       forThreadId,
       injected: live.map((f, i) => ({
         id: f.id,
-        factPreview: previewStr(f.fact),
+        factLen: f.fact.length,
         order: i,
       })),
     });

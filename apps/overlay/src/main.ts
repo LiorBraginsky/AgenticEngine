@@ -290,9 +290,9 @@ function dropProactive(): void {
 }
 
 async function showWidgetWindow(): Promise<void> {
-  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
-  if (w === null) return;
   const gen = widgetGen;
+  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
+  if (w === null || gen !== widgetGen) return;
   if (!widgetPlaced || quickRef.current?.isPill === true) {
     widgetPlaced = true;
     try {
@@ -305,8 +305,8 @@ async function showWidgetWindow(): Promise<void> {
     }
   }
   await w.setAlwaysOnTop(true);
-  await w.show();
-  widgetVisible = true;
+  if (gen === widgetGen) await w.show();
+  if (gen === widgetGen) widgetVisible = true;
 }
 
 async function hideWidgetWindow(): Promise<void> {
@@ -684,7 +684,7 @@ async function showProactive(token: number, item: OutboxItem): Promise<void> {
 }
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
-  canShow: () => canShowCard({ turnRunning: inFlight, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
+  canShow: () => canShowCard({ turnRunning: inFlight, paletteOpen: paletteVisible, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
   show: (item) => {
     const token = ++proactiveToken;
     lastRenderKind = undefined;

@@ -29,11 +29,18 @@ function registerOAuthSecrets(stored: StoredOAuth): void {
   }
 }
 
+export class SavedSignInUnreadableError extends UnauthorizedError {
+  constructor() {
+    super("the saved sign-in could not be read; sign in again");
+  }
+}
+
 export class ConnectorOAuthProvider implements OAuthClientProvider {
   authorizationUrl: URL | undefined;
   private verifier: string | undefined;
   private discovery: OAuthDiscoveryState | undefined;
   private stored: StoredOAuth | undefined;
+  private unreadable = false;
 
   constructor(
     private readonly connectorId: string,
@@ -65,17 +72,31 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
     return this.stored;
   }
 
+  get savedSignInUnreadable(): boolean {
+    this.read();
+    return this.unreadable;
+  }
+
   private parseStored(): StoredOAuth {
+    this.unreadable = false;
     const raw = this.secrets.get(oauthAccount(this.connectorId));
     if (raw === undefined) return {};
+    let json: unknown;
     try {
-      const parsed = StoredOAuth.safeParse(JSON.parse(raw));
-      if (!parsed.success) return {};
-      registerOAuthSecrets(parsed.data);
-      return parsed.data;
+      json = JSON.parse(raw);
     } catch {
-      return {};
+      return this.reportUnreadable("not JSON");
     }
+    const parsed = StoredOAuth.safeParse(json);
+    if (!parsed.success) return this.reportUnreadable("unexpected shape");
+    registerOAuthSecrets(parsed.data);
+    return parsed.data;
+  }
+
+  private reportUnreadable(why: string): StoredOAuth {
+    this.unreadable = true;
+    console.error(`[connectors] the saved sign-in of ${this.connectorId} could not be read (${why}); the next sign-in replaces it`);
+    return {};
   }
 
   private async write(next: StoredOAuth): Promise<void> {
@@ -145,7 +166,7 @@ export function backgroundAuthProvider(oauth: ConnectorOAuthProvider, fetchFn?: 
         const r = await auth(oauth, { serverUrl: ctx.serverUrl, fetchFn: fetchFn ?? ctx.fetchFn }).catch(() => "REDIRECT" as const);
         if (r === "AUTHORIZED") return;
       }
-      throw new UnauthorizedError("sign-in required");
+      throw oauth.savedSignInUnreadable ? new SavedSignInUnreadableError() : new UnauthorizedError("sign-in required");
     },
   };
 }

@@ -159,6 +159,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     ...(deps.markers ? { markers: deps.markers } : {}),
     ...(deps.memoryActions || memory ? { memoryActions: { ...deps.memoryActions, ...(memory ? { openFact: (id: string) => openMemory({ section: "facts", factId: id }) } : {}) } } : {}),
   });
+  let storedBefore: ReadonlySet<string> | undefined;
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
@@ -467,6 +468,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (t !== null) t.textContent = statusLabel.textContent;
     },
     requestStarted(prompt: string): void {
+      storedBefore = feed.loaded() ? feed.storedIds() : undefined;
       feed.appendLive("user", prompt);
       thinking = true;
       errorText = undefined;
@@ -478,7 +480,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       syncFeed();
     },
     answer(text: string): void {
-      feed.appendLive("engine", text);
+      feed.appendLive("engine", text, storedBefore);
+      storedBefore = undefined;
       announce(text);
       thinking = false;
       noteText = undefined;

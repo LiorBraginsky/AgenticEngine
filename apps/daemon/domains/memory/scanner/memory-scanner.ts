@@ -23,7 +23,8 @@ const INJECTION_PHRASES = [
   "override your",
 ];
 
-const CONTROL_SMUGGLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/;
+const CONTROL_SMUGGLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|(?![\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}])\p{Cf}/u;
+const TAG_FLAGS = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
 
 export class RuleBasedScanner implements MemoryScanner {
   readonly id = "rule-based-v0";
@@ -34,7 +35,7 @@ export class RuleBasedScanner implements MemoryScanner {
     if (text.length > MAX_FACT_LEN) {
       return { ok: false, rule: "oversized-payload", detail: `length ${text.length} > ${MAX_FACT_LEN}` };
     }
-    if (CONTROL_SMUGGLE.test(text)) {
+    if (CONTROL_SMUGGLE.test(text.replace(TAG_FLAGS, ""))) {
       return { ok: false, rule: "control-char-smuggling", detail: "control / zero-width / bidi char present" };
     }
     const lower = text.toLowerCase();

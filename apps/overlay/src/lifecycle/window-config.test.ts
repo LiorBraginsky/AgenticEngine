@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ORB_WINDOW } from "../palette/corner-orb.js";
 
@@ -39,4 +39,16 @@ test("the bundle tells macOS why it uses the microphone: without that text the f
   expect(plist).not.toContain("<!--");
   const reason = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1] ?? "";
   expect(reason.trim()).not.toBe("");
+});
+
+test("no window may register or drop a global hotkey: only the shell does", () => {
+  const dir = join(import.meta.dir, "../../src-tauri/capabilities");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  expect(files).toContain("default.json");
+  const granted = files.flatMap((f) => {
+    const { permissions } = JSON.parse(readFileSync(join(dir, f), "utf8")) as { permissions: (string | { identifier: string })[] };
+    return permissions.map((p) => (typeof p === "string" ? p : p.identifier));
+  });
+  expect(granted).toContain("core:default");
+  expect(granted.filter((p) => p.startsWith("global-shortcut:"))).toEqual([]);
 });

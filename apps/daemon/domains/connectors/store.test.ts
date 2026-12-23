@@ -291,3 +291,17 @@ test("update: a failed file write leaves memory as it was and throws", async () 
   expect(Object.hasOwn(rec.tools, "delete_file")).toBe(false);
   expect(rec.enabled).toBe(r.record.enabled);
 });
+
+test("a Claude Desktop config that cannot be read is unreadable, one without servers is empty", async () => {
+  const path = join(dir, "claude_desktop_config.json");
+  const store = new ConnectorStore({ dataDir: dir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: path });
+  for (const text of ["", '{"mcpServers": {', "[]", '{"mcpServers": 7}']) {
+    writeFileSync(path, text);
+    expect([text, store.previewClaudeDesktop()]).toEqual([text, { ok: false, error: "unreadable" }]);
+    expect([text, await store.importClaudeDesktop()]).toEqual([text, { ok: false, error: "unreadable" }]);
+  }
+  for (const text of ["{}", '{"mcpServers": {}}', '{"globalShortcut": "x"}']) {
+    writeFileSync(path, text);
+    expect([text, store.previewClaudeDesktop()]).toEqual([text, { ok: true, candidates: [] }]);
+  }
+});

@@ -30,6 +30,8 @@ export const DEFAULT_CLAUDE_DESKTOP_CONFIG = join(
 
 export type StoreError = { ok: false; error: "bad_request" | "secret_store_failed"; message: string };
 
+export type ImportError = "not_found" | "unreadable";
+
 export type { ImportCandidate };
 
 const ClaudeDesktopServer = z.object({
@@ -243,16 +245,16 @@ export class ConnectorStore {
     return this.secrets;
   }
 
-  private readClaudeDesktop(): { ok: true; entries: Array<{ name: string; body: AddConnectorBody }> } | { ok: false } {
-    if (!pathExists(this.claudeDesktopPath)) return { ok: false };
+  private readClaudeDesktop(): { ok: true; entries: Array<{ name: string; body: AddConnectorBody }> } | { ok: false; error: ImportError } {
+    if (!pathExists(this.claudeDesktopPath)) return { ok: false, error: "not_found" };
     let raw: unknown;
     try {
       raw = JSON.parse(readText(this.claudeDesktopPath));
     } catch {
-      return { ok: true, entries: [] };
+      return { ok: false, error: "unreadable" };
     }
     const cfg = ClaudeDesktopConfig.safeParse(raw);
-    if (!cfg.success) return { ok: true, entries: [] };
+    if (!cfg.success) return { ok: false, error: "unreadable" };
     const entries: Array<{ name: string; body: AddConnectorBody }> = [];
     for (const [name, value] of Object.entries(cfg.data.mcpServers ?? {})) {
       const s = ClaudeDesktopServer.safeParse(value);
@@ -269,9 +271,9 @@ export class ConnectorStore {
     return { ok: true, entries };
   }
 
-  previewClaudeDesktop(): { ok: true; candidates: ImportCandidate[] } | { ok: false; error: "not_found" } {
+  previewClaudeDesktop(): { ok: true; candidates: ImportCandidate[] } | { ok: false; error: ImportError } {
     const r = this.readClaudeDesktop();
-    if (!r.ok) return { ok: false, error: "not_found" };
+    if (!r.ok) return r;
     const names = new Set(this.connectors.map((c) => c.name));
     const taken = this.takenIds();
     const candidates = r.entries.map(({ name, body }): ImportCandidate => {
@@ -294,9 +296,9 @@ export class ConnectorStore {
 
   async importClaudeDesktop(
     names?: string[],
-  ): Promise<{ ok: true; imported: string[]; skipped: string[] } | { ok: false; error: "not_found" }> {
+  ): Promise<{ ok: true; imported: string[]; skipped: string[] } | { ok: false; error: ImportError }> {
     const r = this.readClaudeDesktop();
-    if (!r.ok) return { ok: false, error: "not_found" };
+    if (!r.ok) return r;
     const wanted = names ? new Set(names) : undefined;
     const imported: string[] = [];
     const skipped: string[] = [];

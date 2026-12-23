@@ -33,9 +33,9 @@ import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
-import { choiceFromPayload, openMainWay, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
-import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
-import { choiceDownloads } from "./onboarding/language.js";
+import { openMainWay, parseMainWay } from "./onboarding/usage.js";
+import { saveChosenUsage } from "./onboarding/usage-saver.js";
+import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -179,36 +179,7 @@ const presenceSync = new PresenceSync({
   },
 });
 
-let usageGeneration = 0;
-const warnNotSaved = (): void => {
-  console.warn("onboarding: main way, shortcuts and voice models were not saved");
-  noteEvent(invoke, "onboarding-picks-not-saved");
-};
-let usageStored: Promise<unknown> = Promise.resolve();
-void listen<unknown>(EV_USAGE_CHOSEN, (event) => {
-  const choice = choiceFromPayload(event.payload);
-  if (choice === undefined) return;
-  const generation = ++usageGeneration;
-  usageStored = persistUsage(
-    {
-      write: (c) =>
-        settingsWrite(() => (generation === usageGeneration ? writeEngineUsage(settingsApi, c) : Promise.resolve("refused" as const))),
-      apply: () => { invoke("apply_hotkeys").catch(() => {}); },
-      download: (voice) => {
-        void (async () => {
-          const now = await loadSettings(settingsApi);
-          if (now.kind !== "ok") return;
-          for (const m of choiceDownloads(now.view.settings, voice)) await requestVoiceDownload(settingsApi, m);
-        })();
-      },
-      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-    },
-    choice,
-  ).then(
-    (saved) => { if (!saved && generation === usageGeneration) warnNotSaved(); },
-    () => { if (generation === usageGeneration) warnNotSaved(); },
-  );
-});
+const usageStored = saveChosenUsage(settingsApi, settingsWrite);
 
 void listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
@@ -619,5 +590,5 @@ void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored, { voice: () => quick?.open(), keyboard: () => void openPaletteForCard() });
+  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => void openPaletteForCard() });
 });

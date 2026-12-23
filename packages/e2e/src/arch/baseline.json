@@ -4,12 +4,10 @@
     "apps/daemon/domains/connectors/connectors.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
     "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/env-layer.ts",
     "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/store.ts",
-    "apps/daemon/domains/projects/master-agent.daemon.test.ts -> apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts",
     "apps/daemon/scripts/retrieval-golden.fixture.ts -> apps/daemon/domains/memory/rephrase-matrix.fixture.ts",
-    "apps/daemon/src/external-agents.daemon.test.ts -> apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approval-card.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approvals.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/naming.ts",
@@ -37,8 +35,6 @@
   "R4": {
     "fs": [
       "apps/daemon/domains/bridge/approvals.ts",
-      "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
-      "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
       "apps/daemon/domains/evals/small-model/runner.ts",
       "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts",
@@ -61,6 +57,8 @@
       "packages/e2e/src/safety-net/harness.ts",
       "packages/e2e/src/safety-net/keychain-seed.ts",
       "scripts/smoke/daemon-smoke.ts",
+      "test-setup/fixtures/fake-claude-bin.ts",
+      "test-setup/fixtures/fake-claude.ts",
       "test-setup/fixtures/temp-home-probe.fixture.ts",
       "test-setup/test-isolation.ts"
     ],
@@ -94,8 +92,6 @@
     "process": [
       "apps/daemon/domains/bridge/approvals.ts",
       "apps/daemon/domains/bridge/channel.ts",
-      "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts",
-      "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/connectors/examples/notes-store.ts",
       "apps/daemon/domains/connectors/fixtures/stdio-fixture-server.ts",
       "apps/daemon/scripts/backfill-embeddings.ts",
@@ -124,6 +120,8 @@
       "packages/e2e/src/safety-net/stdio-env-server.ts",
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fixtures/child-spawns-security.fixture.ts",
+      "test-setup/fixtures/fake-claude-bin.ts",
+      "test-setup/fixtures/fake-claude.ts",
       "test-setup/fixtures/temp-home-probe.fixture.ts",
       "test-setup/keychain-guard.ts",
       "test-setup/test-isolation.ts"
@@ -131,7 +129,6 @@
     "bun": [
       "apps/daemon/domains/bridge/approve-server.ts",
       "apps/daemon/domains/bridge/channel.ts",
-      "apps/daemon/domains/bridge/fixtures/fake-claude.ts",
       "apps/daemon/domains/bridge/headless.ts",
       "apps/daemon/scripts/build-app.ts",
       "apps/daemon/scripts/build-sidecar.ts",
@@ -151,6 +148,7 @@
       "scripts/smoke/daemon-smoke.ts",
       "test-setup/fake-keychain.ts",
       "test-setup/fixtures/child-spawns-security.fixture.ts",
+      "test-setup/fixtures/fake-claude.ts",
       "test-setup/keychain-guard.ts"
     ],
     "network": [
@@ -234,8 +232,6 @@
     "apps/daemon/domains/bridge/channel.ts claude",
     "apps/daemon/domains/bridge/claude-code-bridge.ts claude",
     "apps/daemon/domains/bridge/claude-code-tool.ts claude",
-    "apps/daemon/domains/bridge/fixtures/fake-claude-bin.ts claude",
-    "apps/daemon/domains/bridge/fixtures/fake-claude.ts claude",
     "apps/daemon/domains/bridge/headless.ts claude",
     "apps/daemon/domains/bridge/index.ts claude",
     "apps/daemon/domains/connectors/http-routes.ts claude",
@@ -358,7 +354,9 @@
     "packages/kernel/src/log/turn-trace.ts claude",
     "packages/voice-wire/src/index.ts claude",
     "scripts/smoke/daemon-smoke.ts ollama",
-    "scripts/smoke/daemon-smoke.ts openai"
+    "scripts/smoke/daemon-smoke.ts openai",
+    "test-setup/fixtures/fake-claude-bin.ts claude",
+    "test-setup/fixtures/fake-claude.ts claude"
   ],
   "R15": [
     "apps/daemon/domains/connectors/catalog.ts {help,kind,label,name}",

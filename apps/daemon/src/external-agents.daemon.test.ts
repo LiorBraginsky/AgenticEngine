@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../domains/models/index.js";
-import { fakeClaudeBinary } from "../domains/bridge/fixtures/fake-claude-bin.js";
+import { fakeClaudeBinary } from "../../../test-setup/fixtures/fake-claude-bin.js";
 import { CLAUDE_CODE_STATUS_TOOL, CLAUDE_CODE_TOOL } from "../domains/bridge/index.js";
 import { OPEN_PROJECT_TOOL, PROJECTS_LIST_TOOL } from "../domains/projects/index.js";
 import { PROJECTS_FILENAME } from "../domains/projects/index.js";

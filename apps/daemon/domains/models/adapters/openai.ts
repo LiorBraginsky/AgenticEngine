@@ -18,7 +18,7 @@ export interface OpenAIClientOptions {
 
 // https://developers.openai.com/api/docs/guides/error-codes
 export const OPENAI_LIMITS: LimitRules = {
-  tooLong: { codes: ["context_length_exceeded"] },
+  tooLong: { codes: ["context_length_exceeded"], message: /^request too large for .*tokens per min/i },
   noCredit: {
     codes: [
       "insufficient_quota",

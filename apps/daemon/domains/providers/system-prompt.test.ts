@@ -288,7 +288,11 @@ describe("memory-fix-pass §D-post: D1-lang + D2 steering (capability-PRESENT on
 });
 
 test("with memory tools, a fact saved in this conversation is not taken for an older one, and its save is confirmed only once", () => {
-  expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).not.toContain("distilled from PAST conversations");
+  for (const concept of [MEMORY_SELF_CONCEPT, MEMORY_SELF_CONCEPT_WITH_ACTIONS]) expect(concept).not.toContain("distilled from PAST conversations");
   expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("it is there because you saved it");
   expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("do not bring the save up again");
+});
+
+test("a real duplicate refusal may still be told to the user", () => {
+  expect(MEMORY_SELF_CONCEPT_WITH_ACTIONS).toContain("the tool says it is a duplicate, just say you already have it noted");
 });

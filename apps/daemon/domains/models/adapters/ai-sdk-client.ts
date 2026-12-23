@@ -29,6 +29,7 @@ export interface AiSdkVendor {
   reasoning?: "none" | "minimal" | "low" | "medium" | "high";
   replayToolCallMetadata?: boolean;
   outputHeadroomTokens?: number;
+  chargedUsd?(rawUsage: unknown): number | undefined;
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
@@ -164,6 +165,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
+        let chargedUsd: number | undefined;
         for await (const part of result.fullStream) {
           switch (part.type) {
             case "text-start":
@@ -203,12 +205,15 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
                 : { type: "error", ...classify(vendor, part.error) };
               return;
+            case "finish-step":
+              chargedUsd = vendor.chargedUsd?.(part.usage.raw);
+              break;
             case "finish":
               yield {
                 type: "done",
                 stopReason:
                   violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
-                usage: toUsage(part.totalUsage),
+                usage: { ...toUsage(part.totalUsage), ...(chargedUsd !== undefined ? { chargedUsd } : {}) },
               };
               break;
             default:

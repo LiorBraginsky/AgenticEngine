@@ -47,6 +47,7 @@ export interface ModelUsage {
   outputTokens: number | null;
   cacheReadTokens: number | null;
   cacheWriteTokens: number | null;
+  chargedUsd?: number;
 }
 
 export type ModelStopReason = "end" | "tool_use" | "max_tokens" | "other";

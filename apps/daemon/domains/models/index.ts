@@ -21,6 +21,7 @@ export {
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
 export { withCostRecording } from "./cost.js";
+export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";

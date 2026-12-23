@@ -139,6 +139,7 @@ export interface RunOutcome {
 }
 
 type Waiter = ((outcome: RunOutcome) => void) | undefined;
+type Sent = { ok: true } | { ok: false; reason?: string };
 
 const STOPPED_EARLY = "Claude Code stopped before it answered.";
 
@@ -190,34 +191,33 @@ export class HeadlessClaudeCode {
 
   forward(text: string): boolean {
     const sent = this.send(text, undefined);
-    if (sent === true) return true;
-    if (sent) this.opts.speak(sent);
-    return false;
+    if (!sent.ok && sent.reason) this.opts.speak(sent.reason);
+    return sent.ok;
   }
 
   run(task: string, done: (outcome: RunOutcome) => void): string | undefined {
     const sent = this.send(task, done);
-    return sent === true ? undefined : (sent ?? "Claude Code could not be started.");
+    return sent.ok ? undefined : (sent.reason ?? "Claude Code could not be started.");
   }
 
-  private send(text: string, waiter: Waiter): true | string | undefined {
-    if (this.stopped) return undefined;
+  private send(text: string, waiter: Waiter): Sent {
+    if (this.stopped) return { ok: false };
     if (this.waiters.length > 0 && (this.waiters[0] === undefined) !== (waiter === undefined)) {
-      return "Claude Code is busy with another task. Try again when it is done.";
+      return { ok: false, reason: "Claude Code is busy with another task. Try again when it is done." };
     }
     this.startError = undefined;
     const proc = this.proc ?? this.start();
-    if (!proc) return this.startError;
+    if (!proc) return this.startError === undefined ? { ok: false } : { ok: false, reason: this.startError };
     try {
       proc.stdin.write(userLine(text));
       void Promise.resolve(proc.stdin.flush?.()).catch(() => undefined);
     } catch {
-      return undefined;
+      return { ok: false };
     }
     this.waiters.push(waiter);
     this.texts.push(text);
     this.activityAt = (this.opts.now ?? Date.now)();
-    return true;
+    return { ok: true };
   }
 
   stop(): void {
@@ -324,8 +324,8 @@ export class HeadlessClaudeCode {
         let told = false;
         lost.forEach((w, i) => {
           const sent = this.send(lostTexts[i] ?? "", w);
-          if (sent === true) return;
-          const why = typeof sent === "string" ? sent : STOPPED_EARLY;
+          if (sent.ok) return;
+          const why = sent.reason ?? STOPPED_EARLY;
           if (w) w({ ok: false, text: why });
           else if (!told) {
             told = true;

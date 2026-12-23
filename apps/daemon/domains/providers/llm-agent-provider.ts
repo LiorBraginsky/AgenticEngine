@@ -58,11 +58,7 @@ export function formatShowTextEnvelopes(
   return envelopes;
 }
 
-export function formatErrorEnd(
-  ids: { client_session_id: string | undefined; session_id: string },
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- unused on purpose: internal error text must not reach the overlay
-  _detail: string,
-): Envelope[] {
+export function formatErrorEnd(ids: { client_session_id: string | undefined; session_id: string }): Envelope[] {
   const { client_session_id, session_id } = ids;
   return [
     { type: "session_ack", session_id, client_session_id },
@@ -213,7 +209,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           ok: false,
           error,
           nextState: doneState,
-          outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id }, detail)),
+          outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id })),
           modelCalls,
         };
       };

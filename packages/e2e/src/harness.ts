@@ -103,6 +103,9 @@ export interface EngineOptions {
   initScripts?: string[];
 }
 
+export const STOP_GRACE_MS = 10_000;
+export const CLEANUP_LIMIT_MS = 30_000;
+
 export type FrameTap = (f: { dir: "up" | "down"; path: string; data: string | Buffer; at: number }) => void;
 
 export class Engine {
@@ -263,25 +266,38 @@ export class Engine {
   async stop(): Promise<void> {
     this.stopping = true;
     await this.context.close().catch(() => {});
-    await killAndWait(this.proc);
+    const quit = await killAndWait(this.proc);
     rmSync(this.scratch, { recursive: true, force: true });
+    if (quit !== "clean") throw new Error(`the daemon ${quit}. Its log ends with:\n${this.log.slice(-4_000)}`);
   }
+}
+
+export function settled(page: Page): Promise<void> {
+  return page.evaluate(async (roundTrips) => {
+    const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+    for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
+  }, 10);
 }
 
 function closable(code: number): boolean {
   return code === 1000 || (code >= 3000 && code <= 4999);
 }
 
-async function killAndWait(proc: Bun.Subprocess): Promise<void> {
-  if (proc.exitCode !== null || proc.signalCode !== null) return;
+async function killAndWait(proc: Bun.Subprocess): Promise<string> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return "clean";
   proc.kill("SIGTERM");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const gone = await Promise.race([
     proc.exited.then(() => true),
-    new Promise<boolean>((r) => { timer = setTimeout(() => r(false), 5_000); }),
+    new Promise<boolean>((r) => { timer = setTimeout(() => r(false), STOP_GRACE_MS); }),
   ]);
   clearTimeout(timer);
-  if (!gone) { proc.kill("SIGKILL"); await proc.exited; }
+  if (!gone) {
+    proc.kill("SIGKILL");
+    await proc.exited;
+    return `did not quit within ${STOP_GRACE_MS} ms of SIGTERM and was killed`;
+  }
+  return proc.exitCode === null || proc.exitCode === 0 ? "clean" : `could not stop cleanly and exited with code ${proc.exitCode}`;
 }
 
 async function freePort(): Promise<number> {

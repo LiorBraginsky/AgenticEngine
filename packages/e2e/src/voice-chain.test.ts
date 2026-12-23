@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { ChainRecorder, missingStep } from "./chain.js";
-import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
 
 const T = 90_000;
@@ -30,7 +30,7 @@ afterEach(async () => {
     await e.stop();
     expect(errors).toEqual([]);
   }
-});
+}, CLEANUP_LIMIT_MS);
 afterAll(async () => {
   await closeBrowser();
   await model.stop(true);

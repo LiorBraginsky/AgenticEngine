@@ -54,7 +54,7 @@ test("a voice model download in an L1 daemon never runs uv", async () => {
   } finally {
     spawn.mockRestore();
     process.env.PATH = parentPath;
-    await e?.stop();
     rmSync(bin, { recursive: true, force: true });
+    await e?.stop();
   }
 }, T);

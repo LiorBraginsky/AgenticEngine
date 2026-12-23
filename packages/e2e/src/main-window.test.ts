@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page, Route } from "playwright-core";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
-import { Engine, REPO_ROOT, closeBrowser, waitFor, type EngineOptions } from "./harness.js";
+import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor, type EngineOptions } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 
 const T = 60_000;
@@ -41,7 +41,7 @@ afterEach(async () => {
     await e.stop();
     expect(errors).toEqual([]);
   }
-});
+}, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
 async function start(opts: EngineOptions = {}): Promise<Engine> {
@@ -71,11 +71,6 @@ async function openMain(e: Engine): Promise<Page> {
 
 const deliver = (page: Page, event: string, payload: unknown): Promise<void> =>
   page.evaluate(([ev, p]) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(ev, p), [event, payload] as const);
-
-const settled = (page: Page): Promise<void> => page.evaluate(async (roundTrips) => {
-  const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
-  for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
-}, 10);
 
 const sent = (e: Engine, event: string): Record<string, unknown>[] =>
   e.calls.filter((c) => c.from === "main" && c.cmd === "plugin:event|emit_to" && c.args.event === event).map((c) => c.args.payload as Record<string, unknown>);

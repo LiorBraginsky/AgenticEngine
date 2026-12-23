@@ -1,4 +1,5 @@
 import { button, group, row } from "../ui/ds.js";
+import { background } from "../lifecycle/background.js";
 
 export interface ResetDeps {
   reset: () => Promise<unknown>;
@@ -34,7 +35,7 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   function confirm(): void {
     note.className = "hint";
     note.textContent = "";
-    const go = button("Erase and restart", { kind: "danger", onClick: () => void erase(go, cancel) });
+    const go = button("Erase and restart", { kind: "danger", onClick: () => background(erase(go, cancel), "settings/reset") });
     go.dataset["action"] = "reset-confirm";
     const cancel = button("Cancel", { onClick: idle });
     cancel.dataset["action"] = "reset-cancel";

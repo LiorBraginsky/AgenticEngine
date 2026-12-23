@@ -1,4 +1,4 @@
-import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
 import { findStallError } from "./stall-watch.js";
 import type {
   ModelCapabilities,
@@ -10,6 +10,7 @@ import type {
   ModelRequest,
   ModelStopReason,
   ModelToolDef,
+  ModelUsage,
 } from "../types.js";
 
 export type ProviderOptions = Record<string, Record<string, unknown>>;
@@ -108,6 +109,17 @@ function toStopReason(finishReason: string): ModelStopReason {
   return "other";
 }
 
+function toUsage(u: LanguageModelUsage): ModelUsage {
+  const inputTokens = u.inputTokenDetails.noCacheTokens ?? u.inputTokens ?? null;
+  const notReported = inputTokens === null ? null : 0;
+  return {
+    inputTokens,
+    outputTokens: u.outputTokens ?? null,
+    cacheReadTokens: u.inputTokenDetails.cacheReadTokens ?? notReported,
+    cacheWriteTokens: u.inputTokenDetails.cacheWriteTokens ?? notReported,
+  };
+}
+
 function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
@@ -189,21 +201,14 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
                 : { type: "error", ...classify(vendor, part.error) };
               return;
-            case "finish": {
-              const u = part.totalUsage;
+            case "finish":
               yield {
                 type: "done",
                 stopReason:
                   violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
-                usage: {
-                  inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
-                  outputTokens: u.outputTokens ?? 0,
-                  cacheReadTokens: u.inputTokenDetails?.cacheReadTokens ?? 0,
-                  cacheWriteTokens: u.inputTokenDetails?.cacheWriteTokens ?? 0,
-                },
+                usage: toUsage(part.totalUsage),
               };
               break;
-            }
             default:
               break;
           }

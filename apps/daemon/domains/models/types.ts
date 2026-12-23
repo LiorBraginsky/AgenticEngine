@@ -43,10 +43,10 @@ export interface ModelRequest {
 }
 
 export interface ModelUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
 }
 
 export type ModelStopReason = "end" | "tool_use" | "max_tokens" | "other";
@@ -69,4 +69,4 @@ export type ModelResult =
   | { ok: true; text: string; toolCalls: ModelToolCall[]; stopReason: ModelStopReason; usage: ModelUsage }
   | { ok: false; kind: ModelErrorKind; detail: string };
 
-export const ZERO_USAGE: ModelUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+export const UNKNOWN_USAGE: ModelUsage = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };

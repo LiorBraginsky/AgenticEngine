@@ -4,6 +4,7 @@ export const NOTE_EVENTS = [
   "onboarding-done-talk",
   "onboarding-done-type",
   "onboarding-picks-not-saved",
+  "background-failed",
 ] as const;
 export type NoteEvent = (typeof NOTE_EVENTS)[number];
 

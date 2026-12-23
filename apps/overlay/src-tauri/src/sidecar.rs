@@ -212,12 +212,13 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     }
 }
 
-pub const EVENT_NAMES: [&str; 5] = [
+pub const EVENT_NAMES: [&str; 6] = [
     "mic-opened",
     "mic-unavailable",
     "onboarding-done-talk",
     "onboarding-done-type",
     "onboarding-picks-not-saved",
+    "background-failed",
 ];
 
 pub fn shell_line(line: &str) -> Option<String> {
@@ -698,6 +699,9 @@ mod tests {
         assert_eq!(event_line("main", "mic-opened").unwrap(), "main window: mic-opened");
         assert_eq!(event_line("widget", "onboarding-done-type").unwrap(), "widget window: onboarding-done-type");
         assert_eq!(event_line("settings", "mic-opened").unwrap_err(), "not allowed");
+        for window in ["settings", "memory", "orb"] {
+            assert_eq!(event_line(window, "background-failed").unwrap_err(), "not allowed");
+        }
         assert_eq!(event_line("main", "what the user said").unwrap_err(), "unknown event");
     }
 

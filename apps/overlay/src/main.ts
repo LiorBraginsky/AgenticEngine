@@ -46,7 +46,9 @@ import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
 import { openLink } from "./connectors/connectors-api.js";
+import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 
+noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 const authToken = await readAuthToken();
 
 const connection = new ConnectionManager(browserSocket, authToken);
@@ -66,18 +68,18 @@ const voiceRef: { current?: MountedVoice } = {};
 const ritualsApi = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => authToken.trim() });
 const ritualsPanel = createRitualsPanel({
   api: ritualsApi,
-  startRitual: (runId) => void startRitual(runId),
+  startRitual: (runId) => background(startRitual(runId), "main"),
   copy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
 });
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
   feed: createDaemonFeed(memoryApi),
-  memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => void openLink(memoryApi, url) },
+  memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: ritualMarkers(() => ritualsApi.view()),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
     openWindow: () => { invoke("open_window", { label: "memory" }).catch(() => {}); } }),
-  onAsk: (text) => void submitText(text),
+  onAsk: (text) => background(submitText(text), "main"),
   onCommand: (id) => {
     switch (id) {
       case "claude": {
@@ -137,18 +139,18 @@ function palettePresenceEvent(event: PresenceEvent): void {
 }
 
 const VOICE_EVENTS = new Set(["listen-start", "listen-stop", "speak-start", "speak-end"]);
-void listen<unknown>(EV_PRESENCE, (event) => {
+background(listen<unknown>(EV_PRESENCE, (event) => {
   const e = parsePresenceEvent(event.payload);
   if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
-});
+}), "main");
 const pushPaletteLevel = createLevelDriver((v) => {
   if (cornerOrb.visible) emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level: v }).catch(() => {});
   quick?.setLevel(v);
 }, rafClock);
-void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
+background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
-});
+}), "main");
 
 let paletteVisible = false;
 let hiddenAt = 0;
@@ -159,11 +161,11 @@ function markPaletteHidden(): void {
   palette.hidden();
   closeScheduler.paletteHidden();
 }
-void listen("panel-hidden", () => {
+background(listen("panel-hidden", () => {
   if (voiceRef.current?.active === true) voiceRef.current.stop();
   markPaletteHidden();
   quick?.paletteHidden();
-});
+}), "main");
 const POP_TO_ROOT_MS = 90_000;
 
 const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
@@ -181,17 +183,17 @@ const presenceSync = new PresenceSync({
 
 const usageStored = saveChosenUsage(settingsApi, settingsWrite);
 
-void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
   if (fromEngine) {
     presenceSync.engineSaved(p);
   } else {
     applyPanelPresence(p);
-    void presenceSync.choose(p);
+    background(presenceSync.choose(p), "main");
   }
-});
-void presenceSync.pull();
+}), "main");
+background(presenceSync.pull(), "main");
 
 async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return;
@@ -231,41 +233,41 @@ function onShowApp(app: AppPayload): void {
   widgetWindow.show().catch(() => {});
 }
 
-void listen<ColorSwatch>(EV_RESULT, (event) => {
+background(listen<ColorSwatch>(EV_RESULT, (event) => {
   if (activeCtx === undefined || pickerSettled) return;
   pickerSettled = true;
   activeCtx.sendResult(event.payload);
-});
-void listen(EV_CANCEL, () => {
+}), "main");
+background(listen(EV_CANCEL, () => {
   if (activeCtx === undefined || pickerSettled) return;
   pickerSettled = true;
   activeCtx.sendCancel();
   lastRenderKind = "cancelled";
   emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "cancelled" satisfies StatusVariant, message: "Cancelled" }).catch(() => {});
   hideScheduler.scheduleHide(1200, () => { widgetWindow.hide().catch(() => {}); });
-});
+}), "main");
 
-void listen(EV_TEXT_DISMISS, () => {
+background(listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
   widgetWindow.hide().catch(() => {});
   lastRenderKind = undefined;
   emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {});
-});
+}), "main");
 
 async function startRitual(runId: string): Promise<boolean> {
   if (inFlight) return false;
   const opening = await ritualsApi.start(runId);
   if (opening === undefined || inFlight) {
-    void ritualsPanel.refresh();
+    background(ritualsPanel.refresh(), "main");
     return false;
   }
-  void submitText(opening);
+  background(submitText(opening), "main");
   return true;
 }
 
 const RITUALS_POLL_MS = 15_000;
 setInterval(() => {
-  if (paletteVisible && palette.view() === "rituals") void ritualsPanel.refresh();
+  if (paletteVisible && palette.view() === "rituals") background(ritualsPanel.refresh(), "main");
 }, RITUALS_POLL_MS);
 
 let inFlight = false;
@@ -473,7 +475,7 @@ window.addEventListener("focus", () => {
   if (quick?.isPill === true) return;
   paletteVisible = true;
   cornerOrb.show();
-  void presenceSync.pull();
+  background(presenceSync.pull(), "main");
   if (!inFlight && hiddenAt !== 0 && Date.now() - hiddenAt > POP_TO_ROOT_MS) palette.popToRoot();
   palette.focus();
 });
@@ -521,14 +523,14 @@ const applyAppearance = (a: AppearancePref): void => {
 };
 {
   const gen = appearanceGen;
-  void readEngineAppearance(settingsApi).then((a) => {
+  background(readEngineAppearance(settingsApi).then((a) => {
     if (a && gen === appearanceGen) applyAppearance(a);
-  });
+  }), "main");
 }
-void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
+background(listen<unknown>(EV_APPEARANCE_PREF, (event) => {
   applyAppearance(parseAppearance(event.payload));
   quick?.replace();
-});
+}), "main");
 const pillWrites = createSerial();
 quick = mountQuickVoice({
   voice: () => voiceRef.current,
@@ -588,9 +590,9 @@ async function runCardAction(action: ProactiveAction): Promise<boolean> {
   await openPaletteForCard();
   return startRitual(action.runId);
 }
-void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
+background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => void openPaletteForCard() });
-});
+  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
+}), "main");

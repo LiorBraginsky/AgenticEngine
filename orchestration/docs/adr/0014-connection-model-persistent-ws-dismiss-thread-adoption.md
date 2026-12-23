@@ -23,7 +23,8 @@ sessions all need a connection that outlives a single turn.
 
 1. **One persistent WebSocket per running host.** Many sessions (turns) flow over it. The host
    reconnects with backoff after drops (Engine restart, sleep/wake); sessions in flight at
-   disconnect are treated as cancelled.
+   disconnect are treated as cancelled. A task is not a session: it belongs to the daemon and a
+   disconnect does not cancel it ([[0026-tasks-saved-steps-policy-permissions]]).
 2. **Dismiss = connection close.** When the host's socket closes, the Engine runs the
    consolidation hook (distillation) for the active thread on that connection.
 3. **Client-minted thread ids.** The host mints the `thread_id` (`crypto.randomUUID()`) and sends

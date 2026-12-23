@@ -23,13 +23,14 @@ distillation. Forget has to mean exactly what the user asked for.
 ## Decision
 
 1. **Dispatch by intent.** Callers name the operation; nothing is inferred from id shapes.
-   `POST /memory/forget` takes `target_type: "fact" | "message" | "day"` (`fact_id`, `message_id`,
-   or `from` and `to`). Any other value is rejected (400).
+   `POST /memory/forget` takes `target_type: "fact"` and `fact_id`. Any other value is rejected
+   (400). Forgetting a message or a day was removed in 2026-12: only facts can be deleted.
 
    | Operation | Path | Guarantee |
    |---|---|---|
    | Forget a **fact** | `WriteGate.forgetFactById` | Durable delete of that one fact row + a `forgotten_facts` record so re-distillation suppresses it (best-effort, see 3). No message touched. |
-   | Forget a **message** or a **day** | `WriteGate.forgetMessage` / `forgetRange` | One transaction: scrub the content of those messages, their FTS rows, vectors and audit text; then the mirror lines. A "forgotten" husk stays visible. Their action records are deleted ([[0025-action-records]]). **No fact touched**: a fact learned from a forgotten message stays until it is forgotten itself. |
+
+   Messages erased before that change stay erased: their tombstones are still read.
 
 2. **Separate artifacts never cross.** Fact-forget writes only fact-side tables
    (`distilled_facts`, `forgotten_facts`); content scrubs use message-side tombstones

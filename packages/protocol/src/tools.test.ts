@@ -43,6 +43,7 @@ test("malformed hex is rejected (no throw via safeParse)", () => {
 test("ShowColorPickerResult is just {picked}; no cancel variant", () => {
   const ok = ShowColorPickerResult.safeParse({ picked: { label: "Navy", hex: "#1A2B3C" } });
   expect(ok.success).toBe(true);
+  expect(ShowColorPickerResult.safeParse({ cancelled: true }).success).toBe(false);
 });
 
 test("ToolCallPayload rejects unknown tool name (discriminated union)", () => {

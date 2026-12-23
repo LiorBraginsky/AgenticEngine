@@ -200,10 +200,12 @@ class FakeWorkerProtocol(unittest.TestCase):
 
     def test_vad_answers_while_tts_streams(self) -> None:
         self.w.send({"op": "tts", "id": "long", "text": "a" * 5000, "lang": "en"})
+        self.assertIn("pcm", self.w.reply("long"))
         self.w.send({"op": "vad", "id": "v", "pcm": pcm(loud(FRAME))})
         lines = self.w.until(lambda m: m.get("id") == "v")
         self.assertEqual(lines[-1], {"id": "v", "probs": [0.9]})
         self.assertFalse(any(m.get("done") for m in lines), "vad waited for the whole tts")
+        self.assertLess(len(lines), 1000, "vad waited for every chunk of the tts")
         self.w.send({"op": "cancel", "id": "long"})
         self.w.until(lambda m: m.get("done"))
 

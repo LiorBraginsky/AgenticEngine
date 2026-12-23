@@ -563,7 +563,6 @@ describe("D-V6e — distiller language preservation", () => {
     expect(colourFact).toBeDefined();
     expect(colourFact!.fact).toBe("Люблю синій колір");
 
-    gate.toString();
     store.close();
   });
 });

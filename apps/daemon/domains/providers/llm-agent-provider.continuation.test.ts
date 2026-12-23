@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
+import type { ModelClient, ModelEvent } from "../models/index.js";
 import type { ProviderInput, SessionMessage } from "./provider.js";
 import type { EngineToolPort } from "./engine-tools.js";
-
-type ModelClient = Parameters<typeof createLlmAgentProvider>[0]["model"];
-type ModelEvent = ModelClient extends { stream(...a: never[]): AsyncIterable<infer E> } ? E : never;
 
 const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "Remind me tomorrow morning.", client_session_id: "c" };
 const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });

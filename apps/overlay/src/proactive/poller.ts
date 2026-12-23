@@ -1,4 +1,5 @@
 import { fetchOutbox, type OutboxItem, type ProactiveApiDeps } from "./api.js";
+import { background } from "../lifecycle/background.js";
 
 export const POLL_MS = 10_000;
 export const MAX_WAIT_MS = 15 * 60_000;
@@ -47,7 +48,7 @@ export class ProactivePoller {
   start(): void {
     if (this.running) return;
     this.running = true;
-    void this.tick();
+    background(this.tick(), "proactive/poller");
   }
 
   stop(): void {
@@ -80,7 +81,7 @@ export class ProactivePoller {
       this.drain();
     } finally {
       this.inFlight = false;
-      if (this.running) this.timer = this.setTimer(() => void this.tick(), POLL_MS);
+      if (this.running) this.timer = this.setTimer(() => background(this.tick(), "proactive/poller"), POLL_MS);
     }
   }
 

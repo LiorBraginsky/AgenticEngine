@@ -106,6 +106,15 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
+export function rememberedFactIds(db: Database, replyIds: readonly string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [replyId, records] of readActionRecords(db, replyIds)) {
+    const ids = records.flatMap((r) => (r.kind === "remembered" && r.outcome === "done" && r.link !== null ? [r.link] : []));
+    if (ids.length > 0) out.set(replyId, ids);
+  }
+  return out;
+}
+
 export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: number): number {
   return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORD_RETENTION_DAYS * DAY_MS).changes;
 }

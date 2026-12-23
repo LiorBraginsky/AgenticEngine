@@ -241,7 +241,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
       );
       const memorySection = renderMemorySection(facts);
-      const actionSection = renderActionSection(conversation);
+      const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
       let engineSection = "";
       try {

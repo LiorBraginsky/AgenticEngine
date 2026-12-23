@@ -7,6 +7,7 @@ export interface SessionMessage {
   recalled?: readonly string[];
   remembered?: readonly RememberedFact[];
   replaced?: readonly string[];
+  savedFactIds?: readonly string[];
 }
 
 export interface RememberedFact {

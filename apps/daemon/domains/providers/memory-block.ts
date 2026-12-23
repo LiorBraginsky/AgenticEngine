@@ -2,7 +2,7 @@ import type { SessionMessage } from "./provider.js";
 import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "./system-prompt.js";
 
 const MEMORY_SECTION_NOTE =
-  "(Private notes from past conversations, for you only. Use them naturally in your reply; " +
+  "(Private notes, for you only: saved in past conversations or earlier in this one. Use them naturally in your reply; " +
   "never quote this list, its numbers or its heading in the text of your reply. " +
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";

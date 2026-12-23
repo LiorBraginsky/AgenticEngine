@@ -180,7 +180,7 @@ describe("redact: long and hostile input", () => {
     expect(out).not.toContain("sk-ant-test-");
     registerSecret("registered-straddling-value-0123456789");
     const out2 = redact("y".repeat(MAX_LINE_CHARS - 10) + "registered-straddling-value-0123456789");
-    expect(out2).not.toContain("registered-");
+    expect(out2).not.toContain("regis");
   });
 
   test("a secret at the edge of what is read never leaks, however much the text before it shrinks", () => {
@@ -645,6 +645,12 @@ describe("LogCap", () => {
     writeFileSync(file, "y".repeat(2000));
     cap.wrote(1);
     expect(size(file)).toBe(0);
+
+    const noRoomForSuffix = join(d, "n".repeat(255));
+    writeFileSync(noRoomForSuffix, "x".repeat(2000));
+    const tight = new LogCap(noRoomForSuffix, { maxBytes: 1000, checkEveryBytes: 1 });
+    expect(() => tight.wrote(1)).not.toThrow();
+    expect(size(noRoomForSuffix)).toBe(0);
   });
 
   test("with its open handle: only that handle is emptied, never another file put at the path", () => {
@@ -674,6 +680,8 @@ describe("LogCap", () => {
   test("a missing file or directory never throws", () => {
     const cap = new LogCap(join(tmp(), "nope", "daemon.log"), { maxBytes: 10, checkEveryBytes: 1 });
     expect(() => cap.wrote(100)).not.toThrow();
+    const unreadable = new LogCap(join(tmp(), "n".repeat(300)), { maxBytes: 10, checkEveryBytes: 1 });
+    expect(() => unreadable.wrote(100)).not.toThrow();
   });
 });
 

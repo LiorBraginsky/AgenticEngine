@@ -83,8 +83,24 @@ describe("paging and order", () => {
     conv.release();
     await Promise.resolve();
     conv.release();
-    await Promise.all([a, b, c]);
+    const loaded = { kind: "ok", changed: true } as const;
+    expect(await Promise.all([a, b, c])).toEqual([loaded, loaded, loaded]);
+    expect(conv.asked).toHaveLength(2);
     expect(conv.asked).toStrictEqual([undefined, undefined]);
+  });
+
+  test("a message stored while a latest load is out is there after the one more load", async () => {
+    const conv = fakeConversation(history(3));
+    const feed = createConversationFeed({ loadPage: conv.loadPage });
+    await feed.loadLatest();
+    conv.hold();
+    const first = feed.loadLatest();
+    const again = feed.loadLatest();
+    conv.release();
+    conv.all.push({ id: "n1", role: "user", content: "stored meanwhile", created_at: Date.UTC(2026, 11, 18, 12, 5) });
+    expect(await Promise.all([first, again])).toEqual([{ kind: "ok", changed: true }, { kind: "ok", changed: true }]);
+    expect(texts(feed)).toEqual(["message 0", "message 1", "message 2", "stored meanwhile"]);
+    expect(conv.asked).toHaveLength(3);
   });
 
   test("the daemon down: the result says so and nothing is lost", async () => {
@@ -114,6 +130,7 @@ describe("paging and order", () => {
     const all = texts(feed);
     expect(all.indexOf(oldest!)).toBe(10);
     expect(new Set(all).size).toBe(all.length);
+    expect(all).toEqual(conv.all.slice(-all.length).map((m) => m.content));
   });
 });
 

@@ -506,12 +506,14 @@ test("the settle re-list is bounded: a connector stuck connecting is re-listed a
   const d = fakeDaemon();
   const settle = manualSettle();
   d.state.connectors = [{ ...weather, status: "connecting" }];
-  mount(d, { scheduleSettle: settle.schedule });
+  const el = mount(d, { scheduleSettle: settle.schedule });
   for (let i = 1; i <= 10; i++) {
     await waitFor(() => settle.queue.length === 1 && d.reqs.filter((r) => r.method === "GET").length === i);
+    if (i === 10) d.state.connectors = [{ ...weather, name: "Weather, the 11th answer", status: "connecting" }];
     settle.runNext();
   }
-  await waitFor(() => d.reqs.filter((r) => r.method === "GET").length === 11);
+  await waitFor(() => q(el, ".cx-name").textContent === "Weather, the 11th answer");
+  expect(d.reqs.filter((r) => r.method === "GET")).toHaveLength(11);
   expect(settle.queue).toHaveLength(0);
 });
 

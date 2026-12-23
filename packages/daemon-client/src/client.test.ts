@@ -97,7 +97,7 @@ describe("rule 1: URL and method come from the route table", () => {
     const r = recorder();
     const c = client({ fetchFn: r.fetchFn });
     await c.send("proactive.list", { query: { after: "3", epoch: "e-1" } });
-    await c.send("proactive.list", { query: { after: "0" } });
+    await c.send("proactive.list", { query: { after: "0", epoch: undefined } });
     await c.send("settings.local-models", { query: { endpoint: "ollama" } });
     expect(r.calls.map((x) => x.url)).toEqual([
       `${BASE}/proactive?after=3&epoch=e-1`,

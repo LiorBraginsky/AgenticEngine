@@ -149,7 +149,7 @@ export class TaskRunner {
       return false;
     }
     const maxChars = resultLimit(this.budget(task, undefined));
-    const how: ToolRun = { action: begun.action, maxChars, signal };
+    const how: ToolRun = { action: begun.action, target: begun.target, maxChars, signal };
     let output: StepText;
     try {
       output = begun.targetChanged && tool.afterCrash === "check" ? await afterChange(tool, step) : await tool.run(step, how);

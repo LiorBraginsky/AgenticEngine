@@ -1,7 +1,6 @@
 import type { TaskFailure } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
-import type { Action } from "./decide.js";
-import { INTERRUPTED, type Gate, type Prepare } from "./gate.js";
+import { INTERRUPTED, type Gate, type Prepare, type Prepared } from "./gate.js";
 import { readAnswerNote, writeAnswerNote, type ModelAnswer } from "./model-answer.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { writeStepText, type StepText } from "./texts.js";
@@ -12,7 +11,7 @@ const MAX_PROBLEMS = 3;
 const MAX_SAME_CALLS = 5;
 const NOT_RUN = "Not run: the person stopped the task before this and then wrote a new message.";
 
-export type Begun = { do: "run"; action: Action; targetChanged: boolean } | { do: "closed" } | { do: "left" };
+export type Begun = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "closed" } | { do: "left" };
 
 export type StepGate = Pick<Gate, "start" | "startAgain">;
 

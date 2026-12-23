@@ -219,6 +219,17 @@ test("a task stopped again right after Continue stays stopped", async () => {
   expect(t.shape(id)).toEqual(["user:done"]);
 });
 
+test("an action is given the target it was allowed for", async () => {
+  const targets: string[] = [];
+  const write = tool("write", (_step, { target }) => {
+    targets.push(target);
+    return Promise.resolve({ text: "Done." });
+  }, { prepare: () => ({ action: { kind: "search" }, target: "/w/report.md" }) });
+  const t = setup([call("write"), text("the report")], { tools: () => [write] });
+  expect(await t.settled(t.start())).toMatchObject({ status: "done" });
+  expect(targets).toEqual(["/w/report.md"]);
+});
+
 test("Stop during an action: its late result is not written, and Continue calls the step unknown instead of repeating it", async () => {
   const running = gate();
   let runs = 0;

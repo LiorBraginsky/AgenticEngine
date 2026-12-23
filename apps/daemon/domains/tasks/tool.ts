@@ -1,11 +1,9 @@
 import type { ModelToolDef } from "../models/index.js";
-import type { Action } from "./decide.js";
 import type { Prepared } from "./gate.js";
 import type { TaskStep } from "./store.js";
 import type { StepText } from "./texts.js";
 
-export interface ToolRun {
-  action: Action;
+export interface ToolRun extends Prepared {
   maxChars: number;
   signal: AbortSignal;
 }

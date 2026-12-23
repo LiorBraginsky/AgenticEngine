@@ -357,3 +357,20 @@ test("the tray's mute state cannot be read: no way of starting voice opens a ses
   expect(settingsCalls).toEqual([]);
   expect(sockets).toEqual([]);
 });
+
+test("a card that comes while the palette is open goes below the orb kept on screen, as it does while the orb talks", async () => {
+  const area = { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } };
+  const one = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: area };
+  shellAnswers["plugin:window|current_monitor"] = one;
+  const m = mount(true);
+  await muteRead();
+  expect(await m.quick.widgetTop()).toBeUndefined();
+  deliver(EV_VOICE_HOTKEY);
+  await until("the session started", () => sockets.length === 1);
+  const talking = await m.quick.widgetTop();
+  expect(talking).toBeGreaterThan(200);
+  deliver(EV_PANEL_SHOWN);
+  await until("the palette", () => !m.quick.isPill && document.documentElement.dataset["layout"] === undefined);
+  expect(await m.quick.widgetTop()).toBeGreaterThan(200);
+  m.voice.stop();
+});

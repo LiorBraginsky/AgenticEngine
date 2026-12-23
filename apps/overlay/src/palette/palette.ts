@@ -85,11 +85,11 @@ export interface Palette {
   handleKey(e: KeyLike): boolean;
   focus(): void;
   setStatus(label: string): void;
-  requestStarted(prompt: string): void;
+  requestStarted(prompt: string, keepDraft?: boolean): void;
   answer(text: string): void;
   failed(message: string): void;
   handedOff(): void;
-  record(prompt: string | undefined, answer: string): void;
+  record(prompt: string | undefined, answer: string, open?: boolean): boolean;
   popToRoot(): void;
   openRituals(): void;
   openMemory(target?: MemoryTarget): void;
@@ -467,14 +467,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const t = chat.querySelector(".pl-thinking-label");
       if (t !== null) t.textContent = statusLabel.textContent;
     },
-    requestStarted(prompt: string): void {
+    requestStarted(prompt: string, keepDraft = false): void {
       storedBefore = feed.loaded() ? feed.storedIds() : undefined;
       feed.appendLive("user", prompt);
       thinking = true;
       errorText = undefined;
       noteText = undefined;
       view = "chat";
-      input.value = "";
+      if (!keepDraft) input.value = "";
       closeActions();
       render("bottom");
       syncFeed();
@@ -503,13 +503,15 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       announce(noteText);
       render("bottom");
     },
-    record(prompt: string | undefined, answer: string): void {
+    record(prompt: string | undefined, answer: string, open = false): boolean {
       if (prompt !== undefined) feed.appendLive("user", prompt);
       feed.appendLive("engine", answer);
       errorText = undefined;
       noteText = undefined;
+      if (open && view === "root" && input.value === "") view = "chat";
       if (view === "chat") render("bottom");
       syncFeed();
+      return open && view === "chat";
     },
     popToRoot(): void {
       if (view !== "root") setView("root");

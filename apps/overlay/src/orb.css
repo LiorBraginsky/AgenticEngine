@@ -17,4 +17,7 @@ body {
   height: 100%;
   pointer-events: none;
 }
+#orb-host .presence { --p-size: 140px; }
+#orb-host[data-place="above"] .presence { --p-size: 88px; }
+#orb-host[data-place="edge"] { opacity: 0.55; }
 #orb-host .presence-label { display: none; }

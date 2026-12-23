@@ -100,7 +100,7 @@ async function distillOneThread(
         }
 
         const norm = normalizeFactText(op.fact);
-        const canonical = op.canonical || normalizeFactText(op.fact);
+        const canonical = op.canonical || norm;
         if (store.isForgottenNormalizedText(norm, canonical) && !store.hasHumanFactWithNormalizedText(norm, canonical)) {
           memDebug("distill", { threadId, forgottenSuppressed: true, factLen: op.fact.length, canonicalLen: canonical.length });
           continue;
@@ -109,7 +109,7 @@ async function distillOneThread(
         const result = applyFactOp(store, {
           op: op.op,
           fact: op.fact,
-          canonical: op.canonical || normalizeFactText(op.fact),
+          canonical,
           topics: op.topics,
           provenance,
           targetId,

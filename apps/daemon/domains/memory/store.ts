@@ -569,33 +569,6 @@ export class MemoryStore {
     }));
   }
 
-  readThreadMessagesForDistill(threadId: string): MessageForDistillRow[] {
-    const rows = this.db
-      .query(
-        `SELECT m.id AS id, m.role AS role, m.content AS content,
-                MAX(CASE WHEN x.kind = 'tombstone' THEN 1 ELSE 0 END) AS tombstoned,
-                COALESCE(
-                  (SELECT replacement_content FROM mutations
-                     WHERE target_message_id = m.id AND kind = 'correction' AND authored_by = 'human'
-                     ORDER BY created_at DESC LIMIT 1),
-                  (SELECT replacement_content FROM mutations
-                     WHERE target_message_id = m.id AND kind = 'correction'
-                     ORDER BY created_at DESC LIMIT 1)
-                ) AS correction
-         FROM messages m
-         LEFT JOIN mutations x ON x.target_message_id = m.id
-         WHERE m.thread_id = ?
-         GROUP BY m.id
-         ORDER BY m.turn_index ASC`,
-      )
-      .all(threadId) as TailRow[];
-    return rows.map((r) => ({
-      id: r.id,
-      role: r.role,
-      content: r.tombstoned ? REDACTION_MARKER : (r.correction ?? r.content),
-    }));
-  }
-
   listThreads(): { thread_id: string; title: string | null; last_active_at: number; status: string }[] {
     return this.db
       .query("SELECT thread_id, title, last_active_at, status FROM threads ORDER BY last_active_at DESC")

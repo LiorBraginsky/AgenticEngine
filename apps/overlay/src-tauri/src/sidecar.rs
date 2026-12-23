@@ -107,7 +107,7 @@ impl RestartPolicy {
         if n > Self::MAX_CRASHES {
             return None;
         }
-        Some(Duration::from_secs((1u64 << (n - 1)).min(30)))
+        Some(Duration::from_secs(1u64 << (n - 1)))
     }
 }
 

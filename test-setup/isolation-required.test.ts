@@ -20,7 +20,7 @@ async function runFrom(cwd: string | undefined, imported: string): Promise<{ cod
   return { code, output: out + err, reached: out.includes("BODY REACHED") };
 }
 
-const ENTRANCES = ["index.ts", "platform/keychain.ts", "platform/host.ts", "platform/process.ts"].map((f) => `packages/kernel/src/${f}`);
+const ENTRANCES = ["index.ts", "platform/keychain.ts", "platform/host.ts", "platform/process.ts", "platform/data-dir.ts", "platform/download.ts"].map((f) => `packages/kernel/src/${f}`);
 
 test.each([...ENTRANCES, "test-setup/require-isolation.ts"])("a test run without the root bunfig stops before its body: %s", async (imported) => {
   const run = await runFrom(undefined, imported);

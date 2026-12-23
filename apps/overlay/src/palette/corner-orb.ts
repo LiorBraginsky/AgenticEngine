@@ -61,6 +61,7 @@ export interface CornerOrbDeps {
 
 export interface CornerOrb {
   show(): void;
+  refresh(): void;
   hide(): void;
   standIn(spot: Promise<OrbSpot | null>): Promise<void>;
   standDown(): void;
@@ -72,6 +73,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let state: PresenceState = "idle";
   let place: OrbPlace = "above";
   let visible = false;
+  let wanted = false;
   let held: Promise<OrbSpot | null> | undefined;
   let chain: Promise<void> = Promise.resolve();
   const queue = (job: () => Promise<void>): Promise<void> => {
@@ -94,7 +96,11 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     get visible() {
       return visible;
     },
+    refresh() {
+      if (wanted) this.show();
+    },
     show() {
+      wanted = true;
       if (!deps.enabled()) {
         hideNow();
         return;
@@ -110,6 +116,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       });
     },
     hide() {
+      wanted = false;
       const mine = held;
       if (mine === undefined) {
         hideNow();
@@ -123,6 +130,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     },
     standIn(spot) {
       held = spot;
+      wanted = true;
       if (!deps.enabled()) return Promise.resolve();
       visible = true;
       return queue(async () => {
@@ -131,6 +139,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       });
     },
     standDown() {
+      wanted = false;
       held = undefined;
       hideNow();
     },

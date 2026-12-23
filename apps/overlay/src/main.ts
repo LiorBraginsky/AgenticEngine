@@ -126,7 +126,7 @@ const cornerOrb = createCornerOrb({
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
   emitTo(ORB_LABEL, EV_PRESENCE_PREF, p).catch(() => {});
-  if (cornerOrb.visible) cornerOrb.show();
+  cornerOrb.refresh();
   quickRef.current?.setPref(p);
   palette.refresh();
 }
@@ -426,7 +426,7 @@ function submitText(
   sessionToken += 1;
 
   inFlight = true;
-  const viaPalette = paletteVisible;
+  let viaPalette = paletteVisible;
   let answeredInline = false;
   const route = () => ({ viaPalette, paletteVisible, widgetKind: lastRenderKind, answeredInline });
   const inPill = () =>
@@ -457,7 +457,7 @@ function submitText(
       } else {
         const inChat = palette.record(recorded ? undefined : text, content, spoken && paletteVisible);
         recorded = true;
-        if (inChat) return;
+        if (inChat) { viaPalette = answeredInline = true; return; }
       }
       if (inPill()) return;
       onShowText(content);
@@ -522,7 +522,7 @@ function submitText(
           if (myToken !== sessionToken) return;
           hidePanel().catch(() => {});
           hideWidgetWindow().catch(() => {});
-          input.value = "";
+          if (!spoken) input.value = "";
           inFlight = false;
           activeCtx = undefined;
           pickerSettled = false;

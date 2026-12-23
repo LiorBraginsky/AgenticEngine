@@ -161,3 +161,25 @@ test("text typed in the palette stays there: a spoken answer comes as a card, an
   await waitFor("the second phrase in the chat", async () => (await main.locator(".pl-chat .turn-user").count()) > 0 || undefined);
   expect(await input.inputValue()).toBe("my draft");
 }, T);
+
+test("voice stopped in the palette before the answer: the answer comes to the chat and the palette stays open", async () => {
+  const { e, main } = await talking();
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    const before = asked;
+    await say(main);
+    await waitFor("the phrase at the model", () => asked > before || undefined, 30_000);
+    await openPalette(main);
+    await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+    await main.locator("#query-input").press("Escape");
+    await waitFor("voice off", async () => (await main.locator("#voice-state").getAttribute("data-state")) === "idle" || undefined);
+  } finally {
+    answer();
+  }
+  await main.locator(".pl-chat .turn-engine", { hasText: REPLY }).waitFor();
+  await main.locator("#query-input").fill("next question");
+  await main.locator("#query-input").press("Enter");
+  await waitFor("the next typed turn begun, so the spoken one has ended", async () => (await main.locator(".pl-chat .turn-user", { hasText: "next question" }).count()) > 0 ? true : void (await main.locator("#query-input").press("Enter")));
+  expect(e.callsOf("hide_panel")).toEqual([]);
+}, T);

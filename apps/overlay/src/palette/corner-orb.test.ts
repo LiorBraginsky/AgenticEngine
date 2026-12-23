@@ -168,12 +168,23 @@ test("the look goes to voice only and back while the orb stands in: it returns t
   const t = setup();
   await t.orb.standIn(Promise.resolve(SPOT));
   t.setLook(false);
-  t.orb.show();
+  t.orb.refresh();
   await t.settle();
   expect(t.log.at(-1)).toBe("hide");
   t.log.length = 0;
   t.setLook(true);
-  t.orb.show();
+  t.orb.refresh();
   await t.settle();
   expect(t.log).toEqual(["move 1196,37", "send idle screen", "show"]);
+});
+
+test("the look changes after the palette closed: no orb comes up", async () => {
+  const t = setup();
+  t.orb.show();
+  t.orb.hide();
+  await t.settle();
+  t.log.length = 0;
+  t.orb.refresh();
+  await t.settle();
+  expect(t.log).toEqual([]);
 });

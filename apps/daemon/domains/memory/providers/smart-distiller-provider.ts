@@ -8,7 +8,6 @@ export { normalizeFactText };
 import { memDebug } from "../debug-log.js";
 
 export const SMART_MAX_TOKENS = 4096;
-export const SMART_DIGEST_MAX_MSGS_PER_THREAD = 50;
 
 const RETRIEVE_SLICE_N = 20;
 
@@ -52,11 +51,6 @@ export class SmartDistillError extends Error {
 
 export class DistillSkippedError extends Error {
   override name = "DistillSkippedError";
-}
-
-export interface DigestResult {
-  text: string;
-  empty: boolean;
 }
 
 export function extractJsonArray(raw: string): string {

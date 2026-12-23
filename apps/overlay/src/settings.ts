@@ -20,7 +20,10 @@ import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
 import { DAEMON_HTTP_BASE } from "@agentic/contracts";
-import { background } from "./lifecycle/background.js";
+import { background, noteBackgroundFailures } from "./lifecycle/background.js";
+import { noteEvent } from "./lifecycle/note-event.js";
+
+noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 export const EV_SETTINGS_FOCUS = "settings://focus";
 

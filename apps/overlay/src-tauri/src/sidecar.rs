@@ -107,7 +107,7 @@ impl RestartPolicy {
         if n > Self::MAX_CRASHES {
             return None;
         }
-        Some(Duration::from_secs((1u64 << (n - 1)).min(30)))
+        Some(Duration::from_secs(1u64 << (n - 1)))
     }
 }
 
@@ -268,7 +268,12 @@ pub fn note_event(window: tauri::Window, name: String) -> Result<(), String> {
 }
 
 fn event_line(window: &str, name: &str) -> Result<String, String> {
-    if window != "main" && window != "widget" {
+    let allowed = match window {
+        "main" | "widget" => true,
+        "settings" | "memory" | "orb" => name == "background-failed",
+        _ => false,
+    };
+    if !allowed {
         return Err("not allowed".into());
     }
     let Some(known) = EVENT_NAMES.iter().find(|n| **n == name) else {
@@ -695,14 +700,24 @@ mod tests {
     }
 
     #[test]
-    fn only_known_events_of_the_two_windows_are_logged() {
-        assert_eq!(event_line("main", "mic-opened").unwrap(), "main window: mic-opened");
-        assert_eq!(event_line("widget", "onboarding-done-type").unwrap(), "widget window: onboarding-done-type");
-        assert_eq!(event_line("settings", "mic-opened").unwrap_err(), "not allowed");
-        for window in ["settings", "memory", "orb"] {
-            assert_eq!(event_line(window, "background-failed").unwrap_err(), "not allowed");
+    fn each_window_may_log_only_its_own_words() {
+        for window in ["main", "widget"] {
+            for name in EVENT_NAMES {
+                assert_eq!(event_line(window, name), Ok(format!("{window} window: {name}")));
+            }
+            assert_eq!(event_line(window, "what the user said"), Err("unknown event".into()));
         }
-        assert_eq!(event_line("main", "what the user said").unwrap_err(), "unknown event");
+        for window in ["settings", "memory", "orb"] {
+            for name in EVENT_NAMES.into_iter().chain(["what the user said", "background-failed ", ""]) {
+                let expected = if name == "background-failed" { Ok(format!("{window} window: background-failed")) } else { Err("not allowed".to_string()) };
+                assert_eq!(event_line(window, name), expected, "{window} {name:?}");
+            }
+        }
+        for window in ["other", "Settings", "main2", ""] {
+            for name in EVENT_NAMES {
+                assert_eq!(event_line(window, name), Err("not allowed".into()), "{window:?} {name}");
+            }
+        }
     }
 
     fn env_of(cmd: &Command, name: &str) -> Option<Option<PathBuf>> {

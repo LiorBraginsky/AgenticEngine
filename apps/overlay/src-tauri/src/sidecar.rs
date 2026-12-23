@@ -20,8 +20,6 @@ const SUPERVISE_EVERY: Duration = Duration::from_secs(2);
 pub struct Sidecar {
     child: Mutex<Option<Child>>,
     stopping: AtomicBool,
-    /// A supervisor thread is watching the daemon (it may be in a back-off before a restart).
-    /// Claimed with a swap, so at most one supervisor runs and Restart Engine never races it.
     supervising: AtomicBool,
 }
 
@@ -33,6 +31,20 @@ impl Sidecar {
 
     pub fn is_supervising(&self) -> bool {
         self.supervising.load(Ordering::SeqCst)
+    }
+
+    fn claim_supervision(&self) -> bool {
+        !self.supervising.swap(true, Ordering::SeqCst)
+    }
+
+    fn end_supervision(&self) {
+        self.supervising.store(false, Ordering::SeqCst);
+    }
+
+    fn drop_dead_child(&self) {
+        if let Ok(mut g) = self.child.lock() {
+            *g = None;
+        }
     }
 
     fn adopt(&self, mut child: Child) {
@@ -79,8 +91,6 @@ fn next_step(health: &Health, other_daemon_listens: impl FnOnce() -> bool) -> Ne
     }
 }
 
-/// When to restart a crashed daemon: back off 1 s, 2 s, 4 s … (max 30 s), and give up after
-/// `MAX_CRASHES` crashes within `WINDOW` (a daemon that cannot stay up should not spin).
 #[derive(Default)]
 pub struct RestartPolicy {
     crashes: Vec<Instant>,
@@ -98,6 +108,22 @@ impl RestartPolicy {
             return None;
         }
         Some(Duration::from_secs((1u64 << (n - 1)).min(30)))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Wait,
+    Done,
+    GiveUp,
+    RestartIn(Duration),
+}
+
+fn supervise_step(health: &Health, other_daemon_listens: impl FnOnce() -> bool, policy: &mut RestartPolicy, now: Instant) -> Step {
+    match next_step(health, other_daemon_listens) {
+        Next::Wait => Step::Wait,
+        Next::Done => Step::Done,
+        Next::Restart => policy.on_crash(now).map_or(Step::GiveUp, Step::RestartIn),
     }
 }
 
@@ -234,27 +260,29 @@ pub fn log_line(line: &str) {
     }
 }
 
-/// The webview reports a first-run step it alone sees (microphone, onboarding). Only the names
-/// in `EVENT_NAMES`, only from the main and widget windows.
 #[tauri::command]
 pub fn note_event(window: tauri::Window, name: String) -> Result<(), String> {
-    if window.label() != "main" && window.label() != "widget" {
+    log_line(&event_line(window.label(), &name)?);
+    Ok(())
+}
+
+fn event_line(window: &str, name: &str) -> Result<String, String> {
+    if window != "main" && window != "widget" {
         return Err("not allowed".into());
     }
     let Some(known) = EVENT_NAMES.iter().find(|n| **n == name) else {
         return Err("unknown event".into());
     };
-    log_line(&format!("{} window: {known}", window.label()));
-    Ok(())
+    Ok(format!("{window} window: {known}"))
 }
 
 pub fn start(app: &tauri::AppHandle) {
     let state = app.state::<Sidecar>();
-    if state.supervising.swap(true, Ordering::SeqCst) {
+    if !state.claim_supervision() {
         return;
     }
     let Some(child) = spawn_daemon(app) else {
-        state.supervising.store(false, Ordering::SeqCst);
+        state.end_supervision();
         return;
     };
     state.adopt(child);
@@ -319,7 +347,7 @@ pub fn restart(app: &tauri::AppHandle) -> RestartOutcome {
 struct SupervisingGuard(tauri::AppHandle);
 impl Drop for SupervisingGuard {
     fn drop(&mut self) {
-        self.0.state::<Sidecar>().supervising.store(false, Ordering::SeqCst);
+        self.0.state::<Sidecar>().end_supervision();
     }
 }
 
@@ -334,33 +362,67 @@ fn supervise(app: tauri::AppHandle) {
                 return;
             }
             let health = state.health();
-            match next_step(&health, || daemon_listening(Duration::from_millis(300))) {
-                Next::Wait => continue,
-                Next::Done => {
+            let delay = match supervise_step(&health, || daemon_listening(Duration::from_millis(300)), &mut policy, Instant::now()) {
+                Step::Wait => continue,
+                Step::Done => {
                     eprintln!("[sidecar] the daemon stopped cleanly; not restarting it");
                     return;
                 }
-                Next::Restart => {}
-            }
-            // A restart that did not spawn counts too, so a daemon that cannot start gives up.
-            let Some(delay) = policy.on_crash(Instant::now()) else {
-                eprintln!("[sidecar] the daemon keeps failing ({health:?}); not restarting it again. See daemon.log");
-                return;
+                Step::GiveUp => {
+                    eprintln!("[sidecar] the daemon keeps failing ({health:?}); not restarting it again. See daemon.log");
+                    return;
+                }
+                Step::RestartIn(delay) => delay,
             };
             eprintln!("[sidecar] the daemon is down ({health:?}); restarting in {}s", delay.as_secs());
             std::thread::sleep(delay);
             if state.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            // Clear the dead child; if the spawn below fails, the next check sees Missing.
-            if let Ok(mut g) = state.child.lock() {
-                *g = None;
-            }
+            state.drop_dead_child();
             if let Some(child) = spawn_daemon(&app) {
                 state.adopt(child);
             }
         }
     });
+}
+
+const NOT_INHERITED: [&str; 7] = [
+    "AGENTIC_ENV",
+    "MEMORY_DEBUG",
+    "AGENTIC_ORT_WASM_DIR",
+    "AGENTIC_VOICE_WORKER_CMD",
+    "AGENTIC_VOICE_WORKER_SCRIPT",
+    "AGENTIC_DAEMON_PORT",
+    "AGENTIC_MODEL_SERVER",
+];
+
+fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&Path>) -> Command {
+    let helpers = resources.map(|r| r.join("bin")).filter(|b| b.join("uv").is_file());
+    let mut cmd = Command::new(bin);
+    cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
+        .env("PATH", with_bundled_bin(path, helpers.as_deref()))
+        .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
+        .current_dir(data_dir)
+        .stdin(Stdio::null());
+    for name in NOT_INHERITED {
+        cmd.env_remove(name);
+    }
+    if let Some(res) = resources {
+        let ort = res.join("ort-wasm");
+        if ort.is_dir() {
+            cmd.env("AGENTIC_ORT_WASM_DIR", ort);
+        }
+        let server = res.join("model-server").join("llama-server");
+        if server.is_file() {
+            cmd.env("AGENTIC_MODEL_SERVER", server);
+        }
+        let voice = res.join("voice-worker").join("voice_worker.py");
+        if voice.is_file() {
+            cmd.env("AGENTIC_VOICE_WORKER_SCRIPT", voice);
+        }
+    }
+    cmd
 }
 
 fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
@@ -385,44 +447,8 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
         return None;
     }
     let resources = app.path().resource_dir().ok();
-    let helpers = resources.as_ref().map(|r| r.join("bin")).filter(|b| b.join("uv").is_file());
-    let mut cmd = Command::new(&bin);
-    cmd.env("AGENTIC_PARENT_PID", std::process::id().to_string())
-        .env(
-            "PATH",
-            with_bundled_bin(
-                daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref()),
-                helpers.as_deref(),
-            ),
-        )
-        // The packaged app reads API keys from the Keychain only, never a .env (cloud-secrets.ts).
-        // The binary is also compiled with .env/bunfig autoload off (build-sidecar.ts), and
-        // runs in the data dir rather than whatever directory the app was launched from.
-        .env_remove("AGENTIC_ENV")
-        .env_remove("MEMORY_DEBUG")
-        .env_remove("AGENTIC_ORT_WASM_DIR")
-        // An inherited value (e.g. `launchctl setenv`) must not choose what the app runs.
-        .env_remove("AGENTIC_VOICE_WORKER_CMD")
-        .env_remove("AGENTIC_VOICE_WORKER_SCRIPT")
-        .env_remove("AGENTIC_DAEMON_PORT")
-        .env_remove("AGENTIC_MODEL_SERVER")
-        .env("AGENTIC_EMBED_AUTODOWNLOAD", "1")
-        .current_dir(&dir)
-        .stdin(Stdio::null());
-    if let Some(res) = resources {
-        let ort = res.join("ort-wasm");
-        if ort.is_dir() {
-            cmd.env("AGENTIC_ORT_WASM_DIR", ort);
-        }
-        let server = res.join("model-server").join("llama-server");
-        if server.is_file() {
-            cmd.env("AGENTIC_MODEL_SERVER", server);
-        }
-        let voice = res.join("voice-worker").join("voice_worker.py");
-        if voice.is_file() {
-            cmd.env("AGENTIC_VOICE_WORKER_SCRIPT", voice);
-        }
-    }
+    let path = daemon_path_env(std::env::var("PATH").ok().as_deref(), std::env::var("HOME").ok().as_deref());
+    let mut cmd = daemon_command(&bin, &dir, path, resources.as_deref());
     match open_log(&dir).and_then(|f| Ok((f.try_clone()?, f))) {
         Ok((out, err)) => {
             cmd.env("AGENTIC_DAEMON_LOG_APPEND", "1");
@@ -626,6 +652,91 @@ mod tests {
             daemon_path_env(Some("/Users/l/.local/bin:/usr/bin"), Some("/Users/l")),
             "/Users/l/.local/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin"
         );
+    }
+
+    #[test]
+    fn one_supervisor_at_a_time() {
+        let s = Sidecar::default();
+        assert!(s.claim_supervision());
+        assert!(s.is_supervising());
+        assert!(!s.claim_supervision());
+        s.end_supervision();
+        assert!(s.claim_supervision());
+    }
+
+    #[test]
+    fn a_daemon_that_never_spawns_is_given_up_too() {
+        let none = Sidecar::default();
+        let mut policy = RestartPolicy::default();
+        let t0 = Instant::now();
+        let steps: Vec<Step> = (0..6)
+            .map(|i| supervise_step(&none.health(), || false, &mut policy, t0 + Duration::from_secs(i)))
+            .collect();
+        assert!(steps[..5].iter().all(|s| matches!(s, Step::RestartIn(_))), "{steps:?}");
+        assert_eq!(steps[5], Step::GiveUp);
+    }
+
+    #[test]
+    fn a_healthy_or_cleanly_stopped_daemon_is_not_counted_as_a_crash() {
+        let mut policy = RestartPolicy::default();
+        let now = Instant::now();
+        assert_eq!(supervise_step(&Health::Alive, || false, &mut policy, now), Step::Wait);
+        assert_eq!(supervise_step(&exited_with("true").health(), || false, &mut policy, now), Step::Done);
+        assert!(policy.crashes.is_empty());
+    }
+
+    #[test]
+    fn a_dropped_dead_child_leaves_the_daemon_missing() {
+        let s = exited_with("false");
+        assert!(matches!(s.health(), Health::Exited(_)));
+        s.drop_dead_child();
+        assert!(matches!(s.health(), Health::Missing));
+    }
+
+    #[test]
+    fn only_known_events_of_the_two_windows_are_logged() {
+        assert_eq!(event_line("main", "mic-opened").unwrap(), "main window: mic-opened");
+        assert_eq!(event_line("widget", "onboarding-done-type").unwrap(), "widget window: onboarding-done-type");
+        assert_eq!(event_line("settings", "mic-opened").unwrap_err(), "not allowed");
+        assert_eq!(event_line("main", "what the user said").unwrap_err(), "unknown event");
+    }
+
+    fn env_of(cmd: &Command, name: &str) -> Option<Option<PathBuf>> {
+        cmd.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v.map(PathBuf::from))
+    }
+
+    #[test]
+    fn the_daemon_does_not_inherit_what_chooses_the_code_or_the_keys() {
+        let cmd = daemon_command(Path::new("/app/agentic-daemon"), Path::new("/data"), "/usr/bin".into(), None);
+        for name in [
+            "AGENTIC_ENV",
+            "MEMORY_DEBUG",
+            "AGENTIC_ORT_WASM_DIR",
+            "AGENTIC_VOICE_WORKER_CMD",
+            "AGENTIC_VOICE_WORKER_SCRIPT",
+            "AGENTIC_DAEMON_PORT",
+            "AGENTIC_MODEL_SERVER",
+        ] {
+            assert_eq!(env_of(&cmd, name), Some(None), "{name}");
+        }
+        assert_eq!(cmd.get_current_dir(), Some(Path::new("/data")));
+        assert_eq!(env_of(&cmd, "PATH"), Some(Some("/usr/bin".into())));
+        assert_eq!(env_of(&cmd, "AGENTIC_EMBED_AUTODOWNLOAD"), Some(Some("1".into())));
+    }
+
+    #[test]
+    fn the_daemon_gets_the_helpers_the_app_carries() {
+        let res = temp_dir("resources");
+        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "voice-worker/voice_worker.py"] {
+            fs::create_dir_all(res.join(file).parent().unwrap()).unwrap();
+            fs::write(res.join(file), "").unwrap();
+        }
+        let cmd = daemon_command(Path::new("/app/agentic-daemon"), Path::new("/data"), "/usr/bin".into(), Some(&res));
+        assert_eq!(env_of(&cmd, "PATH"), Some(Some(format!("{}:/usr/bin", res.join("bin").display()).into())));
+        assert_eq!(env_of(&cmd, "AGENTIC_ORT_WASM_DIR"), Some(Some(res.join("ort-wasm"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_MODEL_SERVER"), Some(Some(res.join("model-server/llama-server"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_VOICE_WORKER_SCRIPT"), Some(Some(res.join("voice-worker/voice_worker.py"))));
+        let _ = fs::remove_dir_all(&res);
     }
 
     fn temp_dir(name: &str) -> PathBuf {

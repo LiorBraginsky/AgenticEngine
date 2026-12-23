@@ -161,8 +161,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     ...(deps.markers ? { markers: deps.markers } : {}),
     ...(deps.memoryActions || memory ? { memoryActions: { ...deps.memoryActions, ...(memory ? { openFact: (id: string) => openMemory({ section: "facts", factId: id }) } : {}) } } : {}),
   });
-  let storedBefore: ReadonlySet<string> | undefined;
-  const noteStored = (): void => { storedBefore = feed.loaded() ? feed.storedIds() : undefined; };
+  let storedBefore: (() => ReadonlySet<string>) | undefined;
+  const noteStored = (): void => {
+    const known = feed.loaded() ? feed.storedIds() : undefined;
+    const startedAt = Date.now();
+    storedBefore = () => known ?? feed.storedIds(startedAt);
+  };
   const syncFeed = (): void => { background(feedView.refresh(), "palette/palette"); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
@@ -484,7 +488,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     },
     turnStartedElsewhere: noteStored,
     answer(text: string): void {
-      feed.appendLive("engine", text, storedBefore);
+      feed.appendLive("engine", text, storedBefore?.());
       storedBefore = undefined;
       announce(text);
       thinking = false;
@@ -508,8 +512,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       render("bottom");
     },
     record(prompt: string | undefined, answer: string, open = false): boolean {
-      if (prompt !== undefined) feed.appendLive("user", prompt, storedBefore);
-      feed.appendLive("engine", answer, storedBefore);
+      if (prompt !== undefined) feed.appendLive("user", prompt, storedBefore?.());
+      feed.appendLive("engine", answer, storedBefore?.());
       errorText = undefined;
       noteText = undefined;
       if (open && view === "root" && input.value === "") view = "chat";

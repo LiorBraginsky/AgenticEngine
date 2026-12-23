@@ -400,3 +400,62 @@ test("a turn asked outside the palette, brought by the daemon's page before it w
   p.record("plan my day", "Here is a plan.");
   expect(feed.messages().map((m) => m.text)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan.", "plan my day", "Here is a plan."]);
 });
+
+test("after a failed first load, a turn asked outside the palette and brought by the daemon's page is in the chat once, and asked again it is there twice", async () => {
+  const conv = fakeConversation([
+    { id: "old-u", role: "user", content: "plan my day", created_at: 1 },
+    { id: "old-a", role: "assistant", content: "Here is a plan.", created_at: 2 },
+  ]);
+  conv.down = true;
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  await settle();
+  expect(feed.loaded()).toBe(false);
+  p.turnStartedElsewhere();
+  conv.down = false;
+  conv.all.push(
+    { id: "u", role: "user", content: "plan my day", created_at: Date.now() },
+    { id: "a", role: "assistant", content: "Here is a plan.", created_at: Date.now() },
+  );
+  await feed.loadLatest();
+  p.record("plan my day", "Here is a plan.");
+  const turn = ["plan my day", "Here is a plan."];
+  expect(feed.messages().map((m) => m.text)).toEqual([...turn, ...turn]);
+  p.turnStartedElsewhere();
+  p.record("plan my day", "Here is a plan.");
+  expect(feed.messages().map((m) => m.text)).toEqual([...turn, ...turn, ...turn]);
+});
+
+test("after a failed first load, a turn asked outside the palette still shows when only an older equal one is stored", async () => {
+  const conv = fakeConversation([
+    { id: "old-u", role: "user", content: "plan my day", created_at: 1 },
+    { id: "old-a", role: "assistant", content: "Here is a plan.", created_at: 2 },
+  ]);
+  conv.down = true;
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  await settle();
+  p.turnStartedElsewhere();
+  conv.down = false;
+  await feed.loadLatest();
+  p.record("plan my day", "Here is a plan.");
+  expect(feed.messages().map((m) => m.text)).toEqual(["plan my day", "Here is a plan.", "plan my day", "Here is a plan."]);
+});
+
+test("after a failed first load, an answer to a typed question brought by the daemon's page before it was shown is in the chat once", async () => {
+  const conv = fakeConversation([]);
+  conv.down = true;
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  await settle();
+  p.requestStarted("plan my day");
+  await settle();
+  conv.down = false;
+  conv.all.push(
+    { id: "u", role: "user", content: "plan my day", created_at: Date.now() },
+    { id: "a", role: "assistant", content: "Here is a plan.", created_at: Date.now() },
+  );
+  await feed.loadLatest();
+  p.answer("Here is a plan.");
+  expect(chatTurns(p)).toEqual(["plan my day", "Here is a plan."]);
+});

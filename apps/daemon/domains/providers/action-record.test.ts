@@ -40,6 +40,18 @@ test("renderActionSection lists only replies that ran tools, newest kept, outcom
   expect(renderActionSection([{ role: "user", content: "x" }, { role: "assistant", content: "y" }])).toBe("");
 });
 
+test("renderActionSection names the shown facts a reply saved, and stays silent about one that is not shown", () => {
+  const conversation: SessionMessage[] = [
+    { role: "assistant", content: "Saved.", actions: [{ tool: "memory_remember", outcome: "done" }], savedFactIds: ["b", "gone", "a"] },
+    { role: "assistant", content: "Kept.", actions: [{ tool: "memory_remember", outcome: "done" }], savedFactIds: ["gone"] },
+  ];
+  const lines = renderActionSection(conversation, new Map([[1, "a"], [2, "b"]])).split("\n").slice(2);
+  expect(lines).toEqual([
+    '- Your reply "Saved.": memory_remember (done), and what you saved then is fact 1, 2 in "What you remember about this user"',
+    '- Your reply "Kept.": memory_remember (done)',
+  ]);
+});
+
 test("renderActionSection cuts long replies and keeps the last 20", () => {
   const conversation: SessionMessage[] = Array.from({ length: 25 }, (_, i) => ({
     role: "assistant" as const,

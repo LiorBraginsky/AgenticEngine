@@ -40,9 +40,8 @@ import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
-import { canShowCard, ProactivePoller } from "./proactive/poller.js";
-import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
+import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
+import type { ProactiveAction } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
@@ -235,19 +234,8 @@ let pickerSettled = false;
 
 let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
-const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => dropProactive() });
-
-let proactiveShown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
-const proactiveRef: { requeue?: (item: OutboxItem) => void } = {};
-
-function dropProactive(): void {
-  const p = proactiveShown;
-  if (p === undefined) return;
-  proactiveShown = undefined;
-  clearTimeout(p.ackTimer);
-  emitTo(WIDGET_LABEL, EV_PROACTIVE_DROP, { token: p.token }).catch(() => {});
-  proactiveRef.requeue?.(p.item);
-}
+const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => proactive?.drop() });
+let proactive: ProactiveHost | undefined = undefined;
 
 function onToolCall(ctx: ToolCallContext): void {
   activeCtx = ctx;
@@ -318,7 +306,7 @@ function closeAfterReply(): void {
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {});
-    if (proactiveShown === undefined) widgetWindow.hide().catch(() => {});
+    if (proactive?.showing !== true) widgetWindow.hide().catch(() => {});
     lastRenderKind = undefined;
   });
 }
@@ -594,59 +582,16 @@ quick = mountQuickVoice({
   },
 });
 
-const PROACTIVE_ACK_MS = 5000;
-let proactiveToken = 0;
-async function showProactive(token: number, item: OutboxItem): Promise<void> {
-  try {
-    await widgetWindow.show();
-  } catch {
-  }
-  if (proactiveShown?.token !== token) return;
-  if (!widgetWindow.visible) {
-    proactiveShown = undefined;
-    proactivePoller.requeue(item);
-    return;
-  }
-  proactiveShown.ackTimer = setTimeout(() => {
-    if (proactiveShown?.token !== token) return;
-    dropProactive();
-    if (lastRenderKind === undefined) widgetWindow.hide().catch(() => {});
-  }, PROACTIVE_ACK_MS);
-  emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item, token }).catch(() => {});
-}
-const proactivePoller = new ProactivePoller({
+proactive = createProactiveHost({
   api: settingsApi,
-  canShow: () => canShowCard({ turnRunning: inFlight, paletteOpen: paletteVisible, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible: widgetWindow.visible }),
-  show: (item) => {
-    const token = ++proactiveToken;
-    lastRenderKind = undefined;
-    proactiveShown = { item, token, ackTimer: undefined };
-    void showProactive(token, item);
-  },
+  widget: widgetWindow,
+  turnRunning: () => inFlight,
+  paletteOpen: () => paletteVisible,
+  contentShown: () => lastRenderKind !== undefined,
+  forgetContent: () => { lastRenderKind = undefined; },
+  run: runCardAction,
 });
-proactiveRef.requeue = (item) => proactivePoller.requeue(item);
-const proactiveTokenOf = (payload: unknown): unknown => (payload as { token?: unknown } | null)?.token;
-void listen<unknown>(EV_PROACTIVE_SHOWN, (event) => {
-  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
-  clearTimeout(proactiveShown.ackTimer);
-  proactiveShown.ackTimer = undefined;
-});
-void listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
-  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
-  clearTimeout(proactiveShown.ackTimer);
-  proactivePoller.requeue(proactiveShown.item);
-  proactiveShown = undefined;
-});
-proactivePoller.start();
-void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
-  if (proactiveShown === undefined || proactiveShown.token !== proactiveTokenOf(event.payload)) return;
-  const { item } = proactiveShown;
-  clearTimeout(proactiveShown.ackTimer);
-  proactiveShown = undefined;
-  if ((event.payload as { requeue?: unknown } | null)?.requeue === true) proactivePoller.requeue(item);
-  if (lastRenderKind === undefined) widgetWindow.hide().catch(() => {});
-  proactivePoller.drain();
-});
+proactive.start();
 
 async function openPaletteForCard(): Promise<boolean> {
   if (quick?.isPill === true) return false;
@@ -675,13 +620,4 @@ void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
   openMainWay(way, usageStored, { voice: () => quick?.open(), keyboard: () => void openPaletteForCard() });
-});
-void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
-  const p = event.payload as { req?: unknown; action?: unknown } | null;
-  const req = p?.req;
-  if (typeof req !== "number") return;
-  const reply = (ok: boolean): void => void emitTo(WIDGET_LABEL, EV_PROACTIVE_ACTION_DONE, { req, ok }).catch(() => {});
-  const parsed = ProactiveAction.safeParse(p?.action);
-  if (!parsed.success) return reply(false);
-  runCardAction(parsed.data).then(reply, () => reply(false));
 });

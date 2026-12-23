@@ -378,6 +378,58 @@ describe("the card in the widget window closes by its own rule (main.ts)", () =>
   }, T);
 });
 
+describe("a card hidden while its window is still opening stays hidden (main.ts)", () => {
+  for (const [step, cmd] of [
+    ["finding the window", "plugin:window|get_all_windows"],
+    ["placing it", "plugin:window|set_position"],
+    ["raising it", "plugin:window|set_always_on_top"],
+  ] as const) {
+    test(`hidden while ${step}`, async () => {
+      const model = fakeModelServer("Я тут і чую тебе.");
+      const windows = ["main", "widget", "settings", "memory"];
+      let release = (): void => {};
+      const held = new Promise<void>((r) => { release = r; });
+      let holding = false;
+      try {
+        const e = await start(asPackaged(model));
+        e.handlers.set("plugin:window|get_all_windows", () => windows);
+        await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+        const widget = await e.open("widget", "widget.html");
+        const main = await e.open("main", "index.html");
+        e.handlers.set(cmd, async (c) => {
+          const first = !holding && c.from === "main" && (cmd === "plugin:window|get_all_windows" || c.args.label === "widget");
+          if (first) {
+            holding = true;
+            await held;
+          }
+          return cmd === "plugin:window|get_all_windows" ? windows : null;
+        });
+        const ofCard = (what: string): number => e.callsOf(`plugin:window|${what}`).filter((c) => c.from === "main" && c.args.label === "widget").length;
+        const settled = (): Promise<void> => main.evaluate(async (roundTrips) => {
+          const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+          for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
+        }, 10);
+
+        const input = main.getByPlaceholder("Ask Engine anything…");
+        await input.fill("Привіт");
+        await input.press("Enter");
+        await waitFor("the first opening of the card window to be held", () => holding || undefined);
+        await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
+        await settled();
+        const shows = ofCard("show");
+        await widget.getByRole("button", { name: "Close" }).click();
+        await waitFor("the card hidden", () => ofCard("hide") > 0 || undefined);
+        release();
+        await settled();
+        expect(ofCard("show")).toBe(shows);
+      } finally {
+        release();
+        await model.stop();
+      }
+    }, T);
+  }
+});
+
 describe("live test 2026-12-10: the look changes only in Settings", () => {
   test("⌘. does nothing in the palette, and there is no Change look command", async () => {
     const e = await start();
@@ -669,6 +721,41 @@ describe("speak first, with permission (ADR-0022)", () => {
       return p?.silenced?.length === 1 ? true : undefined;
     });
     expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
+  }, T);
+
+  test("a card waits while the palette is open and shows after the palette is closed", async () => {
+    const POLL_MS = 10_000;
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    oneMonitor(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    await e.context.clock.install();
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-3", label: "Call the bank" }, text: "You asked me to remind you to call the bank." }),
+    });
+    expect(offered.status).toBe(202);
+    const poll = async (): Promise<string> => {
+      const reply = main.waitForResponse((r) => new URL(r.url()).pathname === "/proactive");
+      await main.clock.runFor(POLL_MS);
+      return (await reply).text();
+    };
+    const cards = (): number => e.calls.filter((c) => c.args["event"] === "show-proactive").length;
+
+    let seen = "";
+    await waitFor("main to hear about the card", async () => { seen += await poll(); return seen.includes("call the bank") || undefined; });
+    await poll();
+    expect(cards()).toBe(0);
+    expect(e.callsOf("plugin:window|show").filter((c) => c.args["label"] === "widget")).toEqual([]);
+
+    await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("panel-hidden", null));
+    await poll();
+    await widget.locator(".proactive-card", { hasText: "call the bank" }).waitFor();
+    expect(cards()).toBe(1);
   }, T);
 });
 

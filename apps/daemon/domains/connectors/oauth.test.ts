@@ -200,3 +200,33 @@ test("a pending OAuth flow dies with its connector: disconnect/remove drops it; 
   expect(seen.tokenRequests).toHaveLength(0);
   expect(secrets.get("connector.remote.oauth")).toBeUndefined();
 });
+
+for (const [name, record] of [
+  ["not JSON", `{"tokens":{"access_token":"${ACCESS}"`],
+  ["an unexpected shape", JSON.stringify({ tokens: { access_token: 7, refresh_token: ACCESS } })],
+] as const) {
+  test(`a saved sign-in that is ${name} is reported, not taken for a missing one, and a new sign-in replaces it`, async () => {
+    const printed: string[] = [];
+    const err = spyOn(console, "error").mockImplementation((...args: unknown[]) => void printed.push(args.join(" ")));
+    cleanup.push(() => err.mockRestore());
+    const { server } = fakeOAuthMcpServer();
+    cleanup.push(() => server.stop(true));
+    const secrets = createMemoryConnectorSecrets({ "connector.remote.oauth": record });
+    const store = new ConnectorStore({ dataDir: dir, secrets });
+    await store.add({ name: "Remote", transport: { type: "http", url: `http://127.0.0.1:${server.port}/mcp` } });
+    const m = new ConnectorManager({ store, port: () => 4321 });
+    cleanup.push(() => m.closeAll());
+
+    expect(await m.ensureConnected("remote")).toBe(false);
+    expect(m.status("remote")).toEqual({ status: "needs_auth", error: "the saved sign-in could not be read; sign in again" });
+    expect(printed.filter((l) => l.includes("the saved sign-in of remote could not be read"))).toHaveLength(1);
+    expect(printed.join("\n")).not.toContain(ACCESS);
+    expect(secrets.get("connector.remote.oauth")).toBe(record);
+
+    const start = await m.startOAuth("remote");
+    if (!start.ok) throw new Error("the sign-in did not start");
+    expect(await m.finishOAuth(new URL(start.authorization_url).searchParams.get("state")!, "code-1")).toBe(true);
+    expect(await m.ensureConnected("remote")).toBe(true);
+    expect(m.status("remote")).toEqual({ status: "ready" });
+  });
+}

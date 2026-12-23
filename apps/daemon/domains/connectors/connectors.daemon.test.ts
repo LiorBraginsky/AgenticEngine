@@ -629,3 +629,19 @@ test("approval: a connector removed and added again under the same id ⇒ Allow 
   expect(await r.json()).toMatchObject({ error: "expired" });
   expect(await stderrSync(d, err, "sync-recreated")).not.toContain("DELETE_FILE_RAN");
 });
+
+test("import from Claude Desktop: a config that cannot be read is refused with a reason, for the preview and the import", async () => {
+  const cfgDir = mkdtempSync(join(tmpdir(), "claude-cfg-"));
+  cleanups.push(() => rmSync(cfgDir, { recursive: true, force: true }));
+  const cfg = join(cfgDir, "claude_desktop_config.json");
+  writeFileSync(cfg, '{"mcpServers": {"private-server": ');
+  const d = await boot({ claudeConfig: cfg });
+  for (const confirm of [false, true]) {
+    const res = await d.api("/connectors/import/claude-desktop", { method: "POST", json: { confirm } });
+    expect([confirm, res.status, await res.json()]).toEqual([
+      confirm,
+      409,
+      { error: "config_unreadable", message: "The Claude Desktop configuration could not be read. Check claude_desktop_config.json for mistakes." },
+    ]);
+  }
+});

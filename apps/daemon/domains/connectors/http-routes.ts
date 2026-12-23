@@ -5,7 +5,7 @@ import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
-import type { ConnectorStore } from "./store.js";
+import type { ConnectorStore, ImportError } from "./store.js";
 import { CATALOG, CatalogAddBody, buildCatalogConnector, catalogView, findCatalogEntry } from "./catalog.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, PatchConnectorBody } from "./types.js";
 import { zod3Issues } from "./zod3-compat.js";
@@ -94,6 +94,9 @@ function html(body: string, status: number): Response {
 
 const notFound = (): Response => err(404, "not_found");
 
+const importFailure = (error: ImportError): Response =>
+  error === "not_found" ? notFound() : err(409, "config_unreadable", "The Claude Desktop configuration could not be read. Check claude_desktop_config.json for mistakes.");
+
 const storedId = (deps: ConnectorsHttpDeps, id: string | undefined): string | undefined =>
   id !== undefined && CONNECTOR_ID_RE.test(id) && deps.store.get(id) ? id : undefined;
 
@@ -131,10 +134,10 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
         if (!parsed.ok) return parsed.res;
         if (!parsed.data.confirm) {
           const r = store.previewClaudeDesktop();
-          return r.ok ? Response.json({ candidates: r.candidates }) : notFound();
+          return r.ok ? Response.json({ candidates: r.candidates }) : importFailure(r.error);
         }
         const r = await store.importClaudeDesktop(parsed.data.names);
-        return r.ok ? Response.json({ imported: r.imported, skipped: r.skipped }) : notFound();
+        return r.ok ? Response.json({ imported: r.imported, skipped: r.skipped }) : importFailure(r.error);
       },
       "connectors.apps-call": async (req) => {
         const parsed = await parseBody(req, AppsCallBody);

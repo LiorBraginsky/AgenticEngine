@@ -5,7 +5,7 @@ import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 export { normalizeFactText };
-import { memDebug, previewStr } from "../debug-log.js";
+import { memDebug } from "../debug-log.js";
 
 export const SMART_MAX_TOKENS = 4096;
 export const SMART_DIGEST_MAX_MSGS_PER_THREAD = 50;
@@ -301,12 +301,11 @@ export class SmartDistillerProvider implements MemoryProvider {
         id: m.id,
         role: m.role,
         len: m.content.length,
-        preview: previewStr(m.content),
       })),
       candidates: candidates.map((c, i) => ({
         ordinal: i + 1,
         id: c.id,
-        factPreview: previewStr(c.fact),
+        factLen: c.fact.length,
       })),
     });
 
@@ -355,7 +354,7 @@ export class SmartDistillerProvider implements MemoryProvider {
       forThreadId,
       injected: live.map((f, i) => ({
         id: f.id,
-        factPreview: previewStr(f.fact),
+        factLen: f.fact.length,
         order: i,
       })),
     });

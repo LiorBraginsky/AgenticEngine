@@ -6,6 +6,7 @@ const MAX_QUEUE = 10;
 
 export interface CardStage {
   turnRunning: boolean;
+  paletteOpen: boolean;
   cardShown: boolean;
   widgetHasContent: boolean;
   widgetVisible: boolean;
@@ -13,7 +14,7 @@ export interface CardStage {
 
 export function canShowCard(s: CardStage): boolean {
   const widgetIsFree = !s.widgetHasContent || !s.widgetVisible;
-  return !s.turnRunning && !s.cardShown && widgetIsFree;
+  return !s.turnRunning && !s.paletteOpen && !s.cardShown && widgetIsFree;
 }
 
 export interface PollerDeps {

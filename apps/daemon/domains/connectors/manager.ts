@@ -10,7 +10,7 @@ import {
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
-import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider } from "./oauth.js";
+import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider, SavedSignInUnreadableError } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
@@ -430,7 +430,7 @@ export class ConnectorManager implements ConnectorToolPort {
       }
       if (isAuthError(err)) {
         this.store.setOAuth(rec.id, true);
-        return fail("needs_auth", "sign-in required", "auth");
+        return fail("needs_auth", err instanceof SavedSignInUnreadableError ? err.message : "sign-in required", "auth");
       }
       const reason = shortReason(err);
       console.error(`[connectors] ${rec.id} connect failed:`, reason);

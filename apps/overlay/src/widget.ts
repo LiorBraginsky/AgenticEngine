@@ -45,6 +45,10 @@ import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type P
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { background, noteBackgroundFailures } from "./lifecycle/background.js";
+import { noteEvent } from "./lifecycle/note-event.js";
+
+noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | "proactive" | undefined;
 
@@ -77,7 +81,7 @@ function dismissApp(): void {
   clearContent();
   content.replaceChildren();
   currentMode = undefined;
-  void emit(EV_TEXT_DISMISS);
+  background(emit(EV_TEXT_DISMISS), "widget");
 }
 
 function requireEl(id: string): HTMLElement {
@@ -132,7 +136,7 @@ function presenceEvent(event: PresenceEvent): void {
 }
 
 const conversation = daemonCardFeed(connectorsDeps);
-const drawConversation = (turns: readonly Turn[]): void => renderConversation(content, turns, () => { void emit(EV_TEXT_DISMISS); });
+const drawConversation = (turns: readonly Turn[]): void => renderConversation(content, turns, () => { background(emit(EV_TEXT_DISMISS), "widget"); });
 
 const WIDGET_WIDTH_LOGICAL = 360;
 const ONBOARDING_WIDTH_LOGICAL = 520;
@@ -156,7 +160,7 @@ function resizeToContent(): void {
 
     const screenH = window.screen.availHeight || window.innerHeight || 800;
     const h = clampWidgetHeight(fullContent, screenH);
-    void getCurrentWindow().setSize(new LogicalSize(widgetWidth(), h));
+    background(getCurrentWindow().setSize(new LogicalSize(widgetWidth(), h)), "widget");
 
     if (contentEl !== null && fullContent > h) {
       const scrollArea = h - TEXT_CARD_CHROME_PX - HOST_SHELL_PX - stripPx;
@@ -165,7 +169,7 @@ function resizeToContent(): void {
   });
 }
 
-void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
+background(listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
   finishOnboardingIfOpen();
   render("picker", () => {
     presenceEvent({ type: "content-shown" });
@@ -175,14 +179,14 @@ void listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
       onPick: (picked: ColorSwatch) => {
         renderConfirmation(content, picked);
         resizeToContent();
-        void emit(EV_RESULT, picked);
+        background(emit(EV_RESULT, picked), "widget");
       },
-      onCancel: () => { void emit(EV_CANCEL); },
+      onCancel: () => { background(emit(EV_CANCEL), "widget"); },
     });
   });
-});
+}), "widget");
 
-void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
+background(listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
   finishOnboardingIfOpen();
   const turns = conversation.textShown(String(event.payload.content));
   if (currentMode === "app" && activeApp !== undefined) {
@@ -196,43 +200,43 @@ void listen<{ content: string }>(EV_SHOW_TEXT, (event) => {
     drawConversation(turns);
     presenceEvent({ type: "content-shown" });
   });
-  void conversation.refresh().then((t) => { if (t !== undefined && currentMode === "text") { drawConversation(t); resizeToContent(); } });
-});
+  background(conversation.refresh().then((t) => { if (t !== undefined && currentMode === "text") { drawConversation(t); resizeToContent(); } }), "widget");
+}), "widget");
 
-void listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
+background(listen<{ prompt?: unknown }>(EV_SHOW_LOADER, (event) => {
   finishOnboardingIfOpen();
   render("loader", () => {
     conversation.requestSent(event.payload?.prompt);
     content.replaceChildren();
     presenceEvent({ type: "request-sent" });
   });
-});
+}), "widget");
 
-void listen(EV_CONVERSATION_RESET, () => {
+background(listen(EV_CONVERSATION_RESET, () => {
   conversation.reset();
   presenceEvent({ type: "settled" });
-});
+}), "widget");
 
-void listen<unknown>(EV_PRESENCE, (event) => {
+background(listen<unknown>(EV_PRESENCE, (event) => {
   const parsed = parsePresenceEvent(event.payload);
   if (parsed !== undefined) presenceEvent(parsed);
-});
+}), "widget");
 
 const pushLevel = createLevelDriver((v) => presence.setLevel(v), rafClock);
-void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
+background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushLevel(v);
-});
+}), "widget");
 
-void listen<unknown>(EV_PRESENCE_PREF, (event) => {
+background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   presencePref = parsePresencePref(event.payload);
   presence.setPref(presencePref);
   if (currentMode === "onboarding") onboarding?.setPref(presencePref);
   renderPresence();
   resizeToContent();
-});
+}), "widget");
 
-void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
+background(listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
   const offline = event.payload.offline === true
     ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")), onLayoutChange: resizeToContent }
@@ -242,9 +246,9 @@ void listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_S
     renderStatus(content, variant, message, offline);
     presenceEvent({ type: "settled" });
   });
-});
+}), "widget");
 
-void listen<unknown>(EV_SHOW_APP, (event) => {
+background(listen<unknown>(EV_SHOW_APP, (event) => {
   const parsed = ShowAppArgs.safeParse(event.payload);
   if (!parsed.success) return;
   finishOnboardingIfOpen();
@@ -264,7 +268,7 @@ void listen<unknown>(EV_SHOW_APP, (event) => {
       if (activeApp === app) activeApp = undefined;
     };
   });
-});
+}), "widget");
 
 const cardEvent = createEventQueue<CardEvent, CardEventResult>(async (id, ev) => postCardEvent(await connectorsDeps(), id, ev), "failed");
 let closingByUser = false;
@@ -281,12 +285,12 @@ function closeProactive(): void {
 let actionReq = 0;
 const actionWaits = new Map<number, (ok: boolean) => void>();
 const ACTION_WAIT_MS = 15_000;
-void listen<unknown>(EV_PROACTIVE_ACTION_DONE, (event) => {
+background(listen<unknown>(EV_PROACTIVE_ACTION_DONE, (event) => {
   const p = event.payload as { req?: unknown; ok?: unknown } | null;
   if (typeof p?.req !== "number") return;
   actionWaits.get(p.req)?.(p.ok === true);
   actionWaits.delete(p.req);
-});
+}), "widget");
 function runProactiveAction(action: ProactiveAction): Promise<boolean> {
   const req = ++actionReq;
   return new Promise<boolean>((resolve) => {
@@ -303,18 +307,18 @@ function runProactiveAction(action: ProactiveAction): Promise<boolean> {
 }
 const droppedProactive = new Set<number>();
 let proactiveOnScreen: { token: number; id: string } | undefined;
-void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
+background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
   const payload = event.payload as { item?: unknown; token?: unknown } | null;
   const token = typeof payload?.token === "number" ? payload.token : -1;
   if (droppedProactive.delete(token)) return;
   const parsed = OutboxItem.safeParse(payload?.item);
   if (!parsed.success) {
-    void emitTo("main", EV_PROACTIVE_CLOSED, { token });
+    background(emitTo("main", EV_PROACTIVE_CLOSED, { token }), "widget");
     return;
   }
   const item = parsed.data;
   if (currentMode === "onboarding") {
-    void emitTo("main", EV_PROACTIVE_REFUSED, { token });
+    background(emitTo("main", EV_PROACTIVE_REFUSED, { token }), "widget");
     return;
   }
   render("proactive", () => {
@@ -333,39 +337,39 @@ void listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     });
     proactiveOnScreen = { token, id: item.id };
     presenceEvent({ type: "attention" });
-    void emitTo("main", EV_PROACTIVE_SHOWN, { token });
-    void cardEvent(item.id, "shown");
+    background(emitTo("main", EV_PROACTIVE_SHOWN, { token }), "widget");
+    background(cardEvent(item.id, "shown"), "widget");
     return () => {
       proactiveOnScreen = undefined;
       const { withdraw, requeue } = teardownEffects({ closingByUser, actionRunning });
-      if (withdraw) void cardEvent(item.id, "withdrawn");
-      void emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue });
+      if (withdraw) background(cardEvent(item.id, "withdrawn"), "widget");
+      background(emitTo("main", EV_PROACTIVE_CLOSED, { token, requeue }), "widget");
     };
   });
-});
-void listen<unknown>(EV_PROACTIVE_DROP, (event) => {
+}), "widget");
+background(listen<unknown>(EV_PROACTIVE_DROP, (event) => {
   const token = (event.payload as { token?: unknown } | null)?.token;
   if (typeof token !== "number") return;
   if (proactiveOnScreen?.token === token && currentMode === "proactive") {
     const id = proactiveOnScreen.id;
-    void cardEvent(id, "withdrawn");
+    background(cardEvent(id, "withdrawn"), "widget");
     closeProactive();
   } else if (proactiveOnScreen?.token !== token) {
     droppedProactive.add(token);
   }
-});
+}), "widget");
 
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.key === "Escape") {
     if (currentMode === "text") {
-      void emit(EV_TEXT_DISMISS);
+      background(emit(EV_TEXT_DISMISS), "widget");
     } else if (currentMode === "app") {
       dismissApp();
     } else if (currentMode === "picker") {
-      void emit(EV_CANCEL);
+      background(emit(EV_CANCEL), "widget");
     } else if (currentMode === "proactive") {
       const id = content.querySelector<HTMLElement>("[data-proactive-id]")?.dataset["proactiveId"];
-      if (id !== undefined) void cardEvent(id, "dismissed");
+      if (id !== undefined) background(cardEvent(id, "dismissed"), "widget");
       closeProactive();
     }
   }
@@ -375,7 +379,7 @@ function completeOnboarding(): void {
   presencePref = setPresencePref(localStorage, presencePref);
   markOnboarded(localStorage);
   presence.setPref(presencePref);
-  void emit(EV_PRESENCE_PREF, presencePref);
+  background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
   if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined)) {
     emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice }).catch(() => {});
@@ -424,8 +428,8 @@ async function showOnboarding(): Promise<void> {
       currentMode = undefined;
       onboarding?.destroy();
       content.replaceChildren();
-      void getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200));
-      void getCurrentWindow().hide();
+      background(getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200)), "widget");
+      background(getCurrentWindow().hide(), "widget");
       emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,
@@ -433,7 +437,7 @@ async function showOnboarding(): Promise<void> {
       emitTo("main", EV_USAGE_CHOSEN, { voice }).catch(() => {});
     },
   });
-  void loadOnboardingSettings();
+  background(loadOnboardingSettings(), "widget");
   const win = getCurrentWindow();
   try {
     const monitor = await activeMonitor();
@@ -452,4 +456,4 @@ async function showOnboarding(): Promise<void> {
 }
 
 renderPresence();
-if (!isOnboarded(localStorage)) void showOnboarding();
+if (!isOnboarded(localStorage)) background(showOnboarding(), "widget");

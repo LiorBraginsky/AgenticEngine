@@ -15,7 +15,13 @@ export function removeSocketFile(path: string): void {
 export function listenUnix<Data>(path: string, handlers: UnixSocketHandlers<Data>, opts: { mode: number }): UnixListener {
   removeSocketFile(path);
   const listener = Bun.listen<Data>({ unix: path, socket: handlers });
-  chmodSync(path, opts.mode);
+  try {
+    chmodSync(path, opts.mode);
+  } catch (err) {
+    listener.stop(true);
+    removeSocketFile(path);
+    throw err;
+  }
   return listener;
 }
 

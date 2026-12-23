@@ -125,3 +125,10 @@ test("connectUnix rejects when nothing listens at the path", async () => {
   const d = tempDir();
   await expect(connectUnix(join(d, "none.sock"), { data() {} })).rejects.toBeDefined();
 });
+
+test("a socket whose mode cannot be set does not stay open: the error goes up and nobody can connect", async () => {
+  const path = join(tempDir(), "s.sock");
+  expect(() => listenUnix(path, { data() {} }, { mode: 2 ** 40 })).toThrow();
+  expect(existsSync(path)).toBe(false);
+  await expect(connectUnix(path, { data() {} })).rejects.toBeDefined();
+});

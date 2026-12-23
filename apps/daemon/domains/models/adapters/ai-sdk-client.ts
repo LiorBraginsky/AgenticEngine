@@ -1,4 +1,4 @@
-import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
 import { findStallError } from "./stall-watch.js";
 import type {
   ModelCapabilities,
@@ -10,6 +10,7 @@ import type {
   ModelRequest,
   ModelStopReason,
   ModelToolDef,
+  ModelUsage,
 } from "../types.js";
 
 export type ProviderOptions = Record<string, Record<string, unknown>>;
@@ -28,6 +29,7 @@ export interface AiSdkVendor {
   reasoning?: "none" | "minimal" | "low" | "medium" | "high";
   replayToolCallMetadata?: boolean;
   outputHeadroomTokens?: number;
+  chargedUsd?(rawUsage: unknown): number | undefined;
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
@@ -53,6 +55,8 @@ export const STATUS_DETAIL: Readonly<Record<ModelErrorKind, string>> = {
   rate_limit: "rate limited",
   bad_request: "provider rejected the request",
   unavailable: "provider unavailable",
+  too_long: "the request is too long for this model",
+  no_credit: "the provider account is out of credit or reached its spending limit",
 };
 
 export function kindForStatus(status: number | undefined): ModelErrorKind | undefined {
@@ -108,6 +112,17 @@ function toStopReason(finishReason: string): ModelStopReason {
   return "other";
 }
 
+function toUsage(u: LanguageModelUsage): ModelUsage {
+  const inputTokens = u.inputTokenDetails.noCacheTokens ?? u.inputTokens ?? null;
+  const notReported = inputTokens === null ? null : 0;
+  return {
+    inputTokens,
+    outputTokens: u.outputTokens ?? null,
+    cacheReadTokens: u.inputTokenDetails.cacheReadTokens ?? notReported,
+    cacheWriteTokens: u.inputTokenDetails.cacheWriteTokens ?? notReported,
+  };
+}
+
 function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
@@ -150,6 +165,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
+        let chargedUsd: number | undefined;
         for await (const part of result.fullStream) {
           switch (part.type) {
             case "text-start":
@@ -189,21 +205,17 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
                 : { type: "error", ...classify(vendor, part.error) };
               return;
-            case "finish": {
-              const u = part.totalUsage;
+            case "finish-step":
+              chargedUsd = vendor.chargedUsd?.(part.usage.raw);
+              break;
+            case "finish":
               yield {
                 type: "done",
                 stopReason:
                   violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
-                usage: {
-                  inputTokens: u.inputTokenDetails?.noCacheTokens ?? u.inputTokens ?? 0,
-                  outputTokens: u.outputTokens ?? 0,
-                  cacheReadTokens: u.inputTokenDetails?.cacheReadTokens ?? 0,
-                  cacheWriteTokens: u.inputTokenDetails?.cacheWriteTokens ?? 0,
-                },
+                usage: { ...toUsage(part.totalUsage), ...(chargedUsd !== undefined ? { chargedUsd } : {}) },
               };
               break;
-            }
             default:
               break;
           }

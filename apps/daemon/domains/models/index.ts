@@ -21,10 +21,11 @@ export {
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
 export { withCostRecording } from "./cost.js";
+export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";
 export { BrainToolDetector } from "./tool-support.js";
-export { ZERO_USAGE } from "./types.js";
+export { UNKNOWN_USAGE } from "./types.js";
 export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelRole, ModelToolDef } from "./types.js";
 export { MODEL_FILE_SUFFIX, MODEL_SERVER_PORT, MODEL_SERVER_URL, ModelServer, modelServerArgv, type ModelServerOptions } from "./model-server.js";

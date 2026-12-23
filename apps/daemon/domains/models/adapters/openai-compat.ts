@@ -1,10 +1,12 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { z } from "zod";
 import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAICompatClientOptions {
@@ -31,7 +33,38 @@ const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
   generic: { forcedFinal: "tool_choice", stripTaggedBlocks: false },
 };
 
+// https://openrouter.ai/docs/api/reference/errors-and-debugging
+// https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp
+const LIMITS: LimitRules = {
+  tooLong: {
+    codes: ["context_length_exceeded", "token_limit_exceeded", "exceed_context_size_error"],
+    message: /maximum context length|context size has been exceeded/i,
+  },
+  noCredit: {
+    codes: ["insufficient_quota", "payment_required", "openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"],
+  },
+  temporary: ["openrouter_in_flight_budget"],
+};
+
+const ChargedUsage = z.object({
+  cost: z.number().nonnegative(),
+  is_byok: z.boolean().optional(),
+  cost_details: z.object({ upstream_inference_cost: z.number().nonnegative().nullish() }).nullish(),
+});
+
+// https://openrouter.ai/docs/cookbook/administration/usage-accounting
+function chargedByOpenRouter(rawUsage: unknown): number | undefined {
+  const parsed = ChargedUsage.safeParse(rawUsage);
+  if (!parsed.success) return undefined;
+  const { cost, is_byok: ownKey, cost_details: details } = parsed.data;
+  if (!ownKey) return cost;
+  const upstream = details?.upstream_inference_cost;
+  return typeof upstream === "number" ? cost + upstream : undefined;
+}
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   const kind = kindForStatus(status);
   if (kind === "auth") return { kind, detail: `invalid/missing API key for endpoint "${endpoint.name}"` };
@@ -71,6 +104,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
+    ...(new URL(endpoint.baseUrl).hostname === "openrouter.ai" ? { chargedUsd: chargedByOpenRouter } : {}),
     onKeyRefused: () => {
       if (opts.secret !== null) forgetResolved(opts.secret, opts.resolverOpts);
     },

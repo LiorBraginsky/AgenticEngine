@@ -1,5 +1,5 @@
 import type { ModelClient, ModelRequest, ModelResult, ModelStopReason, ModelToolCall, ModelUsage } from "./types.js";
-import { ZERO_USAGE } from "./types.js";
+import { UNKNOWN_USAGE } from "./types.js";
 
 export async function complete(
   client: ModelClient,
@@ -10,7 +10,7 @@ export async function complete(
   let text = "";
   const toolCalls: ModelToolCall[] = [];
   let stopReason: ModelStopReason = "other";
-  let usage: ModelUsage = ZERO_USAGE;
+  let usage: ModelUsage = UNKNOWN_USAGE;
   for await (const ev of client.stream(req, signal)) {
     switch (ev.type) {
       case "text":

@@ -1,5 +1,5 @@
 import type { ModelClient, ModelRef, ModelRole, ModelUsage } from "./types.js";
-import { ZERO_USAGE } from "./types.js";
+import { UNKNOWN_USAGE } from "./types.js";
 
 export interface ModelPrice {
   input: number;
@@ -33,16 +33,27 @@ function priceAt(key: string, at: number): ModelPrice | undefined {
 
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
+export type ModelBilling = "metered" | "plan" | "local";
+
+export function billingOf(ref: ModelRef): ModelBilling {
+  if (ref.local) return "local";
+  return PLAN_BILLED.has(ref.provider) ? "plan" : "metered";
+}
+
 export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.now()): number | null {
-  if (ref.local) return 0;
-  if (PLAN_BILLED.has(ref.provider)) return null;
+  const billing = billingOf(ref);
+  if (billing === "local") return 0;
+  if (billing === "plan") return null;
+  if (usage.chargedUsd !== undefined) return usage.chargedUsd;
   const price = priceAt(`${ref.provider}:${ref.model}`, at);
   if (!price) return null;
+  const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usage;
+  if (inputTokens === null || outputTokens === null || cacheReadTokens === null || cacheWriteTokens === null) return null;
   const usd =
-    (usage.inputTokens * price.input +
-      usage.outputTokens * price.output +
-      usage.cacheReadTokens * price.cacheRead +
-      usage.cacheWriteTokens * price.cacheWrite) /
+    (inputTokens * price.input +
+      outputTokens * price.output +
+      cacheReadTokens * price.cacheRead +
+      cacheWriteTokens * price.cacheWrite) /
     1_000_000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
@@ -53,10 +64,10 @@ export interface CostRecord {
   provider: string;
   model: string;
   endpoint?: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   estUsd: number | null;
   billing?: "plan";
   latencyMs: number;
@@ -80,7 +91,7 @@ export function withCostRecording(
     capabilities: client.capabilities,
     async *stream(req, signal) {
       const started = now();
-      let usage: ModelUsage = ZERO_USAGE;
+      let usage: ModelUsage = UNKNOWN_USAGE;
       let ok = false;
       try {
         for await (const ev of client.stream(req, signal)) {
@@ -99,7 +110,7 @@ export function withCostRecording(
           ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
           estUsd: estimateUsd(client.ref, usage, started),
-          ...(PLAN_BILLED.has(client.ref.provider) ? { billing: "plan" as const } : {}),
+          ...(billingOf(client.ref) === "plan" ? { billing: "plan" as const } : {}),
           latencyMs: now() - started,
           ok,
         });

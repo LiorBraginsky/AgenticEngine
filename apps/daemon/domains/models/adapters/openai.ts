@@ -3,6 +3,7 @@ import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/i
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAIClientOptions {
@@ -15,7 +16,24 @@ export interface OpenAIClientOptions {
   stall?: StallWatchOptions;
 }
 
+// https://developers.openai.com/api/docs/guides/error-codes
+export const OPENAI_LIMITS: LimitRules = {
+  tooLong: { codes: ["context_length_exceeded"] },
+  noCredit: {
+    codes: [
+      "insufficient_quota",
+      "credit_balance_exhausted",
+      "organization_spend_limit_exceeded",
+      "project_spend_limit_exceeded",
+      "api_key_spend_limit_exceeded",
+      "organization_usage_limit_exceeded",
+    ],
+  },
+};
+
 export function classifyOpenAIError(err: unknown): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, OPENAI_LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   const kind = kindForStatus(status);
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };

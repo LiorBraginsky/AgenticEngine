@@ -155,10 +155,13 @@ export function withReplyActions(
   entries: readonly TailEntry[],
   logged: ReadonlyMap<string, readonly TurnAction[]> | undefined,
   audited: ReadonlyMap<string, readonly TurnAction[]>,
+  saved: ReadonlyMap<string, readonly string[]> = new Map(),
 ): SessionMessage[] {
   return entries.map((e) => {
     if (e.message.role !== "assistant") return e.message;
     const actions = logged?.get(e.id) ?? audited.get(e.id);
-    return actions && actions.length > 0 ? { ...e.message, actions } : e.message;
+    if (!actions || actions.length === 0) return e.message;
+    const savedFactIds = saved.get(e.id);
+    return { ...e.message, actions, ...(savedFactIds ? { savedFactIds } : {}) };
   });
 }

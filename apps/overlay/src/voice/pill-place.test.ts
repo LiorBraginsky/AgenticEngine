@@ -1,14 +1,14 @@
 import { test, expect } from "bun:test";
 import { DEFAULT_APPEARANCE, type PillPref } from "../appearance/prefs.js";
 import { customFromPoint, pillRect, pillSize, PILL_COMPACT_HEIGHT, widgetTopFor } from "./pill-place.js";
-import { PILL_HEIGHT, PILL_MARGIN, PILL_WIDTH, pillPosition } from "./quick-voice.js";
+import { PILL_HEIGHT, PILL_MARGIN, PILL_WIDTH } from "./quick-voice.js";
 
 const m = { scaleFactor: 2, workArea: { position: { x: 0, y: 50 }, size: { width: 2880, height: 1750 } } };
 const pill = (p: Partial<PillPref>): PillPref => ({ ...DEFAULT_APPEARANCE.pill, ...p });
 
 test("default is the top-right corner, the same place as before this setting", () => {
   const r = pillRect(m, DEFAULT_APPEARANCE.pill);
-  expect({ x: r.x, y: r.y }).toEqual(pillPosition(m));
+  expect({ x: r.x, y: r.y }).toEqual({ x: 1440 - PILL_WIDTH - PILL_MARGIN, y: 25 + PILL_MARGIN });
   expect([r.width, r.height]).toEqual([PILL_WIDTH, PILL_HEIGHT]);
 });
 

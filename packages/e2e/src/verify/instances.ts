@@ -161,21 +161,24 @@ export async function withOverlay(run: Run, ctx: FlowCtx, setup: OverlaySetup, d
     ctx.check("no page threw an error", errors.length === 0, errors.join(" | "));
   } finally {
     ctx.text("ws-transcript.jsonl", transcript(frames));
-    if (engine !== undefined) {
-      ctx.json("shell-calls.json", engine.calls);
-      writeText(join(ctx.dir, "daemon.log"), engine.log);
-      ctx.keepDataFiles(engine.dataDir);
-      let seen: { pid: number; marker: string }[] = [];
-      try {
-        if (pid !== undefined) seen = await guardDescendants(run, ctx, pid, "daemon");
-      } finally {
-        await engine.stop();
+    try {
+      if (engine !== undefined) {
+        ctx.json("shell-calls.json", engine.calls);
+        writeText(join(ctx.dir, "daemon.log"), engine.log);
+        ctx.keepDataFiles(engine.dataDir);
+        let seen: { pid: number; marker: string }[] = [];
+        try {
+          if (pid !== undefined) seen = await guardDescendants(run, ctx, pid, "daemon");
+        } finally {
+          await engine.stop().catch((e: unknown) => ctx.check("the daemon stopped cleanly", false, String(e)));
+        }
+        await afterStop(ctx, seen, "daemon");
       }
-      await afterStop(ctx, seen, "daemon");
-    }
-    if (model !== undefined) {
-      ctx.json("model-requests.json", model.requests);
-      await model.stop();
+    } finally {
+      if (model !== undefined) {
+        ctx.json("model-requests.json", model.requests);
+        await model.stop();
+      }
     }
     ctx.note("closed the pages, stopped the daemon, removed the throwaway HOME");
   }

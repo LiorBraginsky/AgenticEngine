@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { openDb } from "@agentic/kernel";
 import type { Page } from "playwright-core";
-import { type Engine } from "../harness.js";
+import { settled, type Engine } from "../harness.js";
 import { micShim, pcmToBase64 } from "../mic-shim.js";
 import { hasToolResult, lastUserText, type SeenRequest } from "../safety-net/scripted-model.js";
 import type { FlowCtx } from "./flow.js";
@@ -306,10 +306,9 @@ export async function f15VoiceGoodbye(run: Run, ctx: FlowCtx): Promise<void> {
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     await until("the mute state read", () => (h.engine.callsOf("voice_muted").length > 0 ? true : undefined));
     const surface = main.locator("#companion");
-    for (let i = 0; i < 3 && !(await surface.isVisible()); i++) {
-      await shellEvent(main, "voice-hotkey");
-      await until("the voice surface on screen", async () => ((await surface.isVisible()) ? true : undefined), 3_000).catch(() => undefined);
-    }
+    await settled(main);
+    await shellEvent(main, "voice-hotkey");
+    await until("the voice surface on screen", async () => ((await surface.isVisible()) ? true : undefined));
     await until("voice listening", async () => (/^(listening|hearing)$/.test((await surface.getAttribute("data-state")) ?? "") ? true : undefined), 15_000);
     await ctx.shot(main, "1-voice-listening");
     const hidesBefore = hides(h);

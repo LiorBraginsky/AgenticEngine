@@ -11,7 +11,15 @@ const SettingsReplySchema = z.object({ status: z.object({ keys: z.array(z.object
 
 const undo: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
-  for (const step of undo.splice(0).toReversed()) await step();
+  const failed: unknown[] = [];
+  for (const step of undo.splice(0).toReversed()) {
+    try {
+      await step();
+    } catch (e) {
+      failed.push(e);
+    }
+  }
+  if (failed.length > 0) throw failed[0];
 }, CLEANUP_LIMIT_MS);
 afterAll(closeBrowser);
 
@@ -84,4 +92,12 @@ process.on = ((event, listener) => (event === "SIGTERM" ? process : on(event, li
   expect(existsSync(dirname(e.dataDir))).toBe(false);
   await expect(fetch(`http://127.0.0.1:${e.port}/`)).rejects.toThrow();
   expect(CLEANUP_LIMIT_MS).toBeGreaterThan(STOP_GRACE_MS * 2);
+}, T);
+
+test("a daemon that quits with an error code is reported when it is stopped", async () => {
+  const failing = join(tempDir("e2e-failing-"), "failing.ts");
+  writeFileSync(failing, `process.prependListener("SIGTERM", () => process.exit(1));\n`);
+  const e = await Engine.start({ env: { BUN_OPTIONS: `--preload=${failing}` } });
+  await expect(e.stop()).rejects.toThrow("could not stop cleanly and exited with code 1");
+  expect(existsSync(dirname(e.dataDir))).toBe(false);
 }, T);

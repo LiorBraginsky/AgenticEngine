@@ -5,17 +5,29 @@ export const EV_ORB_STATE = "orb-state";
 
 const STATES: readonly PresenceState[] = ["idle", "listening", "thinking", "working", "speaking", "attention"];
 
-export function parseOrbState(raw: unknown): PresenceState | undefined {
+export type OrbPlace = "above" | "screen" | "edge";
+const PLACES: readonly OrbPlace[] = ["above", "screen", "edge"];
+
+export function parseOrbState(raw: unknown): { state: PresenceState; place: OrbPlace } | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
-  const s = (raw as { state?: unknown }).state;
-  return STATES.find((x) => x === s);
+  const r = raw as { state?: unknown; place?: unknown };
+  const state = STATES.find((x) => x === r.state);
+  const place = PLACES.find((x) => x === r.place);
+  return state === undefined || place === undefined ? undefined : { state, place };
 }
 
-export const ORB_WINDOW = 124;
-export const ORB_IN_X = 21;
-export const ORB_IN_Y = 17;
+export const ORB_WINDOW = 224;
+export const ORB_ABOVE = 58;
 
-export type OrbCorner = "right" | "left";
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface OrbSpot {
+  centre: Point;
+  place: OrbPlace;
+}
 
 export interface PaletteRect {
   x: number;
@@ -23,10 +35,19 @@ export interface PaletteRect {
   width: number;
 }
 
-export function cornerOrbPlace(palette: PaletteRect, corner: OrbCorner = "right"): { x: number; y: number } {
-  const cx = corner === "right" ? palette.x + palette.width - ORB_IN_X : palette.x + ORB_IN_X;
-  const cy = palette.y + ORB_IN_Y;
-  return { x: Math.round(cx - ORB_WINDOW / 2), y: Math.round(cy - ORB_WINDOW / 2) };
+const windowAt = (centre: Point): Point => ({
+  x: Math.round(centre.x - ORB_WINDOW / 2),
+  y: Math.round(centre.y - ORB_WINDOW / 2),
+});
+
+export function orbAbovePalette(palette: PaletteRect): OrbSpot {
+  return { centre: { x: palette.x + palette.width / 2, y: palette.y - ORB_ABOVE }, place: "above" };
+}
+
+export function coversOrb(palette: PaletteRect & { height: number }, centre: Point, radius: number): boolean {
+  const dx = centre.x - Math.min(palette.x + palette.width, Math.max(palette.x, centre.x));
+  const dy = centre.y - Math.min(palette.y + palette.height, Math.max(palette.y, centre.y));
+  return Math.hypot(dx, dy) < radius;
 }
 
 export interface CornerOrbDeps {
@@ -34,52 +55,97 @@ export interface CornerOrbDeps {
   moveTo(x: number, y: number): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
-  send(state: PresenceState): void;
+  send(state: PresenceState, place: OrbPlace): void;
   enabled(): boolean;
 }
 
 export interface CornerOrb {
   show(): void;
+  refresh(): void;
   hide(): void;
+  standIn(spot: Promise<OrbSpot | null>): Promise<void>;
+  standDown(): void;
   setState(state: PresenceState): void;
   readonly visible: boolean;
 }
 
 export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let state: PresenceState = "idle";
+  let place: OrbPlace = "above";
   let visible = false;
+  let wanted = false;
+  let held: Promise<OrbSpot | null> | undefined;
   let chain: Promise<void> = Promise.resolve();
-  const queue = (job: () => Promise<void>): void => {
+  const queue = (job: () => Promise<void>): Promise<void> => {
     chain = chain.then(job).catch(() => {});
+    return chain;
+  };
+  const put = async (spot: OrbSpot): Promise<void> => {
+    const at = windowAt(spot.centre);
+    place = spot.place;
+    await deps.moveTo(at.x, at.y);
+    deps.send(state, place);
+    if (visible) await deps.show();
+  };
+  const hideNow = (): void => {
+    if (!visible) return;
+    visible = false;
+    void queue(() => deps.hide());
   };
   return {
     get visible() {
       return visible;
     },
+    refresh() {
+      if (wanted) this.show();
+    },
     show() {
+      wanted = true;
       if (!deps.enabled()) {
-        this.hide();
+        hideNow();
         return;
       }
       visible = true;
-      queue(async () => {
-        if (!visible) return;
+      const mine = held;
+      void queue(async () => {
+        const spot = await mine;
+        if (!visible || held !== mine) return;
+        if (spot) return put(spot);
         const r = await deps.paletteRect();
-        if (r === null || !visible) return;
-        const at = cornerOrbPlace(r);
-        await deps.moveTo(at.x, at.y);
-        deps.send(state);
-        if (visible) await deps.show();
+        if (r !== null && visible && held === mine) await put(orbAbovePalette(r));
       });
     },
     hide() {
-      if (!visible) return;
-      visible = false;
-      queue(() => deps.hide());
+      wanted = false;
+      const mine = held;
+      if (mine === undefined) {
+        hideNow();
+        return;
+      }
+      void queue(async () => {
+        if ((await mine) !== null || held !== mine) return;
+        held = undefined;
+        hideNow();
+      });
+    },
+    standIn(spot) {
+      held = spot;
+      wanted = true;
+      if (!deps.enabled()) return Promise.resolve();
+      visible = true;
+      return queue(async () => {
+        const s = await spot;
+        if (s !== null && visible && held === spot) await put(s);
+      });
+    },
+    standDown() {
+      wanted = false;
+      held = undefined;
+      hideNow();
     },
     setState(next) {
       state = next;
-      if (visible) deps.send(next);
+      if (visible) deps.send(next, place);
     },
   };
 }

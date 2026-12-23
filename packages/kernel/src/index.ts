@@ -1,3 +1,4 @@
+import "./platform/test-isolation-guard.js";
 export { TokenStore } from "./auth/token-store.js";
 export { ALLOWED_ORIGINS, isOriginAllowed } from "./http/origin.js";
 export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";

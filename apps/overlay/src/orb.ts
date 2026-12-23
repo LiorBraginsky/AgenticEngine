@@ -11,9 +11,10 @@ if (host === null) throw new Error("orb.html has no #orb-host");
 const presence = mountPresence(host, getPresencePref(localStorage), "lg");
 
 void listen<unknown>(EV_ORB_STATE, (event) => {
-  const state = parseOrbState(event.payload);
-  if (state === undefined) return;
-  presence.update({ state, label: "", elapsedMs: 0 });
+  const told = parseOrbState(event.payload);
+  if (told === undefined) return;
+  host.dataset["place"] = told.place;
+  presence.update({ state: told.state, label: "", elapsedMs: 0 });
   presence.wake();
 });
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {

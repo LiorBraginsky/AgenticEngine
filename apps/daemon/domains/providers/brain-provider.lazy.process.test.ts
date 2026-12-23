@@ -1,3 +1,4 @@
+import "../../../../test-setup/require-isolation.js";
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 

@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolveDataDir } from "@agentic/kernel";
 import { LocalWasmEmbeddingProvider } from "../domains/memory/index.js";
 
 function l2norm(v: Float32Array): number {
@@ -18,7 +17,7 @@ if (import.meta.main) {
   console.log("=== embed-probe (LocalWasmEmbeddingProvider dogfood smoke) ===");
   const argv = process.argv.slice(2);
   const dirIdx = argv.indexOf("--data-dir");
-  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : join(homedir(), ".agentic-engine");
+  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : resolveDataDir();
   console.log(`[embed-probe] data dir: ${dataDir}`);
 
   const provider = new LocalWasmEmbeddingProvider({ dataDir });

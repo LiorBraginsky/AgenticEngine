@@ -103,7 +103,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
       } else {
         body.push(h("p", { className: "hint", text: "No turns yet. Talk or type to Engine; each turn shows here." }));
       }
-      body.push(h("p", { className: "hint", text: "Full log: ~/.agentic-engine/logs/turns.log (models and timings only, never what you said)." }));
+      body.push(h("p", { className: "hint", text: "Full log: logs/turns.log in Engine's data folder (models and timings only, never what you said)." }));
     }
     children.push(h("div", { className: "card-body" }, body));
     el.replaceChildren(...children.filter((c): c is Node => c !== null));

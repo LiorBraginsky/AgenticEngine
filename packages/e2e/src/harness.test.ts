@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { closeBrowser, Engine, getBrowser } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, getBrowser, STOP_GRACE_MS } from "./harness.js";
 
 const T = 60_000;
 const PLANTED_KEY = "sk-test-planted-not-a-real-key";
@@ -11,8 +11,16 @@ const SettingsReplySchema = z.object({ status: z.object({ keys: z.array(z.object
 
 const undo: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
-  for (const step of undo.splice(0).toReversed()) await step();
-});
+  const failed: unknown[] = [];
+  for (const step of undo.splice(0).toReversed()) {
+    try {
+      await step();
+    } catch (e) {
+      failed.push(e);
+    }
+  }
+  if (failed.length > 0) throw failed[0];
+}, CLEANUP_LIMIT_MS);
 afterAll(closeBrowser);
 
 function tempDir(prefix: string): string {
@@ -68,4 +76,28 @@ test("a .env in the folder the daemon starts in does not give it a key", async (
   expect(res.status).toBe(200);
   const view = SettingsReplySchema.parse(await res.json());
   expect(view.status.keys.find((k) => k.name === "OPENAI_API_KEY")?.state).toBe("missing");
+}, T);
+
+test("a daemon that ignores SIGTERM is killed, its scratch folder goes, and stopping it says what happened", async () => {
+  const deaf = join(tempDir("e2e-deaf-"), "deaf.ts");
+  writeFileSync(
+    deaf,
+    `const on = process.on.bind(process);
+process.on("SIGTERM", () => console.log("heard SIGTERM and stayed"));
+process.on = ((event, listener) => (event === "SIGTERM" ? process : on(event, listener))) as typeof process.on;
+`,
+  );
+  const e = await Engine.start({ env: { BUN_OPTIONS: `--preload=${deaf}` } });
+  await expect(e.stop()).rejects.toThrow(/did not quit within \d+ ms of SIGTERM and was killed[^]*heard SIGTERM and stayed/);
+  expect(existsSync(dirname(e.dataDir))).toBe(false);
+  await expect(fetch(`http://127.0.0.1:${e.port}/`)).rejects.toThrow();
+  expect(CLEANUP_LIMIT_MS).toBeGreaterThan(STOP_GRACE_MS * 2);
+}, T);
+
+test("a daemon that quits with an error code is reported when it is stopped", async () => {
+  const failing = join(tempDir("e2e-failing-"), "failing.ts");
+  writeFileSync(failing, `process.prependListener("SIGTERM", () => process.exit(1));\n`);
+  const e = await Engine.start({ env: { BUN_OPTIONS: `--preload=${failing}` } });
+  await expect(e.stop()).rejects.toThrow("could not stop cleanly and exited with code 1");
+  expect(existsSync(dirname(e.dataDir))).toBe(false);
 }, T);

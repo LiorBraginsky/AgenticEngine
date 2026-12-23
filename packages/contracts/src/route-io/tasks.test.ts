@@ -37,6 +37,21 @@ describe("the tasks replies", () => {
     expect(TaskAsk.options).toHaveLength(Object.keys(ASKS).length);
   });
 
+  test("an opened task gives what the person wrote, its steps as data, the result and the open card", () => {
+    const line = { status: "done", tool: null, target: null, text: null } as const;
+    const body = {
+      task: row({ status: "waiting", card: { n: 4, hash: "h", answers: ["deny", "always", "once"], ask: ASKS.file } }),
+      result: null,
+      steps: [
+        { ...line, n: 1, kind: "user", text: "Compare three apps" },
+        { ...line, n: 2, kind: "model" },
+        { ...line, n: 3, kind: "tool", tool: "read_page", target: "a.example" },
+        { ...line, n: 4, kind: "tool", status: "waiting", tool: "write_file", target: "a.md" },
+      ],
+    };
+    expect(checkReply("tasks.view", 200, body)).toEqual({ ok: true, data: body });
+  });
+
   test("an unknown state, mode or card kind is not a reply", () => {
     const bad = [
       { mode: "auto", tasks: [{ ...row(), status: "paused" }] },

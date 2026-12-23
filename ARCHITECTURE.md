@@ -3,7 +3,6 @@
 Arrows are import edges of non-test files, aggregated per app, domain and package; dotted arrows mean "starts as a process". Rule: dependencies
 point down (apps -> domains -> kernel -> contracts); a domain is imported only through `apps/daemon/domains/<domain>/index.ts`, the kernel only through `packages/kernel/src/index.ts`.
 Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in `packages/e2e/src/arch/baseline.json`.
-
 ```mermaid
 flowchart TD
   overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; voice_worker[/"voice-worker (process)"/]
@@ -31,7 +30,6 @@ flowchart TD
   e2e --> daemon & secrets & kernel & contracts & protocol & voice_wire
   e2e -.->|runs| voice_worker
 ```
-
 ## Domains (a domain may import only lower domains, the kernel and the contracts packages)
 | # | Domain | May import | Imports today |
 | --- | --- | --- | --- |
@@ -48,7 +46,6 @@ flowchart TD
 | 11 | tasks | secrets … projects | none |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
-
 ## Routes (`packages/contracts/src/http-routes.ts`, 55 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |

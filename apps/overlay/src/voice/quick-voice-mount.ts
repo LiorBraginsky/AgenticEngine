@@ -50,6 +50,7 @@ import {
   widgetTopUnder,
 } from "./pill-place.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
+import { background } from "../lifecycle/background.js";
 
 const PALETTE_WIDTH = 750;
 const PALETTE_HEIGHT = 474;
@@ -182,9 +183,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const glide = (a: Point, b: Point): Promise<void> =>
     glideWindow(a, b, (p) => win.setPosition(new LogicalPosition(p.x, p.y)));
   let voiceOrb: PresenceView["state"] | null = null;
-  let background: PresenceView["state"] = "idle";
+  let ambient: PresenceView["state"] = "idle";
   const paintCompanionOrb = (): void => {
-    companion.presence.update({ state: voiceOrb ?? background, label: "", elapsedMs: 0 });
+    companion.presence.update({ state: voiceOrb ?? ambient, label: "", elapsedMs: 0 });
   };
   const crun = (effect: CompanionEffect, from: CompanionMode): void => {
     switch (effect) {
@@ -461,12 +462,12 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   });
 
   setLayout(false);
-  void listen(EV_VOICE_HOTKEY, hotkey);
-  void listen(EV_PANEL_SHOWN, () => {
+  background(listen(EV_VOICE_HOTKEY, hotkey), "voice/quick-voice-mount");
+  background(listen(EV_PANEL_SHOWN, () => {
     summonGen += 1;
     step({ type: "palette-summoned" });
     cstep({ type: "palette-summoned" });
-  });
+  }), "voice/quick-voice-mount");
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (mode !== "off" || cmode === "shown" || cmode === "closing")) {
       e.preventDefault();
@@ -492,7 +493,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
     presence: (view) => {
       presence.update(view);
-      background = view.state;
+      ambient = view.state;
       paintCompanionOrb();
     },
     setPref: (p) => {

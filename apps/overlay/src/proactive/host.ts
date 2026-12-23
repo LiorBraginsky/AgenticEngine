@@ -4,6 +4,7 @@ import { WIDGET_LABEL } from "../widgets/events.js";
 import { ProactiveAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./events.js";
 import { canShowCard, ProactivePoller } from "./poller.js";
+import { background } from "../lifecycle/background.js";
 
 const PROACTIVE_ACK_MS = 5000;
 
@@ -36,7 +37,7 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
       const token = ++lastToken;
       forgetContent();
       shown = { item, token, ackTimer: undefined };
-      void show(token, item);
+      background(show(token, item), "proactive/host");
     },
   });
 
@@ -73,19 +74,19 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
   }
 
   function start(): void {
-    void listen<unknown>(EV_PROACTIVE_SHOWN, (event) => {
+    background(listen<unknown>(EV_PROACTIVE_SHOWN, (event) => {
       if (shown === undefined || shown.token !== tokenOf(event.payload)) return;
       clearTimeout(shown.ackTimer);
       shown.ackTimer = undefined;
-    });
-    void listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
+    }), "proactive/host");
+    background(listen<unknown>(EV_PROACTIVE_REFUSED, (event) => {
       if (shown === undefined || shown.token !== tokenOf(event.payload)) return;
       clearTimeout(shown.ackTimer);
       poller.requeue(shown.item);
       shown = undefined;
-    });
+    }), "proactive/host");
     poller.start();
-    void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
+    background(listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
       if (shown === undefined || shown.token !== tokenOf(event.payload)) return;
       const { item } = shown;
       clearTimeout(shown.ackTimer);
@@ -93,8 +94,8 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
       if ((event.payload as { requeue?: unknown } | null)?.requeue === true) poller.requeue(item);
       hideIfEmpty();
       poller.drain();
-    });
-    void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
+    }), "proactive/host");
+    background(listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
       const p = event.payload as { req?: unknown; action?: unknown } | null;
       const req = p?.req;
       if (typeof req !== "number") return;
@@ -102,7 +103,7 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
       const parsed = ProactiveAction.safeParse(p?.action);
       if (!parsed.success) return reply(false);
       run(parsed.data).then(reply, () => reply(false));
-    });
+    }), "proactive/host");
   }
 
   return { start, drop, get showing() { return shown !== undefined; } };

@@ -110,6 +110,28 @@ test("the turn after a remember is told the remember ran, with its reply", async
   }
 });
 
+function expectSavedFactNamed(system: string | undefined): void {
+  const ordinal = /^(\d+)\. likes oolong tea$/m.exec(system ?? "")?.[1];
+  expect(ordinal).toBeDefined();
+  expect(system).toContain(`- Your reply "Saved: you like oolong tea.": memory_remember (done), and what you saved then is fact ${ordinal} in "What you remember about this user"`);
+}
+
+test("the turn after a remember, also after a restart, is told which remembered fact that reply saved", async () => {
+  const { dataDir, restore } = useDataDir("reply-actions-saved-");
+  const requests: ModelRequest[] = [];
+  try {
+    await withDaemon(dataDir, requests, async (port, token) => {
+      await runTurn(port, token, "please remember I like oolong tea");
+      await runTurn(port, token, "what is the weather?");
+    });
+    expectSavedFactNamed(requests[requests.length - 1]!.system);
+    await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "and tomorrow?"));
+    expectSavedFactNamed(requests[requests.length - 1]!.system);
+  } finally {
+    restore();
+  }
+});
+
 test("after a daemon restart the durable memory audit still tells the model what it did", async () => {
   const { dataDir, restore } = useDataDir("reply-actions-restart-");
   const requests: ModelRequest[] = [];

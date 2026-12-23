@@ -1,5 +1,5 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
+import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { APICallError } from "ai";
 import { z } from "zod";
@@ -60,6 +60,7 @@ export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient 
     replayToolCallMetadata: true,
     outputHeadroomTokens: GEMINI_THINKING_HEADROOM_TOKENS,
     classifyError: classifyGoogleError,
+    onKeyRefused: () => forgetResolved("GOOGLE_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model() {

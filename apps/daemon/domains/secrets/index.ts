@@ -2,6 +2,7 @@ export {
   _resetMemo,
   COMPAT_ENDPOINT_NAME,
   compatSecretName,
+  forgetResolved,
   KEYCHAIN_SERVICE,
   keychainGetMacOS,
   resolveAnthropicKey,

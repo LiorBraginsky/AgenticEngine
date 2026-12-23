@@ -37,17 +37,11 @@ export class LogCap {
       this.prunedAtStart = true;
       try {
         this.moveKeptPartsUp();
-        // Exclusive create: <file>.1 was just moved away or removed, so a link there is never written through.
-        rmSync(`${this.file}.1`, { force: true, recursive: true });
-        copyFileSync(this.file, `${this.file}.1`, constants.COPYFILE_EXCL);
-        chmodSync(`${this.file}.1`, 0o600);
+        copyToNewFile(this.file, `${this.file}.1`);
       } catch {
       }
       this.dropPartsOverBudget();
-      // Through the open handle when there is one: a link swapped in at the path after the
-      // check above can then never be the thing that is emptied.
-      if (this.fd === undefined) truncateSync(this.file, 0);
-      else ftruncateSync(this.fd, 0);
+      emptyLog(this.file, this.fd);
     } catch {
     }
   }
@@ -84,6 +78,17 @@ export class LogCap {
       }
     }
   }
+}
+
+export function copyToNewFile(from: string, to: string): void {
+  rmSync(to, { force: true, recursive: true });
+  copyFileSync(from, to, constants.COPYFILE_EXCL);
+  chmodSync(to, 0o600);
+}
+
+export function emptyLog(file: string, fd: number | undefined): void {
+  if (fd === undefined) truncateSync(file, 0);
+  else ftruncateSync(fd, 0);
 }
 
 export function fdIsFile(fd: number, file: string): boolean {

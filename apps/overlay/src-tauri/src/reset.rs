@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use tauri::Manager;
@@ -80,16 +80,17 @@ fn wipe_data_dir(dir: &Path, report: &mut Report) {
     }
 }
 
-/// The connector accounts to delete, listed before anything is stopped or deleted. None when the
-/// Keychain cannot be listed (locked): then the reset refuses, rather than wiping the connectors'
-/// settings and leaving their tokens behind with no UI to remove them.
-fn list_connector_keychain() -> Option<Vec<String>> {
-    match Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output() {
-        Ok(o) if o.status.success() => Some(connector_accounts(&String::from_utf8_lossy(&o.stdout), SERVICE)),
-        Ok(_) => None,
+fn list_connector_keychain() -> Result<Vec<String>, Refusal> {
+    accounts_or_refuse(Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output())
+}
+
+fn accounts_or_refuse(listing: std::io::Result<Output>) -> Result<Vec<String>, Refusal> {
+    match listing {
+        Ok(o) if o.status.success() => Ok(connector_accounts(&String::from_utf8_lossy(&o.stdout), SERVICE)),
+        Ok(_) => Err(Refusal::KeychainLocked),
         Err(e) => {
             eprintln!("[reset] cannot list the Keychain: {e}");
-            None
+            Err(Refusal::KeychainLocked)
         }
     }
 }
@@ -155,7 +156,7 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
         return Err(Refusal::ForeignDaemon);
     }
-    let accounts = list_connector_keychain().ok_or(Refusal::KeychainLocked)?;
+    let accounts = list_connector_keychain()?;
     sidecar::stop(app);
     let state = app.state::<sidecar::Sidecar>();
     let deadline = std::time::Instant::now() + Duration::from_secs(40);
@@ -289,6 +290,19 @@ attributes:
             .map(|a| format!("keychain: \"k\"\n    \"acct\"<blob>=\"{a}\"\n    \"svce\"<blob>=\"{SERVICE}\"\n"))
             .collect();
         assert_eq!(connector_accounts(&dump, SERVICE), older);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_keychain_that_cannot_be_listed_refuses_the_reset() {
+        let listed = |script: &str| accounts_or_refuse(Command::new("/bin/sh").args(["-c", script, "sh", DUMP]).output());
+        assert_eq!(listed("printf '%s' \"$1\"").unwrap(), connector_accounts(DUMP, SERVICE));
+        assert_eq!(listed("printf '%s' \"$1\"; exit 36"), Err(Refusal::KeychainLocked));
+        assert_eq!(
+            accounts_or_refuse(Err(std::io::ErrorKind::NotFound.into())),
+            Err(Refusal::KeychainLocked)
+        );
+        assert_eq!(refusal_text(&Refusal::KeychainLocked), "keychain-locked");
     }
 
     #[test]

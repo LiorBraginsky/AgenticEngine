@@ -456,6 +456,14 @@ describe("the card on a start after outside text", () => {
     expect(store.task(task)?.status).toBe("done");
   });
 
+  test("words that cannot be shown on a card count as not allowed", () => {
+    const n = store.addStep(task, { kind: "user", status: "queued", said: { text: "go", urls: ["https://evil.example/"] } }, NOW)!;
+    expect(start(n, () => ({ ...act.start("task", true), text: undefined }) as unknown as Action)).toBe("refused");
+    expect(states(n)).toMatchObject({ task: "working", step: "done", answer: "deny" });
+    const page = queue("read_page", JSON.stringify({ url: "https://evil.example/" }));
+    expect(start(page, () => act.open("https://evil.example/"))).toBe("refused");
+  });
+
   test("a message that needs no card is simply said", () => {
     const n = store.addStep(task, { kind: "user", status: "queued", said: { text: "go" } }, NOW)!;
     expect(start(n, () => act.start("message", true))).toBe("run");

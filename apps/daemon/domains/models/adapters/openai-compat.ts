@@ -1,5 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
+import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
@@ -71,6 +71,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
+    onKeyRefused: () => {
+      if (opts.secret !== null) forgetResolved(opts.secret, opts.resolverOpts);
+    },
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model() {

@@ -77,31 +77,36 @@ const B = "(?:\\b|(?<=\\\\[nrt]))";
 export const KEY_BLOCK_BEGIN = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/;
 export const KEY_BLOCK_END = /-----END [A-Z ]{0,40}PRIVATE KEY-----/;
 
-const PATTERNS: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g,
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}(?=@)/gi,
-  new RegExp(
+interface SecretShape {
+  readonly name: string;
+  readonly pattern: RegExp;
+}
+
+const SECRET_SHAPES: readonly SecretShape[] = [
+  { name: "private-key-block", pattern: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g },
+  { name: "url-credentials", pattern: /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]{1,1024}(?=@)/gi },
+  { name: "authorization-or-cookie", pattern: new RegExp(
     `${B}((?:proxy-)?authorization|(?:set-)?cookie)(\\\\?["']?${GAP}[:=]${GAP}\\[?${GAP}\\\\?["']?)${DONE}((?:Bearer|Basic)[ \\t]{1,4})?[^"'\\\\\\n]{4,}`,
     "gi",
-  ),
-  new RegExp(`${B}(Bearer[ \\t]{1,8})[A-Za-z0-9._~+/=-]{8,}`, "gi"),
-  new RegExp(`${B}(Basic[ \\t]{1,8})(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}`, "gi"),
-  new RegExp(`${B}sk-[A-Za-z0-9_-]{16,}`, "g"),
-  new RegExp(`${B}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`, "g"),
-  new RegExp(`${B}whsec_[A-Za-z0-9+/=]{20,}`, "g"),
-  new RegExp(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "g"),
-  new RegExp(`${B}glpat-[A-Za-z0-9_-]{20,}`, "g"),
-  new RegExp(`${B}npm_[A-Za-z0-9]{30,}`, "g"),
-  new RegExp(`${B}x(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}`, "g"),
-  new RegExp(`${B}AIza[0-9A-Za-z_-]{30,}`, "g"),
-  new RegExp(`${B}ya29\\.[A-Za-z0-9._-]{20,}`, "g"),
-  new RegExp(`${B}hf_[A-Za-z0-9]{20,}`, "g"),
-  new RegExp(`${B}(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})`, "g"),
-  new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g"),
-  new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g"),
-  /([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi,
-  new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi"),
-  new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi"),
+  ) },
+  { name: "bearer", pattern: new RegExp(`${B}(Bearer[ \\t]{1,8})[A-Za-z0-9._~+/=-]{8,}`, "gi") },
+  { name: "basic", pattern: new RegExp(`${B}(Basic[ \\t]{1,8})(?=[A-Za-z0-9+/]{0,512}[0-9+/=])[A-Za-z0-9+/=]{8,}`, "gi") },
+  { name: "sk-key", pattern: new RegExp(`${B}sk-[A-Za-z0-9_-]{16,}`, "g") },
+  { name: "stripe-key", pattern: new RegExp(`${B}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`, "g") },
+  { name: "webhook-secret", pattern: new RegExp(`${B}whsec_[A-Za-z0-9+/=]{20,}`, "g") },
+  { name: "github-token", pattern: new RegExp(`${B}(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "g") },
+  { name: "gitlab-token", pattern: new RegExp(`${B}glpat-[A-Za-z0-9_-]{20,}`, "g") },
+  { name: "npm-token", pattern: new RegExp(`${B}npm_[A-Za-z0-9]{30,}`, "g") },
+  { name: "slack-token", pattern: new RegExp(`${B}x(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}`, "g") },
+  { name: "aiza-key", pattern: new RegExp(`${B}AIza[0-9A-Za-z_-]{30,}`, "g") },
+  { name: "ya29-token", pattern: new RegExp(`${B}ya29\\.[A-Za-z0-9._-]{20,}`, "g") },
+  { name: "hugging-face-token", pattern: new RegExp(`${B}hf_[A-Za-z0-9]{20,}`, "g") },
+  { name: "notion-token", pattern: new RegExp(`${B}(?:ntn_[A-Za-z0-9]{20,}|secret_[A-Za-z0-9]{32,})`, "g") },
+  { name: "aws-key-id", pattern: new RegExp(`${B}(?:AKIA|ASIA)[A-Z0-9]{16}\\b`, "g") },
+  { name: "jwt", pattern: new RegExp(`${B}eyJ[A-Za-z0-9_-]{8,1024}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?`, "g") },
+  { name: "url-query-secret", pattern: /([?&](?:code|sig|key|state)=)[^\s&#"']{6,}/gi },
+  { name: "named-secret-quoted", pattern: new RegExp(`${KV_HEAD}${Q})${DONE}[^"'\\\\\\n]{6,}`, "gi") },
+  { name: "named-secret-bare", pattern: new RegExp(`${KV_HEAD})${DONE}(?!\\d+(?:\\.\\d+)?(?![^\\s"',;&\\\\\\]})]))[^\\s"',;&\\\\\\]})]{6,}`, "gi") },
 ];
 
 export const MAX_LINE_CHARS = 64 * 1024;
@@ -150,8 +155,8 @@ function mergeSpans(spans: Array<[number, number]>): Array<[number, number]> {
 }
 
 function shapeSpans(text: string, spans: Array<[number, number]>): void {
-  for (const re of PATTERNS) {
-    for (const m of text.matchAll(re)) {
+  for (const { pattern } of SECRET_SHAPES) {
+    for (const m of text.matchAll(pattern)) {
       let kept = 0;
       for (let g = 1; g < m.length; g++) kept += m[g]?.length ?? 0;
       if (kept < m[0].length) spans.push([m.index + kept, m.index + m[0].length]);

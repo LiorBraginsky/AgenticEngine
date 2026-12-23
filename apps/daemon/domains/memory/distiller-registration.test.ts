@@ -1734,7 +1734,8 @@ describe("2c chunk-01 FIX 5: dedupSkipped MEMORY_DEBUG glass-box restored", () =
       expect(dedupLine).toBeDefined();
       const jsonPart = dedupLine!.slice(dedupLine!.indexOf(" {"));
       const obj = JSON.parse(jsonPart.trim());
-      expect(obj.dedupSkipped).toContain("Lior likes coffee");
+      expect(obj).toMatchObject({ dedupSkipped: true, factLen: "Lior likes coffee".length });
+      expect(dedupLine!.toLowerCase()).not.toContain("lior likes coffee");
       store.close();
     } finally {
       setDebug(savedDebug === "1");

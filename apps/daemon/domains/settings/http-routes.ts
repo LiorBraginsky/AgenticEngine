@@ -1,4 +1,4 @@
-import { createSurfaceRouter, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
+import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -70,35 +70,9 @@ export async function handleSettingsHttp(req: Request, port: number, deps: Setti
 }
 
 export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
-  const tooLarge = { ok: false as const, res: Response.json({ error: "too_large" }, { status: 413 }) };
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > maxBytes) return tooLarge;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  if (req.body) {
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return tooLarge;
-      }
-      chunks.push(value);
-    }
-  }
-  const bytes = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    bytes.set(c, off);
-    off += c.byteLength;
-  }
-  try {
-    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
-  } catch {
-    return { ok: false, res: Response.json({ error: "bad_json" }, { status: 400 }) };
-  }
+  const read = await readJsonBody(req, { maxBytes });
+  if (read.ok) return read;
+  return { ok: false, res: Response.json({ error: read.error }, { status: read.error === "too_large" ? 413 : 400 }) };
 }
 
 let keyWrites: Promise<void> = Promise.resolve();

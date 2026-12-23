@@ -7,6 +7,7 @@ import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProactiveOffer } from "../proactivity/index.js";
 import { PREP_SYSTEM_PROMPT } from "./prep.js";
 import type { RitualsView } from "./http-routes.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 
 const ORIGIN = "tauri://localhost";
 const USAGE = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -115,9 +116,8 @@ test("ritual end to end: due → start in the one conversation → guided turn s
     expect(offers.some((o) => o.trigger.kind === "handoff" && o.trigger.id === runId)).toBe(true);
     expect(brain.requests.find((r) => r.system === PREP_SYSTEM_PROMPT)?.tools).toBeUndefined();
 
-    const before = brain.requests.length;
     await turn(port, token, "what's up", crypto.randomUUID());
-    const otherSystem = brain.requests[before]!.system;
+    const otherSystem = requestOfTurn(brain.requests, "what's up").system;
     expect(otherSystem).not.toContain("Ritual in progress");
     expect(otherSystem).toContain("write to Dana about Friday");
 

@@ -109,25 +109,34 @@ test("catalogView: Engine examples shows a display command, never the absolute l
   expect(json).not.toContain(ENGINE_EXAMPLES_SERVER_PATH);
 });
 
-test("the schema rejects broken entries", () => {
-  const base = { id: "x", name: "X", description: "d", category: "utilities", params: [], auth: { type: "none" }, docs_url: "https://example.com" };
-  const bad: unknown[] = [
-    { ...base, transport: { type: "http", url: "http://example.com/mcp" } },
-    { ...base, transport: { type: "http", url: "https://example.com/mcp?x=1" } },
-    { ...base, auth: { type: "oauth" }, transport: { type: "stdio", command: "npx", args: [] } },
-    { ...base, transport: { type: "stdio", command: "npx", args: ["{{DIR}}"] } },
-    { ...base, transport: { type: "stdio", command: "npx", args: ["--root={{DIR}}"] }, params: [{ name: "DIR", label: "D", kind: "directory" }] },
-    { ...base, transport: { type: "stdio", command: "npx", args: [] }, params: [{ name: "DIR", label: "D", kind: "directory" }] },
-    { ...base, id: "Bad Id", transport: { type: "http", url: "https://example.com/mcp" } },
-    { ...base, docs_url: "http://example.com", transport: { type: "http", url: "https://example.com/mcp" } },
+const BASE_ENTRY = { id: "x", name: "X", description: "d", category: "utilities", params: [], auth: { type: "none" }, docs_url: "https://example.com" };
+const HTTPS_ENTRY = { type: "http", url: "https://example.com/mcp" };
+const DIR_PARAM = { name: "DIR", label: "D", kind: "directory" };
+
+test("the schema takes the entry that every broken one below starts from", () => {
+  expect(CatalogEntry.safeParse({ ...BASE_ENTRY, transport: HTTPS_ENTRY }).success).toBe(true);
+});
+
+test.each<[string, unknown]>([
+  ["a server address without TLS", { ...BASE_ENTRY, transport: { type: "http", url: "http://example.com/mcp" } }],
+  ["a server address with a query", { ...BASE_ENTRY, transport: { type: "http", url: "https://example.com/mcp?x=1" } }],
+  ["OAuth for a local program", { ...BASE_ENTRY, auth: { type: "oauth" }, transport: { type: "stdio", command: "npx", args: [] } }],
+  ["a placeholder without its param", { ...BASE_ENTRY, transport: { type: "stdio", command: "npx", args: ["{{DIR}}"] } }],
+  ["a placeholder inside a longer argument", { ...BASE_ENTRY, transport: { type: "stdio", command: "npx", args: ["--root={{DIR}}"] }, params: [DIR_PARAM] }],
+  ["a param no argument uses", { ...BASE_ENTRY, transport: { type: "stdio", command: "npx", args: [] }, params: [DIR_PARAM] }],
+  ["an id with spaces and capitals", { ...BASE_ENTRY, id: "Bad Id", transport: HTTPS_ENTRY }],
+  ["a documentation link without TLS", { ...BASE_ENTRY, docs_url: "http://example.com", transport: HTTPS_ENTRY }],
+  [
+    "a secret put into PATH",
     {
-      ...base,
+      ...BASE_ENTRY,
       transport: { type: "stdio", command: "npx", args: [] },
       auth: { type: "api-key", secrets: [{ name: "K", label: "K", optional: false, target: { type: "env", env: "PATH" } }] },
     },
-    { ...base, transport: { type: "http", url: "https://example.com/mcp" }, extra: true },
-  ];
-  for (const b of bad) expect(CatalogEntry.safeParse(b).success).toBe(false);
+  ],
+  ["an unknown field", { ...BASE_ENTRY, transport: HTTPS_ENTRY, extra: true }],
+])("the schema rejects %s", (_name, broken) => {
+  expect(CatalogEntry.safeParse(broken).success).toBe(false);
 });
 
 test("directory params: absolute, existing folder, normalised; anything else is refused", () => {

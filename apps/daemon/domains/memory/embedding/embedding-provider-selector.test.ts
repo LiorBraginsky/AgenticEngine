@@ -1,4 +1,7 @@
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildEmbeddingProvider } from "./embedding-provider-selector.js";
 
 let saved: string | undefined;
@@ -37,4 +40,23 @@ test("EMBEDDING_PROVIDER unset => defaults to local-wasm (construction only — 
   const provider = buildEmbeddingProvider({ dataDir: "/tmp/embedding-provider-selector-test" });
   expect(provider).not.toBeNull();
   expect(provider!.id).toBe("local-wasm");
+});
+
+test("without a data dir of its own it looks for the model in the engine's data folder", async () => {
+  delete process.env["EMBEDDING_PROVIDER"];
+  const chosen = mkdtempSync(join(tmpdir(), "embedding-data-dir-"));
+  const before = { dataDir: process.env["AGENTIC_DATA_DIR"], download: process.env["AGENTIC_EMBED_AUTODOWNLOAD"] };
+  process.env["AGENTIC_DATA_DIR"] = chosen;
+  delete process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+  const errors = spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    await buildEmbeddingProvider()!.warmup?.();
+    expect(String(errors.mock.calls[0]?.[0])).toContain(join(chosen, "models"));
+  } finally {
+    errors.mockRestore();
+    if (before.dataDir === undefined) delete process.env["AGENTIC_DATA_DIR"];
+    else process.env["AGENTIC_DATA_DIR"] = before.dataDir;
+    if (before.download !== undefined) process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = before.download;
+    rmSync(chosen, { recursive: true, force: true });
+  }
 });

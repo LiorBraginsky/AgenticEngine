@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { RitualsView as RitualsReply, StartedRunView } from "@agentic/contracts";
-import type { Handler, HttpSurfaceBinding } from "@agentic/kernel";
+import { readJsonBody, type Handler, type HttpSurfaceBinding } from "@agentic/kernel";
 import { LIMITS, RUN_ACTIVE_MS, type Commitment, type RitualStore } from "./store.js";
 import { parseDue } from "./tools.js";
 
@@ -16,35 +16,9 @@ export interface RitualsHttpDeps {
 }
 
 async function readJson(req: Request): Promise<{ ok: true; body: unknown } | { ok: false; res: Response }> {
-  const tooLarge = { ok: false as const, res: Response.json({ error: "too_large" }, { status: 413 }) };
-  if (Number(req.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) return tooLarge;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  if (req.body) {
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
-        await reader.cancel();
-        return tooLarge;
-      }
-      chunks.push(value);
-    }
-  }
-  if (total === 0) return { ok: true, body: {} };
-  const bytes = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    bytes.set(c, off);
-    off += c.byteLength;
-  }
-  try {
-    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
-  } catch {
-    return { ok: false, res: Response.json({ error: "bad_json" }, { status: 400 }) };
-  }
+  const read = await readJsonBody(req, { maxBytes: MAX_BODY_BYTES, whenEmpty: {} });
+  if (read.ok) return read;
+  return { ok: false, res: Response.json({ error: read.error }, { status: read.error === "too_large" ? 413 : 400 }) };
 }
 
 const RitualBody = z.object({

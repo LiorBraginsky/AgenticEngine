@@ -96,3 +96,7 @@ test("items the shell could not remove are named", async () => {
   await flush();
   expect(m.host.querySelector("[data-reset-note]")?.textContent).toBe("Restarting. Could not remove: keychain connector.notion.oauth.");
 });
+
+test("a refused data folder is not described by a path that may be wrong", () => {
+  expect(refusalText("no-data-dir")).toBe("Engine's data folder is not the usual one, so nothing was deleted.");
+});

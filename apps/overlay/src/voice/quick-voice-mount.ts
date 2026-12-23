@@ -39,6 +39,7 @@ import {
 } from "./quick-voice.js";
 import type { CaptionEvent } from "./captions.js";
 import type { PillPref } from "../appearance/prefs.js";
+import { createSerial } from "../settings/api.js";
 import {
   customFromPoint,
   customFromPointFor,
@@ -134,9 +135,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let cmode: CompanionMode = "off";
   let summonGen = 0;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
-  let chain: Promise<void> = Promise.resolve();
+  const serial = createSerial();
   const queue = (job: () => Promise<void>): void => {
-    chain = chain.then(job).catch(() => {});
+    void serial(job).catch(() => {});
   };
 
   let layout: "palette" | "pill" | "companion" = "palette";
@@ -288,7 +289,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         if (lingerTimer !== undefined) clearTimeout(lingerTimer);
         lingerTimer = undefined;
         {
-          const standing = opts.orb?.standIn(chain.then(spotOnScreen));
+          const standing = opts.orb?.standIn(serial(spotOnScreen));
           queue(async () => { await standing; });
         }
         queue(expandPalette);

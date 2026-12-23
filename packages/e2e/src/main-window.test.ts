@@ -365,6 +365,48 @@ describe("where the card window opens (main.ts)", () => {
   }, T);
 });
 
+describe("a turn asked outside the palette (main.ts)", () => {
+  const ANSWER = "Here is your answer.";
+  const HOLD_ANSWER = `(() => {
+    const add = WebSocket.prototype.addEventListener;
+    const held = [];
+    let holding = true;
+    window.__e2eHeld = { count: () => held.length, release: () => { holding = false; for (const go of held.splice(0)) go(); } };
+    WebSocket.prototype.addEventListener = function (type, cb, opts) {
+      if (type !== "message") return add.call(this, type, cb, opts);
+      return add.call(this, type, (e) => {
+        if (holding && (held.length > 0 || String(e.data).includes(${JSON.stringify(ANSWER)}))) held.push(() => cb(e));
+        else cb(e);
+      }, opts);
+    };
+  })();`;
+  interface Held { __e2eHeld: { count(): number; release(): void } }
+
+  test("is in the palette's chat once when the daemon stored it before its answer was shown", async () => {
+    const e = await start({ ...brain(() => Promise.resolve()), initScripts: [HOLD_ANSWER] });
+    const main = await openMain(e);
+    await ask(main, "hello engine");
+    await waitFor("the answer held on its way", async () => (await main.evaluate(() => (globalThis as unknown as Held).__e2eHeld.count())) > 0 || undefined);
+    const stored = async (): Promise<string[]> => {
+      const r = await fetch(`http://127.0.0.1:${e.port}/memory/conversation`, { headers: { authorization: `Bearer ${e.token}` } });
+      return ((await r.json()) as { messages: { content: string }[] }).messages.map((m) => m.content);
+    };
+    await waitFor("the turn stored", async () => (await stored()).includes(ANSWER) || undefined);
+    const page = main.waitForResponse((r) => new URL(r.url()).pathname === "/memory/conversation");
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    await (await page).finished();
+    await settled(main);
+    await main.evaluate(() => (globalThis as unknown as Held).__e2eHeld.release());
+    await waitFor("the answer recorded", () => sent(e, "show-text").length > 0 || undefined);
+    await deliver(main, "text-dismiss", null);
+    await main.locator("#query-input").fill("");
+    await main.locator(".pl-item-title", { hasText: "To conversation" }).click();
+    await main.locator(".pl-chat .turn").first().waitFor();
+    await settled(main);
+    expect(await main.locator(".pl-chat .turn").allInnerTexts()).toEqual(["hello engine", ANSWER]);
+  }, T);
+});
+
 describe("onboarding's picks are saved by the main window (main.ts)", () => {
   const CORS = { "access-control-allow-origin": "http://localhost:1420" };
   const notSaved = (e: Engine): number => e.callsOf("note_event").filter((c) => c.args["name"] === "onboarding-picks-not-saved").length;

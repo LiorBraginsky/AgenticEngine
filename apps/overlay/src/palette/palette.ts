@@ -86,6 +86,7 @@ export interface Palette {
   focus(): void;
   setStatus(label: string): void;
   requestStarted(prompt: string, keepDraft?: boolean): void;
+  turnStartedElsewhere(): void;
   answer(text: string): void;
   failed(message: string): void;
   handedOff(): void;
@@ -160,6 +161,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     ...(deps.memoryActions || memory ? { memoryActions: { ...deps.memoryActions, ...(memory ? { openFact: (id: string) => openMemory({ section: "facts", factId: id }) } : {}) } } : {}),
   });
   let storedBefore: ReadonlySet<string> | undefined;
+  const noteStored = (): void => { storedBefore = feed.loaded() ? feed.storedIds() : undefined; };
   const syncFeed = (): void => { void feedView.refresh(); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
@@ -468,7 +470,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (t !== null) t.textContent = statusLabel.textContent;
     },
     requestStarted(prompt: string, keepDraft = false): void {
-      storedBefore = feed.loaded() ? feed.storedIds() : undefined;
+      noteStored();
       feed.appendLive("user", prompt);
       thinking = true;
       errorText = undefined;
@@ -479,6 +481,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       render("bottom");
       syncFeed();
     },
+    turnStartedElsewhere: noteStored,
     answer(text: string): void {
       feed.appendLive("engine", text, storedBefore);
       storedBefore = undefined;
@@ -504,8 +507,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       render("bottom");
     },
     record(prompt: string | undefined, answer: string, open = false): boolean {
-      if (prompt !== undefined) feed.appendLive("user", prompt);
-      feed.appendLive("engine", answer);
+      if (prompt !== undefined) feed.appendLive("user", prompt, storedBefore);
+      feed.appendLive("engine", answer, storedBefore);
       errorText = undefined;
       noteText = undefined;
       if (open && view === "root" && input.value === "") view = "chat";

@@ -54,6 +54,7 @@ export interface ConnectorsPanel {
 }
 
 const POLICY_LABELS: Record<Policy, string> = { auto: "Auto", ask: "Ask first", off: "Off" };
+const PLAIN_SIGN_IN = "sign-in required";
 const STATUS_LABELS: Record<ConnectorView["status"], string> = {
   disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
   error: "Error", needs_auth: "Needs sign-in",
@@ -275,7 +276,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     li.appendChild(head);
 
     li.appendChild(h("div", "cx-transport", transportSummary(c.transport)));
-    if (c.error !== undefined && c.error.length > 0 && c.status !== "needs_auth") li.appendChild(h("div", "cx-error", c.error));
+    const plainSignIn = c.status === "needs_auth" && c.error === PLAIN_SIGN_IN;
+    if (c.error !== undefined && c.error.length > 0 && !plainSignIn) li.appendChild(h("div", "cx-error", c.error));
     const kind = c.error_kind ?? (c.status === "needs_auth" ? "auth" : "server");
     const hint = c.status === "error" || c.status === "needs_auth" ? (Object.hasOwn(ERROR_HINTS, kind) ? ERROR_HINTS[kind] : ERROR_HINTS["server"]) : undefined;
     if (hint !== undefined) li.appendChild(h("div", "cx-hint", hint));

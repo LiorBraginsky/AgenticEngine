@@ -670,6 +670,41 @@ describe("speak first, with permission (ADR-0022)", () => {
     });
     expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
   }, T);
+
+  test("a card waits while the palette is open and shows after the palette is closed", async () => {
+    const POLL_MS = 10_000;
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+    oneMonitor(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    await e.context.clock.install();
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-3", label: "Call the bank" }, text: "You asked me to remind you to call the bank." }),
+    });
+    expect(offered.status).toBe(202);
+    const poll = async (): Promise<string> => {
+      const reply = main.waitForResponse((r) => new URL(r.url()).pathname === "/proactive");
+      await main.clock.runFor(POLL_MS);
+      return (await reply).text();
+    };
+    const cards = (): number => e.calls.filter((c) => c.args["event"] === "show-proactive").length;
+
+    let seen = "";
+    await waitFor("main to hear about the card", async () => { seen += await poll(); return seen.includes("call the bank") || undefined; });
+    await poll();
+    expect(cards()).toBe(0);
+    expect(e.callsOf("plugin:window|show").filter((c) => c.args["label"] === "widget")).toEqual([]);
+
+    await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("panel-hidden", null));
+    await poll();
+    await widget.locator(".proactive-card", { hasText: "call the bank" }).waitFor();
+    expect(cards()).toBe(1);
+  }, T);
 });
 
 describe("one conversation: the palette, the answer card and Memory read the daemon's feed", () => {

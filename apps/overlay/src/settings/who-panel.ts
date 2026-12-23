@@ -1,5 +1,6 @@
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
 import { h } from "./dom.js";
+import { background } from "../lifecycle/background.js";
 
 export interface WhoPanelDeps {
   api: SettingsApiDeps;
@@ -113,7 +114,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
     if (destroyed || timer !== null) return;
     timer = setTimer(() => {
       timer = null;
-      if (isVisible()) void refresh();
+      if (isVisible()) background(refresh(), "settings/who-panel");
       else schedule();
     }, pollMs);
   }

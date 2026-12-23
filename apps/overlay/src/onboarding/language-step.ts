@@ -5,6 +5,7 @@ import { button, icon } from "../ui/ds.js";
 import { DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, VOICE_HELPER_IDS, type VoiceChoice } from "./language.js";
 import { renderCatalogue } from "./language-catalogue.js";
 import { betterListening, rankFor, suggestions, type RowKey } from "./model-rank.js";
+import { background } from "../lifecycle/background.js";
 
 export interface VoiceModelsApi {
   load(): Promise<VoiceModelsResult>;
@@ -139,7 +140,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     const text = el("div", "ob-dltext");
     const kids: HTMLElement[] = [text];
     const start = (label: string): HTMLButtonElement => {
-      const b = button(label, { onClick: () => void downloadAll() });
+      const b = button(label, { onClick: () => background(downloadAll(), "onboarding/language-step") });
       b.classList.add("ob-dlall");
       if (view !== null && !view.canDownload) {
         b.disabled = true;
@@ -356,7 +357,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     if (view !== null && !isBusy(view) && pending.size === 0) return;
     timer = setTimer(() => {
       timer = null;
-      void refresh();
+      background(refresh(), "onboarding/language-step");
     }, api.pollMs ?? 1000);
   }
 
@@ -451,7 +452,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       onScreen = true;
       if (first) {
         failures = 0;
-        void refresh();
+        background(refresh(), "onboarding/language-step");
       }
     },
     pause(): void {

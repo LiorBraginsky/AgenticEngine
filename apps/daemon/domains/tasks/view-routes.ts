@@ -1,0 +1,98 @@
+import type { TaskMode, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply } from "@agentic/contracts";
+import type { Handler } from "@agentic/kernel";
+import { basename } from "node:path";
+import { z } from "zod";
+import { pageAddress } from "./addresses.js";
+import { cardOf, visibleName, visibleText } from "./card.js";
+import type { Task, TaskStep, TaskStore } from "./store.js";
+import { readStepText } from "./texts.js";
+import { readCall } from "./tool.js";
+
+export const ENDED_TASKS_MAX = 50;
+const OPEN_TASKS_MAX = 500;
+const LINE_CHARS_MAX = 200;
+const STEP_CHARS_MAX = 8000;
+
+export interface ViewRoutesDeps {
+  store: TaskStore;
+  mode: () => TaskMode;
+  pausedBy: (taskId: string) => TaskPause | null;
+  cost: (taskId: string) => TaskRow["cost"];
+}
+
+const Targets = z.object({
+  path: z.string().optional().catch(undefined),
+  url: z.string().optional().catch(undefined),
+  query: z.string().optional().catch(undefined),
+  argv: z.array(z.string()).optional().catch(undefined),
+});
+
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).toWellFormed()}…` : text);
+
+function targetOf(step: TaskStep): string | null {
+  const { path, url, query, argv } = readCall(Targets, step) ?? {};
+  if (path === undefined && url === undefined && query) return visibleText(cut(query, LINE_CHARS_MAX));
+  const target = path !== undefined ? basename(path) || path : url !== undefined ? pageAddress(url)?.hostname : argv?.join(" ");
+  return target === undefined || target === "" ? null : visibleName(cut(target, LINE_CHARS_MAX));
+}
+
+const toolOf = (step: TaskStep): string => visibleName(cut(step.name ?? "", LINE_CHARS_MAX));
+
+function doingOf(task: Task, open: readonly TaskStep[]): TaskRow["doing"] {
+  const step = task.status === "working" ? open.find((s) => s.kind === "tool") : undefined;
+  return step === undefined ? null : { tool: toolOf(step), target: targetOf(step) };
+}
+
+function lineOf(result: string | null): string | null {
+  const line = result?.split("\n").find((l) => /[\p{L}\p{N}]/u.test(l));
+  return line === undefined ? null : visibleText(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", ""), LINE_CHARS_MAX));
+}
+
+export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
+  const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
+  const open = status === "working" || status === "waiting" ? deps.store.openSteps(id) : [];
+  return {
+    id,
+    title: visibleText(task.title),
+    status,
+    reason,
+    retryAt,
+    pausedBy: deps.pausedBy(id),
+    doing: doingOf(task, open),
+    resultLine: lineOf(task.result),
+    cost: deps.cost(id),
+    card: status === "waiting" ? cardOf(open) : null,
+    createdAt,
+    updatedAt,
+    endedAt,
+  };
+}
+
+function stepLine(step: TaskStep): TaskStepLine {
+  const said = step.kind === "user" ? readStepText(step.input)?.text : step.kind === "model" ? step.output : null;
+  return {
+    n: step.n,
+    kind: step.kind,
+    status: step.status,
+    tool: step.kind === "tool" ? toolOf(step) : null,
+    target: step.kind === "tool" ? targetOf(step) : null,
+    text: said ? visibleText(cut(said, STEP_CHARS_MAX)) : null,
+  };
+}
+
+export function listRoute(deps: ViewRoutesDeps): Handler {
+  return () => {
+    const open = deps.store.tasks(["working", "waiting"], OPEN_TASKS_MAX);
+    const ended = deps.store.tasks(["done", "failed", "stopped"], ENDED_TASKS_MAX);
+    return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)) } satisfies TasksReply);
+  };
+}
+
+export function viewRoute(deps: ViewRoutesDeps): Handler {
+  return (_req, { params }) => {
+    const task = deps.store.task(params.id ?? "");
+    if (task === undefined) return Response.json({ error: "not_found" } satisfies TaskRefusal, { status: 404 });
+    const result = task.result === null ? null : visibleText(task.result);
+    return Response.json({ task: taskRow(deps, task), result, steps: deps.store.steps(task.id).map(stepLine) } satisfies TaskViewReply);
+  };
+}

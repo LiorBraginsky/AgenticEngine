@@ -64,6 +64,10 @@ export type Question = { ok: true; text: string } | { ok: false; reason: string 
 const NOT_SPEAKABLE =
   "This request can't be read aloud exactly, so the user could not approve it by voice. Only simple commands can be approved by voice: lowercase words and paths with single spaces, flags like -x or --word, no quotes, pipes, redirects, chains, uppercase or dashes inside words. Split it into such steps, or ask the user to do it themselves.";
 
+const TOOL_CONFIG_PATH = /(^|\/)(\.claude|\.git|\.mcp\.json|\.vscode|\.husky|\.ssh|\.config)(\/|$)/i;
+const RC_FILE = /(^|\/)\.[a-z]*rc$/i;
+const STARTUP_FILE = /(^|\/)\.(zprofile|profile|bash_profile|bash_login|zlogin|zshenv|gitattributes)$/i;
+
 export function describeRequest(toolName: string, inputJson: string, folder?: string): Question {
   const deny: Question = { ok: false, reason: NOT_SPEAKABLE };
   if (!TOOL_NAME.test(toolName)) return deny;
@@ -91,9 +95,9 @@ export function describeRequest(toolName: string, inputJson: string, folder?: st
     const inside = base !== undefined && raw.startsWith(base) && raw.length > base.length;
     const rel = inside ? raw.slice(base.length) : raw;
     if (
-      /(^|\/)(\.claude|\.git|\.mcp\.json|\.vscode|\.husky|\.ssh|\.config)(\/|$)/i.test(rel) ||
-      /(^|\/)\.[a-z]*rc$/i.test(rel) ||
-      /(^|\/)\.(zprofile|profile|bash_profile|bash_login|zlogin|zshenv|gitattributes)$/i.test(rel)
+      TOOL_CONFIG_PATH.test(rel) ||
+      RC_FILE.test(rel) ||
+      STARTUP_FILE.test(rel)
     ) {
       return deny;
     }

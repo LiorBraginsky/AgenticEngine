@@ -1,11 +1,14 @@
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { applyTheme } from "./ui/ds.js";
 import { EV_ORB_STATE, parseOrbState } from "./palette/corner-orb.js";
 import { EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceLevel } from "./presence/events.js";
 import { getPresencePref, parsePresencePref } from "./presence/prefs.js";
 import { mountPresence } from "./presence/render.js";
-import { background } from "./lifecycle/background.js";
+import { background, noteBackgroundFailures } from "./lifecycle/background.js";
+import { noteEvent } from "./lifecycle/note-event.js";
 
+noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 applyTheme("system");
 const host = document.getElementById("orb-host");
 if (host === null) throw new Error("orb.html has no #orb-host");

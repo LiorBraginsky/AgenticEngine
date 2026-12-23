@@ -158,7 +158,7 @@ describe("/voice follows Settings → Voice", () => {
     const { code } = await v.closed;
     expect(code).toBe(1000);
     expect(v.frames.filter((m) => m.type === "voice_error" || (m.type === "voice_state" && m.state === "error"))).toEqual([]);
-    expect(hub.stats()).toEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
+    expect(hub.stats()).toStrictEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
     await waitFor("the worker process to exit", () => gone(pid!));
     expect(await upgrade({ token, origin: ORIGIN })).toBe(404);
     expect(await upgrade({ origin: ORIGIN })).toBe(401);

@@ -142,7 +142,7 @@ test("the round backstop grows by the connector call cap only when connector too
   expect(r.ok).toBe(true);
   const backstop = MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN + CONNECTOR_CALLS_MAX_PER_TURN;
   expect(requests).toHaveLength(backstop + 1);
-  expect(requests.at(-1)!.toolChoice).toBe("none");
+  expect(requests.findIndex((r) => r.toolChoice === "none")).toBe(backstop);
   expect(calls).toHaveLength(CONNECTOR_CALLS_MAX_PER_TURN);
 });
 

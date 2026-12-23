@@ -320,7 +320,7 @@ test("a store made before action records opens: old replies keep the old derivat
     old.close();
     await withDaemon(dataDir, async (d) => {
       const before = (await d.page()).messages;
-      expect(before.map((m) => [m.content, m.actions, m.input])).toEqual([["Noted.", [{ kind: "remembered" }], undefined], ["remember: likes green tea.", undefined, undefined]]);
+      expect(before.map((m) => [m.content, m.actions, m.input])).toStrictEqual([["Noted.", [{ kind: "remembered" }], undefined], ["remember: likes green tea.", undefined, undefined]]);
       await d.turn("look");
       const after = (await d.page()).messages;
       expect(after.length).toBe(4);

@@ -713,7 +713,7 @@ test("v2-02 fetchCandidates surfaces a contradicting fact carrying a DIFFERENT t
   store.close();
 });
 
-test("v2-02 fetchCandidates below-cap (≤ALL_FACTS_CAP) returns ALL facts and tolerates punctuation in the query", () => {
+test("v2-02 fetchCandidates below-cap (≤ALL_FACTS_CAP) returns ALL facts", () => {
   const { store } = freshStore();
   for (let i = 0; i < 15; i++) {
     store.insertFact({

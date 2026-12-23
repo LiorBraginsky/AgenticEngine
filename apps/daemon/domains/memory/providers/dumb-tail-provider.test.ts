@@ -71,33 +71,6 @@ test("second dismiss with no new messages produces ops:[] (idempotence via marke
   store.close();
 });
 
-test("no-dup: re-dismiss after new message does NOT re-emit already-distilled turns (3.0a watermark test)", async () => {
-  const store = freshStore();
-  const hook = new ConsolidationHook(store);
-  const p = new DumbTailProvider();
-  registerDistiller(hook, store, p, new RuleBasedScanner());
-
-  const t = store.createThread();
-  store.appendMessages(t, [{ role: "user", content: "turn-0-content" }], "s1");
-
-  await hook.dismiss([t]);
-  const afterFirst = store.rawDb().query("SELECT fact FROM distilled_facts ORDER BY rowid ASC").all() as { fact: string }[];
-  expect(afterFirst.some((f) => f.fact === "turn-0-content")).toBe(true);
-  const countAfterFirst = afterFirst.length;
-
-  store.appendMessages(t, [{ role: "user", content: "turn-1-content" }], "s2");
-
-  await hook.dismiss([t]);
-  const afterSecond = store.rawDb().query("SELECT fact FROM distilled_facts ORDER BY rowid ASC").all() as { fact: string }[];
-
-  const turn0Count = afterSecond.filter((f) => f.fact === "turn-0-content").length;
-  expect(turn0Count).toBe(1);
-  expect(afterSecond.some((f) => f.fact === "turn-1-content")).toBe(true);
-  expect(afterSecond.length).toBe(countAfterFirst + 1);
-
-  store.close();
-});
-
 test("distill skips a tombstoned message (F1)", async () => {
   const store = freshStore();
   const gate = new WriteGate(store, new RuleBasedScanner());

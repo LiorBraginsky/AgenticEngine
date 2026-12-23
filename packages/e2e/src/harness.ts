@@ -92,7 +92,6 @@ export async function waitFor<T>(what: string, probe: () => T | undefined | Prom
 
 export interface ShellCall { from: string; cmd: string; args: Record<string, unknown> }
 export type ShellHandler = (call: ShellCall) => unknown;
-export const reject = (error: unknown): { __e2eError: unknown } => ({ __e2eError: error });
 
 export interface EngineOptions {
   savedAnthropicKey?: boolean;

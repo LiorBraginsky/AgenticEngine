@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
 import { redact } from "./redact.js";
 
-export type { TimedEntry, TraceEntry, TraceSink } from "./trace-types.js";
+export type { TimedEntry, TraceEntry } from "./trace-types.js";
 
 const RING = 30;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;

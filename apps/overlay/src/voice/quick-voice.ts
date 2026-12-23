@@ -67,18 +67,9 @@ export function logicalWorkArea(m: MonitorLike): LogicalArea {
   };
 }
 
-export function pillPosition(m: MonitorLike): { x: number; y: number } {
-  const a = logicalWorkArea(m);
-  return { x: a.left + a.width - PILL_WIDTH - PILL_MARGIN, y: a.top + PILL_MARGIN };
-}
-
 export function centeredPosition(m: MonitorLike, width: number, height: number): { x: number; y: number } {
   const a = logicalWorkArea(m);
   return { x: a.left + (a.width - width) / 2, y: a.top + (a.height - height) / 2 };
-}
-
-export function widgetTopBelowPill(m: MonitorLike): number {
-  return logicalWorkArea(m).top + PILL_MARGIN + PILL_HEIGHT + 8;
 }
 
 const LABELS: Record<Exclude<VoiceIndicatorState, "error" | "loading">, string> = {

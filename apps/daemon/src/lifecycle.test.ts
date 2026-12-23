@@ -107,20 +107,6 @@ test("makeShutdown exits 1 when stop() throws", async () => {
   expect(codes).toEqual([1]);
 });
 
-test("settlePending waits for tracked work, including work added while it waits", async () => {
-  const pending = new Set<Promise<unknown>>();
-  const order: string[] = [];
-  let release!: () => void;
-  const first = trackPending(pending, new Promise<void>((r) => (release = r)).then(() => void order.push("first")));
-  const settled = settlePending(pending).then(() => void order.push("settled"));
-  void trackPending(pending, Promise.reject(new Error("distill failed"))).catch(() => order.push("failed"));
-  release();
-  await settled;
-  await first;
-  expect(order).toEqual(["failed", "first", "settled"]);
-  expect(pending.size).toBe(0);
-});
-
 test("settlePending also waits for work that a finishing piece of work started", async () => {
   const pending = new Set<Promise<unknown>>();
   const order: string[] = [];

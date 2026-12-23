@@ -13,7 +13,6 @@ export interface VoiceHubOptions {
   prewarm?: boolean;
   bargeIn?: boolean;
   interim?: boolean;
-  continueMs?: number;
   replies?: ReplyTap;
   settings?: () => VoiceSettings;
   bridge?: BridgeLink;
@@ -220,7 +219,6 @@ export class VoiceHub {
       settings: this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS),
       bargeIn: this.opts.bargeIn ?? true,
       interim: this.opts.interim ?? false,
-      ...(this.opts.continueMs !== undefined ? { continueMs: this.opts.continueMs } : {}),
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),

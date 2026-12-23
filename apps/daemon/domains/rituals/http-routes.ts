@@ -164,11 +164,11 @@ export function ritualsRoutes(deps: RitualsHttpDeps): HttpSurfaceBinding<"ritual
         return Response.json({ ok: true, commitment: next });
       }),
     },
-    fallback: async (req) => {
-      if (req.method === "GET") return notFound();
-      if (req.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
+    fallback: async (req, { pathKnown }) => {
+      if (pathKnown) return Response.json({ error: "method_not_allowed" }, { status: 405 });
+      if (req.method !== "POST") return notFound();
       const read = await readJson(req);
-      return read.ok ? notFound() : read.res;
+      return !read.ok && read.res.status === 413 ? read.res : notFound();
     },
   };
 }

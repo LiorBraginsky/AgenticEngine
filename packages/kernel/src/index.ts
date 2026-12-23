@@ -43,7 +43,7 @@ export { TurnTrace } from "./log/turn-trace.js";
 export { background } from "./platform/background.js";
 export { defaultDataDir, resolveDataDir } from "./platform/data-dir.js";
 export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
-export { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./platform/files.js";
+export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, writeFileAtomic, type PathEntry } from "./platform/files.js";
 export { DownloadError, downloadToFile, listFiles, removeFile, type DownloadOptions } from "./platform/download.js";
 export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./platform/host.js";
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";

@@ -39,16 +39,11 @@ export class RunLog {
   begin(taskId: string, n: number, tool: TaskTool | undefined, now: number): Begun {
     return this.whileWorking<Begun>(taskId, { do: "left" }, () => {
       const step = this.store.step(taskId, n)!;
-      if (step.status === "waiting" && step.answer === null) {
-        this.db.query("UPDATE tasks SET status = 'waiting', updated_at = ? WHERE id = ?").run(now, taskId);
-        return { do: "left" };
-      }
-      const close = (status: "done" | "unknown", text: string): Begun => {
-        this.closeStep(taskId, n, status, { text }, now);
-        return { do: "closed" };
-      };
       if (step.status === "started") {
-        if (tool === undefined || tool.afterCrash === "never") return close("unknown", INTERRUPTED);
+        if (tool === undefined || tool.afterCrash === "leave") {
+          this.closeStep(taskId, n, "unknown", { text: INTERRUPTED }, now);
+          return { do: "closed" };
+        }
         if (step.attempts >= MAX_ATTEMPTS) {
           this.end(taskId, "failed", "crashing", now);
           return { do: "left" };
@@ -56,8 +51,9 @@ export class RunLog {
         const again = this.gate.startAgain(taskId, n, safely(tool.prepare), now);
         return again.do === "run" ? again : { do: "closed" };
       }
-      if (tool === undefined) return close("done", `There is no tool named ${step.name}.`);
-      const started = this.gate.start(taskId, n, safely(tool.prepare), now);
+      if (step.kind === "user" && step.status === "queued") throw new Error("words of the person start only with their card");
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name}.` }) : safely(tool.prepare);
+      const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };
       return started.do === "run" ? { ...started, targetChanged: false } : { do: "closed" };

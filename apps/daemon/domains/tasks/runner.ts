@@ -1,12 +1,12 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
 import { complete, type ModelClient, type ModelEvent } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
-import { answerProblem, parseJson, refKey } from "./model-answer.js";
+import { answerProblem, refKey } from "./model-answer.js";
 import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
 import { couldNot, RunLog, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import type { StepText } from "./texts.js";
-import type { TaskTool, TaskToolCall } from "./tool.js";
+import type { TaskTool, ToolRun } from "./tool.js";
 
 const RETRY_MS = [5_000, 30_000, 120_000];
 const LAST_RETRY_MS = 600_000;
@@ -149,10 +149,10 @@ export class TaskRunner {
       return false;
     }
     const maxChars = resultLimit(this.budget(task, undefined));
-    const call: TaskToolCall = { task, step, action: begun.action, input: parseJson(step.input), maxChars, signal };
+    const how: ToolRun = { action: begun.action, maxChars, signal };
     let output: StepText;
     try {
-      output = await (begun.targetChanged && tool.afterCrash === "check" ? tool.targetChanged(call) : tool.run(call));
+      output = begun.targetChanged && tool.afterCrash === "check" ? await afterChange(tool, step) : await tool.run(step, how);
     } catch (err) {
       output = { text: couldNot(err) };
     }
@@ -241,6 +241,11 @@ export class TaskRunner {
     const task = this.opts.store.task(taskId);
     if (task !== undefined && task.status !== "working" && task.status !== "stopped") this.opts.onChange?.(task);
   }
+}
+
+async function afterChange(tool: TaskTool, step: TaskStep): Promise<StepText> {
+  if (await tool.finished?.(step)) return { text: "Done." };
+  return { text: "Not done: something else changed this in the meantime. Look at it again before you decide what to do." };
 }
 
 function keepable(output: string): string {

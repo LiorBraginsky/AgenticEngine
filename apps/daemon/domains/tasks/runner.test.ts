@@ -55,7 +55,7 @@ const connector = (choice: "auto" | "ask"): Action => ({
   local: false,
 });
 
-function tool(name: string, run: TaskTool["run"], over: { afterCrash?: "repeat" | "never"; prepare?: TaskTool["prepare"] } = {}): TaskTool {
+function tool(name: string, run: TaskTool["run"], over: { afterCrash?: "repeat" | "leave"; prepare?: TaskTool["prepare"] } = {}): TaskTool {
   return {
     def: { name, description: name, inputSchema: { type: "object" } },
     prepare: () => ({ action: { kind: "search" }, target: "" }),
@@ -66,7 +66,7 @@ function tool(name: string, run: TaskTool["run"], over: { afterCrash?: "repeat" 
 }
 
 const says = (output: string): TaskTool["run"] => () => Promise.resolve({ text: output });
-const untilAborted = (then: string, started?: () => void): TaskTool["run"] => ({ signal }) => {
+const untilAborted = (then: string, started?: () => void): TaskTool["run"] => (_step, { signal }) => {
   started?.();
   return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ text: then }), { once: true }));
 };
@@ -220,7 +220,7 @@ test("a task stopped again right after Continue stays stopped", async () => {
 test("Stop during an action: its late result is not written, and Continue calls the step unknown instead of repeating it", async () => {
   const running = gate();
   let runs = 0;
-  const send = tool("send", untilAborted("sent", () => { runs++; running.open(); }), { afterCrash: "never" });
+  const send = tool("send", untilAborted("sent", () => { runs++; running.open(); }), { afterCrash: "leave" });
   const t = setup([call("send"), text("the report")], { tools: () => [send] });
   const id = t.start();
   await running.opened;
@@ -479,6 +479,15 @@ test("words of the person that wait for a card are not sent, also after Stop and
   t.runner.stop(id);
   t.runner.message(id, { text: "go on" });
   expect((await t.settled(id)).status).toBe("waiting");
+  expect(t.requests).toEqual([]);
+});
+
+test("words that need a card and have none yet fail the task instead of reaching the model", async () => {
+  const t = setup([]);
+  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "brief" }, t.clock());
+  t.store.addStep(id, { kind: "user", status: "queued", said: { text: "from a page" } }, t.clock());
+  t.runner.wake(id);
+  expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "crashing" });
   expect(t.requests).toEqual([]);
 });
 

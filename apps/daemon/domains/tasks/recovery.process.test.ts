@@ -32,13 +32,13 @@ const file = dir + "/report.txt";
 const mail = { kind: "connector", connectorId: "c", connector: "Mail", tool: "send", input: { text: "{}", truncated: false }, choice: "ask", readOnly: false, destructive: false, local: false };
 const search = (target) => ({ action: { kind: "search" }, target });
 const tools = [
-  { def: def("send"), prepare: () => { at("answer saved"); return { action: mail, target: "t" }; }, afterCrash: "never", async run() { did("send"); at("action"); return { text: "sent" }; } },
+  { def: def("send"), prepare: () => { at("answer saved"); return { action: mail, target: "t" }; }, afterCrash: "leave", async run() { did("send"); at("action"); return { text: "sent" }; } },
   { def: def("read"), prepare: () => search(""), afterCrash: "repeat", async run() { did("read"); at("read"); return { text: "content" }; } },
   {
     def: def("write"),
     prepare: () => search(existsSync(file) ? "there" : "none"),
     afterCrash: "check",
-    async targetChanged() { return { text: readFileSync(file, "utf8") === "report" ? "written" : "someone else changed it" }; },
+    finished: () => readFileSync(file, "utf8") === "report",
     async run() { at("before write"); did("write"); writeFileSync(file, "report"); at("write"); return { text: "written" }; },
   },
 ];
@@ -102,7 +102,7 @@ async function life(dir: string, die: string): Promise<{ code: number; signal: B
   return { code: child.exitCode ?? -1, signal: child.signalCode, errors };
 }
 
-function look(dir: string, id: string): { task: Task; steps: string[]; did: Record<string, number> } {
+function look(dir: string, id: string): { task: Task; steps: string[]; written: string | null; did: Record<string, number> } {
   const db = openDb(join(dir, "memory.sqlite"));
   try {
     const store = TaskStore.open(db)!;
@@ -110,6 +110,7 @@ function look(dir: string, id: string): { task: Task; steps: string[]; did: Reco
     return {
       task: store.task(id)!,
       steps: store.steps(id).map((s) => `${s.kind}:${s.status}${s.name ? `:${s.name}` : ""}`),
+      written: store.steps(id).find((s) => s.name === "write")?.output ?? null,
       did: Object.fromEntries(["model", "send", "read", "write"].map((k) => [k, lines.filter((l) => l === k).length])),
     };
   } finally {
@@ -143,6 +144,15 @@ describe("kill -9 at each point where a task is saved, then a start on the same 
     expect(end.steps).toEqual(steps);
     expect(end.did).toEqual(did);
     expect(readFileSync(join(dir, "report.txt"), "utf8")).toBe("report");
+  }, 30_000);
+
+  test("a file that something else changed after the crash is not written over, and the model hears it", async () => {
+    const { dir, id } = newTask();
+    expect(await life(dir, "before write")).toMatchObject(KILLED);
+    writeFileSync(join(dir, "report.txt"), "a note of the person");
+    expect((await life(dir, "never")).code).toBe(0);
+    expect(look(dir, id)).toMatchObject({ task: { status: "done" }, did: { write: 0 }, written: expect.stringContaining("something else changed this") });
+    expect(readFileSync(join(dir, "report.txt"), "utf8")).toBe("a note of the person");
   }, 30_000);
 
   test("a step that takes Engine down three times fails the task as crashing", async () => {

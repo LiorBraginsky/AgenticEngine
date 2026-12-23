@@ -102,7 +102,7 @@ test("lists models by group with state, In use badge and a Download button for m
   const b = host.querySelector<HTMLButtonElement>('[data-download="whisper-large-v3-turbo"]');
   expect(b?.textContent).toBe("Download");
   expect(b?.disabled).toBe(false);
-  expect(d.reqs[0]).toEqual({ method: "GET", path: "/settings/voice-models", body: undefined, auth: "Bearer TOK" });
+  expect(d.reqs[0]).toStrictEqual({ method: "GET", path: "/settings/voice-models", body: undefined, auth: "Bearer TOK" });
 });
 
 test("Download posts the id, shows progress, polls while busy, stops polling when done", async () => {

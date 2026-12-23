@@ -33,7 +33,7 @@ describe("paging and order", () => {
     const b = feed.loadOlder();
     conv.release();
     await Promise.all([a, b]);
-    expect(conv.asked).toEqual([undefined, "c40"]);
+    expect(conv.asked).toStrictEqual([undefined, "c40"]);
     expect(feed.messages()).toHaveLength(60);
   });
 
@@ -84,7 +84,7 @@ describe("paging and order", () => {
     await Promise.resolve();
     conv.release();
     await Promise.all([a, b, c]);
-    expect(conv.asked).toEqual([undefined, undefined]);
+    expect(conv.asked).toStrictEqual([undefined, undefined]);
   });
 
   test("the daemon down: the result says so and nothing is lost", async () => {

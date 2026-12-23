@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
+import { requestOfTurn } from "../../../test-setup/turn-request.js";
 
 const T = 60_000;
 const FAKE_VOICE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -100,13 +101,16 @@ describe("palette + widget (a whole turn)", () => {
       await input.press("Enter");
       await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
       await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
-      const first = model.requests();
       await widget.getByRole("button", { name: "Close" }).click();
       await waitFor("the card put away", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset") || undefined);
       await input.fill("А далі?");
       await input.press("Enter");
-      await waitFor("the second turn at the model", () => model.requests() > first || undefined);
-      const messages = (model.bodies().at(-1)?.messages ?? []) as { role?: string; content?: unknown }[];
+      const chats = (): { messages: { role: string; content?: unknown }[] }[] => model.bodies().map((b) => ({ messages: (b.messages ?? []) as { role: string; content?: unknown }[] }));
+      const asked = await waitFor("the second turn at the model", () => {
+        const all = chats();
+        return all.some((r) => r.messages.findLast((m) => m.role === "user")?.content === "А далі?") ? all : undefined;
+      });
+      const { messages } = requestOfTurn(asked, "А далі?");
       expect(messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Я тут і чую тебе"))).toBe(true);
       await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
       const row = main.locator(".pl-item-title", { hasText: "To conversation" });

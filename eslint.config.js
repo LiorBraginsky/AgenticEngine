@@ -173,10 +173,40 @@ const jsonIsUnknown = {
 
 const floating = tseslint.plugin.rules["no-floating-promises"];
 const LOST_FAILURE = "If this promise rejects, the daemon exits, and void does not change that. Await it, add .catch(...), or pass it to background(promise, name) from @agentic/kernel, which logs the failure.";
+const LOST_OVERLAY_FAILURE = "If this promise rejects, nobody learns of it, and void does not change that. Await it, add .catch(...), or pass it to background(promise, area) from lifecycle/background.ts, which notes the failure.";
 
-const noLostFailure = {
+const noLostFailure = (message) => ({
   ...floating,
-  meta: { ...floating.meta, messages: Object.fromEntries(Object.keys(floating.meta.messages).map((id) => [id, LOST_FAILURE])) },
+  meta: { ...floating.meta, messages: Object.fromEntries(Object.keys(floating.meta.messages).map((id) => [id, message])) },
+});
+
+const REQUEST_READER = /^(json|text|arrayBuffer|bytes|blob|formData|body)$/;
+
+const oneBodyReader = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: { body: "This reads a request body with no limit on its size. Use readJsonBody(req, { maxBytes }) from @agentic/kernel." },
+  },
+  create(context) {
+    const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
+    const checker = program.getTypeChecker();
+    const isRequest = (type) => {
+      const declared = type.target ?? checker.getBaseConstraintOfType(type) ?? type;
+      return declared.symbol?.name === "Request" || (declared.types ?? []).some(isRequest) || (declared.isClassOrInterface() && checker.getBaseTypes(declared).some(isRequest));
+    };
+    const typeOf = (node) => checker.getTypeAtLocation(esTreeNodeToTSNodeMap.get(node));
+    const nameOf = (node) => (node.computed ? node.property.value : node.property.name);
+    return {
+      MemberExpression(node) {
+        if (REQUEST_READER.test(nameOf(node)) && isRequest(typeOf(node.object))) context.report({ node, messageId: "body" });
+      },
+      ObjectPattern(node) {
+        const from = node.parent.type === "VariableDeclarator" ? node.parent.init : node;
+        if (from && node.properties.some((p) => REQUEST_READER.test(p.key?.name)) && isRequest(typeOf(from))) context.report({ node, messageId: "body" });
+      },
+    };
+  },
 };
 
 const PRODUCT = {
@@ -196,6 +226,26 @@ const PRODUCT_SYNTAX = [
   { selector: `${IN_TRANSACTION} CallExpression[callee.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
   { selector: `${IN_TRANSACTION} CallExpression[callee.property.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
   { selector: `${IN_TRANSACTION}[async=true]`, message: "A transaction commits before an async callback finishes. Await first, then run a synchronous transaction." },
+];
+
+const DATA_DIR_MESSAGE = "Only packages/kernel/src/platform/data-dir.ts knows where Engine keeps its data, and AGENTIC_DATA_DIR can move it. Call resolveDataDir(), or defaultDataDir(home) for a path that must stay in the home folder.";
+const DATA_DIR_SYNTAX = [
+  { selector: "Literal[value=/\\.agentic-engine/]", message: DATA_DIR_MESSAGE },
+  { selector: "TemplateElement[value.raw=/\\.agentic-engine/]", message: DATA_DIR_MESSAGE },
+];
+
+const MODEL_REQUESTS = "/^(requests|chats|bodies)$/";
+const REQUEST_ORDER_MESSAGE = "Background work also asks the model, so the last request, or the one after a count, can be another turn's. Find it by what the user said: requestOfTurn(requests, said) from test-setup/turn-request.ts.";
+const UNDEFINED_MESSAGE = "toEqual ignores undefined: in Bun [undefined] equals []. Use toStrictEqual, or toHaveLength for a count.";
+const recordedRequests = (at) => ["name", "property.name", "callee.name", "callee.property.name", "expression.name", "expression.property.name", "expression.callee.name", "expression.callee.property.name"].map((path) => `[${at}.${path}=${MODEL_REQUESTS}]`).join(", ");
+
+const TEST_SYNTAX = [
+  { selector: `MemberExpression[computed=true][property.type!='Literal']:matches(${recordedRequests("object")})`, message: REQUEST_ORDER_MESSAGE },
+  { selector: `CallExpression[callee.property.name='at'][arguments.0.type!='Literal']:matches(${recordedRequests("callee.object")})`, message: REQUEST_ORDER_MESSAGE },
+  {
+    selector: "CallExpression[callee.property.name='toEqual'] > .arguments :matches(ArrayExpression > Identifier, Property > Identifier.value)[name='undefined']",
+    message: UNDEFINED_MESSAGE,
+  },
 ];
 
 export default tseslint.config(
@@ -231,7 +281,14 @@ export default tseslint.config(
     plugins: { "engine-daemon": { rules: { "one-env": oneDaemonEnv } } },
     rules: { "engine-daemon/one-env": "error" },
   },
-  { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
+  { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX, ...DATA_DIR_SYNTAX] } },
+  { files: ["packages/kernel/src/platform/data-dir.ts"], rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
+  { files: ["**/scripts/**/*.ts"], ignores: ["**/*.test.ts"], rules: { "no-restricted-syntax": ["error", ...DATA_DIR_SYNTAX] } },
+  {
+    files: ["**/*.test.ts"],
+    ignores: ["packages/e2e/src/safety-net/**"],
+    rules: { "no-restricted-syntax": ["error", ...TEST_SYNTAX] },
+  },
   {
     files: PRODUCT.files,
     ignores: [...PRODUCT.ignores, "**/*.test-util.ts", "**/vite.config.ts"],
@@ -242,7 +299,19 @@ export default tseslint.config(
   {
     files: ["apps/daemon/**/*.ts", "packages/**/*.ts"],
     ignores: [...PRODUCT.ignores, "**/*.test-util.ts"],
-    plugins: { "engine-async": { rules: { "no-lost-failure": noLostFailure } } },
+    plugins: { "engine-async": { rules: { "no-lost-failure": noLostFailure(LOST_FAILURE) } } },
     rules: { "engine-async/no-lost-failure": ["error", { ignoreVoid: false }] },
+  },
+  {
+    files: ["apps/overlay/src/**/*.ts"],
+    ignores: [...PRODUCT.ignores, "**/*.test-util.ts"],
+    plugins: { "engine-overlay-async": { rules: { "no-lost-failure": noLostFailure(LOST_OVERLAY_FAILURE) } } },
+    rules: { "engine-overlay-async/no-lost-failure": ["error", { ignoreVoid: false }] },
+  },
+  {
+    files: ["apps/daemon/**/*.ts", "packages/**/*.ts"],
+    ignores: [...PRODUCT.ignores, "**/*.test-util.ts", "packages/kernel/src/http/read-capped.ts"],
+    plugins: { "engine-http": { rules: { "one-body-reader": oneBodyReader } } },
+    rules: { "engine-http/one-body-reader": "error" },
   },
 );

@@ -178,7 +178,7 @@ describe("the Host guard and the Origin gate, per HTTP prefix of the route table
       };
       for (const origin of LOOK_ALIKE_ORIGINS) {
         const a = await withOrigin(origin);
-        expect({ origin, answer: text(a), cors: a.headers["access-control-allow-origin"] }).toEqual({ origin, answer: ORIGIN_REFUSAL[prefix]!, cors: undefined });
+        expect({ origin, answer: text(a), cors: a.headers["access-control-allow-origin"] }).toStrictEqual({ origin, answer: ORIGIN_REFUSAL[prefix]!, cors: undefined });
       }
       for (const origin of ALLOWED_ORIGINS) {
         const a = await withOrigin(origin);

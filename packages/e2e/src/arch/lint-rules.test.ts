@@ -84,10 +84,106 @@ export const later = work();
     ).toEqual([]);
   });
 
-  test("the overlay and tests are left alone", async () => {
-    const code = "declare function work(): Promise<void>;\nvoid work();\n";
-    expect(await lost(code, "apps/overlay/src/main.ts")).toEqual([]);
+  test("the overlay has its own rule, and tests are left alone", async () => {
+    const code = "declare function work(): Promise<void>;\nvoid work();\nbackground(work(), \"main\");\ndeclare function background(work: Promise<void>, area: string): void;\n";
+    const inOverlay = (file: string): Promise<number[]> => found("engine-overlay-async/no-lost-failure", code, file);
+    expect(await lost(code)).toEqual([2]);
+    expect(await inOverlay("apps/overlay/src/main.ts")).toEqual([2]);
+    expect(await inOverlay("apps/overlay/src/settings/api.test.ts")).toEqual([]);
     expect(await lost(code, "packages/kernel/src/platform/db.test.ts")).toEqual([]);
+  });
+});
+
+describe("one place knows where Engine keeps its data", () => {
+  const CODE = `const home = "/h";
+export const a = home + "/.agentic-engine/logs";
+export const b = \`\${home}/.agentic-engine/logs\`;
+export const c = home + "/agentic-engine";
+`;
+
+  test("the folder written out is reported in product code and in scripts", async () => {
+    expect(await syntax(CODE)).toEqual([2, 3]);
+    expect(await syntax(CODE, "apps/overlay/src/main.ts")).toEqual([2, 3]);
+    expect(await syntax(CODE, "apps/daemon/scripts/test-client.ts")).toEqual([2, 3]);
+  });
+
+  test("the one place that knows it, and tests, are not", async () => {
+    expect(await syntax(CODE, "packages/kernel/src/platform/data-dir.ts")).toEqual([]);
+    expect(await syntax(CODE, "packages/kernel/src/platform/data-dir.test.ts")).toEqual([]);
+  });
+});
+
+describe("a request body is read in one place, with a limit", () => {
+  const body = (code: string, file = "apps/daemon/domains/memory/http-routes.ts"): Promise<number[]> => found("engine-http/one-body-reader", code, file);
+  const CODE = `declare const req: Request;
+await req.json();
+await req.text();
+await req.body?.cancel();
+await req["json"]();
+interface Routed extends Request { params: string }
+declare const routed: Routed;
+await routed.json();
+declare const reply: Response;
+await reply.json();
+export const type = req.headers.get("content-type");
+declare const matched: Bun.BunRequest<"/a/:id">;
+await matched.text();
+const { body } = req;
+export const read = ({ json }: Request) => json;
+export const generic = <T extends Request>(r: T) => r.text();
+export const { headers } = req;
+export const { status } = reply;
+`;
+
+  test("every other way to read a request is reported; a reply and the headers are not", async () => {
+    expect(await body(CODE)).toEqual([2, 3, 4, 5, 8, 13, 14, 15, 16]);
+  });
+
+  test("the reader itself and tests are left alone", async () => {
+    expect(await body(CODE, "packages/kernel/src/http/read-capped.ts")).toEqual([]);
+    expect(await body(CODE, "packages/kernel/src/http/read-capped.test.ts")).toEqual([]);
+  });
+});
+
+describe("a test finds a model request by its turn", () => {
+  const TEST_FILE = "packages/kernel/src/sample.test.ts";
+
+  test("the last request, and one after a count, are reported", async () => {
+    expect(
+      await syntax(`requests[requests.length - 1];
+brain.requests[before]!.system;
+model.chats()[before];
+bodies.at(-1);
+model.bodies().at(-1);
+requests!.at(-1);
+(model.requests as unknown[])[before];
+`, TEST_FILE),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  test("a request of a fixed place, one found by its turn and other lists are not", async () => {
+    expect(await syntax(`requests[0];\nrequestOfTurn(requests, "hello");\nmessages.at(-1);\nkeys[i];\n`, TEST_FILE)).toEqual([]);
+  });
+
+  test("the safety net is left alone", async () => {
+    expect(await syntax("requests[before];\n", "packages/e2e/src/safety-net/s1-first-turn.test.ts")).toEqual([]);
+  });
+});
+
+describe("a test does not compare undefined with toEqual", () => {
+  const TEST_FILE = "packages/kernel/src/sample.test.ts";
+
+  test("undefined in a list or an object is reported, at any depth", async () => {
+    expect(
+      await syntax(`expect(a).toEqual([undefined, "c40"]);
+expect(a).not.toEqual({ detail: undefined });
+expect(a).toEqual([{ rows: [undefined] }]);
+`, TEST_FILE),
+    ).toEqual([1, 2, 3]);
+  });
+
+  test("toStrictEqual, a count, and undefined in what is being checked are not", async () => {
+    expect(await syntax(`expect(a).toStrictEqual([undefined]);\nexpect(a).toHaveLength(2);\nexpect(f({ order: undefined })).toEqual([1]);\n`, TEST_FILE)).toEqual([]);
   });
 });
 

@@ -97,7 +97,7 @@ describe("ROUTE_IO", () => {
 
   test("checkReply: a success status, then the schema of its body", () => {
     expect(checkReply("connectors.oauth-start", 200, { authorization_url: "https://a.example" })).toEqual({ ok: true, data: { authorization_url: "https://a.example" } });
-    expect(checkReply("connectors.remove", 204, undefined)).toEqual({ ok: true, data: undefined });
+    expect(checkReply("connectors.remove", 204, undefined)).toStrictEqual({ ok: true, data: undefined });
     expect(checkReply("connectors.remove", 200, {})).toEqual({ ok: false, error: "connectors.remove: status 200 is not a success" });
     expect(checkReply("connectors.oauth-start", 200, {})).toEqual({ ok: false, error: "connectors.oauth-start: authorization_url: Invalid input: expected string, received undefined" });
     expect(checkReply("settings.view", 200, [])).toMatchObject({ ok: false });

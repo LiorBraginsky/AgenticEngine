@@ -1,5 +1,6 @@
 import type { PresenceState } from "../presence/state.js";
 import { createSerial } from "../settings/api.js";
+import { background } from "../lifecycle/background.js";
 
 export const ORB_LABEL = "orb";
 export const EV_ORB_STATE = "orb-state";
@@ -88,7 +89,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   const hideNow = (): void => {
     if (!visible) return;
     visible = false;
-    void queue(() => deps.hide());
+    background(queue(() => deps.hide()), "palette/corner-orb");
   };
   return {
     get visible() {
@@ -105,13 +106,13 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       }
       visible = true;
       const mine = held;
-      void queue(async () => {
+      background(queue(async () => {
         const spot = await mine;
         if (!visible || held !== mine) return;
         if (spot) return put(spot);
         const r = await deps.paletteRect();
         if (r !== null && visible && held === mine) await put(orbAbovePalette(r));
-      });
+      }), "palette/corner-orb");
     },
     hide() {
       wanted = false;
@@ -120,11 +121,11 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
         hideNow();
         return;
       }
-      void queue(async () => {
+      background(queue(async () => {
         if ((await mine) !== null || held !== mine) return;
         held = undefined;
         hideNow();
-      });
+      }), "palette/corner-orb");
     },
     standIn(spot) {
       held = spot;

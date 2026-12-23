@@ -23,6 +23,7 @@ import { applyTheme } from "./ui/ds.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
 import { approvalCardArgs, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
+import { background } from "./lifecycle/background.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("gallery-root");
@@ -244,7 +245,7 @@ if (params.get("view") === "ds") {
       );
       const steps = m === null ? 0 : Number(m[1]);
       for (let i = 0; i < steps; i++) content.querySelector<HTMLElement>(".ob-next")?.click();
-      void Promise.resolve().then(() => {
+      background(Promise.resolve().then(() => {
         for (const l of (params.get("langs") ?? "").split(",")) {
           if (parseVoiceLanguage(l) === undefined) continue;
           content.querySelector<HTMLElement>(".ob-add")?.click();
@@ -257,7 +258,7 @@ if (params.get("view") === "ds") {
         if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
         const think = params.get("think");
         if (think !== null && /^[a-z]+$/.test(think)) content.querySelector<HTMLElement>(`.ob-prov[data-choice="${think}"]`)?.click();
-      });
+      }), "gallery");
     }
   }
 }

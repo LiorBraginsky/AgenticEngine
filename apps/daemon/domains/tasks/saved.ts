@@ -9,7 +9,7 @@ const Given = z.object({ kind: z.enum(["file", "folder", "internet", "change", "
 export type Given = z.infer<typeof Given>;
 
 const AskExtras = z.object({
-  answers: z.array(z.enum(TASK_ANSWERS)),
+  answers: z.array(z.enum(TASK_ANSWERS)).min(1),
   scope: Scope.nullable(),
   connectorId: z.string().nullable(),
   given: z.array(Given),
@@ -25,7 +25,12 @@ export function writeAsk({ ask, ...extras }: SavedAsk): string {
 
 export function readAsk(raw: string | null): SavedAsk | undefined {
   if (raw === null) return undefined;
-  const json: unknown = JSON.parse(raw);
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
   const ask = TaskAsk.safeParse(json);
   const extras = AskExtras.safeParse(json);
   return ask.success && extras.success ? { ask: ask.data, ...extras.data } : undefined;

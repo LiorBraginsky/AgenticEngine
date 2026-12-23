@@ -101,6 +101,27 @@ test("an opened task has the person's words, the model's words and its steps wit
   } as TaskViewReply);
 });
 
+test("words keep their emoji and spaces, and show what is hidden in them", async () => {
+  const words = "⚠️ 👨‍👩‍👧 10\u00A0000 ₴";
+  const id = store.create({ threadId: "th", title: words }, { text: `one\r\ntwo\u202E` }, 1).id;
+  store.addStep(id, tool("web_search", { query: words }, "queued"), 2);
+  store.addStep(id, tool("read_file", { path: "/d/a\u202Eb" }), 2);
+  expect((await list()).tasks[0]).toMatchObject({ title: words, doing: { tool: "web_search", target: words } });
+  end(id, "done", `${words}\u202E`, 3);
+  const { task, result, steps } = await view(id);
+  expect([task.resultLine, result, steps[0]!.text, steps[2]!.target]).toStrictEqual([`${words}\uFFFD`, `${words}\uFFFD`, "one\r\ntwo\uFFFD", "a\uFFFDb"]);
+});
+
+test("a failed task says why, and one with a broken card does not hide the others", async () => {
+  const failed = create("failed");
+  db.query("UPDATE tasks SET status = 'failed', reason = 'credit', retry_at = 9 WHERE id = ?").run(failed);
+  const broken = create("broken");
+  store.addStep(broken, tool("read_file", { path: "/d" }, "waiting"), 2);
+  db.query("UPDATE task_steps SET ask = '{', ask_hash = 'h' WHERE task_id = ? AND n = 2").run(broken);
+  db.query("UPDATE tasks SET status = 'waiting' WHERE id = ?").run(broken);
+  expect((await list()).tasks).toMatchObject([{ title: "broken", card: null }, { title: "failed", status: "failed", reason: "credit", retryAt: 9 }]);
+});
+
 test("a task that is not there is not found", async () => {
   const res = await viewRoute(deps)(request, ctx(crypto.randomUUID()));
   expect([res.status, TaskRefusal.parse(await res.json())]).toStrictEqual([404, { error: "not_found" }]);

@@ -31,7 +31,8 @@ const cut = (text: string, max: number): string => (text.length > max ? `${text.
 
 function targetOf(step: TaskStep): string | null {
   const { path, url, query, argv } = readCall(Targets, step) ?? {};
-  const target = path !== undefined ? basename(path) || path : url !== undefined ? pageAddress(url)?.hostname : (query ?? argv?.join(" "));
+  if (path === undefined && url === undefined && query) return visibleText(cut(query, LINE_CHARS_MAX));
+  const target = path !== undefined ? basename(path) || path : url !== undefined ? pageAddress(url)?.hostname : argv?.join(" ");
   return target === undefined || target === "" ? null : visibleName(cut(target, LINE_CHARS_MAX));
 }
 
@@ -44,15 +45,15 @@ function doingOf(task: Task, open: readonly TaskStep[]): TaskRow["doing"] {
 
 function lineOf(result: string | null): string | null {
   const line = result?.split("\n").find((l) => /[\p{L}\p{N}]/u.test(l));
-  return line === undefined ? null : visibleName(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", ""), LINE_CHARS_MAX));
+  return line === undefined ? null : visibleText(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", ""), LINE_CHARS_MAX));
 }
 
 export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
-  const open = deps.store.openSteps(task.id);
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
+  const open = status === "working" || status === "waiting" ? deps.store.openSteps(id) : [];
   return {
     id,
-    title: visibleName(task.title),
+    title: visibleText(task.title),
     status,
     reason,
     retryAt,

@@ -26,7 +26,7 @@ export interface Point {
 
 export interface OrbSpot {
   centre: Point;
-  tucked: boolean;
+  place: OrbPlace;
 }
 
 export interface PaletteRect {
@@ -40,8 +40,8 @@ const windowAt = (centre: Point): Point => ({
   y: Math.round(centre.y - ORB_WINDOW / 2),
 });
 
-export function orbAbovePalette(palette: PaletteRect): Point {
-  return windowAt({ x: palette.x + palette.width / 2, y: palette.y - ORB_ABOVE });
+export function orbAbovePalette(palette: PaletteRect): OrbSpot {
+  return { centre: { x: palette.x + palette.width / 2, y: palette.y - ORB_ABOVE }, place: "above" };
 }
 
 export function coversOrb(palette: PaletteRect & { height: number }, centre: Point, radius: number): boolean {
@@ -78,14 +78,14 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     chain = chain.then(job).catch(() => {});
     return chain;
   };
-  const put = async (at: Point, where: OrbPlace): Promise<void> => {
-    place = where;
+  const put = async (spot: OrbSpot): Promise<void> => {
+    const at = windowAt(spot.centre);
+    place = spot.place;
     await deps.moveTo(at.x, at.y);
     deps.send(state, place);
     if (visible) await deps.show();
   };
   const hideNow = (): void => {
-    held = undefined;
     if (!visible) return;
     visible = false;
     void queue(() => deps.hide());
@@ -100,12 +100,13 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
         return;
       }
       visible = true;
+      const mine = held;
       void queue(async () => {
-        const spot = await held;
-        if (!visible) return;
-        if (spot) return put(windowAt(spot.centre), spot.tucked ? "edge" : "screen");
+        const spot = await mine;
+        if (!visible || held !== mine) return;
+        if (spot) return put(spot);
         const r = await deps.paletteRect();
-        if (r !== null && visible) await put(orbAbovePalette(r), "above");
+        if (r !== null && visible && held === mine) await put(orbAbovePalette(r));
       });
     },
     hide() {
@@ -115,19 +116,24 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
         return;
       }
       void queue(async () => {
-        if ((await mine) === null && held === mine) hideNow();
+        if ((await mine) !== null || held !== mine) return;
+        held = undefined;
+        hideNow();
       });
     },
     standIn(spot) {
-      if (!deps.enabled()) return Promise.resolve();
       held = spot;
+      if (!deps.enabled()) return Promise.resolve();
       visible = true;
       return queue(async () => {
         const s = await spot;
-        if (s !== null && visible && held === spot) await put(windowAt(s.centre), s.tucked ? "edge" : "screen");
+        if (s !== null && visible && held === spot) await put(s);
       });
     },
-    standDown: hideNow,
+    standDown() {
+      held = undefined;
+      hideNow();
+    },
     setState(next) {
       state = next;
       if (visible) deps.send(next, place);

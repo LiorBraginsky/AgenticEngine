@@ -5,17 +5,16 @@ import { parkedSpot } from "../voice/companion.js";
 const PALETTE = { x: 345, y: 213, width: 750, height: 474 };
 
 test("with no orb on screen, the palette's orb floats centred above its top edge and does not reach it", () => {
-  const at = orbAbovePalette(PALETTE);
-  expect({ cx: at.x + ORB_WINDOW / 2, cy: at.y + ORB_WINDOW / 2 }).toEqual({ cx: 345 + 375, cy: 213 - ORB_ABOVE });
+  expect(orbAbovePalette(PALETTE)).toEqual({ centre: { x: 345 + 375, y: 213 - ORB_ABOVE }, place: "above" });
   expect(ORB_ABOVE).toBeGreaterThan(88 / 2);
 });
 
-test("an orb on screen keeps its place; one the palette would cover has no place to stand", () => {
-  expect(parkedSpot({ x: 1188, y: 37 }, false, PALETTE)).toEqual({ centre: { x: 1308, y: 149 }, tucked: false });
-  expect(parkedSpot({ x: 1320, y: 300 }, true, PALETTE)).toEqual({ centre: { x: 1440, y: 412 }, tucked: true });
-  expect(parkedSpot({ x: 600, y: 300 }, false, PALETTE)).toBeNull();
-  expect(parkedSpot({ x: 600, y: 40 }, false, PALETTE)).toBeNull();
-  expect(parkedSpot({ x: 600, y: 0 }, false, PALETTE)).not.toBeNull();
+test("an orb on screen keeps its place; one the palette would cover moves above it", () => {
+  expect(parkedSpot({ x: 1188, y: 37 }, false, PALETTE)).toEqual({ centre: { x: 1308, y: 149 }, place: "screen" });
+  expect(parkedSpot({ x: 1320, y: 300 }, true, PALETTE)).toEqual({ centre: { x: 1440, y: 412 }, place: "edge" });
+  expect(parkedSpot({ x: 600, y: 300 }, false, PALETTE).place).toBe("above");
+  expect(parkedSpot({ x: 600, y: 40 }, false, PALETTE).place).toBe("above");
+  expect(parkedSpot({ x: 600, y: 0 }, false, PALETTE).place).toBe("screen");
 });
 
 test("the state from another window is taken from an allowlist", () => {
@@ -25,6 +24,11 @@ test("the state from another window is taken from an allowlist", () => {
   expect(parseOrbState("thinking")).toBeUndefined();
   expect(parseOrbState(null)).toBeUndefined();
 });
+
+function aboveAt(): { x: number; y: number } {
+  const { centre } = orbAbovePalette({ x: 100, y: 200, width: 750 });
+  return { x: centre.x - ORB_WINDOW / 2, y: centre.y - ORB_WINDOW / 2 };
+}
 
 function setup(over: Partial<CornerOrbDeps> = {}) {
   const log: string[] = [];
@@ -48,7 +52,7 @@ test("palette shown: the orb is placed above it, told its state, then shown", as
   t.orb.setState("thinking");
   t.orb.show();
   await t.settle();
-  const at = orbAbovePalette({ x: 100, y: 200, width: 750 });
+  const at = aboveAt();
   expect(t.log).toEqual([`move ${at.x},${at.y}`, "send thinking above", "show"]);
   expect(t.orb.visible).toBe(true);
 });
@@ -105,7 +109,7 @@ test("a shell that cannot place the window does not break the palette or later s
   expect(t.log.at(-1)).toBe("show");
 });
 
-const SPOT: OrbSpot = { centre: { x: 1308, y: 149 }, tucked: false };
+const SPOT: OrbSpot = { centre: { x: 1308, y: 149 }, place: "screen" };
 
 test("an orb already on screen: it stays at its place whichever way the palette is shown, and none hangs above the palette", async () => {
   const t = setup();
@@ -118,7 +122,7 @@ test("an orb already on screen: it stays at its place whichever way the palette 
 
 test("the palette closed: the orb on screen waits until its own window is back, then leaves", async () => {
   const t = setup();
-  await t.orb.standIn(Promise.resolve({ ...SPOT, tucked: true }));
+  await t.orb.standIn(Promise.resolve({ ...SPOT, place: "edge" }));
   expect(t.log).toContain("send idle edge");
   t.orb.hide();
   await t.settle();
@@ -128,11 +132,11 @@ test("the palette closed: the orb on screen waits until its own window is back, 
   expect(t.log.at(-1)).toBe("hide");
   t.orb.show();
   await t.settle();
-  const above = orbAbovePalette({ x: 100, y: 200, width: 750 });
+  const above = aboveAt();
   expect(t.log).toContain(`move ${above.x},${above.y}`);
 });
 
-test("an orb the palette would cover moves above it, and leaves with the palette", async () => {
+test("the place of the orb on screen is unknown: one floats above the palette, and leaves with it", async () => {
   const t = setup();
   await t.orb.standIn(Promise.resolve(null));
   expect(t.log).toEqual([]);
@@ -142,4 +146,34 @@ test("an orb the palette would cover moves above it, and leaves with the palette
   t.orb.hide();
   await t.settle();
   expect(t.log.at(-1)).toBe("hide");
+});
+
+test("the palette opened again and again before the orb's window settles: every opening finishes", async () => {
+  const t = setup();
+  let start = (): void => {};
+  let quick: Promise<void> = new Promise((r) => { start = r; });
+  let opened = 0;
+  for (let i = 0; i < 4; i++) {
+    const standing = t.orb.standIn(quick.then(() => SPOT));
+    t.orb.show();
+    quick = quick.then(() => standing).then(() => { opened += 1; });
+  }
+  start();
+  for (let i = 0; i < 10; i++) await t.settle();
+  expect(opened).toBe(4);
+  expect(t.log.at(-1)).toBe("show");
+});
+
+test("the look goes to voice only and back while the orb stands in: it returns to its place", async () => {
+  const t = setup();
+  await t.orb.standIn(Promise.resolve(SPOT));
+  t.setLook(false);
+  t.orb.show();
+  await t.settle();
+  expect(t.log.at(-1)).toBe("hide");
+  t.log.length = 0;
+  t.setLook(true);
+  t.orb.show();
+  await t.settle();
+  expect(t.log).toEqual(["move 1196,37", "send idle screen", "show"]);
 });

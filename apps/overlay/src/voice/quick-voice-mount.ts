@@ -24,7 +24,7 @@ import {
   type CompanionMenuId,
   type CompanionMode,
 } from "./companion.js";
-import type { OrbSpot } from "../palette/corner-orb.js";
+import type { CornerOrb, OrbSpot } from "../palette/corner-orb.js";
 import { activeMonitor } from "../lifecycle/active-monitor.js";
 import { makeWindowDraggable } from "../lifecycle/drag-window.js";
 import {
@@ -58,8 +58,7 @@ export interface QuickVoiceOptions {
   pref: PresencePref;
   onCollapsed(): void;
   onExpanded(): void;
-  onParked?(spot: Promise<OrbSpot | null>): Promise<void>;
-  onReturned?(): void;
+  orb?: Pick<CornerOrb, "standIn" | "standDown">;
   pill(): PillPref;
   onDragged?(custom: { x: number; y: number }): void;
   menu?(entries: CompanionMenuEntry[], pick: (id: CompanionMenuId) => void): void;
@@ -160,7 +159,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let ctucked: { x: number; y: number } | null = null;
   let home: Awaited<ReturnType<typeof currentMonitor>> = null;
   const back = (): void => {
-    if (cmode !== "parked") opts.onReturned?.();
+    if (cmode !== "parked") opts.orb?.standDown();
   };
   const spotOnScreen = async (): Promise<OrbSpot | null> => {
     const m = await currentMonitor().catch(() => null);
@@ -177,7 +176,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
       await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
     }
-    opts.onExpanded();
+    if (cmode === "parked") opts.onExpanded();
   };
   const glide = (a: Point, b: Point): Promise<void> =>
     glideWindow(a, b, (p) => win.setPosition(new LogicalPosition(p.x, p.y)));
@@ -268,8 +267,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         lingerTimer = undefined;
         const gen = summonGen;
         queue(async () => {
-          if (gen === summonGen) await win.hide();
-          back();
+          if (gen === summonGen) {
+            await win.hide();
+            back();
+          }
           home = null;
           ctucked = null;
           companion.setTucked(null);
@@ -287,7 +288,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         if (lingerTimer !== undefined) clearTimeout(lingerTimer);
         lingerTimer = undefined;
         {
-          const standing = opts.onParked?.(chain.then(spotOnScreen));
+          const standing = opts.orb?.standIn(chain.then(spotOnScreen));
           queue(async () => { await standing; });
         }
         queue(expandPalette);

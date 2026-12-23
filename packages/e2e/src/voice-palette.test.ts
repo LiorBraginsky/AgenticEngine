@@ -136,3 +136,28 @@ test("the orb on screen stays where it is while the palette is open, and is the 
   const after = e.calls.slice(mark).filter((c) => /\|(show|hide)$/.test(c.cmd)).map((c) => `${c.cmd.split("|")[1]} ${String(c.args["label"])}`);
   expect(after.slice(0, 2)).toEqual(["show main", "hide orb"]);
 }, T);
+
+test("text typed in the palette stays there: a spoken answer comes as a card, and the next spoken phrase does not wipe it", async () => {
+  const { e, main } = await talking();
+  const input = main.locator("#query-input");
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    const before = asked;
+    await say(main);
+    await waitFor("the phrase at the model", () => asked > before || undefined, 30_000);
+    await openPalette(main);
+    await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+    await input.fill("my draft");
+  } finally {
+    answer();
+  }
+  await waitFor("the answer on a card", () => e.calls.some((c) => c.args["event"] === "show-text") || undefined, 30_000);
+  expect(await input.inputValue()).toBe("my draft");
+  await waitFor("listening again", async () => (await main.locator("#voice-state").getAttribute("data-state")) === "listening" || undefined, 30_000);
+  const before = asked;
+  await say(main);
+  await waitFor("the second phrase at the model", () => asked > before || undefined, 30_000);
+  await waitFor("the second phrase in the chat", async () => (await main.locator(".pl-chat .turn-user").count()) > 0 || undefined);
+  expect(await input.inputValue()).toBe("my draft");
+}, T);

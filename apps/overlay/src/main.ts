@@ -432,10 +432,10 @@ function submitText(
   const inPill = () =>
     shownInPill({
       spoken,
-      pillVisible: (paletteVisible || quickRef.current?.isPill === true) && voiceRef.current?.active === true,
+      pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
-  if (viaPalette) palette.requestStarted(text);
+  if (viaPalette) palette.requestStarted(text, spoken);
 
   let shown: string | undefined;
   let recorded = false;
@@ -455,8 +455,9 @@ function submitText(
           return;
         }
       } else {
-        palette.record(recorded ? undefined : text, content, spoken && paletteVisible);
+        const inChat = palette.record(recorded ? undefined : text, content, spoken && paletteVisible);
         recorded = true;
+        if (inChat) return;
       }
       if (inPill()) return;
       onShowText(content);
@@ -640,8 +641,7 @@ let pillWrites: Promise<void> = Promise.resolve();
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
   pref: presencePref,
-  onParked: (spot) => cornerOrb.standIn(spot),
-  onReturned: () => cornerOrb.standDown(),
+  orb: cornerOrb,
   onCollapsed: () => {
     cornerOrb.hide();
     if (paletteVisible) markPaletteHidden();

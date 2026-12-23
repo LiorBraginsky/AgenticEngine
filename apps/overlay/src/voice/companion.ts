@@ -2,7 +2,7 @@ import type { PillPref } from "../appearance/prefs.js";
 import type { Captions } from "./captions.js";
 import { pillLabel, type MonitorLike } from "./quick-voice.js";
 import { placeRect, type Rect } from "./pill-place.js";
-import { coversOrb, type OrbSpot, type PaletteRect } from "../palette/corner-orb.js";
+import { coversOrb, orbAbovePalette, type OrbSpot, type PaletteRect } from "../palette/corner-orb.js";
 import type { PresenceState } from "../presence/state.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
@@ -96,9 +96,9 @@ export function companionRect(m: MonitorLike, pill: PillPref, bubble: boolean): 
 const ORB_CENTRE_Y = 112;
 const ORB_CLEARANCE = 12;
 
-export function parkedSpot(at: { x: number; y: number }, tucked: boolean, palette: PaletteRect & { height: number }): OrbSpot | null {
+export function parkedSpot(at: { x: number; y: number }, tucked: boolean, palette: PaletteRect & { height: number }): OrbSpot {
   const centre = { x: at.x + COMPANION_WIDTH / 2, y: at.y + ORB_CENTRE_Y };
-  return coversOrb(palette, centre, COMPANION_ORB / 2 + ORB_CLEARANCE) ? null : { centre, tucked };
+  return coversOrb(palette, centre, COMPANION_ORB / 2 + ORB_CLEARANCE) ? orbAbovePalette(palette) : { centre, place: tucked ? "edge" : "screen" };
 }
 
 export type TuckSide = "left" | "right";

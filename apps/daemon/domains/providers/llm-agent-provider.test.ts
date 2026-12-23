@@ -70,6 +70,20 @@ test("a model without tool support never gets tools, even with a port wired", as
   expect(requests[0]!.tools).toBeUndefined();
 });
 
+test("every turn gets its own session id, and its frames carry that id and the client's id", async () => {
+  const { client } = scriptedModel([[{ type: "text", delta: "Hi." }, DONE("end")]], false);
+  const provider = createLlmAgentProvider({ id: "llm", model: client });
+  const turn = async (client_session_id: string): Promise<string> => {
+    const r = await provider.advance({ phase: "done", session_id: "", messages: [] }, { ...START, client_session_id });
+    const [ack] = r.outbound;
+    expect(ack).toMatchObject({ type: "session_ack", client_session_id });
+    const ids = new Set(r.outbound.map((e) => ("session_id" in e ? e.session_id : undefined)));
+    expect([...ids]).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    return String([...ids][0]);
+  };
+  expect(await turn("c-1")).not.toBe(await turn("c-2"));
+});
+
 test("a model error becomes provider_failure with [session_ack, session_end{error}]", async () => {
   const { client } = scriptedModel([[{ type: "error", kind: "rate_limit", detail: "rate limited" }]], true);
   const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START);

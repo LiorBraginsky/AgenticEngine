@@ -86,7 +86,10 @@ function allowedFolder(place: Place, grants: readonly Grant[], given: readonly G
   return { folder: { path: folder.path, ino: folder.ino }, lasting: granted !== undefined, internet };
 }
 
-const hasRun = (s: TaskStep): boolean => (s.kind === "user" ? s.status === "done" && s.answer !== "deny" : s.attempts > 0);
+const hasRun = (s: TaskStep): boolean => {
+  if (s.status === "queued" || s.status === "waiting" || s.answer === "deny") return false;
+  return s.kind === "user" || s.askHash !== null;
+};
 
 function decideAddress(raw: string, mode: TaskMode, { steps, n }: Situation): Decision {
   const url = pageAddress(raw);

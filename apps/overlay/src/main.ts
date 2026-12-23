@@ -455,7 +455,7 @@ function submitText(
           return;
         }
       } else {
-        const inChat = palette.record(recorded ? undefined : text, content, spoken && paletteVisible);
+        const inChat = palette.record(recorded ? undefined : text, content, spoken && paletteVisible && lastRenderKind === undefined);
         recorded = true;
         if (inChat) { viaPalette = answeredInline = true; return; }
       }
@@ -522,7 +522,7 @@ function submitText(
           if (myToken !== sessionToken) return;
           hidePanel().catch(() => {});
           hideWidgetWindow().catch(() => {});
-          if (!spoken) input.value = "";
+          input.value = "";
           inFlight = false;
           activeCtx = undefined;
           pickerSettled = false;

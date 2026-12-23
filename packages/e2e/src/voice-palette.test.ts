@@ -183,3 +183,36 @@ test("voice stopped in the palette before the answer: the answer comes to the ch
   await waitFor("the next typed turn begun, so the spoken one has ended", async () => (await main.locator(".pl-chat .turn-user", { hasText: "next question" }).count()) > 0 ? true : void (await main.locator("#query-input").press("Enter")));
   expect(e.callsOf("hide_panel")).toEqual([]);
 }, T);
+
+test("a spoken turn that already has a card keeps it: opening the palette before the answer does not swallow the answer", async () => {
+  const { e, main } = await talking();
+  const input = main.locator("#query-input");
+  const idle = async (): Promise<true | undefined> => (await main.locator("#voice-state").getAttribute("data-state")) === "idle" || undefined;
+  let first = (): void => {};
+  let second = (): void => {};
+  gate = new Promise((r) => { first = r; });
+  try {
+    await openPalette(main);
+    await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+    const before = asked;
+    await input.fill("typed question");
+    await input.press("Enter");
+    await waitFor("the typed question at the model", () => asked > before || undefined, 30_000);
+    await say(main);
+    await waitFor("the phrase heard", async () => (await main.locator("#voice-state").getAttribute("data-state")) === "thinking" || undefined, 30_000);
+    await input.press("Escape");
+    await waitFor("voice off", idle);
+    await deliver(main, "panel-hidden");
+    gate = new Promise((r) => { second = r; });
+    first();
+    await waitFor("the loader card of the spoken turn", () => e.calls.some((c) => c.args["event"] === "show-loader") || undefined, 30_000);
+    await waitFor("the phrase at the model", () => asked > before + 1 || undefined, 30_000);
+    const cards = e.calls.filter((c) => c.args["event"] === "show-text").length;
+    await openPalette(main);
+    second();
+    await waitFor("the answer on its card", () => e.calls.filter((c) => c.args["event"] === "show-text").length > cards || undefined);
+  } finally {
+    first();
+    second();
+  }
+}, T);

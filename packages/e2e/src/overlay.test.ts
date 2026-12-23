@@ -592,8 +592,15 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     expect(told).toBeGreaterThanOrEqual(0);
     expect(told).toBeLessThan(shown);
 
+    const look = (mode: string): Promise<void> => main.evaluate((m) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("presence-pref", { mode: m, character: "ember" }), mode);
+    await look("voice-only");
+    await waitFor("no orb with voice only", () => hides() > 0 || undefined);
+    const [shownBefore, hiddenBefore] = [shows(), hides()];
+    await look("orb");
+    await waitFor("the orb back with its look", () => shows() > shownBefore || undefined);
+
     await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("panel-hidden", null));
-    await waitFor("the orb window hidden", () => hides() > 0 || undefined);
+    await waitFor("the orb window hidden", () => hides() > hiddenBefore || undefined);
   }, T);
 
   test("the companion: a click closes and reopens the mic; it tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {

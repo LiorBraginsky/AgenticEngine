@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
+import { readJsonBody, startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
@@ -54,18 +54,6 @@ function err(status: number, error: string, message?: string): Response {
   return Response.json(message ? { error, message } : { error }, { status });
 }
 
-async function readJson(req: Request): Promise<{ ok: true; value: unknown } | { ok: false; res: Response }> {
-  const len = Number(req.headers.get("content-length") ?? "0");
-  if (len > MAX_BODY_BYTES) return { ok: false, res: err(413, "too_large") };
-  try {
-    const text = await req.text();
-    if (text.length > MAX_BODY_BYTES) return { ok: false, res: err(413, "too_large") };
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false, res: err(400, "bad_body", "body is not JSON") };
-  }
-}
-
 interface BodySchema<T> {
   safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: readonly { message: string }[] } };
 }
@@ -74,9 +62,9 @@ async function parseBody<T>(
   req: Request,
   schema: BodySchema<T>,
 ): Promise<{ ok: true; data: T } | { ok: false; res: Response }> {
-  const body = await readJson(req);
-  if (!body.ok) return body;
-  const parsed = schema.safeParse(body.value);
+  const read = await readJsonBody(req, { maxBytes: MAX_BODY_BYTES });
+  if (!read.ok) return { ok: false, res: read.error === "too_large" ? err(413, "too_large") : err(400, "bad_body", "body is not JSON") };
+  const parsed = schema.safeParse(read.body);
   return parsed.success ? { ok: true, data: parsed.data } : { ok: false, res: err(400, "bad_body", parsed.error.issues[0]?.message) };
 }
 

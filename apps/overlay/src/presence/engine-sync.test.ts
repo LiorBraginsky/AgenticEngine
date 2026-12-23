@@ -167,7 +167,7 @@ test("rapid picks are serialized and the latest wins", async () => {
   expect(h.engine).toEqual(VOICE);
 });
 
-test("unknown Engine value is ignored, not coerced", async () => {
+test("pull keeps the local look when the Engine gives none", async () => {
   const h = harness({ engine: undefined, local: VOICE_BIT });
   await h.sync.pull();
   expect(h.local).toEqual(VOICE_BIT);

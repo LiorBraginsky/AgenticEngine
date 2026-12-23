@@ -34,8 +34,12 @@ export interface OnboardingCallbacks {
 
 export const EV_ONBOARDING_DONE = "onboarding-done";
 
-const LANGUAGE_STEP = 2;
-const MODEL_STEP = 3;
+type StepName = "hello" | "way" | "language" | "model" | "look" | "thinking";
+
+interface Step {
+  readonly name: StepName;
+  render(body: HTMLElement): void;
+}
 
 const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: string }[] = [
   { way: "voice", hotkey: "voice", icon: "mic", blurb: "Small pill, just talk" },
@@ -236,7 +240,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const languages = createLanguageStep({
     ...(init.voiceModels !== undefined ? { api: init.voiceModels } : {}),
     redraw: (focus) => {
-      if (step !== LANGUAGE_STEP) return;
+      if (!at("language")) return;
       refocus = focus;
       draw();
     },
@@ -247,20 +251,21 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       : createModelStep({
           api: init.thinking.api,
           redraw: (focus) => {
-            if (step !== MODEL_STEP) return;
+            if (!at("model")) return;
             refocus = focus;
             draw();
           },
           onResize: () => cb.onRender?.(),
         });
-  const steps: readonly ((body: HTMLElement) => void)[] = [
-    hello,
-    mode,
-    (b) => languages.render(b),
-    ...(model !== undefined ? [(b: HTMLElement) => model.render(b)] : []),
-    look,
-    think,
+  const steps: readonly Step[] = [
+    { name: "hello", render: hello },
+    { name: "way", render: mode },
+    { name: "language", render: (b) => languages.render(b) },
+    ...(model !== undefined ? [{ name: "model" as const, render: (b: HTMLElement) => model.render(b) }] : []),
+    { name: "look", render: look },
+    { name: "thinking", render: think },
   ];
+  const at = (name: StepName): boolean => steps[step]?.name === name;
   const draw = (): void => {
     if (ended) return;
     for (const p of live.splice(0)) p.destroy();
@@ -274,8 +279,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     top.appendChild(skip);
 
     const body = el("div", "ob-body");
-    if (step !== LANGUAGE_STEP) languages.pause();
-    steps[step]?.(body);
+    if (!at("language")) languages.pause();
+    steps[step]?.render(body);
 
     const nav = el("div", "ob-nav");
     const dots = el("span", "ob-dots");
@@ -291,7 +296,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     const next = button(last ? "Start" : "Continue", {
       kind: "primary",
       onClick: () => {
-        if (step === LANGUAGE_STEP) {
+        if (at("language")) {
           voiceConfirmed = true;
           cb.onVoice?.(languages.choice());
         }
@@ -328,7 +333,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
       if (host.querySelector(".ob-key.recording") !== null) return;
-      if (step !== 1) return;
+      if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
       if (focused !== null) refocus = `.ob-mode[data-usage="${shownWay()}"]`;
       draw();

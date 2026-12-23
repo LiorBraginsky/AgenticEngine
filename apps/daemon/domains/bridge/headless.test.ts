@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
+import { fakeClaudeBinary } from "../../../../test-setup/fixtures/fake-claude-bin.js";
 import { childEnv, EXIT_DRAIN_MS, findClaudeBinary, HeadlessClaudeCode, parseClaudeLine, tooBroad, type ClaudeProcess, type RunOutcome, userLine, VOICE_SYSTEM_PROMPT } from "./headless.js";
 import { MAX_BRIDGE_TEXT } from "./wire.js";
 

@@ -6,7 +6,7 @@ import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { ANSWER_MARGIN_MS } from "./approvals.js";
-import { fakeClaudeBinary } from "./fixtures/fake-claude-bin.js";
+import { fakeClaudeBinary } from "../../../../test-setup/fixtures/fake-claude-bin.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");

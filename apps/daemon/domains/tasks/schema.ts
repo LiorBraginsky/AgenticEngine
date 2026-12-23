@@ -55,10 +55,8 @@ export function databaseFormat(db: Database): number {
 
 export function prepareTaskTables(db: Database): boolean {
   return db.transaction(() => {
-    const format = databaseFormat(db);
-    if (format > DATABASE_FORMAT) return false;
+    if (databaseFormat(db) > DATABASE_FORMAT) return false;
     db.exec(TASKS_DDL);
-    if (format < DATABASE_FORMAT) db.exec(`PRAGMA user_version = ${DATABASE_FORMAT}`);
     return true;
   }).immediate();
 }

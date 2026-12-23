@@ -45,8 +45,15 @@ describe("the task tables on a database made by the memory store", () => {
     const after = objects();
     for (const [name, sql] of before) expect({ name, sql: after.get(name) }).toEqual({ name, sql });
     expect(taskTables()).toEqual(TABLES);
-    expect(databaseFormat(db)).toBe(DATABASE_FORMAT);
+    expect(databaseFormat(db)).toBe(0);
     expect(db.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+  });
+
+  test("a database that already has the current format gets the same tables and keeps its number", () => {
+    db.exec(`PRAGMA user_version = ${DATABASE_FORMAT}`);
+    open();
+    expect(taskTables()).toEqual(TABLES);
+    expect(databaseFormat(db)).toBe(DATABASE_FORMAT);
   });
 
   test("a database of a newer format gets no tables, keeps its number and opens no store", () => {

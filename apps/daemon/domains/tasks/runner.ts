@@ -1,0 +1,262 @@
+import type { TaskFailure, TaskPause } from "@agentic/contracts";
+import { complete, type ModelClient, type ModelEvent } from "../models/index.js";
+import type { LocalSlot } from "./local-slot.js";
+import { answerProblem, parseJson, refKey } from "./model-answer.js";
+import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
+import { couldNot, RunLog, type StepGate } from "./run-log.js";
+import type { Task, TaskStep, TaskStore } from "./store.js";
+import type { StepText } from "./texts.js";
+import type { TaskTool, TaskToolCall } from "./tool.js";
+
+const RETRY_MS = [5_000, 30_000, 120_000];
+const LAST_RETRY_MS = 600_000;
+const LONGEST_NAP_MS = 30_000;
+const MAX_ANSWER_TOKENS = 8_192;
+const MAX_KEPT_CHARS = resultLimit(REMOTE_BUDGET_CHARS);
+const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
+
+export interface TaskRunnerOptions {
+  store: TaskStore;
+  gate: StepGate;
+  tools: (task: Task) => readonly TaskTool[];
+  system: (task: Task) => string;
+  model: (task: Task) => ModelClient | undefined;
+  slot: LocalSlot;
+  onChange?: (task: Task) => void;
+  now?: () => number;
+  nap?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+type ModelErrorKind = Extract<ModelEvent, { type: "error" }>["kind"];
+
+interface Run {
+  abort: AbortController;
+  again: boolean;
+  ended: Promise<void>;
+}
+
+export class TaskRunner {
+  private readonly log: RunLog;
+  private readonly runs = new Map<string, Run>();
+  private readonly pauses = new Map<string, { by: TaskPause; count: number }>();
+  private readonly now: () => number;
+  private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
+  private closed = false;
+
+  constructor(private readonly opts: TaskRunnerOptions) {
+    this.log = new RunLog(opts.store, opts.gate);
+    this.now = opts.now ?? Date.now;
+    this.nap = opts.nap ?? nap;
+  }
+
+  recover(): void {
+    for (const id of this.log.workingIds()) this.wake(id);
+  }
+
+  wake(taskId: string): void {
+    const run = this.runs.get(taskId);
+    if (run !== undefined && !run.abort.signal.aborted) run.again = true;
+    else this.launch(taskId);
+  }
+
+  stop(taskId: string): boolean {
+    const stopped = this.log.stop(taskId, this.now());
+    if (stopped) this.cancel(taskId);
+    return stopped;
+  }
+
+  resume(taskId: string, modelRef?: string | null): boolean {
+    const resumed = this.log.resume(taskId, modelRef, this.now());
+    if (resumed) {
+      this.cancel(taskId);
+      this.launch(taskId);
+    }
+    return resumed;
+  }
+
+  message(taskId: string, said: StepText): boolean {
+    const added = this.log.message(taskId, said, this.now());
+    if (added) this.wake(taskId);
+    return added;
+  }
+
+  pausedBy(taskId: string): TaskPause | null {
+    return this.pauses.get(taskId)?.by ?? null;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    const runs = [...this.runs.values()];
+    for (const run of runs) run.abort.abort();
+    await Promise.all(runs.map((run) => run.ended));
+  }
+
+  private cancel(taskId: string): void {
+    this.pauses.delete(taskId);
+    this.runs.get(taskId)?.abort.abort();
+  }
+
+  private launch(taskId: string): void {
+    if (this.closed) return;
+    const before = this.runs.get(taskId)?.ended ?? Promise.resolve();
+    const run: Run = { abort: new AbortController(), again: false, ended: Promise.resolve() };
+    this.runs.set(taskId, run);
+    run.ended = before.then(() => this.drive(taskId, run));
+  }
+
+  private async drive(taskId: string, run: Run): Promise<void> {
+    const { signal } = run.abort;
+    try {
+      do {
+        run.again = false;
+        while (!signal.aborted && (await this.advance(taskId, signal)));
+      } while (run.again && !signal.aborted);
+    } catch (err) {
+      console.error(`[tasks] a task stopped on an unexpected error: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+      if (!signal.aborted) this.failAfterCrash(taskId);
+    } finally {
+      if (this.runs.get(taskId) === run) this.runs.delete(taskId);
+    }
+  }
+
+  private failAfterCrash(taskId: string): void {
+    try {
+      this.fail(taskId, "crashing");
+    } catch (err) {
+      console.error(`[tasks] the failure could not be saved: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+    }
+  }
+
+  private async advance(taskId: string, signal: AbortSignal): Promise<boolean> {
+    const task = this.opts.store.task(taskId);
+    if (task?.status !== "working") return false;
+    const step = this.log.openStep(taskId);
+    if (step !== undefined) return this.useTool(task, step, signal);
+    const wait = (task.retryAt ?? 0) - this.now();
+    if (wait > 0) {
+      await this.nap(Math.min(wait, LONGEST_NAP_MS), signal);
+      return true;
+    }
+    return this.askModel(taskId, signal);
+  }
+
+  private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
+    const tool = this.opts.tools(task).find((t) => t.def.name === step.name);
+    const begun = this.log.begin(task.id, step.n, tool, this.now());
+    if (begun.do === "closed") return true;
+    if (begun.do === "left" || tool === undefined) {
+      if (!signal.aborted) this.tell(task.id);
+      return false;
+    }
+    const maxChars = resultLimit(this.budget(task, undefined));
+    const call: TaskToolCall = { task, step, action: begun.action, input: parseJson(step.input), maxChars, signal };
+    let output: StepText;
+    try {
+      output = await (begun.targetChanged && tool.afterCrash === "check" ? tool.targetChanged(call) : tool.run(call));
+    } catch (err) {
+      output = { text: couldNot(err) };
+    }
+    if (signal.aborted) {
+      this.log.interrupted(task.id, step.n);
+      return false;
+    }
+    this.log.finish(task.id, step.n, { ...output, text: keepable(output.text) }, this.now());
+    return true;
+  }
+
+  private async askModel(taskId: string, signal: AbortSignal): Promise<boolean> {
+    const task = this.opts.store.task(taskId)!;
+    const client = this.opts.model(task);
+    if (client === undefined) return this.fail(taskId, "connection");
+    if (!client.capabilities.tools) return this.fail(taskId, "model");
+    const release = client.ref.local ? await this.opts.slot.acquire(signal) : () => {};
+    if (release === undefined) return false;
+    try {
+      if (signal.aborted) return false;
+      if (this.log.openStep(taskId) !== undefined) return true;
+      return await this.callModel(taskId, client, signal);
+    } finally {
+      release();
+    }
+  }
+
+  private async callModel(taskId: string, client: ModelClient, signal: AbortSignal): Promise<boolean> {
+    const { store } = this.opts;
+    const task = store.task(taskId)!;
+    const system = this.opts.system(task);
+    const tools = this.opts.tools(task).map((t) => t.def);
+    const steps = store.steps(taskId);
+    const modelRef = refKey(client.ref);
+    const budgetChars = this.budget(task, client);
+    const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
+    if (prompt === undefined) return this.fail(taskId, "context");
+
+    const answer = await complete(client, { system, cacheSystem: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
+    if (signal.aborted) return false;
+    if (!answer.ok) return this.afterFailure(task, answer.kind, budgetChars, prompt.chars);
+    this.pauses.delete(taskId);
+    const read = (answer.usage.inputTokens ?? 0) + (answer.usage.cacheReadTokens ?? 0) + (answer.usage.cacheWriteTokens ?? 0);
+    if (client.ref.local && read > 0 && prompt.chars > read * CUT_CONTEXT_CHARS_PER_TOKEN) return this.fail(taskId, "context");
+    const problem = answerProblem(answer, tools.map((t) => t.name));
+    this.log.answered(
+      taskId,
+      steps.at(-1)?.n ?? 0,
+      { modelRef, text: answer.text, calls: answer.toolCalls, ...(problem ? { problem } : {}) },
+      this.now(),
+    );
+    this.tell(taskId);
+    return true;
+  }
+
+  private afterFailure(task: Task, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
+    if (kind === "auth") return this.fail(task.id, "key");
+    if (kind === "no_credit") return this.fail(task.id, "credit");
+    if (kind === "bad_request") return this.fail(task.id, "model");
+    if (kind === "too_long") {
+      let smaller = budgetChars;
+      do smaller = Math.floor(smaller / 2);
+      while (smaller >= sentChars);
+      this.log.shrink(task.id, smaller, this.now());
+      return true;
+    }
+    const count = this.pauses.get(task.id)?.count ?? 0;
+    this.pauses.set(task.id, { by: kind === "rate_limit" ? "busy" : "offline", count: count + 1 });
+    this.log.pause(task.id, this.now() + (RETRY_MS[count] ?? LAST_RETRY_MS), this.now());
+    return true;
+  }
+
+  private budget(task: Task, client: ModelClient | undefined): number {
+    const most = (client ?? this.opts.model(task))?.ref.local ? LOCAL_BUDGET_CHARS : REMOTE_BUDGET_CHARS;
+    return Math.min(task.contextChars ?? most, most);
+  }
+
+  private fail(taskId: string, reason: TaskFailure): false {
+    this.pauses.delete(taskId);
+    this.log.fail(taskId, reason, this.now());
+    this.tell(taskId);
+    return false;
+  }
+
+  private tell(taskId: string): void {
+    const task = this.opts.store.task(taskId);
+    if (task !== undefined && task.status !== "working" && task.status !== "stopped") this.opts.onChange?.(task);
+  }
+}
+
+function keepable(output: string): string {
+  if (output.length <= MAX_KEPT_CHARS) return output;
+  return `${output.slice(0, MAX_KEPT_CHARS)}\n[the last ${output.length - MAX_KEPT_CHARS} characters were not kept]`;
+}
+
+function nap(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}

@@ -1,0 +1,533 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb } from "@agentic/kernel";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { Action } from "./decide.js";
+import { Gate } from "./gate.js";
+import { LocalSlot, TaskRunner, TaskStore, type Task, type TaskRunnerOptions, type TaskTool } from "./index.js";
+import { placeOf } from "./places.js";
+import { readAsk } from "./saved.js";
+import { readStepText } from "./texts.js";
+
+const closers: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+});
+
+type Reply = ModelEvent[] | ((req: ModelRequest, signal: AbortSignal | undefined) => AsyncIterable<ModelEvent>);
+
+const usage = { inputTokens: 100, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const text = (delta: string, stopReason: "end" | "max_tokens" = "end"): ModelEvent[] => [
+  { type: "text", delta },
+  { type: "done", stopReason, usage },
+];
+const call = (name: string, input: unknown = {}, id = "c1"): ModelEvent[] => [
+  { type: "tool_call", call: { id, name, input } },
+  { type: "done", stopReason: "tool_use", usage },
+];
+const failure = (kind: string): ModelEvent[] => [{ type: "error", kind, detail: "x" } as ModelEvent];
+
+function gate(): { opened: Promise<void>; open(): void } {
+  let open!: () => void;
+  const opened = new Promise<void>((r) => { open = r; });
+  return { opened, open };
+}
+
+async function until(cond: () => boolean): Promise<void> {
+  const end = Date.now() + 4_000;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("deadline");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
+const connector = (choice: "auto" | "ask"): Action => ({
+  kind: "connector",
+  connectorId: "c",
+  connector: "Mail",
+  tool: "read",
+  input: { text: "{}", truncated: false },
+  choice,
+  readOnly: false,
+  destructive: false,
+  local: false,
+});
+
+function tool(name: string, run: TaskTool["run"], over: { afterCrash?: "repeat" | "never"; prepare?: TaskTool["prepare"] } = {}): TaskTool {
+  return {
+    def: { name, description: name, inputSchema: { type: "object" } },
+    prepare: () => ({ action: { kind: "search" }, target: "" }),
+    afterCrash: "repeat",
+    run,
+    ...over,
+  };
+}
+
+const says = (output: string): TaskTool["run"] => () => Promise.resolve({ text: output });
+const untilAborted = (then: string, started?: () => void): TaskTool["run"] => ({ signal }) => {
+  started?.();
+  return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ text: then }), { once: true }));
+};
+const read = tool("read", says("content"));
+const asking = (run: TaskTool["run"] = says("content")): TaskTool => tool("read", run, { prepare: () => ({ action: connector("ask"), target: "t" }) });
+
+function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: boolean; model?: TaskRunnerOptions["model"] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "runner-"));
+  const db = openDb(join(dir, "memory.sqlite"));
+  const store = TaskStore.open(db)!;
+  const requests: ModelRequest[] = [];
+  const naps: number[] = [];
+  const changes: string[] = [];
+  let clock = 1_800_000_000_000;
+  const { local, ...options } = over;
+  const gate = new Gate({ store, mode: () => "auto", around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const client: ModelClient = {
+    ref: { provider: "fake", model: "m", ...(local ? { local: true } : {}) },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req, signal) {
+      requests.push(structuredClone(req));
+      const reply = replies.shift();
+      if (reply === undefined) throw new Error("the model was called once too often");
+      yield* typeof reply === "function" ? reply(req, signal) : reply;
+    },
+  };
+  const all: TaskRunnerOptions = {
+    store,
+    gate,
+    tools: () => [read],
+    system: () => "system",
+    model: () => client,
+    slot: new LocalSlot(),
+    onChange: (t) => changes.push(`${t.status}${t.reason ? `:${t.reason}` : ""}`),
+    now: () => clock,
+    nap: (ms) => {
+      naps.push(ms);
+      clock += ms;
+      return Promise.resolve();
+    },
+    ...options,
+  };
+  const runner = new TaskRunner(all);
+  closers.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }); }, () => runner.close());
+  const start = (brief = "compare"): string => {
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: brief }, clock);
+    runner.wake(id);
+    return id;
+  };
+  const settled = async (id: string): Promise<Task> => {
+    await until(() => store.task(id)?.status !== "working");
+    return store.task(id)!;
+  };
+  const shape = (id: string): string[] => store.steps(id).map((s) => `${s.kind}:${s.status}${s.name ? `:${s.name}` : ""}`);
+  const answer = (id: string, n: number, value: "once" | "deny"): void => {
+    const hash = store.step(id, n)!.askHash!;
+    expect(gate.answer(id, { n, hash, answer: value }, clock)).toEqual({ ok: true });
+    runner.wake(id);
+  };
+  const output = (id: string, n: number): string | undefined => readStepText(store.step(id, n)!.output)?.text;
+  return { db, store, runner, options: all, answer, output, client, requests, naps, changes, start, settled, shape, clock: () => clock };
+}
+
+test("the model asks for a tool, gets its result, and its last answer ends the task", async () => {
+  const t = setup([call("read", { path: "a" }), text("the report")]);
+  const id = t.start();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report", reason: null, endedAt: t.clock() });
+  expect(t.shape(id)).toEqual(["user:done", "model:done", "tool:done:read", "model:done"]);
+  expect(t.requests[1]!.messages).toEqual([
+    { role: "user", content: "compare" },
+    { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "read", input: { path: "a" } }] },
+    { role: "tool", results: [{ callId: "c1", name: "read", content: "content" }] },
+  ]);
+  expect(t.changes).toEqual(["done"]);
+});
+
+test.each([
+  ["cut off", text("half of the rep", "max_tokens"), "cut off"],
+  ["empty", text("   "), "empty"],
+  ["a stream that ended without a finish", [{ type: "text", delta: "half" }] as ModelEvent[], "cut off"],
+  ["a call written after some words", text('I will read it now.\n```json\n{"name":"read","arguments":{}}\n```\n'), "as text"],
+  ["a tagged call", text('Let me look.\n<tool_call>\n{"name":"read"}\n</tool_call>'), "as text"],
+  ["a tagged call inside a sentence", text('I will read it. <tool_call>{"name":"read"}</tool_call>'), "as text"],
+  ["a call written as text", text('```json\n{"name":"read","arguments":{}}\n```'), "as text"],
+  ["a cut off tool call", [...call("read").slice(0, 1), { type: "done", stopReason: "max_tokens", usage }] as ModelEvent[], "cut off"],
+])("an answer that is %s does not end the task; the model hears why and three in a row fail it", async (_name, bad, note) => {
+  const ok = setup([bad, text("the report")]);
+  expect(await ok.settled(ok.start())).toMatchObject({ status: "done", result: "the report" });
+  expect(ok.requests[1]!.messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining(note) });
+
+  const stuck = setup([bad, bad, bad]);
+  expect(await stuck.settled(stuck.start())).toMatchObject({ status: "failed", reason: "model", result: null });
+});
+
+test("the same call five times in a row fails the task; Continue lets the model finish", async () => {
+  const same = call("read", { path: "a" });
+  const t = setup([same, same, same, same, same, text("the report")]);
+  const id = t.start();
+  expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "model" });
+  expect(t.runner.resume(id)).toBe(true);
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report", reason: null });
+});
+
+test("Stop during a model call, then Continue: one loop, and nothing of the stopped call is written", async () => {
+  const called = gate();
+  const late = gate();
+  const t = setup([
+    async function* () {
+      called.open();
+      await late.opened;
+      yield* text("too late");
+    },
+    text("the report"),
+  ]);
+  const id = t.start();
+  await called.opened;
+  expect(t.runner.stop(id)).toBe(true);
+  expect(t.store.task(id)?.status).toBe("stopped");
+  expect(t.runner.resume(id)).toBe(true);
+  expect(t.runner.resume(id)).toBe(false);
+  t.runner.wake(id);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(t.requests).toHaveLength(1);
+  late.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.shape(id)).toEqual(["user:done", "model:done"]);
+  expect(t.requests).toHaveLength(2);
+});
+
+test("a task stopped again right after Continue stays stopped", async () => {
+  const called = gate();
+  const late = gate();
+  const t = setup([
+    async function* () {
+      called.open();
+      await late.opened;
+      yield* text("too late");
+    },
+  ]);
+  const id = t.start();
+  await called.opened;
+  t.runner.stop(id);
+  t.runner.resume(id);
+  t.runner.stop(id);
+  late.open();
+  await t.runner.close();
+  expect(t.store.task(id)).toMatchObject({ status: "stopped", result: null });
+  expect(t.shape(id)).toEqual(["user:done"]);
+});
+
+test("Stop during an action: its late result is not written, and Continue calls the step unknown instead of repeating it", async () => {
+  const running = gate();
+  let runs = 0;
+  const send = tool("send", untilAborted("sent", () => { runs++; running.open(); }), { afterCrash: "never" });
+  const t = setup([call("send"), text("the report")], { tools: () => [send] });
+  const id = t.start();
+  await running.opened;
+  t.runner.stop(id);
+  t.runner.resume(id);
+  await t.settled(id);
+  expect(runs).toBe(1);
+  expect(t.store.step(id, 3)).toMatchObject({ status: "unknown", attempts: 1 });
+  expect(t.output(id, 3)).toContain("not known");
+  expect(t.store.task(id)?.status).toBe("done");
+});
+
+test("a read cut off by a stop is not repeated when the rules no longer allow it", async () => {
+  const running = gate();
+  let runs = 0;
+  let choice: "auto" | "ask" = "auto";
+  const slow = tool("read", untilAborted("late", () => { runs++; running.open(); }), { prepare: () => ({ action: connector(choice), target: "t" }) });
+  const t = setup([call("read"), text("the report")], { tools: () => [slow] });
+  const id = t.start();
+  await running.opened;
+  t.runner.stop(id);
+  choice = "ask";
+  t.runner.resume(id);
+  expect((await t.settled(id)).status).toBe("done");
+  expect(t.store.step(id, 3)).toMatchObject({ status: "unknown", ask: null });
+  expect(runs).toBe(1);
+});
+
+test("closing Engine leaves the task working and starts nothing more", async () => {
+  const called = gate();
+  const t = setup([
+    async function* (_req, signal) {
+      called.open();
+      await new Promise((r) => signal!.addEventListener("abort", r, { once: true }));
+      yield* failure("unavailable");
+    },
+  ]);
+  const id = t.start();
+  await called.opened;
+  await t.runner.close();
+  t.runner.wake(id);
+  expect(t.store.task(id)).toMatchObject({ status: "working", retryAt: null });
+  expect(t.requests).toHaveLength(1);
+});
+
+test("a card stops the task and stays through Stop and Continue; the answer runs the stored call once", async () => {
+  let runs = 0;
+  const t = setup([call("read"), text("the report")], { tools: () => [asking(() => Promise.resolve({ text: `run ${++runs}` }))] });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("waiting");
+  const card = t.store.step(id, 3);
+  expect(card).toMatchObject({ status: "waiting", answer: null, attempts: 0 });
+  expect(readAsk(card!.ask)?.ask).toMatchObject({ kind: "connector", connector: "Mail" });
+
+  t.runner.stop(id);
+  t.runner.resume(id);
+  expect((await t.settled(id)).status).toBe("waiting");
+  expect(t.store.step(id, 3)).toEqual(card!);
+  expect(runs).toBe(0);
+
+  t.answer(id, 3, "once");
+  expect((await t.settled(id)).status).toBe("done");
+  expect(t.store.step(id, 3)).toMatchObject({ status: "done", attempts: 1 });
+  expect(runs).toBe(1);
+  expect(t.changes).toEqual(["waiting", "waiting", "done"]);
+});
+
+test("Deny and a refusal reach the model as the result, and the tool does not run", async () => {
+  let runs = 0;
+  const run: TaskTool["run"] = () => Promise.resolve({ text: `${++runs}` });
+  const denied = setup([call("read"), text("ok")], { tools: () => [asking(run)] });
+  const id = denied.start();
+  await denied.settled(id);
+  denied.answer(id, 3, "deny");
+  await denied.settled(id);
+  expect(JSON.stringify(denied.requests[1]!.messages.at(-1))).toContain("did not allow");
+
+  const throws = tool("read", run, { prepare: () => { throw new Error("bad path"); } });
+  const refused = setup([call("read"), text("ok")], { tools: () => [throws] });
+  const second = refused.start();
+  await refused.settled(second);
+  expect(refused.store.step(second, 3)).toMatchObject({ status: "done", attempts: 0 });
+  expect(refused.output(second, 3)).toBe("This did not work: bad path");
+  expect(runs).toBe(0);
+});
+
+test("a message that comes during the last model call is answered before the task is done", async () => {
+  const called = gate();
+  const go = gate();
+  const t = setup([
+    async function* () {
+      called.open();
+      await go.opened;
+      yield* text("first answer");
+    },
+    text("second answer"),
+  ]);
+  const id = t.start();
+  await called.opened;
+  expect(t.runner.message(id, { text: "add prices" })).toBe(true);
+  go.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "second answer" });
+  expect(t.requests[1]!.messages).toEqual([
+    { role: "user", content: "compare" },
+    { role: "assistant", content: "first answer" },
+    { role: "user", content: "add prices" },
+  ]);
+});
+
+test("a message wakes a finished task; a waiting one keeps its card", async () => {
+  const t = setup([text("one"), text("two")]);
+  const id = t.start();
+  await t.settled(id);
+  t.runner.message(id, { text: "more" });
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "two" });
+
+  const w = setup([call("read")], { tools: () => [asking()] });
+  const waiting = w.start();
+  await w.settled(waiting);
+  w.runner.message(waiting, { text: "more" });
+  expect(w.store.task(waiting)?.status).toBe("waiting");
+  expect(w.shape(waiting)).toEqual(["user:done", "model:done", "tool:waiting:read", "user:done"]);
+  expect(w.runner.message("no-such-task", { text: "x" })).toBe(false);
+});
+
+test("no network and a busy provider pause and retry without end, 5 s, 30 s, 2 min, then every 10 min", async () => {
+  const seen: unknown[] = [];
+  const t = setup([failure("unavailable"), failure("rate_limit"), failure("unavailable"), failure("unavailable"), failure("unavailable"), text("the report")], {
+    onChange: () => {},
+  });
+  const pause = t.runner.pausedBy.bind(t.runner);
+  const query = t.store.task.bind(t.store);
+  const id = t.store.create({ threadId: "th", title: "T" }, { text: "b" }, t.clock()).id;
+  t.store.task = (taskId) => {
+    const task = query(taskId);
+    if (task?.retryAt && t.naps.length === 0) seen.push([task.status, task.retryAt - t.clock(), pause(id)]);
+    return task;
+  };
+  t.runner.wake(id);
+  expect(await t.settled(id)).toMatchObject({ status: "done", retryAt: null });
+  expect(seen[0]).toEqual(["working", 5_000, "offline"]);
+  expect(t.naps.reduce((a, b) => a + b, 0)).toBe(5_000 + 30_000 + 120_000 + 600_000 + 600_000);
+  expect(pause(id)).toBeNull();
+});
+
+test.each([
+  ["auth", "key"],
+  ["no_credit", "credit"],
+  ["bad_request", "model"],
+] as const)("the model error %s fails the task with the reason %s, and Continue with another AI goes on", async (kind, reason) => {
+  const t = setup([failure(kind), text("the report")]);
+  const id = t.start();
+  expect(await t.settled(id)).toMatchObject({ status: "failed", reason });
+  expect(t.runner.resume(id, "v:other")).toBe(true);
+  expect(await t.settled(id)).toMatchObject({ status: "done", modelRef: "v:other", reason: null });
+});
+
+test("a removed connection fails the task as connection", async () => {
+  const t = setup([], { model: () => undefined });
+  expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "connection" });
+});
+
+test("a request that is too long is sent again at half its size; when the brief no longer fits the task fails as context", async () => {
+  const big = tool("read", says("x".repeat(5_000)));
+  const t = setup([call("read", { n: 1 }), call("read", { n: 2 }), call("read", { n: 3 }), call("read", { n: 4 }), failure("too_long"), text("the report")], { tools: () => [big] });
+  expect(await t.settled(t.start())).toMatchObject({ status: "done", contextChars: expect.any(Number) });
+  const sizes = t.requests.slice(-2).map((r) => JSON.stringify(r.messages).length);
+  expect(sizes[0]).toBeGreaterThan(20_000);
+  expect(sizes[1]).toBeLessThan(11_000);
+  const close = setup([call("read"), ...Array.from({ length: 2 }, () => failure("too_long")), text("the report")], { tools: () => [tool("read", says("x".repeat(6_000)))] });
+  expect(await close.settled(close.start("b".repeat(35_000)))).toMatchObject({ status: "failed", reason: "context", contextChars: 25_000 });
+  const once = setup([call("read"), failure("too_long"), text("the report")], { tools: () => [tool("read", says("x".repeat(20_000)))] });
+  expect(await once.settled(once.start("b".repeat(35_000)))).toMatchObject({ status: "done", contextChars: 50_000 });
+  const never = setup(Array.from({ length: 20 }, () => failure("too_long")));
+  expect(await never.settled(never.start("b".repeat(30_000)))).toMatchObject({ status: "failed", reason: "context" });
+});
+
+test("a budget learned from a remote model does not grow the one of a local model", async () => {
+  const big = tool("read", says("x".repeat(40_000)));
+  const t = setup([call("read"), text("the report")], { tools: () => [big], local: true });
+  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "b" }, t.clock());
+  t.db.query("UPDATE tasks SET context_chars = 200000 WHERE id = ?").run(id);
+  t.runner.wake(id);
+  await t.settled(id);
+  expect(JSON.stringify(t.requests[1]!.messages).length).toBeLessThan(4_000);
+});
+
+test("Continue with another AI forgets the budget learned from the first", async () => {
+  const t = setup([failure("auth"), text("ok")]);
+  const id = t.start();
+  await t.settled(id);
+  t.db.query("UPDATE tasks SET context_chars = 5000 WHERE id = ?").run(id);
+  t.runner.resume(id, "v:other");
+  expect(await t.settled(id)).toMatchObject({ status: "done", contextChars: null });
+});
+
+test("a local model that read far less than was sent fails the task as context; unknown usage does not", async () => {
+  const cut = setup([text("nonsense")], { local: true });
+  expect(await cut.settled(cut.start("b".repeat(5_000)))).toMatchObject({ status: "failed", reason: "context", result: null });
+  const unknown = setup([[{ type: "text", delta: "the report" }, { type: "done", stopReason: "end", usage: { ...usage, inputTokens: 0 } }]], { local: true });
+  expect(await unknown.settled(unknown.start("b".repeat(5_000)))).toMatchObject({ status: "done" });
+});
+
+test("a local model gets one background call at a time, and none while the conversation has a turn", async () => {
+  const slot = new LocalSlot();
+  const endTurn = slot.conversationTurn();
+  const go = gate();
+  let now = 0;
+  let most = 0;
+  let calls = 0;
+  const reply: Reply = async function* () {
+    calls++;
+    most = Math.max(most, ++now);
+    await go.opened;
+    now--;
+    yield* text("ok");
+  };
+  const t = setup([reply, reply, reply], { local: true, slot });
+  const ids = [t.start(), t.start(), t.start()];
+  await new Promise((r) => setTimeout(r, 0));
+  expect(calls).toBe(0);
+  t.runner.stop(ids[0]!);
+  endTurn();
+  await until(() => calls === 1);
+  go.open();
+  await Promise.all(ids.slice(1).map((id) => t.settled(id)));
+  expect({ most, calls }).toEqual({ most: 1, calls: 2 });
+  expect(t.store.task(ids[0]!)?.status).toBe("stopped");
+});
+
+test("a report that only speaks about tool calls is a report", async () => {
+  const report = 'Models write <tool_call> tags, or JSON:\n```json\n{"name":"weather"}\n```';
+  const t = setup([text(report)]);
+  expect(await t.settled(t.start())).toMatchObject({ status: "done", result: report });
+});
+
+test("a task stopped just as it gets the local slot gives it back", async () => {
+  for (let ticks = 0; ticks < 12; ticks++) {
+    const t = setup([text("one"), text("two")], { local: true });
+    const first = t.start();
+    for (let i = 0; i < ticks; i++) await Promise.resolve();
+    t.runner.stop(first);
+    const second = t.start();
+    expect((await t.settled(second)).status).toBe("done");
+  }
+});
+
+test("words of the person that wait for a card are not sent, also after Stop and Continue or a new message", async () => {
+  const t = setup([text("ok")]);
+  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "brief" }, t.clock());
+  t.db.query("UPDATE task_steps SET status = 'waiting' WHERE task_id = ?").run(id);
+  t.db.query("UPDATE tasks SET status = 'waiting' WHERE id = ?").run(id);
+  t.runner.stop(id);
+  t.runner.resume(id);
+  expect((await t.settled(id)).status).toBe("waiting");
+  t.runner.stop(id);
+  t.runner.message(id, { text: "go on" });
+  expect((await t.settled(id)).status).toBe("waiting");
+  expect(t.requests).toEqual([]);
+});
+
+test("words that come with a card while the task waits for the local slot are not sent", async () => {
+  const slot = new LocalSlot();
+  const endTurn = slot.conversationTurn();
+  const t = setup([], { local: true, slot });
+  const id = t.start();
+  await new Promise((r) => setTimeout(r, 0));
+  t.store.addStep(id, { kind: "user", status: "waiting", said: { text: "from a page" } }, t.clock());
+  endTurn();
+  expect((await t.settled(id)).status).toBe("waiting");
+  expect(t.requests).toEqual([]);
+});
+
+test("closing Engine again and again during one step is not a crash", async () => {
+  let runs = 0;
+  const slow = tool("read", untilAborted("late", () => runs++));
+  const t = setup([call("read")], { tools: () => [slow] });
+  const id = t.start();
+  await until(() => runs === 1);
+  await t.runner.close();
+  for (let i = 2; i < 7; i++) {
+    const next = new TaskRunner({ ...t.options, store: t.store });
+    next.recover();
+    await until(() => runs === i);
+    await next.close();
+  }
+  expect(t.store.step(id, 3)).toMatchObject({ status: "started", attempts: 1 });
+  expect(t.store.task(id)?.status).toBe("working");
+});
+
+test("an answer that comes while the loop is ending is not lost", async () => {
+  const made: { answer?: (id: string) => void } = {};
+  const t = setup([call("read"), text("ok")], {
+    tools: () => [asking()],
+    onChange: (task) => {
+      if (task.status === "waiting") made.answer!(task.id);
+    },
+  });
+  made.answer = (id) => t.answer(id, 3, "once");
+  t.start();
+  await until(() => t.store.tasks(["done"], 5).length === 1);
+});
+
+test("a tool that throws or does not exist gives the model an answer, not a broken task", async () => {
+  const broken = tool("read", () => Promise.reject(new Error("no such file")));
+  const t = setup([call("read"), call("made_up"), text("the report")], { tools: () => [broken] });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("done");
+  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", "There is no tool named made_up."]);
+});

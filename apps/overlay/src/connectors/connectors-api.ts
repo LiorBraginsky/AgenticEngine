@@ -23,8 +23,6 @@ export {
   CATALOG_ADD_TIMEOUT_MS,
   CatalogEntryView,
   CHECK_TIMEOUT_MS,
-  ConnectorStatus,
-  ConnectorToolView,
   ConnectorView,
   ImportCandidate,
   OAUTH_START_TIMEOUT_MS,

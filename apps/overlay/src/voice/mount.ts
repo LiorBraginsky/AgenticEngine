@@ -11,6 +11,7 @@ import { VOICE_STATE_LABELS, VoiceController, type VoiceIndicatorState } from ".
 import { createVoiceStartCheck, VOICE_DISABLED } from "./auto-enable.js";
 import { EV_PANEL_SHOWN } from "./quick-voice.js";
 import { noteEvent, notingCapture } from "../lifecycle/note-event.js";
+import { background } from "../lifecycle/background.js";
 
 export const VOICE_OFF_NAME = "Voice is off: turn it on in Settings";
 
@@ -174,10 +175,10 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       toggle();
     }
   });
-  void listen(EV_PANEL_SHOWN, refreshMark);
-  void listen<unknown>(EV_VOICE_MUTE, (ev) => {
+  background(listen(EV_PANEL_SHOWN, refreshMark), "voice/mount");
+  background(listen<unknown>(EV_VOICE_MUTE, (ev) => {
     if (typeof ev.payload === "boolean") controller.setMuted(ev.payload);
-  });
+  }), "voice/mount");
   render("idle");
 
   return {

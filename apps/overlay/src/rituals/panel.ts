@@ -1,5 +1,6 @@
 import { button, group, row, status, toggle } from "../ui/ds.js";
 import { describeDue, describeSchedule, type CommitmentView, type RitualsApi, type RitualsView } from "./api.js";
+import { background } from "../lifecycle/background.js";
 
 export interface RitualsPanelDeps {
   api: RitualsApi;
@@ -36,7 +37,7 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
   let generation = 0;
 
   const act = (fn: () => Promise<boolean>): (() => void) => () => {
-    void fn().then(() => refresh());
+    background(fn().then(() => refresh()), "rituals/panel");
   };
 
   function commitmentRow(c: CommitmentView, t: number): HTMLElement {
@@ -66,7 +67,7 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
       label: c.text,
       sub: c.prepSeen ? "Draft" : "New draft",
       control: actions(
-        button("Copy", { kind: "primary", onClick: () => { deps.copy(c.prepResult ?? ""); void deps.api.setCommitment(c.id, { seen: true }); } }),
+        button("Copy", { kind: "primary", onClick: () => { deps.copy(c.prepResult ?? ""); background(deps.api.setCommitment(c.id, { seen: true }), "rituals/panel"); } }),
         button("Done", { kind: "plain", onClick: act(() => deps.api.setCommitment(c.id, { status: "done", seen: true })) }),
         deleteButton(c),
       ),
@@ -130,7 +131,7 @@ export function createRitualsPanel(deps: RitualsPanelDeps): RitualsPanel {
               label: r.name,
               sub: describeSchedule(r),
               control: actions(
-                toggle({ checked: r.enabled, label: `${r.name} on`, onChange: (on) => void deps.api.setRitualEnabled(r.id, on).then(() => refresh()) }),
+                toggle({ checked: r.enabled, label: `${r.name} on`, onChange: (on) => background(deps.api.setRitualEnabled(r.id, on).then(() => refresh()), "rituals/panel") }),
                 button("Delete", { kind: "plain", onClick: act(() => deps.api.deleteRitual(r.id)) }),
               ),
             }),

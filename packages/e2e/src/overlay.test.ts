@@ -233,6 +233,25 @@ describe("onboarding: main way (ONB-04)", () => {
   }, T);
 });
 
+describe("background failures", () => {
+  const REFUSE_ONE_LISTEN = `(() => {
+    const shell = window.__TAURI_INTERNALS__;
+    const invoke = shell.invoke;
+    shell.invoke = (cmd, args) => cmd === "plugin:event|listen" && args.event === "presence-level"
+      ? Promise.reject(new Error("a private sentence"))
+      : invoke(cmd, args);
+  })();`;
+
+  test("the command window and the widget report one by a fixed word, without its text", async () => {
+    const e = await start({ initScripts: [REFUSE_ONE_LISTEN] });
+    for (const [label, page] of [["main", "index.html"], ["widget", "widget.html"]] as const) {
+      await e.open(label, page);
+      const report = await waitFor(`the report from ${label}`, () => e.callsOf("note_event").find((c) => c.from === label));
+      expect(report.args).toEqual({ name: "background-failed" });
+    }
+  }, T);
+});
+
 describe("settings: model", () => {
   test("a key the engine already has is offered, not asked for again", async () => {
     const e = await start({ savedAnthropicKey: true });

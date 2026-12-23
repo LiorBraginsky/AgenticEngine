@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolveDataDir } from "@agentic/kernel";
 import { MemoryStore, normalizeFactText } from "../domains/memory/index.js";
 
 export interface ResurrectionRow {
@@ -75,7 +74,7 @@ if (import.meta.main) {
   console.log("=== migrate-distiller-v2 (WIPE-FORWARD; ONE-TIME; §3.8) ===");
   const argv = process.argv.slice(2);
   const dirIdx = argv.indexOf("--data-dir");
-  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : join(homedir(), ".agentic-engine");
+  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : resolveDataDir();
   console.log(`[migrate-v2] data dir: ${dataDir}`);
   const store = new MemoryStore({ dataDir });
   try {

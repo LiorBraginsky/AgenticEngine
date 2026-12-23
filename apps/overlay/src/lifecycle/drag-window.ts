@@ -1,3 +1,5 @@
+import { background } from "./background.js";
+
 export const DRAG_SLOP = 4;
 
 export const NO_DRAG_SELECTOR =
@@ -41,7 +43,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     if (d.origin === undefined && Math.hypot(dx, dy) < DRAG_SLOP) return;
     e.preventDefault();
     d.origin ??= mover.position().catch(() => null);
-    void d.origin.then((p) => {
+    background(d.origin.then((p) => {
       if (p === null) return;
       d.at = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
       if (drag !== d || frame !== 0) return;
@@ -49,7 +51,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
         frame = 0;
         if (drag === d && d.at !== undefined) mover.moveTo(d.at.x, d.at.y);
       });
-    });
+    }), "lifecycle/drag-window");
   }, on);
   const end = (e: PointerEvent): void => {
     const d = drag;
@@ -57,11 +59,11 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     drag = null;
     if (frame !== 0) cancelAnimationFrame(frame);
     frame = 0;
-    void d.origin?.then(() => {
+    background(d.origin?.then(() => {
       if (d.at === undefined) return;
       mover.moveTo(d.at.x, d.at.y);
       mover.moved?.(d.at.x, d.at.y);
-    });
+    }), "lifecycle/drag-window");
   };
   root.addEventListener("pointerup", end, on);
   root.addEventListener("pointercancel", end, on);

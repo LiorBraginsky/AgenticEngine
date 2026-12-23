@@ -4,6 +4,7 @@ import {
   type ApiResult, type CatalogAddRequest, type CatalogEntryView, type ConnectorPatch, type ConnectorsApiDeps,
   type ConnectorView, type ImportCandidate, type Policy, type TransportView,
 } from "./connectors-api.js";
+import { background } from "../lifecycle/background.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
@@ -240,7 +241,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
     if (pending && settleCount < MAX_SETTLE_RELISTS) {
       settleCount++;
-      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; void reload(); });
+      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(), "connectors/panel"); });
     } else if (!pending) {
       settleCount = 0;
     }
@@ -290,7 +291,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     enable.checked = c.enabled;
     enable.addEventListener("change", () => {
       enable.disabled = true;
-      void patchConnector(c, { enabled: enable.checked });
+      background(patchConnector(c, { enabled: enable.checked }), "connectors/panel");
     });
     const enableLabel = h("label", "cx-enable-label");
     enableLabel.append(enable, h("span", undefined, "Enabled"));
@@ -299,14 +300,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (c.status === "needs_auth") {
       const signIn = h("button", "cx-btn cx-signin", "Sign in");
       signIn.type = "button";
-      signIn.addEventListener("click", () => { void startSignIn(c.id, c.name, signIn); });
+      signIn.addEventListener("click", () => { background(startSignIn(c.id, c.name, signIn), "connectors/panel"); });
       controls.appendChild(signIn);
     }
 
     if (c.enabled && c.status !== "connecting") {
       const checkBtn = h("button", "cx-btn cx-check", c.status === "ready" ? "Check" : "Check again");
       checkBtn.type = "button";
-      checkBtn.addEventListener("click", () => { void checkAgain(c, checkBtn); });
+      checkBtn.addEventListener("click", () => { background(checkAgain(c, checkBtn), "connectors/panel"); });
       controls.appendChild(checkBtn);
     }
 
@@ -321,7 +322,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
         return;
       }
       del.disabled = true;
-      void mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`);
+      background(mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`), "connectors/panel");
     });
     controls.appendChild(del);
     li.appendChild(controls);
@@ -348,7 +349,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
           const value = select.value;
           if (value !== "auto" && value !== "ask" && value !== "off") return;
           select.disabled = true;
-          void patchConnector(c, { tools: { [t.name]: value } });
+          background(patchConnector(c, { tools: { [t.name]: value } }), "connectors/panel");
         });
         row.appendChild(select);
         tools.appendChild(row);
@@ -375,7 +376,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   catalogBtn.addEventListener("click", () => {
     catalogBtn.disabled = true;
     catalogOpen = true;
-    void reloadCatalog().then(() => { catalogBtn.hidden = true; });
+    background(reloadCatalog().then(() => { catalogBtn.hidden = true; }), "connectors/panel");
   });
 
   function authLabel(e: CatalogEntryView): string {
@@ -407,9 +408,9 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       const needsForm = e.params.length > 0 || secrets.length > 0;
       const submitAdd = (values: CatalogAddRequest, busy: HTMLButtonElement) => {
         busy.disabled = true;
-        void mutate(() => addFromCatalog(api, e.id, values),
+        background(mutate(() => addFromCatalog(api, e.id, values),
           (c) => e.auth.type === "oauth" ? `Added ${c.name}. Click Sign in to connect your account.` : `Added ${c.name}.`)
-          .then((r) => { if (r.kind !== "ok") busy.disabled = false; });
+          .then((r) => { if (r.kind !== "ok") busy.disabled = false; }), "connectors/panel");
       };
       if (needsForm) {
         const paramInputs = e.params.map((p) => {
@@ -431,7 +432,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
             const help = h("button", "cx-btn cx-catalog-help", "Get a key");
             help.type = "button";
             const url = s.help_url;
-            help.addEventListener("click", () => { void openLink(api, url); });
+            help.addEventListener("click", () => { background(openLink(api, url), "connectors/panel"); });
             form.appendChild(help);
           }
           return { s, input };
@@ -468,13 +469,13 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       const addedId = e.added_id;
       const signInBtn = h("button", "cx-btn cx-signin cx-catalog-signin", "Sign in");
       signInBtn.type = "button";
-      signInBtn.addEventListener("click", () => { void startSignIn(addedId, e.name, signInBtn); });
+      signInBtn.addEventListener("click", () => { background(startSignIn(addedId, e.name, signInBtn), "connectors/panel"); });
       controls.appendChild(signInBtn);
     }
     if (isHttpUrl(e.docs_url, { httpsOnly: true })) {
       const docs = h("button", "cx-btn cx-catalog-docs", "Docs");
       docs.type = "button";
-      docs.addEventListener("click", () => { void openLink(api, e.docs_url); });
+      docs.addEventListener("click", () => { background(openLink(api, e.docs_url), "connectors/panel"); });
       controls.appendChild(docs);
     }
     li.append(controls, form);
@@ -483,13 +484,13 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   previewBtn.addEventListener("click", () => {
     previewBtn.disabled = true;
-    void (async () => {
+    background((async () => {
       const r = await previewClaudeDesktopImport(api);
       previewBtn.disabled = false;
       if (r.kind === "not_found") { previewArea.replaceChildren(h("p", "cx-empty", "No Claude Desktop configuration was found.")); return; }
       if (r.kind !== "ok") { say(describeFailure(r), "error"); return; }
       renderPreview(r.data);
-    })();
+    })(), "connectors/panel");
   });
 
   function renderPreview(candidates: ImportCandidate[]): void {
@@ -526,12 +527,12 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       const names = boxes.filter((b) => b.box.checked && !b.box.disabled).map((b) => b.name);
       if (names.length === 0) { say("Select at least one server to import.", "error"); return; }
       confirm.disabled = true;
-      void (async () => {
+      background((async () => {
         const r = await mutate(() => confirmClaudeDesktopImport(api, names),
           (d) => `Imported ${d.imported.length}${d.skipped.length > 0 ? `, skipped ${d.skipped.length}` : ""}. Imported connectors start disabled — enable them below.`);
         if (r.kind === "ok") previewArea.replaceChildren();
         else confirm.disabled = false;
-      })();
+      })(), "connectors/panel");
     });
     const note = h("p", "cx-note", "Imported connectors start disabled.");
     previewArea.replaceChildren(ul, note, confirm, cancel);
@@ -544,11 +545,11 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (name.length === 0) { say("Give the connector a name.", "error"); return; }
     if (!isHttpUrl(url, { httpsOnly: true })) { say("The server URL must start with https://", "error"); return; }
     urlSubmit.disabled = true;
-    void mutate(() => addConnector(api, { name, transport: { type: "http", url } }), (c) => `Added ${c.name}.`)
+    background(mutate(() => addConnector(api, { name, transport: { type: "http", url } }), (c) => `Added ${c.name}.`)
       .then((r) => {
         urlSubmit.disabled = false;
         if (r.kind === "ok") { urlName.value = ""; urlInput.value = ""; }
-      });
+      }), "connectors/panel");
   });
 
   localForm.addEventListener("submit", (e) => {
@@ -559,14 +560,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (name.length === 0) { say("Give the connector a name.", "error"); return; }
     if (command.length === 0) { say("Enter the command that starts the server.", "error"); return; }
     localSubmit.disabled = true;
-    void mutate(() => addConnector(api, { name, transport: { type: "stdio", command, args } }), (c) => `Added ${c.name}.`)
+    background(mutate(() => addConnector(api, { name, transport: { type: "stdio", command, args } }), (c) => `Added ${c.name}.`)
       .then((r) => {
         localSubmit.disabled = false;
         if (r.kind === "ok") { localName.value = ""; localCmd.value = ""; localArgs.value = ""; }
-      });
+      }), "connectors/panel");
   });
 
-  void refresh();
+  background(refresh(), "connectors/panel");
 
   return {
     refresh,

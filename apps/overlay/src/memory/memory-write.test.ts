@@ -53,3 +53,6 @@ test("editFact status mapping: 401→unauthorized, 404→stale, 400→bad_reques
   expect((await editFact(deps(fakeFetch(500, [])), "F1", "x")).kind).toBe("unreachable");
   expect((await editFact(deps(fakeFetch(0, [])), "F1", "x")).kind).toBe("unreachable");
 });
+test("a fact too long to send is refused, not reported as a missing Engine", async () => {
+  expect((await editFact(deps(fakeFetch(413, [])), "F1", "x")).kind).toBe("bad_request");
+});

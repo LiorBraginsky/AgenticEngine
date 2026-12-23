@@ -3,6 +3,7 @@ import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
+import { background } from "../lifecycle/background.js";
 
 export const SAVE_DELAY_CHOICE_MS = 0;
 export const SAVE_DELAY_TYPING_MS = 600;
@@ -80,7 +81,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     if (saveTimer !== null) timers.clear(saveTimer);
     saveTimer = timers.set(() => {
       saveTimer = null;
-      void startSave();
+      background(startSave(), "settings/controller");
     }, ms);
   }
 
@@ -111,9 +112,9 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       paint();
     },
     storeKey(name: string, provider: string, value: string): void {
-      void doStoreKey(name, provider, value);
+      background(doStoreKey(name, provider, value), "settings/controller");
     },
-    ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => void load() } } : {}),
+    ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
       fn(text).catch(() => undefined);
@@ -236,7 +237,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     if (!ui.dirty) return true;
     nextIsUndo = true;
     paint();
-    void startSave();
+    background(startSave(), "settings/controller");
     return true;
   }
 

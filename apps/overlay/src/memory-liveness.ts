@@ -1,5 +1,6 @@
 import { pathOf } from "@agentic/contracts";
 import { createDaemonClient } from "@agentic/daemon-client";
+import { background } from "./lifecycle/background.js";
 
 export type ShellState = "no-token" | "unreachable" | "unauthorized" | "connected";
 
@@ -75,14 +76,14 @@ export function createMemoryLiveness(deps: MemoryLivenessDeps): MemoryLiveness {
 
   return {
     start(): void {
-      void check();
+      background(check(), "memory-liveness");
       timer = setIntervalFn(() => {
         if (deps.isHidden?.() === true) return;
-        void check();
+        background(check(), "memory-liveness");
       }, intervalMs);
     },
     checkNow(): void {
-      void check();
+      background(check(), "memory-liveness");
     },
     stop(): void {
       if (timer !== undefined) clearIntervalFn(timer);

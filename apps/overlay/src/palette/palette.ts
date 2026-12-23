@@ -5,6 +5,7 @@ import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
+import { background } from "../lifecycle/background.js";
 
 export type PaletteView = "root" | "chat" | "rituals" | "memory";
 export type PaletteCommand = Exclude<CommandId, "ask">;
@@ -145,7 +146,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     announcer.textContent = announceFlip ? text : `${text}\u200b`;
   };
   body.append(list, chat, announcer);
-  const memory = deps.memory?.(() => { setView("root"); void feedView.refresh({ reread: true }); });
+  const memory = deps.memory?.(() => { setView("root"); background(feedView.refresh({ reread: true }), "palette/palette"); });
   let memoryOnScreen = false;
   function leaveMemory(): void {
     if (!memoryOnScreen) return;
@@ -162,7 +163,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   });
   let storedBefore: ReadonlySet<string> | undefined;
   const noteStored = (): void => { storedBefore = feed.loaded() ? feed.storedIds() : undefined; };
-  const syncFeed = (): void => { void feedView.refresh(); };
+  const syncFeed = (): void => { background(feedView.refresh(), "palette/palette"); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
 
@@ -209,7 +210,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function openRituals(): void {
     if (!deps.rituals) return;
     setView("rituals");
-    void deps.rituals.refresh();
+    background(Promise.resolve(deps.rituals.refresh()), "palette/palette");
   }
 
   function showNote(text: string, opts: { keepInput?: boolean } = {}): void {
@@ -458,7 +459,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (view === "memory") { memory?.shown(); return; }
       input.focus();
       input.select();
-      void feedView.refresh({ reread: true });
+      background(feedView.refresh({ reread: true }), "palette/palette");
     },
     hidden(): void {
       if (memoryOnScreen) memory?.pause();

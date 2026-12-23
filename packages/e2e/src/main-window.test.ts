@@ -1,0 +1,445 @@
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import type { Page, Route } from "playwright-core";
+import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
+import { Engine, REPO_ROOT, closeBrowser, waitFor, type EngineOptions } from "./harness.js";
+import { micShim } from "./mic-shim.js";
+
+const T = 60_000;
+const POLL_MS = 10_000;
+const POLL_STEP_MS = 500;
+const ACK_MS = 5_000;
+const CONFIRMATION_MS = 1_200;
+const WINDOWS = ["main", "widget", "settings", "memory"];
+const FAKE_VOICE: EngineOptions = {
+  initScripts: [micShim()],
+  env: {
+    AGENTIC_VOICE: "1",
+    AGENTIC_VOICE_PREWARM: "0",
+    AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py"), "--fake"]),
+  },
+};
+
+const monitor = (x: number) => ({
+  name: `at-${x}`, scaleFactor: 1, position: { x, y: 0 }, size: { width: 1440, height: 900 },
+  workArea: { position: { x, y: 25 }, size: { width: 1440, height: 875 } },
+});
+const LEFT = monitor(0);
+const RIGHT = monitor(1440);
+const cardX = (m: typeof LEFT): number => m.workArea.position.x + 1440 - 360 - 12;
+const CARD_Y = 25 + 24;
+
+let engine: Engine | undefined;
+const cleanups: (() => unknown)[] = [];
+
+afterEach(async () => {
+  const e = engine;
+  engine = undefined;
+  for (const done of cleanups.splice(0)) await done();
+  if (e) {
+    const errors = [...e.pageErrors].flatMap(([w, errs]) => errs.map((x) => `${w}: ${x}`));
+    await e.stop();
+    expect(errors).toEqual([]);
+  }
+});
+afterAll(async () => { await closeBrowser(); });
+
+async function start(opts: EngineOptions = {}): Promise<Engine> {
+  const e = await Engine.start(opts);
+  engine = e;
+  pointerOn(e, LEFT);
+  e.handlers.set("plugin:window|primary_monitor", () => LEFT);
+  e.handlers.set("plugin:window|available_monitors", () => [LEFT, RIGHT]);
+  e.handlers.set("plugin:window|current_monitor", () => LEFT);
+  e.handlers.set("plugin:window|scale_factor", () => 1);
+  e.handlers.set("plugin:window|get_all_windows", () => WINDOWS);
+  await e.context.addInitScript(POLL_TAP);
+  await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+  return e;
+}
+
+function pointerOn(e: Engine, m: typeof LEFT): void {
+  e.handlers.set("plugin:window|cursor_position", () => ({ x: m.position.x + 700, y: 400 }));
+}
+
+async function openMain(e: Engine): Promise<Page> {
+  await e.context.clock.install();
+  const main = await e.open("main", "index.html");
+  await main.getByPlaceholder("Ask Engine anything…").waitFor();
+  return main;
+}
+
+const deliver = (page: Page, event: string, payload: unknown): Promise<void> =>
+  page.evaluate(([ev, p]) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(ev, p), [event, payload] as const);
+
+const settled = (page: Page): Promise<void> => page.evaluate(async (roundTrips) => {
+  const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
+  for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
+}, 10);
+
+const sent = (e: Engine, event: string): Record<string, unknown>[] =>
+  e.calls.filter((c) => c.from === "main" && c.cmd === "plugin:event|emit_to" && c.args.event === event).map((c) => c.args.payload as Record<string, unknown>);
+
+const ofCard = (e: Engine, what: "show" | "hide"): number =>
+  e.callsOf(`plugin:window|${what}`).filter((c) => c.from === "main" && c.args.label === "widget").length;
+
+const cardPlaces = (e: Engine): { x: number; y: number }[] =>
+  e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "widget")
+    .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+
+function brain(ready: () => Promise<void>, settings: Record<string, unknown> = {}): EngineOptions {
+  const fake = fakeOpenAIFetch([{ text: "Here is your answer." }]);
+  const model = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (req) => {
+      const body = await req.text();
+      await ready();
+      return fake.fetch(req.url, { method: req.method, headers: req.headers, body });
+    },
+  });
+  cleanups.push(() => model.stop(true));
+  return {
+    llmProvider: null,
+    settings: {
+      version: 1,
+      agent: "default",
+      models: { brain: "openai-compat:fake-model@fake", fast: null, memory: null },
+      endpoints: { fake: { baseUrl: `http://127.0.0.1:${model.port}/v1`, profile: "generic" } },
+      ...settings,
+    },
+  };
+}
+
+async function ask(main: Page, text: string): Promise<void> {
+  const input = main.getByPlaceholder("Ask Engine anything…");
+  await input.fill(text);
+  await input.press("Enter");
+}
+
+async function offer(e: Engine): Promise<void> {
+  const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank." }),
+  });
+  expect(res.status).toBe(202);
+}
+
+const POLL_TAP = `(() => {
+  const real = window.fetch;
+  const polls = { asked: 0, answered: 0, replies: [] };
+  window.__e2ePolls = polls;
+  window.fetch = async (url, init) => {
+    if (new URL(url, location.href).pathname !== "/proactive") return real(url, init);
+    polls.asked += 1;
+    const nth = polls.asked - 1;
+    polls.replies[nth] = "";
+    const res = await real(url, init);
+    polls.replies[nth] = await res.clone().text();
+    polls.answered += 1;
+    return res;
+  };
+})();`;
+
+interface Polls { asked: number; answered: number; replies: string[] }
+const pollsOf = (main: Page): Promise<Polls> => main.evaluate(() => (globalThis as unknown as { __e2ePolls: Polls }).__e2ePolls);
+
+async function pollAnswered(main: Page): Promise<string> {
+  const reply = await waitFor("the poll's reply", async () => {
+    const p = await pollsOf(main);
+    return p.answered === p.asked ? { text: p.replies.at(-1) ?? "" } : undefined;
+  });
+  await settled(main);
+  return reply.text;
+}
+
+async function pause(main: Page): Promise<void> {
+  await main.clock.pauseAt(Date.now() + 1_000);
+  await pollAnswered(main);
+}
+
+async function poll(main: Page): Promise<string> {
+  const before = (await pollsOf(main)).asked;
+  await waitFor("the next poll", async () => {
+    await main.clock.runFor(POLL_STEP_MS);
+    return (await pollsOf(main)).asked > before || undefined;
+  });
+  return pollAnswered(main);
+}
+
+describe("a proactive card, from offer to close (main.ts)", () => {
+  const SPEAK_FIRST = { settings: { proactivity: { speakFirst: "once" } } };
+  const tokens = (e: Engine): unknown[] => sent(e, "show-proactive").map((p) => p["token"]);
+  const drops = (e: Engine): unknown[] => sent(e, "proactive-drop").map((p) => p["token"]);
+
+  async function cardSent(): Promise<{ e: Engine; main: Page; token: unknown }> {
+    const e = await start(SPEAK_FIRST);
+    const main = await openMain(e);
+    await pause(main);
+    await offer(e);
+    await waitFor("the card sent to its window", async () => {
+      if (tokens(e).length === 0) await poll(main);
+      return tokens(e).length > 0 || undefined;
+    });
+    expect(tokens(e)).toHaveLength(1);
+    expect(ofCard(e, "hide")).toBe(0);
+    return { e, main, token: tokens(e)[0] };
+  }
+
+  async function comesBack(e: Engine, main: Page): Promise<void> {
+    await waitFor("the card sent again", async () => {
+      if (tokens(e).length < 2) await poll(main);
+      return tokens(e).length === 2 || undefined;
+    });
+    expect(tokens(e)[1]).not.toBe(tokens(e)[0]);
+  }
+
+  test(`a card its window never confirms is taken back after ${ACK_MS} ms and offered again`, async () => {
+    const { e, main, token } = await cardSent();
+    await main.clock.runFor(ACK_MS - 1);
+    await settled(main);
+    expect(drops(e)).toEqual([]);
+    await main.clock.runFor(1);
+    await waitFor("the card taken back", () => drops(e).length > 0 || undefined);
+    expect(drops(e)).toEqual([token]);
+    await waitFor("its window hidden", () => ofCard(e, "hide") === 1 || undefined);
+    await comesBack(e, main);
+  }, T);
+
+  test("a confirmed card stays for as long as the user leaves it", async () => {
+    const { e, main, token } = await cardSent();
+    await deliver(main, "proactive-shown", { token });
+    await main.clock.runFor(12 * ACK_MS);
+    await settled(main);
+    expect(drops(e)).toEqual([]);
+    expect(ofCard(e, "hide")).toBe(0);
+    expect(tokens(e)).toEqual([token]);
+  }, T);
+
+  test("a card its window refuses is offered again", async () => {
+    const { e, main, token } = await cardSent();
+    await deliver(main, "proactive-refused", { token });
+    await comesBack(e, main);
+    expect(drops(e)).toEqual([]);
+  }, T);
+
+  test("a card closed by something else comes back; a card closed by the user does not", async () => {
+    const { e, main, token } = await cardSent();
+    await deliver(main, "proactive-shown", { token });
+    await deliver(main, "proactive-closed", { token, requeue: true });
+    await waitFor("the card sent again", () => tokens(e).length === 2 || undefined);
+    await deliver(main, "proactive-closed", { token: tokens(e)[1], requeue: false });
+    await poll(main);
+    await poll(main);
+    expect(tokens(e)).toHaveLength(2);
+  }, T);
+
+  test("closing the card hides its window", async () => {
+    const { e, main, token } = await cardSent();
+    await deliver(main, "proactive-shown", { token });
+    await deliver(main, "proactive-closed", { token, requeue: false });
+    await waitFor("the window hidden", () => ofCard(e, "hide") > 0 || undefined);
+    await settled(main);
+    expect(ofCard(e, "hide")).toBe(1);
+  }, T);
+
+  test("hiding the window tells a card that is still in it to go, and the card comes back", async () => {
+    const { e, main, token } = await cardSent();
+    await deliver(main, "proactive-shown", { token });
+    await ask(main, "hello engine");
+    await waitFor("the picker sent to the window", () => sent(e, "show-picker").length > 0 || undefined);
+    expect(drops(e)).toEqual([]);
+    await deliver(main, "picker-cancel", null);
+    await main.clock.runFor(CONFIRMATION_MS);
+    await waitFor("the card told to go", () => drops(e).length > 0 || undefined);
+    expect(drops(e)).toEqual([token]);
+    await comesBack(e, main);
+  }, T);
+
+  test("a turn takes the card's place without hiding the window, and the card comes back after it", async () => {
+    const e = await start(SPEAK_FIRST);
+    await offer(e);
+    await e.context.clock.install();
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    const card = widget.locator(".proactive-card");
+    await card.waitFor();
+    await waitFor("the card confirmed", () => e.calls.some((c) => c.args.event === "proactive-shown") || undefined);
+    await pause(main);
+    await ask(main, "hello engine");
+    const azure = widget.getByRole("button", { name: "Azure" });
+    await azure.waitFor();
+    await waitFor("main told the card is gone", () => e.calls.some((c) => c.args.event === "proactive-closed") || undefined);
+    await settled(main);
+    expect(await card.count()).toBe(0);
+    expect(ofCard(e, "hide")).toBe(0);
+    await poll(main);
+    expect(tokens(e)).toHaveLength(1);
+
+    await azure.click();
+    await waitFor("the window hidden after the pick", async () => {
+      await main.clock.runFor(CONFIRMATION_MS);
+      return ofCard(e, "hide") > 0 || undefined;
+    });
+    await waitFor("the card back", async () => { await poll(main); return tokens(e).length === 2 || undefined; });
+    await card.waitFor();
+  }, T);
+
+  test("a card waits for a running turn even when nothing of that turn is on screen", async () => {
+    const reply = Promise.withResolvers<void>();
+    cleanups.push(() => reply.resolve());
+    const e = await start(brain(() => reply.promise, SPEAK_FIRST.settings));
+    const main = await openMain(e);
+    await pause(main);
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    await ask(main, "hello engine");
+    await main.getByText("Thinking…").first().waitFor();
+    await deliver(main, "panel-hidden", null);
+    await offer(e);
+    let heard = "";
+    await waitFor("main to hear about the card", async () => { heard += await poll(main); return heard.includes("call the bank") || undefined; });
+    await poll(main);
+    expect(tokens(e)).toEqual([]);
+    expect(ofCard(e, "show")).toBe(0);
+
+    reply.resolve();
+    await waitFor("the answer on its card", () => sent(e, "show-text").length > 0 || undefined);
+    await waitFor("the answer's window shown", () => ofCard(e, "show") > 0 || undefined);
+    await poll(main);
+    expect(tokens(e)).toEqual([]);
+    await deliver(main, "text-dismiss", null);
+    await waitFor("the card after the answer is closed", async () => { await poll(main); return tokens(e).length === 1 || undefined; });
+  }, T);
+
+  test("with the companion on screen the card opens under it, on its monitor", async () => {
+    const e = await start({ ...SPEAK_FIRST, ...FAKE_VOICE });
+    pointerOn(e, RIGHT);
+    const main = await openMain(e);
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const companion = main.locator("#companion");
+    await settled(main);
+    await deliver(main, "voice-hotkey", null);
+    await companion.waitFor();
+    await waitFor("the companion listening", async () => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined);
+    e.handlers.set("plugin:window|current_monitor", () => RIGHT);
+    pointerOn(e, LEFT);
+    await offer(e);
+    await waitFor("the card sent to its window", async () => {
+      await main.clock.fastForward(POLL_MS);
+      await pollAnswered(main);
+      return tokens(e).length > 0 || undefined;
+    });
+    const last = <V>(cmd: string, pick: (args: Record<string, unknown>) => V): V => {
+      const call = e.callsOf(cmd).filter((c) => c.from === "main" && c.args.label === "main").at(-1);
+      if (call === undefined) throw new Error(`main never called ${cmd}`);
+      return pick(call.args);
+    };
+    const top = last("plugin:window|set_position", (a) => (a["value"] as { Logical: { y: number } }).Logical.y);
+    const height = last("plugin:window|set_size", (a) => (a["value"] as { Logical: { height: number } }).Logical.height);
+    expect(top + height + 8).toBeGreaterThan(CARD_Y);
+    expect(cardPlaces(e)).toEqual([{ x: cardX(RIGHT), y: top + height + 8 }]);
+  }, T);
+});
+
+describe("where the card window opens (main.ts)", () => {
+  test("a card stays on its monitor until it is hidden; the next one opens on the monitor in use", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    await pause(main);
+    await ask(main, "hello engine");
+    await waitFor("the first picker", () => sent(e, "show-picker").length === 1 || undefined);
+    await waitFor("its window placed", () => cardPlaces(e).length > 0 || undefined);
+    expect(cardPlaces(e)).toEqual([{ x: cardX(LEFT), y: CARD_Y }]);
+    pointerOn(e, RIGHT);
+    await deliver(main, "picker-cancel", null);
+    await main.clock.runFor(CONFIRMATION_MS);
+    await waitFor("the window hidden", () => ofCard(e, "hide") > 0 || undefined);
+    await waitFor("the next picker", async () => {
+      await ask(main, "hello again");
+      await settled(main);
+      return sent(e, "show-picker").length === 2 || undefined;
+    });
+    await waitFor("the window placed again", () => cardPlaces(e).length > 1 || undefined);
+    expect(cardPlaces(e)).toEqual([{ x: cardX(LEFT), y: CARD_Y }, { x: cardX(RIGHT), y: CARD_Y }]);
+  }, T);
+});
+
+describe("onboarding's picks are saved by the main window (main.ts)", () => {
+  const CORS = { "access-control-allow-origin": "http://localhost:1420" };
+  const notSaved = (e: Engine): number => e.callsOf("note_event").filter((c) => c.args["name"] === "onboarding-picks-not-saved").length;
+  const usageOf = (e: Engine): unknown => (JSON.parse(e.readData("settings.json") ?? "{}") as { usage?: unknown }).usage;
+
+  async function onSave(main: Page, answer: (route: Route, nth: number) => Promise<void>): Promise<() => number> {
+    let saves = 0;
+    await main.route((u) => u.pathname === "/settings", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      saves += 1;
+      return answer(route, saves);
+    });
+    return () => saves;
+  }
+
+  test("a refused save is noted as not saved", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    await onSave(main, (route) => route.fulfill({ status: 400, headers: CORS, json: { error: "invalid" } }));
+    const applied = e.callsOf("apply_hotkeys").length;
+    await deliver(main, "usage-chosen", { usage: "voice" });
+    await waitFor("the failure noted", () => notSaved(e) > 0 || undefined);
+    expect(notSaved(e)).toBe(1);
+    expect(e.callsOf("apply_hotkeys")).toHaveLength(applied);
+  }, T);
+
+  test("a newer pick replaces an older one that is still being retried", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    await pause(main);
+    const saves = await onSave(main, (route, nth) => (nth === 1 ? route.abort() : route.fallback()));
+    await deliver(main, "usage-chosen", { usage: "keyboard", hotkeys: { voice: "Alt+J" } });
+    await waitFor("the first save to fail", () => saves() === 1 || undefined);
+    await deliver(main, "usage-chosen", { usage: "voice" });
+    await waitFor("the newer pick saved", () => usageOf(e) === "voice" || undefined);
+    await settled(main);
+    const after = saves();
+    for (let i = 0; i < 5; i += 1) {
+      await main.clock.runFor(4_000);
+      await settled(main);
+    }
+    expect(saves()).toBe(after);
+    expect(usageOf(e)).toBe("voice");
+    expect(notSaved(e)).toBe(0);
+  }, T);
+
+  test("the voice models of the picked languages are downloaded once the pick is saved", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    const asked: { model: string; saved: boolean }[] = [];
+    const saved = (): boolean => (e.readData("settings.json") ?? "").includes("whisper-large-v3-turbo");
+    await main.route((u) => u.pathname === "/settings/voice-models/download", async (route) => {
+      asked.push({ model: (route.request().postDataJSON() as { model: string }).model, saved: saved() });
+      await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
+    });
+    await deliver(main, "usage-chosen", { voice: { languages: ["en", "uk"], stt: "whisper-large-v3-turbo", voices: { en: "kokoro-en", uk: "holos-uk" } } });
+    await waitFor("every model asked for", () => asked.length >= 5 || undefined);
+    expect(asked.every((a) => a.saved)).toBe(true);
+    expect(asked.map((a) => a.model).sort()).toEqual(["holos-uk", "kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
+  }, T);
+
+  test("Talk opens the voice window only after the last pick is saved", async () => {
+    const e = await start(FAKE_VOICE);
+    const main = await openMain(e);
+    const release = Promise.withResolvers<void>();
+    cleanups.push(() => release.resolve());
+    const saves = await onSave(main, async (route) => { await release.promise; await route.fallback(); });
+    const voiceOpened = (): boolean => e.callsOf("set_pill_mode").some((c) => c.args["on"] === true);
+    await deliver(main, "usage-chosen", { usage: "voice" });
+    await deliver(main, "onboarding-done", { way: "voice" });
+    await waitFor("the save on its way", () => saves() === 1 || undefined);
+    await settled(main);
+    expect(voiceOpened()).toBe(false);
+    release.resolve();
+    await waitFor("the voice window opened", () => voiceOpened() || undefined);
+    expect(usageOf(e)).toBe("voice");
+  }, T);
+});

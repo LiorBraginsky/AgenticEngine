@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ORB_WINDOW } from "../palette/corner-orb.js";
 
-interface WindowConf { label: string; acceptFirstMouse?: boolean; focusable?: boolean }
+interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean }
 const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
@@ -20,6 +21,10 @@ test("cards, Settings and Memory keep the macOS default: the first click only br
 test("the corner orb can never take the keyboard: showing it would blur the palette, and the palette hides on blur", () => {
   expect(byLabel("orb")).toBeDefined();
   expect(byLabel("orb")?.focusable).toBe(false);
+});
+
+test("the orb's window is as large as the code that places it by its centre believes", () => {
+  expect({ width: byLabel("orb")?.width, height: byLabel("orb")?.height }).toEqual({ width: ORB_WINDOW, height: ORB_WINDOW });
 });
 
 test("the palette and the widget can take the keyboard: both have fields to type in", () => {

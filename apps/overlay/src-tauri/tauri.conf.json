@@ -51,8 +51,8 @@
       {
         "label": "orb",
         "url": "orb.html",
-        "width": 124,
-        "height": 124,
+        "width": 224,
+        "height": 224,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,

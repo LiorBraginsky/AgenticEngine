@@ -1,0 +1,138 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import type { Page } from "playwright-core";
+import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
+
+const T = 90_000;
+const FAKE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
+const REPLY = "Hello from the fake model.";
+const MONITOR = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } } };
+const PALETTE = { x: 345, y: 226 };
+
+let asked = 0;
+let gate: Promise<void> = Promise.resolve();
+const model = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(req) {
+    if (!new URL(req.url).pathname.endsWith("/chat/completions")) return new Response("no", { status: 404 });
+    asked += 1;
+    await gate;
+    const chunk = (delta: object, finish: string | null = null): string =>
+      `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+    return new Response([chunk({ role: "assistant", content: REPLY }), chunk({}, "stop"), "data: [DONE]\n\n"].join(""), { headers: { "Content-Type": "text/event-stream" } });
+  },
+});
+
+let engine: Engine | undefined;
+afterEach(async () => {
+  const e = engine;
+  engine = undefined;
+  if (e) {
+    const errors = [...e.pageErrors].flatMap(([w, errs]) => errs.map((x) => `${w}: ${x}`));
+    await e.stop();
+    expect(errors).toEqual([]);
+  }
+});
+afterAll(async () => {
+  await closeBrowser();
+  await model.stop(true);
+});
+
+async function talking(): Promise<{ e: Engine; main: Page }> {
+  engine = await Engine.start({
+    llmProvider: "llm",
+    initScripts: [micShim(), `localStorage.setItem("engine.ui.onboarded", "1")`],
+    env: {
+      AGENTIC_VOICE: "1",
+      AGENTIC_VOICE_PREWARM: "0",
+      AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]),
+      AGENTIC_MODEL_BRAIN: "openai-compat:m@fake",
+      AGENTIC_PROVIDER_FAKE_BASE_URL: `http://127.0.0.1:${model.port}/v1`,
+      EMBEDDING_PROVIDER: "none",
+      MEMORY_PROVIDER: "dumb-tail",
+    },
+  });
+  const e = engine;
+  e.handlers.set("plugin:window|cursor_position", () => ({ x: 700, y: 400 }));
+  e.handlers.set("plugin:window|primary_monitor", () => MONITOR);
+  e.handlers.set("plugin:window|available_monitors", () => [MONITOR]);
+  e.handlers.set("plugin:window|current_monitor", () => MONITOR);
+  e.handlers.set("plugin:window|scale_factor", () => 1);
+  e.handlers.set("plugin:window|outer_position", () => PALETTE);
+  e.handlers.set("plugin:window|outer_size", () => ({ width: 750, height: 474 }));
+  e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "orb", "settings", "memory"]);
+  await e.open("widget", "widget.html");
+  await e.open("orb", "orb.html");
+  const main = await e.open("main", "index.html");
+  await main.getByPlaceholder("Ask Engine anything…").waitFor();
+  await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+  await waitFor("the companion on screen", async () => {
+    if (await main.locator("#companion").isVisible()) return true;
+    await deliver(main, "voice-hotkey");
+    return undefined;
+  });
+  await waitFor("voice listening", async () => (await main.locator("#companion").getAttribute("data-state")) === "listening" || undefined, 30_000);
+  return { e, main };
+}
+
+function deliver(main: Page, event: string): Promise<void> {
+  return main.evaluate((ev) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(ev, null), event);
+}
+async function say(main: Page): Promise<void> {
+  const clip = pcmToBase64(toneBurst(16_000, 900, 1_400));
+  await main.evaluate((b64) => (globalThis as unknown as { __e2eMic: { play(b: string, r: number): Promise<void> } }).__e2eMic.play(b64, 16_000), clip);
+}
+async function openPalette(main: Page): Promise<void> {
+  await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+  await deliver(main, "panel-shown");
+  await main.locator("#query-input").waitFor();
+}
+const orbCalls = (e: Engine): string[] =>
+  e.calls.filter((c) => c.args["label"] === "orb" && /\|(set_position|show|hide)$/.test(c.cmd)).map((c) => {
+    const at = /"x":(-?\d+),"y":(-?\d+)/.exec(JSON.stringify(c.args["value"] ?? {}));
+    return at === null ? c.cmd.split("|")[1]! : `${at[1]},${at[2]}`;
+  });
+
+test("a phrase already sent by voice is not in the palette's field; its answer comes to the chat, with no card beside it", async () => {
+  const { e, main } = await talking();
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    const before = asked;
+    await say(main);
+    await waitFor("the phrase at the model", () => asked > before || undefined, 30_000);
+    await openPalette(main);
+    expect(await main.locator("#query-input").inputValue()).toBe("");
+    expect(await main.evaluate(() => (globalThis as unknown as { __e2eMic: { live(): number } }).__e2eMic.live())).toBe(1);
+  } finally {
+    answer();
+  }
+  await waitFor("the whole exchange in the palette's chat", async () => {
+    const turns = await main.locator(".pl-chat .turn").allInnerTexts();
+    return (turns.some((t) => /fake transcript \d+ samples/.test(t)) && turns.some((t) => t.includes(REPLY))) || undefined;
+  }, 30_000);
+  expect(await main.locator(".pl-chat").isVisible()).toBe(true);
+  expect(await main.locator("#query-input").inputValue()).toBe("");
+  expect(e.calls.filter((c) => c.args["event"] === "show-text")).toEqual([]);
+  await e.shot(main, "voice-palette-chat");
+}, T);
+
+test("the orb on screen stays where it is while the palette is open, and is the same one after", async () => {
+  const { e, main } = await talking();
+  const spot = "1196,37";
+  expect(orbCalls(e)).toEqual([]);
+  await openPalette(main);
+  await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+  await waitFor("the orb kept", () => orbCalls(e).includes("show") || undefined);
+  const page = e.context.pages().find((p) => p.url().endsWith("orb.html"))!;
+  await waitFor("the orb told its place", async () => (await page.locator("#orb-host").getAttribute("data-place")) === "screen" || undefined);
+  expect(orbCalls(e).filter((x) => x.includes(",")).every((x) => x === spot)).toBe(true);
+
+  const mark = e.calls.length;
+  await deliver(main, "panel-hidden");
+  await waitFor("the orb's own window back and the stand-in gone", () => orbCalls(e).at(-1) === "hide" || undefined);
+  const after = e.calls.slice(mark).filter((c) => /\|(show|hide)$/.test(c.cmd)).map((c) => `${c.cmd.split("|")[1]} ${String(c.args["label"])}`);
+  expect(after.slice(0, 2)).toEqual(["show main", "hide orb"]);
+}, T);

@@ -89,7 +89,7 @@ export interface Palette {
   answer(text: string): void;
   failed(message: string): void;
   handedOff(): void;
-  record(prompt: string | undefined, answer: string): void;
+  record(prompt: string | undefined, answer: string, open?: boolean): void;
   popToRoot(): void;
   openRituals(): void;
   openMemory(target?: MemoryTarget): void;
@@ -503,11 +503,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       announce(noteText);
       render("bottom");
     },
-    record(prompt: string | undefined, answer: string): void {
+    record(prompt: string | undefined, answer: string, open = false): void {
       if (prompt !== undefined) feed.appendLive("user", prompt);
       feed.appendLive("engine", answer);
       errorText = undefined;
       noteText = undefined;
+      if (open && view === "root" && input.value === "") view = "chat";
       if (view === "chat") render("bottom");
       syncFeed();
     },

@@ -119,7 +119,7 @@ const cornerOrb = createCornerOrb({
     await w?.show();
   },
   hide: async () => { await (await orbWindow())?.hide(); },
-  send: (state) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state }).catch(() => {}); },
+  send: (state, place) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place }).catch(() => {}); },
   enabled: () => presencePref.mode !== "voice-only",
 });
 
@@ -261,10 +261,8 @@ const WIDGET_MARGIN_RIGHT = 12;
 const WIDGET_X_FALLBACK = 24;
 
 async function widgetPlace(): Promise<{ x: number; y: number }> {
-  const [underPill, monitor] = await Promise.all([
-    quickRef.current?.widgetTop().catch(() => undefined),
-    (quickRef.current?.isPill === true ? currentMonitor() : activeMonitor()).catch(() => null),
-  ]);
+  const underPill = await quickRef.current?.widgetTop().catch(() => undefined);
+  const monitor = await (underPill !== undefined || quickRef.current?.isPill === true ? currentMonitor() : activeMonitor()).catch(() => null);
   if (monitor === null) return { x: WIDGET_X_FALLBACK, y: underPill ?? WIDGET_Y_LOGICAL };
   const a = logicalWorkArea(monitor);
   return {
@@ -434,7 +432,7 @@ function submitText(
   const inPill = () =>
     shownInPill({
       spoken,
-      pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
+      pillVisible: (paletteVisible || quickRef.current?.isPill === true) && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
   if (viaPalette) palette.requestStarted(text);
@@ -457,7 +455,7 @@ function submitText(
           return;
         }
       } else {
-        palette.record(recorded ? undefined : text, content);
+        palette.record(recorded ? undefined : text, content, spoken && paletteVisible);
         recorded = true;
       }
       if (inPill()) return;
@@ -615,7 +613,6 @@ voiceRef.current = mountVoice({
     const deadline = Date.now() + 35_000;
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
-    input.value = text;
     return submitText(text, onSent, true);
   },
   onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
@@ -643,7 +640,10 @@ let pillWrites: Promise<void> = Promise.resolve();
 quickRef.current = mountQuickVoice({
   voice: () => voiceRef.current,
   pref: presencePref,
+  onParked: (spot) => cornerOrb.standIn(spot),
+  onReturned: () => cornerOrb.standDown(),
   onCollapsed: () => {
+    cornerOrb.hide();
     if (paletteVisible) markPaletteHidden();
   },
   onExpanded: () => {

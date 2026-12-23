@@ -75,7 +75,7 @@ process.stdout.write(
   `  account : ${account}\n\n` +
   `To verify the item was stored correctly, run:\n` +
   `  /usr/bin/security find-generic-password -s ${KEYCHAIN_SERVICE} -a ${account} -w\n\n` +
-  `The daemon reads this item on first use. If it is already running, restart it to use a replaced key.\n`,
+  `The daemon reads this item on first use. A running daemon keeps the old key until the provider refuses it; restart it to use the new one at once.\n`,
 );
 
 process.exit(0);

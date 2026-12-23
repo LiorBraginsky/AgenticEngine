@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
-import { ConnectionManager } from "./connection-manager.js";
-import type { WebSocketLike } from "./types.js";
-import { closesWindow } from "../lifecycle/close-on-request.js";
-import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
-import type { ModelClient, ModelEvent } from "../../../daemon/domains/models/types.js";
+import { ConnectionManager } from "../../../apps/overlay/src/ws/connection-manager.js";
+import type { WebSocketLike } from "../../../apps/overlay/src/ws/types.js";
+import { closesWindow } from "../../../apps/overlay/src/lifecycle/close-on-request.js";
+import { TokenStore } from "@agentic/kernel";
+import type { ModelClient, ModelEvent } from "../../../apps/daemon/domains/models/index.js";
 
 const stops: Array<() => void | Promise<void>> = [];
 const ENV_KEYS = ["AGENTIC_DATA_DIR", "EMBEDDING_PROVIDER", "LLM_PROVIDER", "AGENTIC_VOICE", "AGENTIC_CLAUDE_BIN"] as const;
@@ -45,7 +45,7 @@ test("typed 'you can close': the daemon ends the turn with closed_by_request and
       for (const e of rounds[Math.min(round++, rounds.length - 1)]!) yield e;
     },
   };
-  const { startDaemon } = await import("../../../daemon/src/index.js");
+  const { startDaemon } = await import("../../../apps/daemon/src/index.js");
   const daemon = startDaemon(0, undefined, undefined, null, { brainModel });
   stops.push(() => daemon.stop(true));
   const token = new TokenStore(dataDir).token();

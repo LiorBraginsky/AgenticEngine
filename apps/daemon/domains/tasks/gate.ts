@@ -162,6 +162,10 @@ export class Gate {
 
   private refuse(step: TaskStep, text: string, now: number): Started {
     this.finish(step, "done", text, now);
+    if (step.kind === "user") {
+      this.deps.store.db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND n = ?").run(step.taskId, step.n);
+      if (step.n === 1) this.setTask(step.taskId, "stopped", now);
+    }
     return { do: "refused" };
   }
 

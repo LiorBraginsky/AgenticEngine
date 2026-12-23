@@ -290,6 +290,7 @@ export function startDaemon(
     }),
   });
   if (server.port !== undefined) boundPort = server.port;
+  ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   kickPrep();
   const rawStop = server.stop.bind(server);

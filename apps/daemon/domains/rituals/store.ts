@@ -90,6 +90,7 @@ export interface RitualStore {
   nextQueuedPrep(): Commitment | undefined;
   setPrep(id: string, status: PrepStatus, result: string | null, now: number): void;
   pendingPrepCount(runId: string): number;
+  requeueInterruptedPreps(): void;
 
   getMeta(key: string): string | undefined;
   setMeta(key: string, value: string): void;
@@ -168,7 +169,6 @@ export class SqliteRitualStore implements RitualStore {
         reminded INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
-    this.db.exec("UPDATE commitments SET prep_status = 'queued' WHERE prep_status = 'running'");
   }
 
   listRituals(): Ritual[] {
@@ -360,6 +360,10 @@ export class SqliteRitualStore implements RitualStore {
         .query("SELECT COUNT(*) AS n FROM commitments WHERE run_id = ? AND status = 'open' AND prep_status IN ('queued', 'running')")
         .get(runId) as { n: number }
     ).n;
+  }
+
+  requeueInterruptedPreps(): void {
+    this.db.exec("UPDATE commitments SET prep_status = 'queued' WHERE prep_status = 'running'");
   }
 
   getMeta(key: string): string | undefined {

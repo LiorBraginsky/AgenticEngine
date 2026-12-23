@@ -318,7 +318,7 @@ describe("prep recovery and edge cases", () => {
     expect(s.getCommitment(c.value.id)).toMatchObject({ prepStatus: "none", prepResult: null });
   });
 
-  test("a prep cut off by a quit is queued again when the store opens; stop waits for the job in flight", async () => {
+  test("a prep cut off by a quit is queued again once the daemon says it is the only one; stop waits for the job in flight", async () => {
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
@@ -330,6 +330,8 @@ describe("prep recovery and edge cases", () => {
       a.setPrep(c.value.id, "running", null, 2);
       a.close();
       const b = new SqliteRitualStore({ dataDir: dir });
+      expect(b.getCommitment(c.value.id)?.prepStatus).toBe("running");
+      b.requeueInterruptedPreps();
       expect(b.getCommitment(c.value.id)?.prepStatus).toBe("queued");
       let release!: () => void;
       const gate = new Promise<void>((r) => { release = r; });

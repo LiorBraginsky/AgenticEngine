@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkReply, type HttpRouteId, type RitualsView } from "@agentic/contracts";
-import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 import { SqliteRitualStore } from "./store.js";
 
 const NOW = new Date(2026, 11, 10, 21, 0).getTime();
@@ -23,6 +23,7 @@ beforeAll(async () => {
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = "none";
+  token = seedTestToken(dataDir);
   const seed = new SqliteRitualStore({ dataDir });
   ids.ritual = value(seed.createRitual({ name: "Close the day", purpose: "what to close", times: ["20:30"] }, NOW - 3_600_000)).id;
   ids.runA = seed.insertRun(ids.ritual, NOW - 1_800_000, "due")!.id;
@@ -36,7 +37,6 @@ beforeAll(async () => {
     ritualsNow: () => NOW,
     proactivity: { offer: () => Promise.resolve({ delivered: "card", reason: "allowed" }) },
   });
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

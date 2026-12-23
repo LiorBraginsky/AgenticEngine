@@ -7,27 +7,27 @@ const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\
 const HIDDEN_IN_ARGUMENT = /(?![\n\t ])[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800\u{1D159}]/gu;
 const VISIBLE = "\uFFFD";
 
-const text = (s: string): string => s.replace(HIDDEN_IN_TEXT, VISIBLE);
-const name = (s: string): string => s.replace(HIDDEN_IN_NAME, VISIBLE);
+export const visibleText = (s: string): string => s.replace(HIDDEN_IN_TEXT, VISIBLE);
+export const visibleName = (s: string): string => s.replace(HIDDEN_IN_NAME, VISIBLE);
 const argument = (s: string): string => s.replace(HIDDEN_IN_ARGUMENT, VISIBLE);
-const exact = <T extends { text: string }>(value: T): T => ({ ...value, text: text(value.text) });
+const exact = <T extends { text: string }>(value: T): T => ({ ...value, text: visibleText(value.text) });
 
 function shown(ask: TaskAsk): TaskAsk {
   switch (ask.kind) {
     case "start":
-      return { ...ask, text: text(ask.text), folder: ask.folder === null ? null : name(ask.folder) };
+      return { ...ask, text: visibleText(ask.text), folder: ask.folder === null ? null : visibleName(ask.folder) };
     case "file":
-      return { ...ask, path: name(ask.path), content: exact(ask.content) };
+      return { ...ask, path: visibleName(ask.path), content: exact(ask.content) };
     case "folder":
-      return { ...ask, path: name(ask.path) };
+      return { ...ask, path: visibleName(ask.path) };
     case "internet":
-      return { ...ask, folder: name(ask.folder) };
+      return { ...ask, folder: visibleName(ask.folder) };
     case "connector":
-      return { ...ask, connector: name(ask.connector), tool: name(ask.tool), input: exact(ask.input) };
+      return { ...ask, connector: visibleName(ask.connector), tool: visibleName(ask.tool), input: exact(ask.input) };
     case "change":
-      return { ...ask, path: name(ask.path), folder: name(ask.folder), diff: exact(ask.diff) };
+      return { ...ask, path: visibleName(ask.path), folder: visibleName(ask.folder), diff: exact(ask.diff) };
     case "command":
-      return { ...ask, argv: ask.argv.map(argument), folder: name(ask.folder), cwd: name(ask.cwd) };
+      return { ...ask, argv: ask.argv.map(argument), folder: visibleName(ask.folder), cwd: visibleName(ask.cwd) };
   }
 }
 

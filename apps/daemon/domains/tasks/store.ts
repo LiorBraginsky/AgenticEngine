@@ -91,6 +91,12 @@ export class TaskStore {
     return this.db.query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? ORDER BY n`).all(taskId) as TaskStep[];
   }
 
+  openSteps(taskId: string): TaskStep[] {
+    return this.db
+      .query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? AND status IN ('queued','waiting','started') ORDER BY n`)
+      .all(taskId) as TaskStep[];
+  }
+
   step(taskId: string, n: number): TaskStep | undefined {
     return (this.db.query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? AND n = ?`).get(taskId, n) as TaskStep | null) ?? undefined;
   }

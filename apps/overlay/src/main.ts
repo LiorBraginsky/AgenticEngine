@@ -40,7 +40,7 @@ import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
-import { ProactivePoller } from "./proactive/poller.js";
+import { canShowCard, ProactivePoller } from "./proactive/poller.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 import { ProactiveAction, type OutboxItem } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
@@ -684,7 +684,7 @@ async function showProactive(token: number, item: OutboxItem): Promise<void> {
 }
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
-  canShow: () => !inFlight && proactiveShown === undefined && (lastRenderKind === undefined || !widgetVisible),
+  canShow: () => canShowCard({ turnRunning: inFlight, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
   show: (item) => {
     const token = ++proactiveToken;
     lastRenderKind = undefined;

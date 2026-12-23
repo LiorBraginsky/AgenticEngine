@@ -4,6 +4,18 @@ export const POLL_MS = 10_000;
 export const MAX_WAIT_MS = 15 * 60_000;
 const MAX_QUEUE = 10;
 
+export interface CardStage {
+  turnRunning: boolean;
+  cardShown: boolean;
+  widgetHasContent: boolean;
+  widgetVisible: boolean;
+}
+
+export function canShowCard(s: CardStage): boolean {
+  const widgetIsFree = !s.widgetHasContent || !s.widgetVisible;
+  return !s.turnRunning && !s.cardShown && widgetIsFree;
+}
+
 export interface PollerDeps {
   api: ProactiveApiDeps;
   canShow(): boolean;

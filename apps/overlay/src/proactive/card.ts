@@ -1,6 +1,7 @@
 import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 import type { CardEvent, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
+import { background } from "../lifecycle/background.js";
 
 export interface CardHandlers {
   event(ev: CardEvent): Promise<CardEventResult>;
@@ -20,7 +21,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   const head = el("div", "proactive-head");
   head.append(el("span", "proactive-kind", [item.trigger.label ? `${KIND_LABEL[item.trigger.kind]} · ${item.trigger.label}` : KIND_LABEL[item.trigger.kind]]));
   head.append(closeButton(() => {
-    void h.event("dismissed");
+    background(h.event("dismissed"), "proactive/card");
     h.close();
   }));
   card.append(head);
@@ -39,13 +40,13 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
     const sayBtn = button("Say it", {
       onClick: () => {
         sayBtn.disabled = true;
-        void h.event("say").then((r) => {
+        background(h.event("say").then((r) => {
           if (r === "voice_off") say("Turn voice on to hear it.");
           else if (r === "busy") say("Engine is talking. Try again in a moment.");
           else if (r === "say_off") say("Speak first is off in Settings → Privacy.");
           else if (r === "failed") say("Couldn't say it.");
           sayBtn.disabled = r === "ok";
-        });
+        }), "proactive/card");
       },
     });
     sayBtn.dataset["proactive"] = "say";
@@ -57,16 +58,16 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
       kind: "primary",
       onClick: () => {
         act.disabled = true;
-        void h.action(a).then((ok) => {
+        background(h.action(a).then((ok) => {
           if (ok) {
-            void h.event("opened");
+            background(h.event("opened"), "proactive/card");
             h.close();
           }
           else {
             act.disabled = false;
             say("Couldn't start it.");
           }
-        });
+        }), "proactive/card");
       },
     });
     act.dataset["proactive"] = "action";
@@ -84,11 +85,11 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
     return b;
   };
   const closeOr = (ev: CardEvent, failure: string) => () =>
-    void h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure)));
+    background(h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure))), "proactive/card");
   links.append(
     link("Why?", "why", () => {
       why.hidden = !why.hidden;
-      if (!why.hidden) void h.event("why");
+      if (!why.hidden) background(h.event("why"), "proactive/card");
       h.onLayoutChange?.();
     }),
     link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Privacy.")),

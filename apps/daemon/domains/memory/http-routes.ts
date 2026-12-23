@@ -4,8 +4,9 @@ import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
 import type { RememberedFact } from "./memory-provider.js";
 import type { WriteContext } from "./write-gate.js";
-import { CALLER_GUARDED_HOST, createSurfaceRouter, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
+import { CALLER_GUARDED_HOST, createSurfaceRouter, readJsonBody, type HttpSurfaceBinding, type TokenVerifier } from "@agentic/kernel";
 
+const MAX_BODY_BYTES = 64 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MemoryHttpDeps {
@@ -68,8 +69,9 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {
   const parsed = await parseBody(req);
-  const body = parsed.ok ? ForgetRequest.safeParse(parsed.data) : undefined;
-  if (!body?.success) return Response.json({ error: "bad_body" }, { status: 400 });
+  if (!parsed.ok) return parsed.res;
+  const body = ForgetRequest.safeParse(parsed.data);
+  if (!body.success) return Response.json({ error: "bad_body" }, { status: 400 });
   const target = body.data;
   try {
     switch (target.target_type) {
@@ -96,7 +98,7 @@ function forgetFailure(reason: "not_found" | "refused_machine"): Response {
 
 async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response> {
   const parsed = await parseBody(req);
-  if (!parsed.ok) return Response.json({ error: "bad_body" }, { status: 400 });
+  if (!parsed.ok) return parsed.res;
 
   const { target_type, replacement, reason, fact_id } = parsed.data;
   const reasonStr = typeof reason === "string" ? reason : undefined;
@@ -123,18 +125,15 @@ async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response>
 
 type ParseResult =
   | { ok: true; data: Record<string, unknown> }
-  | { ok: false };
+  | { ok: false; res: Response };
 
 async function parseBody(req: Request): Promise<ParseResult> {
-  try {
-    const json = await req.json();
-    if (typeof json !== "object" || json === null || Array.isArray(json)) {
-      return { ok: false };
-    }
-    return { ok: true, data: json as Record<string, unknown> };
-  } catch {
-    return { ok: false };
+  const read = await readJsonBody(req, { maxBytes: MAX_BODY_BYTES });
+  if (!read.ok && read.error === "too_large") return { ok: false, res: Response.json({ error: "too_large" }, { status: 413 }) };
+  if (!read.ok || typeof read.body !== "object" || read.body === null || Array.isArray(read.body)) {
+    return { ok: false, res: Response.json({ error: "bad_body" }, { status: 400 }) };
   }
+  return { ok: true, data: read.body as Record<string, unknown> };
 }
 
 function mapWriteError(err: unknown): Response {

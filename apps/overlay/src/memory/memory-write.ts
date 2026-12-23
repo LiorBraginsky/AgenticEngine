@@ -15,7 +15,7 @@ async function post(deps: MemoryApiDeps, send: (client: DaemonClient, opts: { re
   if (sent.status === 204 || sent.status === 200) return { kind: "ok" };
   if (sent.status === 401) return { kind: "unauthorized" };
   if (sent.status === 404) return { kind: "stale" };
-  if (sent.status === 400) return { kind: "bad_request" };
+  if (sent.status === 400 || sent.status === 413) return { kind: "bad_request" };
   return { kind: "unreachable" };
 }
 

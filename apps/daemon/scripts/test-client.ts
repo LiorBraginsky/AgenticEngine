@@ -1,13 +1,12 @@
 import { parseEnvelope } from "@agentic/protocol";
 import { DAEMON_PORT } from "../src/index.js";
-import { TokenStore } from "@agentic/kernel";
-import { join } from "node:path";
-import { homedir } from "node:os";
+import { parseDaemonPort } from "@agentic/contracts";
+import { resolveDataDir, TokenStore } from "@agentic/kernel";
 
-const dataDir = Bun.env.AGENTIC_DATA_DIR ?? join(homedir(), ".agentic-engine");
-const token = new TokenStore(dataDir).token();
+const token = new TokenStore(resolveDataDir()).token();
+const port = parseDaemonPort(Bun.env.AGENTIC_DAEMON_PORT) ?? DAEMON_PORT;
 
-const ws = new WebSocket(`ws://127.0.0.1:${DAEMON_PORT}`, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
+const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
 
 ws.addEventListener("open", () => {
   console.log("[client] connected; sending session_start");

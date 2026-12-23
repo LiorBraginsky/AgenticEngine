@@ -1,6 +1,7 @@
 import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
+import { background } from "../lifecycle/background.js";
 
 export type VoiceIndicatorState = VoiceState | "muted";
 
@@ -236,7 +237,7 @@ export class VoiceController {
       case "user_turn":
         this.deps.onCaption?.({ type: "user", text: msg.text });
         if (s.brainBusy) s.pending = { turn_id: msg.turn_id, text: msg.text };
-        else void this.runTurn(s, msg.turn_id, msg.text);
+        else background(this.runTurn(s, msg.turn_id, msg.text), "voice/voice-controller");
         return;
       case "bridge_turn":
         this.deps.onCaption?.({ type: "user", text: msg.text });

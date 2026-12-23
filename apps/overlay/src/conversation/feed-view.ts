@@ -2,6 +2,7 @@ import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessa
 import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
 import { createActionLines, type ActionLineDeps } from "./action-line.js";
 import { icon } from "../ui/ds.js";
+import { background } from "../lifecycle/background.js";
 
 export interface FeedViewOptions {
   scroller: HTMLElement;
@@ -171,7 +172,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     btn.type = "button";
     btn.className = "feed-retry-btn";
     btn.textContent = "Retry";
-    btn.addEventListener("click", () => void older(true));
+    btn.addEventListener("click", () => background(older(true), "conversation/feed-view"));
     row.appendChild(btn);
     return row;
   }
@@ -199,7 +200,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
 
   function fill(): void {
     if (feed.messages().length + lastPage > maxMessages || feed.messages().length >= maxMessages) return;
-    if (!olderFailed && scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight && feed.hasOlder()) void older(false);
+    if (!olderFailed && scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight && feed.hasOlder()) background(older(false), "conversation/feed-view");
   }
 
   async function older(retry: boolean): Promise<void> {
@@ -222,10 +223,10 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   }
 
   async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
-    void opts.markers?.refresh().then(
+    background(opts.markers?.refresh().then(
       (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
       () => {},
-    );
+    ), "conversation/feed-view");
     const r = await (o.reread === true ? feed.reread() : feed.loadLatest());
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
@@ -236,7 +237,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
 
   const onScroll = (): void => {
     if (scroller.scrollTop > TOP_SLACK_PX) { leftTop = true; return; }
-    if (!olderFailed || leftTop) void older(true);
+    if (!olderFailed || leftTop) background(older(true), "conversation/feed-view");
   };
   scroller.addEventListener("scroll", onScroll);
 

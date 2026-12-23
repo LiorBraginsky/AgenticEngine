@@ -2,6 +2,7 @@ import type { SettingsApiDeps } from "../settings/api.js";
 import { CUSTOM_ENDPOINT, mountProviderSetup, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
 import { icon } from "../ui/ds.js";
 import type { SettingsView } from "../settings/types.js";
+import { background } from "../lifecycle/background.js";
 
 export interface ModelStepDeps {
   api: () => Promise<SettingsApiDeps>;
@@ -112,7 +113,7 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         grid.appendChild(b);
       });
       body.append(grid, flow);
-      if (setup === undefined) void mount();
+      if (setup === undefined) background(mount(), "onboarding/model-step");
       else if (view === null) setup.refresh();
     },
     destroy(): void {

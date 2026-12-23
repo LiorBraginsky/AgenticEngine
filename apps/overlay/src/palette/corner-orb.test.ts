@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ORB_ABOVE, ORB_WINDOW, createCornerOrb, orbAbovePalette, parseOrbState, type CornerOrbDeps, type OrbSpot } from "./corner-orb.js";
+import { noteBackgroundFailures } from "../lifecycle/background.js";
 import { parkedSpot } from "../voice/companion.js";
 
 const PALETTE = { x: 345, y: 213, width: 750, height: 474 };
@@ -110,6 +111,16 @@ test("a shell that cannot place the window does not break the palette or later s
 });
 
 const SPOT: OrbSpot = { centre: { x: 1308, y: 149 }, place: "screen" };
+
+test("an orb that could not be placed is noted as a background failure", async () => {
+  let notes = 0;
+  noteBackgroundFailures(() => { notes += 1; });
+  const t = setup({ paletteRect: () => Promise.reject(new Error("no window")) });
+  t.orb.show();
+  await t.settle();
+  noteBackgroundFailures(() => {});
+  expect(notes).toBe(1);
+});
 
 test("an orb already on screen: it stays at its place whichever way the palette is shown, and none hangs above the palette", async () => {
   const t = setup();

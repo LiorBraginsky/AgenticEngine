@@ -769,7 +769,7 @@ describe("VoiceHub — prewarm", () => {
       expect(sent.some((d) => d.includes('"listening"'))).toBe(true);
       const before = sent.length;
       hub.setEnabled(false);
-      expect(hub.stats()).toEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
+      expect(hub.stats()).toStrictEqual({ sessions: 0, workerPid: undefined, idleTimer: false });
       expect(closes).toEqual([VOICE_OFF_CLOSE_CODE]);
       expect(sent.slice(before)).toEqual([]);
       hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
@@ -952,7 +952,7 @@ describe("VoiceSession: speak-first text is voiced in its own language", () => {
     await t.flush();
     expect(t.session.announce("Готово, зміни закомічені.")).toEqual({ spoken: true });
     await t.flush();
-    expect(heard).toEqual([undefined]);
+    expect(heard).toStrictEqual([undefined]);
     t.worker.finishTts();
     await t.flush();
     expect(t.worker.ttsTexts).toEqual(["Call Bob.", "Готово, зміни закомічені."]);

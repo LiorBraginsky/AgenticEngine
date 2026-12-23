@@ -7,6 +7,7 @@ import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
+import { background } from "../lifecycle/background.js";
 
 export type SetupChoice = string;
 
@@ -207,7 +208,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   async function checkLocal(): Promise<void> {
     const mine = ++run;
     go({ kind: "local-checking" });
-    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => void checkLocal(), ...(deps.onRender ? { onResize: deps.onRender } : {}) });
+    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => background(checkLocal(), "settings/provider-setup"), ...(deps.onRender ? { onResize: deps.onRender } : {}) });
     engineModels.refresh();
     const found = await findLocalModels(deps.api, localServersOf(view));
     if (mine === run) go({ kind: "local", found });
@@ -306,7 +307,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     };
     return [
       h("div", { className: "qs-choices" }, [
-        opt("local", "On this Mac", "Free and private. Uses the models of a model app on this Mac.", () => void checkLocal()),
+        opt("local", "On this Mac", "Free and private. Uses the models of a model app on this Mac.", () => background(checkLocal(), "settings/provider-setup")),
         opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
         opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
         ...otherKeyProviders(view).map((p) =>
@@ -326,7 +327,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function localScreen(all: LocalFound[]): Node[] {
     const back = backButton();
-    const again = button("Check again", () => void checkLocal(), "secondary", { "data-action": "recheck" });
+    const again = button("Check again", () => background(checkLocal(), "settings/provider-setup"), "secondary", { "data-action": "recheck" });
     const panel = engineModels?.el ?? null;
     const retry = (text: string, extra: Node | null = null): Node[] =>
       present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back])), panel]);
@@ -349,7 +350,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const running = found.filter((f) => f.result.reachable && f.result.models.length > 0).map((f) => f.server.label);
     const use = (): void => {
       const p = picked();
-      void apply("local", p.model, p.server);
+      background(apply("local", p.model, p.server), "settings/provider-setup");
     };
     return [
       h("p", { className: "hint", text: `${running.join(" and ")} ${running.length > 1 ? "are" : "is"} running. Pick a model; Engine uses it for everything.` }),
@@ -365,7 +366,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       return [
         h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${labelOf(vendor)} key is in the Keychain.` }),
         h("div", { className: "row" }, present([
-          button(`Use ${labelOf(vendor)}`, () => void useVendor(vendor), "", { "data-action": "use-saved-key" }),
+          button(`Use ${labelOf(vendor)}`, () => background(useVendor(vendor), "settings/provider-setup"), "", { "data-action": "use-saved-key" }),
           button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
           back,
         ])),
@@ -373,14 +374,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     }
     const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") void saveKey(vendor, input);
+      if (e.key === "Enter") background(saveKey(vendor, input), "settings/provider-setup");
     });
     return [
       h("p", { className: "hint", text: keyHint(vendor) }),
       input,
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       h("div", { className: "row" }, present([
-        button(`Save and use ${labelOf(vendor)}`, () => void saveKey(vendor, input), "", { "data-action": "save-key" }),
+        button(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "", { "data-action": "save-key" }),
         back,
       ])),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
@@ -405,7 +406,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: "Sign in once in Terminal. It opens your browser; your login stays in the macOS Keychain. Run:" }),
       h("code", { text: CHATGPT_SIGN_IN }),
       h("div", { className: "row" }, present([
-        button("I signed in, use ChatGPT", () => void apply("chatgpt"), "", { "data-action": "use-chatgpt" }),
+        button("I signed in, use ChatGPT", () => background(apply("chatgpt"), "settings/provider-setup"), "", { "data-action": "use-chatgpt" }),
         backButton(),
       ])),
     ];
@@ -442,12 +443,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = signInScreen();
         break;
       case "custom":
-        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => void saveCustom(form, key), (submit) =>
+        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => background(saveCustom(form, key), "settings/provider-setup"), (submit) =>
           h("div", { className: "row" }, present([button("Save and use", submit, "", { "data-action": "use-custom" }), backButton()])));
         break;
       case "remote": {
         const v = screen.vendor;
-        body = remoteModelPicker(screen.models, view?.catalog.providers.find((p) => p.keyProvider === v)?.suggestedModels ?? [], (model, tools) => void apply(v, model, undefined, tools), (submit) =>
+        body = remoteModelPicker(screen.models, view?.catalog.providers.find((p) => p.keyProvider === v)?.suggestedModels ?? [], (model, tools) => background(apply(v, model, undefined, tools), "settings/provider-setup"), (submit) =>
           h("div", { className: "row" }, present([button("Use this model", submit, "", { "data-action": "use-remote" }), backButton()])));
         break;
       }
@@ -474,19 +475,19 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   draw();
   const refresh = (): void => {
-    void loadSettings(deps.api).then((r) => {
+    background(loadSettings(deps.api).then((r) => {
       if (r.kind === "ok" && !destroyed) {
         setView(r.view);
         if (screen.kind === "choose") draw();
       }
-    });
+    }), "settings/provider-setup");
   };
   refresh();
   return {
     refresh,
     open(choice) {
       if (busy || destroyed) return false;
-      if (choice === "local") void checkLocal();
+      if (choice === "local") background(checkLocal(), "settings/provider-setup");
       else if (choice === CUSTOM_ENDPOINT) {
         run++;
         go({ kind: "custom" });

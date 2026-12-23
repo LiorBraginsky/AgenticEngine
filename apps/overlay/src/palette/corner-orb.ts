@@ -1,4 +1,5 @@
 import type { PresenceState } from "../presence/state.js";
+import { createSerial } from "../settings/api.js";
 
 export const ORB_LABEL = "orb";
 export const EV_ORB_STATE = "orb-state";
@@ -75,11 +76,8 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let visible = false;
   let wanted = false;
   let held: Promise<OrbSpot | null> | undefined;
-  let chain: Promise<void> = Promise.resolve();
-  const queue = (job: () => Promise<void>): Promise<void> => {
-    chain = chain.then(job).catch(() => {});
-    return chain;
-  };
+  const serial = createSerial();
+  const queue = (job: () => Promise<void>): Promise<void> => serial(job).catch(() => {});
   const put = async (spot: OrbSpot): Promise<void> => {
     const at = windowAt(spot.centre);
     place = spot.place;

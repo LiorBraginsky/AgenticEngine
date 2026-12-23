@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _clearRegisteredSecrets, DEFAULT_MAX_LOG_BYTES, fdIsFile, KEPT_LOGS, LogCap, redact, REDACTED, registerSecret } from "../index.js";
+import { copyToNewFile, emptyLog } from "./log-cap.js";
 
 const dirs: string[] = [];
 const fds: number[] = [];
@@ -65,4 +66,30 @@ test("through an open append handle: redacted lines are what reaches the file an
   expect(all).not.toContain(secret);
   expect(all).toContain(REDACTED);
   expect(statSync(file).size).toBeLessThanOrEqual(200 + 64);
+});
+
+test("a link planted at the kept part is replaced, never written through", () => {
+  const file = logFile();
+  const victim = join(file, "..", "victim.txt");
+  writeFileSync(file, "log line\n");
+  writeFileSync(victim, "untouched");
+  symlinkSync(victim, `${file}.1`);
+  copyToNewFile(file, `${file}.1`);
+  expect(readFileSync(victim, "utf8")).toBe("untouched");
+  expect(lstatSync(`${file}.1`).isFile()).toBe(true);
+  expect(readFileSync(`${file}.1`, "utf8")).toBe("log line\n");
+});
+
+test("a link swapped in at the log's path is not what gets emptied when the handle is open", () => {
+  const file = logFile();
+  const victim = join(file, "..", "victim.txt");
+  writeFileSync(file, "log line\n");
+  writeFileSync(victim, "untouched");
+  const fd = openSync(file, "a", 0o600);
+  fds.push(fd);
+  renameSync(file, `${file}.moved`);
+  symlinkSync(victim, file);
+  emptyLog(file, fd);
+  expect(readFileSync(victim, "utf8")).toBe("untouched");
+  expect(statSync(`${file}.moved`).size).toBe(0);
 });

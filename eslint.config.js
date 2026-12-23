@@ -191,11 +191,19 @@ const oneBodyReader = {
   create(context) {
     const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
     const checker = program.getTypeChecker();
-    const isRequest = (type) => type.symbol?.name === "Request" || (type.types ?? []).some(isRequest) || (type.isClassOrInterface() && checker.getBaseTypes(type).some(isRequest));
+    const isRequest = (type) => {
+      const declared = type.target ?? checker.getBaseConstraintOfType(type) ?? type;
+      return declared.symbol?.name === "Request" || (declared.types ?? []).some(isRequest) || (declared.isClassOrInterface() && checker.getBaseTypes(declared).some(isRequest));
+    };
+    const typeOf = (node) => checker.getTypeAtLocation(esTreeNodeToTSNodeMap.get(node));
+    const nameOf = (node) => (node.computed ? node.property.value : node.property.name);
     return {
       MemberExpression(node) {
-        const name = node.computed ? node.property.value : node.property.name;
-        if (REQUEST_READER.test(name) && isRequest(checker.getTypeAtLocation(esTreeNodeToTSNodeMap.get(node.object)))) context.report({ node, messageId: "body" });
+        if (REQUEST_READER.test(nameOf(node)) && isRequest(typeOf(node.object))) context.report({ node, messageId: "body" });
+      },
+      ObjectPattern(node) {
+        const from = node.parent.type === "VariableDeclarator" ? node.parent.init : node;
+        if (from && node.properties.some((p) => REQUEST_READER.test(p.key?.name)) && isRequest(typeOf(from))) context.report({ node, messageId: "body" });
       },
     };
   },
@@ -229,7 +237,7 @@ const DATA_DIR_SYNTAX = [
 const MODEL_REQUESTS = "/^(requests|chats|bodies)$/";
 const REQUEST_ORDER_MESSAGE = "Background work also asks the model, so the last request, or the one after a count, can be another turn's. Find it by what the user said: requestOfTurn(requests, said) from test-setup/turn-request.ts.";
 const UNDEFINED_MESSAGE = "toEqual ignores undefined: in Bun [undefined] equals []. Use toStrictEqual, or toHaveLength for a count.";
-const recordedRequests = (at) => ["name", "property.name", "callee.name", "callee.property.name"].map((path) => `[${at}.${path}=${MODEL_REQUESTS}]`).join(", ");
+const recordedRequests = (at) => ["name", "property.name", "callee.name", "callee.property.name", "expression.name", "expression.property.name", "expression.callee.name", "expression.callee.property.name"].map((path) => `[${at}.${path}=${MODEL_REQUESTS}]`).join(", ");
 
 const TEST_SYNTAX = [
   { selector: `MemberExpression[computed=true][property.type!='Literal']:matches(${recordedRequests("object")})`, message: REQUEST_ORDER_MESSAGE },

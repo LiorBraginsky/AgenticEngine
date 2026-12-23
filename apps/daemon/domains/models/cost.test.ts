@@ -51,6 +51,22 @@ test("a failed call still emits one record, with ok:false", async () => {
   expect(records[0]!.ok).toBe(false);
 });
 
+test("a call that ends without a usage report is recorded as unknown, never as zero tokens or $0", async () => {
+  const records: CostRecord[] = [];
+  const calls: ModelEvent[][] = [[{ type: "error", kind: "unavailable", detail: "x" }], [{ type: "text", delta: "cut" }]];
+  for (const events of calls) {
+    for await (const _ of withCostRecording(fakeClient(events), "brain", (r) => records.push(r)).stream({ system: "", messages: [], maxTokens: 1 })) void _;
+  }
+  expect(records).toHaveLength(2);
+  for (const r of records) expect(r).toMatchObject({ inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, estUsd: null });
+});
+
+test("one unknown count makes the whole price unknown; a local model stays free", () => {
+  const partly = { inputTokens: 10, outputTokens: null, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  expect(estimateUsd({ provider: "anthropic", model: "claude-haiku-5-5" }, partly)).toBeNull();
+  expect(estimateUsd({ provider: "openai-compat", model: "qwen3:8b", local: true }, partly)).toBe(0);
+});
+
 test("ChatGPT plan usage: no per-token estimate, billed to the plan", () => {
   expect(estimateUsd({ provider: "chatgpt", model: "gpt-6.2-sol" }, { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBeNull();
 });

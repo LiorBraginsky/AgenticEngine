@@ -35,7 +35,7 @@ describe("models door", () => {
       "MODEL_SERVER_URL",
       "ModelServer",
       "SUPPORTED_PROVIDERS",
-      "ZERO_USAGE",
+      "UNKNOWN_USAGE",
       "chatgptLockPath",
       "chunkedKeychainItem",
       "complete",

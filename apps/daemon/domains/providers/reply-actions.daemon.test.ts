@@ -7,6 +7,7 @@ import type { AgentProvider } from "./provider.js";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import { TokenStore } from "@agentic/kernel";
 import { ACTION_SECTION_HEADING } from "./action-record.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 
 const ORIGIN = "tauri://localhost";
 const THREAD = "6f1c2b9e-4d3a-4e8b-9a71-2c5d8e0f1a23";
@@ -97,7 +98,7 @@ test("the turn after a remember is told the remember ran, with its reply", async
       expect(requests[0]!.system).not.toContain(ACTION_SECTION_HEADING);
       await runTurn(port, token, "did you save it?");
     });
-    const turn2 = requests[requests.length - 1]!;
+    const turn2 = requestOfTurn(requests, "did you save it?");
     expect(turn2.system).toContain(`## ${ACTION_SECTION_HEADING}`);
     expect(turn2.system).toContain('- Your reply "Saved: you like oolong tea.": memory_remember (done)');
     expect(turn2.messages.map((m) => (m.role === "tool" ? "" : m.content))).toEqual([
@@ -124,9 +125,9 @@ test("the turn after a remember, also after a restart, is told which remembered 
       await runTurn(port, token, "please remember I like oolong tea");
       await runTurn(port, token, "what is the weather?");
     });
-    expectSavedFactNamed(requests[requests.length - 1]!.system);
+    expectSavedFactNamed(requestOfTurn(requests, "what is the weather?").system);
     await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "and tomorrow?"));
-    expectSavedFactNamed(requests[requests.length - 1]!.system);
+    expectSavedFactNamed(requestOfTurn(requests, "and tomorrow?").system);
   } finally {
     restore();
   }
@@ -138,7 +139,7 @@ test("after a daemon restart the durable memory audit still tells the model what
   try {
     await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "please remember I like oolong tea"));
     await withDaemon(dataDir, requests, (port, token) => runTurn(port, token, "did you save it?"));
-    expect(requests[requests.length - 1]!.system).toContain('- Your reply "Saved: you like oolong tea.": memory_remember (done)');
+    expect(requestOfTurn(requests, "did you save it?").system).toContain('- Your reply "Saved: you like oolong tea.": memory_remember (done)');
     const store = new MemoryStore({ dataDir });
     try {
       expect(store.readThreadTail(THREAD, 10)).toEqual([

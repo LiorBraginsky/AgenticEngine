@@ -44,7 +44,7 @@ export interface Situation {
 
 export const REFUSALS = {
   address: "This address is not known. Search for it, or use a link you were given.",
-  links: "Too many links from pages were opened after reading files. Search instead, or use a link the person gave.",
+  links: "Too many links from pages were opened after reading private data. Search instead, or use a link the person gave.",
   private: "Local and private addresses are not opened.",
   engine: "Engine's own data folder is closed to tasks.",
   closed: "This folder is closed to tasks: it is a system folder, the whole home folder or a hidden one.",
@@ -57,7 +57,8 @@ export type Decision =
   | { do: "ask"; ask: TaskAsk; answers: TaskAnswer[]; scope: Scope | null; connectorId: string | null }
   | { do: "refuse"; why: RefusalReason };
 
-export const PAGE_LINKS_AFTER_FILES = 5;
+export const PAGE_LINKS_AFTER_PRIVATE = 5;
+const TOLD_NOTHING_PRIVATE = new Set(["web_search", "read_page", "read_result", "write_file"]);
 
 const RUN: Decision = { do: "run" };
 const refuse = (why: RefusalReason): Decision => ({ do: "refuse", why });
@@ -102,13 +103,13 @@ function decideAddress(raw: string, mode: TaskMode, { steps, n }: Situation): De
   if (isKnownAddress(url, free)) return RUN;
   const pages = before.filter((s) => s.name === "read_page");
   if (!isKnownAddress(url, urls(pages, "output"))) return refuse("address");
-  const firstFile = before.find((s) => s.name === "read_file" || s.name === "list_files" || s.name === "run_command");
-  if (firstFile === undefined) return RUN;
+  const firstPrivate = before.find((s) => s.kind === "tool" && !TOLD_NOTHING_PRIVATE.has(s.name ?? ""));
+  if (firstPrivate === undefined) return RUN;
   const fromPages = pages.filter((s) => {
     const opened = openedAddress(s);
-    return s.n > firstFile.n && (opened === undefined || !isKnownAddress(opened, free));
+    return s.n > firstPrivate.n && (opened === undefined || !isKnownAddress(opened, free));
   });
-  return fromPages.length < PAGE_LINKS_AFTER_FILES ? RUN : refuse("links");
+  return fromPages.length < PAGE_LINKS_AFTER_PRIVATE ? RUN : refuse("links");
 }
 
 const PageCall = z.object({ url: z.string() });

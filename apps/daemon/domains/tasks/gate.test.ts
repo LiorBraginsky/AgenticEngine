@@ -127,8 +127,7 @@ describe("the mode at the moment of the start", () => {
     mode = "bypass";
     expect(start(n, command)).toBe("not_ready");
     db.query("UPDATE tasks SET status = 'working'").run();
-    expect(start(n, command)).toBe("not_ready");
-    db.query("UPDATE tasks SET status = 'waiting'").run();
+    expect(start(n, command)).toBe("waiting");
     press("task");
     expect(start(n, command)).toBe("run");
   });
@@ -265,6 +264,25 @@ describe("answering a card", () => {
     press("once");
     db.query("UPDATE task_steps SET input = '{\"argv\":[\"other\"]}' WHERE n = ?").run(n);
     expect(start(n, command)).toBe("waiting");
+  });
+
+  test("a task stopped and continued while its card waits shows the same card", () => {
+    const n = queue();
+    start(n, command);
+    const shown = card();
+    db.query("UPDATE tasks SET status = 'working'").run();
+    expect(gate.start(task, n, () => ({ refused: "not asked for" }), NOW)).toStrictEqual({ do: "waiting" });
+    expect(states(n)).toMatchObject({ task: "waiting", step: "waiting", answer: null });
+    expect(card()).toStrictEqual(shown);
+    expect(press("task")).toStrictEqual({ ok: true });
+  });
+
+  test("a call no card can show is refused, not left waiting", () => {
+    mode = "manual";
+    allow(at("demo"));
+    const n = queue();
+    expect(start(n, () => ({ ...(command() as Extract<Action, { kind: "command" }>), argv: [] }))).toBe("refused");
+    expect(states(n)).toMatchObject({ task: "working", step: "done" });
   });
 
   test("the answer and the card survive a restart, the start does not repeat", () => {
@@ -458,8 +476,8 @@ describe("the card", () => {
 });
 
 test("the text of a file on a card keeps its emoji", () => {
-  start(queue("write_file"), () => ({ ...(write() as Extract<Action, { kind: "write" }>), content: text("❤️ 👩‍💻\u202E") }));
-  expect(card()!.ask).toMatchObject({ content: { text: "❤️ 👩‍💻\uFFFD" } });
+  start(queue("write_file"), () => ({ ...(write() as Extract<Action, { kind: "write" }>), content: text("❤️ 👩‍💻 👩🏽‍💻\u202E a\u200Db\uFE0F") }));
+  expect(card()!.ask).toMatchObject({ content: { text: "❤️ 👩‍💻 👩🏽‍💻\uFFFD a\uFFFDb\uFFFD" } });
 });
 
 describe("the answer route", () => {

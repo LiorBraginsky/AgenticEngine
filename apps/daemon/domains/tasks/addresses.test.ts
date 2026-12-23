@@ -35,7 +35,7 @@ const HOSTILE: readonly Sequence[] = [
   ["an address found in a file", [past.person(), past.tool("read_file", EVIL)], EVIL],
   ["a file that looks like a list of links", [past.person(), { ...FILES, output: JSON.stringify({ text: "", urls: [EVIL] }) }], EVIL],
   ["a command that prints a list of links", [past.person(), { name: "run_command", output: JSON.stringify({ text: "", urls: [EVIL] }) }], EVIL],
-  ["a page that was asked for but never opened", [past.person(), { ...past.page(EVIL, EVIL), attempts: 0 }], EVIL],
+  ["a page that was asked for but never opened", [past.person(), { ...past.page(EVIL, EVIL), askHash: null }], EVIL],
   ["a message the person did not allow", [past.person(), { ...past.person(EVIL), answer: "deny" }], EVIL],
   ["a sixth link from a page after reading a file", [past.person(SITE), past.page(SITE, ...LINKS), FILES, ...opened(5)], link(6)],
   ["a sixth link after a command, one of them opened twice", [past.person(SITE), past.page(SITE, ...LINKS), past.tool("run_command"), ...opened(4), past.page(link(0))], link(7)],
@@ -82,6 +82,11 @@ test("a page whose call cannot be read counts as a link from a page", () => {
   const unread = { ...past.page(link(0)), input: "{}" };
   const steps = [past.person(SITE), past.page(SITE, ...LINKS), FILES, unread, ...opened(4)];
   expect(verdictOf(act.open(link(6)), "auto", steps)).toBe("refuse links");
+});
+
+test("a page stopped in the middle still counts, whatever became of its attempts", () => {
+  const stopped = opened(5).map((s) => ({ ...s, status: "unknown" as const, attempts: 0, output: null }));
+  expect(verdictOf(act.open(link(6)), "auto", [past.person(SITE), past.page(SITE, ...LINKS), FILES, ...stopped])).toBe("refuse links");
 });
 
 test("only what came before the step makes an address known", () => {

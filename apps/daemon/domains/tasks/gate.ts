@@ -28,6 +28,7 @@ export type AnswerRefusal = "not_found" | "not_waiting" | "changed" | "not_offer
 export type Answered = { ok: true; allowTool?: { connectorId: string; tool: string } } | { ok: false; error: AnswerRefusal };
 
 export const DENIED = "The person did not allow this.";
+const NO_CARD = "This call cannot be shown to the person, so it was not run. Check its fields.";
 export const INTERRUPTED = "Interrupted, and it is not known whether it finished. Check the state before trying again.";
 
 function hashOf(step: TaskStep, target: string, saved: SavedAsk | null): string {
@@ -94,6 +95,10 @@ export class Gate {
     const { store, mode } = this.deps;
     const step = store.step(taskId, n);
     if (store.task(taskId)?.status !== "working" || step === undefined) return { do: "not_ready" };
+    if (step.status === "waiting" && step.answer === null) {
+      this.setTask(taskId, "waiting", now);
+      return { do: "waiting" };
+    }
     const answered = step.status === "waiting" && isAllowed(step.answer);
     if (step.status !== "queued" && !answered) return { do: "not_ready" };
     if (store.steps(taskId).some((s) => s.status === "started")) return { do: "not_ready" };
@@ -109,6 +114,7 @@ export class Gate {
       const { ask, answers, scope, connectorId } = decision;
       const given = saved === undefined ? [] : [...saved.given, ...ownPermission(saved, answer)];
       const next: SavedAsk = { ask, answers, scope, connectorId, given };
+      if (readAsk(writeAsk(next)) === undefined) return this.refuse(step, NO_CARD, now);
       const hash = hashOf(step, prepared.target, next);
       const consumes = answer === "once" || answer === "task" || (answer === "always" && ask.kind === "connector");
       if (!unchanged || !consumes || hash !== step.askHash) {

@@ -200,7 +200,7 @@ export class WriteGate {
     this.store.deleteMachineFactsByForget(provenance, norm);
     memDebug("forget", {
       route: "forgetFact",
-      target: { provenance, normalizedText: norm },
+      target: { provenance, normalizedLen: norm.length },
       deletedIds: [],
       deletedCount: 0,
     });

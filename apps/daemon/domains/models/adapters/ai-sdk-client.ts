@@ -21,6 +21,7 @@ export interface AiSdkVendor {
   providerOptions?: ProviderOptions;
   systemCacheOptions?: ProviderOptions;
   classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
+  onKeyRefused?: () => void;
   maxRetries?: number;
   timeoutMs?: number;
   forcedFinal?: "tool_choice" | "drop_tools";
@@ -109,7 +110,10 @@ function toStopReason(finishReason: string): ModelStopReason {
 
 function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; detail: string } {
   const stall = findStallError(err);
-  return stall ? { kind: "unavailable", detail: stall.message } : vendor.classifyError(err);
+  if (stall) return { kind: "unavailable", detail: stall.message };
+  const classified = vendor.classifyError(err);
+  if (classified.kind === "auth") vendor.onKeyRefused?.();
+  return classified;
 }
 
 export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {

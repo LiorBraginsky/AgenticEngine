@@ -444,21 +444,22 @@ function submitText(
         : isOffline ? `${OFFLINE_TITLE}. I'll reconnect on my own.`
         : err instanceof Error ? err.message : String(err);
       if (viaPalette && !answeredInline && lastRenderKind === undefined) palette.failed(inlineMessage);
-      if (outcomeInline(route())) {
-      } else if (isTimeout) {
-        lastRenderKind = "timeout";
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-          variant: "timeout" satisfies StatusVariant,
-          message: "No response — the model is taking too long. Try again.",
-        }).catch(() => {});
-        widgetWindow.show().catch(() => {});
-        hideScheduler.scheduleHide(2500, () => { widgetWindow.hide().catch(() => {}); });
-      } else {
-        const msg = err instanceof Error ? err.message : String(err);
-        lastRenderKind = "error";
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: isOffline ? OFFLINE_TITLE : msg, offline: isOffline }).catch(() => {});
-        widgetWindow.show().catch(() => {});
-        hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
+      if (!outcomeInline(route())) {
+        if (isTimeout) {
+          lastRenderKind = "timeout";
+          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
+            variant: "timeout" satisfies StatusVariant,
+            message: "No response — the model is taking too long. Try again.",
+          }).catch(() => {});
+          widgetWindow.show().catch(() => {});
+          hideScheduler.scheduleHide(2500, () => { widgetWindow.hide().catch(() => {}); });
+        } else {
+          const msg = err instanceof Error ? err.message : String(err);
+          lastRenderKind = "error";
+          emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: isOffline ? OFFLINE_TITLE : msg, offline: isOffline }).catch(() => {});
+          widgetWindow.show().catch(() => {});
+          hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
+        }
       }
       inFlight = false;
       activeCtx = undefined;
@@ -528,7 +529,7 @@ void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
   applyAppearance(parseAppearance(event.payload));
   quick?.replace();
 });
-let pillWrites: Promise<void> = Promise.resolve();
+const pillWrites = createSerial();
 quick = mountQuickVoice({
   voice: () => voiceRef.current,
   pref: presencePref,
@@ -547,9 +548,10 @@ quick = mountQuickVoice({
     const pill = { ...appearance.pill, position: "custom" as const, custom };
     applyAppearance({ ...appearance, pill });
     const gen = appearanceGen;
-    pillWrites = pillWrites.then(() => writeEnginePill(settingsApi, pill)).then((stored) => {
+    void pillWrites(async () => {
+      const stored = await writeEnginePill(settingsApi, pill);
       if (stored && gen === appearanceGen) applyAppearance(stored);
-    }, () => {});
+    }).catch(() => {});
   },
 });
 

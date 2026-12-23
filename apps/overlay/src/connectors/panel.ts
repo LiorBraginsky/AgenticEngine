@@ -166,7 +166,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   async function reload(): Promise<boolean> {
     const seq = ++listSeq;
     const r = await listConnectors(api);
-    if (seq !== listSeq) return true;
+    const superseded = seq !== listSeq;
+    if (superseded) return true;
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];

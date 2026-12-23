@@ -4,7 +4,7 @@ import type { MemoryProvider, DistillDelta, FactOp } from "./memory-provider.js"
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { DistillSkippedError, SmartDistillError } from "./providers/smart-distiller-provider.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
-import { memDebug, previewStr } from "./debug-log.js";
+import { memDebug } from "./debug-log.js";
 import { applyFactOp } from "./apply-fact-op.js";
 
 async function distillOneThread(
@@ -118,7 +118,7 @@ async function distillOneThread(
         }, providerId);
 
         if (result.outcome === "deduped" || result.outcome === "demoted-deduped") {
-          memDebug("distill", { threadId, dedupSkipped: previewStr(op.fact) });
+          memDebug("distill", { threadId, dedupSkipped: true, factLen: op.fact.length });
         }
       }
 

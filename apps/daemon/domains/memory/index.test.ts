@@ -61,7 +61,6 @@ describe("memory door", () => {
       "memoryIdleMsFromEnv",
       "memoryRoutes",
       "normalizeFactText",
-      "previewStr",
       "registerDistiller",
       "startActionRecordRetention",
     ]);

@@ -1,6 +1,6 @@
 export { ConsolidationHook } from "./consolidation-hook.js";
 export { currentConversationId } from "./current-conversation.js";
-export { memDebug, previewStr } from "./debug-log.js";
+export { memDebug } from "./debug-log.js";
 export { registerDistiller } from "./distiller-registration.js";
 export { EmbeddingDrain } from "./embedding/embedding-drain.js";
 export type { EmbeddingProvider } from "./embedding/embedding-provider.js";

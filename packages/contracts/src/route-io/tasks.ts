@@ -6,6 +6,9 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
+export const TASK_PAUSES = ["offline", "busy"] as const;
+export type TaskPause = (typeof TASK_PAUSES)[number];
+
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
 export type TaskMode = (typeof TASK_MODES)[number];
 
@@ -32,8 +35,8 @@ export const TaskAsk = z.discriminatedUnion("kind", [
     input: ExactText,
     why: z.enum(["destructive", "local", "chosen", "manual"]),
   }),
-  z.object({ kind: z.literal("change"), path: z.string(), action: z.enum(["create", "change", "delete"]), diff: ExactText }),
-  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), internet: z.boolean() }),
+  z.object({ kind: z.literal("change"), path: z.string(), folder: z.string(), action: z.enum(["create", "change", "delete"]), diff: ExactText }),
+  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean() }),
 ]);
 export type TaskAsk = z.infer<typeof TaskAsk>;
 export type TaskAskKind = TaskAsk["kind"];
@@ -55,6 +58,7 @@ export const TaskRow = z.object({
   status: z.enum(TASK_STATUSES),
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),
+  pausedBy: z.enum(TASK_PAUSES).nullable().optional(),
   doing: TaskDoing.nullable(),
   resultLine: z.string().nullable(),
   cost: TaskCost,

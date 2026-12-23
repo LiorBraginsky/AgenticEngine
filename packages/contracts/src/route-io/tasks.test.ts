@@ -9,8 +9,8 @@ const ASKS: Record<TaskAsk["kind"], TaskAsk> = {
   folder: { kind: "folder", path: "/u/demo", cloud: false },
   internet: { kind: "internet", folder: "/u/demo", lasting: true },
   connector: { kind: "connector", connector: "Mail", tool: "send", input: text, why: "destructive" },
-  change: { kind: "change", path: "/u/demo/a.md", action: "change", diff: { text: "-a\n+b", truncated: true } },
-  command: { kind: "command", argv: ["bun", "test"], folder: "/u/demo", internet: false },
+  change: { kind: "change", path: "/u/demo/a.md", folder: "/u/demo", action: "change", diff: { text: "-a\n+b", truncated: true } },
+  command: { kind: "command", argv: ["bun", "test"], folder: "/u/demo", cwd: "/u/demo/web", internet: false },
 };
 const row = (over: Partial<TaskRow> = {}): TaskRow => ({
   id: "0b5c2f3e-8a3b-4c1d-9e2f-1a2b3c4d5e6f",
@@ -59,6 +59,11 @@ describe("the tasks replies", () => {
       { mode: "auto", tasks: [{ ...row(), card: { n: 1, hash: "h", answers: ["once"], ask: { kind: "delete", path: "/a" } } }] },
     ];
     for (const body of bad) expect(checkReply("tasks.list", 200, body).ok).toBe(false);
+  });
+
+  test("a paused row may say why, and need not", () => {
+    const ok = (pausedBy: unknown): boolean => checkReply("tasks.stop", 200, { task: { ...row({ retryAt: 5 }), pausedBy } }).ok;
+    expect([undefined, null, "offline", "busy", "asleep"].map(ok)).toEqual([true, true, true, true, false]);
   });
 
   test("an unknown cost is null, not a missing or negative number", () => {

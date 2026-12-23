@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
 import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
-import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 
@@ -405,22 +405,18 @@ describe("a card hidden while its window is still opening stays hidden (main.ts)
           return cmd === "plugin:window|get_all_windows" ? windows : null;
         });
         const ofCard = (what: string): number => e.callsOf(`plugin:window|${what}`).filter((c) => c.from === "main" && c.args.label === "widget").length;
-        const settled = (): Promise<void> => main.evaluate(async (roundTrips) => {
-          const { invoke } = (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string): Promise<unknown> } }).__TAURI_INTERNALS__;
-          for (let i = 0; i < roundTrips; i += 1) await invoke("e2e_everything_asked_before_this_has_arrived");
-        }, 10);
 
         const input = main.getByPlaceholder("Ask Engine anything…");
         await input.fill("Привіт");
         await input.press("Enter");
         await waitFor("the first opening of the card window to be held", () => holding || undefined);
         await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
-        await settled();
+        await settled(main);
         const shows = ofCard("show");
         await widget.getByRole("button", { name: "Close" }).click();
         await waitFor("the card hidden", () => ofCard("hide") > 0 || undefined);
         release();
-        await settled();
+        await settled(main);
         expect(ofCard("show")).toBe(shows);
       } finally {
         release();
@@ -527,11 +523,9 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
     const pill = main.locator("#companion");
-    await waitFor("the pill on screen", async () => {
-      if (await pill.isVisible()) return true;
-      await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
-      return undefined;
-    });
+    await settled(main);
+    await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
+    await pill.waitFor();
     const shown = await waitFor("the pill placed", () => { const p = positions(e, "main", "main"); return p.length > 0 ? p : undefined; });
     const x0 = shown.at(-1)!;
     await waitFor("voice listening", async () => /^(listening|hearing|thinking|speaking)$/.test((await pill.getAttribute("data-state")) ?? "") || undefined);
@@ -618,11 +612,9 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     const listening = (): Promise<true | undefined> => (async () => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined)();
     const micOpened = (): Promise<number> => main.evaluate(() => (globalThis as unknown as { __e2eMic: { opened: number } }).__e2eMic.opened);
 
-    await waitFor("the companion on screen", async () => {
-      if (await companion.isVisible()) return true;
-      await hotkey();
-      return undefined;
-    });
+    await settled(main);
+    await hotkey();
+    await companion.waitFor();
     await waitFor("voice listening", listening);
     expect(await micOpened()).toBe(1);
     expect(await companion.getAttribute("data-tucked")).toBeNull();

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
 
 const T = 90_000;
@@ -68,11 +68,9 @@ async function talking(): Promise<{ e: Engine; main: Page }> {
   const main = await e.open("main", "index.html");
   await main.getByPlaceholder("Ask Engine anything…").waitFor();
   await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
-  await waitFor("the companion on screen", async () => {
-    if (await main.locator("#companion").isVisible()) return true;
-    await deliver(main, "voice-hotkey");
-    return undefined;
-  });
+  await settled(main);
+  await deliver(main, "voice-hotkey");
+  await main.locator("#companion").waitFor();
   await waitFor("voice listening", async () => (await main.locator("#companion").getAttribute("data-state")) === "listening" || undefined, 30_000);
   return { e, main };
 }

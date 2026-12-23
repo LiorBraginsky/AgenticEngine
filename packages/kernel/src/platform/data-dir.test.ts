@@ -27,3 +27,9 @@ test("the shared cases cover both the override and the default", () => {
   expect(CASES.some((c) => c.AGENTIC_DATA_DIR !== null)).toBe(true);
   expect(CASES.some((c) => c.AGENTIC_DATA_DIR === null)).toBe(true);
 });
+
+test("an empty override is the same as no override", () => {
+  setVar("AGENTIC_DATA_DIR", "");
+  setVar("HOME", "/home/u");
+  expect(resolveDataDir()).toBe("/home/u/.agentic-engine");
+});

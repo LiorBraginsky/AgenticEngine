@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { ensureDir, moveFile, pathExists, readText, writeFileAtomic } from "@agentic/kernel";
+import { ensureDir, moveFile, pathExists, readText, resolveDataDir, writeFileAtomic } from "@agentic/kernel";
 import { z } from "zod";
 
 export const MAX_NOTES = 500;
@@ -17,8 +17,7 @@ export type Note = z.infer<typeof Note>;
 const NotesFile = z.object({ version: z.literal(1), notes: z.array(Note).max(MAX_NOTES) });
 
 export function defaultNotesPath(env: Record<string, string | undefined> = process.env): string {
-  const dataDir = env["AGENTIC_DATA_DIR"] || join(env["HOME"] || ".", ".agentic-engine");
-  return join(dataDir, "examples", "notes.json");
+  return join(resolveDataDir(env), "examples", "notes.json");
 }
 
 export class NotesFullError extends Error {}

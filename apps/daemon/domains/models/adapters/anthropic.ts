@@ -1,5 +1,5 @@
 import { anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
-import { resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
+import { forgetResolved, resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
@@ -58,6 +58,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
     systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
+    onKeyRefused: () => forgetResolved("ANTHROPIC_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model() {

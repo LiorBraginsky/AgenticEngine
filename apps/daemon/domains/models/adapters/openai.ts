@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { resolveSecret, type ResolveOpts } from "../../secrets/index.js";
+import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
@@ -43,6 +43,7 @@ export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient 
     reasoning: "low",
     providerOptions: { openai: { store: false } },
     classifyError: classifyOpenAIError,
+    onKeyRefused: () => forgetResolved("OPENAI_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model() {

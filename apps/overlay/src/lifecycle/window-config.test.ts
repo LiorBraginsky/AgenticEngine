@@ -40,3 +40,10 @@ test("the bundle tells macOS why it uses the microphone: without that text the f
   const reason = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1] ?? "";
   expect(reason.trim()).not.toBe("");
 });
+
+test("no window may register or drop a global hotkey: only the shell does", () => {
+  const shell = join(import.meta.dir, "../../src-tauri");
+  const files = ["capabilities/**/*", "permissions/**/*", "tauri*.conf.json*", "Tauri*.toml"].flatMap((glob) => [...new Bun.Glob(glob).scanSync({ cwd: shell, dot: true })]);
+  expect(files).toEqual(expect.arrayContaining(["capabilities/default.json", "tauri.conf.json"]));
+  expect(files.filter((f) => readFileSync(join(shell, f), "utf8").includes("global-shortcut:"))).toEqual([]);
+});

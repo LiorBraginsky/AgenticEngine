@@ -216,6 +216,8 @@ describe("a POST reads its body under the surface's limit: over it 413 with the 
     { surface: "proactive", path: "/proactive/no-such-path", under: 3 * 1024, over: 6 * 1024, underAnswer: 404 },
     { surface: "rituals", path: "/rituals/no/such/path", under: 15 * 1024, over: 20 * 1024, underAnswer: 404 },
     { surface: "connectors", path: "/connectors", under: MiB, over: MiB + 1, underAnswer: 400 },
+    { surface: "memory", path: "/memory/forget", under: 63 * 1024, over: 64 * 1024 + 1, underAnswer: 400 },
+    { surface: "memory", path: "/memory/edit", under: 63 * 1024, over: 64 * 1024 + 1, underAnswer: 400 },
   ] as const;
   for (const c of cases) {
     test(`${c.surface}: POST ${c.path} of ${c.over} bytes is 413 with the token and 401 without; ${c.under} bytes is ${c.underAnswer}`, async () => {
@@ -223,6 +225,27 @@ describe("a POST reads its body under the surface's limit: over it 413 with the 
       expect(over.status).toBe(413);
       expect(text(await call(d, "POST", c.path, { token: null, body: padded(c.over) }))).toBe(refusalText(SURFACES[c.surface].refusals.token));
       expect((await call(d, "POST", c.path, { body: padded(c.under) })).status).toBe(c.underAnswer);
+    });
+  }
+});
+
+describe("a body sent in chunks, without its length, is counted in bytes", () => {
+  const cases = [
+    { path: "/connectors", limit: MiB },
+    { path: "/memory/edit", limit: 64 * 1024 },
+  ] as const;
+  for (const c of cases) {
+    test(`POST ${c.path}: fewer than ${c.limit} characters that make more than ${c.limit} bytes are 413`, async () => {
+      const chunk = new TextEncoder().encode("ї".repeat(1024));
+      let left = Math.ceil((c.limit * 0.6) / 1024);
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (left-- > 0) controller.enqueue(chunk);
+          else controller.close();
+        },
+      });
+      const res = await fetch(d.url(c.path), { method: "POST", headers: { Authorization: `Bearer ${d.token}` }, body });
+      expect(text({ status: res.status, body: await res.text() })).toBe('413 {"error":"too_large"}');
     });
   }
 });

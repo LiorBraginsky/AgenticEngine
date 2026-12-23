@@ -33,7 +33,7 @@ describe("paging and order", () => {
     const b = feed.loadOlder();
     conv.release();
     await Promise.all([a, b]);
-    expect(conv.asked).toEqual([undefined, "c40"]);
+    expect(conv.asked).toStrictEqual([undefined, "c40"]);
     expect(feed.messages()).toHaveLength(60);
   });
 
@@ -86,7 +86,7 @@ describe("paging and order", () => {
     const loaded = { kind: "ok", changed: true } as const;
     expect(await Promise.all([a, b, c])).toEqual([loaded, loaded, loaded]);
     expect(conv.asked).toHaveLength(2);
-    expect(conv.asked).toEqual([undefined, undefined]);
+    expect(conv.asked).toStrictEqual([undefined, undefined]);
   });
 
   test("a message stored while a latest load is out is there after the one more load", async () => {

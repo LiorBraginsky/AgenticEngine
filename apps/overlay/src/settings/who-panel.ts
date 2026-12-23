@@ -1,5 +1,6 @@
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
 import { h } from "./dom.js";
+import { background } from "../lifecycle/background.js";
 
 export interface WhoPanelDeps {
   api: SettingsApiDeps;
@@ -103,7 +104,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
       } else {
         body.push(h("p", { className: "hint", text: "No turns yet. Talk or type to Engine; each turn shows here." }));
       }
-      body.push(h("p", { className: "hint", text: "Full log: ~/.agentic-engine/logs/turns.log (models and timings only, never what you said)." }));
+      body.push(h("p", { className: "hint", text: "Full log: logs/turns.log in Engine's data folder (models and timings only, never what you said)." }));
     }
     children.push(h("div", { className: "card-body" }, body));
     el.replaceChildren(...children.filter((c): c is Node => c !== null));
@@ -113,7 +114,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
     if (destroyed || timer !== null) return;
     timer = setTimer(() => {
       timer = null;
-      if (isVisible()) void refresh();
+      if (isVisible()) background(refresh(), "settings/who-panel");
       else schedule();
     }, pollMs);
   }

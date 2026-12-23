@@ -333,6 +333,6 @@ describe("rule 7: parseReply uses the table's schema", () => {
     expect(parseReply("connectors.list", 200, { connectors: [] })).toEqual({ ok: true, data: { connectors: [] } });
     expect(parseReply("connectors.list", 200, { nope: 1 }).ok).toBe(false);
     expect(parseReply("connectors.list", 401, { error: "unauthorized" }).ok).toBe(false);
-    expect(parseReply("memory.forget", 204, undefined)).toEqual({ ok: true, data: undefined });
+    expect(parseReply("memory.forget", 204, undefined)).toStrictEqual({ ok: true, data: undefined });
   });
 });

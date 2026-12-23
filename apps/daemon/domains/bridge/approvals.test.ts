@@ -140,7 +140,7 @@ test("describeRequest: a relative path is refused, a file name alone too", () =>
 
 test("every word used to spell punctuation is refused as a word of its own, in commands and in paths", () => {
   for (const word of ["dash", "slash", "dot", "underscore", "flag", "double", "space"]) {
-    expect([word, speakCommand(`cat ${word}`)]).toEqual([word, undefined]);
+    expect([word, speakCommand(`cat ${word}`)]).toStrictEqual([word, undefined]);
     expect([word, describeRequest("Write", JSON.stringify({ file_path: `/p/${word}.md`, content: "x" })).ok]).toEqual([word, false]);
   }
 });
@@ -439,7 +439,7 @@ describe("ApprovalHost over its Unix socket", () => {
     await socketAsk(h.socketPath, b)("Bash", "{}");
     await socketAsk(h.socketPath, h.secret)("Bash", "{}");
     expect((await socketAsk(h.socketPath, "e".repeat(48))("Bash", "{}")).allow).toBe(false);
-    expect(asked).toEqual(["bbbbbbbbbbbb", undefined]);
+    expect(asked).toStrictEqual(["bbbbbbbbbbbb", undefined]);
     const file = writeApproveMcpConfig(h, "/usr/local/bin/bun", "aaaaaaaaaaaa")!;
     expect(file.endsWith("cc-approve-mcp-aaaaaaaaaaaa.json")).toBe(true);
     const fd = openSync(file, "r");

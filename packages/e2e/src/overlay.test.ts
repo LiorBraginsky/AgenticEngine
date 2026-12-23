@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
+import { requestOfTurn } from "../../../test-setup/turn-request.js";
 
 const T = 60_000;
 const FAKE_VOICE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -100,13 +101,16 @@ describe("palette + widget (a whole turn)", () => {
       await input.press("Enter");
       await widget.locator(".conversation-card", { hasText: "Я тут і чую тебе" }).waitFor();
       await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
-      const first = model.requests();
       await widget.getByRole("button", { name: "Close" }).click();
       await waitFor("the card put away", () => e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "conversation-reset") || undefined);
       await input.fill("А далі?");
       await input.press("Enter");
-      await waitFor("the second turn at the model", () => model.requests() > first || undefined);
-      const messages = (model.bodies().at(-1)?.messages ?? []) as { role?: string; content?: unknown }[];
+      const chats = (): { messages: { role: string; content?: unknown }[] }[] => model.bodies().map((b) => ({ messages: (b.messages ?? []) as { role: string; content?: unknown }[] }));
+      const asked = await waitFor("the second turn at the model", () => {
+        const all = chats();
+        return all.some((r) => r.messages.findLast((m) => m.role === "user")?.content === "А далі?") ? all : undefined;
+      });
+      const { messages } = requestOfTurn(asked, "А далі?");
       expect(messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Я тут і чую тебе"))).toBe(true);
       await waitFor("the turn to end", async () => (await main.locator("body").innerText()).includes("Thinking…") ? undefined : true);
       const row = main.locator(".pl-item-title", { hasText: "To conversation" });
@@ -230,6 +234,25 @@ describe("onboarding: main way (ONB-04)", () => {
     await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
     expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
     expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+  }, T);
+});
+
+describe("background failures", () => {
+  const REFUSE_ONE_LISTEN = `(() => {
+    const shell = window.__TAURI_INTERNALS__;
+    const invoke = shell.invoke;
+    shell.invoke = (cmd, args) => cmd === "plugin:event|listen" && args.event === "presence-level"
+      ? Promise.reject(new Error("a private sentence"))
+      : invoke(cmd, args);
+  })();`;
+
+  test("the command window and the widget report one by a fixed word, without its text", async () => {
+    const e = await start({ initScripts: [REFUSE_ONE_LISTEN] });
+    for (const [label, page] of [["main", "index.html"], ["widget", "widget.html"]] as const) {
+      await e.open(label, page);
+      const report = await waitFor(`the report from ${label}`, () => e.callsOf("note_event").find((c) => c.from === label));
+      expect(report.args).toEqual({ name: "background-failed" });
+    }
   }, T);
 });
 

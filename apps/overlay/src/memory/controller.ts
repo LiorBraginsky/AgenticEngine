@@ -10,6 +10,7 @@ import { forgetFact, editFact, forgetMessage, forgetDay, type WriteResult } from
 import { disarmForget } from "./actions.js";
 import { buildMessageActions, localDayBounds, type Confirming, type ForgetKind } from "./message-actions.js";
 import { SECTIONS, renderHome, type SectionId } from "./sections.js";
+import { background } from "../lifecycle/background.js";
 
 export interface MemoryControllerEls {
   title: HTMLElement;
@@ -89,7 +90,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         confirming = undefined;
         redrawAt(m.key, asked === "day" ? ".msg-forget-day" : ".msg-forget");
       },
-      onConfirm: (kind) => void forgetFromHistory(m, kind),
+      onConfirm: (kind) => background(forgetFromHistory(m, kind), "memory/controller"),
     })),
     memoryActions: {
       undo: async (factId) => {
@@ -98,7 +99,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         return r.kind === "ok" || r.kind === "stale";
       },
       openFact: (factId) => openFact(factId),
-      openLink: (url) => void openLink(deps.api, url),
+      openLink: (url) => background(openLink(deps.api, url), "memory/controller"),
     },
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.markers === undefined ? {} : { markers: deps.markers }),
@@ -195,8 +196,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (touched === undefined && inRow?.dataset.factId !== undefined) touch(inRow.dataset.factId);
     if (r.kind !== "ok") { renderState(els.facts, stateText(r)); refocusFact(); return; }
     renderFacts(els.facts, r.data.facts, {
-      onForget: (factId) => { touch(factId); void forgetFact(deps.api, factId).then(handleWriteResult); },
-      onEditFact: (factId, newText) => { touch(factId); void editFact(deps.api, factId, newText).then(handleWriteResult); },
+      onForget: (factId) => { touch(factId); background(forgetFact(deps.api, factId).then(handleWriteResult), "memory/controller"); },
+      onEditFact: (factId, newText) => { touch(factId); background(editFact(deps.api, factId, newText).then(handleWriteResult), "memory/controller"); },
     });
     showPendingFact();
     refocusFact();
@@ -228,7 +229,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     switch (r.kind) {
       case "ok":
       case "stale":
-        void loadFacts({ quiet: true, force: true }); return;
+        background(loadFacts({ quiet: true, force: true }), "memory/controller"); return;
       case "unauthorized": applyDownState("unauthorized"); return;
       case "unreachable":  applyDownState("unreachable"); return;
       case "bad_request":  renderState(els.facts, REJECTED); refocusFact(); return;
@@ -236,8 +237,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   }
 
   function refreshCurrent(): void {
-    if (current === "history") void loadHistory();
-    else if (current === "facts") void loadFacts();
+    if (current === "history") background(loadHistory(), "memory/controller");
+    else if (current === "facts") background(loadFacts(), "memory/controller");
   }
 
   function applyDownState(state: ShellState): void {
@@ -253,9 +254,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     els.back.focus();
     if (section === "history") {
       if (feed.loaded() && !historyCovered) historyView.render("bottom");
-      void loadHistory();
+      background(loadHistory(), "memory/controller");
     } else {
-      void loadFacts();
+      background(loadFacts(), "memory/controller");
     }
   }
 
@@ -286,8 +287,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function onShown(): void {
     dropQuestion();
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
-    if (current === "history") void loadHistory();
-    else if (current === "facts" && !beingChanged()) void loadFacts({ quiet: true });
+    if (current === "history") background(loadHistory(), "memory/controller");
+    else if (current === "facts" && !beingChanged()) background(loadFacts({ quiet: true }), "memory/controller");
   }
 
   function start(): void {

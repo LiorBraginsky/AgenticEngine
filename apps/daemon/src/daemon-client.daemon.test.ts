@@ -98,7 +98,7 @@ test("routes with path parameters, a query route and a 204 route", async () => {
 
   const forget = await client.send("memory.forget", { body: { target_type: "fact", fact_id: ids.fact, reason: "hatch-forget" } });
   expect(forget).toMatchObject({ kind: "response", status: 204, ok: true });
-  if (forget.kind === "response") expect(parseReply("memory.forget", forget.status, undefined)).toEqual({ ok: true, data: undefined });
+  if (forget.kind === "response") expect(parseReply("memory.forget", forget.status, undefined)).toStrictEqual({ ok: true, data: undefined });
 });
 
 test("a wrong token is a 401, a refused parameter sends nothing, a closed port is network", async () => {

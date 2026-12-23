@@ -1,5 +1,6 @@
 import type { PresenceState } from "../presence/state.js";
 import { createSerial } from "../settings/api.js";
+import { background } from "../lifecycle/background.js";
 
 export const ORB_LABEL = "orb";
 export const EV_ORB_STATE = "orb-state";
@@ -77,7 +78,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let wanted = false;
   let held: Promise<OrbSpot | null> | undefined;
   const serial = createSerial();
-  const queue = (job: () => Promise<void>): Promise<void> => serial(job).catch(() => {});
+  const queue = (job: () => Promise<void>): void => background(serial(job), "palette/corner-orb");
   const put = async (spot: OrbSpot): Promise<void> => {
     const at = windowAt(spot.centre);
     place = spot.place;
@@ -88,7 +89,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   const hideNow = (): void => {
     if (!visible) return;
     visible = false;
-    void queue(() => deps.hide());
+    queue(() => deps.hide());
   };
   return {
     get visible() {
@@ -105,7 +106,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       }
       visible = true;
       const mine = held;
-      void queue(async () => {
+      queue(async () => {
         const spot = await mine;
         if (!visible || held !== mine) return;
         if (spot) return put(spot);
@@ -120,7 +121,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
         hideNow();
         return;
       }
-      void queue(async () => {
+      queue(async () => {
         if ((await mine) !== null || held !== mine) return;
         held = undefined;
         hideNow();
@@ -131,10 +132,12 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       wanted = true;
       if (!deps.enabled()) return Promise.resolve();
       visible = true;
-      return queue(async () => {
+      const placed = serial(async () => {
         const s = await spot;
         if (s !== null && visible && held === spot) await put(s);
       });
+      background(placed, "palette/corner-orb");
+      return placed.catch(() => {});
     },
     standDown() {
       wanted = false;

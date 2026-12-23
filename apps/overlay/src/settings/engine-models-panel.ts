@@ -2,6 +2,7 @@ import { loadEngineModels, removeEngineModel, requestEngineDownload, type Engine
 import { mountCatalogBrowser } from "./catalog-browser.js";
 import { h } from "./dom.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
+import { background } from "../lifecycle/background.js";
 
 export interface EngineModelsPanelDeps {
   api: SettingsApiDeps;
@@ -34,7 +35,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   browseButton.addEventListener("click", () => {
     browsing = !browsing;
     draw();
-    if (browsing) void browser.search("");
+    if (browsing) background(browser.search(""), "settings/engine-models-panel");
   });
 
   const busy = (v: EngineModelsView): boolean => Object.values(v.states).some((s) => s.state === "queued" || s.state === "downloading");
@@ -46,7 +47,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     draw();
     if (finished) deps.onInstalled();
     cancel?.();
-    cancel = busy(next) ? schedule(() => void load()) : null;
+    cancel = busy(next) ? schedule(() => background(load(), "settings/engine-models-panel")) : null;
   };
 
   async function load(): Promise<void> {
@@ -83,13 +84,13 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       status.push(h("span", { className: "vm-ok", text: inUse && deps.manage === true ? "✓ In use" : "✓ In Engine" }));
       if (deps.manage === true && !inUse) {
         const b = h("button", { className: "secondary", text: "Remove", attrs: { type: "button", "data-action": "engine-remove", "data-model": m.id } });
-        b.addEventListener("click", () => void remove(m.id));
+        b.addEventListener("click", () => background(remove(m.id), "settings/engine-models-panel"));
         status.push(b);
       }
     } else {
       if (st?.state === "failed") status.push(h("span", { className: "error", attrs: { "data-note": "failed" }, text: st.detail }));
       const b = h("button", { className: "secondary", text: st?.state === "failed" ? "Try again" : "Download", attrs: { type: "button", "data-action": "engine-download", "data-model": m.id } });
-      b.addEventListener("click", () => void download(m.id));
+      b.addEventListener("click", () => background(download(m.id), "settings/engine-models-panel"));
       status.push(b);
     }
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-state": st?.state ?? "missing" } }, [
@@ -120,7 +121,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
 
   return {
     el,
-    refresh: () => void load(),
+    refresh: () => background(load(), "settings/engine-models-panel"),
     destroy(): void {
       destroyed = true;
       cancel?.();

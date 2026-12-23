@@ -69,7 +69,7 @@ describe("starting a step", () => {
   test("an allowed step starts and counts an attempt; a second start of it, or of another beside it, does nothing", () => {
     allow(at("demo"));
     const [first, second] = [queue(), queue()];
-    expect(gate.start(task, first, as(command), NOW)).toStrictEqual({ do: "run", action: command() });
+    expect(gate.start(task, first, as(command), NOW)).toStrictEqual({ do: "run", action: command(), target });
     expect(states(first)).toMatchObject({ task: "working", step: "started", attempts: 1 });
     expect([start(first, command), start(second, command)]).toStrictEqual(["not_ready", "not_ready"]);
     expect(states(first).attempts).toBe(1);
@@ -394,7 +394,7 @@ describe("a step found started after a crash", () => {
     allow(at("demo"));
     const n = queue();
     start(n, command);
-    expect(gate.startAgain(task, n, as(command), NOW)).toStrictEqual({ do: "run", action: command(), targetChanged: false });
+    expect(gate.startAgain(task, n, as(command), NOW)).toStrictEqual({ do: "run", action: command(), target, targetChanged: false });
     expect(states(n)).toMatchObject({ step: "started", attempts: 2 });
     target = "changed since the start";
     for (const attempt of [3, 4]) {

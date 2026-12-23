@@ -53,7 +53,8 @@ export function answerProblem(
 const WrittenCall = z.object({ name: z.string().optional(), tool: z.string().optional(), function: z.object({ name: z.string() }).optional().catch(undefined) });
 
 function isWrittenCall(text: string, toolNames: readonly string[]): boolean {
-  if (/<(tool_call|function_call)>\s*[[{<]/.test(text)) return true;
+  const tagged = [...text.matchAll(/<(tool_call|function_call)>\s*([[{<][\s\S]*?)(?:<\/\1>|$)/g)].map((m) => m[2]!);
+  if (tagged.some((body) => toolNames.some((name) => new RegExp(`\\b${RegExp.escape(name)}\\b`).test(body)))) return true;
   const fenced = [...text.matchAll(/```\w*\s*([\s\S]*?)```/g)].map((m) => m[1]!);
   const last = /^[[{][\s\S]*$/m.exec(text)?.[0];
   return [text, ...fenced, ...(last === undefined ? [] : [last])].some((part) => namesTool(part, toolNames));

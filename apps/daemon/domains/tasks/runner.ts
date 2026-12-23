@@ -173,7 +173,7 @@ export class TaskRunner {
     if (release === undefined) return false;
     try {
       if (signal.aborted) return false;
-      if (this.log.openStep(taskId) !== undefined) return true;
+      if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
       return await this.callModel(taskId, client, signal);
     } finally {
       release();

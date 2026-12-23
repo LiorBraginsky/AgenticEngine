@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TaskMode } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { Action } from "./decide.js";
@@ -82,7 +83,8 @@ function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: bo
   const changes: string[] = [];
   let clock = 1_800_000_000_000;
   const { local, ...options } = over;
-  const gate = new Gate({ store, mode: () => "auto", around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const gateIn = (mode: TaskMode): Gate => new Gate({ store, mode: () => mode, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const gate = gateIn("auto");
   const client: ModelClient = {
     ref: { provider: "fake", model: "m", ...(local ? { local: true } : {}) },
     capabilities: { tools: true, streaming: true, promptCaching: false },
@@ -127,7 +129,7 @@ function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: bo
     runner.wake(id);
   };
   const output = (id: string, n: number): string | undefined => readStepText(store.step(id, n)!.output)?.text;
-  return { db, store, runner, options: all, answer, output, client, requests, naps, changes, start, settled, shape, clock: () => clock };
+  return { db, store, runner, options: all, bypass: gateIn("bypass"), answer, output, client, requests, naps, changes, start, settled, shape, clock: () => clock };
 }
 
 test("the model asks for a tool, gets its result, and its last answer ends the task", async () => {
@@ -452,7 +454,7 @@ test("a local model gets one background call at a time, and none while the conve
 });
 
 test("a report that only speaks about tool calls is a report", async () => {
-  const report = 'Models write <tool_call> tags, or JSON:\n```json\n{"name":"weather"}\n```';
+  const report = 'Models write <tool_call>{"name":"get_weather"}</tool_call> tags, or JSON:\n```json\n{"name":"weather"}\n```';
   const t = setup([text(report)]);
   expect(await t.settled(t.start())).toMatchObject({ status: "done", result: report });
 });
@@ -480,6 +482,79 @@ test("words of the person that wait for a card are not sent, also after Stop and
   t.runner.message(id, { text: "go on" });
   expect((await t.settled(id)).status).toBe("waiting");
   expect(t.requests).toEqual([]);
+});
+
+test("a denied message neither replaces the final answer nor hides what the person asked before it", async () => {
+  const called = gate();
+  const go = gate();
+  const asked = gate();
+  const goOn = gate();
+  const held = (started: { open(): void }, until: Promise<void>, answer: string): Reply =>
+    async function* () {
+      started.open();
+      await until;
+      yield* text(answer);
+    };
+  const t = setup([held(called, go.opened, "one"), held(asked, goOn.opened, "two"), text("three")]);
+  const deny = (id: string): void => {
+    const n = t.store.addStep(id, { kind: "user", status: "queued", said: { text: "from a page" } }, t.clock())!;
+    const start = { kind: "start", starts: "message", text: "from a page", folder: null, outsideText: true } as const;
+    expect(t.bypass.start(id, n, () => ({ action: start, target: "" }), t.clock())).toEqual({ do: "waiting" });
+    t.answer(id, n, "deny");
+  };
+  const id = t.start();
+  await called.opened;
+  deny(id);
+  go.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "one" });
+  expect(t.requests).toHaveLength(1);
+
+  t.runner.message(id, { text: "more" });
+  await asked.opened;
+  deny(id);
+  expect(t.store.task(id)?.status).toBe("working");
+  goOn.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "two" });
+  expect(t.requests[1]!.messages.at(-1)).toEqual({ role: "user", content: "more" });
+});
+
+test("a new message to a stopped task cancels the actions that had not begun; Continue alone runs them", async () => {
+  for (const said of ["do not send the second", undefined]) {
+    const running = gate();
+    let sent = 0;
+    const slow = tool("slow", untilAborted("late", running.open));
+    const send = tool("send", () => Promise.resolve({ text: `${++sent}` }), { afterCrash: "leave" });
+    const both = [...call("send", {}, "c0").slice(0, 1), ...call("slow", {}, "c1").slice(0, 1), ...call("send", { n: 2 }, "c2")];
+    const quick = { ...slow, afterCrash: "leave" as const };
+    const t = setup([both, text("ok")], { tools: () => [quick, send] });
+    const id = t.start();
+    await running.opened;
+    t.runner.stop(id);
+    if (said === undefined) t.runner.resume(id);
+    else t.runner.message(id, { text: said });
+    expect((await t.settled(id)).status).toBe("done");
+    expect(sent).toBe(said === undefined ? 2 : 1);
+    expect(t.output(id, 5)).toStartWith(said === undefined ? "2" : "Not run");
+  }
+});
+
+test("a task whose start the person did not allow cannot be continued", async () => {
+  const t = setup([]);
+  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "brief" }, t.clock());
+  t.db.query("UPDATE task_steps SET answer = 'deny'").run();
+  t.db.query("UPDATE tasks SET status = 'stopped'").run();
+  expect(t.runner.resume(id)).toBe(false);
+  expect(t.store.task(id)?.status).toBe("stopped");
+});
+
+test("the addresses a tool found are kept beside its text", async () => {
+  const search = tool("read", () => Promise.resolve({ text: "x".repeat(60_000), urls: ["https://a.example/"] }));
+  const t = setup([call("read"), text("ok")], { tools: () => [search] });
+  const id = t.start();
+  await t.settled(id);
+  const kept = readStepText(t.store.step(id, 3)!.output)!;
+  expect(kept.urls).toEqual(["https://a.example/"]);
+  expect(kept.text).toEndWith("[the last 10000 characters were not kept]");
 });
 
 test("words that need a card and have none yet fail the task instead of reaching the model", async () => {

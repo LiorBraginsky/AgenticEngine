@@ -143,6 +143,7 @@ describe("kill -9 at each point where a task is saved, then a start on the same 
     expect(end.task).toMatchObject({ status: "done", result: "the report", reason: null });
     expect(end.steps).toEqual(steps);
     expect(end.did).toEqual(did);
+    expect(end.written).toBe(JSON.stringify({ text: point === "write" ? "Done." : "written" }));
     expect(readFileSync(join(dir, "report.txt"), "utf8")).toBe("report");
   }, 30_000);
 

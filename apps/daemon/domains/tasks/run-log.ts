@@ -10,6 +10,7 @@ import type { TaskTool } from "./tool.js";
 const MAX_ATTEMPTS = 3;
 const MAX_PROBLEMS = 3;
 const MAX_SAME_CALLS = 5;
+const NOT_RUN = "Not run: the person stopped the task before this and then wrote a new message.";
 
 export type Begun = { do: "run"; action: Action; targetChanged: boolean } | { do: "closed" } | { do: "left" };
 
@@ -70,7 +71,8 @@ export class RunLog {
 
   answered(taskId: string, seen: number, answer: ModelAnswer, now: number): void {
     this.whileWorking(taskId, undefined, () => {
-      const late = this.db.query("UPDATE task_steps SET n = -n WHERE task_id = ? AND n > ?").run(taskId, seen).changes > 0;
+      const late = this.store.steps(taskId).some((s) => s.n > seen && s.answer !== "deny");
+      this.db.query("UPDATE task_steps SET n = -n WHERE task_id = ? AND n > ?").run(taskId, seen);
       const input = writeAnswerNote(answer);
       this.store.addStep(taskId, { kind: "model", status: "done", output: answer.text, modelRef: answer.modelRef, ...(input ? { input } : {}) }, now);
       const calls = answer.problem ? [] : answer.calls;
@@ -115,6 +117,7 @@ export class RunLog {
       .transaction(() => {
         const task = this.store.task(taskId);
         if (task?.status !== "stopped" && task?.status !== "failed" && !(task?.status === "working" && task.retryAt !== null)) return false;
+        if (this.store.step(taskId, 1)?.answer === "deny") return false;
         this.reopen(taskId, now);
         if (modelRef !== undefined) this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
         return true;
@@ -127,7 +130,13 @@ export class RunLog {
       .transaction(() => {
         const task = this.store.task(taskId);
         if (task === undefined) return false;
+        if (task.status === "stopped") {
+          this.db
+            .query("UPDATE task_steps SET status = 'done', output = ?, ended_at = ? WHERE task_id = ? AND kind = 'tool' AND status = 'queued'")
+            .run(writeStepText({ text: NOT_RUN }), now, taskId);
+        }
         if (task.status !== "working") this.reopen(taskId, now);
+        this.db.query("UPDATE tasks SET result = NULL WHERE id = ?").run(taskId);
         this.store.addStep(taskId, { kind: "user", status: "done", said }, now);
         if (task.status === "waiting") this.db.query("UPDATE tasks SET status = 'waiting' WHERE id = ?").run(taskId);
         return true;

@@ -188,8 +188,10 @@ describe("a proactive card, from offer to close (main.ts)", () => {
   }
 
   async function comesBack(e: Engine, main: Page): Promise<void> {
-    await poll(main);
-    await waitFor("the card sent again", () => tokens(e).length === 2 || undefined);
+    await waitFor("the card sent again", async () => {
+      if (tokens(e).length < 2) await poll(main);
+      return tokens(e).length === 2 || undefined;
+    });
     expect(tokens(e)[1]).not.toBe(tokens(e)[0]);
   }
 
@@ -316,11 +318,9 @@ describe("a proactive card, from offer to close (main.ts)", () => {
     const main = await openMain(e);
     await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
     const companion = main.locator("#companion");
-    await waitFor("the companion on screen", async () => {
-      if (await companion.isVisible()) return true;
-      await deliver(main, "voice-hotkey", null);
-      return undefined;
-    });
+    await settled(main);
+    await deliver(main, "voice-hotkey", null);
+    await companion.waitFor();
     await waitFor("the companion listening", async () => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined);
     e.handlers.set("plugin:window|current_monitor", () => RIGHT);
     pointerOn(e, LEFT);

@@ -290,9 +290,9 @@ function dropProactive(): void {
 }
 
 async function showWidgetWindow(): Promise<void> {
-  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
-  if (w === null) return;
   const gen = widgetGen;
+  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
+  if (w === null || gen !== widgetGen) return;
   if (!widgetPlaced || quickRef.current?.isPill === true) {
     widgetPlaced = true;
     try {
@@ -305,8 +305,8 @@ async function showWidgetWindow(): Promise<void> {
     }
   }
   await w.setAlwaysOnTop(true);
-  await w.show();
-  widgetVisible = true;
+  if (gen === widgetGen) await w.show();
+  if (gen === widgetGen) widgetVisible = true;
 }
 
 async function hideWidgetWindow(): Promise<void> {

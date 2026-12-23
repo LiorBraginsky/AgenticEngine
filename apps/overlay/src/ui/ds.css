@@ -40,7 +40,6 @@
   content: ""; position: absolute; top: 0; left: 12px; right: 0;
   height: 0.5px; background: var(--ds-line);
 }
-.ds-group-body .ds-group-body { background: transparent; box-shadow: none; border-radius: 0; }
 
 .ds-row {
   display: flex; align-items: center; gap: 10px;

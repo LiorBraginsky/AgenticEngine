@@ -1,7 +1,7 @@
 import "./platform/test-isolation-guard.js";
 export { TokenStore } from "./auth/token-store.js";
 export { isOriginAllowed } from "./http/origin.js";
-export { MAX_REPLY_BYTES, readCapped, type FetchFn } from "./http/read-capped.js";
+export { MAX_REPLY_BYTES, readCapped, readJsonBody, type FetchFn, type JsonBody } from "./http/read-capped.js";
 export { LOOPBACK_HOST, serve, type LoopbackServeOptions } from "./http/serve.js";
 export {
   CALLER_GUARDED_HOST,

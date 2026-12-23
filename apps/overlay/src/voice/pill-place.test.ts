@@ -47,3 +47,16 @@ test("a card goes under the pill only while the pill is in the top right", () =>
   expect(widgetTopFor(m, pill({ position: "bottom-left" }))).toBeUndefined();
   expect(widgetTopFor(m, pill({ position: "top-left" }))).toBeUndefined();
 });
+
+test("on a monitor to the left of the main one every place stays on that monitor", () => {
+  const left = { scaleFactor: 2, workArea: { position: { x: -2880, y: 50 }, size: { width: 2880, height: 1750 } } };
+  const x = (p: Partial<PillPref>): number => pillRect(left, pill(p)).x;
+  expect(x({ position: "top-left" })).toBe(-1440 + PILL_MARGIN);
+  expect(x({ position: "bottom-center" })).toBe(-1440 + (1440 - PILL_WIDTH) / 2);
+  expect(x({ position: "top-right" })).toBe(-PILL_WIDTH - PILL_MARGIN);
+  const custom = customFromPoint(left, "captions", -1000, 400);
+  expect(Math.abs(x({ position: "custom", custom }) - -1000)).toBeLessThanOrEqual(2);
+  expect(x({ position: "custom", custom: { x: 0, y: 0 } })).toBe(-1440);
+  expect(widgetTopFor(left, DEFAULT_APPEARANCE.pill)).toBe(25 + PILL_MARGIN + PILL_HEIGHT + 8);
+  expect(widgetTopFor(left, pill({ position: "top-left" }))).toBeUndefined();
+});

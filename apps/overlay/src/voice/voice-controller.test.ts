@@ -275,7 +275,13 @@ test("hush: playback stops now, the daemon is told, in-transit audio and caption
   const audio = (s: number[]) => t.fake.fire("message", { data: encodePcm16LE(Int16Array.from(s)) });
   t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
   audio([1, 2]);
+  t.players[0]!.pending = 500;
+  t.server({ type: "speak_text", turn_id: "t1", text: "A sentence not heard yet." });
+  expect(t.pendingTimers()).toBe(1);
   t.ctl.hush();
+  expect(t.pendingTimers()).toBe(0);
+  t.server({ type: "speak_text", turn_id: "t1", text: "A sentence still on its way." });
+  expect(t.pendingTimers()).toBe(0);
   expect(t.players[0]!.flushes).toBe(1);
   expect(t.fake.json().at(-1)).toEqual({ type: "playback_stopped" });
   audio([9, 9]);

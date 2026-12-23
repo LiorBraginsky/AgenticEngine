@@ -65,7 +65,7 @@ test("opens at the latest; scrolling to the top loads the older page once and ke
   expect(el.querySelector(".feed-older")?.textContent).toBe("Loading earlier messages…");
   conv.release();
   await settle();
-  expect(conv.asked).toEqual([undefined, "c40"]);
+  expect(conv.asked).toStrictEqual([undefined, "c40"]);
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
   const row = el.querySelector<HTMLElement>(`[data-key="${firstKey}"]`)!;
   const index = [...el.children].indexOf(row);
@@ -79,7 +79,7 @@ test("opens at the latest; scrolling to the top loads the older page once and ke
   el.scrollTop = 0;
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
-  expect(conv.asked).toEqual([undefined, "c40", "c10"]);
+  expect(conv.asked).toStrictEqual([undefined, "c40", "c10"]);
 });
 
 test("refresh with nothing new does not redraw; something new while reading older keeps the place", async () => {
@@ -156,16 +156,16 @@ test("an older page that fails: one quiet Retry row, no automatic retries; Retry
   expect(el.querySelectorAll(".feed-retry")).toHaveLength(1);
   scrollTo(el, 0);
   await settle();
-  expect(conv.asked).toEqual([undefined, "c40"]);
+  expect(conv.asked).toStrictEqual([undefined, "c40"]);
   el.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
   await settle();
-  expect(conv.asked).toEqual([undefined, "c40", "c40"]);
+  expect(conv.asked).toStrictEqual([undefined, "c40", "c40"]);
   expect(el.querySelector(".feed-retry")).not.toBeNull();
   conv.down = false;
   scrollTo(el, 200);
   scrollTo(el, 0);
   await settle();
-  expect(conv.asked).toEqual([undefined, "c40", "c40", "c40"]);
+  expect(conv.asked).toStrictEqual([undefined, "c40", "c40", "c40"]);
   expect(el.querySelector(".feed-retry")).toBeNull();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
 });
@@ -179,7 +179,7 @@ test("too few messages to scroll and the older load fails: it stops (no loop) an
   view = attachFeedView({ scroller: laidOut(), feed, now: () => NOW });
   view.render("bottom");
   await nextTask();
-  expect(conv.asked).toEqual([undefined, "c6"]);
+  expect(conv.asked).toStrictEqual([undefined, "c6"]);
   expect(scroller!.querySelector(".feed-retry")).not.toBeNull();
   conv.down = false;
   scroller!.querySelector<HTMLButtonElement>(".feed-retry-btn")!.click();
@@ -296,7 +296,7 @@ test("at the cap with a count that is not a multiple of the page: a refresh with
     const asked = conv.asked.length;
     await view.refresh();
     for (let i = 0; i < 20; i++) await settle();
-    expect(conv.asked.slice(asked)).toEqual([undefined]);
+    expect(conv.asked.slice(asked)).toStrictEqual([undefined]);
     expect(feed.messages().length).toBeLessThanOrEqual(MAX_FEED_MESSAGES);
   }
   expect(el.textContent).toContain("new 1");

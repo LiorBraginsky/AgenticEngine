@@ -314,7 +314,7 @@ test("after a restart the chat shows the last messages from the daemon, each wit
   const conv = fakeConversation(history(50));
   const { p } = setup({ feed: createConversationFeed({ loadPage: conv.loadPage }) });
   await settle();
-  expect(conv.asked).toEqual([undefined]);
+  expect(conv.asked).toStrictEqual([undefined]);
   expect(p.hasConversation()).toBe(true);
   p.handleKey({ key: "Enter" });
   await settle();

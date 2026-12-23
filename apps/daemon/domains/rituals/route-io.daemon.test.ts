@@ -77,3 +77,22 @@ test("every rituals route the overlay calls answers what ROUTE_IO declares", asy
   const after = (await call("rituals.view", "/rituals")) as RitualsView;
   expect(after.rituals).toHaveLength(0);
 });
+
+test("an unknown rituals path is 404 for every method, and a known one is 405 for a method it does not take", async () => {
+  const answer = async (method: string, path: string, body?: string): Promise<string> => {
+    const res = await fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body }) });
+    return `${method} ${path} ${res.status} ${await res.text()}`;
+  };
+  const unknown = "404 {\"error\":\"not_found\"}";
+  const wrongMethod = "405 {\"error\":\"method_not_allowed\"}";
+  for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
+    expect(await answer(method, "/rituals/no/such/path")).toBe(`${method} /rituals/no/such/path ${unknown}`);
+  }
+  for (const body of ["{}", "not json"]) {
+    expect(await answer("POST", "/commitments/a/b/c", body)).toBe(`POST /commitments/a/b/c ${unknown}`);
+  }
+  for (const path of [`/rituals/${ids.ritual}`, `/rituals/${ids.ritual}/delete`, `/rituals/runs/${ids.runA}/start`, `/commitments/${ids.done}`]) {
+    for (const method of ["GET", "DELETE"]) expect(await answer(method, path)).toBe(`${method} ${path} ${wrongMethod}`);
+  }
+  expect(await answer("DELETE", "/rituals")).toBe(`DELETE /rituals ${wrongMethod}`);
+});

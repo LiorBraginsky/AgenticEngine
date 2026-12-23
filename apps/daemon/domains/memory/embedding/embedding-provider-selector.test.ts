@@ -1,4 +1,7 @@
 import { test, expect, spyOn, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildEmbeddingProvider } from "./embedding-provider-selector.js";
 
 let saved: string | undefined;
@@ -34,7 +37,20 @@ test("unknown EMBEDDING_PROVIDER id => null + a loud console.error (never throws
 
 test("EMBEDDING_PROVIDER unset => defaults to local-wasm (construction only — no I/O, no download)", () => {
   delete process.env["EMBEDDING_PROVIDER"];
-  const provider = buildEmbeddingProvider({ dataDir: "/tmp/embedding-provider-selector-test" });
-  expect(provider).not.toBeNull();
-  expect(provider!.id).toBe("local-wasm");
+  const dataDir = mkdtempSync(join(tmpdir(), "embedding-provider-selector-"));
+  const autodownload = process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+  process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = "1";
+  const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in this test"));
+  try {
+    const provider = buildEmbeddingProvider({ dataDir });
+    expect(provider).not.toBeNull();
+    expect(provider!.id).toBe("local-wasm");
+    expect(network).not.toHaveBeenCalled();
+    expect(readdirSync(dataDir)).toEqual([]);
+  } finally {
+    network.mockRestore();
+    if (autodownload === undefined) delete process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+    else process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = autodownload;
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });

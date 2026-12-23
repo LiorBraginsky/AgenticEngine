@@ -324,6 +324,24 @@ test("readInjectableFacts: human-authored fact appears before machine fact in th
   store.close();
 });
 
+test("readInjectableFacts: the newest facts come first; facts of the same moment keep the order they were stored in", () => {
+  const { store } = freshStore();
+  const seed = (fact: string, derivedAt: number) => {
+    const id = store.insertFact(
+      { fact, canonical: fact, topics: [], provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" },
+      "test",
+    );
+    store.rawDb().query("UPDATE distilled_facts SET derived_at = ? WHERE id = ?").run(derivedAt, id);
+  };
+  seed("middle", 200);
+  seed("same moment, stored first", 300);
+  seed("same moment, stored second", 300);
+  seed("oldest", 100);
+  expect(store.readInjectableFacts(10).map((f) => f.fact)).toEqual(["same moment, stored first", "same moment, stored second", "middle", "oldest"]);
+  expect(store.readInjectableFacts(2).map((f) => f.fact)).toEqual(["same moment, stored first", "same moment, stored second"]);
+  store.close();
+});
+
 test("replaceProjection: readInjectableFacts LIMIT 20 returns the NEWEST facts in newest-first order (recency-inversion regression)", () => {
   const FACT_COUNT = 500;
   const SLICE_N = 20;
@@ -703,6 +721,12 @@ test("v2-02 fetchCandidates surfaces a contradicting fact carrying a DIFFERENT t
     fact: "User has 2 siblings", canonical: "user has 2 siblings family", provenance: "thread:t2",
     scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: ["relationships"],
   }, "smart-v2");
+  for (let i = 0; i < ALL_FACTS_CAP; i++) {
+    store.insertFact({
+      fact: `unrelated note ${i}`, canonical: `unrelated note ${i}`, provenance: "thread:t3",
+      scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: ["about-user"],
+    }, "smart-v2");
+  }
   const candidates = store.fetchCandidates("user has siblings family");
   const facts = candidates.map((c) => c.fact);
   expect(facts).toContain("User has 3 siblings");
@@ -1133,6 +1157,14 @@ test("hybrid-05: readArchiveMessagesByIds honors the correction COALESCE + tombs
   expect(rows.find((r) => r.id === b)?.role).toBe("assistant");
   expect(rows.every((r) => r.tombstoned === false)).toBe(true);
   expect(store.readArchiveMessagesByIds([])).toEqual([]);
+
+  store.rawDb().query(
+    "INSERT INTO mutations (id, target_message_id, kind, actor, replacement_content, authored_by, created_at) VALUES (?, ?, 'correction', 'user', ?, 'human', ?)",
+  ).run(crypto.randomUUID(), b!, "corrected B", 1);
+  new WriteGate(store, new RuleBasedScanner()).forget(a!, { actor: "user", authored_by: "human" });
+  const after = store.readArchiveMessagesByIds([a!, b!]);
+  expect(after.find((r) => r.id === a)).toMatchObject({ content: REDACTION_MARKER, tombstoned: true });
+  expect(after.find((r) => r.id === b)).toMatchObject({ content: "corrected B", tombstoned: false });
   store.close();
 });
 

@@ -126,10 +126,17 @@ await routed.json();
 declare const reply: Response;
 await reply.json();
 export const type = req.headers.get("content-type");
+declare const matched: Bun.BunRequest<"/a/:id">;
+await matched.text();
+const { body } = req;
+export const read = ({ json }: Request) => json;
+export const generic = <T extends Request>(r: T) => r.text();
+export const { headers } = req;
+export const { status } = reply;
 `;
 
   test("every other way to read a request is reported; a reply and the headers are not", async () => {
-    expect(await body(CODE)).toEqual([2, 3, 4, 5, 8]);
+    expect(await body(CODE)).toEqual([2, 3, 4, 5, 8, 13, 14, 15, 16]);
   });
 
   test("the reader itself and tests are left alone", async () => {
@@ -148,8 +155,10 @@ brain.requests[before]!.system;
 model.chats()[before];
 bodies.at(-1);
 model.bodies().at(-1);
+requests!.at(-1);
+(model.requests as unknown[])[before];
 `, TEST_FILE),
-    ).toEqual([1, 2, 3, 4, 5]);
+    ).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   test("a request of a fixed place, one found by its turn and other lists are not", async () => {

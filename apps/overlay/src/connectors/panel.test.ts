@@ -417,6 +417,17 @@ test("an unknown error_kind (a newer daemon) falls back to the generic hint; nee
   expect(q(n, ".cx-hint").textContent).toBe(ERROR_HINTS["auth"]!);
 });
 
+test("a sign-in that could not be read is explained in the row, next to the Sign in button", async () => {
+  const why = "the saved sign-in could not be read; sign in again";
+  const d = fakeDaemon();
+  d.state.connectors = [{ ...weather, status: "needs_auth", error: why, error_kind: "auth", tools: [] }];
+  const el = mount(d);
+  await waitFor(() => el.querySelector(".cx-connector") !== null);
+  const row = q<HTMLElement>(el, ".cx-connector");
+  expect(q(row, ".cx-error").textContent).toBe(why);
+  expect(q(row, ".cx-signin").textContent).toBe("Sign in");
+});
+
 test("Check again posts /check, shows Checking… meanwhile, then re-renders the row from the reply and says the result", async () => {
   let release: (r: Response) => void = () => {};
   const d = fakeDaemon({ "POST /connectors/weather/check": () => new Promise<Response>((r) => { release = r; }) as unknown as Response });

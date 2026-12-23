@@ -32,7 +32,7 @@ export interface ConversationFeed {
   loadLatest(): Promise<FeedLoad>;
   loadOlder(): Promise<FeedLoad>;
   reread(): Promise<FeedLoad>;
-  storedIds(): ReadonlySet<string>;
+  storedIds(before?: number): ReadonlySet<string>;
   appendLive(role: FeedRole, text: string, storedBefore?: ReadonlySet<string>): void;
   trim(): boolean;
   clear(): void;
@@ -227,7 +227,7 @@ export function createConversationFeed(deps: FeedDeps): ConversationFeed {
     return olderRun;
   }
 
-  const storedIds = (): ReadonlySet<string> => new Set(stored.map((s) => s.id));
+  const storedIds = (before = Infinity): ReadonlySet<string> => new Set(stored.filter((s) => s.at < before).map((s) => s.id));
 
   function appendLive(role: FeedRole, text: string, storedBefore = storedIds()): void {
     const t = text.trim();

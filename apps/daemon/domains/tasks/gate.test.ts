@@ -376,8 +376,21 @@ describe("a step found started after a crash", () => {
     allow(at("demo"));
     const n = queue();
     start(n, command);
-    expect(gate.startAgain(task, n, as(command), NOW)).toStrictEqual({ do: "run", action: command() });
+    expect(gate.startAgain(task, n, as(command), NOW)).toStrictEqual({ do: "run", action: command(), targetChanged: false });
     expect(states(n)).toMatchObject({ step: "started", attempts: 2 });
+    target = "changed since the start";
+    for (const attempt of [3, 4]) {
+      expect(gate.startAgain(task, n, as(command), NOW)).toMatchObject({ do: "run", targetChanged: true });
+      expect(states(n).attempts).toBe(attempt);
+    }
+  });
+
+  test("a target is compared with what it was at the start also after a card", () => {
+    const n = queue("write_file");
+    start(n, write);
+    press("always");
+    start(n, write);
+    expect(gate.startAgain(task, n, as(write), NOW)).toMatchObject({ do: "run", targetChanged: false });
   });
 
   test("becomes unknown when Bypass was switched off or its one permission is used up", () => {

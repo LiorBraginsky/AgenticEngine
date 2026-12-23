@@ -22,15 +22,16 @@ export interface GateDeps {
   around: () => Surroundings;
 }
 
-export type Started = { do: "run"; action: Action } | { do: "waiting" | "refused" | "unknown" | "not_ready" };
+export type Started = { do: "run"; action: Action } | { do: "waiting" | "refused" | "not_ready" };
+export type Restarted = { do: "run"; action: Action; targetChanged: boolean } | { do: "unknown" | "not_ready" };
 export type AnswerRefusal = "not_found" | "not_waiting" | "changed" | "not_offered";
 export type Answered = { ok: true; allowTool?: { connectorId: string; tool: string } } | { ok: false; error: AnswerRefusal };
 
 export const DENIED = "The person did not allow this.";
 export const INTERRUPTED = "Interrupted, and it is not known whether it finished. Check the state before trying again.";
 
-function hashOf(step: TaskStep, target: string, saved: SavedAsk): string {
-  const stored = readAsk(writeAsk({ ...saved, given: [] }));
+function hashOf(step: TaskStep, target: string, saved: SavedAsk | null): string {
+  const stored = saved === null ? null : readAsk(writeAsk({ ...saved, given: [] }));
   const call = [step.taskId, step.n, step.name, step.input, target, stored];
   return createHash("sha256").update(JSON.stringify(call)).digest("hex");
 }
@@ -47,10 +48,10 @@ export class Gate {
     return this.deps.store.db.transaction((): Started => this.startNow(taskId, n, prepare, now)).immediate();
   }
 
-  startAgain(taskId: string, n: number, prepare: Prepare, now: number): Started {
+  startAgain(taskId: string, n: number, prepare: Prepare, now: number): Restarted {
     const { store, mode } = this.deps;
     return store.db
-      .transaction((): Started => {
+      .transaction((): Restarted => {
         const step = store.step(taskId, n);
         if (store.task(taskId)?.status !== "working" || step?.status !== "started") return { do: "not_ready" };
         const prepared = prepare(step);
@@ -58,8 +59,9 @@ export class Gate {
           this.finish(step, "unknown", INTERRUPTED, now);
           return { do: "unknown" };
         }
-        this.markStarted(step);
-        return { do: "run", action: prepared.action };
+        const targetChanged = step.askHash !== hashOf(step, prepared.target, null);
+        this.markStarted(step, step.askHash);
+        return { do: "run", action: prepared.action, targetChanged };
       })
       .immediate();
   }
@@ -118,7 +120,7 @@ export class Gate {
       }
     }
     if (step.kind === "user") store.db.query("UPDATE task_steps SET status = 'done', ended_at = ? WHERE task_id = ? AND n = ?").run(now, taskId, n);
-    else this.markStarted(step);
+    else this.markStarted(step, hashOf(step, prepared.target, null));
     return { do: "run", action: prepared.action };
   }
 
@@ -163,8 +165,10 @@ export class Gate {
       .run(status, writeStepText({ text }), now, step.taskId, step.n);
   }
 
-  private markStarted(step: TaskStep): void {
-    this.deps.store.db.query("UPDATE task_steps SET status = 'started', attempts = attempts + 1 WHERE task_id = ? AND n = ?").run(step.taskId, step.n);
+  private markStarted(step: TaskStep, hash: string | null): void {
+    this.deps.store.db
+      .query("UPDATE task_steps SET status = 'started', attempts = attempts + 1, ask_hash = ? WHERE task_id = ? AND n = ?")
+      .run(hash, step.taskId, step.n);
   }
 
   private setTask(id: string, status: TaskStatus, now: number): void {

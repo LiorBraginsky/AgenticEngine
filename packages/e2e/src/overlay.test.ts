@@ -570,7 +570,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("the picked corner saved", () => (settingsJson(e).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" || undefined);
   }, T);
 
-  test("the palette's orb hangs over its top-right corner in a window of its own, and leaves with the palette", async () => {
+  test("with no orb on screen, the palette's orb floats above it in a window of its own, and leaves with the palette", async () => {
     const e = await start();
     twoMonitors(e);
     e.handlers.set("plugin:window|outer_size", () => ({ width: 1500, height: 948 }));
@@ -586,14 +586,21 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
     await waitFor("the orb window shown", () => shows() > 0 || undefined);
     const at = e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "orb").map((c) => findXY(c.args.value)).at(-1)!;
-    expect(at).toEqual({ x: 2000 + 750 - 21 - 62, y: 100 + 17 - 62 });
+    expect(at).toEqual({ x: 2000 + 375 - 112, y: 100 - 58 - 112 });
     const told = e.calls.findIndex((c) => c.args["event"] === "orb-state");
     const shown = e.calls.findIndex((c) => c.cmd === "plugin:window|show" && c.args["label"] === "orb");
     expect(told).toBeGreaterThanOrEqual(0);
     expect(told).toBeLessThan(shown);
 
+    const look = (mode: string): Promise<void> => main.evaluate((m) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("presence-pref", { mode: m, character: "ember" }), mode);
+    await look("voice-only");
+    await waitFor("no orb with voice only", () => hides() > 0 || undefined);
+    const [shownBefore, hiddenBefore] = [shows(), hides()];
+    await look("orb");
+    await waitFor("the orb back with its look", () => shows() > shownBefore || undefined);
+
     await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("panel-hidden", null));
-    await waitFor("the orb window hidden", () => hides() > 0 || undefined);
+    await waitFor("the orb window hidden", () => hides() > hiddenBefore || undefined);
   }, T);
 
   test("the companion: a click closes and reopens the mic; it tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {

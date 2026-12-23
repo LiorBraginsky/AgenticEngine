@@ -1,3 +1,4 @@
+import "./test-isolation-guard.js";
 export type Stdio = "pipe" | "ignore";
 
 export type ChildProcess<In extends Stdio = Stdio, Out extends Stdio = Stdio, Err extends Stdio = Stdio> = Bun.Subprocess<In, Out, Err>;

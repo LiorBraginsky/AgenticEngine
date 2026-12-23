@@ -79,7 +79,6 @@ function unitEdges(input: MapInput, processes: readonly string[]): { imports: Ma
 
 const PATH_JOINS = new Set(["resolve", "join"]);
 const SPAWN_CALLS = new Set(["spawn", "spawnSync", "execFile", "runProcess", "startProcess"]);
-export const PATH_CALLS: ReadonlySet<string> = new Set([...PATH_JOINS, ...SPAWN_CALLS]);
 
 function pathModuleNames(file: ts.SourceFile): Set<string> {
   const names = new Set(["path"]);

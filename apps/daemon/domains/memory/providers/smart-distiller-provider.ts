@@ -1,4 +1,4 @@
-import type { MemoryProvider, DistilledFact, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
+import type { MemoryProvider, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
@@ -13,23 +13,6 @@ export const SMART_DIGEST_MAX_MSGS_PER_THREAD = 50;
 const RETRIEVE_SLICE_N = 20;
 
 const FORGOTTEN_NUDGE_MAX = 10;
-
-export const SMART_SYSTEM_PROMPT = `You are a memory distiller. Your job is to extract and deduplicate the key facts from the user's conversation archive.
-
-Output ONLY a JSON array (no prose, no fences). Each element must be an object with exactly these fields:
-- "fact": a concise, self-contained statement of the fact (non-empty string)
-- "provenance": the messages.id or comma-joined ids the fact was derived FROM (must appear in the digest as [role|<id>] lines)
-- "expiry": null, or a Unix epoch ms when the fact becomes stale
-- "confidence": a number in [0, 1] indicating certainty
-
-Rules:
-- Deduplicate: one canonical fact per piece of information; cite all source threads in provenance.
-- Compute counts and aggregates at distill time (e.g., "User has had 3 conversations").
-- Set expiry:null unless the fact is clearly time-bound.
-- Never output prose, markdown, or code fences — only the bare JSON array.
-- If no facts are extractable, output [].
-- Emit facts in order from most recent / most relevant to least recent, so that the most useful facts appear first.
-- Write each "fact" in the SAME language the user used in the conversation (e.g. a Ukrainian conversation yields a Ukrainian "fact"); do not translate the user's language into English.`;
 
 export const SMART_DELTA_SYSTEM_PROMPT = `You are an incremental memory distiller. You will receive:
 1. A NEW TAIL: the recent messages from a conversation thread.
@@ -76,46 +59,6 @@ export interface DigestResult {
   empty: boolean;
 }
 
-export function buildDigest(store: MemoryStore): DigestResult {
-  const threads = store.listThreads();
-  const parts: string[] = [];
-  const M = SMART_DIGEST_MAX_MSGS_PER_THREAD;
-
-  for (const { thread_id } of threads) {
-    const allMessages = store.readThreadMessagesForDistill(thread_id);
-
-    const filtered = allMessages.filter(
-      (m) =>
-        m.content !== REDACTION_MARKER &&
-        !store.isMessageQuarantined(m.id) &&
-        !store.isFactTombstoned(m.id),
-    );
-
-    if (filtered.length === 0) continue;
-
-    let slice = filtered;
-    if (filtered.length > M) {
-      console.warn(
-        `[smart-distiller] thread ${thread_id}: ${filtered.length} messages exceeds limit ${M}; ` +
-          `truncating to the last ${M} messages. Some older messages will not be distilled this run.`,
-      );
-      slice = filtered.slice(-M);
-    }
-
-    const lines: string[] = [`=== thread ${thread_id} ===`];
-    for (const m of slice) {
-      lines.push(`[${m.role}|${m.id}] ${m.content}`);
-    }
-    parts.push(lines.join("\n"));
-  }
-
-  if (parts.length === 0) {
-    return { text: "", empty: true };
-  }
-
-  return { text: parts.join("\n\n"), empty: false };
-}
-
 export function extractJsonArray(raw: string): string {
   const trimmed = raw.trim();
   const first = trimmed.indexOf("[");
@@ -124,54 +67,6 @@ export function extractJsonArray(raw: string): string {
     return trimmed.slice(first, last + 1);
   }
   return trimmed;
-}
-
-export function parseFacts(raw: string): DistilledFact[] {
-  const cleaned = extractJsonArray(raw);
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch (e) {
-    throw new SmartDistillError(
-      `[smart-distiller] LLM response is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-
-  if (!Array.isArray(parsed)) {
-    throw new SmartDistillError(
-      `[smart-distiller] LLM response is not a JSON array; got: ${typeof parsed}`,
-    );
-  }
-
-  const facts: DistilledFact[] = [];
-
-  for (const item of parsed) {
-    if (typeof item !== "object" || item === null) continue;
-
-    const obj = item as Record<string, unknown>;
-
-    if (typeof obj["fact"] !== "string" || obj["fact"].trim() === "") continue;
-
-    if (typeof obj["provenance"] !== "string" || obj["provenance"].trim() === "") continue;
-
-    const expiry = obj["expiry"];
-    if (expiry !== null && typeof expiry !== "number") continue;
-
-    if (typeof obj["confidence"] !== "number") continue;
-    const confidence = Math.min(1, Math.max(0, obj["confidence"]));
-
-    facts.push({
-      fact: obj["fact"],
-      provenance: obj["provenance"],
-      scope: "cross-thread",
-      expiry: expiry as number | null,
-      confidence,
-      authored_by: "machine",
-    });
-  }
-
-  return facts;
 }
 
 export function parseOps(raw: string): FactOp[] {

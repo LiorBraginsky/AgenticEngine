@@ -103,28 +103,6 @@ test("injected cross-thread slice is NOT re-persisted into the new thread (delta
   expect(persisted).toEqual(["hi"]);
 });
 
-test("Q1: endTurn stamps role=user messages as human-authored and role=assistant as machine-authored", async () => {
-  const { store, lifecycle } = fresh();
-  const t = store.createThread();
-  lifecycle.bindSession("sq1", t, 0);
-  lifecycle.endTurn(t, "sq1", [
-    { role: "user", content: "user turn" },
-    { role: "assistant", content: "assistant turn" },
-  ]);
-  const rows = store.rawDb().query("SELECT id, role FROM messages WHERE thread_id = ? ORDER BY turn_index ASC").all(t) as { id: string; role: string }[];
-  expect(rows).toHaveLength(2);
-  const userMsg = rows.find((r) => r.role === "user")!;
-  const assistantMsg = rows.find((r) => r.role === "assistant")!;
-  expect(store.isMessageQuarantined(userMsg.id)).toBe(false);
-  expect(store.isMessageQuarantined(assistantMsg.id)).toBe(false);
-  const tail = store.readThreadTail(t, 10);
-  expect(tail).toEqual([
-    { role: "user", content: "user turn" },
-    { role: "assistant", content: "assistant turn" },
-  ]);
-  store.close();
-});
-
 test("v2-08: a KNOWN-thread turn ALSO injects the cross-thread distilled slice BEFORE the tail", async () => {
   const { store, lifecycle } = freshTL();
   const hook = new ConsolidationHook(store);

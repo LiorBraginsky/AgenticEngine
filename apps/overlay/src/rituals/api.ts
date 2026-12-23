@@ -1,7 +1,6 @@
 import { createDaemonClient, type Sent } from "@agentic/daemon-client";
 import { RitualStartReply as StartReply, RitualsViewSchema, type RitualsView, type RitualView } from "@agentic/contracts";
 
-export { RitualsViewSchema } from "@agentic/contracts";
 export type { CommitmentView, RitualsView, RitualView } from "@agentic/contracts";
 
 export interface RitualsApiDeps {

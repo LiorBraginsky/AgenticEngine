@@ -1,1 +1,1 @@
-export { ALLOWED_ORIGINS, isOriginAllowed } from "@agentic/kernel";
+export { isOriginAllowed } from "@agentic/kernel";

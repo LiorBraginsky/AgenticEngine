@@ -130,6 +130,7 @@ describe("the secret scans", () => {
         stderr: "pipe",
       });
       expect(proc.stderr.toString()).toBe("");
+      if (proc.exitCode === null) throw new Error(`the scan step was killed by ${proc.signalCode}`);
       return proc.exitCode;
     };
     const scan = (stepName: string, eventName: "pull_request" | "push"): string[] => {

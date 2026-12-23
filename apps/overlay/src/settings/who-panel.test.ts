@@ -90,3 +90,10 @@ test("the reply is checked: unknown or broken entries are dropped, a null voice 
   expect(v?.voice.tts).toEqual({ uk: "a" });
   expect(parseTurnsView({ whoAnswers: null, voice: { stt: "s", tts: null }, recentTurns: [] })).toBeNull();
 });
+
+test("the full log is named inside Engine's data folder, wherever that folder is", async () => {
+  mount(engine({ whoAnswers: null, voice, recentTurns: [] }).api);
+  await panel!.refresh();
+  expect(host.textContent).toContain("Full log: logs/turns.log in Engine's data folder");
+  expect(host.textContent).not.toContain("~/");
+});

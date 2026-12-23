@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolveDataDir } from "@agentic/kernel";
 import { buildEmbeddingProvider, EmbeddingDrain, type EmbeddingProvider, MemoryStore } from "../domains/memory/index.js";
 
 export interface BackfillReport {
@@ -52,7 +51,7 @@ if (import.meta.main) {
   console.log("=== backfill-embeddings (ONE-TIME; hybrid-retrieval spec §3.3 D3c) ===");
   const argv = process.argv.slice(2);
   const dirIdx = argv.indexOf("--data-dir");
-  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : join(homedir(), ".agentic-engine");
+  const dataDir = dirIdx >= 0 ? argv[dirIdx + 1]! : resolveDataDir();
   console.log(`[backfill-embeddings] data dir: ${dataDir}`);
   const store = new MemoryStore({ dataDir });
   try {

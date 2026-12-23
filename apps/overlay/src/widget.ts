@@ -12,6 +12,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
+import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS } from "./widgets/events.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
@@ -44,15 +45,6 @@ import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type P
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-
-const EV_SHOW = "show-picker";
-const EV_RESULT = "picker-result";
-const EV_CANCEL = "picker-cancel";
-const EV_SHOW_TEXT = "show-text";
-const EV_TEXT_DISMISS = "text-dismiss";
-const EV_SHOW_LOADER = "show-loader";
-const EV_SHOW_STATUS = "show-status";
-const EV_SHOW_APP = "show-app";
 
 let currentMode: Exclude<RenderMode, "confirmation"> | "onboarding" | "proactive" | undefined;
 

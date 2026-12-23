@@ -1,0 +1,9 @@
+export const WIDGET_LABEL = "widget";
+export const EV_SHOW = "show-picker";
+export const EV_RESULT = "picker-result";
+export const EV_CANCEL = "picker-cancel";
+export const EV_SHOW_TEXT = "show-text";
+export const EV_TEXT_DISMISS = "text-dismiss";
+export const EV_SHOW_LOADER = "show-loader";
+export const EV_SHOW_STATUS = "show-status";
+export const EV_SHOW_APP = "show-app";

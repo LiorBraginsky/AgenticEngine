@@ -6,7 +6,7 @@ import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import type { WebSocketFactory } from "./ws/types.js";
+import { browserSocket } from "./ws/browser-socket.js";
 import type { ToolCallContext } from "./ws/session-client.js";
 import { ConnectionManager } from "./ws/connection-manager.js";
 import type { AppPayload, ColorSwatch } from "@agentic/protocol";
@@ -32,6 +32,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
+import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { choiceFromPayload, openMainWay, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
@@ -50,17 +51,7 @@ import { openLink } from "./connectors/connectors-api.js";
 
 const authToken = await readAuthToken();
 
-const factory: WebSocketFactory = (url, protocols) => {
-  const s = new WebSocket(url, protocols);
-  return {
-    send: (d) => s.send(d),
-    close: () => s.close(),
-    addEventListener: (t, cb) =>
-      s.addEventListener(t, (e) => cb({ data: (e as MessageEvent).data })),
-  };
-};
-
-const connection = new ConnectionManager(factory, authToken);
+const connection = new ConnectionManager(browserSocket, authToken);
 connection.connect();
 
 function getElement<T extends HTMLElement>(id: string): T {
@@ -239,16 +230,6 @@ async function hidePanel(): Promise<void> {
   await invoke("hide_panel");
   quickRef.current?.paletteHidden();
 }
-
-const WIDGET_LABEL = "widget";
-const EV_SHOW = "show-picker";
-const EV_RESULT = "picker-result";
-const EV_CANCEL = "picker-cancel";
-const EV_SHOW_TEXT = "show-text";
-const EV_TEXT_DISMISS = "text-dismiss";
-const EV_SHOW_LOADER = "show-loader";
-const EV_SHOW_STATUS = "show-status";
-const EV_SHOW_APP = "show-app";
 
 let activeCtx: ToolCallContext | undefined;
 let pickerSettled = false;

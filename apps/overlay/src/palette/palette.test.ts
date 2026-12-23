@@ -382,3 +382,21 @@ test("an answer equal to an old one still shows when history arrives during the 
   p.answer("Done.");
   expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["message 0", "Done.", "plan my day", "Done."]);
 });
+
+test("a turn asked outside the palette, brought by the daemon's page before it was recorded, is in the chat once", async () => {
+  const conv = fakeConversation(history(2));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  await feed.loadLatest();
+  p.turnStartedElsewhere();
+  conv.all.push(
+    { id: "u", role: "user", content: "plan my day", created_at: Date.now() },
+    { id: "a", role: "assistant", content: "Here is a plan.", created_at: Date.now() },
+  );
+  await feed.loadLatest();
+  p.record("plan my day", "Here is a plan.");
+  expect(feed.messages().map((m) => m.text)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
+  p.turnStartedElsewhere();
+  p.record("plan my day", "Here is a plan.");
+  expect(feed.messages().map((m) => m.text)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan.", "plan my day", "Here is a plan."]);
+});

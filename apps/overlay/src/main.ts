@@ -435,7 +435,7 @@ function submitText(
       pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
-  if (viaPalette) palette.requestStarted(text, spoken);
+  if (viaPalette) palette.requestStarted(text, spoken); else palette.turnStartedElsewhere();
 
   let shown: string | undefined;
   let recorded = false;

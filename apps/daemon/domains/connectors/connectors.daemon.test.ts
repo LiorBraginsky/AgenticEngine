@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
 import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
 import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
-import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { ModelEvent, ModelRequest } from "../models/index.js";
+import { DONE, startConnectorDaemon, waitFor } from "../../src/test-daemon.test-util.js";
 import { ConnectorManager } from "./manager.js";
 import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
 import { ALWAYS_SAVED_NOTE } from "./http-routes.js";
@@ -15,75 +15,26 @@ import { createMemoryConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_HTML, FIXTURE_SERVER_PATH } from "./fixtures/stdio-fixture-server.js";
 
 const ORIGIN = "tauri://localhost";
-type Server = { port?: number; stop(close?: boolean): Promise<void> };
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
-
-function scriptedModel(rounds: ModelEvent[][]) {
-  const requests: ModelRequest[] = [];
-  let i = 0;
-  const client: ModelClient = {
-    ref: { provider: "fake", model: "m" },
-    capabilities: { tools: true, streaming: true, promptCaching: false },
-    async *stream(req) {
-      requests.push(structuredClone(req));
-      for (const e of rounds[Math.min(i++, rounds.length - 1)]!) yield e;
-    },
-  };
-  return { client, requests };
-}
-
 async function boot(opts: { rounds?: ModelEvent[][]; claudeConfig?: string } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "connectors-daemon-"));
-  const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER, LLM_PROVIDER: process.env.LLM_PROVIDER };
-  process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.EMBEDDING_PROVIDER = "none";
-  process.env.LLM_PROVIDER = "mock";
-  const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: opts.claudeConfig ?? join(dataDir, "none.json") });
-  let port = 0;
-  const manager = new ConnectorManager({ store, port: () => port, toolsDeadlineMs: 10_000 });
-  const opened: string[] = [];
-  const model = scriptedModel(opts.rounds ?? [[{ type: "text", delta: "hi" }, DONE("end")]]);
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const provider = createBrainProvider({ modelClient: model.client, connectorToolPort: manager });
-  const { startDaemon } = await import("../../src/index.js");
-  const server: Server = startDaemon(0, provider, undefined, null, { connectors: { store, manager }, openLink: (u) => opened.push(u) });
-  port = server.port!;
+  const daemon = await startConnectorDaemon(dataDir, (port) => {
+    const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: opts.claudeConfig ?? join(dataDir, "none.json") });
+    return { store, manager: new ConnectorManager({ store, port, toolsDeadlineMs: 10_000 }) };
+  }, opts.rounds);
   cleanups.push(async () => {
-    await server.stop(true);
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
+    await daemon.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
-  const token = new TokenStore(dataDir).token();
-  const base = `http://127.0.0.1:${port}`;
-  const api = (path: string, init: RequestInit & { json?: unknown } = {}) => {
-    const headers = new Headers(init.headers);
-    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${token}`);
-    if (init.json !== undefined) headers.set("content-type", "application/json");
-    return fetch(`${base}${path}`, { ...init, headers, ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}) });
-  };
-  return { port, token, base, api, store, manager, opened, requests: model.requests };
+  return daemon;
 }
 
 const FIXTURE_BODY = { name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH] } };
-
-async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 8000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v !== undefined) return v;
-    if (Date.now() > deadline) throw new Error("condition not met before deadline");
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
 
 test("every /connectors route but the callback needs the token (401); a foreign Origin is 403; a foreign Host is 403", async () => {
   const d = await boot();

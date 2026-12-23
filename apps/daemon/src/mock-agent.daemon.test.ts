@@ -3,21 +3,14 @@ import { startDaemon } from "./index.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "@agentic/kernel";
+import { startTestDaemon, type TestDaemon } from "./test-daemon.test-util.js";
 
-let server: ReturnType<typeof startDaemon>;
+let server: TestDaemon["server"];
 let PORT: number;
 let token: string;
-let dataDir: string;
 
-beforeAll(() => {
-  dataDir = mkdtempSync(join(tmpdir(), "mock-agent-"));
-  process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.LLM_PROVIDER = process.env.LLM_PROVIDER ?? "mock";
-  process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  server = startDaemon(0);
-  PORT = server.port!;
-  token = new TokenStore(dataDir).token();
+beforeAll(async () => {
+  ({ server, port: PORT, token } = await startTestDaemon(mkdtempSync(join(tmpdir(), "mock-agent-")), { LLM_PROVIDER: process.env.LLM_PROVIDER ?? "mock" }, async () => startDaemon));
 });
 afterAll(() => server.stop(true));
 const ORIGIN = "tauri://localhost";

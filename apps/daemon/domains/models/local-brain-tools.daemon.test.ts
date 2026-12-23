@@ -2,15 +2,15 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "@agentic/kernel";
 import { _resetDetectedToolSupport, detectedToolSupport } from "./config.js";
+import { startSettingsDaemon, type TestDaemon } from "../../src/test-daemon.test-util.js";
 
 const ORIGIN = "tauri://localhost";
 const TOOL_MODEL = "gemma4:e4b";
 const PLAIN_MODEL = "plain-model:1b";
 
 let dataDir: string;
-let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
+let daemon: TestDaemon["server"];
 let ollama: ReturnType<typeof Bun.serve>;
 let token: string;
 let baseUrl: string;
@@ -58,17 +58,8 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${ollama.port}/v1`;
   const env: Record<string, string | undefined> = { ...process.env };
   for (const k of ["AGENTIC_MODEL_TOOLS", "AGENTIC_MODEL_FAST", "AGENTIC_MODEL_MEMORY", "AGENTIC_VOICE", "AGENTIC_PROVIDER_OLLAMA_PROFILE"]) delete env[k];
-  const saved = settings(TOOL_MODEL);
-  const { SettingsStore } = await import("../settings/store.js");
-  const { applySettingsUnderEnv } = await import("../settings/env-layer.js");
-  const store = new SettingsStore(dataDir);
-  const stored = store.save(saved);
-  if (!stored.ok) throw new Error("could not save the test settings");
   for (const k of ["LLM_PROVIDER", "AGENTIC_MODEL_BRAIN", "AGENTIC_PROVIDER_OLLAMA_BASE_URL"]) delete env[k];
-  const bootLayer = applySettingsUnderEnv(store.get(), env);
-  const { startDaemon } = await import("../../src/index.js");
-  daemon = startDaemon(0, undefined, undefined, null, { env, settings: store, bootLayer, keyStatus: () => "missing" });
-  token = new TokenStore(dataDir).token();
+  ({ server: daemon, token } = await startSettingsDaemon(dataDir, settings(TOOL_MODEL), env, { keyStatus: () => "missing" }));
 });
 
 afterAll(async () => {

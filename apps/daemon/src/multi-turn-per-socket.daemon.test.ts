@@ -3,23 +3,17 @@ import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { TokenStore } from "@agentic/kernel";
+import { startTestDaemon, type TestDaemon } from "./test-daemon.test-util.js";
 
 let dataDir: string;
-let server: ReturnType<typeof import("./index.js").startDaemon>;
+let server: TestDaemon["server"];
 let PORT: number;
 let token: string;
 const ORIGIN = "tauri://localhost";
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "cm02-multiturn-"));
-  process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.LLM_PROVIDER = "mock";
-  process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  const { startDaemon } = await import("./index.js");
-  server = startDaemon(0);
-  PORT = server.port!;
-  token = new TokenStore(dataDir).token();
+  ({ server, port: PORT, token } = await startTestDaemon(dataDir, { LLM_PROVIDER: "mock" }));
 });
 afterAll(() => server.stop(true));
 

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
 import { decideAppRender } from "../../../../apps/overlay/src/ws/tool-call-handler.js";
 import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
-import { TokenStore } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import type { ModelEvent } from "../models/index.js";
+import { DONE, startConnectorDaemon, waitFor } from "../../src/test-daemon.test-util.js";
 import { CATALOG } from "./catalog.js";
 import { APP_MIME, appFromResource } from "./connector-plane.js";
 import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI } from "./examples/engine-examples-server.js";
@@ -15,14 +15,11 @@ import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
 
 const ORIGIN = "tauri://localhost";
-type Server = { port?: number; stop(close?: boolean): Promise<void> };
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
-
-const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
 
 class RecordingManager extends ConnectorManager {
   readonly kicked: string[] = [];
@@ -34,69 +31,24 @@ class RecordingManager extends ConnectorManager {
   }
 }
 
-function scriptedModel(rounds: ModelEvent[][]) {
-  const requests: ModelRequest[] = [];
-  let i = 0;
-  const client: ModelClient = {
-    ref: { provider: "fake", model: "m" },
-    capabilities: { tools: true, streaming: true, promptCaching: false },
-    async *stream(req) {
-      requests.push(structuredClone(req));
-      for (const e of rounds[Math.min(i++, rounds.length - 1)]!) yield e;
-    },
-  };
-  return { client, requests };
-}
-
 async function boot(opts: { rounds?: ModelEvent[][]; recording?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "catalog-daemon-"));
-  const prev = { AGENTIC_DATA_DIR: process.env.AGENTIC_DATA_DIR, EMBEDDING_PROVIDER: process.env.EMBEDDING_PROVIDER, LLM_PROVIDER: process.env.LLM_PROVIDER };
-  process.env.AGENTIC_DATA_DIR = dataDir;
-  process.env.EMBEDDING_PROVIDER = "none";
-  process.env.LLM_PROVIDER = "mock";
-  const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: join(dataDir, "none.json") });
-  let port = 0;
-  const managerOpts: ConnectorManagerOpts = { store, port: () => port, toolsDeadlineMs: 10_000 };
-  const manager = opts.recording ? new RecordingManager(managerOpts) : new ConnectorManager(managerOpts);
-  const model = scriptedModel(opts.rounds ?? [[{ type: "text", delta: "hi" }, DONE("end")]]);
-  const { createBrainProvider } = await import("../providers/brain-provider.js");
-  const provider = createBrainProvider({ modelClient: model.client, connectorToolPort: manager });
-  const { startDaemon } = await import("../../src/index.js");
-  const server: Server = startDaemon(0, provider, undefined, null, { connectors: { store, manager }, openLink: () => {} });
-  port = server.port!;
+  const daemon = await startConnectorDaemon(dataDir, (port) => {
+    const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: join(dataDir, "none.json") });
+    const managerOpts: ConnectorManagerOpts = { store, port, toolsDeadlineMs: 10_000 };
+    return { store, manager: opts.recording ? new RecordingManager(managerOpts) : new ConnectorManager(managerOpts) };
+  }, opts.rounds);
   cleanups.push(async () => {
-    await server.stop(true);
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
+    await daemon.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
-  const token = new TokenStore(dataDir).token();
-  const base = `http://127.0.0.1:${port}`;
-  const api = (path: string, init: RequestInit & { json?: unknown } = {}) => {
-    const headers = new Headers(init.headers);
-    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${token}`);
-    if (init.json !== undefined) headers.set("content-type", "application/json");
-    return fetch(`${base}${path}`, { ...init, headers, ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}) });
-  };
-  return { port, token, base, api, store, manager, requests: model.requests };
+  return daemon;
 }
 
 function tempDir(): string {
   const d = mkdtempSync(join(tmpdir(), "catalog-folder-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
   return d;
-}
-
-async function waitFor<T>(fn: () => Promise<T | undefined>, ms = 8000): Promise<T> {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v !== undefined) return v;
-    if (Date.now() > deadline) throw new Error("condition not met before deadline");
-    await new Promise((r) => setTimeout(r, 20));
-  }
 }
 
 type CatalogView = { id: string; name: string; auth: { type: string }; added_id: string | null; params: unknown[]; transport: unknown };

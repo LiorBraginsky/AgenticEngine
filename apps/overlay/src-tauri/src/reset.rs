@@ -84,6 +84,12 @@ fn list_connector_keychain() -> Result<Vec<String>, Refusal> {
     accounts_or_refuse(Command::new("/usr/bin/security").arg("dump-keychain").stderr(Stdio::null()).output())
 }
 
+fn stop_after_listing(list: impl FnOnce() -> Result<Vec<String>, Refusal>, stop: impl FnOnce()) -> Result<Vec<String>, Refusal> {
+    let accounts = list()?;
+    stop();
+    Ok(accounts)
+}
+
 fn accounts_or_refuse(listing: std::io::Result<Output>) -> Result<Vec<String>, Refusal> {
     match listing {
         Ok(o) if o.status.success() => Ok(connector_accounts(&String::from_utf8_lossy(&o.stdout), SERVICE)),
@@ -156,8 +162,7 @@ fn run(app: &tauri::AppHandle) -> Result<Report, Refusal> {
     if !app.state::<sidecar::Sidecar>().is_running() && sidecar::daemon_listening(Duration::from_millis(300)) {
         return Err(Refusal::ForeignDaemon);
     }
-    let accounts = list_connector_keychain()?;
-    sidecar::stop(app);
+    let accounts = stop_after_listing(list_connector_keychain, || sidecar::stop(app))?;
     let state = app.state::<sidecar::Sidecar>();
     let deadline = std::time::Instant::now() + Duration::from_secs(40);
     while state.is_supervising() || sidecar::daemon_listening(Duration::from_millis(200)) {
@@ -303,6 +308,16 @@ attributes:
             Err(Refusal::KeychainLocked)
         );
         assert_eq!(refusal_text(&Refusal::KeychainLocked), "keychain-locked");
+    }
+
+    #[test]
+    fn a_locked_keychain_refuses_before_the_daemon_is_stopped() {
+        let stopped = std::cell::Cell::new(false);
+        assert_eq!(stop_after_listing(|| Err(Refusal::KeychainLocked), || stopped.set(true)), Err(Refusal::KeychainLocked));
+        assert!(!stopped.get());
+        let accounts = vec!["connector.notion.oauth".to_string()];
+        assert_eq!(stop_after_listing(|| Ok(accounts.clone()), || stopped.set(true)), Ok(accounts.clone()));
+        assert!(stopped.get());
     }
 
     #[test]

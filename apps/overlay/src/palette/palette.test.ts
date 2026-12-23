@@ -355,3 +355,30 @@ test("a turn that ran in the answer card joins the chat once, also after the pal
   await settle();
   expect(chatTurns(p)).toEqual(["hi", "hello"]);
 });
+
+test("an answer the daemon's page brought before it was shown is in the chat once", async () => {
+  const conv = fakeConversation(history(2));
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  await feed.loadLatest();
+  p.requestStarted("plan my day");
+  conv.all.push(
+    { id: "u", role: "user", content: "plan my day", created_at: Date.now() },
+    { id: "a", role: "assistant", content: "Here is a plan.", created_at: Date.now() },
+  );
+  await feed.loadLatest();
+  p.answer("Here is a plan.");
+  expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["message 0", "message 1", "plan my day", "Here is a plan."]);
+});
+
+test("an answer equal to an old one still shows when history arrives during the first turn", async () => {
+  const old = history(2);
+  old[1] = { ...old[1]!, content: "Done." };
+  const conv = fakeConversation(old);
+  const feed = createConversationFeed({ loadPage: conv.loadPage });
+  const { p } = setup({ feed });
+  p.requestStarted("plan my day");
+  await feed.loadLatest();
+  p.answer("Done.");
+  expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["message 0", "Done.", "plan my day", "Done."]);
+});

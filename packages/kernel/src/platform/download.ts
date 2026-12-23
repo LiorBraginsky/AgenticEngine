@@ -1,3 +1,4 @@
+import "./test-isolation-guard.js";
 import { closeSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import type { FetchFn } from "../http/read-capped.js";

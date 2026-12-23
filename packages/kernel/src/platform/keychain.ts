@@ -1,3 +1,4 @@
+import "./test-isolation-guard.js";
 const SECURITY = "/usr/bin/security";
 
 export type KeychainFindProcess = Bun.SyncSubprocess<"pipe", "pipe">;

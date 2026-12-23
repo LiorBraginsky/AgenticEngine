@@ -1,3 +1,4 @@
+import "../../../../test-setup/require-isolation.js";
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 

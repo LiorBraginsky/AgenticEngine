@@ -2,9 +2,9 @@ import { test, expect, afterAll, beforeAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { ConnectionManager } from "./connection-manager.js";
-import type { WebSocketLike } from "./types.js";
-import { TokenStore } from "../../../../packages/kernel/src/auth/token-store.js";
+import { ConnectionManager } from "../../../apps/overlay/src/ws/connection-manager.js";
+import type { WebSocketLike } from "../../../apps/overlay/src/ws/types.js";
+import { TokenStore } from "@agentic/kernel";
 
 function realFactory(url: string, token: string): WebSocketLike {
   const s = new WebSocket(url, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
@@ -34,7 +34,7 @@ function makeManagerWithOpenWait(urlOverride: string, token: string): { mgr: Con
 }
 
 let dataDir: string;
-let daemon: ReturnType<typeof import("../../../daemon/src/index.js").startDaemon>;
+let daemon: ReturnType<typeof import("../../../apps/daemon/src/index.js").startDaemon>;
 let DAEMON_PORT: number;
 let daemonToken: string;
 
@@ -42,7 +42,7 @@ beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "cm02-overlay-realio-"));
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
-  const { startDaemon } = await import("../../../daemon/src/index.js");
+  const { startDaemon } = await import("../../../apps/daemon/src/index.js");
   daemon = startDaemon(0);
   DAEMON_PORT = daemon.port!;
   daemonToken = new TokenStore(dataDir).token();
@@ -139,7 +139,7 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   process.env.AGENTIC_DATA_DIR = testDataDir;
   process.env.LLM_PROVIDER = "mock";
 
-  const { startDaemon } = await import("../../../daemon/src/index.js");
+  const { startDaemon } = await import("../../../apps/daemon/src/index.js");
   let testDaemon = startDaemon(0);
   const PORT = testDaemon.port!;
   const url = `ws://127.0.0.1:${PORT}`;

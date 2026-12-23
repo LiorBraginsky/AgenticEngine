@@ -14,9 +14,6 @@
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approvals.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/naming.ts",
     "apps/overlay/src/onboarding/language-step.test.ts -> apps/daemon/domains/settings/catalog.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> apps/daemon/domains/models/types.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> apps/daemon/domains/providers/llm-agent-provider.ts",
-    "apps/overlay/src/ws/typed-close.realio.test.ts -> apps/daemon/domains/models/types.ts",
     "test-setup/child-isolation.ts -> apps/daemon/domains/secrets/test-keychain.ts",
     "test-setup/fake-keychain.ts -> apps/daemon/domains/secrets/keychain-line.ts"
   ],
@@ -35,13 +32,7 @@
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approval-card.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/approvals.ts",
     "apps/overlay/src/apps/approval-card-mount.test.ts -> apps/daemon/domains/connectors/naming.ts",
-    "apps/overlay/src/onboarding/language-step.test.ts -> apps/daemon/domains/settings/catalog.ts",
-    "apps/overlay/src/ws/connection-manager.realio.test.ts -> apps/daemon/src/index.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> apps/daemon/domains/models/types.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> apps/daemon/domains/providers/llm-agent-provider.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> apps/daemon/src/index.ts",
-    "apps/overlay/src/ws/typed-close.realio.test.ts -> apps/daemon/domains/models/types.ts",
-    "apps/overlay/src/ws/typed-close.realio.test.ts -> apps/daemon/src/index.ts"
+    "apps/overlay/src/onboarding/language-step.test.ts -> apps/daemon/domains/settings/catalog.ts"
   ],
   "R4": {
     "fs": [
@@ -235,11 +226,7 @@
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts"
   ],
-  "R12": [
-    "apps/overlay/src/ws/connection-manager.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
-    "apps/overlay/src/ws/early-ack.realio.test.ts -> packages/kernel/src/auth/token-store.ts",
-    "apps/overlay/src/ws/typed-close.realio.test.ts -> packages/kernel/src/auth/token-store.ts"
-  ],
+  "R12": [],
   "R13": [],
   "R14": [
     "apps/daemon/domains/bridge/approvals.ts claude",

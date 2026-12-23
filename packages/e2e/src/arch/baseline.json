@@ -1,9 +1,5 @@
 {
   "R1": [
-    "apps/daemon/domains/connectors/catalog.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/connectors/connectors.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/env-layer.ts",
-    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/store.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts",
@@ -17,10 +13,8 @@
   ],
   "R2": [
     "bridge <-> voice",
-    "connectors <-> providers",
     "connectors <-> secrets",
-    "models <-> secrets",
-    "models <-> settings"
+    "models <-> secrets"
   ],
   "R3": [
     "apps/daemon/domains/connectors/catalog.daemon.test.ts -> apps/overlay/src/apps/app-csp.ts",
@@ -216,10 +210,6 @@
   "R9": [],
   "R10": [],
   "R11": [
-    "apps/daemon/domains/connectors/catalog.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/connectors/connectors.daemon.test.ts -> apps/daemon/domains/providers/brain-provider.ts",
-    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/env-layer.ts",
-    "apps/daemon/domains/models/local-brain-tools.daemon.test.ts -> apps/daemon/domains/settings/store.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/connectors/secrets.ts",
     "apps/daemon/domains/secrets/test-isolation.test.ts -> apps/daemon/domains/models/chatgpt-auth/oauth-item-store.ts",
     "apps/daemon/domains/voice/voice-session.test.ts -> apps/daemon/domains/bridge/approvals.ts"

@@ -3,21 +3,14 @@ import { startDaemon } from "./index.js";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { TokenStore } from "@agentic/kernel";
+import { startTestDaemon, type TestDaemon } from "./test-daemon.test-util.js";
 
-let server: ReturnType<typeof startDaemon>;
+let server: TestDaemon["server"];
 let PORT: number;
 let topToken: string;
-let topDataDir: string;
 
-beforeAll(() => {
-  topDataDir = mkdtempSync(join(tmpdir(), "daemon-top-"));
-  process.env.AGENTIC_DATA_DIR = topDataDir;
-  process.env.LLM_PROVIDER = process.env.LLM_PROVIDER ?? "mock";
-  process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-  server = startDaemon(0);
-  PORT = server.port!;
-  topToken = new TokenStore(topDataDir).token();
+beforeAll(async () => {
+  ({ server, port: PORT, token: topToken } = await startTestDaemon(mkdtempSync(join(tmpdir(), "daemon-top-")), { LLM_PROVIDER: process.env.LLM_PROVIDER ?? "mock" }, async () => startDaemon));
 });
 afterAll(() => server.stop(true));
 
@@ -76,19 +69,12 @@ test("REJECTED origin: missing origin cannot connect", async () => {
 });
 
 describe("WS token gate (step 1)", () => {
-  let gateServer: ReturnType<typeof startDaemon>;
+  let gateServer: TestDaemon["server"];
   let GATE_PORT: number;
-  let gateDataDir: string;
   let token: string;
 
-  beforeAll(() => {
-    gateDataDir = mkdtempSync(join(tmpdir(), "daemon-gate-"));
-    process.env.AGENTIC_DATA_DIR = gateDataDir;
-    process.env.LLM_PROVIDER = "mock";
-    process.env.EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER ?? "none";
-    gateServer = startDaemon(0);
-    GATE_PORT = gateServer.port!;
-    token = new TokenStore(gateDataDir).token();
+  beforeAll(async () => {
+    ({ server: gateServer, port: GATE_PORT, token } = await startTestDaemon(mkdtempSync(join(tmpdir(), "daemon-gate-")), { LLM_PROVIDER: "mock" }, async () => startDaemon));
   });
 
   afterAll(() => gateServer.stop(true));

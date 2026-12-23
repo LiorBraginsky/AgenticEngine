@@ -2,9 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { createCornerOrb, EV_ORB_STATE, ORB_LABEL } from "./palette/corner-orb.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
-import { activeMonitor } from "./lifecycle/active-monitor.js";
-import { logicalWorkArea } from "./voice/quick-voice.js";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { browserSocket } from "./ws/browser-socket.js";
 import type { ToolCallContext } from "./ws/session-client.js";
@@ -33,6 +31,7 @@ import { createLevelDriver, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
+import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { choiceFromPayload, openMainWay, parseMainWay, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./onboarding/usage.js";
 import { createSerial, loadSettings, requestVoiceDownload } from "./settings/api.js";
@@ -61,7 +60,7 @@ function getElement<T extends HTMLElement>(id: string): T {
 }
 
 let presencePref = getPresencePref(localStorage);
-const quickRef: { current?: QuickVoice } = {};
+let quick: QuickVoice | undefined = undefined;
 
 applyTheme(getAppearance(localStorage).theme);
 const voiceRef: { current?: MountedVoice } = {};
@@ -118,7 +117,7 @@ function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
   emitTo(ORB_LABEL, EV_PRESENCE_PREF, p).catch(() => {});
   cornerOrb.refresh();
-  quickRef.current?.setPref(p);
+  quick?.setPref(p);
   palette.refresh();
 }
 applyPanelPresence(presencePref);
@@ -128,7 +127,7 @@ let paletteTick: ReturnType<typeof setInterval> | undefined;
 function paintPalettePresence(): void {
   const view = presenceView(palettePresence, Date.now());
   cornerOrb.setState(view.state);
-  quickRef.current?.presence(view);
+  quick?.presence(view);
   palette.setStatus(view.label);
 }
 function palettePresenceEvent(event: PresenceEvent): void {
@@ -145,7 +144,7 @@ void listen<unknown>(EV_PRESENCE, (event) => {
 });
 const pushPaletteLevel = createLevelDriver((v) => {
   if (cornerOrb.visible) emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level: v }).catch(() => {});
-  quickRef.current?.setLevel(v);
+  quick?.setLevel(v);
 }, rafClock);
 void listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
@@ -164,7 +163,7 @@ function markPaletteHidden(): void {
 void listen("panel-hidden", () => {
   if (voiceRef.current?.active === true) voiceRef.current.stop();
   markPaletteHidden();
-  quickRef.current?.paletteHidden();
+  quick?.paletteHidden();
 });
 const POP_TO_ROOT_MS = 90_000;
 
@@ -228,7 +227,7 @@ async function hidePanel(): Promise<void> {
   if (voiceRef.current?.active === true) return;
   markPaletteHidden();
   await invoke("hide_panel");
-  quickRef.current?.paletteHidden();
+  quick?.paletteHidden();
 }
 
 let activeCtx: ToolCallContext | undefined;
@@ -236,25 +235,7 @@ let pickerSettled = false;
 
 let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
-const WIDGET_WIDTH_LOGICAL = 360;
-const WIDGET_Y_LOGICAL = 24;
-const WIDGET_MARGIN_RIGHT = 12;
-const WIDGET_X_FALLBACK = 24;
-
-async function widgetPlace(): Promise<{ x: number; y: number }> {
-  const underPill = await quickRef.current?.widgetTop().catch(() => undefined);
-  const monitor = await (underPill !== undefined || quickRef.current?.isPill === true ? currentMonitor() : activeMonitor()).catch(() => null);
-  if (monitor === null) return { x: WIDGET_X_FALLBACK, y: underPill ?? WIDGET_Y_LOGICAL };
-  const a = logicalWorkArea(monitor);
-  return {
-    x: Math.round(a.left + a.width - WIDGET_WIDTH_LOGICAL - WIDGET_MARGIN_RIGHT),
-    y: Math.round(underPill ?? a.top + WIDGET_Y_LOGICAL),
-  };
-}
-
-let widgetPlaced = false;
-let widgetGen = 0;
-let widgetVisible = false;
+const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => dropProactive() });
 
 let proactiveShown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
 const proactiveRef: { requeue?: (item: OutboxItem) => void } = {};
@@ -268,57 +249,27 @@ function dropProactive(): void {
   proactiveRef.requeue?.(p.item);
 }
 
-async function showWidgetWindow(): Promise<void> {
-  const gen = widgetGen;
-  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
-  if (w === null || gen !== widgetGen) return;
-  if (!widgetPlaced || quickRef.current?.isPill === true) {
-    widgetPlaced = true;
-    try {
-      const at = await widgetPlace();
-      if (gen !== widgetGen) return;
-      await w.setPosition(new LogicalPosition(at.x, at.y));
-    } catch (err) {
-      if (gen === widgetGen) widgetPlaced = false;
-      throw err;
-    }
-  }
-  await w.setAlwaysOnTop(true);
-  if (gen === widgetGen) await w.show();
-  if (gen === widgetGen) widgetVisible = true;
-}
-
-async function hideWidgetWindow(): Promise<void> {
-  widgetPlaced = false;
-  widgetGen += 1;
-  widgetVisible = false;
-  dropProactive();
-  const w = await WebviewWindow.getByLabel(WIDGET_LABEL);
-  if (w === null) return;
-  await w.hide();
-}
-
 function onToolCall(ctx: ToolCallContext): void {
   activeCtx = ctx;
   pickerSettled = false;
   lastRenderKind = "picker";
   hidePanel().catch(() => {});
   emitTo(WIDGET_LABEL, EV_SHOW, { picker: ctx.picker }).catch(() => {});
-  showWidgetWindow().catch(() => {});
+  widgetWindow.show().catch(() => {});
 }
 
 function onShowText(content: string): void {
   if (lastRenderKind !== "app") lastRenderKind = "text";
   hidePanel().catch(() => {});
   emitTo(WIDGET_LABEL, EV_SHOW_TEXT, { content }).catch(() => {});
-  showWidgetWindow().catch(() => {});
+  widgetWindow.show().catch(() => {});
 }
 
 function onShowApp(app: AppPayload): void {
   lastRenderKind = "app";
   hidePanel().catch(() => {});
   emitTo(WIDGET_LABEL, EV_SHOW_APP, { app }).catch(() => {});
-  showWidgetWindow().catch(() => {});
+  widgetWindow.show().catch(() => {});
 }
 
 void listen<ColorSwatch>(EV_RESULT, (event) => {
@@ -332,12 +283,12 @@ void listen(EV_CANCEL, () => {
   activeCtx.sendCancel();
   lastRenderKind = "cancelled";
   emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "cancelled" satisfies StatusVariant, message: "Cancelled" }).catch(() => {});
-  hideScheduler.scheduleHide(1200, () => { hideWidgetWindow().catch(() => {}); });
+  hideScheduler.scheduleHide(1200, () => { widgetWindow.hide().catch(() => {}); });
 });
 
 void listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
-  hideWidgetWindow().catch(() => {});
+  widgetWindow.hide().catch(() => {});
   lastRenderKind = undefined;
   emitTo(WIDGET_LABEL, EV_CONVERSATION_RESET, {}).catch(() => {});
 });
@@ -367,7 +318,7 @@ function closeAfterReply(): void {
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {});
-    if (proactiveShown === undefined) hideWidgetWindow().catch(() => {});
+    if (proactiveShown === undefined) widgetWindow.hide().catch(() => {});
     lastRenderKind = undefined;
   });
 }
@@ -398,7 +349,7 @@ function submitText(
   if (!text) return Promise.resolve(undefined);
 
   if (lastRenderKind !== undefined) {
-    hideWidgetWindow().catch(() => {});
+    widgetWindow.hide().catch(() => {});
     lastRenderKind = undefined;
   }
 
@@ -413,7 +364,7 @@ function submitText(
   const inPill = () =>
     shownInPill({
       spoken,
-      pillVisible: quickRef.current?.isPill === true && voiceRef.current?.active === true,
+      pillVisible: quick?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
   if (viaPalette) palette.requestStarted(text, spoken); else palette.turnStartedElsewhere();
@@ -454,7 +405,7 @@ function submitText(
       if (inPill()) return;
       lastRenderKind = "loader";
       emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {});
-      showWidgetWindow().catch(() => {});
+      widgetWindow.show().catch(() => {});
     },
   })
     .then((result) => {
@@ -481,9 +432,9 @@ function submitText(
           variant: endStatus.variant satisfies StatusVariant,
           message: endStatus.message,
         }).catch(() => {});
-        showWidgetWindow().catch(() => {});
+        widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => {
-          hideWidgetWindow().catch(() => {});
+          widgetWindow.hide().catch(() => {});
         });
         hidePanel().catch(() => {});
         inFlight = false;
@@ -502,7 +453,7 @@ function submitText(
         hideScheduler.scheduleHide(1200, () => {
           if (myToken !== sessionToken) return;
           hidePanel().catch(() => {});
-          hideWidgetWindow().catch(() => {});
+          widgetWindow.hide().catch(() => {});
           input.value = "";
           inFlight = false;
           activeCtx = undefined;
@@ -512,7 +463,7 @@ function submitText(
       } else {
         hidePanel().catch(() => {});
         if (lastRenderKind !== "cancelled") {
-          hideWidgetWindow().catch(() => {});
+          widgetWindow.hide().catch(() => {});
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }
@@ -541,14 +492,14 @@ function submitText(
           variant: "timeout" satisfies StatusVariant,
           message: "No response — the model is taking too long. Try again.",
         }).catch(() => {});
-        showWidgetWindow().catch(() => {});
-        hideScheduler.scheduleHide(2500, () => { hideWidgetWindow().catch(() => {}); });
+        widgetWindow.show().catch(() => {});
+        hideScheduler.scheduleHide(2500, () => { widgetWindow.hide().catch(() => {}); });
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         lastRenderKind = "error";
         emitTo(WIDGET_LABEL, EV_SHOW_STATUS, { variant: "error" satisfies StatusVariant, message: isOffline ? OFFLINE_TITLE : msg, offline: isOffline }).catch(() => {});
-        showWidgetWindow().catch(() => {});
-        hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { hideWidgetWindow().catch(() => {}); });
+        widgetWindow.show().catch(() => {});
+        hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
       }
       inFlight = false;
       activeCtx = undefined;
@@ -559,7 +510,7 @@ function submitText(
 
 window.addEventListener("focus", () => {
   closeScheduler.cancelPending();
-  if (quickRef.current?.isPill === true) return;
+  if (quick?.isPill === true) return;
   paletteVisible = true;
   cornerOrb.show();
   void presenceSync.pull();
@@ -597,8 +548,8 @@ voiceRef.current = mountVoice({
     if (inFlight) return undefined;
     return submitText(text, onSent, true);
   },
-  onStateChange: (state, detail, active) => quickRef.current?.voiceState(state, detail, active),
-  onCaption: (ev) => quickRef.current?.caption(ev),
+  onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
+  onCaption: (ev) => quick?.caption(ev),
   voiceOn: () => engineVoiceOn(settingsApi),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
@@ -616,10 +567,10 @@ const applyAppearance = (a: AppearancePref): void => {
 }
 void listen<unknown>(EV_APPEARANCE_PREF, (event) => {
   applyAppearance(parseAppearance(event.payload));
-  quickRef.current?.replace();
+  quick?.replace();
 });
 let pillWrites: Promise<void> = Promise.resolve();
-quickRef.current = mountQuickVoice({
+quick = mountQuickVoice({
   voice: () => voiceRef.current,
   pref: presencePref,
   orb: cornerOrb,
@@ -647,11 +598,11 @@ const PROACTIVE_ACK_MS = 5000;
 let proactiveToken = 0;
 async function showProactive(token: number, item: OutboxItem): Promise<void> {
   try {
-    await showWidgetWindow();
+    await widgetWindow.show();
   } catch {
   }
   if (proactiveShown?.token !== token) return;
-  if (!widgetVisible) {
+  if (!widgetWindow.visible) {
     proactiveShown = undefined;
     proactivePoller.requeue(item);
     return;
@@ -659,13 +610,13 @@ async function showProactive(token: number, item: OutboxItem): Promise<void> {
   proactiveShown.ackTimer = setTimeout(() => {
     if (proactiveShown?.token !== token) return;
     dropProactive();
-    if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {});
+    if (lastRenderKind === undefined) widgetWindow.hide().catch(() => {});
   }, PROACTIVE_ACK_MS);
   emitTo(WIDGET_LABEL, EV_SHOW_PROACTIVE, { item, token }).catch(() => {});
 }
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
-  canShow: () => canShowCard({ turnRunning: inFlight, paletteOpen: paletteVisible, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
+  canShow: () => canShowCard({ turnRunning: inFlight, paletteOpen: paletteVisible, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible: widgetWindow.visible }),
   show: (item) => {
     const token = ++proactiveToken;
     lastRenderKind = undefined;
@@ -693,12 +644,12 @@ void listen<unknown>(EV_PROACTIVE_CLOSED, (event) => {
   clearTimeout(proactiveShown.ackTimer);
   proactiveShown = undefined;
   if ((event.payload as { requeue?: unknown } | null)?.requeue === true) proactivePoller.requeue(item);
-  if (lastRenderKind === undefined) hideWidgetWindow().catch(() => {});
+  if (lastRenderKind === undefined) widgetWindow.hide().catch(() => {});
   proactivePoller.drain();
 });
 
 async function openPaletteForCard(): Promise<boolean> {
-  if (quickRef.current?.isPill === true) return false;
+  if (quick?.isPill === true) return false;
   hiddenAt = 0;
   try {
     await invoke("open_window", { label: "main" });
@@ -723,7 +674,7 @@ void listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored, { voice: () => quickRef.current?.open(), keyboard: () => void openPaletteForCard() });
+  openMainWay(way, usageStored, { voice: () => quick?.open(), keyboard: () => void openPaletteForCard() });
 });
 void listen<unknown>(EV_PROACTIVE_ACTION, (event) => {
   const p = event.payload as { req?: unknown; action?: unknown } | null;

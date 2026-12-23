@@ -41,8 +41,9 @@ nobody's existing integration works with us.
    - Third-party apps run in a sandboxed iframe with a strict CSP; no access to the host, memory,
      or other widgets except through declared tools.
    - Each server is enabled explicitly by the user, with a visible list of its tools.
-   - Tools that cause side effects outside the device (send, post, pay, delete) always pass the
-     approval gate ([[0022-proactivity-permission-ladder]]), whoever provides them.
+   - In the conversation, tools that cause side effects outside the device (send, post, pay,
+     delete) always pass the approval gate ([[0022-proactivity-permission-ladder]]), whoever
+     provides them. A task follows its mode ([[0026-tasks-saved-steps-policy-permissions]]).
    - A third-party server never gets memory contents unless the user grants that server access.
 6. **Migration now.** The current `text` and `color-picker` primitives and the `tool_call` /
    `tool_result` envelopes move to the MCP Apps mechanism. The old primitive schemas are removed

@@ -23,17 +23,18 @@ uninstalled: speaking during a call, nagging, or sending something the user did 
 ## Decision
 
 ### 1. Silent by default; separate permissions
-Three independent permissions, each `never` / `this once` / `on armed triggers`:
-- **remember** (write to memory from a conversation),
+Two independent permissions, each `never` / `this once` / `on armed triggers`:
 - **prepare** (run background work: drafts, lookups, prep between rituals),
 - **speak first** (start talking without being asked).
-Defaults: remember = on, prepare = on armed triggers, speak first = **off** until the user turns
-it on during onboarding or later.
+Defaults: prepare = on armed triggers, speak first = **off** until the user turns
+it on during onboarding or later. Writing to memory in the background has two switches of its own,
+silent until the person answers ([[0028-period-records-switches-and-rules]]).
 
 ### 2. Only armed triggers may start a conversation
 - A reminder or deadline the user set.
 - A ritual the user defined (its time or event), including the return of prepared work.
 - Resuming a project that has a pending handoff.
+- A task the person started needs them, or has finished.
 Opening the laptop or unlocking alone never qualifies.
 
 ### 3. Hard blocks (no setting can override)
@@ -52,10 +53,12 @@ not marked private. **No camera**, ever, for presence detection.
   "never for this".
 
 ### 5. Approval gate for side effects
-Anything that leaves the device or cannot be undone (sending email/messages, posting, paying,
+In the conversation and in rituals, anything that leaves the device or cannot be undone (sending email/messages, posting, paying,
 deleting outside the Engine, calendar invites to others) is **prepared as a draft card** and
 executed only after an explicit user approval in that card or by voice confirmation of that exact
-item. Background jobs never execute side effects on their own. When the Engine acts on the user's
+item. Background jobs never execute side effects on their own, with one exception: a task the
+person started acts inside its mode and what they allowed ([[0026-tasks-saved-steps-policy-permissions]],
+[[0027-commands-run-in-a-sandbox]]), connector actions included. When the Engine acts on the user's
 behalf toward a third party, it does not pretend to be the user in a way the user has not approved.
 
 ### 6. Scheduler

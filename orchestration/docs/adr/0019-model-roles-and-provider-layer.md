@@ -32,7 +32,7 @@ vendors as prices and quality move every few months.
    | `voice` | realtime listening/speaking, turn-taking | see [[0020-realtime-voice-conversation]] |
    | `brain` | reasoning, tool use, drafting | strong model (Claude Sonnet class) |
    | `fast` | routing, short replies, classification | cheap model (Haiku class or similar) |
-   | `memory` | fact distillation, commitment extraction | cheap model; today `claude-haiku-5-5` |
+   | `memory` | fact distillation, period records, commitment extraction | the `brain` model unless the person chose another; no built-in default |
    | `embeddings` | retrieval vectors | local WASM `multilingual-e5-small` ([[0017-embedding-provider-plane-and-egress-posture]]) |
 
 2. **One model-client interface** with streaming text, tool calls, and structured output.
@@ -50,10 +50,11 @@ vendors as prices and quality move every few months.
    - The free plan has a small, hard-capped cloud cost per user: cheap or local models, prompt
      caching, and either local voice or a capped cloud-voice allowance (decided after the voice
      spike, [[0020-realtime-voice-conversation]]).
-   - Every model call records role, provider, model, tokens/minutes and estimated cost, so cost per
-     user per day is measurable from day one.
-   - A per-user budget cap per role can be configured; when it is hit the Engine degrades to a
-     cheaper role mapping instead of failing.
+   - Every model call opens a row in a local ledger before it starts and closes it after:
+     activity, task, provider, model, tokens, provider searches and estimated cost. An interrupted
+     call or missing usage is stored as unknown, never as zero.
+   - The app has no spending limits. Spending is shown per task, in a task's result and in
+     Settings, as "about" or "unknown".
 7. **Three ways to connect, the user chooses** (amended 2026-12-09, the owner: "the choice stays with
    the user; we test every option"):
    - **API key** of any provider, kept in the host's secure store.

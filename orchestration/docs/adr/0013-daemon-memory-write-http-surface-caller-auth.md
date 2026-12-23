@@ -32,7 +32,9 @@ local process (or a browser page via cross-site WebSocket hijacking) can reach l
 4. CORS reflects only the allowlisted host origin; non-browser clients still need the token.
 5. **Rule of three for HTTP routes:** every new Engine HTTP route must cite this ADR and say why it
    is not part of the WebSocket protocol. A third *mutating* route family means stop and design
-   the HTTP surface deliberately.
+   the HTTP surface deliberately. The `tasks` surface is that design
+   ([[0026-tasks-saved-steps-policy-permissions]]): a person must be able to answer and
+   stop a task with no conversation open, so these are token-gated HTTP routes.
 
 ## Consequences
 - The poisoning chain (a local client plants a fact that is injected forever) needs the token.

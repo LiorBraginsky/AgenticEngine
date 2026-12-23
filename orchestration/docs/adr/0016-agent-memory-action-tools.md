@@ -26,6 +26,9 @@ one successful injection could plant or delete facts that affect every future co
 1. **Engine-owned memory tools.** `memory_remember`, `memory_forget` (write) and `memory_search`
    (read). They run inside the Engine; the host never sees them. They are a closed, namespaced
    set: adding a memory tool is a deliberate change, classified read/write in a registry.
+   `memory_search` takes an optional `when` (a day, an ISO week or a month) and returns a date and
+   a kind with every result. `rule_save` writes rules, not facts, and is not a memory tool
+   ([[0028-period-records-switches-and-rules]]). Tasks have no memory tools.
 2. **Capability-conditional.** No memory port (mock provider, no key) means no tools, and the
    system prompt says honestly that the agent cannot change memory. The agent never claims a tool
    it lacks or denies one it has.
@@ -39,6 +42,8 @@ one successful injection could plant or delete facts that affect every future co
    - (e) **Audit:** every action and every refusal writes a durable event visible in the Memory
      window. No confirmation dialog; the visible audit is the safeguard.
    - (f) **Typed refusals,** never exceptions.
+   - (g) **Outside text:** in a turn that read outside text, and in the turn after it,
+     `memory_remember` needs a quote that stands in the person's message of that turn.
 4. **Forget contract** = [[0015-intent-based-memory-forget]] fact-forget with machine context, plus a
    suppression record so the distiller does not re-learn the fact from the conversation about
    forgetting it. An explicit later "remember X" clears that record.

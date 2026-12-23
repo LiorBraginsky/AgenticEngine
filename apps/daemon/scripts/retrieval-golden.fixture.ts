@@ -1,4 +1,4 @@
-import { SAME_CANONICAL, ANCHOR } from "../domains/memory/rephrase-matrix.fixture.js";
+import { SAME_CANONICAL, ANCHOR } from "../../../test-setup/fixtures/rephrase-matrix.fixture.js";
 
 export interface GoldenPositive { klass: string; seedDisplay: string; canonical: string; query: string; }
 export interface GoldenNegative { klass: string; seedDisplay: string; canonical: string; query: string; }

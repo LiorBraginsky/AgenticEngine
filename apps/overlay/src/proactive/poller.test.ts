@@ -121,10 +121,11 @@ test("requeue ignores an item of an older epoch (the daemon restarted)", async (
   expect(t.shown).toEqual([1]);
 });
 
-const FREE: CardStage = { turnRunning: false, cardShown: false, widgetHasContent: false, widgetVisible: false };
+const FREE: CardStage = { turnRunning: false, paletteOpen: false, cardShown: false, widgetHasContent: false, widgetVisible: false };
 const stages: [string, Partial<CardStage>, boolean][] = [
   ["nothing is on screen", {}, true],
   ["a turn is running", { turnRunning: true }, false],
+  ["the palette is open", { paletteOpen: true }, false],
   ["another card is up", { cardShown: true }, false],
   ["the widget window shows an answer", { widgetHasContent: true, widgetVisible: true }, false],
   ["the widget window was hidden with its answer", { widgetHasContent: true }, true],

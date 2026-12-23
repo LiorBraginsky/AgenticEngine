@@ -684,7 +684,7 @@ async function showProactive(token: number, item: OutboxItem): Promise<void> {
 }
 const proactivePoller = new ProactivePoller({
   api: settingsApi,
-  canShow: () => canShowCard({ turnRunning: inFlight, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
+  canShow: () => canShowCard({ turnRunning: inFlight, paletteOpen: paletteVisible, cardShown: proactiveShown !== undefined, widgetHasContent: lastRenderKind !== undefined, widgetVisible }),
   show: (item) => {
     const token = ++proactiveToken;
     lastRenderKind = undefined;

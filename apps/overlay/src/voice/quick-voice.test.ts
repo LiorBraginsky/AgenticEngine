@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  PILL_HEIGHT,
-  PILL_MARGIN,
-  PILL_WIDTH,
   centeredPosition,
   pillLabel,
-  pillPosition,
   quickVoiceStep,
-  widgetTopBelowPill,
 } from "./quick-voice.js";
 
 describe("quick voice hotkey: one press starts a conversation, the next ends it", () => {
@@ -74,21 +69,13 @@ describe("pill geometry", () => {
     workArea: { position: { x: 0, y: 50 }, size: { width: 3024, height: 1864 } },
   };
 
-  test("top-right corner of the work area (below the menu bar), in logical px", () => {
-    expect(pillPosition(retina)).toEqual({ x: 1512 - PILL_WIDTH - PILL_MARGIN, y: 25 + PILL_MARGIN });
-  });
-
   test("a secondary monitor to the left keeps its own origin", () => {
     const left = { scaleFactor: 1, workArea: { position: { x: -1920, y: 0 }, size: { width: 1920, height: 1080 } } };
-    expect(pillPosition(left)).toEqual({ x: -PILL_WIDTH - PILL_MARGIN, y: PILL_MARGIN });
+    expect(centeredPosition(left, 750, 474)).toEqual({ x: -1920 + (1920 - 750) / 2, y: (1080 - 474) / 2 });
   });
 
   test("palette is centred in the work area when it expands from the pill", () => {
     expect(centeredPosition(retina, 750, 474)).toEqual({ x: (1512 - 750) / 2, y: 25 + (932 - 474) / 2 });
-  });
-
-  test("the widget card sits under the pill while the pill is up", () => {
-    expect(widgetTopBelowPill(retina)).toBe(25 + PILL_MARGIN + PILL_HEIGHT + 8);
   });
 });
 

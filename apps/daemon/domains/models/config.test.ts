@@ -1,19 +1,19 @@
 import { test, expect, spyOn, describe, beforeEach } from "bun:test";
 
 const roleSecretName = (role: "brain" | "memory", env: Record<string, string>) => roleTarget(role, env).secret;
-import { roleModelRef, roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog, _resetDetectedToolSupport, setDetectedToolSupport } from "./config.js";
+import { roleTarget, parseModelRef, parseBaseUrl, DEFAULT_ROLE_MODELS, UNCONFIGURED_REF, _resetConfigErrorLog, _resetDetectedToolSupport, setDetectedToolSupport } from "./config.js";
 
 beforeEach(() => _resetConfigErrorLog());
 
 test("unset role env gives the defaults", () => {
-  expect(roleModelRef("brain", {})).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-  expect(roleModelRef("memory", {})).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+  expect(roleTarget("brain", {}).ref).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
+  expect(roleTarget("memory", {}).ref).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
 });
 
 test("AGENTIC_MODEL_BRAIN=provider:model overrides the brain only", () => {
   const env = { AGENTIC_MODEL_BRAIN: "anthropic:claude-sonnet-5-5" };
-  expect(roleModelRef("brain", env)).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-  expect(roleModelRef("memory", env)).toEqual(DEFAULT_ROLE_MODELS.memory);
+  expect(roleTarget("brain", env).ref).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
+  expect(roleTarget("memory", env).ref).toEqual(DEFAULT_ROLE_MODELS.memory);
 });
 
 test("invalid or unsupported values turn the role off with a named error (no fallback, never throw)", () => {
@@ -126,7 +126,7 @@ describe("roleTarget (S2b)", () => {
       AGENTIC_PROVIDER_DEEP_SEEK_BASE_URL: "https://api.deepseek.com/v1",
     };
     expect(roleSecretName("memory", env)).toBe("COMPAT_DEEP_SEEK_API_KEY");
-    expect(roleModelRef("memory", env)).toEqual({ provider: "openai-compat", model: "deepseek-chat", endpoint: "deep-seek" });
+    expect(roleTarget("memory", env).ref).toEqual({ provider: "openai-compat", model: "deepseek-chat", endpoint: "deep-seek" });
   });
 
   test("missing or unsafe base URL (incl. localhost) turns the role off: no secret, no fallback to Anthropic", () => {

@@ -1,23 +1,5 @@
 export type StatusVariant = "error" | "timeout" | "cancelled";
 
-export function renderLoader(host: HTMLElement): void {
-  host.replaceChildren();
-
-  const card = document.createElement("div");
-  card.className = "color-picker-widget status-loader-card";
-
-  const spinner = document.createElement("div");
-  spinner.className = "status-loader";
-
-  const label = document.createElement("span");
-  label.className = "status-loader-label";
-  label.textContent = "Thinking…";
-
-  card.appendChild(spinner);
-  card.appendChild(label);
-  host.appendChild(card);
-}
-
 export type RestartOutcome = "starting" | "running" | "unavailable" | "failed";
 
 import { button } from "../ui/ds.js";

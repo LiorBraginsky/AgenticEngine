@@ -26,12 +26,6 @@ export interface VoiceChoice {
   voices: Partial<Record<VoiceLanguage, string>>;
 }
 
-export function recommendedVoices(languages: readonly VoiceLanguage[]): { stt: string; voices: Partial<Record<VoiceLanguage, string>> } {
-  const voices: Partial<Record<VoiceLanguage, string>> = {};
-  for (const l of languages) voices[l] = LANGUAGE_PACKS[l].tts;
-  return { stt: RECOMMENDED_STT, voices };
-}
-
 const isModelId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 64;
 
 export function parseVoiceChoice(x: unknown): VoiceChoice | undefined {

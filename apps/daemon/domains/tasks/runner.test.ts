@@ -219,6 +219,27 @@ test("a task stopped again right after Continue stays stopped", async () => {
   expect(t.shape(id)).toEqual(["user:done"]);
 });
 
+test("tools may take time to appear: the task waits for them, and Stop does not", async () => {
+  const asked = gate();
+  let ready = (): void => {};
+  const tools = (_task: Task, signal: AbortSignal): Promise<TaskTool[]> =>
+    new Promise((resolve) => {
+      ready = () => resolve([tool("read", says("content"))]);
+      signal.addEventListener("abort", () => resolve([]), { once: true });
+      asked.open();
+    });
+  const t = setup([text("the report")], { tools });
+  const id = t.start();
+  await asked.opened;
+  expect(t.requests).toHaveLength(0);
+  t.runner.stop(id);
+  await t.runner.close();
+  expect(t.requests).toHaveLength(0);
+  const again = setup([text("the report")], { tools: (task, signal) => { const list = tools(task, signal); ready(); return list; } });
+  expect(await again.settled(again.start())).toMatchObject({ status: "done" });
+  expect(again.requests[0]!.tools?.map((d) => d.name)).toEqual(["read"]);
+});
+
 test("an action is given the target it was allowed for", async () => {
   const targets: string[] = [];
   const write = tool("write", (_step, { target }) => {

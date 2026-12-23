@@ -645,5 +645,5 @@ test("a tool that throws or does not exist gives the model an answer, not a brok
   const t = setup([call("read"), call("made_up"), text("the report")], { tools: () => [broken] });
   const id = t.start();
   expect((await t.settled(id)).status).toBe("done");
-  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", "There is no tool named made_up."]);
+  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", "There is no tool named made_up now."]);
 });

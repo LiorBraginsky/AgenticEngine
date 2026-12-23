@@ -52,7 +52,7 @@ export class RunLog {
         return again.do === "run" ? again : { do: "closed" };
       }
       if (step.kind === "user" && step.status === "queued") throw new Error("words of the person start only with their card");
-      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name}.` }) : safely(tool.prepare);
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now.` }) : safely(tool.prepare);
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
@@ -378,7 +378,7 @@ describe.if(process.platform === "darwin")("under the real sandbox of this Mac",
     expect(read).not.toContain("private words");
     expect([outside!.startsWith("Exit code 0."), existsSync(join(home, "new.txt"))]).toStrictEqual([false, false]);
     expect([add, commit, log]).toStrictEqual(["Exit code 0.\nIt wrote nothing.", "Exit code 0.\nIt wrote nothing.", "Exit code 0.\nTest Person first\n"]);
-    expect(existsSync(join(data, "task-work", id))).toBe(false);
+    expect(readdirSync(join(data, "task-work", id))).toStrictEqual([]);
   }, 30_000);
 
   test("Stop ends a command and what it started", async () => {

@@ -229,7 +229,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const think = (body: HTMLElement): void => {
     body.append(
       el("h1", "ob-title", "Your memory stays yours"),
-      el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see, edit or forget anything. I only speak first if you allow it."),
+      el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see what I know and to edit or delete any fact. I only speak first if you allow it."),
     );
     const talk = shownWay() === "voice";
     const open = el("p", "ob-hint ob-open");

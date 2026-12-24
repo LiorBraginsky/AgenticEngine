@@ -173,10 +173,14 @@ const TOOLS_ON: Record<string, ToolShape> = {
   fixture__show_dashboard: { args: {}, required: [], enums: {}, closed: false },
   memory_forget: { args: { ordinal: "integer", expected_text: "string", reason: "string" }, required: ["ordinal", "expected_text"], enums: {}, closed: false },
   memory_remember: { args: { fact: "string", replaces_ordinal: "integer", expected_text: "string" }, required: ["fact"], enums: {}, closed: false },
-  memory_search: { args: { query: "string", scope: "string" }, required: ["query"], enums: { scope: ["facts", "archive", "all"] }, closed: false },
+  memory_search: { args: { query: "string", scope: "string", when: "string" }, required: [], enums: { scope: ["facts", "archive", "all"] }, closed: false },
   open_project: { args: { project: "string", app: "string" }, required: ["project"], enums: { app: APPS }, closed: true },
   projects_list: { args: { query: "string" }, required: [], enums: {}, closed: true },
   rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"], enums: {}, closed: false },
+  task_message: { args: { task: "string", text: "string" }, required: ["task", "text"], enums: {}, closed: false },
+  task_read: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
+  task_start: { args: { title: "string", brief: "string", folder: "string" }, required: ["title", "brief"], enums: {}, closed: false },
+  task_stop: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
 };
 
 test("the tools offered to the model with every feature on: names, argument types and enums, required arguments, closed or not", () => {

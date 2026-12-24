@@ -3,6 +3,12 @@ import type { Database } from "@agentic/kernel";
 import { prepareTaskTables } from "./schema.js";
 import { writeStepText, type StepText } from "./texts.js";
 
+export interface EndedTask {
+  title: string;
+  state: TaskStatus;
+  endedAt: number;
+}
+
 export interface Task {
   id: string;
   threadId: string;
@@ -66,13 +72,13 @@ export class TaskStore {
     return prepareTaskTables(db) ? new TaskStore(db) : undefined;
   }
 
-  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number): Task {
+  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number, briefStatus: "done" | "queued" = "done"): Task {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
         .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?)")
         .run(id, task.threadId, task.title, task.modelRef ?? null, now, now);
-      this.addStep(id, { kind: "user", status: "done", said: brief }, now);
+      this.addStep(id, { kind: "user", status: briefStatus, said: brief }, now);
     })();
     return this.task(id)!;
   }
@@ -85,6 +91,12 @@ export class TaskStore {
     return this.db
       .query(`SELECT ${TASK_COLUMNS} FROM tasks WHERE status IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC, id LIMIT ?`)
       .all(JSON.stringify(statuses), limit) as Task[];
+  }
+
+  endedBetween(fromMs: number, toMs: number): EndedTask[] {
+    return this.db
+      .query("SELECT title, status AS state, ended_at AS endedAt FROM tasks WHERE status IN ('done','failed','stopped') AND ended_at >= ? AND ended_at < ? ORDER BY ended_at, id")
+      .all(fromMs, toMs) as EndedTask[];
   }
 
   steps(taskId: string): TaskStep[] {

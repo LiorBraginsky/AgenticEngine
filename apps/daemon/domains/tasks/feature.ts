@@ -1,0 +1,166 @@
+import type { TaskMode } from "@agentic/contracts";
+import { background, realPath, type Database, type HttpSurfaceBinding } from "@agentic/kernel";
+import type { TaskConnectors } from "../connectors/index.js";
+import type { ModelClient, ToolSupport } from "../models/index.js";
+import type { ProactivityPort } from "../proactivity/index.js";
+import type { EngineToolPort } from "../providers/index.js";
+import { answerRoute } from "./answer-route.js";
+import { visibleText } from "./card.js";
+import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
+import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
+import { ConversationTools } from "./conversation-tools.js";
+import { fileTools } from "./file-tools.js";
+import { Gate } from "./gate.js";
+import { allGrants } from "./grants.js";
+import { LocalSlot } from "./local-slot.js";
+import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
+import { pageTool, type PageNet } from "./page-tool.js";
+import { placeOf } from "./places.js";
+import { answerPlan } from "./plan-consent.js";
+import { LOCAL_BUDGET_CHARS } from "./prompt.js";
+import { TaskRunner } from "./runner.js";
+import { type EndedTask, TaskStore, type Task } from "./store.js";
+import { readStepText } from "./texts.js";
+import { taskPrompt } from "./task-prompt.js";
+import { listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { webSearchTool } from "./web-search.js";
+
+export interface TasksDeps {
+  db: Database;
+  home: string;
+  dataDir: string;
+  mode: () => TaskMode;
+  saveMode: ModeRouteDeps["save"];
+  model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
+  knowsModel: (modelRef: string) => boolean;
+  spent: (taskId: string) => { usd: number | null; unknown: number };
+  planConsent: () => string | undefined;
+  savePlanConsent: (signInId: string) => boolean;
+  connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
+  toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
+  proactivity: () => ProactivityPort;
+  net?: PageNet;
+  now?: () => number;
+}
+
+export interface Tasks {
+  tools: EngineToolPort;
+  routes: HttpSurfaceBinding<"tasks">;
+  conversationTurn: () => () => void;
+  settingsChanged: () => void;
+  connectorRemoved: (id: string) => void;
+  ended: (fromMs: number, toMs: number) => EndedTask[];
+  start: () => void;
+  stop: () => Promise<void>;
+}
+
+const CONNECTOR_SHARE = 4;
+
+const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
+
+const NEWS: Partial<Record<Task["status"], string>> = { waiting: "needs your answer", done: "is ready", failed: "did not finish" };
+
+function openStore(db: Database): TaskStore | undefined {
+  try {
+    const store = TaskStore.open(db);
+    if (store === undefined) console.error("[tasks] off: a newer version of Engine wrote this database");
+    return store;
+  } catch (err) {
+    console.error("[tasks] off:", err instanceof Error ? err.message : "non-Error thrown");
+    return undefined;
+  }
+}
+
+export function createTasks(deps: TasksDeps): Tasks | undefined {
+  const { home, mode } = deps;
+  const now = deps.now ?? Date.now;
+  const store = openStore(deps.db);
+  const dataDir = placeOf(realPath(deps.dataDir) ?? deps.dataDir, home);
+  if (store === undefined || dataDir === undefined) return undefined;
+
+  const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
+  const slot = new LocalSlot();
+  const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const tell = (task: Task): void => {
+    const news = NEWS[task.status];
+    if (news === undefined) return;
+    const text = `“${inOneSentence(task.title)}” ${news}`;
+    background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text }), "tasks");
+  };
+  const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
+  const hidden = new Map<string, string[]>();
+  const runner = new TaskRunner({
+    store,
+    gate,
+    slot,
+    now,
+    tools: async (task, signal, onlyFor) => {
+      hidden.delete(task.id);
+      const client = model(task);
+      const own = [...tools, ...(client === undefined ? [] : [webSearchTool(client)])];
+      if (own.some((t) => t.def.name === onlyFor)) return own;
+      const connected = await connectorTools(deps.connectors, signal, onlyFor);
+      if (onlyFor !== undefined || client?.ref.local !== true) return [...own, ...connected];
+      const steps = store.steps(task.id);
+      const said = steps.filter((s) => s.kind === "user").map((s) => readStepText(s.input)?.text ?? "");
+      const used = new Set(steps.flatMap((s) => s.name ?? []));
+      const fitting = fittingTools(connected, [task.title, ...said].join("\n"), used, Math.min(task.contextChars ?? LOCAL_BUDGET_CHARS, LOCAL_BUDGET_CHARS) / CONNECTOR_SHARE);
+      if (fitting.length < connected.length) hidden.set(task.id, connected.filter((t) => !fitting.includes(t)).map((t) => t.def.name));
+      return [...own, ...fitting];
+    },
+    toolAway: (name) => deps.connectors.away(name),
+    toolSupport: (task) => deps.toolSupport(task.modelRef),
+    system: (task) => taskPrompt(now(), hidden.get(task.id)),
+    model,
+    planConsent: deps.planConsent,
+    onChange: tell,
+  });
+  const cost = (id: string): { usd: number | null; unknownCalls: number } => {
+    const { usd, unknown } = deps.spent(id);
+    return { usd, unknownCalls: unknown };
+  };
+  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id) };
+  const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
+  const control = { store, runner, row, knowsModel: deps.knowsModel };
+
+  return {
+    tools: new ConversationTools({
+      store,
+      runner,
+      mode,
+      modelProblem: () => {
+        const model = deps.model(null);
+        return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";
+      },
+    }),
+    routes: {
+      routes: {
+        "tasks.list": listRoute(view),
+        "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
+        "tasks.view": viewRoute(view),
+        "tasks.answer": answerRoute({
+          gate,
+          row,
+          onAnswered: (id) => runner.wake(id),
+          plan: {
+            answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),
+            changed: () => runner.planChanged(),
+          },
+          now,
+        }),
+        "tasks.stop": stopRoute(control),
+        "tasks.continue": continueRoute(control),
+        "tasks.message": messageRoute(control),
+      },
+      fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
+    },
+    conversationTurn: () => slot.conversationTurn(),
+    settingsChanged: () => runner.planChanged(),
+    connectorRemoved: (id) => {
+      for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
+    },
+    ended: (fromMs, toMs) => store.endedBetween(fromMs, toMs),
+    start: () => runner.recover(),
+    stop: () => runner.close(),
+  };
+}

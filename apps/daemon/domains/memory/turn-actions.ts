@@ -130,27 +130,6 @@ export function auditActionsByReply(
   return out;
 }
 
-export function turnEvents<E extends { created_at: number }>(slots: readonly TurnSlot[], events: readonly E[]): (index: number) => E[] {
-  const slotOf = slotFinder(slots);
-  const bySlot = new Map<number, E[]>();
-  for (const ev of events) {
-    const at = slotOf(ev.created_at);
-    if (at < 0) continue;
-    const list = bySlot.get(at) ?? [];
-    list.push(ev);
-    bySlot.set(at, list);
-  }
-  return (index) => {
-    let first = index;
-    let last = index;
-    if (isTurn(slots[index - 1], slots[index])) first = index - 1;
-    else if (isTurn(slots[index], slots[index + 1])) last = index + 1;
-    const out: E[] = [];
-    for (let at = first; at <= last; at++) out.push(...(bySlot.get(at) ?? []));
-    return out;
-  };
-}
-
 export function withReplyActions(
   entries: readonly TailEntry[],
   logged: ReadonlyMap<string, readonly TurnAction[]> | undefined,

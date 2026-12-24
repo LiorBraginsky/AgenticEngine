@@ -161,7 +161,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(message_id UNINDEXED, 
 
 -- Additive SECOND AFTER DELETE trigger on distilled_facts — cleans fact_embeddings.
 -- Do NOT edit trg_distilled_facts_ad; SQLite fires both. (Message rows are never row-deleted;
--- message_embeddings/message_fts are cleaned in the scrub tx — see WriteGate.forget.)
+-- an erased message has no message_embeddings/message_fts rows.)
 CREATE TRIGGER IF NOT EXISTS trg_distilled_facts_ad_embeddings
 AFTER DELETE ON distilled_facts
 BEGIN
@@ -170,7 +170,7 @@ END;
 
 -- Engine's actions under a reply: short records the APP writes at the end of a turn.
 -- Never tool arguments, results, page text, tokens, prompts, model text or a fact's text.
--- Kept 90 days; erased with the turn's messages. An existing store gets the table here and
+-- Kept as long as the message. An existing store gets the table here and
 -- messages.input from the guarded ALTER in action-records.ts.
 CREATE TABLE IF NOT EXISTS action_records (
   id          TEXT PRIMARY KEY,

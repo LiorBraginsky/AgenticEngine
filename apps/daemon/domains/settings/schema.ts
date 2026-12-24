@@ -194,6 +194,11 @@ export const EngineSettingsSchema = z
         since: z.number().int().nonnegative().nullable().default(null),
       })
       .default({}),
+    tasks: z
+      .object({ mode: z.enum(["manual", "auto"]).catch("manual").default("auto") })
+      .catch({ mode: "manual" })
+      .default({}),
+    planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
       .object({
         remember: Permission.default("armed"),

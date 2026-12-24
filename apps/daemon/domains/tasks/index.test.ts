@@ -3,6 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as door from "./index.js";
+import * as feature from "./feature.js";
+import * as localSlot from "./local-slot.js";
+import * as runner from "./runner.js";
 import * as store from "./store.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -10,11 +13,11 @@ const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
 
 describe("tasks door", () => {
   test("exports exactly these run-time names", () => {
-    expect(exportNames(door)).toEqual(["TaskStore"]);
+    expect(exportNames(door)).toEqual(["LocalSlot", "TaskRunner", "TaskStore", "createTasks"]);
   });
 
   test("every export is the source module's own value", () => {
-    expect(doorMismatches(door, [store])).toEqual([]);
+    expect(doorMismatches(door, [feature, localSlot, runner, store])).toEqual([]);
   });
 
   test("no file inside the domain imports the door", () => {

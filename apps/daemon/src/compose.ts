@@ -1,16 +1,17 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, roleTarget } from "../domains/models/index.js";
-import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
+import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
+import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
-import { TurnTrace } from "@agentic/kernel";
+import { createTasks, type Tasks } from "../domains/tasks/index.js";
+import { homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -26,6 +27,9 @@ import { DAEMON_PORT, parseDaemonPort } from "@agentic/contracts";
 
 import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
+
+const envWithBrain = (env: Record<string, string | undefined>, modelRef: string | null): Record<string, string | undefined> =>
+  modelRef === null ? env : { ...env, AGENTIC_MODEL_BRAIN: modelRef };
 
 function keychainStatus(name: ApiKeyName): KeyState {
   const r = resolveSecret(name);
@@ -49,8 +53,6 @@ export interface DaemonOptions {
   onProactivity?: (port: ProactivityPort) => void;
   proactivity?: ProactivityPort;
   ritualsNow?: () => number;
-  memoryNow?: () => number;
-  memoryEvery?: (fn: () => void, ms: number) => () => void;
   dayRecords?: Partial<Pick<DayRecordsOptions, "model" | "now" | "timeZone" | "every">>;
   ritualsTickMs?: number;
   externalAgents?: boolean;
@@ -68,7 +70,6 @@ export function startDaemon(
   const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
-  const stopRetention = startActionRecordRetention({ store, now: opts.memoryNow ?? Date.now, ...(opts.memoryEvery ? { every: opts.memoryEvery } : {}) });
   const embedding = embeddingProvider ?? buildEmbeddingProvider({ dataDir });
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
@@ -78,7 +79,7 @@ export function startDaemon(
   store.setFactRanker(factRanker);
   const hatch = new Hatch(store, gate);
   const tokenStore = new TokenStore(dataDir);
-  const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker);
+  const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker, { endedTasks: (fromMs, toMs) => endedTasks(fromMs, toMs) });
   let boundPort: number = port === 0 ? DAEMON_PORT : port;
   const connectorStore =
     opts.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
@@ -117,10 +118,38 @@ export function startDaemon(
   const conversation = (): string => currentConversationId(store) ?? store.createThread();
   const currentConversation = (): string | null => currentConversationId(store);
   const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow, conversation, currentConversation };
+  const tasks = createTasks({
+    db: store.rawDb(),
+    home: homeDir(),
+    dataDir,
+    mode: () => settingsStore.get().tasks.mode,
+    saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
+    model: (modelRef, taskId) => {
+      try {
+        const asked = envWithBrain(env, modelRef);
+        if (!opts.brainModel && roleTarget("brain", asked).configError !== undefined) return undefined;
+        const client = opts.brainModel ?? createRoleModelClient("brain", { env: asked });
+        return taskId === undefined ? client : ledger.record(client, { activity: "task", taskId });
+      } catch (err) {
+        console.error("[tasks] no AI model:", err instanceof Error ? err.message : "non-Error thrown");
+        return undefined;
+      }
+    },
+    knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
+    spent: (taskId) => ledger.spentOnTask(taskId),
+    planConsent: () => settingsStore.get().planConsent,
+    savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
+    connectors: new TaskConnectors(connectorStore, connectorManager),
+    toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
+    proactivity,
+  });
+  const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
+  connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
+    ...(tasks ? [tasks.tools] : []),
     ritualTools,
   ];
   const engineToolPort: EngineToolPort = {
@@ -129,7 +158,9 @@ export function startDaemon(
     call: (name, input, turn) =>
       enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
       Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
-    promptSection: (threadId, tools) => ritualTools.promptSection(threadId, tools),
+    returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
+    promptSection: (threadId, tools) =>
+      [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
   };
   const buildProvider = (): AgentProvider =>
     provider ??
@@ -244,6 +275,7 @@ export function startDaemon(
       toolDetector?.kick();
     }
     appliedSettings = next;
+    tasks?.settingsChanged();
     if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
   const pendingDismisses = new Set<Promise<unknown>>();
@@ -258,6 +290,7 @@ export function startDaemon(
       rituals: ritualsRoutes(ritualsDeps),
       settings: settingsRoutes(settingsDeps),
       proactive: proactiveRoutes(proactiveDeps),
+      ...(tasks ? { tasks: tasks.routes } : {}),
       socket: {
         routes: {
           "socket.main": { data: () => ({ sessionIds: new Set<string>() }) },
@@ -290,6 +323,7 @@ export function startDaemon(
       replyTap,
       trace,
       providerModel,
+      conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),
@@ -302,22 +336,24 @@ export function startDaemon(
       const { summaries, since } = settingsStore.get().memory;
       return { on: summaries === "on", since };
     },
+    endedTasks,
     ...opts.dayRecords,
     model: () => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" }),
   });
   dayRecords?.start();
   ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
+  tasks?.start();
   kickPrep();
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
-    stopRetention();
     idleConsolidator.stop();
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();
     const dayRecordsDone = dayRecords?.stop();
     unsubscribeFacts();
+    const tasksDone = tasks?.stop();
     unsubscribeSettings();
     toolDetector?.stop();
     external?.stop();
@@ -329,6 +365,7 @@ export function startDaemon(
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
+    await tasksDone;
     ritualStore.close();
   };
   return server;

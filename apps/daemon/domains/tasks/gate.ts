@@ -20,12 +20,13 @@ export interface GateDeps {
   store: TaskStore;
   mode: () => TaskMode;
   around: () => Surroundings;
+  allowTool: (connectorId: string, tool: string) => boolean;
 }
 
 export type Started = ({ do: "run" } & Prepared) | { do: "waiting" | "refused" | "not_ready" };
 export type Restarted = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "unknown" | "not_ready" };
 export type AnswerRefusal = "not_found" | "not_waiting" | "changed" | "not_offered";
-export type Answered = { ok: true; allowTool?: { connectorId: string; tool: string } } | { ok: false; error: AnswerRefusal };
+export type Answered = { ok: true } | { ok: false; error: AnswerRefusal };
 
 export const DENIED = "The person did not allow this.";
 const NO_CARD = "This call cannot be shown to the person, so it was not run. Check its fields.";
@@ -85,8 +86,22 @@ export class Gate {
         }
         store.db.query("UPDATE task_steps SET answer = ? WHERE task_id = ? AND n = ?").run(answer, taskId, n);
         this.settle(step, saved, answer, task.result !== null, now);
-        if (answer !== "always" || saved.ask.kind !== "connector" || saved.connectorId === null) return { ok: true };
-        return { ok: true, allowTool: { connectorId: saved.connectorId, tool: saved.ask.tool } };
+        return { ok: true };
+      })
+      .immediate();
+  }
+
+  forgetConnector(id: string, now: number): string[] {
+    const { db } = this.deps.store;
+    return db
+      .transaction(() => {
+        const waiting = db.query("SELECT task_id AS taskId, n, ask FROM task_steps WHERE status = 'waiting'").all() as { taskId: string; n: number; ask: string | null }[];
+        const about = waiting.filter(({ ask }) => readAsk(ask)?.connectorId?.startsWith(`${id}@`) === true);
+        for (const { taskId, n } of about) {
+          db.query("UPDATE task_steps SET status = 'queued', ask = NULL, ask_hash = NULL, answer = NULL WHERE task_id = ? AND n = ?").run(taskId, n);
+          if (this.deps.store.task(taskId)?.status === "waiting") this.setTask(taskId, "working", now);
+        }
+        return about.map(({ taskId }) => taskId);
       })
       .immediate();
   }
@@ -137,9 +152,9 @@ export class Gate {
     return { n: step.n, steps, grants: allGrants(store.db), around: { home: realPath(home) ?? home, dataDir } };
   }
 
-  private keep({ ask, scope }: SavedAsk, now: number): boolean {
+  private keep({ ask, scope, connectorId }: SavedAsk, now: number): boolean {
     const { db } = this.deps.store;
-    if (ask.kind === "connector") return true;
+    if (ask.kind === "connector") return connectorId !== null && this.deps.allowTool(connectorId, ask.tool);
     if (scope === null) return false;
     const folder = ask.kind === "file" ? { path: dirname(scope.path), ino: scope.ino } : scope;
     if (!stillThere(folder)) return false;

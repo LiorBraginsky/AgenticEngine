@@ -136,6 +136,16 @@ function searchDebugFields(input: unknown): { scope: string; query: string } {
   return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
 }
 
+const ENGINE_MEMORY_TOOLS = new Set(["memory_remember", "memory_forget"]);
+
+function lastReplyOwnWords(conversation: readonly SessionMessage[], port: EngineToolPort): boolean {
+  const last = conversation.findLast((m) => m.role === "assistant");
+  if (last?.usedUnknownTools) return false;
+  return (last?.actions ?? []).every(
+    ({ tool, label }) => label?.kind !== "connector" && (ENGINE_MEMORY_TOOLS.has(tool) || port.returnsOwnWords?.(tool) === true),
+  );
+}
+
 export interface LlmAgentProviderOptions {
   id: string;
   model: ModelClient;
@@ -280,6 +290,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         model,
         untrustedSeen: spoken !== undefined,
         used: new Set(),
+        onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
+        said: inbound.trigger === "user" ? userMessage.content : "",
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
@@ -292,6 +304,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
+      if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
       let rounds = 0;
       let requestTools = useTools;
 

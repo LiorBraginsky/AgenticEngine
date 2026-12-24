@@ -54,6 +54,7 @@ export interface SocketDeps {
   replyTap: ReplyTap;
   trace: TurnTrace;
   providerModel: WeakMap<AgentProvider, string | null>;
+  conversationTurn: () => () => void;
   activeProvider: () => AgentProvider;
   memoryActionsActive: () => boolean;
 }
@@ -146,6 +147,7 @@ export function createSocketHandlers(deps: SocketDeps) {
       const turnStarted = Date.now();
       let ackedSid: string | undefined;
       let result: Awaited<ReturnType<AgentProvider["advance"]>>;
+      const turnEnded = deps.conversationTurn();
       try {
         result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => {
@@ -159,6 +161,8 @@ export function createSocketHandlers(deps: SocketDeps) {
       } catch (err) {
         endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));
         return;
+      } finally {
+        turnEnded();
       }
 
       if (inbound.type === "session_start" || !result.ok) trace.record({

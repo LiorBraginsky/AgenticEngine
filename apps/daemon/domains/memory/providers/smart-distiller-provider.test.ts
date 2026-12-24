@@ -19,6 +19,7 @@ import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { fakeAnthropicOpts, wireText, type FakeAnthropicClient } from "../../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import type { DistillDelta, FactOp } from "../memory-provider.js";
 import { DEFAULT_ROLE_MODELS } from "../../models/index.js";
+import { seedErasedMessage } from "../../../../../test-setup/erased-message.js";
 
 function freshStore() {
   const dir = mkdtempSync(join(tmpdir(), "mf03-sd-"));
@@ -156,7 +157,7 @@ describe("delta distill contract (v2-03 incremental)", () => {
       [{ role: "user", content: "secret forgotten content" }],
       "s1",
     );
-    gate.forget(forgottenId!, { actor: "user", authored_by: "human" });
+    seedErasedMessage(store, forgottenId!);
 
     gate.appendTurn(
       threadId,

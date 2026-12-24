@@ -163,3 +163,13 @@ test("claudeCode.folder: absent in an older file → null; absolute path ok; rel
   expect(parseSettings({ claudeCode: { folder: "Projects/app" } }).ok).toBe(false);
   expect(parseSettings({ claudeCode: { folder: "/Users/u/../../etc" } }).ok).toBe(false);
 });
+
+test("the mode of tasks is Auto by default, and an unknown one reads as Manual without losing the other settings", () => {
+  expect(defaultSettings().tasks).toStrictEqual({ mode: "auto" });
+  for (const tasks of [{ mode: "bypass" }, { mode: 7 }, "x", null, []]) {
+    const r = parseSettings({ tasks, usage: "voice" });
+    expect(r.ok && [r.value.usage, r.value.tasks]).toStrictEqual(["voice", { mode: "manual" }]);
+  }
+  const manual = parseSettings({ tasks: { mode: "manual" } });
+  expect(manual.ok && manual.value.tasks.mode).toBe("manual");
+});

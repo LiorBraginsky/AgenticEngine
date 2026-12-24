@@ -22,6 +22,7 @@ async function chatWithNews(): Promise<{ p: Palette; read: string[][] }> {
     onAsk: () => {}, onCommand: () => {}, onCopy: () => {}, busy: () => false,
     feed: createConversationFeed({ loadPage: fakeConversation(history(2)).loadPage }),
     markers: { list: () => [{ key: "task-1", at: Date.now(), text: "“Notes” is ready.", startedAt: 1, open: { label: "Open task", run: () => {} } }], refresh: () => Promise.resolve(true) },
+    rituals: { element: document.createElement("div"), refresh: () => {} },
     tasks: { panel, showSmallWindow: () => {}, read: (keys) => read.push([...keys]) },
   });
   p.record(undefined, "started", true);
@@ -47,4 +48,9 @@ test("news that came while the palette was hidden is not read by the palette ope
   reopened.p.popToRoot();
   expect(reopened.p.view()).toBe("root");
   expect(reopened.read).toEqual([]);
+  host?.remove();
+  const card = await chatWithNews();
+  card.p.openRituals();
+  expect(card.p.view()).toBe("rituals");
+  expect(card.read).toEqual([]);
 });

@@ -349,6 +349,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     setSettings(s): void {
+      const wayBefore = shownWay();
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
@@ -358,9 +359,9 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
         if (at("memory")) draw();
       }
       if (host.querySelector(".ob-key.recording") !== null) return;
-      if (at("language")) {
-        const next = host.querySelector<HTMLButtonElement>(".ob-next");
-        if (next !== null) holdNext(next, languages.blocked());
+      if (at("language") && shownWay() !== wayBefore) {
+        if (host.querySelector(".ob-langsearch:focus") !== null) refocus = ".ob-langsearch";
+        draw();
       }
       if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");

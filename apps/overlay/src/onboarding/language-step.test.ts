@@ -691,6 +691,24 @@ test("a stored Talk that arrives while the language step is open closes Continue
   expect(next(host).disabled).toBe(false);
   h.setSettings({ usage: "voice" });
   expect(next(host).disabled).toBe(true);
+  expect(box(host).textContent).toContain("Continue waits");
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
+});
+
+test("a stored Talk that arrives after the polling gave up starts it again", async () => {
+  const host = makeHost();
+  const lib = library(ALL);
+  lib.setAnswer(() => ({ kind: "unreachable" }));
+  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  for (let i = 0; i < 40; i++) await lib.tick();
+  expect(lib.timers.length).toBe(0);
+  h.setSettings({ usage: "voice" });
+  expect(next(host).disabled).toBe(true);
+  lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
+  await lib.tick();
+  expect(next(host).disabled).toBe(false);
 });
 
 test("Talk also waits for the default voice after its language is removed, because the Engine still loads it", async () => {

@@ -529,6 +529,8 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       if (first) {
         failures = 0;
         background(refresh(), "onboarding/language-step");
+      } else {
+        schedule();
       }
     },
     pause(): void {

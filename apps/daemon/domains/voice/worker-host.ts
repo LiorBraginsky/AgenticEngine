@@ -32,7 +32,7 @@ export type WorkerEvent =
   | { ev: "loading"; model: string }
   | { ev: "loaded"; model: string }
   | { ev: "fatal"; message: string }
-  | { ev: "warning"; message: string; model?: string | undefined; lang?: string | undefined; fallback?: string | undefined }
+  | { ev: "warning"; message: string; model?: string | undefined; lang?: string | undefined; fallback?: string | undefined; why?: string | undefined; during?: "loading" | "speaking" | undefined }
   | { ev: "exited" };
 
 export interface TtsStream {
@@ -41,7 +41,7 @@ export interface TtsStream {
 }
 
 export interface VoiceWorker {
-  ensureLoaded(cfg: LoadConfig): Promise<void>;
+  ensureLoaded(cfg: LoadConfig, opts?: { again?: () => LoadConfig }): Promise<void>;
   vad(pcm: Int16Array): Promise<number[]>;
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
@@ -64,6 +64,8 @@ const WorkerEventLine = z.discriminatedUnion("ev", [
     model: z.string().max(100).optional(),
     lang: z.string().max(10).optional(),
     fallback: z.string().max(100).optional(),
+    why: z.string().max(100).optional(),
+    during: z.enum(["loading", "speaking"]).optional(),
   }),
 ]);
 
@@ -207,12 +209,13 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return () => this.listeners.delete(listener);
   }
 
-  ensureLoaded(cfg: LoadConfig): Promise<void> {
+  ensureLoaded(cfg: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
     const added = [...(cfg.added ?? [])].sort();
     const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added });
-    if (this.loadedKey === key) return Promise.resolve();
+    if (!opts.again && this.loadedKey === key) return Promise.resolve();
     const d = this.degraded;
-    if (d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
+    if (!opts.again && d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
+    if (opts.again && this.loading) return this.loading.promise.catch(() => {}).then(() => this.ensureLoaded(opts.again?.() ?? cfg, opts));
     if (this.loading?.key === key) return this.loading.promise;
     this.loadedKey = undefined;
     this.degraded = undefined;

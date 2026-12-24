@@ -724,10 +724,12 @@ class RealModels:
                         model=model_id,
                         lang=lang,
                         fallback="macos-say",
+                        why=why,
+                        during="loading",
                     )
                 else:
                     self.tts_by_lang.pop(lang, None)
-                    out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang)
+                    out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang, why=why, during="loading")
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
         return degraded
@@ -784,15 +786,19 @@ class RealModels:
             fallback = self._say_engine()
             if fallback is None or fallback is engine:
                 raise
+            self.tts_by_model.pop(model_id, None)
             for code, current in list(self.tts_by_lang.items()):
                 if current is engine:
                     self.tts_by_lang[code] = fallback
+                    self.tts_ids.pop(code, None)
                     out.event(
                         "warning",
                         message=f"{model_id} failed while speaking ({type(e).__name__}); using macos-say for {code}",
                         model=model_id,
                         lang=code,
                         fallback="macos-say",
+                        why=type(e).__name__,
+                        during="speaking",
                     )
             yield from self._stream(fallback, text, lang)
 

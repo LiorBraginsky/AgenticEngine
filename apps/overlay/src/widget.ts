@@ -12,7 +12,8 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_WIDGET_MOVED, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_VOICE_FALLBACK, EV_WIDGET_MOVED, WIDGET_LABEL } from "./widgets/events.js";
+import { createFallbackCard } from "./voice/fallback.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
@@ -199,6 +200,18 @@ requireEl("rule-notes-root").append(ruleNotes.element);
 background(listen<{ notices?: unknown }>(EV_RULE_NOTES, (event) => {
   const parsed = RuleNotice.array().safeParse(event.payload?.notices);
   if (parsed.success) ruleNotes.add(parsed.data);
+}), "widget");
+background(listen<{ model?: unknown }>(EV_VOICE_FALLBACK, (event) => {
+  const model = event.payload?.model;
+  if (typeof model !== "string") return;
+  background(ruleNotes.addCard(model, (leave) => createFallbackCard(model, {
+    load: async () => loadVoiceModels(await connectorsDeps()),
+    retry: async (m) => requestVoiceDownload(await connectorsDeps(), m),
+    leave,
+    onChange: resizeToContent,
+  })).then((added) => {
+    if (!added && ruleNotes.empty) background(emitTo("main", EV_RULE_NOTES_GONE, { onboarding: currentMode === "onboarding" }), "widget");
+  }), "widget");
 }), "widget");
 
 background(listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {

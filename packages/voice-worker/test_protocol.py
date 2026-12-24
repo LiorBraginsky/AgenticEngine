@@ -721,12 +721,14 @@ class TtsFallbackRetryTest(unittest.TestCase):
 
     def test_a_voice_whose_library_exits_speaks_with_say(self) -> None:
         vw = self.vw
+        reasons: list[tuple[str, str]] = []
         warned: list[str] = []
 
         class Events:
             def event(self, name: str, **kw: Any) -> None:
                 if name == "warning":
                     warned.append(kw["fallback"])
+                    reasons.append((kw["why"], kw["during"]))
 
         m = vw.RealModels()
         m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", object()
@@ -736,6 +738,37 @@ class TtsFallbackRetryTest(unittest.TestCase):
             self.assertTrue(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={"en": "kokoro-en"}), Events())))
         self.assertIs(m.tts_by_lang["en"], say)
         self.assertEqual(warned, ["macos-say"])
+        self.assertEqual(reasons, [("ModelLoadExit", "loading")])
+
+    def test_a_voice_that_broke_while_speaking_is_built_again_by_the_next_load(self) -> None:
+        vw = self.vw
+        seen: list[dict[str, Any]] = []
+
+        class Events:
+            def event(self, name: str, **kw: Any) -> None:
+                seen.append({"ev": name, **kw})
+
+        class Engine:
+            def __init__(self, broken: bool) -> None:
+                self.broken = broken
+
+            def stream(self, text: str, lang: str) -> Any:
+                if self.broken:
+                    raise MemoryError
+                yield b"\0\0"
+
+        built = [Engine(False)]
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", object()
+        m.tts_by_model["macos-say"] = vw.Locked(Engine(False))
+        m.tts_by_model["kokoro-en"] = m.tts_by_lang["en"] = vw.Locked(Engine(True))
+        m.tts_ids["en"] = "kokoro-en"
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: audio, create=True):
+            list(m.tts("Hello.", "en", Events()))
+        self.assertEqual([(e["ev"], e["why"], e["during"]) for e in seen], [("warning", "MemoryError", "speaking")])
+        with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": built.pop}):
+            self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={"en": "kokoro-en"}), Events())))
+        self.assertFalse(m.tts_by_lang["en"].model.broken)
 
     def test_failed_voice_is_retried_next_load(self) -> None:
         vw = self.vw

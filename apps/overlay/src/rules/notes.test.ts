@@ -115,3 +115,20 @@ test("a rule that could not be saved offers to try again", async () => {
   await t.settle();
   expect(t.sent).toStrictEqual([{ id: n.id, answer: "save" }]);
 });
+
+test("a card built elsewhere sits among the notes until it leaves; nothing is added when there is nothing to show", async () => {
+  const t = setup();
+  expect(await t.notes.addCard("a", () => Promise.resolve(null))).toBe(false);
+  expect(t.notes.element.hidden).toBe(true);
+  let leave = (): void => {};
+  const card = document.createElement("div");
+  expect(await t.notes.addCard("a", (l) => { leave = l; return Promise.resolve(card); })).toBe(true);
+  expect(t.notes.element.hidden).toBe(false);
+  expect(await t.notes.addCard("a", () => Promise.resolve(document.createElement("div")))).toBe(true);
+  expect(t.notes.element.childElementCount).toBe(1);
+  const before = t.emptied();
+  leave();
+  leave();
+  expect(t.notes.element.hidden).toBe(true);
+  expect(t.emptied()).toBe(before + 1);
+});

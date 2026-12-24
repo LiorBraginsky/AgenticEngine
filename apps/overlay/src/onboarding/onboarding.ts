@@ -1,10 +1,11 @@
-import { mountPresence, type PresenceHandle } from "../presence/render.js";
+import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
+import { cycleOrb } from "./orb-cycle.js";
 import { LOOK_TITLE, renderLookStep } from "./look-step.js";
 import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
@@ -20,6 +21,7 @@ export interface OnboardingResult extends UsageChoice {
 }
 
 export interface OnboardingInit {
+  readonly presenceDeps?: PresenceDeps;
   presence: PresencePref;
   usage?: UsageMode;
   hotkeys?: Readonly<Record<HotkeyId, string>>;
@@ -99,21 +101,14 @@ export interface OnboardingHandle {
   destroy(): void;
 }
 
-const HERO_STATES = ["idle", "listening", "working"] as const;
-const HERO_STATE_MS = 2_000;
-
-function mountHero(host: HTMLElement, pref: PresencePref): PresenceHandle {
-  const orb = mountPresence(host, pref, "lg", HERO_STATES[0]);
+function mountHero(host: HTMLElement, pref: PresencePref, deps?: PresenceDeps): PresenceHandle {
+  const orb = mountPresence(host, pref, "lg", "idle", { ...deps, gentle: true });
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let turn = 0;
-  const timer = setInterval(() => {
-    turn = still.matches ? 0 : (turn + 1) % HERO_STATES.length;
-    orb.update({ state: HERO_STATES[turn] ?? HERO_STATES[0], label: "", elapsedMs: 0 });
-  }, HERO_STATE_MS);
+  const stopCycle = cycleOrb((state) => orb.update({ state: still.matches ? "idle" : state, label: "", elapsedMs: 0 }));
   return {
     ...orb,
     destroy: () => {
-      clearInterval(timer);
+      stopCycle();
       orb.destroy();
     },
   };
@@ -144,7 +139,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
-    live.push(mountHero(hero, pref));
+    live.push(mountHero(hero, pref, init.presenceDeps));
     body.append(hero, el("h1", "ob-title ob-center", "Hi, I'm Engine"));
     const text = el("p", "ob-text ob-center", "I live on top of everything.");
     text.append(document.createElement("br"), "Ask, and I answer right here.");
@@ -210,7 +205,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     live.push(renderLookStep(body, pref, (items, current, pick) => radioGroup("ob-choices", LOOK_TITLE, items, current, pick), (picked) => {
       pref = picked;
       cb.onPrefChange?.(pref);
-    }));
+    }, init.presenceDeps));
   };
 
   const think = (body: HTMLElement): void => {

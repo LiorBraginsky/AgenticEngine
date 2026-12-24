@@ -122,6 +122,19 @@ test("typing is saved once, after a pause, and keeps focus in the field", async 
   expect(document.activeElement?.getAttribute("name")).toBe("model-brain");
 });
 
+test("typing something and taking it back does not stop later edits from being saved", async () => {
+  const s = await loaded();
+  const was = q<HTMLInputElement>(s.root, '[name="endpoint-url-ollama"]').value;
+  type(s.root, "endpoint-url-ollama", `${was}x`);
+  type(s.root, "endpoint-url-ollama", was);
+  s.timers.run(SAVE_DELAY_TYPING_MS);
+  expect(s.puts).toHaveLength(0);
+  change(s.root, "replyLanguage", "uk");
+  s.timers.run(0);
+  for (let i = 0; i < 60; i++) await Promise.resolve();
+  expect(s.puts.map((p) => p.body.voice.replyLanguage)).toEqual(["uk"]);
+});
+
 test("an edit made while a save is in flight is kept and saved right after", async () => {
   const s = await loaded();
   change(s.root, "replyLanguage", "uk");

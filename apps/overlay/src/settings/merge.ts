@@ -2,8 +2,6 @@ import { MAX_MY_MODELS, type MyModel } from "@agentic/contracts";
 import { mergeTools } from "./my-models.js";
 import type { EngineSettings } from "./types.js";
 
-const ATOMIC = new Set(["endpoints"]);
-
 type Json = unknown;
 
 function isPlainObject(x: Json): x is Record<string, Json> {
@@ -14,8 +12,14 @@ function same(a: Json, b: Json): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function mergeServers(base: Record<string, Json>, draft: Record<string, Json>, latest: Record<string, Json>): Record<string, Json> {
+  const names = [...new Set([...Object.keys(latest), ...Object.keys(draft)])];
+  const kept = names.map((n): [string, Json] => [n, same(draft[n], base[n]) ? latest[n] : draft[n]]);
+  return Object.fromEntries(kept.filter(([, server]) => server !== undefined));
+}
+
 function mergeValue(base: Json, draft: Json, latest: Json, key: string | null): Json {
-  if (key !== null && ATOMIC.has(key)) return same(draft, base) ? latest : draft;
+  if (key === "endpoints" && isPlainObject(base) && isPlainObject(draft) && isPlainObject(latest)) return mergeServers(base, draft, latest);
   if (isPlainObject(base) && isPlainObject(draft) && isPlainObject(latest)) {
     const out: Record<string, Json> = {};
     for (const k of new Set([...Object.keys(latest), ...Object.keys(draft)])) {

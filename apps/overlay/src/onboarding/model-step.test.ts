@@ -109,7 +109,7 @@ test("ChatGPT is one tile; inside it the subscription waits while it is coming s
   expect(title()).toBe("Who should do my thinking?");
 });
 
-test("the summary names the way ChatGPT is connected, and Change model skips the question already answered", async () => {
+test("the summary names the way ChatGPT is connected, and Change model with a key goes straight to its models", async () => {
   const start = sampleView();
   start.catalog.providers.push({ vendor: "openai", label: "OpenAI (API key)", connection: "api-key", keyProvider: "openai", suggestedModels: ["gpt-a", "gpt-b"] });
   const e = fakeEngine(start);

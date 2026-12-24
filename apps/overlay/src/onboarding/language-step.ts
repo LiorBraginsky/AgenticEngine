@@ -320,8 +320,6 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     if (better === undefined || declined.has(better.id)) return null;
     const used = known(modelOf("stt"));
     const deaf = used === undefined ? [] : unheard(used, languages);
-    const tuned = (better.tunedFor ?? []).filter((l) => languages.includes(l));
-    const why = deaf.length > 0 ? `The listening model does not hear ${listNames(deaf)}. This one hears more` : `There is a listening model tuned for ${listNames(tuned)}`;
     const n = el("div", "ob-nudge");
     n.setAttribute("role", "status");
     const use = button("Use it", { onClick: () => pick("stt", better.id) });
@@ -335,7 +333,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     });
     keep.classList.add("ob-nudge-keep");
     keep.setAttribute("aria-label", "Keep the listening model I have");
-    n.append(el("span", "ob-nudge-text", `${why}: ${better.label} · ${sizeOf(better)}`), use, keep);
+    n.append(el("span", "ob-nudge-text", `The listening model does not hear ${listNames(deaf)}. This one hears more: ${better.label} · ${sizeOf(better)}`), use, keep);
     return n;
   }
 

@@ -67,10 +67,10 @@ test("every settings route the overlay calls answers what ROUTE_IO declares", as
 
   await call("settings.voice-models", "/settings/voice-models");
   await call("settings.voice-models-download", "/settings/voice-models/download", { method: "POST", body: JSON.stringify({ model: "kokoro-en" }) });
-  const whisper = repoDir(join(dataDir, "hf"), "mlx-community/whisper-large-v3-turbo");
-  mkdirSync(join(whisper, "blobs"), { recursive: true });
-  writeFileSync(join(whisper, "blobs", "w"), "weights");
-  await call("settings.voice-models-remove", "/settings/voice-models/remove", { method: "POST", body: JSON.stringify({ model: "whisper-large-v3-turbo" }) });
+  const unused = repoDir(join(dataDir, "hf"), "nvidia/parakeet-tdt-0.6b-v3");
+  mkdirSync(join(unused, "blobs"), { recursive: true });
+  writeFileSync(join(unused, "blobs", "w"), "weights");
+  await call("settings.voice-models-remove", "/settings/voice-models/remove", { method: "POST", body: JSON.stringify({ model: "parakeet-tdt-0.6b-v3" }) });
 
   expect(await call("settings.local-models", "/settings/local-models?endpoint=ollama")).toEqual({ reachable: true, models: ["qwen3:8b"] });
   const turns = (await call("settings.turns", "/settings/turns")) as { voice: { stt: unknown }; recentTurns: unknown };

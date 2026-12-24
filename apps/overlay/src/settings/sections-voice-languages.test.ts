@@ -81,18 +81,18 @@ test("a row lists only voices that speak its language, and picking one sets that
   expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "zonos3-mini", languages: { uk: "holos-uk", en: "macos-say" } });
 });
 
-test("Listens with: the Ukrainian fine-tune appears, first and recommended, only once Ukrainian is added", () => {
+test("Listens with: the default is first and recommended; the Ukrainian fine-tune appears only once Ukrainian is added", () => {
   const s = sampleView().settings;
   s.voice.stt = "parakeet-tdt-0.6b-v3";
   s.voice.tts = { default: "macos-say", languages: { en: "kokoro-en" } };
   const texts = (x: HTMLSelectElement | null) => [...(x?.options ?? [])].filter((o) => o.text.includes("(recommended)")).map((o) => o.value);
   const m = mount(s, VOICE_MODELS);
-  expect(values(m.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
-  expect(texts(m.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3"]);
+  expect(values(m.sel("stt"))).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3"]);
+  expect(texts(m.sel("stt"))).toEqual(["whisper-large-v3-turbo"]);
   m.choose("tts-add", "uk");
   const added = mount(m.edits.at(-1)!, VOICE_MODELS);
-  expect(values(added.sel("stt"))[0]).toBe("parakeet-tdt-0.6b-v3-uk");
-  expect(texts(added.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
+  expect(values(added.sel("stt"))).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3"]);
+  expect(texts(added.sel("stt"))).toEqual(["whisper-large-v3-turbo"]);
   expect(added.sel("stt")?.value).toBe("parakeet-tdt-0.6b-v3");
 });
 

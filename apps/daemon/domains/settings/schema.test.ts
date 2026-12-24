@@ -5,7 +5,7 @@ import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
-  expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3");
+  expect(s.voice.stt).toBe("whisper-large-v3-turbo");
   expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false);
@@ -24,7 +24,7 @@ test("a partial (older) file gets defaults for every missing section", () => {
   expect(r.ok).toBe(true);
   if (r.ok) {
     expect(r.value.voice.replyLanguage).toBe("uk");
-    expect(r.value.voice.stt).toBe("parakeet-tdt-0.6b-v3");
+    expect(r.value.voice.stt).toBe("whisper-large-v3-turbo");
     expect(r.value.voice.tts.languages).toEqual({ en: "kokoro-en" });
     expect(r.value.presence.mode).toBe("orb");
   }
@@ -61,6 +61,8 @@ test("endpoint base URLs: https or loopback http only; localhost and plain http 
 
 test("voice ids must exist in the catalogue, at the right stage and language", () => {
   expect(parseSettings({ voice: { stt: "whisper-large-v3-turbo" } }).ok).toBe(true);
+  const chosen = parseSettings({ voice: { stt: "parakeet-tdt-0.6b-v3" } });
+  expect(chosen.ok && chosen.value.voice.stt).toBe("parakeet-tdt-0.6b-v3");
   expect(parseSettings({ voice: { stt: "kokoro-en" } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { uk: "kokoro-en" } } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { ru: "macos-say" } } }).ok).toBe(true);

@@ -75,8 +75,8 @@ while a reply is being spoken (barge-in depends on that).
 | Id | Source | Rough size |
 | --- | --- | --- |
 | `parakeet-tdt-0.6b-v3-uk` (tuned for Ukrainian) | `ihnatov-yuri/parakeet-tdt-0.6b-v3-uk` (transformers on MPS) | ~2.5 GB |
-| `parakeet-tdt-0.6b-v3` (default STT, multilingual) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
-| `whisper-large-v3-turbo` | `mlx-community/whisper-large-v3-turbo` | ~1.6 GB |
+| `parakeet-tdt-0.6b-v3` (multilingual, 25 languages) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
+| `whisper-large-v3-turbo` (default STT, every offered language) | `mlx-community/whisper-large-v3-turbo` | ~1.6 GB |
 | `holos-uk` | `patriotyk/HolosTTS` (`mlx/` folder) + Ukrainian stress model | ~0.5 GB |
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
 | `qwen3-tts-ru` | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16` | ~1.8 GB |
@@ -84,7 +84,7 @@ while a reply is being spoken (barge-in depends on that).
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
-The default set (Parakeet + Kokoro) is roughly **3 GB of models**, plus about
+The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
 1-2 GB of Python packages (torch, MLX) that uv caches on the first run. These sizes are estimates;
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.

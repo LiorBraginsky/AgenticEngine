@@ -1,5 +1,5 @@
-import type { SpeechSpeed } from "@agentic/contracts";
-import { background } from "@agentic/kernel";
+import { DEFAULT_STT, type SpeechSpeed } from "@agentic/contracts";
+import { background, type TraceSink } from "@agentic/kernel";
 import {
   parseClientMessage,
   SPEECH_SAMPLE_RATE,
@@ -10,7 +10,6 @@ import {
   type VoiceTargetName,
 } from "@agentic/voice-wire";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
-import type { TraceSink } from "@agentic/kernel";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
@@ -22,7 +21,7 @@ export interface VoiceSettings extends LoadConfig {
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
-  stt: "parakeet-tdt-0.6b-v3",
+  stt: DEFAULT_STT,
   tts: { ...(Object.fromEntries(SpokenLang.options.map((l) => [l, "macos-say"])) as Record<SpokenLang, string>), en: "kokoro-en" },
   replyLang: "auto",
 };

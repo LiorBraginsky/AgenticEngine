@@ -60,8 +60,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: PARAKEET_LANGUAGES,
     sizeMb: 2510,
     license: "CC-BY-4.0",
-    isDefault: true,
-    note: "Default. NVIDIA's multilingual model (25 languages).",
+    isDefault: false,
+    note: "NVIDIA's multilingual model (25 languages). Answers start about 0.6 s sooner than with Whisper.",
     source: {
       repo: "nvidia/parakeet-tdt-0.6b-v3",
       include: ["config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"],
@@ -74,9 +74,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: VOICE_LANGUAGES,
     sizeMb: 1615,
     license: "MIT",
-    isDefault: false,
-    tunedFor: ["ru"],
-    note: "Hears every language here. Better Russian, about 0.6 s slower.",
+    isDefault: true,
+    note: "Default. Hears every language here.",
     source: { repo: "mlx-community/whisper-large-v3-turbo" },
   },
   {
@@ -133,6 +132,14 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     note: "No download. Speaks a language that has no voice of its own, and stands in while a voice is missing.",
   },
 ];
+
+function defaultListening(): string {
+  const [m, ...rest] = VOICE_MODELS.filter((v) => v.stage === "stt" && v.isDefault);
+  if (m === undefined || rest.length > 0) throw new Error("the catalog needs exactly one default listening model");
+  return m.id;
+}
+
+export const DEFAULT_STT = defaultListening();
 
 export interface VoiceHelper {
   id: string;

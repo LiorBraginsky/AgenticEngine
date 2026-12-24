@@ -30,9 +30,9 @@ export function rankFor(models: readonly VoiceModel[], key: RowKey, languages: r
   if (key === "stt") {
     return byScores(models.filter((m) => m.stage === "stt"), (m) => [
       -unheard(m, languages).length,
-      tunedCount(m, languages),
-      isForOthers(m, languages) ? 0 : 1,
       m.isDefault ? 1 : 0,
+      isForOthers(m, languages) ? 0 : 1,
+      tunedCount(m, languages),
     ]);
   }
   return byScores(models.filter((m) => m.stage === "tts" && m.languages.includes(key)), (m) => [madeFor(m, key) ? 1 : 0, m.isDefault ? 1 : 0]);
@@ -53,7 +53,5 @@ export function betterListening(models: readonly VoiceModel[], languages: readon
   const best = rankFor(models, "stt", languages)[0];
   if (best === undefined || best.id === current) return undefined;
   const used = models.find((m) => m.id === current);
-  if (used === undefined) return tunedCount(best, languages) > 0 ? best : undefined;
-  const hearsMore = unheard(used, languages).length - unheard(best, languages).length;
-  return hearsMore > 0 || (hearsMore === 0 && tunedCount(best, languages) > tunedCount(used, languages)) ? best : undefined;
+  return used !== undefined && unheard(best, languages).length < unheard(used, languages).length ? best : undefined;
 }

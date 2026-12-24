@@ -214,3 +214,14 @@ test("a general save does not change how tasks work", async () => {
   expect(saved.status).toBe(200);
   expect(new SettingsStore(dataDir).get().tasks.mode).toBe("auto");
 });
+
+test("a general save sets whether the Mac is kept awake, and one that does not name it leaves it", async () => {
+  const { settings } = await get();
+  const kept = (): boolean => new SettingsStore(dataDir).get().tasks.keepAwake;
+  expect((await put({ ...settings, tasks: { mode: "manual", keepAwake: true } })).status).toBe(200);
+  expect([kept(), new SettingsStore(dataDir).get().tasks.mode]).toStrictEqual([true, "auto"]);
+  for (const tasks of [{ mode: "auto" }, undefined, "x"]) expect((await put({ ...settings, tasks })).status).toBe(200);
+  expect(kept()).toBe(true);
+  expect((await put({ ...settings, tasks: { mode: "auto", keepAwake: false } })).status).toBe(200);
+  expect(kept()).toBe(false);
+});

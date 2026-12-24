@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -847,4 +847,52 @@ test("a tool given up is waited for again after a new answer of the model, and a
   expect(t.runner.resume(id)).toBe(true);
   expect((await t.settled(id)).status).toBe("done");
   expect(total(t.naps)).toBe(2 * waited);
+});
+
+test("work is told once when the first task starts and once when the last one ends", async () => {
+  const work: boolean[] = [];
+  const readings = [gate(), gate()];
+  let reads = 0;
+  const t = setup([call("read"), call("read"), text("one"), text("two")], {
+    onWork: (working) => work.push(working),
+    tools: () => [tool("read", async () => { await readings[reads++]?.opened; return { text: "x" }; })],
+  });
+  t.start();
+  t.start();
+  await until(() => reads === 2);
+  readings[0]?.open();
+  await until(() => t.changes.length === 1);
+  await new Promise((r) => setTimeout(r));
+  expect(work).toStrictEqual([true]);
+  readings[1]?.open();
+  await until(() => work.length > 1);
+  expect([work, t.changes]).toStrictEqual([[true, false], ["done", "done"]]);
+});
+
+test("a stopped task is no work any more, even while its tool has not returned; continued, it is work again", async () => {
+  const work: boolean[] = [];
+  const reading = gate();
+  let reads = 0;
+  const t = setup([call("read"), text("done")], { onWork: (working) => work.push(working), tools: () => [tool("read", async () => { reads += 1; await reading.opened; return { text: "x" }; })] });
+  const id = t.start();
+  await until(() => reads === 1);
+  expect(t.runner.stop(id)).toBe(true);
+  expect(work).toStrictEqual([true, false]);
+  expect(t.runner.resume(id)).toBe(true);
+  expect(work).toStrictEqual([true, false, true]);
+  reading.open();
+  await t.settled(id);
+  await until(() => work.length === 4);
+});
+
+test("a listener of work that throws does not disturb the task", async () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const t = setup([text("done")], { onWork: () => { throw new Error("x"); } });
+    expect(await t.settled(t.start())).toMatchObject({ status: "done" });
+    await t.runner.close();
+    expect(said).toHaveBeenCalledTimes(2);
+  } finally {
+    said.mockRestore();
+  }
 });

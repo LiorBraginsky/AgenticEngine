@@ -51,7 +51,7 @@ test("a broken file yields defaults + loadError and is left untouched until a sa
   const path = join(d, SETTINGS_FILENAME);
   writeFileSync(path, "{ not json");
   const s = new SettingsStore(d);
-  expect(s.get()).toEqual({ ...defaultSettings(), tasks: { mode: "manual" } });
+  expect(s.get()).toEqual({ ...defaultSettings(), tasks: { mode: "manual", keepAwake: false } });
   expect(s.loadError).toContain("not valid JSON");
   expect(readFileSync(path, "utf8")).toBe("{ not json");
 

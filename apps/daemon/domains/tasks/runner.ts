@@ -30,6 +30,7 @@ export interface TaskRunnerOptions {
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
   onEnd?: (taskId: string) => void;
+  onWork?: (working: boolean) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -50,6 +51,7 @@ export class TaskRunner {
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly gaveUpTool = new Set<string>();
   private closed = false;
+  private working = false;
 
   constructor(private readonly opts: TaskRunnerOptions) {
     this.log = new RunLog(opts.store, opts.gate);
@@ -86,6 +88,7 @@ export class TaskRunner {
       this.cancel(taskId);
       this.opts.onEnd?.(taskId);
     }
+    this.tellWork();
     return stopped;
   }
 
@@ -116,6 +119,7 @@ export class TaskRunner {
     this.closed = true;
     const runs = [...this.runs.values()];
     for (const run of runs) run.abort.abort();
+    this.tellWork();
     await Promise.all(runs.map((run) => run.ended));
   }
 
@@ -130,6 +134,7 @@ export class TaskRunner {
     const before = this.runs.get(taskId)?.ended ?? Promise.resolve();
     const run: Run = { abort: new AbortController(), again: false, ended: Promise.resolve() };
     this.runs.set(taskId, run);
+    this.tellWork();
     run.ended = before.then(() => this.drive(taskId, run));
   }
 
@@ -145,6 +150,18 @@ export class TaskRunner {
       if (!signal.aborted) this.failAfterCrash(taskId);
     } finally {
       if (this.runs.get(taskId) === run) this.runs.delete(taskId);
+      this.tellWork();
+    }
+  }
+
+  private tellWork(): void {
+    const working = [...this.runs.values()].some((run) => !run.abort.signal.aborted);
+    if (working === this.working) return;
+    this.working = working;
+    try {
+      this.opts.onWork?.(working);
+    } catch (err) {
+      console.error(`[tasks] the news about work was not taken: ${err instanceof Error ? err.name : "non-Error thrown"}`);
     }
   }
 

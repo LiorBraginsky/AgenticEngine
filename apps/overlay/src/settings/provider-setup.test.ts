@@ -57,13 +57,25 @@ const click = async (sel: string) => {
 const rows = (): string[] => [...host.querySelectorAll<HTMLElement>(".ml-row")].map((r) => r.dataset["model"] ?? "");
 const pickRow = (id: string): Promise<void> => click(`.ml-row[data-model="${id}"]`);
 
-test("first screen offers local, Claude, OpenAI, another server; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
+test("first screen: one ChatGPT row, this Mac next to another server; inside ChatGPT the subscription is disabled while the engine marks it coming soon", async () => {
   const e = fakeEngine();
   mount(e.api);
   await flush();
   const choices = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
-  expect(choices.map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "sign-in", "custom"]);
-  expect(choices.map((c) => c.disabled)).toEqual([false, false, false, true, false]);
+  expect(choices.map((c) => c.dataset["choice"])).toEqual(["anthropic", "chatgpt", "local", "custom"]);
+  expect(choices.every((c) => !c.disabled)).toBe(true);
+  await click('[data-choice="chatgpt"]');
+  expect(host.querySelector("h2")?.textContent).toBe("Connect ChatGPT");
+  const ways = [...host.querySelectorAll<HTMLButtonElement>("[data-choice]")];
+  expect(ways.map((c) => [c.dataset["choice"], c.querySelector(".qs-choice-title")?.textContent, c.disabled])).toEqual([["chatgpt", "Subscription", true], ["openai", "API key", false]]);
+  await click('[data-choice="chatgpt"]');
+  expect(host.dataset["screen"]).toBe("ways");
+  await click('[data-choice="openai"]');
+  expect(host.dataset["screen"]).toBe("key");
+  await click(".secondary");
+  expect(host.dataset["screen"]).toBe("ways");
+  await click(".secondary");
+  expect(host.dataset["screen"]).toBe("choose");
 });
 
 test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, then points the roles at chatgpt", async () => {
@@ -83,9 +95,10 @@ test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, th
   };
   const done = mount(api);
   await flush();
-  const b = host.querySelector<HTMLButtonElement>('[data-choice="sign-in"]')!;
+  await click('[data-choice="chatgpt"]');
+  const b = host.querySelector<HTMLButtonElement>('[data-choice="chatgpt"]')!;
   expect(b.disabled).toBe(false);
-  await click('[data-choice="sign-in"]');
+  await click('[data-choice="chatgpt"]');
   expect(host.querySelector("code")?.textContent).toBe(CHATGPT_SIGN_IN);
   await click('[data-action="use-chatgpt"]');
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
@@ -170,6 +183,7 @@ test("no saved key: no 'use saved key' button, only the paste field", async () =
   const e = fakeEngine();
   mount(e.api);
   await flush();
+  await click('[data-choice="chatgpt"]');
   await click('[data-choice="openai"]');
   expect(host.querySelector('[data-action="use-saved-key"]')).toBeNull();
   expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
@@ -178,6 +192,7 @@ test("no saved key: no 'use saved key' button, only the paste field", async () =
 test("a key the Keychain refuses is reported and nothing is saved; an empty key is not sent", async () => {
   const e = fakeEngine({ key: () => json(422, { error: "not_stored", detail: "the Keychain did not accept the key" }) });
   mount(e.api);
+  await click('[data-choice="chatgpt"]');
   await click('[data-choice="openai"]');
   await click('[data-action="save-key"]');
   expect(host.querySelector('[data-note="key"]')?.textContent).toBe("Paste a key first.");
@@ -216,6 +231,7 @@ test("OpenAI with no suggested model is an error, never a silent switch to Claud
     },
   };
   mount(api);
+  await click('[data-choice="chatgpt"]');
   await click('[data-choice="openai"]');
   host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "sk-test-not-a-key";
   await click('[data-action="save-key"]');
@@ -353,8 +369,8 @@ test("a key provider the catalogue lists beyond the fixed two gets its own row, 
   const e = fakeEngine({ view: withExtraKeyProvider() });
   const done = mount(e.api);
   await flush();
-  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["local", "anthropic", "openai", "google", "sign-in", "custom"]);
-  expect(host.querySelector('[data-choice="google"] .qs-choice-title')?.textContent).toBe("Gemini (API key)");
+  expect([...host.querySelectorAll<HTMLButtonElement>("[data-choice]")].map((c) => c.dataset["choice"])).toEqual(["anthropic", "chatgpt", "google", "local", "custom"]);
+  expect(host.querySelector('[data-choice="google"] .qs-choice-title')?.textContent).toBe("Gemini");
   await click('[data-choice="google"]');
   expect(host.querySelector(".hint")?.textContent).toBe("Create a key at keys.example → API keys. It is stored in your macOS Keychain, never in a file.");
   host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-1";
@@ -811,4 +827,19 @@ test("another server whose key was refused gives the model still in use no tools
   await flush();
   expect(e.current().settings.models.brain).toBe(old);
   expect(e.current().settings.endpoints["custom"]?.tools).toBe(false);
+});
+
+test("a brain set up before with a key or with the subscription is in use under the one ChatGPT row, on its own way", async () => {
+  for (const [brain, way] of [["openai:gpt-a", "openai"], ["chatgpt:gpt-a", "chatgpt"]] as const) {
+    const v = sampleView();
+    v.settings = { ...v.settings, agent: "llm", models: { brain, fast: brain, memory: null } };
+    mount(fakeEngine({ view: v }).api);
+    await flush();
+    const now = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>('[aria-current="true"]')].map((c) => c.dataset["choice"]);
+    expect(now()).toEqual(["chatgpt"]);
+    await click('[data-choice="chatgpt"]');
+    expect(now()).toEqual([way]);
+    setup?.destroy();
+    host.remove();
+  }
 });

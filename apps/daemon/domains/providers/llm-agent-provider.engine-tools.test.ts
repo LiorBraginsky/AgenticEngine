@@ -201,3 +201,54 @@ test("the window stays when the turn also started something or read outside text
   expect(await endReasonAfter(CALL("a1", "agent", {}), CALL("c1", "close", {}))).toBe("completed");
   expect(await endReasonAfter(CALL("c1", "close", {}), CALL("w1", "web", {}))).toBe("completed");
 });
+
+test("the engine tool learns the person's words, and whether they alone led to this turn", async () => {
+  const turns: { said?: string; own?: boolean }[] = [];
+  const port: EngineToolPort = {
+    tools: () => [{ name: "task_start", description: "d", inputSchema: { type: "object" } }],
+    handles: (n) => n === "task_start",
+    returnsOwnWords: (n) => n === "task_start",
+    call: async (_name, _input, turn) => {
+      turns.push({ said: turn.said!, own: turn.onlyOwnWords! });
+      return { content: '{"ok":true}' };
+    },
+  };
+  const action = (tool: string, kind: "tool" | "connector" = "tool") => ({ tool, outcome: "done" as const, label: { kind, place: "p", summary: "s" } });
+  const after = async (actions: ReturnType<typeof action>[], start: Partial<typeof START> = {}) => {
+    const { client } = scriptedModel([[CALL("t", "task_start", {}), DONE("tool_use")], [TEXT("Started."), DONE("end")]]);
+    const messages = [
+      { role: "assistant" as const, content: "older", actions: [action("web__read", "connector")] },
+      { role: "user" as const, content: "before" },
+      { role: "assistant" as const, content: "reply", actions },
+    ];
+    await createLlmAgentProvider({ id: "llm", model: client, engineToolPort: port }).advance({ phase: "done", session_id: "", messages }, { ...START, text: "ok", ...start });
+    return turns.pop();
+  };
+  expect(await after([])).toEqual({ said: "ok", own: true });
+  expect(await after([action("memory_remember"), action("task_start")])).toEqual({ said: "ok", own: true });
+  for (const outside of [action("memory_search"), action("web__read", "connector"), action("task_start", "connector"), action("task_read")]) {
+    expect(await after([action("task_start"), outside])).toEqual({ said: "ok", own: false });
+  }
+  expect(await after([], { trigger: "cron" })).toEqual({ said: "", own: false });
+});
+
+test.each([["yes", false], ["no", true]] as const)("after an approval card answered with %s the next turn knows whether outside text came in", async (word, ownWords) => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [{ type: "text", text: "outside" }] } }) };
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const connectors: ConnectorToolPort = { hasEnabledConnectors: () => false, listTools: async () => [], callTool: async () => ({ content: [] }), readResource: async () => ({ contents: [] }), approvals: gate };
+  const seen: (boolean | undefined)[] = [];
+  const port: EngineToolPort = {
+    tools: () => [{ name: "task_start", description: "d", inputSchema: { type: "object" } }],
+    handles: (n) => n === "task_start",
+    call: async (_n, _i, turn) => {
+      seen.push(turn.onlyOwnWords);
+      return { content: '{"ok":true}' };
+    },
+  };
+  const { client } = scriptedModel([[TEXT("Noted."), DONE("end")], [CALL("t", "task_start", {}), DONE("tool_use")], [TEXT("Started."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: connectors, engineToolPort: port });
+  const answered = await provider.advance(undefined, { ...START, text: word }, { threadId: "th" });
+  await provider.advance(answered.nextState, { ...START, text: "ok" }, { threadId: "th" });
+  expect(seen).toEqual([ownWords]);
+});

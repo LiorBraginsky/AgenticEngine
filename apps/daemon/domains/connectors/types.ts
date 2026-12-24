@@ -41,6 +41,10 @@ export const ConnectorRecord = z.object({
 });
 export type ConnectorRecord = z.infer<typeof ConnectorRecord>;
 
+export function chosenPolicy(record: ConnectorRecord, toolName: string): Policy | undefined {
+  return Object.hasOwn(record.tools, toolName) ? record.tools[toolName] : undefined;
+}
+
 export const ConnectorsFile = z.object({
   version: z.literal(1),
   connectors: z.array(ConnectorRecord),
@@ -72,6 +76,7 @@ export const PatchConnectorBody = z.object({
   tools: zod3Record(z.string().min(1).check(maxUnits(128)), Policy).optional(),
 });
 export type PatchConnectorBody = z.infer<typeof PatchConnectorBody>;
+export type ConnectorChange = PatchConnectorBody & { default_tools?: string[] | undefined };
 
 export type ConnectorStatus = "disabled" | "idle" | "connecting" | "ready" | "error" | "needs_auth";
 

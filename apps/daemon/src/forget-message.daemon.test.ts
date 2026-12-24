@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { seedTestToken } from "./test-token.js";
 import type { Envelope } from "@agentic/protocol";
+import { seedErasedMessage } from "../../../test-setup/erased-message.js";
 import { DumbTailProvider, MemoryStore, RuleBasedScanner, WriteGate, type SessionMessage } from "../domains/memory/index.js";
 import type { AgentProvider, ProviderSessionState } from "../domains/providers/index.js";
 
@@ -21,7 +22,6 @@ let daemon: ReturnType<typeof import("./index.js").startDaemon>;
 let base: string;
 let token: string;
 const priors: SessionMessage[][] = [];
-let hold: { entered: () => void; release: Promise<void> } | undefined;
 const ids: Record<"m1" | "m2" | "m3" | "m4" | "fact" | "humanFact", string> = { m1: "", m2: "", m3: "", m4: "", fact: "", humanFact: "" };
 const threads = { t1: "", t2: "" };
 
@@ -31,12 +31,6 @@ const provider: AgentProvider = {
     const sid = crypto.randomUUID();
     const prior = state?.messages ?? [];
     priors.push(prior);
-    const held = hold;
-    hold = undefined;
-    if (held) {
-      held.entered();
-      await held.release;
-    }
     const text = inbound.type === "session_start" ? (inbound.text ?? "") : "";
     const end: Envelope = { type: "session_end", session_id: sid, reason: "completed" };
     return {
@@ -151,11 +145,14 @@ beforeAll(async () => {
   at.run(DAY1 + 23 * HOUR, ids.m2);
   at.run(DAY2 + 1 * HOUR, ids.m3);
   at.run(DAY1 + 12 * HOUR, ids.m4);
-  db.query("UPDATE threads SET last_active_at = ?").run(DAY2 + 2 * HOUR);
+  const active = db.query("UPDATE threads SET last_active_at = ? WHERE thread_id = ?");
+  active.run(DAY2 + 2 * HOUR, threads.t1);
+  active.run(DAY1 + 12 * HOUR, threads.t2);
   gate.edit(ids.m1, "kiwi corrected alpha", { actor: "user", authored_by: "human" }, "kiwi reason alpha");
   expect(store.upsertMessageEmbedding(ids.m1, "test-model", 2, new Uint8Array(8))).toBe("written");
   ids.fact = store.insertFact({ fact: "Likes kiwi", canonical: "likes kiwi", provenance: ids.m1, scope: "cross-thread", expiry: null, confidence: 0.9, authored_by: "machine", topics: [] }, "test");
   ids.humanFact = store.insertFact({ fact: "Lives in Lviv", canonical: "lives in lviv", provenance: ids.m1, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "human", topics: [] }, "test");
+  seedErasedMessage(store, ids.m1);
   store.close();
 
   token = seedTestToken(dataDir);
@@ -173,122 +170,36 @@ afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-test("no token → 401; bad ids and bad day bounds → 400; an unknown message → 404", async () => {
-  expect((await forget({ target_type: "message", message_id: ids.m1 }, false)).status).toBe(401);
+test("a message or a day is refused with 400 and every word stays; no token is still 401", async () => {
+  expect((await forget({ target_type: "message", message_id: ids.m2 }, false)).status).toBe(401);
   for (const body of [
-    { target_type: "message" },
-    { target_type: "message", message_id: "not-a-uuid" },
-    { target_type: "message", message_id: 42 },
-    { target_type: "day", from: DAY1 },
-    { target_type: "day", from: DAY2, to: DAY1 },
-    { target_type: "day", from: DAY1, to: DAY1 },
-    { target_type: "day", from: DAY1, to: DAY1 + 36 * HOUR + 1 },
-    { target_type: "day", from: -1, to: DAY1 },
-    { target_type: "day", from: "0", to: DAY1 },
-    { target_type: "day", from: DAY1 + 0.5, to: DAY2 },
+    { target_type: "message", message_id: ids.m2 },
+    { target_type: "day", from: DAY1, to: DAY2 },
+    { target_type: "thread", thread_id: threads.t1 },
   ]) {
     const res = await forget(body);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "bad_body" });
   }
-  const res = await forget({ target_type: "message", message_id: crypto.randomUUID() });
-  expect(res.status).toBe(404);
-  expect(await res.json()).toEqual({ error: "target_not_found" });
-  expect(contentOf(ids.m1)).toBe("kiwi alpha secret");
+  expect([ids.m2, ids.m3, ids.m4].map(contentOf)).toEqual(["kiwi beta reply", "kiwi gamma next day", "kiwi delta other thread"]);
+  expect(mirror(threads.t1)).toContain("kiwi beta reply");
+  expect(read("SELECT 1 FROM mutations WHERE kind = 'tombstone' AND target_message_id != ?", ids.m1)).toEqual([]);
 });
 
-test("forget one message: its text is gone from the row, correction, FTS, embeddings and mirror; others and facts stay", async () => {
-  expect(traces("kiwi alpha")).toBeGreaterThan(0);
-  expect(traces("corrected alpha")).toBeGreaterThan(0);
-  const res = await forget({ target_type: "message", message_id: ids.m1 });
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ erased: 1 });
-
+test("a message erased by an older version stays erased: in the feed, on disk and in the next turn", async () => {
   expect(contentOf(ids.m1)).toBe(MARKER);
-  expect(traces("kiwi alpha")).toBe(0);
-  expect(traces("corrected alpha")).toBe(0);
-  expect(traces("kiwi reason alpha")).toBe(0);
-  expect(read("SELECT 1 FROM message_embeddings WHERE message_id = ?", ids.m1)).toEqual([]);
-  expect(read("SELECT 1 FROM message_fts WHERE message_id = ?", ids.m1)).toEqual([]);
-  expect(mirror(threads.t1)).toContain(`"target_message_id":"${ids.m1}"`);
-  const messages = await feed();
-  expect(messages.find((m) => m.id === ids.m1)?.content).toBe(MARKER);
-  expect(messages.find((m) => m.id === ids.m2)?.content).toBe("kiwi beta reply");
-  expect(contentOf(ids.m3)).toBe("kiwi gamma next day");
-  expect(contentOf(ids.m4)).toBe("kiwi delta other thread");
-  expect(read<{ id: string }>("SELECT id FROM distilled_facts ORDER BY fact").map((f) => f.id)).toEqual([ids.fact, ids.humanFact]);
-
-  const again = await forget({ target_type: "message", message_id: ids.m1 });
-  expect(again.status).toBe(200);
-  expect(await again.json()).toEqual({ erased: 0 });
-  expect(read("SELECT 1 FROM mutations WHERE target_message_id = ? AND kind = 'tombstone'", ids.m1)).toHaveLength(1);
-});
-
-test("forget a day: every message in [from, to) across both threads, nothing outside it", async () => {
-  const res = await forget({ target_type: "day", from: DAY1, to: DAY2 });
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ erased: 2 });
-  expect(contentOf(ids.m2)).toBe(MARKER);
-  expect(contentOf(ids.m4)).toBe(MARKER);
-  expect(traces("kiwi beta")).toBe(0);
-  expect(traces("kiwi delta")).toBe(0);
-  expect(contentOf(ids.m3)).toBe("kiwi gamma next day");
-  expect(mirror(threads.t1)).toContain("kiwi gamma next day");
-  const again = await forget({ target_type: "day", from: DAY1, to: DAY2 });
-  expect(await again.json()).toEqual({ erased: 0 });
-});
-
-test("a message of the LIVE conversation can be forgotten while its socket is open; the next turn never sees it", async () => {
+  for (const words of ["kiwi alpha", "corrected alpha", "kiwi reason alpha"]) expect(traces(words)).toBe(0);
+  expect((await feed()).find((m) => m.id === ids.m1)?.content).toBe(MARKER);
   const ws = await openSocket();
   try {
-    await turn(ws, "my locker code is 4417");
-    const target = (await feed()).find((m) => m.content === "my locker code is 4417");
-    expect(target).toBeDefined();
-    const res = await forget({ target_type: "message", message_id: target!.id });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ erased: 1 });
-    expect(traces("4417")).toBe(0);
-    const live = read<{ thread_id: string }>("SELECT thread_id FROM messages WHERE id = ?", target!.id)[0]!.thread_id;
-    expect(mirror(live)).toContain(`"target_message_id":"${target!.id}"`);
-    expect(traces(target!.id)).toBe(0);
-
-    await turn(ws, "what is my locker code?");
-    const prior = priors[priors.length - 1];
-    expect(priorText(prior)).not.toContain("4417");
-    expect(prior).toEqual(expect.arrayContaining([{ role: "user", content: MARKER }]));
+    await turn(ws, "what do you remember?");
   } finally {
     ws.close();
   }
-});
-
-test("a message forgotten while a turn is in flight is not written back by that turn's flush", async () => {
-  const ws = await openSocket();
-  try {
-    await turn(ws, "the vault word is zebra5521");
-    const target = (await feed()).find((m) => m.content === "the vault word is zebra5521");
-    expect(target).toBeDefined();
-
-    let entered!: () => void;
-    const inside = new Promise<void>((r) => (entered = r));
-    let release!: () => void;
-    hold = { entered, release: new Promise<void>((r) => (release = r)) };
-    const running = turn(ws, "say it back");
-    await inside;
-    expect(priorText(priors[priors.length - 1])).toContain("zebra5521");
-    const res = await forget({ target_type: "message", message_id: target!.id });
-    expect(await res.json()).toEqual({ erased: 1 });
-    release();
-    await running;
-
-    expect(traces("zebra5521")).toBe(0);
-    const latest = (await feed()).slice(0, 2).map((m) => m.content);
-    expect(latest).toEqual(["ok.", "say it back"]);
-
-    await turn(ws, "and now?");
-    expect(priorText(priors[priors.length - 1])).not.toContain("zebra5521");
-  } finally {
-    ws.close();
-  }
+  const prior = priors.at(-1);
+  expect(prior).toEqual(expect.arrayContaining([{ role: "user", content: MARKER }]));
+  expect(priorText(prior)).toContain("kiwi beta reply");
+  expect(priorText(prior)).not.toContain("alpha");
 });
 
 test("the fact target is unchanged: a non-string reason is ignored, not refused", async () => {

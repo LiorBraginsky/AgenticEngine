@@ -51,13 +51,14 @@ test("a broken file yields defaults + loadError and is left untouched until a sa
   const path = join(d, SETTINGS_FILENAME);
   writeFileSync(path, "{ not json");
   const s = new SettingsStore(d);
-  expect(s.get()).toEqual(defaultSettings());
+  expect(s.get()).toEqual({ ...defaultSettings(), tasks: { mode: "manual" } });
   expect(s.loadError).toContain("not valid JSON");
   expect(readFileSync(path, "utf8")).toBe("{ not json");
 
   writeFileSync(path, JSON.stringify({ models: { brain: "openai-compat:x@nowhere" } }));
   const s2 = new SettingsStore(d);
   expect(s2.loadError).toContain("is invalid");
+  expect(s2.get().tasks.mode).toBe("manual");
 });
 
 test("subscribers get next and prev on save; a throwing listener does not break the save", () => {

@@ -102,19 +102,14 @@ interface Daemon {
   store: MemoryStore;
 }
 
-async function withDaemon<T>(
-  dataDir: string,
-  body: (d: Daemon) => Promise<T>,
-  memoryNow?: () => number,
-  memoryEvery?: (fn: () => void, ms: number) => () => void,
-): Promise<T> {
+async function withDaemon<T>(dataDir: string, body: (d: Daemon) => Promise<T>): Promise<T> {
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const memoryActionPort = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
   const { createLlmAgentProvider } = await import("./llm-agent-provider.js");
   const provider: AgentProvider = createLlmAgentProvider({ id: "some-brain", model: scriptedModel(), memoryActionPort, connectorToolPort: connectorPort });
   const { startDaemon } = await import("../../src/index.js");
-  const server = startDaemon(0, provider, undefined, undefined, { ...(memoryNow ? { memoryNow } : {}), ...(memoryEvery ? { memoryEvery } : {}) });
+  const server = startDaemon(0, provider);
   const port = server.port!;
   const auth = { authorization: `Bearer ${token(dataDir)}` };
   const page = async (): Promise<ConversationReply> => {
@@ -224,75 +219,21 @@ test("a fact forget leaves the records: the recall and the remember of the gone 
   }
 });
 
-test("forgetting either message of a turn deletes that turn's records; a day forget deletes them all", async () => {
-  const { dataDir, restore } = useDataDir("action-records-forget-");
+test("a record older than 90 days stays, and its line still shows under the reply after a second start", async () => {
+  const { dataDir, restore } = useDataDir("action-records-old-");
   try {
-    await withDaemon(dataDir, async (d) => {
-      await d.turn("please remember: likes oolong tea.");
-      await d.turn("remember: plays the cello. look");
-      await d.turn("remember: reads poems. look");
-      const replies = (await d.page()).messages.filter((m) => m.role === "assistant").reverse();
-      const users = (await d.page()).messages.filter((m) => m.role === "user").reverse();
-      const of = (id: string): number => records(d.store).filter((r) => r.message_id === id).length;
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 3, 3]);
-      expect(await d.forget({ target_type: "message", message_id: users[1]!.id })).toBe(200);
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 0, 3]);
-      expect(await d.forget({ target_type: "message", message_id: replies[2]!.id })).toBe(200);
-      expect(of(replies[2]!.id)).toBe(0);
-      expect(of(replies[0]!.id)).toBe(1);
-      const now = Date.now();
-      expect(await d.forget({ target_type: "day", from: now - DAY, to: now + 1000 })).toBe(200);
-      expect(records(d.store)).toEqual([]);
-    });
-  } finally {
-    restore();
-  }
-});
-
-test("at start, records older than 90 days are deleted and younger ones kept", async () => {
-  const { dataDir, restore } = useDataDir("action-records-retention-");
-  try {
-    const t = Date.UTC(2026, 11, 1);
+    const at = Date.now() - 400 * DAY;
     const seed = new MemoryStore({ dataDir });
-    const ins = seed.rawDb().query("INSERT INTO action_records (id, message_id, created_at, kind, place, summary, outcome, link, count) VALUES (?, 'm', ?, 'tool', 'Engine', 'Used a tool', 'done', NULL, 1)");
-    ins.run("kept-89", t - 89 * DAY);
-    ins.run("gone-91", t - 91 * DAY);
+    const [, reply] = seed.appendMessages(seed.createThread(), [{ role: "user", content: "look" }, { role: "assistant", content: "Done." }], "s1");
+    seed.rawDb().query("UPDATE messages SET created_at = ?").run(at);
+    seed.rawDb().query("INSERT INTO action_records (id, message_id, created_at, kind, place, summary, outcome, link, count) VALUES ('old', ?, ?, 'connector', 'Tracker', 'Used a tool', 'done', NULL, 1)").run(reply!, at);
     seed.close();
-    await withDaemon(dataDir, async (d) => {
-      expect(records(d.store).map((r) => r.id)).toEqual(["kept-89"]);
-    }, () => t);
-  } finally {
-    restore();
-  }
-});
-
-test("while the daemon runs, the daily prune deletes a record that turned 91 days old and keeps an 89-day one; stop cancels it", async () => {
-  const { dataDir, restore } = useDataDir("action-records-daily-");
-  try {
-    const t = Date.UTC(2026, 11, 1);
-    let now = t;
-    const timer: { fn?: () => void; ms?: number; cancelled: boolean } = { cancelled: false };
-    const every = (fn: () => void, ms: number): (() => void) => {
-      timer.fn = fn;
-      timer.ms = ms;
-      return () => {
-        timer.cancelled = true;
-      };
-    };
-    const seed = new MemoryStore({ dataDir });
-    const ins = seed.rawDb().query("INSERT INTO action_records (id, message_id, created_at, kind, place, summary, outcome, link, count) VALUES (?, 'm', ?, 'tool', 'Engine', 'Used a tool', 'done', NULL, 1)");
-    ins.run("turns-91", t - 90 * DAY);
-    ins.run("kept-89", t - 88 * DAY);
-    seed.close();
-    await withDaemon(dataDir, async (d) => {
-      expect(records(d.store).map((r) => r.id)).toEqual(["turns-91", "kept-89"]);
-      expect(timer.ms).toBe(DAY);
-      now = t + DAY;
-      timer.fn!();
-      expect(records(d.store).map((r) => r.id)).toEqual(["kept-89"]);
-      expect(timer.cancelled).toBe(false);
-    }, () => now, every);
-    expect(timer.cancelled).toBe(true);
+    for (const start of ["first", "second"]) {
+      await withDaemon(dataDir, async (d) => {
+        expect([start, records(d.store).map((r) => r.id)]).toEqual([start, ["old"]]);
+        expect(await d.lines()).toEqual([[{ kind: "connector", place: "Tracker", summary: "Used a tool" }]]);
+      });
+    }
   } finally {
     restore();
   }

@@ -91,7 +91,7 @@ describe("ROUTE_IO", () => {
     expect(replySchema(ROUTE_IO["settings.voice-models-download"], 202)).toBe(ROUTE_IO["settings.voice-models-download"].reply["2xx"]);
     expect(replySchema(ROUTE_IO["settings.view"], 412)).toBeUndefined();
     expect(replySchema(ROUTE_IO["memory.edit"], 200)).toBeUndefined();
-    expect(replySchema(ROUTE_IO["memory.forget"], 200)).toBe(ROUTE_IO["memory.forget"].reply[200]);
+    expect(replySchema(ROUTE_IO["memory.forget"], 200)).toBeUndefined();
     expect(replySchema(ROUTE_IO["memory.forget"], 204)).toBeNull();
   });
 

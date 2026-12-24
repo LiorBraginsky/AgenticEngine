@@ -7,6 +7,7 @@ import { WriteGate } from "../domains/memory/index.js";
 import { RuleBasedScanner } from "../domains/memory/index.js";
 import { FixtureEmbeddingProvider } from "../domains/memory/index.js";
 import { runBackfill } from "./backfill-embeddings.js";
+import { seedErasedMessage } from "../../../test-setup/erased-message.js";
 
 const CTX = { actor: "user", authored_by: "human" as const };
 
@@ -42,7 +43,7 @@ function seed(store: MemoryStore, gate: WriteGate) {
     "s1",
     CTX,
   );
-  gate.forget(m3!, CTX, "user requested");
+  seedErasedMessage(store, m3!);
   store.insertFact(baseFact({ fact: "a", canonical: "a" }), "dumb-tail");
   store.insertFact(baseFact({ fact: "b", canonical: "b" }), "dumb-tail");
   store.rawDb().exec("DELETE FROM message_fts;");

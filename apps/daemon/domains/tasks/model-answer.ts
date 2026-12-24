@@ -55,7 +55,7 @@ const WrittenCall = z.object({ name: z.string().optional(), tool: z.string().opt
 const TAGGED_CALL = /<(tool_call|function_call)>\s*([[{<][\s\S]*?)(?:<\/\1>|$)/g;
 
 function isWrittenCall(text: string, toolNames: readonly string[]): boolean {
-  if (text.replace(TAGGED_CALL, "").trim() === "") return true;
+  if (text.replace(/<(tool_call|function_call)>[\s\S]*?(?:<\/\1>|$)/g, "").trim() === "") return true;
   const tagged = [...text.matchAll(TAGGED_CALL)].map((m) => m[2]!);
   if (tagged.some((body) => toolNames.some((name) => new RegExp(`\\b${RegExp.escape(name)}\\b`).test(body)))) return true;
   const fenced = [...text.matchAll(/```\w*\s*([\s\S]*?)```/g)].map((m) => m[1]!);

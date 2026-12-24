@@ -153,6 +153,7 @@ test.each([
   ["a tagged call", text('Let me look.\n<tool_call>\n{"name":"read"}\n</tool_call>'), "as text"],
   ["a tagged call inside a sentence", text('I will read it. <tool_call>{"name":"read"}</tool_call>'), "as text"],
   ["an answer that is only a tagged call of a tool that is not there", text('<tool_call>\n{"name":"made_up"}\n</tool_call>'), "as text"],
+  ["an answer that is only a tagged call with the name first", text("<tool_call>read\n<arg_key>a</arg_key>\n<arg_value>b</arg_value>\n</tool_call>"), "as text"],
   ["a call written as text", text('```json\n{"name":"read","arguments":{}}\n```'), "as text"],
   ["a cut off tool call", [...call("read").slice(0, 1), { type: "done", stopReason: "max_tokens", usage }] as ModelEvent[], "cut off"],
 ])("an answer that is %s does not end the task; the model hears why and three in a row fail it", async (_name, bad, note) => {

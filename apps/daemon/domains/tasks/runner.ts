@@ -1,5 +1,5 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
-import { complete, type ModelClient, type ModelEvent } from "../models/index.js";
+import { complete, type ModelClient, type ModelEvent, type ModelToolDef } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
@@ -18,7 +18,7 @@ const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
 export interface TaskRunnerOptions {
   store: TaskStore;
   gate: StepGate;
-  tools: (task: Task) => readonly TaskTool[];
+  tools: (task: Task, signal: AbortSignal) => readonly TaskTool[] | Promise<readonly TaskTool[]>;
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
   slot: LocalSlot;
@@ -147,7 +147,8 @@ export class TaskRunner {
   }
 
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
-    const tool = this.opts.tools(task).find((t) => t.def.name === step.name);
+    const tool = (await this.opts.tools(task, signal)).find((t) => t.def.name === step.name);
+    if (signal.aborted) return false;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {
@@ -175,22 +176,23 @@ export class TaskRunner {
     const client = this.opts.model(task);
     if (client === undefined) return this.fail(taskId, "connection");
     if (!client.capabilities.tools) return this.fail(taskId, "model");
+    const tools = (await this.opts.tools(task, signal)).map((t) => t.def);
+    if (signal.aborted) return false;
     const release = client.ref.local ? await this.opts.slot.acquire(signal) : () => {};
     if (release === undefined) return false;
     try {
       if (signal.aborted) return false;
       if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
-      return await this.callModel(taskId, client, signal);
+      return await this.callModel(taskId, client, tools, signal);
     } finally {
       release();
     }
   }
 
-  private async callModel(taskId: string, client: ModelClient, signal: AbortSignal): Promise<boolean> {
+  private async callModel(taskId: string, client: ModelClient, tools: ModelToolDef[], signal: AbortSignal): Promise<boolean> {
     const { store } = this.opts;
     const task = store.task(taskId)!;
     const system = this.opts.system(task);
-    const tools = this.opts.tools(task).map((t) => t.def);
     const steps = store.steps(taskId);
     const modelRef = refKey(client.ref);
     const budgetChars = this.budget(task, client);

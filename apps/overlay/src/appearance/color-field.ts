@@ -104,14 +104,14 @@ export function colorField({ onPreview, onCommit, onCancel }: ColorFieldEvents):
     const dot = held >= 0 ? held : far.indexOf(Math.min(...far));
     handles[dot]!.focus({ preventScroll: true });
     field.setPointerCapture(e.pointerId);
-    drag = { pointer: e.pointerId, dot, from: spots[held] ?? at, pressed: { x: e.clientX, y: e.clientY }, reach };
+    drag = { pointer: e.pointerId, dot, from: spots[held] ?? at, pressed: { x: e.screenX, y: e.screenY }, reach };
     if (held < 0) move(dot, at.x, at.y);
   });
   field.addEventListener("mousedown", (e) => e.preventDefault());
   field.addEventListener("pointermove", (e) => {
     if (drag?.pointer !== e.pointerId) return;
     const { dot, from, pressed, reach } = drag;
-    const [right, down] = [e.clientX - pressed.x, e.clientY - pressed.y];
+    const [right, down] = [e.screenX - pressed.x, e.screenY - pressed.y];
     if (moved || right !== 0 || down !== 0) move(dot, from.x + right / reach.x, from.y + down / reach.y);
   });
   field.addEventListener("pointerup", (e) => {

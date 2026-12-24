@@ -24,12 +24,13 @@ function mount(start: ColorDot[]) {
   const area = f.el.querySelector<HTMLElement>(".wc-field")!;
   area.getBoundingClientRect = () => WIDE as DOMRect;
   const dots = () => [...f.el.querySelectorAll<HTMLButtonElement>('[role="slider"]')].filter((dot) => !dot.hidden);
+  const titleBar = { height: 0 };
   const pointer = (type: string, x: number, y: number, over: { on?: Element; id?: number; button?: number } = {}) =>
-    (over.on ?? area).dispatchEvent(new window.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: over.id ?? 1, button: over.button ?? 0 }));
+    (over.on ?? area).dispatchEvent(new window.PointerEvent(type, { bubbles: true, screenX: x, screenY: y, clientX: x, clientY: y - titleBar.height, pointerId: over.id ?? 1, button: over.button ?? 0 }));
   const key = (dot: Element, name: string, type: "keydown" | "keyup" = "keydown", init: KeyboardEventInit = {}) =>
     dot.dispatchEvent(new window.KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, ...init }));
   const press = (name: string) => [...f.el.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!;
-  return { ...seen, seen, area, dots, pointer, key, press };
+  return { ...seen, seen, area, titleBar, dots, pointer, key, press };
 }
 
 test("a click on the field moves the dot nearest to it, and only that one, to the very spot", () => {
@@ -70,6 +71,7 @@ test("a drag follows the pointer alone, also when the page moves or the field is
   const pageIs = (rect: Partial<typeof WIDE>): void => { m.area.getBoundingClientRect = () => ({ ...WIDE, ...rect }) as DOMRect; };
   m.pointer("pointerdown", 517, MIDDLE.y);
   pageIs({ top: 82, width: 402 });
+  m.titleBar.height = 28;
   m.pointer("pointermove", 417, MIDDLE.y);
   pageIs({ left: 0, top: 0, width: 0, height: 0 });
   m.pointer("pointermove", 367, MIDDLE.y);

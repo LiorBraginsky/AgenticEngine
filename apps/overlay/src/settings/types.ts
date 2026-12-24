@@ -1,6 +1,6 @@
-import type { HotkeyId, Role, UsageMode, VoiceLanguage } from "@agentic/contracts";
+import type { HotkeyId, Role, UsageMode } from "@agentic/contracts";
 
-export { USAGE_MODES } from "@agentic/contracts";
+export { USAGE_MODES, VOICE_LANGUAGES } from "@agentic/contracts";
 export type {
   AgentChoice,
   EndpointProfile,
@@ -36,4 +36,3 @@ export const MAIN_WAYS = ["voice", "keyboard"] as const;
 export type MainWay = (typeof MAIN_WAYS)[number];
 
 export const ROLES: readonly Role[] = ["brain", "memory", "fast"];
-export const VOICE_LANGUAGES: readonly VoiceLanguage[] = ["uk", "en", "ru"];

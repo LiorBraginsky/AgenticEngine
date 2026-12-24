@@ -354,7 +354,10 @@ html, body {
   background: var(--ds-group);
   box-shadow: 0 0 0 0.5px var(--ds-line);
 }
-.ob-vrows[hidden] { display: none; }
+.ob-vrows[hidden], .ob-langlist[hidden], .ob-addlang[hidden] { display: none; }
+.ob-langpick { display: flex; flex-direction: column; gap: 8px; }
+.ob-langlist { max-height: 252px; overflow-y: auto; }
+.ob-addlang { flex: none; }
 .ob-addlang, .ob-catrow, .ob-menuitem {
   display: flex; align-items: center; gap: 10px; margin: 0; border: 0; background: transparent;
   color: var(--ds-text); text-align: left; font: inherit;

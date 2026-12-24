@@ -253,6 +253,12 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertIn("stt", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l2", "stt": "whisper-large-v3-turbo", "tts": {"en": "holos-uk"}})
         self.assertIn("cannot speak", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l3", "stt": "whisper-large-v3-turbo", "tts": {"pl": "qwen3-tts-ru"}})
+        self.assertIn("cannot speak", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l4", "stt": "whisper-large-v3-turbo", "tts": {}, "added": ["xx"]})
+        self.assertIn("added", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l5", "stt": "whisper-large-v3-turbo", "tts": {"de": "qwen3-tts-ru", "ja": "macos-say"}, "added": ["de"]})
+        self.assertEqual(self.w.until(lambda m: m.get("id") == "l5")[-1], {"id": "l5", "ok": True})
 
     def test_download_in_fake_mode(self) -> None:
         self.w.send({"op": "download", "id": "d", "model": "kokoro-en"})
@@ -488,6 +494,45 @@ class DebugLogTest(unittest.TestCase):
         self.assertNotIn("секретний", err)
 
 
+SAY_LISTING = """\
+Bad News            en_US    # Hello! My name is Bad News.
+Samantha            en_US    # Hello! My name is Samantha.
+Majed               ar_001   # مرحبًا! اسمي ماجد.
+Eddy (German (Germany)) de_DE    # Hallo! Ich heiße Eddy.
+Nora                nb_NO    # Hei! Jeg heter Nora.
+Lesya               uk_UA    # Привіт! Мене звуть Леся.
+"""
+
+
+class SayVoicesTest(unittest.TestCase):
+    def test_a_known_voice_else_any_of_that_language(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        voices = vw.say_voices(SAY_LISTING)
+        self.assertEqual(
+            {k: voices[k] for k in ("en", "ar", "de", "no", "uk")},
+            {"en": "Samantha", "ar": "Majed", "de": "Eddy (German (Germany))", "no": "Nora", "uk": "Lesya"},
+        )
+        self.assertNotIn("kn", voices)
+        self.assertEqual(set(vw.say_voices("")), set(vw.LANGS))
+
+
+class PickLanguageTest(unittest.TestCase):
+    def test_added_languages_compete_and_another_one_wins_only_when_sure(self) -> None:
+        sys.path.insert(0, str(HERE))
+        from voice_worker import pick_language as pick
+
+        near = {"uk": 0.3, "ru": 0.35, "bg": 0.2, "pl": 0.1}
+        self.assertEqual(pick(near, "", ("en", "uk")), "uk")
+        self.assertEqual(pick(near, "", ("en", "uk", "ru")), "ru")
+        self.assertEqual(pick(near, "uk", ("en", "uk", "ru")), "uk")
+        self.assertEqual(pick({"ja": 0.9, "en": 0.05}, "en", ("en",)), "ja")
+        self.assertEqual(pick({"ja": 0.4, "en": 0.05}, "en", ("en",)), "en")
+        self.assertEqual(pick({}, "", ("en",)), "en")
+        self.assertEqual(pick({"uk": 0.45, "ru": 0.35, "en": 0.01}, "", ("en",)), "uk")
+
+
 class MacSayTest(unittest.TestCase):
     """The `say` program is always a stand-in here: no sound, no real speech."""
 
@@ -510,7 +555,9 @@ class MacSayTest(unittest.TestCase):
     def speak(self, text: str, fails: bool = False, drain: Any = list) -> list[str]:
         seen: list[list[str]] = []
 
-        def fake_say(argv: list[str], **_: Any) -> None:
+        def fake_say(argv: list[str], **_: Any) -> Any:
+            if argv == ["say", "-v", "?"]:
+                return subprocess.CompletedProcess(argv, 0, stdout=SAY_LISTING.encode())
             seen.append(argv)
             self.assertEqual(argv[0], "say")
             path = argv[argv.index("-o") + 1]
@@ -527,6 +574,18 @@ class MacSayTest(unittest.TestCase):
             drain(self.vw.MacSay().stream(text, "en"))
         self.assertEqual(len(seen), 1)
         return seen[0]
+
+    def test_a_failed_voice_listing_leaves_the_usual_names(self) -> None:
+        for error in (subprocess.TimeoutExpired("say", 10), subprocess.CalledProcessError(1, "say"), OSError("gone")):
+            with mock.patch.object(self.vw.subprocess, "run", side_effect=error):
+                self.assertEqual(set(self.vw.MacSay().voices), set(self.vw.LANGS))
+
+    def test_a_language_without_a_system_voice_is_refused_not_read_in_english(self) -> None:
+        listed = subprocess.CompletedProcess(["say"], 0, stdout=SAY_LISTING.encode())
+        with mock.patch.object(self.vw.subprocess, "run", return_value=listed) as run:
+            with self.assertRaisesRegex(self.vw.BadRequest, "no system voice for kn"):
+                list(self.vw.MacSay().stream("Hello.", "kn"))
+        self.assertEqual(run.call_count, 1)
 
     def test_a_reply_that_starts_with_a_dash_is_text_and_never_an_option(self) -> None:
         for text in ("-f/etc/hosts", "--output-file=/x", "- first point"):

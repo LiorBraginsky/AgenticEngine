@@ -54,6 +54,8 @@ export const STATUS_DETAIL: Readonly<Record<ModelErrorKind, string>> = {
   rate_limit: "rate limited",
   bad_request: "provider rejected the request",
   unavailable: "provider unavailable",
+  too_long: "the request is too long for this model",
+  no_credit: "the provider account is out of credit or reached its spending limit",
 };
 
 export function kindForStatus(status: number | undefined): ModelErrorKind | undefined {

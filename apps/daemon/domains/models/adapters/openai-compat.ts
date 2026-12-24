@@ -5,6 +5,7 @@ import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface OpenAICompatClientOptions {
@@ -31,7 +32,22 @@ const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
   generic: { forcedFinal: "tool_choice", stripTaggedBlocks: false },
 };
 
+// https://openrouter.ai/docs/api/reference/errors-and-debugging
+// https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp
+const LIMITS: LimitRules = {
+  tooLong: {
+    codes: ["context_length_exceeded", "token_limit_exceeded", "exceed_context_size_error"],
+    message: /maximum context length|context size has been exceeded/i,
+  },
+  noCredit: {
+    codes: ["insufficient_quota", "payment_required", "openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"],
+  },
+  temporary: ["openrouter_in_flight_budget"],
+};
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   const kind = kindForStatus(status);
   if (kind === "auth") return { kind, detail: `invalid/missing API key for endpoint "${endpoint.name}"` };

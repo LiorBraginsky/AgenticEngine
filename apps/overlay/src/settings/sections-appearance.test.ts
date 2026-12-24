@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { DEFAULT_APPEARANCE } from "../appearance/prefs.js";
+import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
 import { lookSection, pillSection } from "./sections-appearance.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings } from "./types.js";
@@ -39,16 +41,24 @@ test("no saved appearance: system theme, pill top right with captions, no dragge
 test("picking a point puts the whole appearance object in the draft", () => {
   const m = mount(sampleView().settings);
   m.choose("pill-position", "bottom-left");
-  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "system", pill: { position: "bottom-left", custom: null, style: "captions" } });
+  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "system", pill: { position: "bottom-left", custom: null, style: "captions" }, color: DEFAULT_APPEARANCE.color });
   m.choose("theme", "dark");
   expect(m.edits.at(-1)?.appearance?.theme).toBe("dark");
 });
 
 test("after a drag the dragged place is offered and kept when the style changes", () => {
   const s = sampleView().settings;
-  s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "captions" } };
+  s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "captions" }, color: CHOSEN_COLOR };
   const m = mount(s);
   expect(m.sel("pill-position").value).toBe("custom");
   m.choose("pill-style", "compact");
-  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" } });
+  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
+});
+
+test("changing the theme keeps the chosen colour", () => {
+  const s = sampleView().settings;
+  s.appearance = { ...DEFAULT_APPEARANCE, color: CHOSEN_COLOR };
+  const m = mount(s);
+  m.choose("theme", "dark");
+  expect(m.edits.at(-1)?.appearance).toEqual({ ...DEFAULT_APPEARANCE, theme: "dark", color: CHOSEN_COLOR });
 });

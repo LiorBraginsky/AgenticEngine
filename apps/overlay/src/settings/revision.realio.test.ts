@@ -2,10 +2,12 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
 import { writeEnginePill } from "../appearance/engine.js";
+import { parseAppearance } from "../appearance/prefs.js";
 import { writeEngineUsage } from "../onboarding/usage.js";
 import { writeEnginePresence } from "../presence/engine-sync.js";
-import { loadSettings, saveSettings, type SettingsApiDeps } from "./api.js";
+import { loadSettings, saveSettings, updateSettings, type SettingsApiDeps } from "./api.js";
 import { createSettingsController, type Timers } from "./controller.js";
 import type { EngineSettings } from "./types.js";
 
@@ -89,6 +91,14 @@ test("two writers from the same stale copy: the pill position and the presence a
   expect(w.statuses).toEqual([412, 200]);
   expect(stored().presence).toEqual({ mode: "voice-only", character: "ember" });
   expect((stored().appearance as { pill: unknown }).pill).toEqual(pill);
+});
+
+test("a pill drag stored by the real daemon keeps the chosen colour", async () => {
+  const chosen = await updateSettings(api(), ({ settings }) => ({ ...settings, appearance: { ...parseAppearance(settings.appearance), color: CHOSEN_COLOR } }));
+  expect(chosen.kind).toBe("ok");
+  const pill = { position: "custom", custom: { x: 0.2, y: 0.7 }, style: "captions" } as const;
+  expect((await writeEnginePill(api(), pill))?.color).toEqual(CHOSEN_COLOR);
+  expect(stored().appearance).toMatchObject({ pill, color: CHOSEN_COLOR });
 });
 
 test("onboarding's write keeps a presence change that lands in between", async () => {

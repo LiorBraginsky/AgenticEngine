@@ -26,6 +26,13 @@ const OLDER_INSTALL = {
   },
 };
 
+const GRAPHITE_FILL = { dots: [{ h: 255, s: 0 }], intensity: 0.8, grain: 0.2 };
+const GRAPHITE = {
+  same: true,
+  fills: { windows: GRAPHITE_FILL, palette: GRAPHITE_FILL, pill: GRAPHITE_FILL, cards: GRAPHITE_FILL },
+  panel: { kind: null, depth: 0.5, dot: { h: 255, s: 0 } },
+};
+
 type Read = { settings: unknown; loadError: string | null };
 
 let inst: Installation | undefined;
@@ -72,6 +79,7 @@ test("a complete file from an older install is kept, its voices in today's shape
     settings: {
       ...OLDER_INSTALL,
       proactivity,
+      appearance: { ...OLDER_INSTALL.appearance, color: GRAPHITE },
       memory: { facts: null, summaries: null, since: null },
       tasks: { mode: "auto", keepAwake: false },
       voice: { ...OLDER_INSTALL.voice, tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },
@@ -79,3 +87,22 @@ test("a complete file from an older install is kept, its voices in today's shape
     loadError: null,
   });
 });
+
+test("a chosen window colour is stored by a PUT and read back after a restart; a bad one is refused and changes nothing", async () => {
+  const i = new Installation({ settings: OLDER_INSTALL });
+  try {
+    const fill = { dots: [{ h: 30, s: 0.7 }, { h: 200, s: 0.4 }], intensity: 0.6, grain: 0.1 };
+    const color = { ...GRAPHITE, same: false, fills: { ...GRAPHITE.fills, palette: fill }, panel: { kind: "solid", depth: 0.9, dot: { h: 30, s: 0.7 } } };
+    const chosen = { ...OLDER_INSTALL, appearance: { ...OLDER_INSTALL.appearance, color } };
+    const d = await i.start();
+    expect((await d.api("PUT", "/settings", chosen)).status).toBe(200);
+    const bad = { ...chosen, appearance: { ...chosen.appearance, color: { ...color, fills: { ...color.fills, pill: { ...fill, dots: [] } } } } };
+    expect((await d.api("PUT", "/settings", bad)).status).toBe(400);
+    await i.stop();
+    const after = await readBack(i);
+    expect(after.loadError).toBeNull();
+    expect((after.settings as { appearance: unknown }).appearance).toEqual(chosen.appearance);
+  } finally {
+    await i.dispose();
+  }
+}, 60_000);

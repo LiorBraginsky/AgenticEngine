@@ -1,3 +1,4 @@
+import { resolveTts } from "./catalog.js";
 import { test, expect } from "bun:test";
 import { defaultSettings, parseSettings } from "./schema.js";
 
@@ -73,10 +74,10 @@ test("parseSettings never throws on junk", () => {
   }
 });
 
-test("hotkeys default to ⌘⇧Space (palette) and PageUp (voice); an older file gets them", () => {
-  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "PageUp" });
+test("hotkeys default to ⌘⇧Space (palette) and ⌃⌘O (voice); an older file gets them", () => {
+  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "CommandOrControl+Control+O" });
   const r = parseSettings({ voice: { replyLanguage: "uk" } });
-  expect(r.ok && r.value.hotkeys.voice).toBe("PageUp");
+  expect(r.ok && r.value.hotkeys.voice).toBe("CommandOrControl+Control+O");
 });
 
 test("hotkeys: canonical accelerators with a real modifier only", () => {
@@ -179,4 +180,13 @@ test("keeping the Mac awake is off by default, and a damaged value is off withou
     const r = parseSettings({ tasks });
     expect(r.ok && r.value.tasks).toStrictEqual({ mode: "auto", keepAwake: kept });
   }
+});
+
+test("voice.tts: any offered language round-trips with a voice that speaks it; an old one-voice default still loads and the rest get the Mac's voice", () => {
+  const ok = parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } } } });
+  if (!ok.ok) throw new Error("refused");
+  expect(ok.value.voice.tts).toEqual({ default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } });
+  expect(resolveTts(ok.value.voice.tts)).toMatchObject({ de: "qwen3-tts-ru", pl: "macos-say", uk: "zonos3-mini", fr: "macos-say" });
+  expect(parseSettings({ voice: { tts: { languages: { pl: "qwen3-tts-ru" } } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { languages: { xx: "macos-say" } } } }).ok).toBe(false);
 });

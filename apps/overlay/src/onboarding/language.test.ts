@@ -36,11 +36,11 @@ test("one recommended STT whatever the languages, each language's own voice; Eng
 
 test("parseVoiceLanguage accepts only voice languages", () => {
   expect(parseVoiceLanguage("uk")).toBe("uk");
-  for (const bad of ["auto", "UK", "de", 1, null, undefined, {}]) expect(parseVoiceLanguage(bad)).toBeUndefined();
+  for (const bad of ["auto", "UK", "xx", 1, null, undefined, {}]) expect(parseVoiceLanguage(bad)).toBeUndefined();
 });
 
 test("parseVoiceChoice keeps known languages, a short STT id and the picked voices of listed languages", () => {
-  expect(parseVoiceChoice({ languages: ["en", "de", "uk", 7], stt: "a", voices: { en: "b", de: "c", uk: 5, ru: "r" } })).toEqual({ languages: ["uk", "en"], stt: "a", voices: { en: "b" } });
+  expect(parseVoiceChoice({ languages: ["en", "xx", "uk", 7], stt: "a", voices: { en: "b", xx: "c", uk: 5, ru: "r" } })).toEqual({ languages: ["uk", "en"], stt: "a", voices: { en: "b" } });
   expect(parseVoiceChoice({ languages: ["en"] })).toEqual({ languages: ["en"], voices: {} });
   for (const stt of ["", "x".repeat(65), 1, null]) expect(parseVoiceChoice({ languages: ["en"], stt, voices: null })).toEqual({ languages: ["en"], voices: {} });
   for (const bad of [null, "en", {}, { stt: "a" }, { languages: "en" }]) expect(parseVoiceChoice(bad)).toBeUndefined();

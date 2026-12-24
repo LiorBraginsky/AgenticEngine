@@ -1,3 +1,4 @@
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,7 +148,7 @@ test("GET /settings/turns: token and Origin gated; says who answers now", async 
   const body = (await res.json()) as { whoAnswers: { agent: string; brain: string | null }; voice: { stt: string; tts: Record<string, string> }; recentTurns: unknown[] };
   expect(body.whoAnswers).toEqual({ agent: "mock", brain: null });
   expect(typeof body.voice.stt).toBe("string");
-  expect(Object.keys(body.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
+  expect(Object.keys(body.voice.tts).sort()).toEqual([...VOICE_LANGUAGES].sort());
   expect(Array.isArray(body.recentTurns)).toBe(true);
 });
 

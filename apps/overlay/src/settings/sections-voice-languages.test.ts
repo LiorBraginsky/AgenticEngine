@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { AUTO_VOICE_NOTE, voiceSection } from "./sections-voice.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings, VoiceModel } from "./types.js";
-import { VOICE_MODELS } from "@agentic/contracts";
+import { VOICE_LANGUAGES, VOICE_MODELS } from "@agentic/contracts";
 import type { Callbacks } from "./ui-types.js";
 
 let host: HTMLElement | null = null;
@@ -39,7 +39,10 @@ test("English alone by default: no other language has a row until the user adds 
   expect(m.sel("tts-en")?.value).toBe("kokoro-en");
   expect(m.host.querySelector("[data-remove-voice]")).toBeNull();
   expect(m.sel("tts-add")?.value).toBe("");
-  expect(values(m.sel("tts-add"))).toEqual(["", "ru", "uk"]);
+  const addable = [...m.sel("tts-add")!.options].slice(1).map((x) => x.text);
+  expect(values(m.sel("tts-add")).sort()).toEqual(["", ...VOICE_LANGUAGES.filter((l) => l !== "en")].sort());
+  expect(addable[0]).toBe("Arabic · العربية");
+  expect(addable).toEqual([...addable].sort());
   expect(m.host.querySelector('[data-note="auto-voice"]')?.textContent).toBe(AUTO_VOICE_NOTE);
 });
 
@@ -56,7 +59,8 @@ test("adding a language gives it its voice; removing it takes only that language
 
   const two = mount(m.edits.at(-1)!);
   expect(rowsOf(two.host)).toEqual(["tts-en", "tts-uk", "tts-add"]);
-  expect(values(two.sel("tts-add"))).toEqual(["", "ru"]);
+  expect(values(two.sel("tts-add"))).toContain("ru");
+  expect(values(two.sel("tts-add"))).not.toContain("uk");
   two.host.querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
   expect(two.edits.at(-1)?.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   two.host.remove();
@@ -64,7 +68,7 @@ test("adding a language gives it its voice; removing it takes only that language
   const none = sampleView().settings;
   none.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk", ru: "qwen3-tts-ru" } };
   const all = mount(none);
-  expect(rowsOf(all.host)).toEqual(["tts-en", "tts-uk", "tts-ru"]);
+  expect(rowsOf(all.host)).toEqual(["tts-en", "tts-uk", "tts-ru", "tts-add"]);
   expect(all.sel("tts-en")?.value).toBe("zonos3-mini");
 });
 
@@ -90,4 +94,15 @@ test("Listens with: the Ukrainian fine-tune appears, first and recommended, only
   expect(values(added.sel("stt"))[0]).toBe("parakeet-tdt-0.6b-v3-uk");
   expect(texts(added.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
   expect(added.sel("stt")?.value).toBe("parakeet-tdt-0.6b-v3");
+});
+
+test("Listens with: an added language the listening model does not hear is named", () => {
+  const s = sampleView().settings;
+  s.voice.stt = "parakeet-tdt-0.6b-v3";
+  s.voice.tts = { default: "macos-say", languages: { en: "kokoro-en", de: "macos-say" } };
+  const note = (m: { host: HTMLElement }) => m.host.querySelector('[data-note="unheard"]')?.textContent;
+  const m = mount(s, VOICE_MODELS);
+  expect(note(m)).toBeUndefined();
+  m.choose("tts-add", "ja");
+  expect(note(mount(m.edits.at(-1)!, VOICE_MODELS))).toBe("This model does not hear Japanese.");
 });

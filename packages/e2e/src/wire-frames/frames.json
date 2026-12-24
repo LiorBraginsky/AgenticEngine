@@ -459,7 +459,7 @@
     ],
     "refused": [
       {"type": "rm_rf"},
-      {"type": "voice_start", "reply_lang": "de"},
+      {"type": "voice_start", "reply_lang": "xx"},
       {"type": "speak", "turn_id": "", "text": "x"},
       {"type": "nope"},
       {"type": "session_start", "trigger": "user", "text": "hi", "client_session_id": "fa41968e-6e9b-4a56-80c1-091f3cbc62a1"}

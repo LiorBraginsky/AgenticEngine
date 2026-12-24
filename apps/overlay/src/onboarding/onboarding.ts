@@ -116,6 +116,26 @@ export interface OnboardingHandle {
   destroy(): void;
 }
 
+const HERO_STATES = ["idle", "listening", "working"] as const;
+const HERO_STATE_MS = 2_000;
+
+function mountHero(host: HTMLElement, pref: PresencePref): PresenceHandle {
+  const orb = mountPresence(host, pref, "lg", HERO_STATES[0]);
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let turn = 0;
+  const timer = setInterval(() => {
+    turn = still.matches ? 0 : (turn + 1) % HERO_STATES.length;
+    orb.update({ state: HERO_STATES[turn] ?? HERO_STATES[0], label: "", elapsedMs: 0 });
+  }, HERO_STATE_MS);
+  return {
+    ...orb,
+    destroy: () => {
+      clearInterval(timer);
+      orb.destroy();
+    },
+  };
+}
+
 export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: OnboardingCallbacks): OnboardingHandle {
   let step = 0;
   let pref = init.presence;
@@ -141,7 +161,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
-    live.push(mountPresence(hero, pref, "lg", "attention"));
+    live.push(mountHero(hero, pref));
     body.append(hero, el("h1", "ob-title ob-center", "Hi, I'm Engine"));
     const text = el("p", "ob-text ob-center", "I live on top of everything.");
     text.append(document.createElement("br"), "Ask, and I answer right here.");

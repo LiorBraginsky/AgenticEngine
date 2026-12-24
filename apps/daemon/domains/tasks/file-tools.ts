@@ -35,7 +35,7 @@ const pathField = { type: "string", description: "Full path, or a path that star
 const offsetField = { type: "integer", description: "Where to go on, when an earlier result was cut." };
 
 const sha = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
-const placeId = (place: Place): string => JSON.stringify([place.path, place.exists, place.folders]);
+export const placeId = (place: Place): string => JSON.stringify([place.path, place.exists, place.folders]);
 
 function decoded(bytes: Uint8Array): string | undefined {
   try {

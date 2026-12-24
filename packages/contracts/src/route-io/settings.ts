@@ -43,6 +43,7 @@ export interface EngineSettings {
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
+  tasks?: { mode: "manual" | "auto"; keepAwake?: boolean };
   proactivity: {
     remember: Permission;
     prepare: Permission;

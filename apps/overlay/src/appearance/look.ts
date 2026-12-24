@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { WINDOW_KINDS, type ColorPref, type WindowKind } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
@@ -6,6 +7,7 @@ import { fillFor, isPlain, panelKind, tones } from "./color.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, type AppearancePref } from "./prefs.js";
 
 const STYLE_ID = "window-look";
+const UNDER_TITLE_BAR = ':root[data-window="windows"][data-tinted~="windows"]';
 
 function rules(color: ColorPref, root: string, dark: boolean): string {
   return WINDOW_KINDS.map((kind) => {
@@ -30,7 +32,11 @@ function mark(name: "tinted" | "panels", kinds: readonly WindowKind[]): void {
 }
 
 export function paintWindows(color: ColorPref): void {
+  const root = document.documentElement;
+  const wasUnder = root.matches(UNDER_TITLE_BAR);
   mark("tinted", WINDOW_KINDS.filter((kind) => !isPlain(fillFor(color, kind))));
+  const under = root.matches(UNDER_TITLE_BAR);
+  if (under !== wasUnder) background(invoke("set_page_under_title_bar", { under }), "appearance");
   mark("panels", WINDOW_KINDS.filter((kind) => panelKind(color, kind) !== "off"));
   let style = document.getElementById(STYLE_ID);
   if (style === null) {

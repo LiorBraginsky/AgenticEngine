@@ -257,3 +257,49 @@ test("a slow save of one colour does not show it again over the next one", async
   await becomes(palette, CORAL_LIGHT);
   expect(await settings.evaluate("[...shown]")).toEqual([CORAL_LIGHT]);
 }, T);
+
+interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }
+const at = (page: Page, x: number, y: number): Promise<"drags" | "page"> =>
+  page.evaluate(([left, top]) => {
+    const hit = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): Hit | null } }).document.elementFromPoint(left, top);
+    return hit?.matches("[data-tauri-drag-region]") === true ? "drags" as const : "page" as const;
+  }, [x, y] as const);
+const titleBarCalls = (e: Engine): unknown[] => e.callsOf("set_page_under_title_bar").map(({ from, args }) => [from, args["under"]]);
+const LIGHTS = { right: 80, bottom: 28 };
+
+test("in a colour Settings and Memory reach under the title bar: the window drags by the top, the lights cover nothing, and Graphite has none of it", async () => {
+  const e = await openEngine();
+  const settings = await e.open("settings", "settings.html");
+  const memory = await e.open("memory", "memory.html");
+  const first = { settings: settings.locator(".ds-side-item").first(), memory: memory.locator("#mem-title") };
+  await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
+  const tops = async (): Promise<number[]> => Promise.all(Object.values(first).map(async (el) => (await el.boundingBox())!.y));
+  const overTheTop = async (): Promise<string[]> => Promise.all([at(settings, 100, 10), at(settings, 500, 10), at(memory, 40, 10), at(memory, 500, 10)]);
+  const before = await tops();
+  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
+  expect(titleBarCalls(e)).toEqual([]);
+
+  await send(settings, "appearance-pref", look(CORAL));
+  await waitFor("both windows told", async () => (titleBarCalls(e).length === 2 ? true : undefined));
+  expect(titleBarCalls(e).toSorted()).toEqual([["memory", true], ["settings", true]]);
+  expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
+  for (const top of await tops()) expect(top).toBeGreaterThan(LIGHTS.bottom);
+  expect(await at(settings, LIGHTS.right, LIGHTS.bottom)).toBe("drags");
+
+  await settings.locator('.ds-side-item[data-id="advanced"]').click();
+  const control = settings.locator("#settings-root :is(button, select, input):visible").first();
+  await control.evaluate((el) => {
+    const node = el as unknown as { getBoundingClientRect(): { top: number }; closest(s: string): { scrollTop: number } };
+    node.closest("main").scrollTop += node.getBoundingClientRect().top - 12;
+  });
+  const box = (await control.boundingBox())!;
+  expect(box.y).toBeLessThan(LIGHTS.bottom);
+  expect(await at(settings, box.x + box.width / 2, box.y + box.height / 2)).toBe("page");
+
+  await send(settings, "appearance-pref", look(defaultColor()));
+  await waitFor("both windows told again", async () => (titleBarCalls(e).length === 4 ? true : undefined));
+  expect(titleBarCalls(e).slice(2).toSorted()).toEqual([["memory", false], ["settings", false]]);
+  await settings.locator('.ds-side-item[data-id="general"]').click();
+  expect(await tops()).toEqual(before);
+  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
+}, T);

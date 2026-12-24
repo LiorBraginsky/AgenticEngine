@@ -44,7 +44,7 @@ const initialize = { jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {
   protocolVersion: "2026-01-26", appInfo: { name: "test-app", version: "1.0.0" }, appCapabilities: {},
 } };
 
-function setup(overrides: Partial<AppHostDeps> = {}) {
+function setup(overrides: Partial<AppHostDeps> = {}, shown: AppPayload = app) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   let dismissed = 0;
@@ -57,7 +57,7 @@ function setup(overrides: Partial<AppHostDeps> = {}) {
     prefersDark: () => false,
     ...overrides,
   };
-  mounted = mountApp(host, app, deps);
+  mounted = mountApp(host, shown, deps);
   return { host, get dismissed() { return dismissed; }, get layouts() { return layouts; } };
 }
 
@@ -239,4 +239,43 @@ test("mountApp: the close control is a labelled icon button", () => {
   expect(close.getAttribute("aria-label")).toBe("Close");
   expect(close.type).toBe("button");
   expect(close.querySelector("svg")).not.toBeNull();
+});
+
+const styleOf = (rpc: Rpc | undefined, at: "result" | "params"): unknown => {
+  const sent = at === "result" ? rpc?.result?.["hostContext"] as Record<string, unknown> | undefined : rpc?.params;
+  return sent?.["styles"];
+};
+const contextChanges = (): Rpc[] => posted().filter((m) => m.method === "ui/notifications/host-context-changed");
+
+test("bridge: Engine's own card gets the cards' colours, and gets them again when they or the theme change", async () => {
+  let dark = false;
+  let colors: Record<string, string> = { "--color-background-inverse": "oklch(0.46 0.1 35)" };
+  const { host } = setup({ prefersDark: () => dark, cardColors: () => colors }, { ...app, connector_id: "engine" });
+  await waitFor(() => host.querySelector("iframe")!.getAttribute("srcdoc") !== null);
+  fromFrame(initialize);
+  await waitFor(() => posted().some((m) => m.id === 1));
+  expect(styleOf(posted().find((m) => m.id === 1), "result")).toEqual({ variables: colors });
+  mounted!.refreshLook();
+  colors = { "--color-background-inverse": "oklch(0.82 0.1 200)" };
+  dark = true;
+  mounted!.refreshLook();
+  await waitFor(() => contextChanges().length > 0);
+  expect(contextChanges()).toHaveLength(1);
+  expect(contextChanges()[0]!.params).toEqual({ theme: "dark", styles: { variables: colors } });
+  expect(host.querySelector("iframe")!.style.colorScheme).toBe("dark");
+});
+
+test("bridge: a third-party app is never told the window's colours", async () => {
+  let dark = false;
+  const { host } = setup({ prefersDark: () => dark, cardColors: () => ({ "--color-background-inverse": "oklch(0.46 0.1 35)" }) });
+  await waitFor(() => host.querySelector("iframe")!.getAttribute("srcdoc") !== null);
+  fromFrame(initialize);
+  await waitFor(() => posted().some((m) => m.id === 1));
+  expect(styleOf(posted().find((m) => m.id === 1), "result")).toBeUndefined();
+  dark = true;
+  mounted!.refreshLook();
+  fromFrame({ jsonrpc: "2.0", id: 2, method: "ping", params: {} });
+  await waitFor(() => posted().some((m) => m.id === 2));
+  expect(contextChanges()).toEqual([]);
+  expect(host.querySelector("iframe")!.style.colorScheme).toBe("light");
 });

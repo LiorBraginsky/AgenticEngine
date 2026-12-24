@@ -5,6 +5,14 @@ export const APPROVE_TOOL = "approve";
 export const DENY_TOOL = "deny";
 export const APPROVE_ALWAYS_TOOL = "approve_always";
 export const APPROVAL_CARD_TITLE = "Approval needed";
+export const CARD_COLORS = {
+  "--color-text-primary": "--text",
+  "--color-text-secondary": "--text-2",
+  "--color-text-inverse": "--accent-fg",
+  "--color-background-inverse": "--sys-accent",
+  "--color-background-secondary": "--sel",
+  "--color-background-tertiary": "--ctl",
+} as const;
 const APPS_PROTOCOL_VERSION = "2026-01-26";
 
 export const APPROVAL_CARD_HTML = `<!doctype html>
@@ -63,6 +71,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 (function () {
   "use strict";
   var nextId = 1, waiting = {}, approvalId = null, busy = false;
+  var COLORS = ${JSON.stringify(CARD_COLORS)};
   var el = function (id) { return document.getElementById(id); };
   function post(msg) { window.parent.postMessage(msg, "*"); }
   function request(method, params) {
@@ -83,6 +92,12 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   function setTheme(ctx) {
     var t = ctx && typeof ctx === "object" ? ctx.theme : undefined;
     if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    var given = ctx && ctx.styles && ctx.styles.variables;
+    if (!given || typeof given !== "object") return;
+    for (var name in COLORS) {
+      if (typeof given[name] === "string") document.documentElement.style.setProperty(COLORS[name], given[name].slice(0, 100));
+      else document.documentElement.style.removeProperty(COLORS[name]);
+    }
   }
   function setStatus(text, isError) {
     var s = el("status");
@@ -146,6 +161,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
       return;
     }
     if (m.method === "ui/notifications/tool-input") render(m.params && m.params.arguments);
+    else if (m.method === "ui/notifications/host-context-changed") setTheme(m.params);
     else if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
   });
   request("ui/initialize", {

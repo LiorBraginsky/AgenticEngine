@@ -150,3 +150,18 @@ test("Always allow → one tools/call approve_always with the approval id; every
   expect(c.$("deny").disabled).toBe(true);
   expect(c.$("status").textContent).toBe("Running\u2026");
 });
+
+test("the card takes only the colours it knows, follows a change, and drops them when the host takes them back", async () => {
+  const c = loadCard();
+  const style = c.win.document.documentElement.style;
+  const own = (name: string): string => style.getPropertyValue(name);
+  await initialized(c, { theme: "light", styles: { variables: { "--color-background-inverse": "oklch(0.46 0.1 35)", "--color-text-primary": 7, "--bad": "red", "--line": "red" } } });
+  expect([own("--sys-accent"), own("--text"), own("--bad"), own("--line")]).toEqual(["oklch(0.46 0.1 35)", "", "", ""]);
+  const changed = (params: unknown, source?: unknown): unknown => c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params }, source);
+  changed({ theme: "dark", styles: { variables: { "--color-background-inverse": "red" } } }, { postMessage: () => {} });
+  expect([own("--sys-accent"), c.win.document.documentElement.getAttribute("data-theme")]).toEqual(["oklch(0.46 0.1 35)", "light"]);
+  changed({ theme: "dark" });
+  expect([own("--sys-accent"), c.win.document.documentElement.getAttribute("data-theme")]).toEqual(["oklch(0.46 0.1 35)", "dark"]);
+  changed({ styles: { variables: {} } });
+  expect(own("--sys-accent")).toBe("");
+});

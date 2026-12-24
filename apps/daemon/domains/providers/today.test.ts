@@ -43,5 +43,7 @@ test("the text does not change within a day, so a cached prompt stays usable", a
 
 test("without a clock of its own the provider uses this computer's date and zone", async () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  expect(await promptWith()).toMatch(new RegExp(`Today is [A-Z][a-z]+day, \\d{4}-\\d{2}-\\d{2} \\(time zone ${zone.replace(/[+]/g, "\\+")}\\)\\.`));
+  const system = await promptWith();
+  expect(system).toMatch(/Today is [A-Z][a-z]+day, \d{4}-\d{2}-\d{2} \(time zone /);
+  expect(system).toContain(`(time zone ${zone}).`);
 });

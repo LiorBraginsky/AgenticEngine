@@ -20,6 +20,7 @@ import {
   orbStateFor,
   orbStateNow,
   parkedSpot,
+  placesOn,
   type CompanionEffect,
   type CompanionInput,
   type CompanionMenuEntry,
@@ -204,20 +205,15 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const spotOnScreen = async (on: Promise<Monitor | null>): Promise<OrbSpot | null> => {
     const m = await on;
     if (m === null || cmode !== "parked") return null;
-    const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+    const p = { ...centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT), width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
     if (home !== null && !sameMonitor(m, home)) {
       home = m;
       abovePalette = true;
-      const r = companionRect(m, opts.pill(), false);
-      cplaced = { x: r.x, y: r.y };
-      if (ctucked !== null) {
-        const t = tuckedRect(m, r.x, r.y);
-        ctucked = { x: t.x, y: t.y };
-      }
+      const moved = placesOn(m, opts.pill());
+      cplaced = moved.out;
+      ctucked = ctucked && moved.tucked;
     }
-    const spot = abovePalette
-      ? orbAbovePalette({ ...p, width: PALETTE_WIDTH })
-      : parkedSpot(ctucked ?? cplaced, ctucked !== null, { ...p, width: PALETTE_WIDTH, height: PALETTE_HEIGHT });
+    const spot = abovePalette ? orbAbovePalette(p) : parkedSpot(ctucked ?? cplaced, ctucked !== null, p);
     return { ...spot, pose: companion.presence.pose() };
   };
   const expandPalette = async (on: Promise<Monitor | null>): Promise<void> => {

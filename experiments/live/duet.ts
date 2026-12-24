@@ -35,6 +35,7 @@ class Thought {
   readonly pauseAt: number;
   parakeet = "";
   heard = "";
+  lang: SpokenLang | undefined;
   id: string | undefined;
   turn: Turn | undefined;
   complete = false;
@@ -171,7 +172,7 @@ export class Duet {
     }
     const text = await heard;
     if (!text) thought.drop();
-    return { text, lang: "" };
+    return { text, lang: thought.lang ?? "" };
   }
 
   private think(thought: Thought, pcm: Int16Array, ears: Ears): Promise<string> {
@@ -186,11 +187,12 @@ export class Duet {
       thought.abort.signal.addEventListener("abort", () => resolve(""), { once: true });
       const answer = this.opts.brain
         .answer(
-          ears === "text" ? undefined : pcm,
-          { languages: this.opts.languageNames, history: [...this.history], draft: ears === "sound" ? undefined : thought.parakeet },
+          pcm,
+          { languages: this.opts.languageNames, history: [...this.history], ears, draft: thought.parakeet },
           {
-            onHeard: (text) => {
+            onHeard: (text, name) => {
               thought.heard = text;
+              thought.lang = this.opts.languages[this.opts.languageNames.indexOf(name)];
               thought.heardAt = this.now();
               resolve(text);
               if (text && !thought.dropped) background(this.speak(thought), "live");
@@ -225,7 +227,7 @@ export class Duet {
         while (thought.sentences.length === 0 && !thought.complete && !thought.dropped) await thought.next();
         const sentence = thought.sentences.shift();
         if (thought.dropped || sentence === undefined) break;
-        const lang = identifyLang(sentence, [this.lang, ...this.opts.languages]);
+        const lang = thought.lang ?? this.langOf(sentence);
         let first = true;
         thought.tts = this.opts.worker.tts(sentence, lang, (pcm) => {
           if (thought.dropped) return;
@@ -296,7 +298,7 @@ export class Duet {
     this.lang = lang;
     thought.id = id;
     thought.releasedAt = this.now();
-    thought.turn = { user: text, engine: "" };
+    thought.turn = { lang: this.opts.languageNames[this.opts.languages.indexOf(lang)] ?? lang, user: text, engine: "" };
     this.history.push(thought.turn);
     this.speaking = thought;
     this.opts.send({ type: "user", id, heard: { engine: text, parakeet: thought.parakeet }, lang });

@@ -5,14 +5,14 @@ import { bytesToPcm } from "../../apps/daemon/domains/voice/worker-host.js";
 import { Brain, type Turn } from "./brain.js";
 
 const [dir, base, out, mode = "", draftsPath] = process.argv.slice(2);
-if (!dir || !base || !out) throw new Error("usage: bun measure.ts <folder with t.json and language_voice_number.wav> <model server url> <result.json> [context,text,reply] [drafts.json]");
+if (!dir || !base || !out) throw new Error("usage: bun measure.ts <folder with t.json and language_voice_number.wav> <model server url> <result.json> [context,reply] [drafts.json]");
 
 const texts = z.record(z.array(z.string())).parse(await Bun.file(join(dir, "t.json")).json());
 const BEFORE: Record<string, Turn> = {
-  en: { user: "Hi, can you help me?", engine: "Of course, what do you need?" },
-  pl: { user: "Cześć, możesz mi pomóc?", engine: "Oczywiście, czego potrzebujesz?" },
-  uk: { user: "Привіт, можеш мені допомогти?", engine: "Звичайно, що потрібно?" },
-  ru: { user: "Привет, можешь мне помочь?", engine: "Конечно, что нужно?" },
+  en: { lang: "English", user: "Hi, can you help me?", engine: "Of course, what do you need?" },
+  pl: { lang: "Polish", user: "Cześć, możesz mi pomóc?", engine: "Oczywiście, czego potrzebujesz?" },
+  uk: { lang: "Ukrainian", user: "Привіт, можеш мені допомогти?", engine: "Звичайно, що потрібно?" },
+  ru: { lang: "Russian", user: "Привет, можешь мне помочь?", engine: "Конечно, что нужно?" },
 };
 const Drafts = z.array(z.object({ l: z.string(), v: z.string(), i: z.number(), txt: z.string() }));
 const drafts = draftsPath ? Drafts.parse(await Bun.file(draftsPath).json()) : [];
@@ -26,14 +26,16 @@ for (const file of readdirSync(dir).sort()) {
   const started = performance.now();
   const stop = new AbortController();
   let txt = "";
+  let lang = "";
   let reply = "";
   let heardMs = 0;
   const answer = brain.answer(
-    mode.includes("text") ? undefined : pcm,
-    { languages: ["English", "Ukrainian", "Polish", "Russian"], history: mode.includes("context") && before ? [before] : [], draft: drafts.find((d) => d.l === l && d.v === v && d.i === Number(i))?.txt },
+    pcm,
+    { languages: ["English", "Ukrainian", "Polish", "Russian"], history: mode.includes("context") && before ? [before] : [], ears: drafts.length > 0 ? "both" : "sound", draft: drafts.find((d) => d.l === l && d.v === v && d.i === Number(i))?.txt ?? "" },
     {
-      onHeard: (t) => {
+      onHeard: (t, name) => {
         txt = t;
+        lang = name;
         heardMs = Math.round(performance.now() - started);
         if (!mode.includes("reply")) stop.abort();
       },
@@ -44,7 +46,7 @@ for (const file of readdirSync(dir).sort()) {
   await answer.catch((err: unknown) => {
     if (!stop.signal.aborted) throw err;
   });
-  rows.push({ l, v, i: Number(i), ref: texts[l]?.[Number(i)] ?? "", txt, reply, s: heardMs / 1000 });
+  rows.push({ l, v, i: Number(i), ref: texts[l]?.[Number(i)] ?? "", txt, lang, reply, s: heardMs / 1000 });
 }
 await Bun.write(out, JSON.stringify(rows, null, 1));
 console.log(`${rows.length} phrases`);

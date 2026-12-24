@@ -7,7 +7,7 @@ import type { ServerMessage } from "./wire.js";
 const FRAME = 512;
 const FRAME_MS = 32;
 
-type Ask = { pcm: Int16Array | undefined; draft: string | undefined; history: readonly Turn[]; events: ReplyEvents; signal: AbortSignal; finish: () => void };
+type Ask = { ears: Ears; draft: string; history: readonly Turn[]; events: ReplyEvents; signal: AbortSignal; finish: () => void };
 
 function rig(opts: { ears?: Ears; parakeet?: string; floor?: boolean; turn?: number } = {}) {
   let clock = 1_000;
@@ -30,9 +30,9 @@ function rig(opts: { ears?: Ears; parakeet?: string; floor?: boolean; turn?: num
     },
     brain: {
       wantsTheFloor: async () => opts.floor ?? true,
-      answer: (pcm, said: Heard, events, signal) =>
+      answer: (_pcm, said: Heard, events, signal) =>
         new Promise<void>((resolve) => {
-          asks.push({ pcm, draft: said.draft, history: said.history, events, signal, finish: resolve });
+          asks.push({ ears: said.ears, draft: said.draft, history: said.history, events, signal, finish: resolve });
           signal.addEventListener("abort", () => resolve());
         }),
     },
@@ -73,10 +73,10 @@ afterEach(() => {
   for (const d of open.splice(0)) d.close();
 });
 
-async function reply(r: ReturnType<typeof rig>, heard: string, text: string, at = r.asks.length - 1) {
-  const ask = r.asks[at];
+async function reply(r: ReturnType<typeof rig>, heard: string, text: string, lang = "English") {
+  const ask = r.asks.at(-1);
   expect(ask).toBeDefined();
-  ask?.events.onHeard(heard);
+  ask?.events.onHeard(heard, lang);
   ask?.events.onReply(text);
   ask?.finish();
   await r.flush();
@@ -91,7 +91,7 @@ test("what Gemma heard is the turn, Parakeet's text is only shown beside it", as
   expect(r.spoken.map((s) => s.text)).toEqual(["Good morning!", "How are you?"]);
   expect(r.spoken.map((s) => s.lang)).toEqual(["en", "en"]);
   expect(r.audio()).toBe(48_000);
-  expect(r.duet.turns).toEqual([{ user: "Good morning.", engine: "Good morning! How are you?" }]);
+  expect(r.duet.turns).toEqual([{ lang: "English", user: "Good morning.", engine: "Good morning! How are you?" }]);
 });
 
 test("the answer is prepared during an unsure pause and stays silent until the turn ends", async () => {
@@ -152,12 +152,12 @@ test("a short stop over the answer stops it and becomes a turn", async () => {
   const r = rig({ floor: true, parakeet: "стоп" });
   await r.talk(600);
   await r.hush(300);
-  await reply(r, "Розкажи казку.", "Раз є тут. Два є тут. Три є тут. Чотири є тут. Пʼять є тут. Шість є тут. Сім є тут.");
+  await reply(r, "Розкажи казку.", "Раз є тут. Два є тут. Три є тут. Чотири є тут. Пʼять є тут. Шість є тут. Сім є тут.", "Ukrainian");
   await r.hush(3_100);
   await r.talk(320);
   await r.hush(600);
   expect(r.of("flush")).toHaveLength(1);
-  await reply(r, "Стоп.", "Добре.");
+  await reply(r, "Стоп.", "Добре.", "Ukrainian");
   expect(r.of("user").map((m) => m.heard.engine)).toEqual(["Розкажи казку.", "Стоп."]);
 });
 
@@ -169,13 +169,18 @@ test("a noise that neither model can read is not a turn", async () => {
   expect(r.asks[0]?.signal.aborted).toBe(true);
 });
 
-test.each([
-  ["sound", true, undefined],
-  ["text", false, "Гуд морнинг"],
-  ["both", true, "Гуд морнинг"],
-] as const)("with ears set to %s the brain gets sound: %p, draft: %p", async (ears, sound, draft) => {
+test.each(["text", "both"] as const)("with ears set to %s the brain waits for Parakeet's text", async (ears) => {
   const r = rig({ ears });
   await r.talk(600);
   await r.hush(300);
-  expect(r.asks.map((a) => [a.pcm !== undefined, a.draft])).toEqual([[sound, draft]]);
+  expect(r.asks.map((a) => [a.ears, a.draft])).toEqual([[ears, "Гуд морнинг"]]);
+});
+
+test("the voice follows the language the brain named, even when the words look like another one", async () => {
+  const r = rig();
+  await r.talk(600);
+  await r.hush(300);
+  await reply(r, "Dzien dobry.", "Hotel Krakow.", "Polish");
+  expect(r.spoken.map((s) => s.lang)).toEqual(["pl"]);
+  expect(r.of("user").map((m) => m.lang)).toEqual(["pl"]);
 });

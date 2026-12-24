@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export interface Turn {
+  lang: string;
   user: string;
   engine: string;
 }
@@ -8,13 +9,14 @@ export interface Turn {
 export interface Heard {
   languages: readonly string[];
   history: readonly Turn[];
-  draft?: string | undefined;
+  ears: Ears;
+  draft: string;
 }
 
 export type Ears = "sound" | "text" | "both";
 
 export interface ReplyEvents {
-  onHeard(text: string): void;
+  onHeard(text: string, lang: string): void;
   onReply(delta: string): void;
 }
 
@@ -28,15 +30,30 @@ const FLOOR_RULES = [
   "One word only.",
 ].join("\n");
 
-export function rules(languages: readonly string[]): string {
-  const list = languages.join(", ");
+const ANSWER = "One or two short, natural sentences. Talk with the person: never repeat or translate what they said. No lists, no markdown, no emoji. You have no internet, clock, reminders or access to the computer here: say so instead of inventing. If you did not understand, ask briefly.";
+
+export function rules(languages: readonly string[], ears: Ears): string {
+  const start = `You are Engine, a warm and quick voice assistant in a live spoken conversation. The person speaks ${languages.join(", ")}, often with a strong accent from another of these languages, and may switch between them.`;
+  if (ears === "text") {
+    return [
+      start,
+      "You read what a speech recogniser wrote. It can spell a phrase in the wrong language or alphabet, so think how it sounds and which language the person meant.",
+      `Start with the name of that language and a colon, then your spoken answer in that same language. ${ANSWER}`,
+    ].join("\n");
+  }
   return [
-    `You are Engine, a warm and quick voice assistant in a live spoken conversation. You get the person's voice, a rough transcript of it, or both.`,
-    `The person speaks ${list}, often with a strong accent from another of these languages, and may switch between them. Decide the language by the words, not by the accent.`,
-    `Always answer in exactly two lines.`,
-    `Line 1: exactly what the person said, in the language they meant and in its normal spelling and alphabet. If there are no words, write only ${NOTHING}`,
-    `Line 2: your spoken answer, in the same language. One or two short, natural sentences. No lists, no markdown, no emoji. If you did not understand, ask briefly.`,
+    start,
+    "You hear the person's voice. Decide the language by the words, not by the accent.",
+    ...(ears === "both" ? ["You also get a recogniser's transcript. Its sounds are mostly right, its language or alphabet can be wrong. Trust it when it is a sensible phrase that fits what you hear."] : []),
+    "Always answer in exactly two lines. Each line starts with the name of the person's language and a colon.",
+    `Line 1: exactly what the person said, in the normal spelling and alphabet of that language. If there are no words, write only ${NOTHING}`,
+    `Line 2: your spoken answer in the same language. ${ANSWER}`,
   ].join("\n");
+}
+
+export function grammar(languages: readonly string[], ears: Ears): string {
+  const forms = languages.map((l) => (ears === "text" ? `"${l}: " line` : `"${l}: " line "\\n${l}: " line`));
+  return `root ::= ${[...forms, ...(ears === "text" ? [] : [`"${NOTHING}"`])].join(" | ")}\nline ::= [^\\n]+`;
 }
 
 export function wav(pcm: Int16Array, rate = 16_000): Uint8Array<ArrayBuffer> {
@@ -59,10 +76,6 @@ export function wav(pcm: Int16Array, rate = 16_000): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-export function hint(draft: string): string {
-  return `A simple recogniser wrote down what the person said: "${draft.replaceAll('"', "'")}". It is right about the sounds but often picks the wrong language or alphabet. Restore what the person meant.`;
-}
-
 function audio(pcm: Int16Array): unknown {
   return { type: "input_audio", input_audio: { data: Buffer.from(wav(pcm)).toString("base64"), format: "wav" } };
 }
@@ -71,47 +84,64 @@ export function firstTurn(turns: number): number {
   return turns <= MAX_TURNS ? 0 : Math.ceil((turns - MAX_TURNS) / DROP_TURNS) * DROP_TURNS;
 }
 
-export function messages(pcm: Int16Array | undefined, said: Heard): unknown[] {
-  const past = said.history.slice(firstTurn(said.history.length)).flatMap((t) => [
-    { role: "user", content: t.user },
-    { role: "assistant", content: `${t.user}\n${t.engine || "..."}` },
-  ]);
-  return [
-    { role: "system", content: rules(said.languages) },
-    ...past,
-    {
-      role: "user",
-      content: [...(said.draft ? [{ type: "text", text: hint(said.draft) }] : []), ...(pcm ? [audio(pcm)] : [])],
-    },
-  ];
+export function messages(pcm: Int16Array, said: Heard): unknown[] {
+  const { ears } = said;
+  const past = said.history.slice(firstTurn(said.history.length)).flatMap((t) => {
+    const reply = `${t.lang}: ${t.engine || "..."}`;
+    return [
+      { role: "user", content: t.user },
+      { role: "assistant", content: ears === "text" ? reply : `${t.lang}: ${t.user}\n${reply}` },
+    ];
+  });
+  const now = {
+    sound: [audio(pcm)],
+    text: said.draft,
+    both: [{ type: "text", text: `Transcript: ${said.draft}` }, audio(pcm)],
+  }[ears];
+  return [{ role: "system", content: rules(said.languages, ears) }, ...past, { role: "user", content: now }];
 }
 
-export class TwoLines {
-  private head: string | undefined = "";
+const TAG = /^\s*(\p{L}[\p{L} ()]*):\s*/u;
 
-  constructor(private readonly events: ReplyEvents) {}
+export class TwoLines {
+  private buf = "";
+  private at: "heard" | "tag" | "reply";
+
+  constructor(
+    private readonly events: ReplyEvents,
+    private readonly known?: string,
+  ) {
+    this.at = known === undefined ? "heard" : "tag";
+  }
 
   push(delta: string): void {
-    if (this.head === undefined) {
-      this.events.onReply(delta);
-      return;
+    if (this.at === "reply") return this.events.onReply(delta);
+    this.buf += delta;
+    if (this.at === "heard") {
+      const nl = this.buf.trimStart().indexOf("\n");
+      if (nl < 0) return;
+      const line = this.buf.trimStart();
+      this.buf = line.slice(nl + 1);
+      this.hear(line.slice(0, nl));
+      this.at = "tag";
     }
-    this.head = (this.head + delta).trimStart();
-    const nl = this.head.indexOf("\n");
-    if (nl < 0) return;
-    const rest = this.head.slice(nl + 1).trimStart();
-    this.finishHead(this.head.slice(0, nl));
+    const tag = TAG.exec(this.buf);
+    if (!tag) return;
+    this.at = "reply";
+    if (this.known !== undefined) this.events.onHeard(this.known, tag[1] ?? "");
+    const rest = this.buf.slice(tag[0].length);
     if (rest) this.events.onReply(rest);
   }
 
   end(): void {
-    if (this.head !== undefined) this.finishHead(this.head);
+    if (this.at === "heard") this.hear(this.buf);
+    else if (this.at === "tag" && this.known !== undefined) this.events.onHeard(this.known, "");
   }
 
-  private finishHead(line: string): void {
-    this.head = undefined;
-    const text = line.replace(/^\s*line 1:\s*/i, "").trim();
-    this.events.onHeard(text === NOTHING ? "" : text);
+  private hear(line: string): void {
+    const tag = TAG.exec(line);
+    const text = line.slice(tag?.[0].length ?? 0).trim();
+    this.events.onHeard(text === NOTHING ? "" : text, tag?.[1] ?? "");
   }
 }
 
@@ -136,6 +166,7 @@ export class Brain {
           { role: "system", content: FLOOR_RULES },
           { role: "user", content: [audio(pcm)] },
         ],
+        grammar: 'root ::= "TALK" | "LISTEN"',
         temperature: 0,
         max_tokens: 4,
       },
@@ -156,10 +187,10 @@ export class Brain {
     return res;
   }
 
-  async answer(pcm: Int16Array | undefined, said: Heard, events: ReplyEvents, signal: AbortSignal): Promise<void> {
-    const res = await this.post({ messages: messages(pcm, said), stream: true, temperature: 0.3, max_tokens: 220 }, signal);
+  async answer(pcm: Int16Array, said: Heard, events: ReplyEvents, signal: AbortSignal): Promise<void> {
+    const res = await this.post({ messages: messages(pcm, said), grammar: grammar(said.languages, said.ears), stream: true, temperature: 0.3, max_tokens: 220 }, signal);
     if (!res.body) throw new Error("the model server sent no answer");
-    const lines = new TwoLines(events);
+    const lines = new TwoLines(events, said.ears === "text" ? said.draft : undefined);
     const decoder = new TextDecoder();
     let buf = "";
     for await (const part of res.body) {

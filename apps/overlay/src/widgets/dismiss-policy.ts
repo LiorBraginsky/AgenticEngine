@@ -37,3 +37,7 @@ export function dismissPolicy(mode: RenderMode): DismissPolicy {
 export function isContent(mode: RenderMode | undefined): mode is "text" | "app" {
   return mode !== undefined && mode !== "picker" && dismissPolicy(mode).kind === "persist";
 }
+
+export function isPassing(mode: RenderMode | undefined): boolean {
+  return mode === "error" || mode === "timeout";
+}

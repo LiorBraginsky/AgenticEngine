@@ -39,19 +39,19 @@ export class TurnRecord {
     this.actions.push({ tool, outcome: ran ? "done" : "failed", label: { kind: "connector", place: connector, summary: TOOL_SUMMARY } });
   }
 
-  noteResults(results: readonly { callId: string; name: string; content: string }[]): void {
+  noteResults(results: readonly { callId: string; name: string; content: string; summary?: string }[]): void {
     for (const r of results) {
-      const label = this.label(r.callId, r.name);
+      const label = this.label(r.callId, r.name, r.summary);
       this.actions.push({ tool: r.name, outcome: toolOutcome(r.content), ...(label ? { label } : {}) });
     }
   }
 
-  private label(callId: string, name: string): TurnActionLabel | undefined {
+  private label(callId: string, name: string, summary = TOOL_SUMMARY): TurnActionLabel | undefined {
     const mem = this.memory.get(callId);
     if (mem !== undefined) return mem ?? undefined;
     const c = this.connectors?.describe(name);
     if (c) return { kind: "connector", place: c.connectorName, summary: connectorSummary(c.readOnly) };
-    return { kind: "tool", place: ENGINE_PLACE, summary: TOOL_SUMMARY };
+    return { kind: "tool", place: ENGINE_PLACE, summary };
   }
 
   fields(): Pick<SessionMessage, "actions" | "remembered" | "replaced"> {

@@ -17,6 +17,7 @@ import { loadVoiceModels } from "./settings/api.js";
 import { mountTabs, TABS } from "./settings/tabs.js";
 import { mountAbout } from "./settings/about.js";
 import { mountReset } from "./settings/reset.js";
+import { mountRulesPanel } from "./rules/settings-panel.js";
 import { applyTheme, status } from "./ui/ds.js";
 import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
@@ -146,6 +147,9 @@ async function main(): Promise<void> {
     for (const m of r.view.models) voiceLabels.set(m.id, m.label);
     background(who?.refresh(), "settings");
   }), "settings");
+  const rulesRoot = document.getElementById("rules-root");
+  const rules = rulesRoot ? mountRulesPanel(rulesRoot, whoApi) : null;
+  background(rules?.refresh(), "settings");
   const afterLoad = (): void => {
     const d = controller.draft();
     if (!d) return;
@@ -170,6 +174,7 @@ async function main(): Promise<void> {
     background(installed?.refresh(), "settings");
     background(tasksMode?.refresh(), "settings");
     background(tasksAwake.refresh(), "settings");
+    background(rules?.refresh(), "settings");
   });
 }
 

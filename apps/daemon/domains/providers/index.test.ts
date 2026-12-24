@@ -9,6 +9,8 @@ import * as llmAgentProvider from "./llm-agent-provider.js";
 import * as memoryActionTools from "./memory-action-tools.js";
 import * as memoryBlock from "./memory-block.js";
 import * as memoryTurnSlice from "./memory-turn-slice.js";
+import * as outsideText from "./outside-text.js";
+import * as ruleTool from "./rule-tool.js";
 import * as systemPrompt from "./system-prompt.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -20,12 +22,15 @@ describe("providers door", () => {
       "EMPTY_REPLY_FALLBACK_TEXT",
       "MEMORY_ACTION_TOOLS_PARAM",
       "MEMORY_SECTION_HEADING",
+      "OutsideText",
       "REMEMBERED_LABEL",
+      "RuleTool",
       "buildInjector",
       "buildOrdinalMap",
       "composeSystemPrompt",
       "createBrainProvider",
       "createLlmAgentProvider",
+      "renderRules",
       "serializeToolResult",
       "takeMemoryMarks",
       "withRememberedIndex",
@@ -41,6 +46,8 @@ describe("providers door", () => {
       memoryActionTools,
       memoryBlock,
       memoryTurnSlice,
+      outsideText,
+      ruleTool,
       systemPrompt,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);

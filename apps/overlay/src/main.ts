@@ -22,7 +22,7 @@ import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
-import { isContent, type RenderMode } from "./widgets/dismiss-policy.js";
+import { isContent, isPassing, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
@@ -43,6 +43,7 @@ import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
 import type { ProactiveAction } from "./proactive/api.js";
+import { mountRuleNotes } from "./rules/host.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { tasksInPalette } from "./tasks/main-side.js";
@@ -208,9 +209,10 @@ let pickerSettled = false;
 
 let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
-const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => proactive?.drop() });
+const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => { proactive?.drop(); if (isPassing(lastRenderKind)) lastRenderKind = undefined; }, held: () => ruleNotes.inWidget() });
 let proactive: ProactiveHost | undefined = undefined;
 const onboardingOpen = watchOnboardingOpen(WIDGET_LABEL);
+const ruleNotes = mountRuleNotes({ api: settingsApi, palette: palette.root, paletteOpen: () => paletteVisible, widget: widgetWindow, widgetInUse: () => (lastRenderKind !== undefined && lastRenderKind !== "cancelled") || proactive?.showing === true });
 
 function onToolCall(ctx: ToolCallContext): void {
   activeCtx = ctx;
@@ -396,9 +398,7 @@ function submitText(
           message: endStatus.message,
         }).catch(() => {});
         widgetWindow.show().catch(() => {});
-        hideScheduler.scheduleHide(endStatus.ms, () => {
-          widgetWindow.hide().catch(() => {});
-        });
+        hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});
         inFlight = false;
         activeCtx = undefined;
@@ -469,7 +469,7 @@ function submitText(
       activeCtx = undefined;
       pickerSettled = false;
     })
-    .then(() => shown);
+    .then(() => { background(ruleNotes.check(), "main"); return shown; });
 }
 
 window.addEventListener("focus", () => {

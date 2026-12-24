@@ -7,6 +7,7 @@ import * as engineModels from "./engine-models.js";
 import * as envLayer from "./env-layer.js";
 import * as httpRoutes from "./http-routes.js";
 import * as door from "./index.js";
+import * as rules from "./rules.js";
 import * as schema from "./schema.js";
 import * as store from "./store.js";
 import * as voiceModels from "./voice-models.js";
@@ -18,6 +19,7 @@ describe("settings door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
       "EngineModelLibrary",
+      "RuleBook",
       "SettingsStore",
       "VOICE_HELPERS",
       "VOICE_MODELS",
@@ -43,6 +45,7 @@ describe("settings door", () => {
       engineModels,
       envLayer,
       httpRoutes,
+      rules,
       schema,
       store,
       voiceModels,

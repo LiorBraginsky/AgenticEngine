@@ -16,7 +16,7 @@ flowchart TD
   memory --> secrets & models & kernel & contracts & protocol
   connectors --> secrets & models & kernel & contracts & protocol
   settings --> secrets & models & kernel & contracts
-  providers --> secrets & models & memory & connectors & protocol
+  providers --> secrets & models & memory & connectors & settings & contracts & protocol
   voice --> models & providers & kernel & voice_wire
   voice -.->|runs| voice_worker
   bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
@@ -38,7 +38,7 @@ flowchart TD
 | 3 | memory | secrets … models | secrets, models |
 | 4 | connectors | secrets … memory | secrets, models |
 | 5 | settings | secrets … connectors | secrets, models |
-| 6 | providers | secrets … settings | secrets, models, memory, connectors |
+| 6 | providers | secrets … settings | secrets, models, memory, connectors, settings |
 | 7 | voice | secrets … providers | models, providers |
 | 8 | bridge | secrets … voice | models, connectors, providers, voice |
 | 9 | proactivity | secrets … bridge | settings, voice |
@@ -46,13 +46,13 @@ flowchart TD
 | 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
-## Routes (`packages/contracts/src/http-routes.ts`, 56 routes; auth level per route)
+## Routes (`packages/contracts/src/http-routes.ts`, 59 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |
 | memory | 6 | token 6 |
 | rituals | 8 | token 8 |
-| settings | 14 | token 14 |
+| settings | 17 | token 17 |
 | proactive | 6 | token 6 |
 | tasks | 7 | token 7 |
 | socket | 3 | socket 2, socket-local 1 |

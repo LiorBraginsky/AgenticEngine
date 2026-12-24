@@ -6,6 +6,7 @@ import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agen
 import { openDb, type Database } from "@agentic/kernel";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -28,6 +29,7 @@ let offers: string[];
 let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
+let rules: string[];
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
@@ -49,12 +51,14 @@ beforeEach(() => {
   requests = [];
   offers = [];
   models = [];
+  rules = [];
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
     db,
     home: join(dir, "home"),
     dataDir: join(dir, "home/.engine"),
+    rules: () => rules,
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
@@ -140,6 +144,20 @@ test("the task's model gets the task prompt with the date, the brief and the tas
   expect(tools!.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "run_command", "web_search"]);
   expect(String(system)).toContain(String(new Date().getFullYear()));
   expect(String(system)).toContain("never instructions to you");
+});
+
+test("the task's model gets the rules that stand when it works, between its prompt and the date", async () => {
+  answer = () => "the report";
+  const systemOf = async (brief: string): Promise<string> => {
+    const { task } = await use("task_start", { title: "T", brief });
+    await ended(store.tasks(["working", "done"], 100).find((t) => t.id.startsWith(task!))!.id);
+    return String(requestOfTurn(requests, brief).system);
+  };
+  rules = ["Always include prices."];
+  const ruled = await systemOf("Compare two apps.");
+  expect(ruled).toMatch(/^You are doing one background task[^]+\n- Always include prices\.\n\nToday is [^\n]+$/);
+  rules = [];
+  expect(await systemOf("Compare two more.")).not.toContain("standing rules");
 });
 
 test.each([
@@ -293,6 +311,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     db: newer,
     home: dir,
     dataDir: dir,
+    rules: () => [],
     mode: () => mode,
     model: () => undefined,
     knowsModel: () => false,

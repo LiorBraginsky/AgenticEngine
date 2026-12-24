@@ -19,8 +19,8 @@ function hiddenTools(names: readonly string[]): string {
   );
 }
 
-export function taskPrompt(now: number, hidden: readonly string[] = []): string {
+export function taskPrompt(now: number, rules: string, hidden: readonly string[] = []): string {
   const date = new Date(now);
   const day = date.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-  return `${TASK_PROMPT}${hiddenTools(hidden)}\n\nToday is ${day}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`;
+  return `${[TASK_PROMPT + hiddenTools(hidden), rules].filter((s) => s !== "").join("\n\n")}\n\nToday is ${day}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`;
 }

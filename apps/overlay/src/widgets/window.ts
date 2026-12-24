@@ -4,7 +4,8 @@ import { currentMonitor } from "@tauri-apps/api/window";
 import { activeMonitor } from "../lifecycle/active-monitor.js";
 import type { QuickVoice } from "../voice/quick-voice-mount.js";
 import { logicalWorkArea } from "../voice/quick-voice.js";
-import { WIDGET_LABEL } from "./events.js";
+import { emitTo } from "@tauri-apps/api/event";
+import { EV_CLEAR, WIDGET_LABEL } from "./events.js";
 
 const WIDGET_WIDTH_LOGICAL = 360;
 const WIDGET_Y_LOGICAL = 24;
@@ -17,9 +18,10 @@ export interface WidgetWindow {
   hide(): Promise<void>;
 }
 
-export function createWidgetWindow({ quick, onHide }: {
+export function createWidgetWindow({ quick, onHide, held }: {
   quick(): Pick<QuickVoice, "isPill" | "widgetTop"> | undefined;
   onHide(): void;
+  held(): boolean;
 }): WidgetWindow {
   async function place(): Promise<{ x: number; y: number }> {
     const underPill = await quick()?.widgetTop().catch(() => undefined);
@@ -57,6 +59,10 @@ export function createWidgetWindow({ quick, onHide }: {
   }
 
   async function hide(): Promise<void> {
+    if (visible && held()) {
+      onHide();
+      return emitTo(WIDGET_LABEL, EV_CLEAR);
+    }
     placed = false;
     generation += 1;
     visible = false;

@@ -14,4 +14,6 @@ export type {
   ReplyTextEvent,
   SessionMessage,
 } from "./provider.js";
-export { composeSystemPrompt, MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "./system-prompt.js";
+export { OutsideText } from "./outside-text.js";
+export { RuleTool } from "./rule-tool.js";
+export { composeSystemPrompt, MEMORY_SECTION_HEADING, REMEMBERED_LABEL, renderRules } from "./system-prompt.js";

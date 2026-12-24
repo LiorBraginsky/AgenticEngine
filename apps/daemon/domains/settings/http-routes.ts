@@ -10,6 +10,8 @@ import { listLocalModels, type FetchFn } from "./local-models.js";
 import { listRemoteModels } from "./remote-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
+import type { RuleBook } from "./rules.js";
+import { rulesRoutes } from "./rules-routes.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
@@ -27,6 +29,7 @@ export interface SettingsHttpDeps {
   recentTurns?: () => readonly TimedEntry[];
   voiceEnabled?: () => boolean;
   engineModels?: EngineModelLibrary;
+  rules?: RuleBook;
   remoteFetch?: FetchFn;
   localFetch?: FetchFn;
 }
@@ -54,6 +57,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
       "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
       "settings.turns": () => turnsRoute(deps),
+      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), readJson: (r) => readJson(r) }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {

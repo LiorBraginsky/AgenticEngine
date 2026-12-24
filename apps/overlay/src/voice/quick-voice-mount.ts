@@ -190,7 +190,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const paintCompanionOrb = (): void => {
     companion.presence.update({ state: voiceOrb ?? ambient, label: "", elapsedMs: 0 });
   };
-  const crun = (effect: CompanionEffect, from: CompanionMode): void => {
+  const crun = (effect: CompanionEffect, from: CompanionMode, by: CompanionInput["type"]): void => {
     switch (effect) {
       case "show":
         if (lingerTimer !== undefined) clearTimeout(lingerTimer);
@@ -198,7 +198,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         opts.onCollapsed();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
-          const here = await activeMonitor();
+          const pressed = by === "orb-click" || by === "orb-double-click";
+          const here = pressed && home !== null ? home : await activeMonitor();
           const fresh = from === "off" || home === null || (here !== null && !sameMonitor(here, home));
           if (fresh) home = here;
           const size = companionSize(companion.bubble);
@@ -306,7 +307,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     const from = cmode;
     const next = companionStep(cmode, input);
     cmode = next.mode;
-    for (const e of next.effects) crun(e, from);
+    for (const e of next.effects) crun(e, from, input.type);
   }
   const pickMenu = (id: CompanionMenuId): void => {
     switch (id) {
@@ -472,6 +473,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   background(listen(EV_VOICE_HOTKEY, hotkey), "voice/quick-voice-mount");
   const summon = (): void => {
     summonGen += 1;
+    if (cmode === "parked") {
+      const on = activeMonitor();
+      background(opts.orb?.standIn(serial(() => spotOnScreen(on))), "voice/quick-voice-mount");
+    }
     step({ type: "palette-summoned" });
     cstep({ type: "palette-summoned" });
   };
@@ -550,7 +555,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     get isOut() {
       return mode !== "off" || companionOut();
     },
-    monitor: () => (companionOut() ? Promise.resolve(home) : currentMonitor()),
+    monitor: () => serial(async () => (companionOut() ? home : null) ?? currentMonitor()),
     async widgetTop() {
       if (companionOut()) {
         const size = companionSize(companion.bubble);

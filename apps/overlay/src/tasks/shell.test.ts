@@ -78,14 +78,15 @@ test("an open window that grows stays on its monitor when the pointer is on anot
   const at: string[] = [];
   let content = 200;
   let pointerLeft = 0;
-  const windowLeft = 0;
+  let windowTop = 25;
   const done = async (): Promise<void> => {};
   const s = createTasksShell({
-    show: done, hide: done, setFocusable: done, setSize: done,
+    show: done, hide: done, setFocusable: done,
+    setSize: async (_, height) => { if (height === 300) windowTop = 925; },
     setPosition: async (x, y) => { at.push(`${x} ${y}`); },
     position: async () => ({ x: 0, y: 0 }),
     measure: () => ({ content, screen: 900 }),
-    area: async (of) => ({ left: of === "pointer" ? pointerLeft : windowLeft, top: 25, width: 1440, height: 875 }),
+    area: async (of) => ({ left: of === "pointer" ? pointerLeft : 0, top: of === "pointer" ? 25 : windowTop, width: 1440, height: 875 }),
   });
   await s.show();
   at.length = 0;

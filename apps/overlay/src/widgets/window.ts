@@ -26,8 +26,8 @@ export function createWidgetWindow({ quick, onHide, held }: {
   async function place(): Promise<{ x: number; y: number }> {
     const voice = quick();
     const beside = voice?.isOut === true ? voice : undefined;
-    const underPill = await beside?.widgetTop().catch(() => undefined);
     const monitor = await (beside?.monitor() ?? activeMonitor()).catch(() => null);
+    const underPill = await beside?.widgetTop().catch(() => undefined);
     if (monitor === null) return { x: WIDGET_X_FALLBACK, y: underPill ?? WIDGET_Y_LOGICAL };
     const a = logicalWorkArea(monitor);
     return {

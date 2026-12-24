@@ -418,6 +418,22 @@ describe("with two monitors, what is called comes to the pointer, and what is op
   }, T);
 });
 
+test("the card's window tells main when the person has moved it", async () => {
+  const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+  e.handlers.set("plugin:window|outer_position", () => ({ x: 1000, y: 100 }));
+  await offer(e);
+  const widget = await e.open("widget", "widget.html");
+  await e.open("main", "index.html");
+  await widget.locator(".proactive-card").waitFor();
+  const told = (): boolean => e.calls.some((c) => c.from === "widget" && c.cmd === "plugin:event|emit_to" && c.args.event === "widget-moved");
+  expect(told()).toBe(false);
+  await widget.mouse.move(4, 4);
+  await widget.mouse.down();
+  await widget.mouse.move(60, 40, { steps: 4 });
+  await widget.mouse.up();
+  await waitFor("main told", () => told() || undefined);
+}, T);
+
 describe("a turn asked outside the palette (main.ts)", () => {
   const ANSWER = "Here is your answer.";
   const HOLD_ANSWER = `(() => {

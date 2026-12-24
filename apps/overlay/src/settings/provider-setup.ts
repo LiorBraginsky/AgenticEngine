@@ -2,7 +2,7 @@ import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
-import { modelInUse, modelOn, nameInUse, suggestedModels } from "./setup-models.js";
+import { modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
@@ -146,6 +146,7 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
   return { brain: ref, fast: ref, memory: null };
 }
 
+const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");
 const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)", custom: "your server" };
 const KEY_HINT: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",

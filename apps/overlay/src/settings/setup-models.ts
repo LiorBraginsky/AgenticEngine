@@ -1,8 +1,6 @@
 import type { RemoteModel } from "./remote-models.js";
 import type { ProviderEntry, SettingsView } from "./types.js";
 
-export const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");
-
 const keyProvider = (view: SettingsView | null, vendor: string): ProviderEntry | undefined => view?.catalog.providers.find((p) => p.keyProvider === vendor);
 
 export function suggestedModels(view: SettingsView | null, vendor: string): RemoteModel[] {
@@ -13,7 +11,7 @@ export function suggestedModels(view: SettingsView | null, vendor: string): Remo
 export function modelInUse(view: SettingsView | null, used: string): string | undefined {
   const brain = view?.settings.models.brain ?? null;
   if (brain === null) return keyProvider(view, used)?.suggestedModels[0];
-  return brain.startsWith("openai-compat:") ? modelOn(brain, brain.slice(brain.lastIndexOf("@") + 1)) : brain.slice(brain.indexOf(":") + 1);
+  return brain.slice(brain.indexOf(":") + 1).replace(/@[^@]*$/, "");
 }
 
 export function nameInUse(view: SettingsView | null, used: string, seen: ReadonlyMap<string, string>): string {

@@ -5,9 +5,9 @@ import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createS
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
+import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
@@ -217,7 +217,7 @@ export function startDaemon(
     opts.voiceModels ??
     new VoiceModelLibrary({
       env: Bun.env,
-      ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env) } : {}),
+      ...(process.platform === "darwin" ? { downloader: uvDownloader(Bun.env), libraries: uvLibraries(Bun.env, DEFAULT_WORKER_SCRIPT) } : {}),
       log: (l) => console.log(l),
     });
   const modelServer =

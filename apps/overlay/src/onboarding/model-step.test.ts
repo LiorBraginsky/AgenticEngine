@@ -56,6 +56,7 @@ async function open(api: SettingsApiDeps): Promise<void> {
 
 const tiles = (): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>(".ob-prov")];
 const tile = (choice: string): HTMLButtonElement => host.querySelector<HTMLButtonElement>(`.ob-prov[data-choice="${choice}"]`)!;
+const way = (choice: string): HTMLButtonElement => host.querySelector<HTMLButtonElement>(`.qs-choice[data-choice="${choice}"]`)!;
 const note = (choice: string): string | null => tile(choice).querySelector(".ob-vkind")!.textContent;
 const click = async (sel: string): Promise<void> => {
   const b = host.querySelector<HTMLElement>(sel);
@@ -83,20 +84,49 @@ test("with the Engine's address there are seven steps and the fourth asks who th
   expect(host.querySelectorAll(".ob-dot").length).toBe(7);
   expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("3");
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
-  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "custom"]);
-  expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false", "false"]);
+  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["anthropic", "chatgpt", "local", "custom"]);
+  expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
   expect(host.querySelector(".ob-flow")).toBeNull();
   await click(".ob-next");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
 });
 
-test("a sign-in the Engine marks as coming soon is shown but cannot be picked", async () => {
+test("ChatGPT is one tile; inside it the subscription waits while it is coming soon, and a click on API key goes on", async () => {
   await open(fakeEngine().api);
-  expect(tile("chatgpt").disabled).toBe(true);
-  expect(note("chatgpt")).toBe("Soon");
-  tile("chatgpt").click();
-  await flush();
-  expect(tile("chatgpt").getAttribute("aria-checked")).toBe("false");
+  expect(note("chatgpt")).toBe("Subscription or API key");
+  await connect("chatgpt");
+  expect(title()).toBe("Connect ChatGPT");
+  expect(next().disabled).toBe(true);
+  expect(way("chatgpt").disabled).toBe(true);
+  expect(way("chatgpt").textContent).toContain("Soon");
+  expect(document.activeElement).toBe(way("openai"));
+  await click('.qs-choice[data-choice="openai"]');
+  expect(title()).toBe("Connect ChatGPT");
+  expect(document.activeElement?.getAttribute("name")).toBe("setup-key");
+  await click(".ob-back");
+  expect(way("openai")).not.toBeNull();
+  await click(".ob-back");
+  expect(title()).toBe("Who should do my thinking?");
+});
+
+test("the summary names the way ChatGPT is connected, and Change model skips the question already answered", async () => {
+  const start = sampleView();
+  start.catalog.providers.push({ vendor: "openai", label: "OpenAI (API key)", connection: "api-key", keyProvider: "openai", suggestedModels: ["gpt-a", "gpt-b"] });
+  const e = fakeEngine(start);
+  await open(e.api);
+  await connect("chatgpt");
+  await click('.qs-choice[data-choice="openai"]');
+  await typeKey("k-1");
+  await click('.ml-row[data-model="gpt-b"]');
+  await click(".ob-next");
+  expect(e.puts().at(-1)?.models.brain).toBe("openai:gpt-b");
+  await click(".ob-back");
+  expect(host.querySelector(".ob-used")!.textContent).toBe("ChatGPTKey in your macOS Keychain");
+  await click('[data-action="change-model"]');
+  expect(title()).toBe("Pick a model");
+  expect(picked()).toBe("gpt-b");
+  await click(".ob-back");
+  expect(title()).toBe("I think with gpt-b");
 });
 
 test("a key provider: its tile, then its key, then its models, each on a screen of its own; Continue saves and goes on", async () => {
@@ -147,26 +177,27 @@ test("picking this Mac lists its models and uses the chosen one", async () => {
 
 test("a typed key survives the card's redraws", async () => {
   await open(fakeEngine().api);
-  await connect("openai");
+  await connect("chatgpt");
+  await click('.qs-choice[data-choice="openai"]');
   host.querySelector<HTMLInputElement>(".ob-flow input")!.value = "typed";
   const before = host.querySelector(".onboarding-card");
   handle!.setPref(DEFAULT_PRESENCE);
   expect(host.querySelector(".onboarding-card")).not.toBe(before);
   expect(host.querySelector<HTMLInputElement>(".ob-flow input")!.value).toBe("typed");
-  expect(title()).toBe("Connect OpenAI");
+  expect(title()).toBe("Connect ChatGPT");
 });
 
-test("arrow keys move the pick over the tiles that can be picked, with one tab stop", async () => {
+test("arrow keys move the pick over the tiles, with one tab stop", async () => {
   await open(fakeEngine().api);
-  expect(tiles().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
-  tile("local").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  expect(tiles().map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+  tile("anthropic").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+  await flush();
+  expect(tile("chatgpt").getAttribute("aria-checked")).toBe("true");
+  expect(tiles().map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1]);
+  expect(document.activeElement).toBe(tile("chatgpt"));
+  tile("chatgpt").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
   await flush();
   expect(tile("anthropic").getAttribute("aria-checked")).toBe("true");
-  expect(tiles().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
-  expect(document.activeElement).toBe(tile("anthropic"));
-  tile("anthropic").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-  await flush();
-  expect(tile("local").getAttribute("aria-checked")).toBe("true");
 });
 
 test("an Engine that answers after the user moved on does not redraw another step", async () => {
@@ -193,7 +224,7 @@ test("a key provider the Engine's catalogue adds gets a tile with its short name
   start.catalog.providers.push({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", suggestedModels: ["gem-1"] });
   const e = fakeEngine(start);
   await open(e.api);
-  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "google", "custom"]);
+  expect(tiles().map((t) => t.dataset["choice"])).toEqual(["anthropic", "chatgpt", "google", "local", "custom"]);
   expect(tile("google").querySelector(".ob-tile-name")!.textContent).toBe("Gemini");
   await connect("google");
   expect(title()).toBe("Connect Gemini");
@@ -213,7 +244,6 @@ test("a tile shows the provider's mark from the catalogue; this Mac has its own;
   expect(tile("local").querySelector("svg.ob-logo")).not.toBeNull();
   expect(tiles().every((t) => t.querySelector("svg.ob-logo") !== null)).toBe(true);
   expect(paths("chatgpt")).toEqual([]);
-  expect(paths("openai")).toEqual([]);
 });
 
 test("Other…: a server typed in the step becomes the thinking model", async () => {
@@ -393,12 +423,13 @@ test("a download that ends after the user left the local screen changes nothing"
     await connect("local");
     expect(timers.length).toBeGreaterThan(0);
     await click(".ob-back");
-    await connect("openai");
+    await connect("chatgpt");
+  await click('.qs-choice[data-choice="openai"]');
     host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "typed";
     done = true;
     for (const run of timers.splice(0)) run();
     await flush();
-    expect(title()).toBe("Connect OpenAI");
+    expect(title()).toBe("Connect ChatGPT");
     expect(host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value).toBe("typed");
   } finally {
     globalThis.setTimeout = realTimeout;

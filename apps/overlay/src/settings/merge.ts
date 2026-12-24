@@ -1,5 +1,5 @@
 import { MAX_MY_MODELS, type MyModel } from "@agentic/contracts";
-import { limitTools } from "./my-models.js";
+import { mergeTools } from "./my-models.js";
 import type { EngineSettings } from "./types.js";
 
 const ATOMIC = new Set(["endpoints"]);
@@ -40,6 +40,6 @@ function mergeModels(base: readonly MyModel[] = [], draft: readonly MyModel[] = 
 export function mergeEdits(base: EngineSettings, draft: EngineSettings, latest: EngineSettings): EngineSettings {
   const out = structuredClone(mergeValue(base, draft, latest, null)) as EngineSettings;
   if (!same(base.myModels, draft.myModels)) out.myModels = mergeModels(base.myModels, draft.myModels, latest.myModels).slice(0, MAX_MY_MODELS);
-  limitTools(out);
+  mergeTools(out, base, draft, latest);
   return out;
 }

@@ -122,7 +122,24 @@ export function renameServer(s: EngineSettings, from: string, to: string): void 
   });
 }
 
-export function limitTools(s: EngineSettings): void {
+function allowedAt(s: EngineSettings, ref: string, model: string | undefined, baseUrl: string): boolean {
+  const here = (s.myModels ?? []).filter((m) => parseRef(m.ref)?.model === model && remoteServer(s, m.ref)?.baseUrl === baseUrl);
+  return (here.find((m) => m.ref === ref) ?? here.find((m) => m.tools === true))?.tools === true;
+}
+
+export function mergeTools(out: EngineSettings, base: EngineSettings, draft: EngineSettings, latest: EngineSettings): void {
+  out.myModels = out.myModels?.map((m) => {
+    const server = remoteServer(out, m.ref);
+    if (server === undefined) return m;
+    const [was, now, stored] = [base, draft, latest].map((s) => allowedAt(s, m.ref, parseRef(m.ref)?.model, server.baseUrl));
+    const allowed = was === now ? stored : now;
+    return allowed === (m.tools === true) ? m : { ref: m.ref, name: m.name, ...(allowed === true ? { tools: true } : {}) };
+  });
+  if (out.myModels === undefined) delete out.myModels;
+  limitTools(out);
+}
+
+function limitTools(s: EngineSettings): void {
   const server = s.models.brain === null ? undefined : remoteServer(s, s.models.brain);
   const allowed = s.myModels?.find((m) => m.ref === s.models.brain)?.tools === true;
   if (server !== undefined && allowed !== (server.tools === true)) server.tools = allowed;

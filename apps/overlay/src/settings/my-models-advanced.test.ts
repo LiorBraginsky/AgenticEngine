@@ -35,12 +35,10 @@ const tools = (e: FakeEngine, server = "router"): boolean | undefined => e.view.
 const allowed = [{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }];
 
 test("a new address takes the tools away", async () => {
-  {
-    const e = await open(allowed, true);
-    await change("endpoint-url-router", "https://other.example/v1", "input");
-    expect([e.view.settings.endpoints["router"]?.baseUrl, tools(e)]).toEqual(["https://other.example/v1", false]);
-    expect(root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.checked).toBe(false);
-  }
+  const e = await open(allowed, true);
+  await change("endpoint-url-router", "https://other.example/v1", "input");
+  expect([e.view.settings.endpoints["router"]?.baseUrl, tools(e)]).toEqual(["https://other.example/v1", false]);
+  expect(root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.checked).toBe(false);
 });
 
 test("a rename keeps the tools of the model in use", async () => {
@@ -86,6 +84,56 @@ test("tools turned off in My models stay off after Undo of an older edit and aft
   await controller.load();
   await change("endpoint-url-ollama", "http://127.0.0.1:8888/v1", "input");
   expect(tools(e)).toBe(false);
+});
+
+async function rejected(e: FakeEngine, name: string, value: string, type: "input" | "change"): Promise<void> {
+  const real = e.api.fetchFn;
+  e.api.fetchFn = (u, i) => (i?.method === "PUT" ? Promise.resolve(new Response(JSON.stringify({ issues: ["bad"] }), { status: 400 })) : real(u, i));
+  await change(name, value, type);
+  e.api.fetchFn = real;
+}
+
+const granted = (e: FakeEngine): boolean => e.view.settings.myModels?.some((m) => m.tools === true) === true;
+
+test("Undo of a rename does not bring back tools turned off since", async () => {
+  const e = await open(allowed, true);
+  await change("endpoint-name-router", "mine", "change");
+  await allowTools(e.api, A.replace("@router", "@mine"), false);
+  await controller.load();
+  controller.undo();
+  await save();
+  expect([e.view.settings.models.brain, tools(e), granted(e)]).toEqual([A, false, false]);
+});
+
+test("a rejected rename, once fixed, does not bring back tools turned off since", async () => {
+  const e = await open(allowed, true);
+  await rejected(e, "endpoint-name-router", "bad name", "change");
+  await allowTools(e.api, A, false);
+  await controller.load();
+  await change("endpoint-name-bad name", "mine", "change");
+  expect([e.view.settings.models.brain, tools(e, "mine"), granted(e)]).toEqual([A.replace("@router", "@mine"), false, false]);
+});
+
+test("a rejected address, once fixed, does not get tools allowed for the old one", async () => {
+  const e = await open([{ ref: A, name: "A" }], false);
+  await rejected(e, "endpoint-url-router", "nonsense", "input");
+  await allowTools(e.api, A, true);
+  await controller.load();
+  await change("endpoint-url-router", "https://other.example/v1", "input");
+  expect([e.view.settings.endpoints["router"]?.baseUrl, tools(e), granted(e)]).toEqual(["https://other.example/v1", false, false]);
+});
+
+test("Undo of an address change gives the old address only what it had", async () => {
+  for (const had of [false, true]) {
+    const e = await open([{ ref: A, name: "A", ...(had ? { tools: true } : {}) }], had);
+    await change("endpoint-url-router", "https://other.example/v1", "input");
+    if (!had) await allowTools(e.api, A, true);
+    await controller.load();
+    controller.undo();
+    await save();
+    expect([e.view.settings.endpoints["router"]?.baseUrl, tools(e), granted(e)]).toEqual([ROUTER, had, had]);
+    root.remove();
+  }
 });
 
 test("a server edited while a new brain is being saved gives that brain no tools", async () => {

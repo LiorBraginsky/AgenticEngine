@@ -1,4 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "./harness.js";
 
 const T = 60_000;
@@ -40,6 +42,12 @@ test("Settings has How tasks work only while tasks are on, and a press on Auto s
   await e.shot(page, "tasks-mode");
   await page.getByRole("radio", { name: "Auto" }).press("ArrowLeft");
   await waitFor("Manual saved", () => state.sent.length === 2 || undefined);
+  const awake = page.getByRole("switch", { name: "Keep this Mac awake" });
+  expect(await awake.isChecked()).toBe(false);
+  await awake.click();
+  const saved = (): unknown => (JSON.parse(readFileSync(join(e.dataDir, "settings.json"), "utf8")) as { tasks?: unknown }).tasks;
+  await waitFor("the switch saved", () => existsSync(join(e.dataDir, "settings.json")) && JSON.stringify(saved()) === '{"mode":"auto","keepAwake":true}' || undefined);
+  await e.shot(page, "tasks-awake");
   await page.getByRole("button", { name: "Voice", exact: true }).click();
   expect(await page.getByText("How tasks work").isVisible()).toBe(false);
 }, T);

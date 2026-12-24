@@ -13,6 +13,8 @@ describe("the line under a task", () => {
     [{ status: "failed", reason: "credit" }, "Didn't finish: your account needs credit"],
     [{ status: "failed", reason: null }, "Didn't finish: something went wrong"],
     [{ pausedBy: "offline", retryAt: NOW, cost: { usd: null, unknownCalls: 1 } }, "Paused: no internet · cost unknown"],
+    [{ pausedBy: "away", awayFrom: "Notion", retryAt: NOW }, "Paused: can’t reach Notion · about $0.14 so far"],
+    [{ pausedBy: "away", retryAt: NOW }, "Paused: can’t reach this task’s AI · about $0.14 so far"],
     [{ pausedBy: "busy", retryAt: NOW }, "Paused: the AI is busy · about $0.14 so far"],
     [{ retryAt: NOW }, "Paused: trying again soon · about $0.14 so far"],
     [{ doing: { tool: "web_search", target: "train times" } }, "Searching for train times · about $0.14 so far"],
@@ -126,5 +128,10 @@ describe("card words", () => {
     expect(words({ ...ask, argv: ["rm", "fo\u200Do\uFE0F"] }).code?.text).toBe("rm 'fo\uFFFDo\uFFFD'");
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
     expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
+  });
+
+  test("a command that goes on after its step says so", () => {
+    const ask: TaskAsk = { kind: "command", argv: ["bun", "dev"], folder: "/Users/dana/demo", cwd: "/Users/dana/demo", internet: false };
+    expect([words(ask).notes, words({ ...ask, keepRunning: true }).notes]).toStrictEqual([[], ["It keeps running until the task ends or you stop it."]]);
   });
 });

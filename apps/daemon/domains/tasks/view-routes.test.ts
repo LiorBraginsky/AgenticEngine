@@ -53,6 +53,9 @@ test("a row says what the task does now, only while it works", async () => {
   expect(await doing()).toStrictEqual({ tool: "read_page", target: "a.example" });
   pause = "offline";
   expect((await list()).tasks[0]).toMatchObject({ title: "A\uFFFD", pausedBy: "offline", cost: { usd: 0.5, unknownCalls: 1 }, card: null });
+  pause = "away";
+  deps = { ...deps, awayFrom: () => "No\u202Etion" };
+  expect((await list()).tasks[0]).toMatchObject({ pausedBy: "away", awayFrom: "No\uFFFDtion" });
   end(id, "stopped", null, 3);
   expect(await doing()).toBeNull();
 });
@@ -151,6 +154,10 @@ test("a step that did nothing says so: the person's no, a refusal before it ran,
     [ran("write_file", "Done."), 2, null, undefined],
     [ran("read_page", "https://a.example/ words", ["https://a.example/"]), 1, null, undefined],
     [ran("read_file", "words"), 1, null, undefined],
+    [ran("run_command", "Exit code 1.\nwrong"), 1, null, undefined],
+    [ran("run_command", "Ended by SIGKILL.\nIt wrote nothing."), 1, null, undefined],
+    [ran("run_command", "Stopped: it wrote nothing for 10 minutes.\n"), 1, null, undefined],
+    [ran("run_command", "Commands cannot run in this folder."), 1, null, "refused"],
     [tool("write_file", {}, "queued"), 0, null, undefined],
     [tool("write_file", {}, "started"), 1, null, undefined],
     [ran("write_file", "The person did not allow this."), 0, "deny", "denied"],

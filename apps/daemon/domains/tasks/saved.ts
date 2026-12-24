@@ -1,5 +1,6 @@
 import { TASK_ANSWERS, TaskAsk, type TaskAnswer } from "@agentic/contracts";
 import { z } from "zod";
+import { readAnswerNote } from "./model-answer.js";
 import type { TaskStep } from "./store.js";
 
 const Scope = z.object({ path: z.string(), ino: z.number() });
@@ -45,8 +46,14 @@ export function ownPermission(saved: SavedAsk, answer: TaskAnswer | null): Given
   return [{ kind: ask.kind, scope }];
 }
 
+function isReport(step: TaskStep, i: number, steps: readonly TaskStep[]): boolean {
+  if (step.kind !== "model" || steps[i + 1]?.kind === "tool" || readAnswerNote(step.input).problem !== undefined) return false;
+  return !steps.slice(i + 1).some((s) => s.kind === "user" && s.answer !== "deny" && s.createdAt < step.createdAt);
+}
+
 export function permissionsOf(steps: readonly TaskStep[]): Given[] {
-  return steps.flatMap((s) => {
+  const sinceReport = steps.slice(steps.findLastIndex(isReport) + 1);
+  return sinceReport.flatMap((s) => {
     const saved = readAsk(s.ask);
     return saved === undefined ? [] : [...saved.given, ...ownPermission(saved, s.answer)];
   });

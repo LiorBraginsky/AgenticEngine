@@ -12,7 +12,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_WIDGET_MOVED } from "./widgets/events.js";
+import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_WIDGET_MOVED, WIDGET_LABEL } from "./widgets/events.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
@@ -256,7 +256,7 @@ const pushLevel = createLevelDriver((v) => presence.setLevel(v), rafClock);
 background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushLevel(v);
-}), "widget");
+}, { target: WIDGET_LABEL }), "widget");
 
 background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   presencePref = parsePresencePref(event.payload);

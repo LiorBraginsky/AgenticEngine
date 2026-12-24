@@ -144,6 +144,11 @@ export function orbStateFor(state: VoiceIndicatorState, active: boolean): Presen
   }
 }
 
+export function orbStateNow(voice: PresenceState | null, ambient: PresenceState, companionOut: boolean): PresenceState {
+  const typedTurn = !companionOut && (ambient === "thinking" || ambient === "working") && (voice === "listening" || voice === "idle");
+  return typedTurn ? ambient : (voice ?? ambient);
+}
+
 export function bubbleText(
   state: VoiceIndicatorState,
   detail: string | undefined,

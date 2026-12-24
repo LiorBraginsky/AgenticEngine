@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
-import { SCENE_MS } from "./look-step.js";
+import type { AvatarOptions, MountAvatar } from "../presence/avatar/index.js";
 import { renderOnboarding, type OnboardingHandle } from "./onboarding.js";
 
 beforeEach(() => { jest.useFakeTimers(); });
@@ -28,11 +28,41 @@ test("the look step shows the orb at the size that draws the current one", () =>
   handle.destroy();
 });
 
+test("both onboarding orbs change state gently, and the voice fades in and back to silence", () => {
+  const made: { opts: AvatarOptions; levels: number[] }[] = [];
+  const mountAvatar: MountAvatar = (_canvas, opts = {}) => {
+    const levels: number[] = [];
+    made.push({ opts, levels });
+    return {
+      setState: () => {}, setMood: () => {}, setTheme: () => {}, setReducedMotion: () => {}, wake: () => {}, pose: () => ({ at: 0, values: [] }), paint: () => {}, destroy: () => {},
+      setLevel: (level) => { levels.push(level); },
+    };
+  };
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, presenceDeps: { mountAvatar } }, { onDone: () => {} });
+  for (let i = 0; i < 3; i++) next(host);
+  expect(made.map(({ opts }) => opts.gentle)).toEqual([true, true]);
+  const { levels } = made[1]!;
+  jest.advanceTimersByTime(2_000);
+  expect(Math.max(...levels)).toBe(0);
+  jest.advanceTimersByTime(60);
+  expect(Math.max(...levels)).toBeLessThan(0.15);
+  jest.advanceTimersByTime(1_940);
+  expect(Math.max(...levels)).toBeGreaterThan(0.2);
+  jest.advanceTimersByTime(4_000);
+  expect(levels.at(-1)).toBe(0);
+  handle.destroy();
+});
+
 test("the orb goes idle, listening, working and round again", () => {
   const { host, handle } = open();
   const seen = [orbState(host)];
   for (let i = 0; i < 3; i++) {
-    jest.advanceTimersByTime(SCENE_MS);
+    const ms = orbState(host) === "working" ? 4_000 : 2_000;
+    jest.advanceTimersByTime(ms - 1);
+    expect(orbState(host)).toBe(seen.at(-1));
+    jest.advanceTimersByTime(1);
     seen.push(orbState(host));
   }
   expect(seen).toEqual(["idle", "listening", "working", "idle"]);
@@ -51,7 +81,7 @@ for (const [name, leave] of leaving) {
     const stage = o.host.querySelector<HTMLElement>(".ob-look-stage")!;
     leave(o);
     expect(jest.getTimerCount()).toBeLessThanOrEqual(o.before);
-    jest.advanceTimersByTime(SCENE_MS);
+    jest.advanceTimersByTime(2_000);
     expect(stage.dataset["state"]).toBe("idle");
     o.handle.destroy();
   });

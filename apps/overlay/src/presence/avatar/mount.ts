@@ -1,5 +1,6 @@
 import { Motion } from "./motion.js";
 import { joinStage } from "./stage.js";
+import type { OrbPose } from "./pose.js";
 import type { MountAvatar } from "./types.js";
 
 const calmFrameMs = (cssPx: number): number => (cssPx <= 80 ? 50 : 33);
@@ -7,6 +8,7 @@ const DISPLAY_FRAME_MS = 17;
 const POLL_MS = 500;
 const DETACHED_GIVE_UP_MS = 2000;
 const THEME_TAU_MS = 90;
+const MAX_CATCH_UP_MS = 500;
 
 export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
   const ctx = canvas.getContext("2d");
@@ -16,6 +18,7 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
 
   const motion = new Motion(opts.initial ?? "idle", Math.random());
   motion.reduced = opts.reducedMotion ?? false;
+  motion.gentle = opts.gentle ?? false;
   let lightGoal = opts.theme === "light" ? 1 : 0;
   let light = lightGoal;
   let alive = true;
@@ -59,7 +62,13 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
     }
     last = now;
     if (gap > POLL_MS) motion.settle();
-    const dt = Math.min(gap, 50);
+    draw(Math.min(gap, 50), size);
+    if (!alive) return;
+    if (motion.calm) askAfter(calmFrameMs(size) - DISPLAY_FRAME_MS);
+    else ask();
+  }
+
+  function draw(dt: number, size: number): void {
     light += (lightGoal - light) * (1 - Math.exp(-dt / THEME_TAU_MS));
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -73,10 +82,23 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
     if (!drawn) {
       drawn = true;
       opts.onFirstDraw?.();
-      if (!alive) return;
     }
-    if (motion.calm) askAfter(calmFrameMs(size) - DISPLAY_FRAME_MS);
-    else ask();
+  }
+
+  function paint(from?: OrbPose): void {
+    if (!alive) return;
+    const size = Math.min(canvas.clientWidth, canvas.clientHeight);
+    if (size === 0) return;
+    const now = performance.now();
+    const gap = now - last;
+    last = now;
+    if (from !== undefined && motion.restore(from.values)) {
+      draw(Math.min(MAX_CATCH_UP_MS, Math.max(0, Date.now() - from.at)), size);
+    } else {
+      if (gap > POLL_MS) motion.settle();
+      draw(Math.min(gap, 50), size);
+    }
+    wake();
   }
 
   const wake = (): void => {
@@ -127,6 +149,8 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
       if (inView) wake();
     },
     wake,
+    pose: () => ({ at: Date.now() - (performance.now() - last), values: motion.snapshot() }),
+    paint,
     destroy,
   };
 };

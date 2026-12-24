@@ -17,7 +17,7 @@ export interface TasksApi {
   resume(taskId: string, model?: string): Promise<boolean>;
 }
 
-async function jsonOf(res: Response): Promise<unknown> {
+export async function jsonOf(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {

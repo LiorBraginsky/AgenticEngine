@@ -143,7 +143,7 @@ test("Bypass is saved only after the warning, with a confirmation", async () => 
   const m = await mounted({ mode: "auto" });
   await m.pick("bypass");
   expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[], ["auto"], ["Keep Auto", "Turn on Bypass"]]);
-  expect(m.root.textContent).toContain("without a sandbox and without asking. They can read your keys, change any file and send data anywhere.");
+  expect(m.root.textContent).toContain("without a sandbox and without asking. They can read your keys, change any file and send data anywhere. A program started in Bypass can keep running after you switch back, and could turn Bypass on again.");
   expect(document.activeElement?.textContent).toBe("Keep Auto");
   await push(m.root, "Turn on Bypass");
   expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[["/tasks/mode", { mode: "bypass", confirm: true }]], ["bypass"], []]);

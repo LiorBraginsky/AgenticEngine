@@ -1,5 +1,6 @@
 import { approachLook, ORB_LOOKS, type OrbLook } from "./orb-look.js";
 import type { PresenceState } from "./state.js";
+import type { OrbPose } from "./avatar/pose.js";
 
 const VERT = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
 
@@ -63,6 +64,8 @@ export interface GlOrbHandle {
   setState(state: PresenceState): void;
   setLevel(level: number): void;
   wake(): void;
+  pose?(): OrbPose;
+  paint?(from?: OrbPose): void;
   destroy(): void;
 }
 

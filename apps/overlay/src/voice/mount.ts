@@ -43,6 +43,7 @@ export interface MountVoiceOptions {
   askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
   onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
   onCaption?(ev: CaptionEvent): void;
+  onLevel?(level: number): void;
   voiceOn?(): Promise<boolean | undefined>;
 }
 
@@ -97,6 +98,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     askBrain: opts.askBrain,
     onState: render,
     onCaption: (ev) => opts.onCaption?.(ev),
+    onLevel: (level) => opts.onLevel?.(level),
     onBridgeStatus: (st) => {
       bridgeConnected = st.connected;
       render(last.state, last.detail);

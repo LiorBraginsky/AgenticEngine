@@ -163,6 +163,7 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .badge { font-size: 11px; font-weight: 500; background: var(--ds-sel); color: var(--ds-text-2); border-radius: 999px; padding: 1px 8px; }
 .running { list-style: none; color: var(--muted); font-size: var(--ds-text-small); padding: 4px 0 9px; }
 .running li { padding: 2px 0; }
+.checks { list-style: none; margin: 0; padding: 0; }
 .conn.connected { color: var(--ok); }
 .conn.unreachable, .conn.unauthorized, .conn.no-token { color: var(--error); }
 .error { color: var(--error); }

@@ -66,13 +66,13 @@ export class TaskStore {
     return prepareTaskTables(db) ? new TaskStore(db) : undefined;
   }
 
-  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number): Task {
+  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number, briefStatus: "done" | "queued" = "done"): Task {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
         .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?)")
         .run(id, task.threadId, task.title, task.modelRef ?? null, now, now);
-      this.addStep(id, { kind: "user", status: "done", said: brief }, now);
+      this.addStep(id, { kind: "user", status: briefStatus, said: brief }, now);
     })();
     return this.task(id)!;
   }
@@ -89,6 +89,12 @@ export class TaskStore {
 
   steps(taskId: string): TaskStep[] {
     return this.db.query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? ORDER BY n`).all(taskId) as TaskStep[];
+  }
+
+  openSteps(taskId: string): TaskStep[] {
+    return this.db
+      .query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id = ? AND status IN ('queued','waiting','started') ORDER BY n`)
+      .all(taskId) as TaskStep[];
   }
 
   step(taskId: string, n: number): TaskStep | undefined {

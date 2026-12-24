@@ -1,5 +1,8 @@
 import { test, expect } from "bun:test";
 import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, withChoice, withRecorded, writeEngineUsage } from "./usage.js";
+import { defaultColor, type WindowFill } from "@agentic/contracts";
+import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
+import type { AppearancePref } from "../appearance/prefs.js";
 import type { SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, type EngineSettings } from "../settings/types.js";
 
@@ -146,6 +149,35 @@ test("persistUsage asks for the choice's voice models once stored, even when the
   expect(asked.length).toBe(1);
 });
 
+const CORAL: WindowFill = { dots: [{ h: 35, s: 0.85 }], intensity: 0.4, grain: 0.7 };
+
+test("choiceFromPayload takes a whole colour and refuses what is none", () => {
+  expect(choiceFromPayload({ fill: CORAL })).toEqual({ fill: CORAL });
+  for (const fill of [undefined, null, "Coral", {}, { dots: [] }, { ...CORAL, dots: [{ h: 35, s: 2 }] }]) expect(choiceFromPayload({ fill })).toBeUndefined();
+});
+
+test("a picked colour is stored for the windows alone: colours per kind, the inner panel, the theme and the pill stay", async () => {
+  const appearance: AppearancePref = { theme: "dark", pill: { position: "custom", custom: { x: 0.2, y: 0.4 }, style: "compact" }, color: CHOSEN_COLOR };
+  const engine = slowEngine({ ...base, appearance });
+  engine.release();
+  expect(await writeEngineUsage(engine.api, { fill: CORAL })).toBe("ok");
+  const coloured = { ...appearance, color: { ...CHOSEN_COLOR, fills: { ...CHOSEN_COLOR.fills, windows: CORAL } } };
+  expect(engine.stored()).toEqual({ ...base, appearance: coloured });
+  expect(await writeEngineUsage(engine.api, { fill: CORAL })).toBe("ok");
+  expect(await writeEngineUsage(engine.api, { usage: "keyboard" })).toBe("ok");
+  expect(engine.stored().appearance).toEqual(coloured);
+  expect(engine.methods.filter((method) => method === "PUT")).toHaveLength(2);
+});
+
+test("on a first start a picked colour is worn everywhere and leaves the inner panel unchosen; answers without one store none", async () => {
+  const engine = slowEngine(base);
+  engine.release();
+  await writeEngineUsage(engine.api, { usage: "keyboard" });
+  expect(engine.stored().appearance).toBeUndefined();
+  await writeEngineUsage(engine.api, { fill: CORAL });
+  expect(engine.stored().appearance?.color).toEqual({ ...defaultColor(), fills: { ...defaultColor().fills, windows: CORAL } });
+});
+
 test("withVoiceOn changes only voice.enabled, and nothing when it is already on", () => {
   const on = withVoiceOn(base);
   expect(on).toEqual({ ...base, voice: { ...base.voice, enabled: true } });
@@ -170,7 +202,7 @@ function slowEngine(start: EngineSettings) {
       return view();
     },
   };
-  return { api, methods, release, voiceOn: () => stored.voice.enabled };
+  return { api, methods, release, stored: () => stored, voiceOn: () => stored.voice.enabled };
 }
 
 test("onboarding's Talk: the pick stores voice on, and only then does the pill open", async () => {

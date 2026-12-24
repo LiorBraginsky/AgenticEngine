@@ -1,3 +1,4 @@
+import { defaultColor, type WindowFill } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
@@ -7,6 +8,7 @@ import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
 import { cycleOrb } from "./orb-cycle.js";
 import { LOOK_TITLE, renderLookStep } from "./look-step.js";
+import { createColorStep } from "./color-step.js";
 import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
@@ -27,11 +29,13 @@ export interface OnboardingInit {
   hotkeys?: Readonly<Record<HotkeyId, string>>;
   voiceModels?: VoiceModelsApi;
   thinking?: Pick<ModelStepDeps, "api">;
+  fill?: WindowFill;
   only?: "memory";
 }
 
 export interface OnboardingCallbacks {
   onPrefChange?: (pref: PresencePref) => void;
+  onFill?: (fill: WindowFill | undefined) => void;
   onDone: (result: OnboardingResult) => void;
   onRender?: () => void;
   onVoice?: (voice: VoiceChoice) => void;
@@ -39,7 +43,7 @@ export interface OnboardingCallbacks {
 
 export const EV_ONBOARDING_DONE = "onboarding-done";
 
-type StepName = "hello" | "way" | "language" | "model" | "look" | "memory" | "thinking";
+type StepName = "hello" | "way" | "language" | "model" | "look" | "color" | "memory" | "thinking";
 
 interface Step {
   readonly name: StepName;
@@ -96,6 +100,7 @@ export interface OnboardingHandle {
     hotkeys?: Readonly<Record<HotkeyId, string>>;
     voice?: StoredVoices;
     memory?: MemorySwitches;
+    fill?: WindowFill;
   }): void;
   result(): OnboardingResult;
   destroy(): void;
@@ -133,6 +138,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     ...(Object.keys(edits).length > 0 ? { hotkeys: { ...edits } } : {}),
     ...(voiceConfirmed || languages.touched() ? { voice: languages.choice() } : {}),
     ...(memory.answer() !== undefined ? { memory: memory.answer() } : {}),
+    ...(color.picked() !== undefined ? { fill: color.picked() } : {}),
   });
 
   const live: Pick<PresenceHandle, "destroy">[] = [];
@@ -208,6 +214,23 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     }, init.presenceDeps));
   };
 
+  const color = createColorStep({
+    stored: init.fill ?? defaultColor().fills.windows,
+    onPick: (fill) => {
+      cb.onFill?.(fill);
+      cb.onRender?.();
+    },
+    onResize: () => cb.onRender?.(),
+  });
+  const dress = (body: HTMLElement): void => {
+    if (pref.mode === "orb") {
+      const hero = el("div", "ob-hero");
+      live.push(mountPresence(hero, pref, "lg", "idle", { ...init.presenceDeps, gentle: true }));
+      body.append(hero);
+    }
+    color.render(body);
+  };
+
   const think = (body: HTMLElement): void => {
     body.append(
       el("h1", "ob-title", "Your memory stays yours"),
@@ -258,6 +281,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     { name: "language", render: (b) => languages.render(b) },
     ...(model !== undefined ? [{ name: "model" as const, render: (b: HTMLElement) => model.render(b) }] : []),
     { name: "look", render: look },
+    { name: "color", render: dress },
     askMemory,
     { name: "thinking", render: think },
   ];
@@ -335,6 +359,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
+      if (s.fill !== undefined) color.setStored(s.fill);
       if (s.memory !== undefined) {
         memory.setStored(s.memory);
         if (at("memory")) draw();

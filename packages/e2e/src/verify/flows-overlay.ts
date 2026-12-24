@@ -98,8 +98,11 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     await widget.getByText("How should I look?").waitFor();
     await ctx.shot(widget, "5-look");
     await widget.locator(".ob-next").click();
+    await widget.getByText("Pick your colour").waitFor();
+    await ctx.shot(widget, "6-colour");
+    await widget.locator(".ob-next").click();
     await widget.getByText("What should Engine remember?").waitFor();
-    await ctx.shot(widget, "6-memory");
+    await ctx.shot(widget, "7-memory");
     const on = await widget.locator(".ds-switch:checked").count();
     ctx.check("both memory switches start off", on === 0, `${on} on`);
     const saved = await until("the picks saved through the daemon", () => {
@@ -126,7 +129,7 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     const state = stored.body?.status?.keys.find((k) => k.name === endpointKey.name)?.state;
     ctx.json("key-store-reply-states.json", { status: stored.status, keys: stored.body?.status?.keys.map((k) => ({ name: k.name, state: k.state })) });
     ctx.check("POST /settings/key stores it in the (fake) Keychain: its state reads back present", stored.status === 200 && state === "present", { status: stored.status, state });
-    await ctx.shot(main, "7-palette-after-onboarding");
+    await ctx.shot(main, "8-palette-after-onboarding");
   });
 }
 

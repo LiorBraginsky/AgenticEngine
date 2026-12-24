@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { approvalCardArgs, defaultColor, type ColorPref } from "@agentic/contracts";
 import type { Locator, Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor, type EngineOptions } from "./harness.js";
 
 const T = 60_000;
 const ONBOARDED = `if (self === top) for (const key of ["engine.ui.onboarded", "engine.ui.memory-asked"]) localStorage.setItem(key, "1")`;
@@ -32,8 +32,8 @@ const CORAL_LIGHT = "oklch(0.896 0.068 35)";
 const background = (at: Locator): Promise<string> =>
   at.first().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor);
 
-async function openEngine(): Promise<Engine> {
-  const e = (engine = await Engine.start({ memoryQuestion: true, initScripts: [ONBOARDED] }));
+async function openEngine(options: EngineOptions = { memoryQuestion: true, initScripts: [ONBOARDED] }): Promise<Engine> {
+  const e = (engine = await Engine.start(options));
   for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: monitor, available_monitors: [monitor], outer_position: { x: 500, y: 100 }, current_monitor: monitor, scale_factor: 1 })) e.handlers.set(`plugin:window|${cmd}`, () => answer);
   return e;
 }
@@ -256,6 +256,59 @@ test("a slow save of one colour does not show it again over the next one", async
   answer();
   await becomes(palette, CORAL_LIGHT);
   expect(await settings.evaluate("[...shown]")).toEqual([CORAL_LIGHT]);
+}, T);
+
+const stored = (e: Engine): { appearance?: { color?: ColorPref }; memory?: { facts?: string } } => JSON.parse(e.readData("settings.json") ?? "{}") as ReturnType<typeof stored>;
+const inCoral = (color: ColorPref): ColorPref => ({ ...color, fills: { ...color.fills, windows: CORAL.fills.windows } });
+
+async function toTheColourStep(settings: Record<string, unknown> = {}): Promise<{ e: Engine; palette: Locator; widget: Page; next: Locator; card: Locator }> {
+  const e = await openEngine({ settings: { version: 1, ...settings } });
+  const main = await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  const next = widget.locator(".ob-next");
+  for (let i = 0; i < 5; i += 1) await next.click();
+  await widget.getByText("Pick your colour").waitFor();
+  return { e, palette: main.locator(".palette"), widget, next, card: widget.locator(".onboarding-card") };
+}
+
+test("first run, with the keyboard: the stored colour is chosen, a picked one is worn at once and by every window at the end, and colours per kind stay", async () => {
+  const own = { dots: [{ h: 240, s: 0.75 }], intensity: 0.8, grain: 0.2 };
+  const before: ColorPref = { ...defaultColor(), same: false, fills: { ...defaultColor().fills, windows: own, palette: own } };
+  const { e, widget, next, card } = await toTheColourStep({ appearance: look(before) });
+  const settings = await e.open("settings", "settings.html");
+  const page = settings.locator("body");
+  await becomes(card, "oklch(0.896 0.06 240)");
+  await becomes(page, "oklch(0.896 0.06 240)");
+  const circle = (name: string): Locator => widget.getByRole("button", { name, exact: true });
+  expect(await circle("Sky").getAttribute("aria-pressed")).toBe("true");
+  await tabTo(widget, "Coral");
+  await widget.keyboard.press("Space");
+  await becomes(card, CORAL_LIGHT);
+  await widget.locator(".ob-back").click();
+  await next.click();
+  expect([await circle("Coral").getAttribute("aria-pressed"), await background(card)]).toEqual(["true", CORAL_LIGHT]);
+  expect([stored(e).appearance?.color, await background(page)]).toEqual([before, "oklch(0.896 0.06 240)"]);
+
+  for (let i = 0; i < 3; i += 1) await next.click();
+  await becomes(page, CORAL_LIGHT);
+  const saved = await waitFor("the colour saved by main", () => (Bun.deepEquals(stored(e).appearance?.color, before) ? undefined : stored(e).appearance));
+  expect(saved).toEqual(look(inCoral(before)));
+}, T);
+
+test("first run: Skip keeps a colour that was picked, and the palette wears it", async () => {
+  const { e, palette, widget } = await toTheColourStep();
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await widget.locator(".ob-skip").click();
+  await becomes(palette, CORAL_LIGHT);
+  await waitFor("the colour saved by main", () => Bun.deepEquals(stored(e).appearance?.color, inCoral(defaultColor())) || undefined);
+}, T);
+
+test("first run: Continue without a pick stores no colour and repaints nothing", async () => {
+  const { e, next } = await toTheColourStep();
+  for (let i = 0; i < 3; i += 1) await next.click();
+  await waitFor("the other answers saved by main", () => stored(e).memory?.facts === "off" || undefined);
+  expect(stored(e).appearance?.color ?? defaultColor()).toEqual(defaultColor());
+  expect(e.callsOf("plugin:event|emit").map((call) => call.args["event"])).not.toContain("appearance-pref");
 }, T);
 
 interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }

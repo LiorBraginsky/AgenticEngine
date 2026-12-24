@@ -9,7 +9,7 @@ import { mountApp, type MountedApp } from "./apps/app-host.js";
 import { apiFromDeps } from "./apps/bridge-routing.js";
 import { cardColors } from "./apps/card-colors.js";
 import { followAppearance, paintWindows } from "./appearance/look.js";
-import { getAppearance } from "./appearance/prefs.js";
+import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, withWindowsFill, type AppearancePref } from "./appearance/prefs.js";
 import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
@@ -52,7 +52,7 @@ import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type P
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-import { RuleNotice, type WindowKind } from "@agentic/contracts";
+import { RuleNotice, type WindowFill, type WindowKind } from "@agentic/contracts";
 import { answerRule } from "./rules/api.js";
 import { createRuleNotes } from "./rules/notes.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -149,12 +149,18 @@ function presenceEvent(event: PresenceEvent): void {
   if (before !== presenceModel.state) resizeToContent();
 }
 
-let { color } = getAppearance(localStorage);
-followAppearance((appearance) => {
-  color = appearance.color;
-  paintWindows(color);
+let appearance = getAppearance(localStorage);
+let pickedFill: WindowFill | undefined;
+function paint(): void {
+  paintWindows((pickedFill === undefined ? appearance : withWindowsFill(appearance, pickedFill)).color);
   activeApp?.refreshLook();
-});
+}
+function wear(stored: AppearancePref): void {
+  appearance = stored;
+  onboarding?.setSettings({ fill: stored.color.fills.windows });
+  paint();
+}
+followAppearance(wear);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => activeApp?.refreshLook());
 
 const conversation = daemonCardFeed(connectorsDeps);
@@ -302,7 +308,7 @@ background(listen<unknown>(EV_SHOW_APP, (event) => {
       onLayoutChange: resizeToContent,
       screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
       prefersDark: () => isDarkTheme(),
-      cardColors: () => cardColors(color, isDarkTheme()),
+      cardColors: () => cardColors(appearance.color, isDarkTheme()),
     });
     activeApp = app;
     presenceEvent({ type: "content-shown" });
@@ -425,8 +431,13 @@ function completeOnboarding(): void {
   presence.setPref(presencePref);
   background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
+  if (r?.fill !== undefined) {
+    pickedFill = undefined;
+    wear(setAppearance(localStorage, withWindowsFill(appearance, r.fill)));
+    background(emit(EV_APPEARANCE_PREF, appearance), "widget");
+  }
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined || r.fill !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory, fill: r.fill }).catch(() => {});
   }
 }
 
@@ -443,7 +454,8 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys, voice, memory } = r.view.settings;
+    const { usage, hotkeys, voice, memory, appearance: stored } = r.view.settings;
+    if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
@@ -473,10 +485,14 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
+    },
+    onFill: (fill) => {
+      pickedFill = fill;
+      paint();
     },
     onDone: () => {
       if (currentMode !== "onboarding") return;

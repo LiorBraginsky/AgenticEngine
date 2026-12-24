@@ -297,7 +297,7 @@ describe("what Engine remembers: two switches, off until the person turns them o
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
-    for (let i = 0; i < 5; i += 1) await widget.locator(".ob-next").click();
+    for (let i = 0; i < 6; i += 1) await widget.locator(".ob-next").click();
     await widget.getByText("What should Engine remember?").waitFor();
     expect(await widget.locator(".ds-switch:checked").count()).toBe(0);
     await e.shot(widget, "onboarding-memory");

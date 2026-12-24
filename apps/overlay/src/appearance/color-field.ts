@@ -60,6 +60,7 @@ export function colorField({ onPreview, onCommit, onCancel }: ColorFieldEvents):
     return handle;
   });
   const field = el("div", "wc-field", handles);
+  field.dataset["noDrag"] = "";
   const remove = button("−", { onClick: () => onCommit(dots.slice(0, -1)) });
   remove.setAttribute("aria-label", "Remove a colour");
   const add = button("+", { onClick: () => onCommit([...dots, another()]) });

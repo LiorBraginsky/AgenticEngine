@@ -5,6 +5,7 @@ import { mountAvatar, type MountAvatar } from "./avatar/index.js";
 
 export interface PresenceDeps {
   readonly mountAvatar?: MountAvatar;
+  readonly gentle?: boolean;
 }
 
 const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg", "xl"]);
@@ -43,6 +44,7 @@ function upgradeOrb(
   onDrawn: () => void,
   onStop: () => void,
   avatar: MountAvatar | null,
+  gentle: boolean,
 ): GlOrbHandle | null {
   const attempt = (mount: (canvas: HTMLCanvasElement, deps: Parameters<typeof mountGlOrb>[1]) => GlOrbHandle | null): GlOrbHandle | null => {
     const canvas = document.createElement("canvas");
@@ -67,7 +69,7 @@ function upgradeOrb(
     const drawn = attempt((canvas, deps) => {
       const theme = (): "dark" | "light" => (darkTheme() ? "dark" : "light");
       try {
-        const h = avatar(canvas, { ...deps, theme: theme() });
+        const h = avatar(canvas, { ...deps, theme: theme(), gentle });
         if (h === null) return null;
         return {
           setState: (state) => { h.setTheme(theme()); h.setState(state); },
@@ -158,6 +160,7 @@ export function mountPresence(
         }
       },
       avatar,
+      deps.gentle ?? false,
     );
     if (orbGl === null) fail();
     else orbGl.setLevel(lastLevel);

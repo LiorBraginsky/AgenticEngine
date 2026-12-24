@@ -33,6 +33,7 @@ const closed = (problem: SandboxProblem): string => `Commands are off: ${WHY[pro
 
 const NO_FOLDER = "Say in cwd which folder to work in, with its full path.";
 const MOVED = "The folder changed after this step was prepared, so nothing was run. Look at it again.";
+const LOST = "Engine could not keep track of this command and stopped it, perhaps in the middle. Check the state before trying again.";
 const NOT_STARTED: Record<Extract<ReturnType<Sandbox["runSandboxed"]>, { ok: false }>["why"], string> = {
   bad_path: "Commands cannot run in this folder.",
   bad_port: "The command could not start.",
@@ -54,7 +55,7 @@ async function runOne(
   sandbox: Sandbox,
   argv: readonly string[],
   options: SandboxOptions,
-  onStart: (leader: number) => Promise<void>,
+  onStart: (leader: number) => Promise<unknown>,
   onText: (text: string) => void,
   signal: AbortSignal,
   silentMs: number,
@@ -77,12 +78,18 @@ async function runOne(
   signal.addEventListener("abort", cancel, { once: true });
   if (signal.aborted) cancel();
   const readings = [readInto(child.stdout, heard), readInto(child.stderr, heard)];
-  const marked = onStart(child.pid);
+  let lost = false;
+  const marked = onStart(child.pid).catch((err: unknown) => {
+    console.error("[tasks] a command was stopped, its number could not be saved:", err instanceof Error ? err.name : "non-Error thrown");
+    lost = true;
+    return stop();
+  });
   try {
     const code = await child.exited;
     await stop();
     await Promise.all(readings.map((r) => r.finish()));
     await marked;
+    if (lost) return { problem: LOST };
     return { code, signal: child.signalCode, silent };
   } finally {
     clearTimeout(timer);

@@ -27,6 +27,14 @@ function savedMark(folder: string): z.infer<typeof RunMark> | undefined {
   }
 }
 
+function remove(folder: string): void {
+  try {
+    removeFolder(folder);
+  } catch (err) {
+    noted("a command's folder could not be removed", err);
+  }
+}
+
 export class TaskWork {
   private readonly root: string;
 
@@ -50,13 +58,7 @@ export class TaskWork {
         const mark = await markGroup(leader);
         if (mark !== undefined) writeFileAtomic(join(folder, "run.json"), JSON.stringify(mark), { mode: 0o600, temp: "unique" });
       },
-      remove: () => {
-        try {
-          removeFolder(folder);
-        } catch (err) {
-          noted("a command's folder could not be removed", err);
-        }
-      },
+      remove: () => remove(folder),
     };
   }
 
@@ -64,6 +66,7 @@ export class TaskWork {
     try {
       const marks = foldersIn(this.root).flatMap(foldersIn).map(savedMark);
       await Promise.all(marks.map((mark) => (mark === undefined ? false : stopMarkedGroup(mark))));
+      for (const folder of foldersIn(this.root)) remove(folder);
       removeFolder(this.root);
     } catch (err) {
       noted("work left by an earlier run could not be removed", err);

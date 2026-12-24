@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
@@ -282,7 +282,34 @@ describe("the tool alone", () => {
   test("a silent command is stopped; one that keeps writing is not", async () => {
     expect(await use(sh("echo first; sleep 60"), 300)).toMatch(/^Stopped: it wrote nothing for \d+ minutes\.\nfirst\n$/);
     db.exec("DELETE FROM grants");
-    expect(await use(sh("for i in 1 2 3 4 5 6; do echo $i; sleep 0.1; done"), 400)).toBe("Exit code 0.\n1\n2\n3\n4\n5\n6\n");
+    expect(await use(sh("for i in 1 2 3 4 5; do echo $i; sleep 0.4; done"), 1_500)).toBe("Exit code 0.\n1\n2\n3\n4\n5\n");
+  }, 15_000);
+
+  test("a command whose number cannot be saved is stopped and says so", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      door = { ok: true, sandbox: openDoor(ran, (argv) => (mkdirSync(join(ran.at(-1)!.options.home, "..", "run.json", "in the way"), { recursive: true }), argv)) };
+      expect(await use(sh("sleep 60"))).toStartWith("Engine could not keep track of this command and stopped it");
+      expect(existsSync(join(data, "task-work"))).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("a folder put in the place of the checked one gets no command", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [] });
+    const prepared = tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };
+    db.exec("DELETE FROM grants");
+    expect((await tool.run(store.step(id, n)!, how)).text).toBe("This folder is not allowed for commands.");
+    renameSync(demo, join(home, "old"));
+    mkdirSync(demo);
+    expect((await tool.run(store.step(id, n)!, how)).text).toStartWith("The folder changed after this step was prepared");
+    expect(ran).toStrictEqual([]);
   });
 
   test("of a long output the beginning and the end stay", async () => {

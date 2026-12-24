@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic } from "./files.js";
@@ -131,4 +131,12 @@ test("removing a folder takes what is in it, does not follow links, and a missin
   removeFolder(join(root, "gone"));
   expect(existsSync(join(root, "gone"))).toBe(false);
   expect(readFileSync(join(root, "kept", "file"), "utf8")).toBe("kept");
+});
+
+test.if(process.getuid?.() !== 0)("removing a folder also takes folders that were closed to everyone", () => {
+  const root = tempDir();
+  mkdirSync(join(root, "gone", "closed", "deep"), { recursive: true });
+  chmodSync(join(root, "gone", "closed"), 0);
+  removeFolder(join(root, "gone"));
+  expect(existsSync(join(root, "gone"))).toBe(false);
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TaskRefusal, TasksReply, TaskViewReply, type TaskPause } from "@agentic/contracts";
+import { TaskRefusal, TasksReply, TaskViewReply, type TaskPause, type TaskStepLine } from "@agentic/contracts";
 import { openDb, type Database } from "@agentic/kernel";
 import { writeAsk } from "./saved.js";
 import { TaskStore, type NewStep } from "./store.js";
@@ -142,14 +142,26 @@ test("the sources are the addresses the searches found, each once, and none from
   expect((await view(id)).sources).toHaveLength(SOURCES_MAX);
 });
 
-test("a step that did nothing says so: the person's no, or a refusal before it ran", async () => {
+test("a step that did nothing says so: the person's no, a refusal before it ran, or a failure", async () => {
   const id = create("t");
-  store.addStep(id, tool("write_file", { path: "/d/ran.md" }), 2);
-  store.addStep(id, tool("write_file", { path: "/d/denied.md" }), 2);
-  store.addStep(id, tool("read_page", { url: "https://unknown.example/" }), 2);
-  store.addStep(id, tool("write_file", { path: "/d/later.md" }, "queued"), 2);
-  store.addStep(id, { kind: "user", status: "done", said: { text: "from a page" } }, 2);
-  db.query("UPDATE task_steps SET attempts = 1 WHERE n = 2").run();
-  db.query("UPDATE task_steps SET answer = 'deny' WHERE n IN (3, 6)").run();
-  expect((await view(id)).steps.map((s) => s.notDone)).toStrictEqual([undefined, undefined, "denied", "refused", undefined, "denied"]);
+  const ran = (name: string, text: string, urls?: string[]) => ({ ...tool(name, {}), output: JSON.stringify({ text, ...(urls ? { urls } : {}) }) });
+  const steps: [NewStep, attempts: number, answer: string | null, notDone: TaskStepLine["notDone"]][] = [
+    [ran("write_file", "Saved /d/a.md"), 1, "once", undefined],
+    [ran("write_file", "Deleted /d/a.md"), 1, null, undefined],
+    [ran("write_file", "Done."), 2, null, undefined],
+    [ran("read_page", "https://a.example/ words", ["https://a.example/"]), 1, null, undefined],
+    [ran("read_file", "words"), 1, null, undefined],
+    [tool("write_file", {}, "queued"), 0, null, undefined],
+    [tool("write_file", {}, "started"), 1, null, undefined],
+    [ran("write_file", "The person did not allow this."), 0, "deny", "denied"],
+    [{ kind: "user", status: "done", said: { text: "from a page" } }, 0, "deny", "denied"],
+    [ran("read_page", "This address is not known."), 0, null, "refused"],
+    [ran("read_page", "The page could not be opened."), 1, null, "refused"],
+    [ran("write_file", "This did not work: no space left"), 1, null, "refused"],
+  ];
+  steps.forEach(([step, attempts, answer], i) => {
+    store.addStep(id, step, 2);
+    db.query("UPDATE task_steps SET attempts = ?, answer = ? WHERE task_id = ? AND n = ?").run(attempts, answer, id, i + 2);
+  });
+  expect((await view(id)).steps.slice(1).map((s) => s.notDone)).toStrictEqual(steps.map((s) => s[3]));
 });

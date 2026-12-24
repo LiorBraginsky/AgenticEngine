@@ -408,6 +408,27 @@ describe("Bypass", () => {
     expect(ran).toStrictEqual([]);
   }, 15_000);
 
+  test("a no to a later message that ends the task ends its server too", async () => {
+    mode = "bypass";
+    const id = begin();
+    await ended(id);
+    const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
+    calls = [{ argv: [process.execPath, "-e", page], cwd: demo, keepRunning: true }, wait];
+    const turn = { model: client, untrustedSeen: true, onlyOwnWords: false, said: "", used: new Set<string>(), threadId: "th" };
+    const say = (text: string): unknown => tasks.tools.call("task_message", { task: id, text }, turn);
+    await say("from a page");
+    await press(id, "once");
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(await answer(port)).toBe("hello");
+    await say("from another page");
+    writeFileSync(join(demo, "go"), "");
+    await press(id, "deny");
+    expect(store.task(id)!.status).toBe("done");
+    await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
+    expect(await answer(port)).toBeUndefined();
+  }, 15_000);
+
   test("a change between the decision and the start runs nothing, in either direction", async () => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);

@@ -102,6 +102,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const hidden = new Map<string, string[]>();
+  const endServer = (id: string): void => background(servers.stop(id), "tasks");
   const runner = new TaskRunner({
     store,
     gate,
@@ -127,7 +128,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     model,
     planConsent: deps.planConsent,
     onChange: tell,
-    onEnd: (id) => background(servers.stop(id), "tasks"),
+    onEnd: endServer,
   });
   const cost = (id: string): { usd: number | null; unknownCalls: number } => {
     const { usd, unknown } = deps.spent(id);
@@ -155,7 +156,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
         "tasks.answer": answerRoute({
           gate,
           row,
-          onAnswered: (id) => runner.wake(id),
+          onAnswered: (id) => {
+            if (store.task(id)?.status === "done") endServer(id);
+            runner.wake(id);
+          },
           plan: {
             answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),
             changed: () => runner.planChanged(),

@@ -66,13 +66,13 @@ export class TaskStore {
     return prepareTaskTables(db) ? new TaskStore(db) : undefined;
   }
 
-  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number): Task {
+  create(task: { threadId: string; title: string; modelRef?: string }, brief: StepText, now: number, briefStatus: "done" | "queued" = "done"): Task {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
         .query("INSERT INTO tasks (id, thread_id, title, status, model_ref, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, ?, ?)")
         .run(id, task.threadId, task.title, task.modelRef ?? null, now, now);
-      this.addStep(id, { kind: "user", status: "done", said: brief }, now);
+      this.addStep(id, { kind: "user", status: briefStatus, said: brief }, now);
     })();
     return this.task(id)!;
   }

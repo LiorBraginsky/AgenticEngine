@@ -10,7 +10,7 @@ flowchart TD
     secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; tasks["tasks"]; rituals["rituals"]; evals["evals"]
   end
   overlay --> contracts & protocol & voice_wire & daemon_client
-  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & rituals & evals & kernel & contracts & protocol
+  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol
   secrets --> kernel
   models --> secrets & kernel
   memory --> secrets & models & kernel & contracts & protocol
@@ -22,7 +22,7 @@ flowchart TD
   bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
   proactivity --> settings & voice & kernel & contracts
   projects --> models & providers & bridge & kernel
-  tasks --> models & kernel & contracts
+  tasks --> models & providers & proactivity & kernel & contracts
   rituals --> models & providers & proactivity & kernel & contracts
   evals --> models & memory & providers
   kernel --> contracts
@@ -43,7 +43,7 @@ flowchart TD
 | 8 | bridge | secrets … voice | models, connectors, providers, voice |
 | 9 | proactivity | secrets … bridge | settings, voice |
 | 10 | projects | secrets … proactivity | models, providers, bridge |
-| 11 | tasks | secrets … projects | models |
+| 11 | tasks | secrets … projects | models, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
 ## Routes (`packages/contracts/src/http-routes.ts`, 55 routes; auth level per route)

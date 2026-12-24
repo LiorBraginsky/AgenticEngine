@@ -137,6 +137,10 @@ export class RitualTools implements EngineToolPort {
     return NAMES.has(name);
   }
 
+  returnsOwnWords(name: string): boolean {
+    return NAMES.has(name);
+  }
+
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     try {
       if (turn.untrustedSeen) return Promise.resolve(fail(TAINTED));

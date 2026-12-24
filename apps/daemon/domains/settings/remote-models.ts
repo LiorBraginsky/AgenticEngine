@@ -1,9 +1,10 @@
+import type { RemoteModelEntry } from "@agentic/contracts";
 import { readCapped, type FetchFn } from "@agentic/kernel";
 import { z } from "zod";
 import { PROVIDERS } from "./catalog.js";
 
 export type RemoteModelsResult =
-  | { reachable: true; models: { id: string; name: string; free: boolean }[] }
+  | { reachable: true; models: RemoteModelEntry[] }
   | { reachable: false; reason: "unknown_endpoint" | "unreachable" | "bad_reply" };
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -18,11 +19,41 @@ const Reply = z.object({
           id: z.string(),
           name: z.string().max(300).optional(),
           pricing: z.object({ prompt: z.string().optional(), completion: z.string().optional() }).passthrough().optional(),
+          context_length: z.number().nullish().catch(undefined),
+          created: z.number().nullish().catch(undefined),
+          architecture: z.object({ input_modalities: z.array(z.string()).optional() }).passthrough().nullish().catch(undefined),
+          endpoints: z.array(z.string()).nullish().catch(undefined),
         })
         .passthrough(),
     )
     .max(5000),
 });
+
+type Listed = z.infer<typeof Reply>["data"][number];
+
+const perMillion = (perToken: string | undefined): number | undefined => {
+  const n = perToken === undefined || perToken.trim() === "" ? NaN : Number(perToken);
+  return Number.isFinite(n) && n >= 0 ? Number((n * 1e6).toFixed(4)) : undefined;
+};
+
+const canChat = (m: Listed): boolean => !Array.isArray(m.endpoints) || m.endpoints.length === 0 || m.endpoints.some((e) => e.endsWith("/chat/completions"));
+
+function entry(m: Listed): RemoteModelEntry {
+  const [, maker, short] = /^([^:]{1,60}): (.+)$/.exec(m.name ?? "") ?? [];
+  const inPrice = perMillion(m.pricing?.prompt);
+  const outPrice = perMillion(m.pricing?.completion);
+  return {
+    id: m.id,
+    name: short ?? m.name ?? m.id,
+    free: inPrice === 0 && outPrice === 0,
+    ...(maker !== undefined ? { maker } : {}),
+    ...(typeof m.context_length === "number" && m.context_length > 0 ? { contextTokens: m.context_length } : {}),
+    ...(inPrice !== undefined ? { inPrice } : {}),
+    ...(outPrice !== undefined ? { outPrice } : {}),
+    ...(m.architecture?.input_modalities?.includes("image") === true ? { images: true } : {}),
+    ...(typeof m.created === "number" ? { created: m.created } : {}),
+  };
+}
 
 export function remoteServer(endpoint: string): { baseUrl: string } | undefined {
   const e = PROVIDERS.find((p) => p.endpoint?.name === endpoint)?.endpoint;
@@ -51,10 +82,9 @@ export async function listRemoteModels(endpoint: string, fetchFn: FetchFn = (u, 
   if (!parsed.success) return { reachable: false, reason: "bad_reply" };
   const seen = new Set<string>();
   const models = parsed.data.data.flatMap((m) => {
-    if (!ID.test(m.id) || seen.has(m.id)) return [];
+    if (!ID.test(m.id) || seen.has(m.id) || !canChat(m)) return [];
     seen.add(m.id);
-    const free = m.pricing?.prompt === "0" && m.pricing.completion === "0";
-    return [{ id: m.id, name: m.name ?? m.id, free }];
+    return [entry(m)];
   });
   return { reachable: true, models };
 }

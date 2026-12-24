@@ -1,5 +1,5 @@
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { modelList } from "./model-list.js";
 import type { LocalServerEntry } from "./types.js";
 
 export type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
@@ -53,21 +53,16 @@ export function localProblem(found: readonly LocalFound[], single: (r: Extract<L
   return `${list(up.map((f) => f.server.label))} is running but has no models yet.`;
 }
 
-export function localModelPicker(found: readonly LocalFound[]): { select: HTMLSelectElement; picked: () => { server: string; model: string } } {
-  const select = h("select", { attrs: { name: "local-model" } });
-  const withModels = found.filter((f) => f.result.reachable && f.result.models.length > 0);
-  for (const f of withModels) {
-    if (!f.result.reachable) continue;
-    const parent = withModels.length > 1 ? select.appendChild(h("optgroup", { attrs: { label: f.server.label } })) : select;
-    for (const m of f.result.models) {
-      const o = h("option", { text: m });
-      o.value = m;
-      o.dataset["server"] = f.server.name;
-      parent.appendChild(o);
-    }
-  }
+export function localModelPicker(found: readonly LocalFound[], current: string | null, onResize?: () => void): { nodes: Node[]; picked: () => { server: string; model: string } } {
+  const several = found.filter((f) => f.result.reachable && f.result.models.length > 0).length > 1;
+  const models = found.flatMap((f) => (f.result.reachable ? f.result.models.map((m) => ({ id: `${m}@${f.server.name}`, name: m, ...(several ? { note: f.server.label } : {}) })) : []));
+  const list = modelList({ models, ...(current !== null ? { selected: current } : {}), ...(onResize ? { onResize } : {}) });
   return {
-    select,
-    picked: () => ({ server: select.selectedOptions[0]?.dataset["server"] ?? withModels[0]?.server.name ?? "", model: select.value }),
+    nodes: list.nodes,
+    picked: () => {
+      const id = list.value();
+      const at = id.lastIndexOf("@");
+      return { server: id.slice(at + 1), model: id.slice(0, at) };
+    },
   };
 }

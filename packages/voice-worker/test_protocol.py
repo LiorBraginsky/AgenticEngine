@@ -696,6 +696,24 @@ class TtsFallbackRetryTest(unittest.TestCase):
 
         cls.vw = voice_worker
 
+    def test_a_voice_whose_library_exits_speaks_with_say(self) -> None:
+        vw = self.vw
+        warned: list[str] = []
+
+        class Events:
+            def event(self, name: str, **kw: Any) -> None:
+                if name == "warning":
+                    warned.append(kw["fallback"])
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", object()
+        say = vw.Locked("say-engine")
+        m.tts_by_model["macos-say"] = say
+        with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": lambda: sys.exit(1)}):
+            self.assertTrue(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={"en": "kokoro-en"}), Events())))
+        self.assertIs(m.tts_by_lang["en"], say)
+        self.assertEqual(warned, ["macos-say"])
+
     def test_failed_voice_is_retried_next_load(self) -> None:
         vw = self.vw
         tries: list[str] = []

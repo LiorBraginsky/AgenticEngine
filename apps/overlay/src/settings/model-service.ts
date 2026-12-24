@@ -2,7 +2,7 @@ import type { MyModel } from "@agentic/contracts";
 import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { myModels, problemOf, talkingRef } from "./my-models.js";
-import { currentChoice, setupOptions } from "./provider-setup.js";
+import { currentChoice, optionFor } from "./provider-setup.js";
 import { parseRef } from "./refs.js";
 import type { SettingsView } from "./types.js";
 
@@ -15,13 +15,19 @@ export interface Service {
   local?: true;
 }
 
+function serviceName(view: SettingsView, choice: string): string | undefined {
+  const o = optionFor(view, choice);
+  const way = o?.ways?.find((w) => w.choice === choice);
+  return way === undefined ? o?.name : `${o?.name ?? ""} · ${way.name}`;
+}
+
 export function serviceOf(view: SettingsView, ref: string): Service {
   const choice = currentChoice({ agent: "llm", models: { brain: ref, fast: null, memory: null } }, view.catalog.providers, view.catalog.localServers);
   const server = parseRef(ref)?.endpoint ?? "";
   if (choice === "local") return { name: view.catalog.localServers?.find((l) => l.name === server)?.label ?? "On this Mac", local: true };
   if (choice === CUSTOM_ENDPOINT) return { name: "Your server" };
-  const option = setupOptions(view).find((o) => o.choice === choice);
-  return { name: option?.name ?? (server || (parseRef(ref)?.vendor ?? "")), ...(option?.logo !== undefined ? { logo: option.logo } : {}) };
+  const option = optionFor(view, choice);
+  return { name: (choice === null ? undefined : serviceName(view, choice)) ?? (server || (parseRef(ref)?.vendor ?? "")), ...(option?.logo !== undefined ? { logo: option.logo } : {}) };
 }
 
 export function serviceMark(s: Service, size: number): Element {
@@ -54,13 +60,12 @@ export interface ConnectedService extends Service {
 }
 
 export function connectedServices(view: SettingsView): ConnectedService[] {
-  const options = setupOptions(view);
   const keyed = view.status.keys
     .filter((k) => k.state === "present")
     .map((k) => {
-      const o = options.find((x) => x.choice === k.provider);
+      const o = optionFor(view, k.provider);
       const custom = k.provider === `compat:${CUSTOM_ENDPOINT}`;
-      return { name: o?.name ?? (custom ? "Your server" : k.label), ...(o?.logo !== undefined ? { logo: o.logo } : {}), note: "Key in your Keychain" };
+      return { name: serviceName(view, k.provider ?? "") ?? (custom ? "Your server" : k.label), ...(o?.logo !== undefined ? { logo: o.logo } : {}), note: "Key in your Keychain" };
     });
   const seen = new Set(keyed.map((k) => k.name));
   const free: ConnectedService[] = [];

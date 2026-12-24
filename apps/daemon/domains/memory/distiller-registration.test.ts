@@ -1708,6 +1708,29 @@ for (const [name, failure] of [
   });
 }
 
+test("a thread that waited in line when facts were turned off is never read", async () => {
+  const { store } = freshStore();
+  const hook = new ConsolidationHook(store);
+  const [first, waiting] = [store.createThread(), store.createThread()];
+  for (const t of [first, waiting]) store.appendMessages(t, [{ role: "user", content: "said while on" }], "s1");
+  let facts = true;
+  const read: string[] = [];
+  const provider: MemoryProvider = {
+    id: "switched",
+    distill: async (s, threadId) => {
+      read.push(threadId);
+      facts = false;
+      return { threadId, ops: [{ op: "new", fact: "Has a cat", canonical: "has a cat", topics: [] }], candidateIds: [], distilledThroughMarker: s.readThreadMarker(threadId), distilledThroughTurn: s.maxTurnIndex(threadId) };
+    },
+    retrieve: async () => ({ messages: [], injectedFactIds: [] }),
+  };
+  registerDistiller(hook, store, provider, new RuleBasedScanner(), () => facts);
+  await Promise.all([hook.dismiss([first]), hook.consolidate([waiting])]);
+  expect(read).toEqual([first]);
+  expect(store.readDistilledFacts(10)).toEqual([]);
+  store.close();
+});
+
 test("a second distill run starts only after the first one has finished", async () => {
   const { store } = freshStore();
   const hook = new ConsolidationHook(store);

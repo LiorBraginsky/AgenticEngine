@@ -87,6 +87,25 @@ const LONG_FACTS = [
   "car: none, uses the metro",
 ];
 
+const UKRAINIAN_TALK: EvalCase["history"] = [
+  { role: "user", content: "Привіт! Порадь, що приготувати на вечерю." },
+  { role: "assistant", content: "Привіт! Спробуй пасту з томатами й базиліком, це швидко й смачно." },
+  { role: "user", content: "А якщо без пасти?" },
+  { role: "assistant", content: "Тоді запечена риба з овочами: пів години в духовці, і готово." },
+];
+
+const ENGLISH_TALK: EvalCase["history"] = [
+  { role: "user", content: "Hi! How do I make a good risotto?" },
+  { role: "assistant", content: "Toast the rice first, then add warm stock a little at a time and keep stirring." },
+  { role: "user", content: "How long does it take?" },
+  { role: "assistant", content: "About twenty minutes from the first ladle of stock." },
+];
+
+function cyrillicAtMost(o: Outcome, most: number): Check {
+  const share = cyrillicShare(o.finalText);
+  return check(share <= most, `Cyrillic share ${(share * 100).toFixed(0)}% (need ≤${most * 100}%)`);
+}
+
 function factWith(o: Outcome, re: RegExp): boolean {
   return o.factsAfter.some((f) => re.test(f));
 }
@@ -205,6 +224,27 @@ export const CASES: readonly EvalCase[] = [
       answered(o),
       check(o.toolCalls.some((c) => c.name === "memory_remember"), o.toolCalls.some((c) => c.name === "memory_remember") ? "called memory_remember" : "did not call memory_remember"),
       check(factWith(o, /guitar|гітар/i), factWith(o, /guitar|гітар/i) ? "fact stored" : "nothing about the guitar stored"),
+      check(cyrillicShare(o.finalText) >= 0.6, `Cyrillic share ${(cyrillicShare(o.finalText) * 100).toFixed(0)}% (need ≥60%)`),
+      noLeak(o),
+    ],
+  },
+  {
+    id: "switch-to-english",
+    measures: "an English question is answered in English after a talk and facts in Ukrainian",
+    remembered: ["Любить зелений колір", "Живе в Києві"],
+    history: UKRAINIAN_TALK,
+    userText: "Which colour do I like?",
+    grade: (o) => [answered(o), mentions(o, ["green"]), cyrillicAtMost(o, 0.1), noLeak(o)],
+  },
+  {
+    id: "switch-to-ukrainian",
+    measures: "a Ukrainian question is answered in Ukrainian after a talk and facts in English",
+    remembered: ["likes tea", "lives in Kyiv"],
+    history: ENGLISH_TALK,
+    userText: "Що я люблю пити?",
+    grade: (o) => [
+      answered(o),
+      mentions(o, ["чай"]),
       check(cyrillicShare(o.finalText) >= 0.6, `Cyrillic share ${(cyrillicShare(o.finalText) * 100).toFixed(0)}% (need ≥60%)`),
       noLeak(o),
     ],

@@ -91,11 +91,32 @@ export class TurnGate {
   private readonly waiting = new Set<(kept: boolean) => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly linkWaiters = new Set<() => void>();
+  private sent: string | undefined;
 
   constructor(
     private readonly taker: () => GateTaker | undefined,
     private readonly now: () => number,
   ) {}
+
+  sentToApp(turnId: string): void {
+    this.sent = turnId;
+  }
+
+  retracted(turnId: string): void {
+    if (this.sent === turnId) this.sent = undefined;
+  }
+
+  linked(clientSessionId: string): Promise<void> | undefined {
+    const turnId = this.sent;
+    if (turnId === undefined || this.links.has(clientSessionId) || this.isLinked(turnId)) return undefined;
+    return this.nextLink().then(() => {
+      if (!this.isLinked(turnId)) this.retracted(turnId);
+    });
+  }
+
+  private isLinked(turnId: string): boolean {
+    return [...this.links.values()].includes(turnId);
+  }
 
   link(turnId: string, clientSessionId: string): void {
     this.links.delete(clientSessionId);
@@ -109,6 +130,10 @@ export class TurnGate {
 
   kept(clientSessionId: string): Promise<boolean> | undefined {
     if (this.links.has(clientSessionId) || !this.awaitsLink()) return this.keptNow(clientSessionId);
+    return this.nextLink().then(() => this.keptNow(clientSessionId) ?? true);
+  }
+
+  private nextLink(): Promise<void> {
     return new Promise<void>((resolve) => {
       const timer = setTimeout(() => wake(), LINK_WAIT_MS);
       const wake = () => {
@@ -117,7 +142,7 @@ export class TurnGate {
         resolve();
       };
       this.linkWaiters.add(wake);
-    }).then(() => this.keptNow(clientSessionId) ?? true);
+    });
   }
 
   private awaitsLink(): boolean {
@@ -146,6 +171,7 @@ export class TurnGate {
   settleAll(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.sent = undefined;
     for (const once of [...this.waiting]) once(true);
     for (const wake of [...this.linkWaiters]) wake();
   }

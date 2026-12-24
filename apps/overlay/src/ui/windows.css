@@ -42,6 +42,15 @@
 :root[data-panels~="palette"] .pl-footer { border-top-color: transparent; }
 :root[data-panels~="palette"] .pl-body { margin: 0 8px; overflow: hidden; }
 
+.ds-top-strip { display: none; position: fixed; inset: 0 0 auto; height: 32px; }
+:root[data-tinted~="windows"] .ds-top-strip { display: block; }
+:root[data-tinted~="windows"] .st-sidebar { padding-top: 32px; }
+:root[data-tinted~="windows"]:not([data-panels~="windows"]) .st-sidebar::before { content: ""; position: fixed; top: 0; left: 0; width: var(--ds-sidebar-w); height: 32px; border-right: 0.5px solid var(--ds-line); }
+:root[data-tinted~="windows"] .st-shell main { isolation: isolate; }
+.st-shell .ds-top-strip { left: var(--ds-sidebar-w); z-index: -1; }
+:root[data-tinted~="windows"] body:has(> .mem-shell) { box-sizing: border-box; padding-top: 32px; }
+:root[data-tinted~="windows"] .mem-shell { height: 100%; }
+
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-list { padding: 4px; }
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-item { position: relative; height: 36px; padding: 0 12px; border-radius: 5px; background: none; }
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-item .pl-icon { color: var(--ds-text); }

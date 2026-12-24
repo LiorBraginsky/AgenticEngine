@@ -73,12 +73,24 @@ export type ModelState =
 
 export type VoiceHelperView = Omit<VoiceHelper, "source">;
 
+const VoiceFallbackView = z.object({
+  lang: z.string(),
+  model: z.string(),
+  fallback: z.string().nullable(),
+  why: z.string(),
+  during: z.enum(["loading", "speaking"]),
+  trying: z.boolean(),
+});
+export type VoiceFallbackView = z.infer<typeof VoiceFallbackView>;
+
 export interface VoiceModelsView {
   canDownload: boolean;
   inUse: string[];
   models: VoiceModel[];
   helpers: VoiceHelperView[];
   states: Record<string, ModelState>;
+  fallbacks?: VoiceFallbackView[];
+  loadedVoices?: string[];
 }
 
 export interface EngineModelEntry {
@@ -217,6 +229,8 @@ export const VoiceModelsReply = z.looseObject({
   models: z.array(z.unknown()),
   helpers: z.array(z.unknown()),
   states: z.union([z.array(z.unknown()), z.looseObject({})]),
+  fallbacks: z.array(VoiceFallbackView).optional(),
+  loadedVoices: z.array(z.string()).optional(),
 });
 
 export const EngineModelsReply = z.looseObject({

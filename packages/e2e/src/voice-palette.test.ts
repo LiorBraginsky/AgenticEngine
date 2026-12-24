@@ -1,5 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
@@ -40,7 +42,7 @@ afterAll(async () => {
   await model.stop(true);
 });
 
-async function talking(opts: { memoryQuestion?: boolean } = {}): Promise<{ e: Engine; main: Page }> {
+async function talking({ worker = [FAKE_WORKER], ...opts }: { memoryQuestion?: boolean; worker?: string[] } = {}): Promise<{ e: Engine; main: Page; widget: Page }> {
   engine = await Engine.start({
     ...opts,
     llmProvider: "llm",
@@ -48,7 +50,7 @@ async function talking(opts: { memoryQuestion?: boolean } = {}): Promise<{ e: En
     env: {
       AGENTIC_VOICE: "1",
       AGENTIC_VOICE_PREWARM: "0",
-      AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]),
+      AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", ...worker, "--fake"]),
       AGENTIC_MODEL_BRAIN: "openai-compat:m@fake",
       AGENTIC_PROVIDER_FAKE_BASE_URL: `http://127.0.0.1:${model.port}/v1`,
       EMBEDDING_PROVIDER: "none",
@@ -64,7 +66,7 @@ async function talking(opts: { memoryQuestion?: boolean } = {}): Promise<{ e: En
   e.handlers.set("plugin:window|outer_position", () => PALETTE);
   e.handlers.set("plugin:window|outer_size", () => ({ width: 750, height: 474 }));
   e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "orb", "settings", "memory"]);
-  await e.open("widget", "widget.html");
+  const widget = await e.open("widget", "widget.html");
   await e.open("orb", "orb.html");
   const main = await e.open("main", "index.html");
   await main.getByPlaceholder("Ask Engine anything…").waitFor();
@@ -73,7 +75,7 @@ async function talking(opts: { memoryQuestion?: boolean } = {}): Promise<{ e: En
   await deliver(main, "voice-hotkey");
   await main.locator("#companion").waitFor();
   await waitFor("voice listening", async () => (await main.locator("#companion").getAttribute("data-state")) === "listening" || undefined, 30_000);
-  return { e, main };
+  return { e, main, widget };
 }
 
 function deliver(main: Page, event: string): Promise<void> {
@@ -291,4 +293,51 @@ test("a spoken turn answered in the pill leaves the memory question on screen", 
   await settled(main);
   expect(since().filter((c) => c.cmd === "plugin:window|hide" && c.args["label"] === "widget")).toEqual([]);
   expect(await card.locator(".onboarding-card").count()).toBe(1);
+}, T);
+
+test("a voice that did not load: one card in the conversation, the reason in Settings, and Try again brings the voice back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "voice-fallback-"));
+  const mended = join(dir, "mended");
+  const worker = join(dir, "worker.py");
+  writeFileSync(worker, `
+import os, sys
+sys.path.insert(0, ${JSON.stringify(dirname(FAKE_WORKER))})
+import voice_worker as vw
+real = vw.FakeModels.load
+async def load(self, cfg, out):
+    self.loaded.discard("kokoro-en")
+    if os.path.exists(${JSON.stringify(mended)}):
+        return await real(self, cfg, out)
+    out.event("warning", message="kokoro-en failed to load (OSError); using macos-say for en", model="kokoro-en", lang="en", fallback="macos-say", why="OSError", during="loading")
+    return True
+vw.FakeModels.load = load
+sys.exit(vw.main())
+`);
+  gate = Promise.resolve();
+  try {
+    const { e, main, widget } = await talking({ worker: [worker] });
+    await say(main);
+    const card = widget.locator('.rule-note[data-kind="voice-fallback"]');
+    await card.waitFor({ timeout: 30_000 });
+    expect(await card.innerText()).toContain("I speak with the macOS system voice for now");
+    await e.shot(widget, "voice-fallback-card");
+    const settings = await e.open("settings", "settings.html");
+    const slot = settings.locator('[data-fallback="en"]');
+    await slot.getByText("The macOS system voice speaks instead").waitFor({ state: "attached" });
+    await settings.getByRole("button", { name: "Voice", exact: true }).click();
+    await slot.scrollIntoViewIfNeeded();
+    await e.shot(settings, "voice-fallback-settings");
+    await slot.getByRole("button", { name: "Try again" }).click();
+    await slot.getByRole("button", { name: "Trying…" }).waitFor();
+    await slot.getByRole("button", { name: "Try again" }).waitFor();
+    expect(await card.count()).toBe(1);
+    writeFileSync(mended, "");
+    await card.getByRole("button", { name: "Try again" }).click();
+    await card.getByText("speaks again.").waitFor();
+    await settings.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    await slot.waitFor({ state: "hidden" });
+    await card.waitFor({ state: "detached" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }, T);

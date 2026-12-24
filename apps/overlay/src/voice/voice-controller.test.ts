@@ -62,6 +62,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   const brainReplies: ReturnType<typeof deferred<string | undefined>>[] = [];
   const captions: CaptionEvent[] = [];
   const levels: number[] = [];
+  const fallbacks: string[] = [];
   let now = 0;
   let timers: { at: number; fn: () => void; h: number }[] = [];
   let nextH = 0;
@@ -74,6 +75,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   const ctl = new VoiceController({
     onCaption: (ev) => captions.push(ev),
     onLevel: (level) => levels.push(level),
+    onFallback: (model) => fallbacks.push(model),
     timers: {
       set: (fn, ms) => {
         const h = ++nextH;
@@ -108,7 +110,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   });
   const server = (msg: object) => fake.fire("message", { data: JSON.stringify(msg) });
   const speaks = () => fake.json().filter((m): m is Extract<ClientMessage, { type: "speak" }> => m?.type === "speak");
-  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks, captions, levels, fire, pendingTimers: () => timers.length };
+  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks, captions, levels, fallbacks, fire, pendingTimers: () => timers.length };
 }
 
 const turn = (id: string, text = `said ${id}`) => ({ type: "user_turn", turn_id: id, text, lang: "uk" });
@@ -575,4 +577,15 @@ test("the room noise learned before a mute is still known after it", () => {
   t.levels.length = 0;
   t.captures[1]!.onFrame!(fan);
   expect(t.levels).toEqual([0]);
+});
+
+test("voice_fallback names the voice that is not speaking and leaves the conversation as it is", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "voice_state", state: "speaking" });
+  t.server({ type: "voice_fallback", model: "kokoro-en" });
+  expect(t.fallbacks).toEqual(["kokoro-en"]);
+  expect(t.ctl.active).toBe(true);
+  expect(t.states.at(-1)).toEqual({ state: "speaking" });
 });

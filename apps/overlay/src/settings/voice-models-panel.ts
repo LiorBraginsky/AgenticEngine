@@ -5,6 +5,7 @@ import { background } from "../lifecycle/background.js";
 
 export interface VoiceModelsPanelDeps {
   api: SettingsApiDeps;
+  onView?(view: VoiceModelsView): void;
   pollMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -12,6 +13,7 @@ export interface VoiceModelsPanelDeps {
 
 export interface VoiceModelsPanel {
   refresh(): Promise<void>;
+  download(model: string): Promise<void>;
   destroy(): void;
 }
 
@@ -40,7 +42,7 @@ function sizeText(sizeMb: number): string {
 }
 
 export function isBusy(view: VoiceModelsView): boolean {
-  return Object.values(view.states).some((s) => s.state === "queued" || s.state === "downloading");
+  return Object.values(view.states).some((s) => s.state === "queued" || s.state === "downloading") || view.fallbacks?.some((f) => f.trying) === true;
 }
 
 export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDeps): VoiceModelsPanel {
@@ -186,6 +188,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
     if (r.kind === "ok") {
       view = r.view;
       note = "";
+      deps.onView?.(r.view);
     } else if (r.kind === "refused") {
       note = r.detail;
     } else if (r.kind === "unauthorized") {
@@ -240,6 +243,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   render();
   return {
     refresh,
+    download: startDownload,
     destroy() {
       destroyed = true;
       if (timer !== null) clearTimer(timer);

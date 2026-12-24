@@ -13,6 +13,7 @@
 .rule-note-problem { font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
 .rule-note-problem[hidden] { display: none; }
 .rule-note-actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.rule-note-actions [aria-disabled="true"] { opacity: 0.6; }
 #rule-notes-root .rule-note {
   margin-top: var(--ds-space-2);
   background: var(--ds-glass);

@@ -1,8 +1,9 @@
 import type { RuleNotice } from "@agentic/contracts";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { background } from "../lifecycle/background.js";
-import type { SettingsApiDeps } from "../settings/api.js";
-import { EV_CLEAR, EV_RULE_NOTES, EV_RULE_NOTES_GONE, WIDGET_LABEL } from "../widgets/events.js";
+import { loadVoiceModels, requestVoiceDownload, type SettingsApiDeps } from "../settings/api.js";
+import { createFallbackCard } from "../voice/fallback.js";
+import { EV_CLEAR, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_VOICE_FALLBACK, WIDGET_LABEL } from "../widgets/events.js";
 import type { WidgetWindow } from "../widgets/window.js";
 import { answerRule, loadRules } from "./api.js";
 import { createRuleNotes } from "./notes.js";
@@ -15,7 +16,7 @@ export interface RuleHostDeps {
   widgetInUse(): boolean;
 }
 
-export function mountRuleNotes(deps: RuleHostDeps): { check(): Promise<void>; inWidget(): boolean } {
+export function mountRuleNotes(deps: RuleHostDeps): { check(): Promise<void>; voiceFallback(model: string): Promise<void>; inWidget(): boolean } {
   const shown = new Set<string>();
   let cardsInWidget = false;
   const inPalette = createRuleNotes({ answer: (body) => answerRule(deps.api, body) });
@@ -25,14 +26,23 @@ export function mountRuleNotes(deps: RuleHostDeps): { check(): Promise<void>; in
     if (event.payload?.onboarding !== true && !deps.widgetInUse()) deps.widget.hide().catch(() => {});
   }), "rules/host");
 
-  async function showInWidget(notices: RuleNotice[]): Promise<void> {
+  async function showInWidget(event: string, payload: { notices: RuleNotice[] } | { model: string }): Promise<void> {
     if (!deps.widgetInUse()) await emitTo(WIDGET_LABEL, EV_CLEAR);
     cardsInWidget = true;
-    await emitTo(WIDGET_LABEL, EV_RULE_NOTES, { notices });
+    await emitTo(WIDGET_LABEL, event, payload);
     await deps.widget.show();
   }
 
   return {
+    async voiceFallback(model) {
+      if (!deps.paletteOpen()) return showInWidget(EV_VOICE_FALLBACK, { model }).catch(() => {});
+      await inPalette.addCard(model, (leave) => createFallbackCard(model, {
+        load: () => loadVoiceModels(deps.api),
+        retry: (m) => requestVoiceDownload(deps.api, m),
+        leave,
+        onChange: () => {},
+      }));
+    },
     inWidget: () => cardsInWidget,
     async check() {
       const r = await loadRules(deps.api);
@@ -41,7 +51,7 @@ export function mountRuleNotes(deps: RuleHostDeps): { check(): Promise<void>; in
       if (fresh.length === 0) return;
       for (const n of fresh) shown.add(n.id);
       if (deps.paletteOpen()) inPalette.add(fresh);
-      else await showInWidget(fresh).catch(() => {});
+      else await showInWidget(EV_RULE_NOTES, { notices: fresh }).catch(() => {});
     },
   };
 }

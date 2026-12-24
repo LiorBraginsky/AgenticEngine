@@ -61,17 +61,19 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.enabled ? "on" : "off",
     (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
   );
-  const voiceRows = shown.map((lang) => {
+  const voiceRows = shown.flatMap((lang) => {
+    const slot = cb.voiceFallback?.(lang);
+    const withSlot = (row: HTMLElement): HTMLElement[] => (slot === undefined ? [row] : [row, slot]);
     const options = rankFor(models, lang, shown);
     const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
     const pick = select(`tts-${lang}`, options.map((m, i) => ({ value: m.id, label: modelLabel(m, i === 0) })), current, (v) =>
       cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
     );
-    if (lang === DEFAULT_LANGUAGE) return field(languageLabel(lang), pick);
+    if (lang === DEFAULT_LANGUAGE) return withSlot(field(languageLabel(lang), pick));
     const remove = button("Remove", { onClick: () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }) });
     remove.dataset["removeVoice"] = lang;
     remove.setAttribute("aria-label", `Remove ${languageLabel(lang)}`);
-    return field(languageLabel(lang), h("span", { className: "row" }, [pick, remove]));
+    return withSlot(field(languageLabel(lang), h("span", { className: "row" }, [pick, remove])));
   });
   const addable = byEnglishName(VOICE_LANGUAGES.filter((l) => !shown.includes(l)));
   const add = addable.length === 0 ? null : select(

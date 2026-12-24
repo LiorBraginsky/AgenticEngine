@@ -1,10 +1,11 @@
 import { background } from "@agentic/kernel";
 import { z } from "zod";
+import type { VoiceFallbackView } from "@agentic/contracts";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
-import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
+import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export interface VoiceHubOptions {
   enabled?: boolean;
@@ -72,7 +73,9 @@ export class VoiceHub {
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
   private worker: VoiceWorker | undefined;
-  private readonly fallbacks = new Map<string, { model: string; fallback: string }>();
+  private readonly fallbacks = new Map<string, Omit<VoiceFallbackView, "lang">>();
+  private readonly toldFallbacks = new Set<string>();
+  private readonly loaded = new Set<string>();
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private vadOwner: VoiceSession | undefined;
@@ -229,7 +232,7 @@ export class VoiceHub {
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
-      fallbackFor: (lang, model) => this.fallbackFor(lang, model),
+      fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id) => this.noteSpoken(id),
     });
     this.sessions.set(ws.data, session);
@@ -255,17 +258,20 @@ export class VoiceHub {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
       const worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
       this.worker = worker;
-      this.fallbacks.clear();
+      this.forgetVoices((f) => !f.trying);
       worker.onEvent((ev) => {
         if (this.worker !== worker) return;
         if (ev.ev === "warning") {
           console.error("[voice] worker warning:", ev.message);
           this.opts.trace?.record({ kind: "voice-warning", message: ev.message });
-          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, fallback: ev.fallback ?? "nothing (silent)" });
+          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
+          if (ev.model) this.loaded.delete(ev.model);
         } else if (ev.ev === "loaded") {
+          this.loaded.add(ev.model);
+          this.toldFallbacks.delete(ev.model);
           for (const [lang, f] of [...this.fallbacks]) if (f.model === ev.model) this.fallbacks.delete(lang);
         } else if (ev.ev === "exited") {
-          this.fallbacks.clear();
+          this.forgetVoices((f) => !f.trying);
         }
       });
     }
@@ -274,7 +280,66 @@ export class VoiceHub {
 
   fallbackFor(lang: string, model: string): string | undefined {
     const f = this.fallbacks.get(lang);
-    return f && f.model === model ? f.fallback : undefined;
+    return f && f.model === model ? (f.fallback ?? "nothing (silent)") : undefined;
+  }
+
+  voiceHealth(): { fallbacks: VoiceFallbackView[]; loaded: string[] } {
+    const { tts } = this.voiceSettings();
+    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => (tts[lang as SpokenLang] === f.model ? [{ lang, ...f }] : []));
+    return { fallbacks, loaded: [...this.loaded] };
+  }
+
+  retryFallback(model: string, filesReady: Promise<void>): boolean {
+    const failed = [...this.fallbacks.values()].filter((f) => f.model === model);
+    if (failed.length === 0) return false;
+    if (this.isTrying(model)) return true;
+    for (const f of failed) f.trying = true;
+    background(this.loadAgain(model, filesReady), "voice");
+    return true;
+  }
+
+  private async loadAgain(model: string, filesReady: Promise<void>): Promise<void> {
+    let worker: VoiceWorker | undefined;
+    try {
+      await filesReady;
+      if (this.stopped || !this.enabled || !this.isTrying(model)) return;
+      this.clearIdle();
+      worker = this.spawnWorker();
+      await worker.ensureLoaded(this.loadConfig(), { again: () => this.loadConfig() });
+    } catch (err) {
+      console.error("[voice] trying the voice again failed:", err instanceof Error ? err.message : String(err));
+    } finally {
+      for (const f of this.fallbacks.values()) if (f.model === model) f.trying = false;
+      if (worker && !this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
+    }
+  }
+
+  private isTrying(model: string): boolean {
+    return [...this.fallbacks.values()].some((f) => f.model === model && f.trying);
+  }
+
+  private forgetVoices(which: (f: { trying: boolean }) => boolean = () => true): void {
+    for (const [lang, f] of [...this.fallbacks]) if (which(f)) this.fallbacks.delete(lang);
+    this.toldFallbacks.clear();
+    this.loaded.clear();
+  }
+
+  private speaksFor(lang: string, model: string, ws: VoiceSocket): string | undefined {
+    const fallback = this.fallbackFor(lang, model);
+    if (fallback !== undefined && !this.toldFallbacks.has(model)) {
+      this.toldFallbacks.add(model);
+      ws.send(JSON.stringify({ type: "voice_fallback", model } satisfies ServerMessage));
+    }
+    return fallback;
+  }
+
+  private voiceSettings(): VoiceSettings {
+    return (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
+  }
+
+  private loadConfig(): LoadConfig {
+    const s = this.voiceSettings();
+    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}) };
   }
 
   async prewarm(): Promise<void> {
@@ -282,8 +347,7 @@ export class VoiceHub {
     let worker: VoiceWorker | undefined;
     try {
       worker = this.spawnWorker();
-      const s = (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
-      await worker.ensureLoaded({ stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}) });
+      await worker.ensureLoaded(this.loadConfig());
       console.log("[voice] models loaded ahead of the first voice session");
     } catch (err) {
       console.error("[voice] prewarm failed:", err instanceof Error ? err.message : String(err));
@@ -319,6 +383,7 @@ export class VoiceHub {
   private killWorker(reason: string): void {
     const w = this.worker;
     this.worker = undefined;
+    this.forgetVoices();
     if (w) background(w.dispose(reason), "voice");
   }
 }

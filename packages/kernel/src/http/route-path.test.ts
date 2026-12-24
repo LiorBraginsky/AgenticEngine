@@ -70,6 +70,7 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "tasks.stop": [UUID],
   "tasks.continue": [UUID],
   "tasks.message": [UUID],
+  "tasks.open-file": [UUID],
 };
 
 describe("pathOf(id) is routed to id by the real router", () => {

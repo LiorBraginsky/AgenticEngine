@@ -45,6 +45,7 @@ async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewR
       },
       answer: async (id: string, a: TaskAnswerRequest) => { t.calls.push(["answer", id, a]); return t.answer; },
       stop: (id) => act("stop", id),
+      openFile: () => Promise.resolve(true),
       message: async (id, text) => { const worked = act("message", id, text); await t.onTheWay; return worked; },
       resume: (id, model) => act("continue", id, model),
     },

@@ -36,6 +36,7 @@ async function opened(row: TaskRow, reach = true) {
       view: async () => (!reach ? { kind: "unreachable" } : t.row === undefined ? { kind: "gone" } : { kind: "ok", reply: { task: t.row, result: null, steps: [] } }),
       answer: async (id: string, a: TaskAnswerRequest) => { t.calls.push(["answer", id, a]); return { kind: "ok", task: task(1) }; },
       stop: (id) => act("stop", id),
+      openFile: () => Promise.resolve(true),
       message: (id, text) => act("message", id, text),
       resume: (id) => act("continue", id),
     },

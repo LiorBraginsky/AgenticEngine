@@ -362,6 +362,15 @@ describe("VoiceSession — reply language", () => {
     expect(t.out.filter((m) => m.type === "speak_started").length).toBe(1);
   });
 
+  test("auto: an opening that could be either language is voiced in the language of the rest of the reply", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привіт, як справи?", lang: "uk" }, "Привіт! Усе добре.");
+    expect(await exchange(t, { text: "Джень добрый.", lang: "ru" }, "Добрий день! Чим можу допомогти?")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "А теперь по-русски, ещё раз", lang: "ru" }, "Готово. Это всё, что ты просил.")).toEqual(["ru", "ru"]);
+  });
+
   test("auto: words in another script do not switch the voice or the user's language", async () => {
     const t = setup();
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
@@ -595,6 +604,83 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.worker.ttsTexts).toEqual(["Hello there.", "Second one"]);
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
     expect(tap.size).toBe(0);
+  });
+
+  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added }, tap);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    t.worker.heard = { text: "Джень добрый.", lang: "ru" };
+    t.mic(9000, 16);
+    t.mic(0, 10);
+    await t.flush();
+    const id = (t.out.find((m) => m.type === "user_turn") as { turn_id: string }).turn_id;
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "o1" }));
+    return { ...t, id };
+  }
+
+  test("an opening that could be either language waits for the next words, and no longer than they need", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    tap.publish("o1", { type: "delta", text: "Добрий день! Чим мож" });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([]);
+    tap.publish("o1", { type: "delta", text: "у допомогти сьогодні з Краковом" });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Добрий день!"]);
+    tap.publish("o1", { type: "delta", text: "?" });
+    tap.publish("o1", { type: "round_end", toolUse: false });
+    tap.publish("o1", { type: "done" });
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+  });
+
+  test("an opening is not held once the next words are clearly in a language it cannot be", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    tap.publish("o1", { type: "delta", text: "Готово. Claude Code finished the refactor and " });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Готово."]);
+  });
+
+  for (const name of ["GitHub", "Claude Code", "Visual Studio Code"]) {
+    test(`a name in another script does not decide the opening's voice: ${name}`, async () => {
+      const tap = new ReplyTap();
+      const t = await openedInRussian(tap, ["en", "uk"]);
+      for (const word of `Готово. ${name} завершив рефакторинг і всі тести пройшли.`.split(" ")) {
+        tap.publish("o1", { type: "delta", text: `${word} ` });
+        await tick();
+      }
+      tap.publish("o1", { type: "round_end", toolUse: false });
+      tap.publish("o1", { type: "done" });
+      t.worker.finishTts();
+      await tick();
+      expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+    });
+  }
+
+  test("an opening that nothing explains is spoken when its round ends", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    tap.publish("o1", { type: "delta", text: "Добре. Го" });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([]);
+    tap.publish("o1", { type: "round_end", toolUse: true, tools: ["web_search"] });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Добре."]);
+  });
+
+  test("an opening still held when the final text comes is spoken once", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    tap.publish("o1", { type: "delta", text: "Добре. Го" });
+    tap.publish("o1", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Добре. Готово." }));
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Добре.", "Готово."]);
   });
 
   test("a round that only writes memory is not spoken: one confirmation, after the write (live test 2026-12-14)", async () => {

@@ -140,6 +140,13 @@ export interface VoiceHelper {
   source: HfSource;
 }
 
+export const VOICE_LIBRARIES: Omit<VoiceHelper, "source"> = {
+  id: "voice-libraries",
+  label: "Voice libraries (run the models)",
+  sizeMb: 450,
+  license: "various open source",
+};
+
 export const VOICE_HELPERS: readonly VoiceHelper[] = [
   { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
   { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },

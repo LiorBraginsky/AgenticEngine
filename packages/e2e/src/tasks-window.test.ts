@@ -88,7 +88,7 @@ test("answering with the keyboard leads to the next question", async () => {
   const second = { ...QUESTION, hash: "hash-b" } as TaskRow["card"];
   const tasks = [row(1, "One", 2, { status: "waiting", card: QUESTION }), row(2, "Two", 2, { status: "waiting", card: second })];
   const { page, state } = await tasksPage({ mode: "auto", tasks });
-  await page.getByText("For: One").waitFor();
+  await page.locator(".tk-task-name", { hasText: "One" }).waitFor();
   await settledCard(page);
   await page.getByRole("button", { name: "Allow once" }).focus();
   await page.route((u) => u.pathname.endsWith("/answer"), (route) => {
@@ -96,7 +96,7 @@ test("answering with the keyboard leads to the next question", async () => {
     return route.fulfill({ json: { task: state.reply.tasks[0] } });
   });
   await page.keyboard.press("Enter");
-  await page.getByText("For: Two").waitFor();
+  await page.locator(".tk-task-name", { hasText: "Two" }).waitFor();
   expect(await page.locator("#tk-card-title").evaluate((title) => title.matches(":focus"))).toBe(true);
 }, T);
 

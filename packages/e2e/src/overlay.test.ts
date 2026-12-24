@@ -273,6 +273,41 @@ describe("onboarding: main way (ONB-04)", () => {
     expect(main.isClosed()).toBe(false);
   }, T);
 
+  test("Talk: Continue waits for the voice models; a row's Download gets them; then voice is on with the mic still closed", async () => {
+    const e = await start();
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    const have = new Set<string>();
+    let served = 0;
+    await widget.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      if (route.request().method() === "POST") have.add((route.request().postDataJSON() as { model: string }).model);
+      const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" });
+      const view = (await res.json()) as { states: Record<string, { state: string }> };
+      const states = Object.fromEntries(Object.entries(view.states).map(([id, s]) => [id, s.state === "builtin" ? s : have.has(id) ? { state: "installed", bytes: 1 } : { state: "missing", bytes: 0 }]));
+      served += 1;
+      return route.fulfill({ response: res, json: { ...view, canDownload: true, states } });
+    });
+    await widget.locator(".ob-next").click();
+    await widget.locator('.ob-mode[data-usage="voice"]').click();
+    await widget.locator(".ob-next").click();
+    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
+    await e.shot(widget, "onboarding-talk-waits");
+    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').click();
+    await widget.locator('.ob-vrow[data-row="stt"] .ob-vstate[data-state="installed"]').waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
+    await widget.locator('.ob-vrow[data-row="en"] .ob-dl').click();
+    await widget.locator(".ob-next:enabled").waitFor();
+    expect(served).toBeGreaterThan(2);
+    expect([...have].sort()).toEqual(["kokoro-en", "parakeet-tdt-0.6b-v3", "silero-vad", "smart-turn-v3"]);
+    await e.shot(widget, "onboarding-talk-ready");
+    await widget.locator(".ob-next").click();
+    await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
+    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
+    expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+  }, T);
+
   test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
     const e = await start({ settings: { version: 1, usage: "voice" } });
     await e.open("main", "index.html");

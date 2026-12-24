@@ -21,7 +21,7 @@ async function chatWithNews(): Promise<{ p: Palette; read: string[][] }> {
   const p = createPalette(host, {
     onAsk: () => {}, onCommand: () => {}, onCopy: () => {}, busy: () => false,
     feed: createConversationFeed({ loadPage: fakeConversation(history(2)).loadPage }),
-    markers: { list: () => [{ key: "task-1", at: Date.now(), text: "“Notes” is ready.", startedAt: 1, open: { label: "Open task", run: () => {} } }], refresh: () => Promise.resolve(true) },
+    markers: { list: () => [{ key: "task-1", at: Date.now(), text: "Notes", startedAt: 1, task: { status: "done", line: "Ready", open: () => {} } }], refresh: () => Promise.resolve(true) },
     rituals: { element: document.createElement("div"), refresh: () => {} },
     tasks: { panel, showSmallWindow: () => {}, read: (keys) => read.push([...keys]) },
   });

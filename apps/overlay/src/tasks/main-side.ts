@@ -14,6 +14,8 @@ import { otherAis } from "./other-ais.js";
 import { createTasksPanel } from "./panel.js";
 import { offerTaskMenu, taskMenu } from "./task-menu.js";
 
+const LIVE_ROW_MS = 3_000;
+
 export interface MainSide {
   palette(): Pick<Palette, "view" | "openTasks" | "hidden" | "tasksChanged">;
   visible(): boolean;
@@ -51,6 +53,22 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     if (!shown) palette().hidden();
     return shown;
   }
+  const rows = taskMarkers(tasksApi, (id) => palette().openTasks(id));
+  let loading = 0;
+  const markers: FeedMarkers = {
+    list: () => rows.list(),
+    async refresh() {
+      loading++;
+      try {
+        return await rows.refresh();
+      } finally {
+        loading--;
+      }
+    },
+  };
+  setInterval(() => {
+    if (loading === 0 && visible() && palette().view() === "chat" && markers.list().some((m) => m.task?.status === "working")) palette().tasksChanged();
+  }, LIVE_ROW_MS);
   background(listen<unknown>(EV_OPEN_TASK, ({ payload }) => {
     const opened = openedTask(payload);
     if (opened !== undefined) background(open(opened.taskId), "tasks/main-side");
@@ -63,7 +81,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     panel,
     openWindow,
     showSmallWindow: () => background(emitTo(TASKS_LABEL, EV_SHOW_TASKS), "tasks/main-side"),
-    markers: taskMarkers(tasksApi, (id) => palette().openTasks(id)),
+    markers,
     open,
     read(markers) {
       if (visible()) for (const key of markers) readAt.set(key, Date.now());
@@ -71,6 +89,6 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     arrived(item) {
       if (item.action?.kind === "open_task" && visible()) palette().tasksChanged();
     },
-    seen: (item) => item.action?.kind === "open_task" && (readAt.get(markerKey(item.action.taskId)) ?? 0) >= Date.parse(item.createdAt),
+    seen: (item) => item.action?.kind === "open_task" && ((item.action.asks === true && item.state === "card") || (readAt.get(markerKey(item.action.taskId)) ?? 0) >= Date.parse(item.createdAt)),
   };
 }

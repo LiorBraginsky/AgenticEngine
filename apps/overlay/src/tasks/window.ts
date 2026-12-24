@@ -81,6 +81,7 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
       else toList();
       settleScreen();
     },
+    ...(onOpen ? { onOpen } : {}),
     refresh: () => refresh(),
   });
   const waiting = (): AskingTask[] => (reply?.tasks ?? []).filter(asks);

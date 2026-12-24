@@ -1,7 +1,7 @@
 import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessage } from "./feed.js";
-import { interleave, type FeedMarker, type FeedMarkers } from "./feed-markers.js";
+import { interleave, isNews, placesOf, type FeedMarker, type FeedMarkers, type FeedTask } from "./feed-markers.js";
 import { createActionLines, type ActionLineDeps } from "./action-line.js";
-import { icon } from "../ui/ds.js";
+import { button, icon } from "../ui/ds.js";
 import { background } from "../lifecycle/background.js";
 
 export interface FeedViewOptions {
@@ -107,18 +107,22 @@ function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: stri
   return row;
 }
 
+function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
+  const row = div(`feed-row feed-task${isNews(task.status) ? " feed-news" : ""}`);
+  row.dataset.key = mk.key;
+  row.dataset["status"] = task.status;
+  const dot = div("feed-task-dot");
+  dot.setAttribute("aria-hidden", "true");
+  const words = div("feed-task-words");
+  words.append(div("feed-task-title", mk.text), div("feed-task-line", task.line));
+  const open = button("Open task", { onClick: task.open });
+  open.setAttribute("aria-label", `Open task: ${mk.text}`);
+  row.append(dot, words, ...(isNews(task.status) ? [div("feed-time", when)] : []), open);
+  return row;
+}
+
 export function markerRow(mk: FeedMarker, now: number, locale?: string | readonly string[]): HTMLElement {
-  if (mk.open !== undefined) {
-    const { label, run } = mk.open;
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "feed-open";
-    open.textContent = label;
-    open.addEventListener("click", run);
-    const row = messageRow({ key: mk.key, role: "engine", text: mk.text, at: mk.at, forgotten: false, live: false }, now, locale, open);
-    row.classList.add("feed-news");
-    return row;
-  }
+  if (mk.task !== undefined) return taskRow(mk, mk.task, formatWhen(mk.at, now, locale));
   const row = div("feed-marker", `${mk.text} ${formatWhen(mk.at, now, locale)}`);
   row.dataset.key = mk.key;
   row.setAttribute("role", "note");
@@ -134,6 +138,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   let leftTop = false;
   let disposed = false;
   let lastPage = 0;
+  let drawnPlaces = "";
   const canDraw = opts.canDraw ?? ((): boolean => true);
   const lines = createActionLines(opts.memoryActions ?? {}, (key, focus) => {
     const rowOf = (): HTMLElement | undefined => [...scroller.querySelectorAll<HTMLElement>(".feed-row")].find((r) => r.dataset.key === key);
@@ -159,6 +164,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
       const e = opts.empty?.();
       if (e !== undefined) nodes.push(e);
     }
+    drawnPlaces = placesOf(opts.markers?.list() ?? []);
     const items = interleave(msgs, opts.markers?.list() ?? [], feed.loaded() && !feed.hasOlder());
     for (let i = 0; i < items.length; i++) {
       const it = items[i]!;
@@ -232,9 +238,22 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
 
   function refreshMarkers(): void {
     background(opts.markers?.refresh().then(
-      (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
+      (marked) => { if (marked && feed.loaded() && !rewordTasks()) render(atBottom() ? "bottom" : "keep"); },
       () => {},
     ), "conversation/feed-view");
+  }
+
+  function rewordTasks(): boolean {
+    const markers = opts.markers?.list() ?? [];
+    if (placesOf(markers) !== drawnPlaces) return false;
+    const bottom = atBottom();
+    const rows = new Map([...scroller.querySelectorAll<HTMLElement>(".feed-task")].map((r) => [r.dataset.key, r]));
+    for (const { key, task } of markers) {
+      const line = rows.get(key)?.querySelector(".feed-task-line");
+      if (line && task !== undefined && line.textContent !== task.line) line.textContent = task.line;
+    }
+    if (bottom) scroller.scrollTop = scroller.scrollHeight;
+    return true;
   }
 
   function markersInView(): string[] {

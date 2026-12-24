@@ -98,7 +98,12 @@ async function runProfile(name: string): Promise<{ stt: string; tts: Record<Lang
     const stt = view.settings.voice.stt;
     const tts = Object.fromEntries((["uk", "en", "ru"] as Lang[]).map((l) => [l, view.settings.voice.tts.languages[l] ?? view.settings.voice.tts.default])) as Record<Lang, string>;
     step("config", "voice models", "INFO", `stt=${stt} tts uk=${tts.uk} en=${tts.en} ru=${tts.ru} reply=${view.settings.voice.replyLanguage}`);
-    const lib = await get<{ states: ModelStates; helpers: { id: string }[] }>(e, "/settings/voice-models");
+    type Library = { states: ModelStates; helpers: { id: string }[] };
+    let lib: Library | undefined;
+    await waitFor("the voice models to be looked up", async () => {
+      lib = await get<Library>(e, "/settings/voice-models");
+      return Object.values(lib?.states ?? {}).every((s) => s.state !== "queued") || undefined;
+    }, 90_000).catch(() => undefined);
     const modelStates: ModelStates = lib?.states ?? {};
     let missing = 0;
     for (const id of new Set([stt, ...LANGS.map((l) => tts[l]), ...(lib?.helpers ?? []).map((h) => h.id)])) {

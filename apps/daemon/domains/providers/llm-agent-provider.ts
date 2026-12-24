@@ -14,6 +14,7 @@ import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { latestWords, unaskedSave, type AutomaticFacts } from "./asked-to-save.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules } from "./system-prompt.js";
+import { renderThisTurn } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
@@ -281,7 +282,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), engineSection, actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);

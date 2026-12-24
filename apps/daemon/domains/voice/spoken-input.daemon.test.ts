@@ -14,11 +14,13 @@ const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGE
 
 let gate: Promise<void> = Promise.resolve();
 let streams = 0;
+const systems: string[] = [];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
   capabilities: { tools: true, streaming: true, promptCaching: false },
-  async *stream() {
+  async *stream(req) {
     streams++;
+    systems.push(req.system);
     await gate;
     yield { type: "text", delta: "Heard you." };
     yield { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
@@ -131,5 +133,30 @@ test("a spoken turn stays spoken when its voice socket closes before the reply e
   const res = await fetch(`http://127.0.0.1:${PORT}/memory/conversation`, { headers: { authorization: `Bearer ${token}` } });
   const last = ConversationReply.parse(await res.json()).messages.find((m) => m.role === "user");
   expect([last?.content, last?.input]).toEqual([turn.text, "voice"]);
+  session.ws.close();
+});
+
+test("the model is told whether the words were spoken or typed, also when the voice link comes after the words", async () => {
+  const voice = await open("/voice");
+  const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);
+  voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await until(() => messages().find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+  const session = await open("/");
+  const frames = (): { type: string; client_session_id?: string }[] => session.frames.map((f) => JSON.parse(f) as { type: string; client_session_id?: string });
+  const ends = (): number => frames().filter((f) => f.type === "session_end").length;
+
+  for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
+  for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
+  const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
+  systems.length = 0;
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "late-link" }));
+  await until(() => frames().find((f) => f.type === "session_ack"), "the turn reached the brain");
+  voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "late-link" }));
+  await until(() => (ends() === 1 ? true : undefined), "spoken turn");
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "typed words", client_session_id: "typed-after" }));
+  await until(() => (ends() === 2 ? true : undefined), "typed turn");
+
+  expect(systems.map((s) => [s.includes("The user SPOKE"), s.includes("The user TYPED")])).toEqual([[true, false], [false, true]]);
+  voice.ws.close();
   session.ws.close();
 });

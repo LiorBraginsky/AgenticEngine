@@ -1,9 +1,10 @@
 import { background } from "@agentic/kernel";
 import { complete, type ModelClient, type ModelResult } from "../models/index.js";
-import { localDayOf, localTime, type LocalDay } from "./local-day.js";
-import type { PeriodRecords } from "./period-records.js";
+import { localDate, localDayOf, localTime, type LocalDay } from "./local-day.js";
+import { firstLines, nextFold, type Fold } from "./period-folds.js";
+import type { PeriodLine, PeriodRecordInput, PeriodRecords } from "./period-records.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
-import { parseSummary, safeLine } from "./summary-lines.js";
+import { numbered, parseSummary, safeLine, type NumberedItem } from "./summary-lines.js";
 
 const TICK_MS = 10 * 60_000;
 export const QUIET_MS = 3 * 60_000;
@@ -12,8 +13,6 @@ const ANSWERS_TRIED = 2;
 export const REFUSALS_MAX = 6;
 const ANSWER_MAX_TOKENS = 4096;
 const INPUT_BUDGETS = [48_000, 16_000, 5_000] as const;
-const MESSAGE_MAX_CHARS = 1_200;
-const MESSAGE_MIN_CHARS = 80;
 
 export const DAY_SYSTEM_PROMPT = `You write down what happened in one day of a person's life, from their conversation with their assistant.
 You get numbered lines: the time, who spoke ("person" or "assistant") or "task", and the text.
@@ -58,6 +57,19 @@ interface DueDay extends LocalDay {
   timeZone: string;
 }
 
+interface Item extends NumberedItem {
+  day: string;
+}
+
+interface Due {
+  record: Omit<PeriodRecordInput, "model" | "lines">;
+  system: string;
+  max: number;
+  items: () => Item[];
+  asIs: () => PeriodLine[];
+  replaces: readonly string[];
+}
+
 function repeat(fn: () => void, ms: number): () => void {
   const timer = setInterval(fn, ms);
   timer.unref();
@@ -68,7 +80,7 @@ export class DayRecords {
   private running: Promise<void> | undefined;
   private readonly stopping = new AbortController();
   private cancelTicks: (() => void) | undefined;
-  private readonly refusals = new Map<number, number>();
+  private readonly refusals = new Map<string, number>();
   private readonly now: () => number;
 
   constructor(private readonly opts: DayRecordsOptions) {
@@ -96,23 +108,47 @@ export class DayRecords {
     while (!this.stopping.signal.aborted) {
       const { on, since } = this.opts.setting();
       if (!on || since === null) return;
-      const day = this.nextDay(since);
-      if (day === undefined || !(await this.build(day, since))) return;
+      const due = this.nextDue(since);
+      if (due === undefined || !(await this.build(due, since))) return;
     }
   }
 
-  private nextDay(since: number): DueDay | undefined {
+  private nextDue(since: number): Due | undefined {
     const { records } = this.opts;
     const now = this.now();
     const last = records.lastMessageAt();
     if (last !== undefined && last <= now && now - last < QUIET_MS) return undefined;
-    records.endDayAt(now);
+    records.endAt(now);
+    const timeZone = this.opts.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const day = this.nextDay(since, now, timeZone);
+    if (day !== undefined) return this.dueDay(day);
+    const next = nextFold(records, localDate(now, timeZone));
+    return next && this.dueFold(next);
+  }
+
+  private nextDay(since: number, now: number, timeZone: string): DueDay | undefined {
+    const { records } = this.opts;
     const start = Math.max(since, records.builtThrough(now) ?? since);
     const firsts = [records.firstMessageAt(start), ...this.tasks(start, now).map((t) => t.endedAt)].filter((t) => t !== undefined);
     if (firsts.length === 0) return undefined;
-    const timeZone = this.opts.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const day = localDayOf(Math.min(...firsts), timeZone);
     return day.toMs > now ? undefined : { ...day, fromMs: Math.max(day.fromMs, start), timeZone };
+  }
+
+  private dueDay(day: DueDay): Due {
+    return {
+      record: { kind: "day", label: day.label, fromMs: day.fromMs, toMs: day.toMs, tz: day.timeZone },
+      system: DAY_SYSTEM_PROMPT,
+      max: DAY_LINES_MAX,
+      items: () => this.inputOf(day).map((i) => ({ ...headed(i, day.timeZone), day: day.label })),
+      asIs: () => this.inputOf(day).filter((i) => i.who !== "assistant").map((i) => ({ text: i.text, day: day.label })),
+      replaces: [],
+    };
+  }
+
+  private dueFold({ kind, label, fromMs, toMs, tz, system, max, parts, replaces }: Fold): Due {
+    const items = parts.flat().map((l) => ({ head: l.day, ...l }));
+    return { record: { kind, label, fromMs, toMs, tz }, system, max, items: () => items, asIs: () => firstLines(parts, max), replaces };
   }
 
   private tasks(fromMs: number, toMs: number): EndedTask[] {
@@ -125,61 +161,56 @@ export class DayRecords {
     return [...said, ...ended].sort((a, b) => a.at - b.at);
   }
 
-  private async build(day: DueDay, since: number): Promise<boolean> {
+  private async build(due: Due, since: number): Promise<boolean> {
     const { records, scanner } = this.opts;
-    const input = this.inputOf(day);
+    const { kind, label } = due.record;
+    const items = due.items();
+    if (kind !== "day" && items.length <= due.max) {
+      records.save({ ...due.record, model: "none", lines: due.asIs() }, this.now(), due.replaces);
+      return true;
+    }
     const model = this.opts.model();
-    let lines: string[] = [];
+    let lines: PeriodLine[] = [];
     for (let tried = 0; tried < ANSWERS_TRIED && lines.length === 0; tried++) {
-      const { answer, sources } = await this.ask(model, input, day.timeZone);
+      const { answer, sources } = await this.ask(model, due.system, items);
       const setting = this.opts.setting();
       if (this.stopping.signal.aborted || !setting.on || setting.since !== since) return false;
-      if (JSON.stringify(this.inputOf(day)) !== JSON.stringify(input)) return false;
+      if (JSON.stringify(due.items()) !== JSON.stringify(items)) return false;
       if (!answer.ok) {
-        if (answer.kind === "bad_request" && this.refused(day) >= REFUSALS_MAX) break;
-        console.error(`[memory] the record of a day waits for the next try: ${answer.kind}`);
+        if (answer.kind === "bad_request" && this.refused(`${kind} ${label}`) >= REFUSALS_MAX) break;
+        console.error(`[memory] the record of a ${kind} waits for the next try: ${answer.kind}`);
         return false;
       }
-      lines = parseSummary(answer.text, { sources, max: DAY_LINES_MAX, cut: answer.stopReason === "max_tokens", scanner }).map((l) => l.text);
+      lines = parseSummary(answer.text, { sources, max: due.max, cut: answer.stopReason === "max_tokens", scanner }).map((l) => ({ text: l.text, day: items[l.source - 1]!.day }));
     }
     if (lines.length === 0) {
-      console.error("[memory] no usable record of a day came; keeping its first lines as they were said");
-      lines = input.filter((i) => i.who !== "assistant").map((i) => safeLine(i.text, scanner)).filter((l) => l !== undefined).slice(0, DAY_LINES_MAX);
+      console.error(`[memory] no usable record of a ${kind} came; keeping its first lines as they are`);
+      lines = due.asIs().flatMap((l) => { const text = safeLine(l.text, scanner); return text === undefined ? [] : [{ ...l, text }]; }).slice(0, due.max);
     }
-    records.save(
-      { kind: "day", label: day.label, fromMs: day.fromMs, toMs: day.toMs, tz: day.timeZone, model: `${model.ref.provider}:${model.ref.model}`, lines: lines.map((text) => ({ text, day: day.label })) },
-      this.now(),
-    );
+    records.save({ ...due.record, model: `${model.ref.provider}:${model.ref.model}`, lines }, this.now(), due.replaces);
     return true;
   }
 
-  private refused(day: DueDay): number {
-    const times = (this.refusals.get(day.fromMs) ?? 0) + 1;
-    this.refusals.set(day.fromMs, times);
+  private refused(what: string): number {
+    const times = (this.refusals.get(what) ?? 0) + 1;
+    this.refusals.set(what, times);
     return times;
   }
 
-  private async ask(model: ModelClient, input: readonly DayInput[], timeZone: string): Promise<{ answer: ModelResult; sources: ReadonlySet<number> }> {
+  private async ask(model: ModelClient, system: string, items: readonly NumberedItem[]): Promise<{ answer: ModelResult; sources: ReadonlySet<number> }> {
     for (const budget of INPUT_BUDGETS) {
-      const { text: content, sources } = renderDay(input, timeZone, budget);
-      const answer = await complete(model, { system: DAY_SYSTEM_PROMPT, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, this.stopping.signal);
+      const { text: content, sources } = numbered(items, budget);
+      const answer = await complete(model, { system, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, this.stopping.signal);
       if (answer.ok || answer.kind !== "bad_request" || budget === INPUT_BUDGETS.at(-1) || content.length <= INPUT_BUDGETS.at(-1)!) return { answer, sources };
     }
     throw new Error("unreachable: the last budget always answers");
   }
 }
 
-export function renderDay(input: readonly DayInput[], timeZone: string, budget: number): { text: string; sources: ReadonlySet<number> } {
-  const each = Math.min(MESSAGE_MAX_CHARS, Math.max(MESSAGE_MIN_CHARS, Math.floor(budget / input.length)));
-  const step = Math.max(1, (input.length * each) / budget);
-  const rows: string[] = [];
-  const sources = new Set<number>();
-  for (let i = 0; Math.floor(i) < input.length; i += step) {
-    const n = Math.floor(i);
-    const { at, who, text } = input[n]!;
-    sources.add(n + 1);
-    const flat = text.replace(/\s+/gu, " ").trim();
-    rows.push(`${n + 1}| ${localTime(at, timeZone)} ${who}: ${flat.length > each ? `${flat.slice(0, each)}…` : flat}`);
-  }
-  return { text: rows.join("\n").toWellFormed(), sources };
+function headed({ at, who, text }: DayInput, timeZone: string): NumberedItem {
+  return { head: `${localTime(at, timeZone)} ${who}`, text };
+}
+
+export function renderDay(input: readonly DayInput[], timeZone: string, budget: number): ReturnType<typeof numbered> {
+  return numbered(input.map((i) => headed(i, timeZone)), budget);
 }

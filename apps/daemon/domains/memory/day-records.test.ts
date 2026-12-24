@@ -56,7 +56,7 @@ function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortS
   const forget = (id: string): void => {
     store.rawDb().query("INSERT INTO mutations (id, target_message_id, kind, authored_by, created_at) VALUES (?, ?, 'tombstone', 'human', 1)").run(crypto.randomUUID(), id);
   };
-  return { forget, store, thread, world, asked, say, worker, saved, labels: () => saved().map((r) => r.label) };
+  return { forget, store, thread, world, asked, say, worker, saved, labels: () => saved().map((r) => r.label), daysTold: () => [...new Set(store.periodRecords!.linesBetween("0000", "9999").map((l) => l.day))] };
 }
 
 describe("which days are built", () => {
@@ -70,7 +70,7 @@ describe("which days are built", () => {
     w.say("2026-12-10T23:59:59Z", "third");
     w.world.now = at("2026-12-23T08:00:00Z");
     await Promise.all([w.worker.kick(), w.worker.kick()]);
-    expect(w.labels()).toEqual(["2026-12-02", "2026-12-03", "2026-12-10"]);
+    expect(w.daysTold()).toEqual(["2026-12-02", "2026-12-03", "2026-12-10"]);
     expect([w.asked.length, most]).toEqual([3, 1]);
     await w.worker.kick();
     expect(w.asked).toHaveLength(3);
@@ -98,15 +98,15 @@ describe("which days are built", () => {
     w.say("2026-12-09T13:00:00Z", "on again");
     w.world.now = at("2026-12-06T08:00:00Z");
     await w.worker.kick();
+    expect(w.saved()[0]!.from).toBe(at("2026-12-05T12:00:00Z"));
     w.world.setting = { on: false, since: w.world.setting.since };
     w.world.now = at("2026-12-09T12:00:00Z");
     await w.worker.kick();
     w.world.setting = { on: true, since: at("2026-12-09T12:00:00Z") };
     w.world.now = at("2026-12-10T08:00:00Z");
     await w.worker.kick();
-    expect(w.labels()).toEqual(["2026-12-05", "2026-12-09"]);
+    expect(w.daysTold()).toEqual(["2026-12-05", "2026-12-09"]);
     expect(w.asked.join("\n")).not.toContain("SECRET");
-    expect(w.saved()[0]!.from).toBe(at("2026-12-05T12:00:00Z"));
   });
 
   test("off or unanswered: no call", async () => {
@@ -158,7 +158,7 @@ describe("which days are built", () => {
     }
     w.world.now = at("2026-11-01T00:00:00Z");
     await w.worker.kick();
-    expect(w.labels()).toEqual(["2026-03-28", "2026-03-29", "2026-03-30", "2026-03-31", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"]);
+    expect(w.daysTold()).toEqual(["2026-03-28", "2026-03-29", "2026-03-30", "2026-03-31", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27"]);
     const told = w.asked.flatMap((q) => q.match(/m\d\d-\d+;/g) ?? []);
     expect([told.length, new Set(told).size]).toEqual([144, 144]);
   });

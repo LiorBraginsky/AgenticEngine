@@ -27,8 +27,18 @@ export function parsePeriod(when: string): Period | undefined {
   return only === when.trim() ? { kind: "day", firstDay: only, lastDay: only } : undefined;
 }
 
+function thursdayOf(day: string): number {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return at + (3 - ((new Date(at).getUTCDay() + 6) % 7)) * DAY_MS;
+}
+
+export function weekOf(day: string): string {
+  const thursday = thursdayOf(day);
+  const year = new Date(thursday).getUTCFullYear();
+  const week = 1 + Math.floor((thursday - Date.UTC(year, 0, 1)) / (7 * DAY_MS));
+  return `${isoDay(thursday).slice(0, 4)}-W${String(week).padStart(2, "0")}`;
+}
+
 export function monthOf(day: string): string {
-  const noon = Date.parse(`${day}T12:00:00Z`);
-  const thursday = noon + (3 - ((new Date(noon).getUTCDay() + 6) % 7)) * DAY_MS;
-  return isoDay(thursday).slice(0, 7);
+  return isoDay(thursdayOf(day)).slice(0, 7);
 }

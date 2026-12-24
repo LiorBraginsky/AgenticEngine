@@ -55,6 +55,7 @@ export function coversOrb(palette: PaletteRect & { height: number }, centre: Poi
 export interface CornerOrbDeps {
   paletteRect(): Promise<PaletteRect | null>;
   moveTo(x: number, y: number): Promise<void>;
+  raise(): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
   send(state: PresenceState, place: OrbPlace): void;
@@ -79,12 +80,13 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let held: Promise<OrbSpot | null> | undefined;
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => background(serial(job), "palette/corner-orb");
-  const put = async (spot: OrbSpot): Promise<void> => {
+  const put = async (spot: OrbSpot, due: () => boolean): Promise<void> => {
     const at = windowAt(spot.centre);
     place = spot.place;
     await deps.moveTo(at.x, at.y);
     deps.send(state, place);
-    if (visible) await deps.show();
+    if (due()) await deps.raise();
+    if (due()) await deps.show();
   };
   const hideNow = (): void => {
     if (!visible) return;
@@ -106,12 +108,13 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       }
       visible = true;
       const mine = held;
+      const due = (): boolean => wanted && visible && held === mine;
       queue(async () => {
         const spot = await mine;
-        if (!visible || held !== mine) return;
-        if (spot) return put(spot);
+        if (!due()) return;
+        if (spot) return put(spot, due);
         const r = await deps.paletteRect();
-        if (r !== null && visible && held === mine) await put(orbAbovePalette(r));
+        if (r !== null && due()) await put(orbAbovePalette(r), due);
       });
     },
     hide() {
@@ -134,7 +137,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       visible = true;
       const placed = serial(async () => {
         const s = await spot;
-        if (s !== null && visible && held === spot) await put(s);
+        if (s !== null && visible && held === spot) await put(s, () => visible && held === spot);
       });
       background(placed, "palette/corner-orb");
       return placed.catch(() => {});

@@ -4,6 +4,8 @@ import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstat
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
+import { ErasedText } from "./erased-text.js";
+import { PeriodRecords } from "./period-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
 import type { DistilledFact } from "./memory-provider.js";
 import { normalizeFactText, dedupConnectorKey } from "./normalize-fact-text.js";
@@ -135,6 +137,8 @@ export function toFtsOrQuery(raw: string): string {
 
 export class MemoryStore {
   private readonly db: Database;
+  readonly periodRecords: PeriodRecords | null;
+  private readonly erasedText: ErasedText;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
   private factRanker: FactCandidateRanker | null = null;
@@ -145,9 +149,12 @@ export class MemoryStore {
     this.threadsDir = join(opts.dataDir, "threads");
     mkdirSync(this.threadsDir, { recursive: true });
     this.db = openDb(join(opts.dataDir, "memory.sqlite"));
+    this.erasedText = new ErasedText(this.db);
     this.db.exec(SCHEMA_DDL);
     this.ensureForgottenFactsCanonicalColumn();
     ensureMessageInputColumn(this.db);
+    this.erasedText.cleanOldFile();
+    this.periodRecords = PeriodRecords.open(this.db);
   }
 
   setWriteObserver(fn: () => void): void {
@@ -569,33 +576,6 @@ export class MemoryStore {
     }));
   }
 
-  readThreadMessagesForDistill(threadId: string): MessageForDistillRow[] {
-    const rows = this.db
-      .query(
-        `SELECT m.id AS id, m.role AS role, m.content AS content,
-                MAX(CASE WHEN x.kind = 'tombstone' THEN 1 ELSE 0 END) AS tombstoned,
-                COALESCE(
-                  (SELECT replacement_content FROM mutations
-                     WHERE target_message_id = m.id AND kind = 'correction' AND authored_by = 'human'
-                     ORDER BY created_at DESC LIMIT 1),
-                  (SELECT replacement_content FROM mutations
-                     WHERE target_message_id = m.id AND kind = 'correction'
-                     ORDER BY created_at DESC LIMIT 1)
-                ) AS correction
-         FROM messages m
-         LEFT JOIN mutations x ON x.target_message_id = m.id
-         WHERE m.thread_id = ?
-         GROUP BY m.id
-         ORDER BY m.turn_index ASC`,
-      )
-      .all(threadId) as TailRow[];
-    return rows.map((r) => ({
-      id: r.id,
-      role: r.role,
-      content: r.tombstoned ? REDACTION_MARKER : (r.correction ?? r.content),
-    }));
-  }
-
   listThreads(): { thread_id: string; title: string | null; last_active_at: number; status: string }[] {
     return this.db
       .query("SELECT thread_id, title, last_active_at, status FROM threads ORDER BY last_active_at DESC")
@@ -638,6 +618,7 @@ export class MemoryStore {
   }
 
   close(): void {
+    this.erasedText.stop();
     this.db.close();
   }
 
@@ -783,8 +764,9 @@ export class MemoryStore {
   }
 
   deleteFactById(id: string): boolean {
-    const result = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id);
-    return result.length > 0;
+    const deleted = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id).length > 0;
+    if (deleted) this.erasedText.purgeSoon();
+    return deleted;
   }
 
   fetchCandidates(query: string): FactCandidate[] {

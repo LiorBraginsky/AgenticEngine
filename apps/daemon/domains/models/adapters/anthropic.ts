@@ -1,9 +1,12 @@
-import { anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
+import { anthropic, anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
+import { z } from "zod";
 import { forgetResolved, resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { flatPrice, type VendorSearch } from "./web-search.js";
 
 export interface AnthropicClientOptions {
   stall?: StallWatchOptions;
@@ -17,7 +20,35 @@ export interface AnthropicClientOptions {
 
 const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was empty string)";
 
+// https://platform.claude.com/docs/en/api/errors
+// https://platform.claude.com/docs/en/api/rate-limits
+const LIMITS: LimitRules = {
+  tooLong: { codes: ["request_too_large"], message: /^(?:prompt is too long|.*exceed context limit)/i },
+  noCredit: {
+    codes: ["billing_error", "enforced_spend_limit_reached"],
+    message: /credit balance is too low|^you have reached your specified (workspace )?api usage limits/i,
+  },
+};
+
+const SearchUsage = z.object({ server_tool_use: z.object({ web_search_requests: z.number().int().nonnegative() }) });
+const SEARCH_USD = 0.01;
+const MAX_SEARCHES = 5;
+
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+const SEARCH: VendorSearch = {
+  tools: { web_search: anthropic.tools.webSearch_20250305({ maxUses: MAX_SEARCHES }) },
+  report({ usage }) {
+    const parsed = SearchUsage.safeParse(usage);
+    const searches = parsed.success ? parsed.data.server_tool_use.web_search_requests : null;
+    return { searches, usd: flatPrice(searches, SEARCH_USD) };
+  },
+  pausedReason: "pause_turn",
+  failureKind: (error) => (JSON.stringify(error)?.includes("too_many_requests") ? "rate_limit" : "unavailable"),
+};
+
 export function classifyAnthropicError(err: unknown): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const kind = kindForStatus(errorStatus(err) ?? statusOf(err));
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };
   if (err instanceof Error && err.name === "AI_LoadAPIKeyError") return { kind: "auth", detail: "invalid/missing API key" };
@@ -58,6 +89,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
     systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
+    search: SEARCH,
     onKeyRefused: () => forgetResolved("ANTHROPIC_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

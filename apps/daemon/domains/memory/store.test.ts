@@ -122,14 +122,14 @@ test("readDistillationEvents includes created_at as a non-null integer timestamp
   store.close();
 });
 
-test("readThreadMessagesForDistill returns ids and redacts tombstoned content", () => {
+test("readNewTailSince returns ids and redacts tombstoned content", () => {
   const { store } = freshStore();
   const gate = new WriteGate(store, new RuleBasedScanner());
   const t = store.createThread();
   const [aliveId] = store.appendMessages(t, [{ role: "user", content: "alive message" }], "s1");
   const [deadId] = store.appendMessages(t, [{ role: "user", content: "secret to forget" }], "s2");
   gate.forget(deadId!, { actor: "user", authored_by: "human" });
-  const rows = store.readThreadMessagesForDistill(t);
+  const rows = store.readNewTailSince(t, -1);
   expect(rows.length).toBe(2);
   const alive = rows.find((r) => r.id === aliveId);
   const dead = rows.find((r) => r.id === deadId);
@@ -1196,7 +1196,6 @@ test("factExistsByDedupKey finds a fact by its canonical alone and by its displa
 const correctedReads: [string, (store: MemoryStore, thread: string, ids: string[]) => { id: string; content: string }[]][] = [
   ["readThreadArchive", (store, thread) => store.readThreadArchive(thread)],
   ["readArchiveMessagesByIds", (store, _thread, ids) => store.readArchiveMessagesByIds(ids)],
-  ["readThreadMessagesForDistill", (store, thread) => store.readThreadMessagesForDistill(thread)],
   ["readNewTailSince", (store, thread) => store.readNewTailSince(thread, -1)],
 ];
 for (const [name, read] of correctedReads) {

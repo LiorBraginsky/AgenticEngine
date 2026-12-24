@@ -4,7 +4,7 @@ import { type Ears, Brain, firstTurn, grammar, messages, named, TwoLines } from 
 function read(...deltas: string[]) {
   const heard: string[] = [];
   let reply = "";
-  const lines = new TwoLines({ onLanguage: (l) => heard.push(l), onHeard: (t) => heard.push(t), onReply: (d) => (reply += d) });
+  const lines = new TwoLines({ onLanguage: (l) => heard.push(l), onHeard: (t) => heard.push(t), onReply: (d) => (reply += d) }, named(["en", "pl"]));
   for (const d of deltas) lines.push(d);
   lines.end();
   return { heard, reply };
@@ -15,9 +15,13 @@ test("the first line is what was heard, the second names the language and answer
   expect(read("Dzień dobry.\nPolish: Cześć: miło!")).toEqual({ heard: ["Dzień dobry.", "Polish"], reply: "Cześć: miło!" });
 });
 
+test("an answer that starts on the first line is still split from what was heard", () => {
+  expect(read("Good morning. Engl", "ish: Hello.")).toEqual({ heard: ["Good morning.", "English"], reply: "Hello." });
+});
+
 test("the model may answer only in the person's languages, and in the alphabet of what it heard", () => {
   const root = (codes: string[], ears: Ears) => grammar(named(codes), ears).split("\n")[0];
-  expect(root(["en", "uk", "pl", "ru"], "sound")).toBe('root ::= latin "\\n" ("English: " | "Polish: ") latin | other "\\n" ("Ukrainian: " | "Russian: ") other | "-"');
+  expect(root(["en", "uk", "pl", "ru"], "sound")).toBe('root ::= latin-heard ("\\n" | " ") ("English: " | "Polish: ") latin | other-heard ("\\n" | " ") ("Ukrainian: " | "Russian: ") other | "-"');
   expect(root(["en"], "text")).toBe('root ::= ("English: ") latin');
 });
 
@@ -42,7 +46,7 @@ test("each kind of listening sends only what it needs", () => {
 
 test("with text alone the whole answer is spoken, because what was heard is already known", () => {
   const got: string[] = [];
-  const lines = new TwoLines({ onLanguage: (l) => got.push(l), onHeard: (t) => got.push(`heard ${t}`), onReply: (d) => got.push(`reply ${d}`) }, "Hi.");
+  const lines = new TwoLines({ onLanguage: (l) => got.push(l), onHeard: (t) => got.push(`heard ${t}`), onReply: (d) => got.push(`reply ${d}`) }, named(["en"]), "Hi.");
   lines.push("Engl");
   lines.push("ish: Hello.");
   lines.end();

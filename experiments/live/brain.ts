@@ -72,13 +72,15 @@ export function grammar(languages: readonly Language[], ears: Ears): string {
   ].filter((k) => k.of.length > 0);
   const forms = kinds.map(({ rule, of }) => {
     const reply = `(${of.map((l) => `"${l.name}: "`).join(" | ")}) ${rule}`;
-    return ears === "text" ? reply : `${rule} "\\n" ${reply}`;
+    return ears === "text" ? reply : `${rule}-heard ("\\n" | " ") ${reply}`;
   });
   if (ears !== "text") forms.push(`"${NOTHING}"`);
   return [
     `root ::= ${forms.join(" | ")}`,
     `latin ::= [^\\n${OTHER_LETTERS}]+`,
     `other ::= [^\\n${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n]*`,
+    `latin-heard ::= [^\\n:${OTHER_LETTERS}]+`,
+    `other-heard ::= [^\\n:${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n:]*`,
   ].join("\n");
 }
 
@@ -127,36 +129,33 @@ export function messages(pcm: Int16Array, said: Heard): unknown[] {
   return [{ role: "system", content: rules(said.languages, ears) }, ...past, { role: "user", content: now }];
 }
 
-const TAG = /^\s*(\p{L}[\p{L} ()]*):\s*/u;
-
 export class TwoLines {
   private buf = "";
-  private at: "heard" | "tag" | "reply";
+  private at: "heard" | "tag" | "reply" = "heard";
+  private readonly tag: RegExp;
 
   constructor(
     private readonly events: ReplyEvents,
+    languages: readonly Language[],
     known?: string,
   ) {
-    this.at = known === undefined ? "heard" : "tag";
-    if (known !== undefined) events.onHeard(known);
+    this.tag = new RegExp(`(?:^|\\s)(${languages.map((l) => l.name).join("|")}):\\s*`);
+    if (known !== undefined) this.hear(known);
   }
 
   push(delta: string): void {
     if (this.at === "reply") return this.events.onReply(delta);
-    this.buf += delta;
-    if (this.at === "heard") {
-      const nl = this.buf.trimStart().indexOf("\n");
-      if (nl < 0) return;
-      const line = this.buf.trimStart();
-      this.buf = line.slice(nl + 1);
-      this.hear(line.slice(0, nl));
-      this.at = "tag";
+    this.buf = (this.buf + delta).trimStart();
+    const tag = this.tag.exec(this.buf);
+    const nl = this.buf.indexOf("\n");
+    if (this.at === "heard" && (nl >= 0 || tag)) {
+      const end = Math.min(nl < 0 ? Infinity : nl, tag?.index ?? Infinity);
+      this.hear(this.buf.slice(0, end));
     }
-    const tag = TAG.exec(this.buf);
     if (!tag) return;
     this.at = "reply";
     this.events.onLanguage(tag[1] ?? "");
-    const rest = this.buf.slice(tag[0].length);
+    const rest = this.buf.slice(tag.index + tag[0].length);
     if (rest) this.events.onReply(rest);
   }
 
@@ -165,6 +164,7 @@ export class TwoLines {
   }
 
   private hear(line: string): void {
+    this.at = "tag";
     const text = line.trim();
     this.events.onHeard(text === NOTHING ? "" : text);
   }
@@ -213,9 +213,9 @@ export class Brain {
   }
 
   async answer(pcm: Int16Array, said: Heard, events: ReplyEvents, signal: AbortSignal): Promise<void> {
-    const res = await this.post({ messages: messages(pcm, said), grammar: grammar(said.languages, said.ears), stream: true, temperature: 0.3, max_tokens: 220 }, signal);
+    const res = await this.post({ messages: messages(pcm, said), grammar: grammar(said.languages, said.ears), stream: true, temperature: 0.1, max_tokens: 220 }, signal);
     if (!res.body) throw new Error("the model server sent no answer");
-    const lines = new TwoLines(events, said.ears === "text" ? said.draft : undefined);
+    const lines = new TwoLines(events, said.languages, said.ears === "text" ? said.draft : undefined);
     const decoder = new TextDecoder();
     let buf = "";
     for await (const part of res.body) {

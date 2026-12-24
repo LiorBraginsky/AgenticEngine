@@ -607,6 +607,23 @@ describe("a card hidden while its window is still opening stays hidden (main.ts)
   }
 });
 
+describe("live test 2026-12-24: the palette's rows answer the mouse", () => {
+  test("a press opens the row though the mouse moves a little while the button is down", async () => {
+    const e = await start();
+    const main = await e.open("main", "index.html");
+    const row = main.locator("#pl-opt-memory");
+    const box = (await row.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await main.mouse.move(at.x, at.y);
+    await main.locator("#query-input").press("ArrowUp");
+    expect(await row.getAttribute("aria-selected")).toBe("false");
+    await main.mouse.down();
+    await main.mouse.move(at.x + 1, at.y);
+    await main.mouse.up();
+    await main.locator('.palette[data-view="memory"]').waitFor();
+  }, T);
+});
+
 describe("live test 2026-12-10: the look changes only in Settings", () => {
   test("⌘. does nothing in the palette, and there is no Change look command", async () => {
     const e = await start();

@@ -1,0 +1,91 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultColor, WINDOW_KINDS, type ColorDot, type ColorPref, type PanelKind, type WindowFill } from "@agentic/contracts";
+import { angleOf, dotAt, hueOf, isPlain, panelKind, posOf, PRESETS, tones, type Panel, type Tones } from "./color.js";
+import { lowestContrast } from "./contrast.test-util.js";
+
+const READABLE = 4.5;
+const TOKENS_CSS = readFileSync(join(import.meta.dir, "../ui/tokens.css"), "utf8");
+function today(theme: "light" | "dark"): Record<string, string> {
+  const block = new RegExp(`data-theme="${theme}"\\] \\{([^}]*--ds-win[^}]*)\\}`).exec(TOKENS_CSS)![1]!;
+  return Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name!, value!]));
+}
+const TODAY = { light: today("light"), dark: today("dark") };
+
+const HUES = Array.from({ length: 24 }, (_, n) => n * 15);
+const spread = (h: number, ...by: number[]): ColorDot[] => [0, ...by].map((step) => ({ h: (h + step) % 360, s: 1 }));
+const MIXES: { name: string; dots: readonly ColorDot[] }[] = [
+  ...PRESETS,
+  ...HUES.flatMap((h) => [spread(h), spread(h, 75), spread(h, 180), spread(h, 75, 150), spread(h, 120, 240)].map((dots) => ({ name: dots.map((d) => d.h).join("+"), dots }))),
+];
+const PANELS: Panel[] = [
+  { kind: "off", depth: 0.5, dot: { h: 0, s: 0 } },
+  ...[0, 0.5, 1].map((depth): Panel => ({ kind: "glass", depth, dot: { h: 0, s: 0 } })),
+  { kind: "solid", depth: 0.5, dot: { h: 0, s: 0 } },
+  ...HUES.map((h): Panel => ({ kind: "solid", depth: 0.5, dot: { h, s: 1 } })),
+];
+
+function unreadable(dots: readonly ColorDot[], intensity: number, panel: Panel, dark: boolean): string[] {
+  const painted = tones({ dots: [...dots], intensity, grain: 0 }, panel, dark);
+  if (Object.keys(painted).length === 0) return [];
+  const token = (name: keyof Tones): string => painted[name] ?? TODAY[dark ? "dark" : "light"][name]!;
+  const fill = [painted["--ds-fill"] ?? token("--ds-win")];
+  const inner = panel.kind === "off" ? fill : [...fill, token("--ds-sheet")];
+  const surfaces = {
+    "the fill": fill,
+    "a selected row on the fill": [...fill, token("--ds-sel")],
+    "the panel": inner,
+    "a group": [...inner, token("--ds-group")],
+    "a selected row": [...inner, token("--ds-sel")],
+    "the selected palette row": [...inner, painted["--ds-tile"] ?? token("--ds-sel")],
+  };
+  const pairs = Object.entries(surfaces).flatMap(([name, layers]) => [
+    { name: `text on ${name}`, text: token("--ds-text"), layers },
+    { name: `second text on ${name}`, text: token("--ds-text-2"), layers },
+  ]);
+  if (painted["--ds-accent"] !== undefined) pairs.push({ name: "text on the accent", text: token("--ds-accent-fg"), layers: [painted["--ds-accent"]] });
+  return pairs.map(({ name, text, layers }) => ({ name, ratio: lowestContrast(text, layers) }))
+    .filter(({ ratio }) => ratio < READABLE)
+    .map(({ name, ratio }) => `${name} ${ratio.toFixed(3)}`);
+}
+
+describe("text stays readable on every colour", () => {
+  for (const dark of [false, true]) for (const intensity of [0, 0.8, 1]) {
+    test(`${dark ? "dark" : "light"}, intensity ${intensity}`, () => {
+      const failures = PANELS.flatMap((panel) => MIXES.flatMap(({ name, dots }) =>
+        unreadable(dots, intensity, panel, dark).map((what) => `${name}, ${panel.kind} ${panel.depth} ${panel.dot.h}: ${what}`)));
+      expect(failures).toEqual([]);
+    });
+  }
+});
+
+test("the corners of the colour field are orange, yellow, green and blue, and a dot returns to where it was", () => {
+  const corner = (x: number, y: number): number => Math.round(dotAt(x, y).h);
+  expect([corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)]).toEqual([25, 95, 150, 255]);
+  for (const h of HUES) {
+    expect(hueOf(angleOf(h))).toBeCloseTo(h, 6);
+    const { x, y } = posOf({ h, s: 0.6 });
+    expect(dotAt(x, y).h).toBeCloseTo(h, 6);
+    expect(dotAt(x, y).s).toBeCloseTo(0.6, 6);
+  }
+});
+
+describe("the inner panel", () => {
+  const color = (dots: ColorDot[], kind: PanelKind | null): ColorPref => {
+    const fill: WindowFill = { dots, intensity: 0.8, grain: 0 };
+    return { ...defaultColor(), fills: { windows: fill, palette: fill, pill: fill, cards: fill }, panel: { kind, depth: 0.5, dot: { h: 0, s: 0 } } };
+  };
+  const kinds = (pref: ColorPref): PanelKind[] => WINDOW_KINDS.map((kind) => panelKind(pref, kind));
+
+  test("nobody chose one: a plain window has none, a coloured one has glass", () => {
+    expect(isPlain({ dots: [{ h: 80, s: 0.05 }], intensity: 1, grain: 1 })).toBe(true);
+    expect(kinds(color([{ h: 80, s: 0.05 }], null))).toEqual(["off", "off", "off", "off"]);
+    expect(kinds(color([{ h: 80, s: 0.05 }, { h: 80, s: 0.06 }], null))).toEqual(["glass", "glass", "off", "off"]);
+  });
+
+  test("a chosen one holds for every fill, and the pill and the cards never have one", () => {
+    expect(kinds(color([{ h: 80, s: 0 }], "solid"))).toEqual(["solid", "solid", "off", "off"]);
+    expect(kinds(color([{ h: 80, s: 0.8 }], "off"))).toEqual(["off", "off", "off", "off"]);
+  });
+});

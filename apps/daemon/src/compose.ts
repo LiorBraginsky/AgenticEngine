@@ -3,7 +3,7 @@ import { background, createRouter, serve, TokenStore, Upgrade } from "@agentic/k
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelServer, roleTarget } from "../domains/models/index.js";
+import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
@@ -64,6 +64,7 @@ export function startDaemon(
 ) {
   const dataDir = resolveDataDir();
   const store = new MemoryStore({ dataDir });
+  const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
   const stopRetention = startActionRecordRetention({ store, now: opts.memoryNow ?? Date.now, ...(opts.memoryEvery ? { every: opts.memoryEvery } : {}) });
@@ -94,7 +95,7 @@ export function startDaemon(
     store: ritualStore,
     model: () => {
       try {
-        return opts.brainModel ?? createRoleModelClient("brain", { env });
+        return ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "ritual" });
       } catch (err) {
         console.error("[rituals] no brain model for prep:", err instanceof Error ? err.message : "non-Error thrown");
         return undefined;
@@ -132,8 +133,8 @@ export function startDaemon(
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel
-      ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort })
-      : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort }));
+      ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort, ledger })
+      : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, ledger }));
   const trace = opts.trace ?? new TurnTrace({ dataDir });
   const providerModel = new WeakMap<AgentProvider, string | null>();
   const describeBrain = (p: AgentProvider): string | null => {
@@ -150,7 +151,7 @@ export function startDaemon(
   };
   let activeProvider = buildTracedProvider();
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
-  const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env }));
+  const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env, ledger }));
   const hook = new ConsolidationHook(store);
   const { whenIdle } = registerDistiller(hook, store, memProvider, scanner);
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
@@ -163,7 +164,7 @@ export function startDaemon(
   const rebuildModels = (): void => {
     activeProvider = buildTracedProvider();
     memoryActionsActive = activeProvider.supportsMemoryActions === true;
-    if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env }));
+    if (!memoryProvider) memProvider.swap(buildMemoryProvider({ env, ledger }));
   };
   const toolDetector =
     provider || opts.brainModel ? undefined : new BrainToolDetector({ env, onSupported: rebuildModels });
@@ -290,6 +291,7 @@ export function startDaemon(
     }),
   });
   if (server.port !== undefined) boundPort = server.port;
+  ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   kickPrep();
   const rawStop = server.stop.bind(server);

@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
+import { SqliteRitualStore } from "../domains/rituals/index.js";
 import { seedTestToken } from "./test-token.js";
 
 const ENTRY = join(import.meta.dir, "index.ts");
@@ -143,6 +144,32 @@ test("quitting stops the connector processes", async () => {
   expect(await d.proc.exited).toBe(0);
   await until(() => !isAlive(pid), "the connector to stop", 5_000);
   await check;
+}, 30_000);
+
+test("a second daemon that finds the port taken leaves the first one's running prep alone; a restart queues it again", async () => {
+  const dataDir = newDataDir();
+  const mock = { LLM_PROVIDER: "mock" };
+  const first = spawnDaemon(mock, undefined, dataDir);
+  const port = await first.port();
+  const store = new SqliteRitualStore({ dataDir });
+  try {
+    const saved = store.addCommitment({ text: "write the report", dueAt: null, runId: null, prepare: true }, 1);
+    if (!saved.ok) throw new Error(saved.error);
+    const prepStatus = () => store.getCommitment(saved.value.id)?.prepStatus;
+    store.setPrep(saved.value.id, "running", null, 2);
+
+    const second = spawnDaemon({ ...mock, AGENTIC_DAEMON_PORT: String(port) }, undefined, dataDir);
+    expect(await second.proc.exited).not.toBe(0);
+    expect(prepStatus()).toBe("running");
+
+    first.proc.kill("SIGTERM");
+    expect(await first.proc.exited).toBe(0);
+    expect(prepStatus()).toBe("running");
+    await spawnDaemon(mock, undefined, dataDir).port();
+    await until(() => prepStatus() !== "running", "the interrupted prep to leave the running state");
+  } finally {
+    store.close();
+  }
 }, 30_000);
 
 test("a distill that fails when the window closes does not take the daemon down", async () => {

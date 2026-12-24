@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkReply, type HttpRouteId } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
+import { seedTestToken } from "../../src/test-token.js";
 import { defaultSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
 import { repoDir, VoiceModelLibrary } from "./voice-models.js";
@@ -21,6 +22,7 @@ beforeAll(async () => {
   process.env.LLM_PROVIDER = "mock";
   process.env.EMBEDDING_PROVIDER = "none";
   ollama = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ data: [{ id: "qwen3:8b" }] }) });
+  token = seedTestToken(dataDir);
   const settings = new SettingsStore(dataDir);
   const s = defaultSettings();
   s.endpoints = { ollama: { baseUrl: `http://127.0.0.1:${ollama.port}/v1`, profile: "ollama" } };
@@ -34,7 +36,6 @@ beforeAll(async () => {
     setKey: () => Promise.resolve({ ok: true }),
     voiceModels: library,
   });
-  token = new TokenStore(dataDir).token();
 });
 
 afterAll(async () => {

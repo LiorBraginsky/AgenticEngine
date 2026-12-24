@@ -32,6 +32,10 @@ function find(said: readonly Word[], target: string): [from: number, to: number]
   return undefined;
 }
 
+export function saidWords(message: string, quote: string): boolean {
+  return letters(quote) !== "" && find(words(message), letters(quote)) !== undefined;
+}
+
 export function personWords(message: string, quote: string): string | undefined {
   const said = words(message);
   const at = letters(quote) === "" ? undefined : find(said, letters(quote));

@@ -288,6 +288,16 @@ describe("what the model answers", () => {
     });
   }
 
+  test("summaries turned off during the call: its answer is not saved and no other day is sent", async () => {
+    const w = setup({ reply: () => { w.world.setting = { on: false, since: SINCE }; return "1| Bought bread"; } });
+    w.say("2026-12-02T09:00:00Z", "bought bread");
+    w.say("2026-12-03T09:00:00Z", "bought milk");
+    w.world.now = at("2026-12-04T09:00:00Z");
+    await w.worker.kick();
+    expect(w.asked).toHaveLength(1);
+    expect(w.saved()).toEqual([]);
+  });
+
   test("a message forgotten during the call reaches neither the record nor a second call", async () => {
     for (const reply of ["1| Was diagnosed", "no idea"]) {
       let gone = "";

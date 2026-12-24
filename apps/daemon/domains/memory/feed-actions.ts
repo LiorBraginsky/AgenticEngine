@@ -5,7 +5,7 @@ import { REDACTION_MARKER } from "./schema.js";
 import { isUuidShaped, type MemoryStore } from "./store.js";
 import { eventsByReply, type TailEntry } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
-import { readActionRecords, type ActionRecordRow } from "./action-records.js";
+import { CHANGED_SUMMARY, readActionRecords, REPLACED_SUMMARY, type ActionRecordRow } from "./action-records.js";
 
 export interface FeedRowRef {
   id: string;
@@ -115,7 +115,7 @@ function recalledActions(store: MemoryStore, ids: readonly string[] | undefined)
 
 function auditAction(ev: EventRow, tie: (ev: EventRow) => { id: string; fact: string } | undefined): ConversationAction[] {
   const kind = ev.action === "forget" ? "forgot" : "remembered";
-  if (ev.outcome === "refused-duplicate") return [];
+  if (ev.outcome === "refused-duplicate" || ev.outcome === "refused-not_asked") return [];
   if (ev.outcome !== "applied") return [{ kind, failed: true }];
   if (kind === "forgot") return [{ kind }];
   const fact = tie(ev);
@@ -145,13 +145,14 @@ function recordActions(store: MemoryStore, records: readonly ActionRecordRow[], 
 
 function memoryAction(store: MemoryStore, r: ActionRecordRow, status: { failed?: true; waiting?: true }, texts: string[], now: number): ConversationAction {
   const kind = r.kind as "recalled" | "remembered" | "forgot";
-  if (kind === "forgot" || r.outcome !== "done" || r.link === null || !isUuidShaped(r.link)) return { kind, ...status };
+  if (kind === "forgot" || r.outcome !== "done") return { kind, ...status };
+  if (r.link === null || !isUuidShaped(r.link)) return r.summary === REPLACED_SUMMARY ? { kind, gone: true } : { kind };
   const row = store.readFactById(r.link);
-  if (row === null || !store.isFactLive(row, now) || row.fact.trim() === "") return { kind };
+  if (row === null || !store.isFactLive(row, now) || row.fact.trim() === "") return { kind, gone: true };
   if (kind === "remembered") {
     const at = texts.indexOf(normalizeFactText(row.fact));
-    if (at < 0) return { kind };
-    texts.splice(at, 1);
+    if (at >= 0) texts.splice(at, 1);
+    if (at < 0 || r.summary === CHANGED_SUMMARY) return { kind, text: row.fact, fact_id: row.id, changed: true };
   }
   return { kind, text: row.fact, fact_id: row.id };
 }

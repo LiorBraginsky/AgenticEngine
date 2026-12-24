@@ -11,6 +11,7 @@ import type {
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
+import { unaskedSave, type AutomaticFacts } from "./asked-to-save.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules } from "./system-prompt.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
@@ -163,6 +164,7 @@ export interface LlmAgentProviderOptions {
   engineToolPort?: EngineToolPort;
   clock?: Clock;
   rules?: () => readonly string[];
+  automaticFacts?: () => AutomaticFacts;
   outsideText?: OutsideText;
 }
 
@@ -187,6 +189,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
   const connectorPort = model.capabilities.tools ? opts.connectorToolPort : undefined;
   const enginePort = model.capabilities.tools ? opts.engineToolPort : undefined;
   const outsideText = opts.outsideText ?? new OutsideText();
+  const automaticFacts = opts.automaticFacts ?? ((): AutomaticFacts => "on");
 
   return {
     id: opts.id,
@@ -260,6 +263,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         };
       };
       const useMemory = port !== undefined;
+      const factsAtStart = automaticFacts();
       const includeSearch = useMemory && (port?.canSearch ?? false);
       const { facts, conversation } = splitRemembered(
         priorMessages,
@@ -270,7 +274,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       outsideTurn = outside;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
-      const basePrompt = composeSystemPrompt(useMemory, includeSearch);
+      const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart === "on");
       let engineSection = "";
       try {
         engineSection = opts.engineToolPort?.promptSection?.(hooks?.threadId, enginePort !== undefined) ?? "";
@@ -297,7 +301,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const connectorTools = connectorTurn?.tools ?? [];
       const engineTools = enginePort?.tools() ?? [];
       const useTools = useMemory || connectorTools.length > 0 || engineTools.length > 0;
-      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch) : []), ...connectorTools, ...engineTools];
+      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart === "off") : []), ...connectorTools, ...engineTools];
       const roundBackstop =
         MEMORY_ACTIONS_MAX_PER_TURN +
         MEMORY_SEARCH_MAX_PER_TURN +
@@ -356,10 +360,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
+          const unasked = new Set(res.toolCalls.filter((tu) => unaskedSave(tu.name, tu.input, engineTurn.said ?? "", automaticFacts())).map((tu) => tu.id));
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }
-              : { type: "round_end", toolUse: true, tools: res.toolCalls.map((tu) => tu.name) },
+              : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unasked.has(tu.id)).map((tu) => tu.name), ...(unasked.size > 0 ? { unsaved: true as const } : {}) },
           );
           if (lastRound) {
             replyText = res.text;
@@ -390,6 +395,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             }
             if (!port || !turnCtx) {
               results.push({ callId: tu.id, name: tu.name, content: refusal("unknown tool") });
+              continue;
+            }
+            if (unasked.has(tu.id) || unaskedSave(tu.name, tu.input, engineTurn.said ?? "", automaticFacts())) {
+              const result = port.refuseUnasked(turnCtx);
+              record.noteMemory(tu.id, tu.name, tu.input, result);
+              results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
               continue;
             }
             const allowed = tu.name === "memory_remember" ? inPersonWords(tu.input, engineTurn) : tu.input;

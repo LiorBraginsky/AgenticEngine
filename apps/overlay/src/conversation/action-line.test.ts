@@ -305,3 +305,22 @@ test("the line's chevron is a disclosure: the same glyph, turned to point down w
   expect(rule('.feed-acts-toggle[aria-expanded="true"]::after')).toContain("transform: rotate(90deg)");
   expect(rule('.feed-acts-toggle[aria-expanded="true"]::after')).not.toContain("content");
 });
+
+test("a changed fact opens but has no Undo; a fact that is gone says why it does not open", async () => {
+  const opened: string[] = [];
+  const el = await draw(turn([{ kind: "remembered", text: "lives in Porto", fact_id: CITY, changed: true }, { kind: "remembered", gone: true }]), {
+    memoryActions: { undo: async () => true, openFact: (id) => opened.push(id) },
+  });
+  toggle(el).click();
+  expect(items(el)).toEqual(["lives in Porto", "This fact was changed or deleted later"]);
+  expect(el.querySelector(".feed-act-undo")).toBeNull();
+  el.querySelector<HTMLButtonElement>(".feed-act-fact")!.click();
+  expect(opened).toEqual([CITY]);
+});
+
+test("a line with nothing but gone facts still opens to say so", async () => {
+  const el = await draw(turn([{ kind: "remembered", gone: true }, { kind: "remembered", gone: true }]));
+  expect(toggle(el).textContent).toBe("Remembered 2 facts");
+  toggle(el).click();
+  expect(items(el)).toEqual(["2 facts were changed or deleted later"]);
+});

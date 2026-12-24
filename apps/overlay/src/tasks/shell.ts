@@ -59,7 +59,7 @@ export function createTasksShell(win: TasksWindowHandle): FittedShell {
     const area = await win.area("window");
     await win.setSize(TASKS_WIDTH, next);
     height = next;
-    await toCorner(area);
+    if (!movedByHand) await toCorner(area);
   }
 
   return {

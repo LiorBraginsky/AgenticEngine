@@ -48,6 +48,30 @@ describe("Motion", () => {
     expect(m.frame.focus).toBeGreaterThan(0.93);
   });
 
+  it("changes gently when asked: a soft start, no pop, there in about a second and a half", () => {
+    const quick = new Motion("idle");
+    const gentle = new Motion("idle");
+    gentle.gentle = true;
+    for (const m of [quick, gentle]) m.setState("working");
+    run(quick, 0.1);
+    for (let i = 0; i < 6; i++) {
+      const { scale } = gentle.frame;
+      gentle.step(DT);
+      expect(Math.abs(gentle.frame.scale - scale)).toBeLessThan(0.003);
+    }
+    expect(quick.frame.shape).toBeGreaterThan(0.4);
+    expect(gentle.frame.shape).toBeLessThan(0.02);
+    let largest = 0;
+    for (let i = 0; i < 90; i++) {
+      const { shape, scale } = gentle.frame;
+      gentle.step(DT);
+      expect(Math.abs(gentle.frame.scale - scale)).toBeLessThan(0.003);
+      largest = Math.max(largest, Math.abs(gentle.frame.shape - shape));
+    }
+    expect(largest).toBeLessThan(0.05);
+    expect(gentle.frame.shape).toBeGreaterThan(0.9);
+  });
+
   it("treats zero intensity as neutral and survives bad levels", () => {
     const a = new Motion("idle");
     const b = new Motion("idle");

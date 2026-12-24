@@ -22,6 +22,7 @@ export interface AvatarOptions {
   readonly initial?: Activity;
   readonly theme?: Theme;
   readonly reducedMotion?: boolean;
+  readonly gentle?: boolean;
   readonly onFirstDraw?: () => void;
   readonly onStop?: () => void;
 }

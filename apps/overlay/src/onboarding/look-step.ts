@@ -1,7 +1,7 @@
-import { mountPresence } from "../presence/render.js";
+import { mountPresence, type PresenceDeps } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { MODE_LABELS, PRESENCE_MODES, type PresenceMode } from "../presence/presets.js";
-import type { PresenceState } from "../presence/state.js";
+import { cycleOrb, type CycleState } from "./orb-cycle.js";
 
 export const LOOK_TITLE = "How should I look?";
 const CAPTIONS: Readonly<Record<PresenceMode, string>> = {
@@ -23,18 +23,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 interface Scene {
-  readonly state: PresenceState;
   readonly orbWords: string;
   readonly panelWords: string;
 }
-const FIRST: Scene = { state: "idle", orbWords: "", panelWords: "Two things today, the first at three." };
-const SCENES: readonly Scene[] = [
-  FIRST,
-  { state: "listening", orbWords: "What do I have today?", panelWords: "What do I have today?" },
-  { state: "working", orbWords: "Using Calendar…", panelWords: "Using Calendar…" },
-];
-export const SCENE_MS = 2_000;
+const SCENES: Readonly<Record<CycleState, Scene>> = {
+  idle: { orbWords: "", panelWords: "Two things today, the first at three." },
+  listening: { orbWords: "What do I have today?", panelWords: "What do I have today?" },
+  working: { orbWords: "Using Calendar…", panelWords: "Using Calendar…" },
+};
 const LEVEL_MS = 60;
+const VOICE_FADE = 0.12;
 const BARS = 24;
 
 const speechLevel = (sec: number): number =>
@@ -60,11 +58,11 @@ function voicePanel(): { node: HTMLElement; words: HTMLElement } {
   return { node, words };
 }
 
-export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRadios: MakeRadios, onPick: (pref: PresencePref) => void): { destroy(): void } {
+export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRadios: MakeRadios, onPick: (pref: PresencePref) => void, deps?: PresenceDeps): { destroy(): void } {
   const stage = el("div", "ob-look-stage");
   stage.setAttribute("aria-hidden", "true");
   const orbLayer = el("div", "ob-look-orb");
-  const orb = mountPresence(orbLayer, { ...initial, mode: "orb" }, "xl", FIRST.state);
+  const orb = mountPresence(orbLayer, { ...initial, mode: "orb" }, "xl", "idle", { ...deps, gentle: true });
   const orbWords = el("p", "ob-look-words");
   orbLayer.appendChild(orbWords);
   const voiceLayer = el("div", "ob-look-voice");
@@ -72,13 +70,14 @@ export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRad
   voiceLayer.appendChild(panel.node);
   stage.append(orbLayer, voiceLayer);
 
-  const show = (scene: Scene): void => {
-    stage.dataset["state"] = scene.state;
-    orb.update({ state: scene.state, label: "", elapsedMs: 0 });
+  const show = (state: CycleState): void => {
+    const scene = SCENES[state];
+    stage.dataset["state"] = state;
+    orb.update({ state, label: "", elapsedMs: 0 });
     orbWords.textContent = scene.orbWords;
     panel.words.textContent = scene.panelWords;
   };
-  show(FIRST);
+  show("idle");
 
   const caption = el("p", "ob-text ob-center");
   caption.setAttribute("aria-live", "polite");
@@ -105,17 +104,17 @@ export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRad
   body.append(stage, el("h1", "ob-title ob-center", LOOK_TITLE), caption, choices, el("p", "ob-hint ob-center", "You can change this later in Settings."));
 
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return orb;
-  let turn = 0;
-  const scenes = setInterval(() => {
-    turn = (turn + 1) % SCENES.length;
-    show(SCENES[turn] ?? FIRST);
-  }, SCENE_MS);
+  const stopCycle = cycleOrb(show);
+  let voice = 0;
   const levels = setInterval(() => {
-    orb.setLevel(stage.dataset["state"] === "listening" ? speechLevel(performance.now() / 1000) : 0);
+    const goal = stage.dataset["state"] === "listening" ? 1 : 0;
+    voice += (goal - voice) * VOICE_FADE;
+    if (goal === 0 && voice < 0.001) voice = 0;
+    orb.setLevel(voice * speechLevel(performance.now() / 1000));
   }, LEVEL_MS);
   return {
     destroy: () => {
-      clearInterval(scenes);
+      stopCycle();
       clearInterval(levels);
       orb.destroy();
     },

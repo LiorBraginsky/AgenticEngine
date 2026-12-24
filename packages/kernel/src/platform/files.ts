@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 
 export function pathExists(path: string): boolean {
   return existsSync(path);
@@ -51,6 +51,10 @@ export function ensureDir(path: string, opts?: { mode: number; enforceMode?: boo
 
 export function moveFile(from: string, to: string): void {
   renameSync(from, to);
+}
+
+export function removeFolder(path: string): void {
+  rmSync(path, { recursive: true, force: true });
 }
 
 export function writeFileAtomic(path: string, data: string, opts: { mode: number; temp: "fixed" | "unique" }): void {

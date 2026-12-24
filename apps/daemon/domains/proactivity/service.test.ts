@@ -134,6 +134,13 @@ describe("offer", () => {
     expect(voice.said).toEqual([]);
   });
 
+  test("a task's question reaches the overlay marked as one, so it is asked in one place", async () => {
+    const action = { kind: "open_task", taskId: "11111111-1111-4111-8111-111111111111", asks: true } as const;
+    settings.value.proactivity.speakFirst = "never";
+    await p.offer({ ...offer(), action });
+    expect(p.list(null, 0).items[0]?.action).toStrictEqual(action);
+  });
+
   test("a card decided by a cheap check never reads the host (no ioreg per offer); status reads it", async () => {
     let reads = 0;
     const q = new Proactivity({ settings, signals: { read: async () => { reads++; return allClear(); } }, voice, now: () => time.now, setTimer: time.set, clearTimer: time.clear });

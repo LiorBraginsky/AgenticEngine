@@ -35,6 +35,7 @@ export interface EngineSettings {
   hotkeys?: Record<HotkeyId, string>;
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
+  tasks?: { mode: "manual" | "auto"; keepAwake?: boolean };
   proactivity: {
     remember: Permission;
     prepare: Permission;

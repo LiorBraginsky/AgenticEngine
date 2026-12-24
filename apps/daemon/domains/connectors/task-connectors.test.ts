@@ -86,12 +86,12 @@ test("a card about a connector added since the start of Engine still fits it aft
 
 test("a tool is away while its enabled connector is not connected, and only then", async () => {
   const { store, tasks } = await setup();
-  expect([tasks.away("fixture__get_weather"), tasks.away("other__get_weather")]).toStrictEqual([true, false]);
+  expect([tasks.away("fixture__get_weather"), tasks.away("other__get_weather")]).toStrictEqual(["Fixture", undefined]);
   await tasks.list(never);
-  expect(tasks.away("fixture__get_weather")).toBe(false);
+  expect(tasks.away("fixture__get_weather")).toBeUndefined();
   store.update("fixture", { enabled: false });
   await manager!.closeAll();
-  expect(tasks.away("fixture__get_weather")).toBe(false);
+  expect(tasks.away("fixture__get_weather")).toBeUndefined();
 });
 
 test("a connector that did not connect once is not waited for again, and its tools return when it does", async () => {

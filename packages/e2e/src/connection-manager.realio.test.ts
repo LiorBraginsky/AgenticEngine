@@ -1,4 +1,4 @@
-import { test, expect, afterAll, beforeAll } from "bun:test";
+import { test, expect, afterAll, afterEach, beforeAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +6,10 @@ import { ConnectionManager } from "../../../apps/overlay/src/ws/connection-manag
 import type { WebSocketLike } from "../../../apps/overlay/src/ws/types.js";
 import { TokenStore } from "@agentic/kernel";
 
+const dialed: string[] = [];
+
 function realFactory(url: string, token: string): WebSocketLike {
+  dialed.push(url);
   const s = new WebSocket(url, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
   return {
     send: (d) => s.send(d),
@@ -16,10 +19,21 @@ function realFactory(url: string, token: string): WebSocketLike {
   };
 }
 
+const managers: ConnectionManager[] = [];
+afterEach(() => {
+  for (const mgr of managers.splice(0)) mgr.dismiss();
+});
+
+function makeManager(...args: ConstructorParameters<typeof ConnectionManager>): ConnectionManager {
+  const mgr = new ConnectionManager(...args);
+  managers.push(mgr);
+  return mgr;
+}
+
 function makeManagerWithOpenWait(urlOverride: string, token: string): { mgr: ConnectionManager; opened: Promise<void> } {
   let resolveOpen!: () => void;
   const opened = new Promise<void>((resolve) => { resolveOpen = resolve; });
-  const mgr = new ConnectionManager(() => {
+  const mgr = makeManager(() => {
     const ws = realFactory(urlOverride, token);
     const origAddEventListener = ws.addEventListener.bind(ws);
     ws.addEventListener = (t, cb) => {
@@ -67,14 +81,13 @@ test("real-I/O: picker round-trip over the ConnectionManager against the real mo
 }, 8000);
 
 test("real-I/O: a turn started right after connect() (socket still CONNECTING) completes against the real daemon", async () => {
-  const mgr = new ConnectionManager(() => realFactory(`ws://127.0.0.1:${DAEMON_PORT}`, daemonToken), daemonToken);
+  const mgr = makeManager(() => realFactory(`ws://127.0.0.1:${DAEMON_PORT}`, daemonToken), daemonToken);
   mgr.connect();
   const result = await mgr.runSession("hi", {
     handshakeTimeoutMs: 4000,
     onToolCall: (ctx) => ctx.sendResult(ctx.picker.palette[0]!),
   });
   expect(result.reason).toBe("completed");
-  mgr.dismiss();
 }, 8000);
 
 let scripted: ReturnType<typeof Bun.serve>;
@@ -151,7 +164,7 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   let resolveFirstClosed!: () => void;
   const firstClosed = new Promise<void>((r) => { resolveFirstClosed = r; });
   let sockets = 0;
-  const mgr = new ConnectionManager(
+  const mgr = makeManager(
     () => {
       const ws = realFactory(url, testToken);
       const isFirst = sockets++ === 0;
@@ -222,3 +235,18 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   process.env.AGENTIC_DATA_DIR = prevDataDir;
   process.env.LLM_PROVIDER = prevProvider;
 }, 15000);
+
+test("real-I/O: the clients of the tests above no longer dial", async () => {
+  const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const url = `ws://127.0.0.1:${closed.port}`;
+  await closed.stop(true);
+  const before = dialed.length;
+  await new Promise<void>((resolve) => {
+    let own = 0;
+    makeManager(() => {
+      if (++own === 10) resolve();
+      return realFactory(url, daemonToken);
+    }, daemonToken, { baseMs: 10, capMs: 50, random: () => 0.5 }).connect();
+  });
+  expect(dialed.slice(before).filter((u) => u !== url)).toStrictEqual([]);
+}, 8000);

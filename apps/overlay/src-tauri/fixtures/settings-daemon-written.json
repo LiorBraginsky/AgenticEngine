@@ -44,7 +44,8 @@
     "folder": null
   },
   "tasks": {
-    "mode": "auto"
+    "mode": "auto",
+    "keepAwake": false
   },
   "proactivity": {
     "remember": "armed",

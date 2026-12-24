@@ -3,12 +3,14 @@ import { parseReply } from "@agentic/daemon-client";
 import { background } from "../lifecycle/background.js";
 import { createTasksApi, jsonOf } from "../tasks/api.js";
 import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "./api.js";
+import { button } from "../ui/ds.js";
 import { h } from "./dom.js";
 
 type Choice = TaskModeRequest["mode"];
 
-const CHOICES: readonly { mode: Choice; label: string }[] = [{ mode: "manual", label: "Manual" }, { mode: "auto", label: "Auto" }];
-const ABOUT = "Auto works alone in folders you allowed, including changing and deleting files. Manual asks before every change and command.";
+const CHOICES: readonly { mode: Choice; label: string }[] = [{ mode: "manual", label: "Manual" }, { mode: "auto", label: "Auto" }, { mode: "bypass", label: "Bypass" }];
+const ABOUT = "Auto works alone in folders you allowed, including changing and deleting files. Manual asks before every change and command. Bypass doesn’t ask, except for tools set to Ask first and requests that came from outside text.";
+const WARNING = "Tasks will run commands as you, without a sandbox and without asking. They can read your keys, change any file and send data anywhere. A program started in Bypass can keep running after you switch back, and could turn Bypass on again.";
 const NOT_SAVED = "Not saved. Try again.";
 
 export interface TasksModePanel {
@@ -16,7 +18,7 @@ export interface TasksModePanel {
 }
 
 async function saveMode(api: SettingsApiDeps, mode: Choice): Promise<TaskModeReply | undefined> {
-  const res = reached(await clientOf(api).send("tasks.mode", { body: { mode } }, timeoutOf(api)));
+  const res = reached(await clientOf(api).send("tasks.mode", { body: mode === "bypass" ? { mode, confirm: true } : { mode } }, timeoutOf(api)));
   if (res?.ok !== true) return undefined;
   const read = parseReply("tasks.mode", res.status, await jsonOf(res));
   return read.ok ? (read.data as TaskModeReply) : undefined;
@@ -27,16 +29,17 @@ function startsAlone(folders: number): string {
   return `Tasks now work without asking in ${folders} ${folders === 1 ? "folder" : "folders"} you allowed.`;
 }
 
-export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksModePanel {
+export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps, more: readonly HTMLElement[] = []): TasksModePanel {
   let shown: TaskMode | undefined;
   let wanted: Choice | undefined;
   let saving = false;
   let latest = 0;
 
   const said = h("p", { className: "hint tasks-said", attrs: { role: "status" } });
+  const warning = h("div", { className: "tasks-warning", attrs: { role: "group", "aria-label": "Turn on Bypass?" } });
   const inputs = CHOICES.map(({ mode }) => {
     const input = h("input", { attrs: { type: "radio", name: "tasks-mode", value: mode } });
-    input.addEventListener("change", () => background(choose(mode), "settings/tasks-mode"));
+    input.addEventListener("change", () => picked(mode));
     return input;
   });
   const choices = h("span", { className: "tasks-modes", attrs: { role: "radiogroup", "aria-labelledby": "tasks-mode-label", "aria-describedby": "tasks-mode-about" } },
@@ -49,9 +52,34 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
         choices,
         h("span", { className: "hint", text: ABOUT, attrs: { id: "tasks-mode-about" } }),
       ]),
+      warning,
       said,
+      ...more,
     ]),
   );
+
+  function picked(mode: Choice): void {
+    warning.replaceChildren();
+    if (mode === "bypass" && shown !== "bypass") return warn();
+    background(choose(mode), "settings/tasks-mode");
+  }
+
+  function warn(): void {
+    if (shown !== undefined) show(shown);
+    const close = (): void => {
+      warning.replaceChildren();
+      inputs.find((input) => input.checked)?.focus();
+    };
+    const keep = button(shown === "manual" ? "Keep Manual" : "Keep Auto", { kind: "primary", onClick: close });
+    const turnOn = button("Turn on Bypass", { onClick: () => {
+      close();
+      background(choose("bypass"), "settings/tasks-mode");
+    } });
+    warning.replaceChildren(h("h3", { text: "Turn on Bypass?" }), h("p", { className: "warn", text: WARNING }), h("div", { className: "row" }, [keep, turnOn]));
+    say("");
+    keep.focus();
+  }
+
   function say(text: string): void {
     said.textContent = text;
   }

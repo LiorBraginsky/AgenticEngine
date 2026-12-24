@@ -38,3 +38,23 @@ test("unticking it turns tools off", () => {
   box.dispatchEvent(new window.Event("change"));
   expect(draft.endpoints["ollama"]?.tools).toBe(false);
 });
+
+test("my models follow their server: a rename keeps them, tools off or a new address takes the tools away", () => {
+  const draft = structuredClone(sampleView().settings);
+  draft.endpoints = { router: { baseUrl: "https://router.example/v1", profile: "generic", tools: true } };
+  const ref = "openai-compat:maker/a@router";
+  const listed = [{ ref, name: "A", tools: true }];
+  const change = (name: string, set: (i: HTMLInputElement) => void, type: string): void => {
+    const input = endpointsSection(draft, harness(draft)).querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    set(input);
+    input.dispatchEvent(new window.Event(type));
+  };
+  draft.myModels = listed;
+  change("endpoint-tools-router", (i) => { i.checked = false; }, "change");
+  expect(draft.myModels).toEqual([{ ref, name: "A" }]);
+  draft.myModels = listed;
+  change("endpoint-url-router", (i) => { i.value = "https://other.example/v1"; }, "input");
+  expect(draft.myModels).toEqual([{ ref, name: "A" }]);
+  change("endpoint-name-router", (i) => { i.value = "mine"; }, "change");
+  expect(draft.myModels).toEqual([{ ref: "openai-compat:maker/a@mine", name: "A" }]);
+});

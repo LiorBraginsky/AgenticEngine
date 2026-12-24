@@ -4,6 +4,7 @@ export interface ListModel {
   id: string;
   name: string;
   note?: string;
+  service?: string;
   free?: boolean;
   maker?: string;
   contextTokens?: number;
@@ -38,7 +39,7 @@ export function filterModels(models: readonly ListModel[], f: ModelFilter): List
   const words = f.text.toLowerCase().split(/\s+/).filter((w) => w !== "");
   return models
     .filter((m) => {
-      const text = `${m.name} ${m.maker ?? ""} ${m.id}`.toLowerCase();
+      const text = `${m.name} ${m.service ?? ""} ${m.maker ?? ""} ${m.id}`.toLowerCase();
       return (
         words.every((w) => text.includes(w)) &&
         (!f.free || m.free === true) &&
@@ -55,7 +56,7 @@ const size = (n: number): string => (n >= 1e6 ? `${Math.round(n / 1e5) / 10}M` :
 
 export function modelFacts(m: ListModel): string {
   if (m.note !== undefined) return m.note;
-  return [m.maker, m.contextTokens !== undefined ? `${size(m.contextTokens)} context` : undefined, m.images === true ? "sees images" : undefined].filter((f) => f !== undefined).join(" · ");
+  return [m.service, m.maker, m.contextTokens !== undefined ? `${size(m.contextTokens)} context` : undefined, m.images === true ? "sees images" : undefined].filter((f) => f !== undefined).join(" · ");
 }
 
 export function modelPrice(m: ListModel): string {
@@ -66,9 +67,18 @@ export function modelPrice(m: ListModel): string {
 export interface ModelList {
   nodes: Node[];
   value(): string;
+  refresh(): void;
+}
+
+export interface ManyModels {
+  has(id: string): boolean;
+  locked(id: string): boolean;
+  flip(id: string): void;
+  mark(id: string): Element | null;
 }
 
 export interface ModelListOptions {
+  many?: ManyModels;
   models: readonly ListModel[];
   suggested?: readonly string[];
   selected?: string | undefined;
@@ -80,16 +90,26 @@ export interface ModelListOptions {
 export function modelList(o: ModelListOptions): ModelList {
   const suggested = (o.suggested ?? []).filter((id) => o.models.some((m) => m.id === id));
   const known = (id: string | undefined): boolean => o.models.some((m) => m.id === id);
-  let picked = (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
+  const many = o.many;
+  let picked = many !== undefined ? "" : (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
   const split = suggested.length > 0 && o.models.some((m) => !suggested.includes(m.id));
   const now = split && known(o.inUse) && !suggested.includes(o.inUse ?? "") ? o.inUse : undefined;
   let filter: ModelFilter = NO_FILTER;
-  const box = h("div", { className: "ml-list", attrs: { role: "radiogroup", "aria-label": "Models" } });
+  const box = h("div", { className: "ml-list", attrs: { role: many !== undefined ? "group" : "radiogroup", "aria-label": "Models" } });
   const hiddenPick = h("p", { className: "hint", attrs: { "data-note": "hidden-pick" } });
 
   const rows = (): HTMLButtonElement[] => [...box.querySelectorAll<HTMLButtonElement>(".ml-row")];
   const mark = (): void => {
     const all = rows();
+    if (many !== undefined) {
+      for (const r of all) {
+        const id = r.dataset["model"] ?? "";
+        r.setAttribute("aria-checked", String(many.has(id)));
+        r.setAttribute("aria-disabled", String(many.locked(id)));
+      }
+      hiddenPick.hidden = true;
+      return;
+    }
     const at = all.find((r) => r.dataset["model"] === picked);
     for (const r of all) {
       r.setAttribute("aria-checked", String(r === at));
@@ -109,12 +129,16 @@ export function modelList(o: ModelListOptions): ModelList {
   const row = (m: ListModel): HTMLElement => {
     const facts = modelFacts(m);
     const price = modelPrice(m);
-    const b = h("button", { className: "ml-row", attrs: { type: "button", role: "radio", "data-model": m.id } }, [
+    const b = h("button", { className: "ml-row", attrs: { type: "button", role: many !== undefined ? "checkbox" : "radio", "data-model": m.id } }, [
       h("span", { className: "ml-mark" }),
+      many !== undefined ? h("span", { className: "ml-logo" }, [many.mark(m.id)]) : null,
       h("span", { className: "ml-text" }, [h("span", { className: "ml-name", text: m.name }), facts !== "" ? h("span", { className: "ml-facts", text: facts }) : null]),
       price !== "" ? h("span", { className: "ml-price", text: price }) : null,
     ]);
-    b.addEventListener("click", () => pick(m.id));
+    b.addEventListener("click", () => {
+      if (many === undefined) pick(m.id);
+      else if (!many.locked(m.id)) many.flip(m.id);
+    });
     return b;
   };
 
@@ -141,7 +165,7 @@ export function modelList(o: ModelListOptions): ModelList {
     e.preventDefault();
     const next = all[(at + step + all.length) % all.length];
     if (next?.dataset["model"] === undefined) return;
-    pick(next.dataset["model"]);
+    if (many === undefined) pick(next.dataset["model"]);
     next.focus();
   });
 
@@ -152,7 +176,7 @@ export function modelList(o: ModelListOptions): ModelList {
   };
   const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, set);
   draw();
-  return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked };
+  return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked, refresh: mark };
 }
 
 function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilter>) => void): Node[] {

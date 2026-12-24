@@ -5,6 +5,7 @@
 #   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 removed torch.jit.script, which Kokoro's curated-transformers 0.1 calls on import
+#   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
 # ]
@@ -606,6 +607,10 @@ class Locked:
         return self.pool.submit(fn, *args).result()
 
 
+class ModelLoadExit(Exception):
+    """A model library called sys.exit while it loaded."""
+
+
 class RealModels:
     """The spike's models behind the worker protocol."""
 
@@ -625,7 +630,12 @@ class RealModels:
     async def _load_one(self, model: str, ctor: Callable[[], Any], out: Out) -> Any:
         out.event("loading", model=model)
         t0 = time.monotonic()
-        obj = await asyncio.to_thread(ctor)
+        try:
+            obj = await asyncio.to_thread(ctor)
+        except SystemExit as e:
+            # A library that gives up with sys.exit (spaCy's downloader does) must fail this one model,
+            # not end the worker, which would then hang waiting for its threads.
+            raise ModelLoadExit(f"loading {model} called sys.exit") from e
         log.info("loaded %s in %.1f s", model, time.monotonic() - t0)
         out.event("loaded", model=model)
         return obj

@@ -21,14 +21,14 @@ test("voice worker Python tests pass", async () => {
   }
 }, 120_000);
 
-type Requirement = { name: string; extras?: string[]; specifier?: string; git?: string };
+type Requirement = { name: string; extras?: string[]; specifier?: string; git?: string; url?: string };
 
 function asUvLocksIt(line: string): Requirement {
   const [, name = "", extras, rest = ""] = /^([\w.-]+)(?:\[([\w,-]+)\])?\s*(.*)$/.exec(line) ?? [];
   return {
     name,
     ...(extras ? { extras: extras.split(",") } : {}),
-    ...(rest.startsWith("@ git+") ? { git: rest.slice("@ git+".length) } : rest ? { specifier: rest } : {}),
+    ...(rest.startsWith("@ git+") ? { git: rest.slice("@ git+".length) } : rest.startsWith("@ ") ? { url: rest.slice(2) } : rest ? { specifier: rest } : {}),
   };
 }
 

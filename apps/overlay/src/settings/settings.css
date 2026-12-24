@@ -326,3 +326,4 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .us-models th:last-child, .us-models td:last-child { min-width: 104px; }
 .us-foot { margin: 0 2px; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
 .us-note { padding: 22px 12px; text-align: center; color: var(--ds-text-2); background: var(--ds-group); border-radius: var(--ds-radius-group); box-shadow: 0 0 0 0.5px var(--ds-line); }
+.us-panel[aria-busy="true"] { opacity: 0.45; }

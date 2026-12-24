@@ -73,6 +73,20 @@ describe("what is not known", () => {
     await panel.refresh();
     expect(cells(body)[0]?.at(-1)).toBe("Free, on this Macplus 1 call with unknown tokens");
   });
+
+  test("part of the tokens missing is said also when the price is unknown or known for more calls", async () => {
+    const { tokens } = row();
+    const unpriced = row({ model: "unpriced", calls: 3, tokens: { ...tokens, unknownCalls: 1 }, cost: { usd: null, unknownCalls: 3 } });
+    const charged = row({ model: "charged", calls: 5, tokens: { ...tokens, unknownCalls: 3 }, cost: { usd: 1, unknownCalls: 1 } });
+    const same = row({ model: "same", calls: 5, tokens: { ...tokens, unknownCalls: 1 }, cost: { usd: 2, unknownCalls: 1 } });
+    const { panel, body } = page(() => Response.json({ since: 1, rows: [unpriced, charged, same] }));
+    await panel.refresh();
+    expect(cells(body).map((c) => c.at(-1))).toStrictEqual([
+      "About $2.00plus 1 call with unknown cost",
+      "About $1.00plus 1 call with unknown costplus 3 calls with unknown tokens",
+      "Cost unknownplus 1 call with unknown tokens",
+    ]);
+  });
 });
 
 test("money is about, tiny money is less than a cent, and a plan or this Mac has no price", () => {
@@ -120,10 +134,12 @@ describe("the period", () => {
     const picker = period.querySelector("select")!;
     picker.value = "all";
     picker.dispatchEvent(new window.Event("change") as unknown as Event);
+    expect(body.getAttribute("aria-busy")).toBe("true");
     while (cells(body)[0]?.[0] !== "everAnthropic") await new Promise((r) => setTimeout(r, 0));
     first.resolve(Response.json({ since: 1, rows: [row({ model: "late" })] }));
     await late;
     expect(asked.at(-1)).toBeNull();
+    expect(body.hasAttribute("aria-busy")).toBe(false);
     expect(cells(body)[0]?.[0]).toBe("everAnthropic");
   });
 

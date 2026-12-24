@@ -43,6 +43,12 @@ export function costOf({ billings, usd }: UsageSum): string {
 
 const missingCost = (s: UsageSum): string | null => (s.usd !== null && s.unknownCost > 0 ? `plus ${calls(s.unknownCost)} with unknown cost` : null);
 
+function missingTokens({ tokens: { unknownCalls, ...known }, usd, unknownCost }: UsageSum): string | null {
+  const allBlank = Object.values(known).every((n) => n === null);
+  const saidWithCost = usd !== null && unknownCost >= unknownCalls;
+  return unknownCalls === 0 || allBlank || saidWithCost ? null : `plus ${calls(unknownCalls)} with unknown tokens`;
+}
+
 export function tokensOf({ tokens: { input, output, cacheRead, cacheWrite, unknownCalls } }: UsageSum): string {
   const total = [input, output, cacheRead, cacheWrite].reduce(plus, null);
   if (total === null) return "tokens unknown";
@@ -93,17 +99,21 @@ function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): H
     return th;
   }));
   const lines = grouped(rows, (r) => JSON.stringify([r.provider, r.endpoint, r.model, r.billing])).map(([row, s]) => {
-    const { input, cacheRead, cacheWrite, output, unknownCalls } = s.tokens;
-    const missing = missingCost(s) ?? (unknownCalls > 0 && s.unknownCost === 0 ? `plus ${calls(unknownCalls)} with unknown tokens` : null);
+    const { input, cacheRead, cacheWrite, output } = s.tokens;
+    const missing = [missingCost(s), missingTokens(s)].filter((m) => m !== null);
     const name = el("th", undefined, [row.model, el("small", undefined, [sourceOf(row)])]);
     name.scope = "row";
     return el("tr", undefined, [
       name,
       ...[s.calls, input, cacheRead, cacheWrite, output].map((n) => el("td", undefined, [n === null ? "unknown" : count(n)])),
-      el("td", undefined, [costOf(s), missing === null ? null : el("small", undefined, [missing])]),
+      el("td", undefined, [costOf(s), ...missing.map((m) => el("small", undefined, [m]))]),
     ]);
   });
-  return group({ title: "By model" }, [el("div", "us-scroll", [el("table", "us-models", [el("thead", undefined, [head]), el("tbody", undefined, lines)])])]);
+  const scroll = el("div", "us-scroll", [el("table", "us-models", [el("thead", undefined, [head]), el("tbody", undefined, lines)])]);
+  scroll.tabIndex = 0;
+  scroll.setAttribute("role", "region");
+  scroll.setAttribute("aria-label", "By model");
+  return group({ title: "By model" }, [scroll]);
 }
 
 export function renderUsage(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement[] {

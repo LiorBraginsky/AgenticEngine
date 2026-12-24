@@ -42,6 +42,7 @@ export function mountUsagePanel(host: HTMLElement, deps: UsagePanelDeps): { refr
     value: period,
     onChange: (value) => {
       period = PERIODS.find((p) => p.value === value)?.value ?? period;
+      host.setAttribute("aria-busy", "true");
       background(refresh(), "settings/usage-panel");
     },
   });
@@ -69,6 +70,7 @@ export function mountUsagePanel(host: HTMLElement, deps: UsagePanelDeps): { refr
     const mine = ++asked;
     const [usage, settings] = await Promise.all([loadUsage(deps.api, periodStart(period, now())), loadSettings(deps.api)]);
     if (mine !== asked) return;
+    host.removeAttribute("aria-busy");
     if (usage.kind === "ok") return show(usage.usage, settings.kind === "ok" ? settings.view.catalog : undefined);
     shown = "";
     host.replaceChildren(note(usage.kind === "off" ? "Engine can't count usage right now." : "The engine is not reachable."));

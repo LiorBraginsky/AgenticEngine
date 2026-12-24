@@ -93,7 +93,11 @@ test("stop does not touch a process outside the group", async () => {
 test("a group is found again by its number and start time, and stopped with its children", async () => {
   const group = leaderWithChild(IDLE, IDLE);
   const child = await firstPid(group);
+  const zone = process.env["TZ"];
+  process.env["TZ"] = "Asia/Tokyo";
   const mark = await markGroup(group.process.pid);
+  if (zone === undefined) delete process.env["TZ"];
+  else process.env["TZ"] = zone;
   expect(mark?.leader).toBe(group.process.pid);
   expect(await stopMarkedGroup(mark!)).toBe(true);
   await untilDead(child);

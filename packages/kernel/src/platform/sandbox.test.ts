@@ -8,14 +8,16 @@ let root: string;
 let home: string;
 let dataDir: string;
 let work: string;
-let scratch: string;
+let jobHome: string;
+let tmp: string;
 let engine: ReturnType<typeof Bun.serve>;
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "sandbox-test-")));
   home = folder("home");
   dataDir = folder("home/.engine");
   work = folder("home/demo");
-  scratch = folder("scratch");
+  jobHome = folder("home/.engine/job/home");
+  tmp = folder("home/.engine/job/tmp");
   engine = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("engine") });
 });
 afterEach(async () => {
@@ -51,7 +53,7 @@ async function opened(sandboxExec = fakeExec(Object.values(BLOCKS))): Promise<Sa
 }
 
 async function outputOf(sandbox: Sandbox, argv: string[], over: Partial<SandboxOptions> = {}): Promise<{ code: number; out: string }> {
-  const started = sandbox.runSandboxed(argv, { work, scratch, toolFolders: [], internet: false, ...over });
+  const started = sandbox.runSandboxed(argv, { work, home: jobHome, tmp, toolFolders: [], internet: false, ...over });
   if (!started.ok) throw new Error(started.why);
   const { process: child } = started.group;
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -75,16 +77,21 @@ describe("the profile", () => {
 
   test("has every closing rule, after everything it allows", () => {
     for (const { text } of all) {
-      const lastAllow = text.lastIndexOf("(allow file");
+      const reopened = text.indexOf('(allow file-read* file-write* (subpath (param "HOME")) (subpath (param "TMP")))');
+      const lastAllow = text.lastIndexOf("(allow file", reopened - 1);
       for (const rule of [
         '(subpath (string-append (param "WORK") "/.git/hooks"))',
         '(literal (string-append (param "WORK") "/.git/config"))',
         '(literal (string-append (param "WORK") "/.git/config.worktree"))',
         '(literal (string-append (param "WORK") "/.git/commondir"))',
         '(literal (string-append (param "WORK") "/HEAD"))',
-        '(deny file-write-unlink (literal (string-append (param "WORK") "/.git")) (literal (param "WORK")) (literal (param "SCRATCH")))',
-        '(deny file-read* file-write* (subpath (param "DATA")))',
-      ]) expect(text.indexOf(rule)).toBeGreaterThan(lastAllow);
+        '(deny file-write-unlink (literal (string-append (param "WORK") "/.git")) (literal (param "WORK")))',
+        '(deny file-read-data file-write* (subpath (param "DATA")))',
+      ]) {
+        expect(text.indexOf(rule)).toBeGreaterThan(lastAllow);
+        expect(text.indexOf(rule)).toBeLessThan(reopened);
+      }
+      expect(text.indexOf('(deny file-write-unlink (literal (param "HOME")) (literal (param "TMP")))')).toBeGreaterThan(reopened);
       expect(text.indexOf("(deny process-info* (target others))")).toBeGreaterThan(text.indexOf("(allow process-info*"));
     }
   });
@@ -152,15 +159,15 @@ describe("running a command", () => {
     expect(await outputOf(sandbox, argv, { toolFolders: [tools], port: 4321 })).toEqual({ code: 0, out: "a b $(id) ; --\n" });
     const args = readFileSync(seen, "utf8").split("\0").slice(0, -1);
     expect(args.slice(0, 2)).toEqual(["-p", sandboxProfile({ tools: 1, internet: false, port: true })]);
-    expect(args.slice(2)).toEqual(["-D", `WORK=${work}`, "-D", `SCRATCH=${scratch}`, "-D", `DATA=${dataDir}`, "-D", `TOOL0=${tools}`, "-D", "DEVPORT=4321", "--", ...argv]);
+    expect(args.slice(2)).toEqual(["-D", `WORK=${work}`, "-D", `DATA=${dataDir}`, "-D", `HOME=${jobHome}`, "-D", `TMP=${tmp}`, "-D", `TOOL0=${tools}`, "-D", "DEVPORT=4321", "--", ...argv]);
   });
 
-  test("the environment is built: nothing of Engine's own is in it, and home is the scratch folder", async () => {
+  test("the environment is built: nothing of Engine's own is in it, and home is the folder made for the command", async () => {
     process.env["SANDBOX_TEST_SECRET"] = "x";
     try {
       const { out } = await outputOf(await opened(), ["/usr/bin/env"], { env: { GIT_AUTHOR_NAME: "Someone", HOME: "/elsewhere", PATH: "/elsewhere" } });
       const env = Object.fromEntries(out.trim().split("\n").map((line) => line.split(/=(.*)/s).slice(0, 2)));
-      expect(env).toMatchObject({ HOME: scratch, TMPDIR: scratch, GIT_AUTHOR_NAME: "Someone" });
+      expect(env).toMatchObject({ HOME: jobHome, TMPDIR: tmp, GIT_AUTHOR_NAME: "Someone" });
       expect(env["PATH"]).toStartWith("/Applications/Xcode.app/");
       expect(env).not.toHaveProperty("SANDBOX_TEST_SECRET");
     } finally {
@@ -173,24 +180,33 @@ describe("running a command", () => {
     const link = join(root, "link");
     symlinkSync(work, link);
     const mark = join(work, "mark");
-    const refused = (over: Partial<SandboxOptions>) => sandbox.runSandboxed(["/usr/bin/touch", mark], { work, scratch, toolFolders: [], internet: false, ...over });
+    const refused = (over: Partial<SandboxOptions>) => sandbox.runSandboxed(["/usr/bin/touch", mark], { work, home: jobHome, tmp, toolFolders: [], internet: false, ...over });
     for (const bad of ["home/demo", ".", "", link, `${work}/`, `${work}/../demo`, join(root, "missing"), "/", root, home, dataDir]) {
       expect([bad, refused({ work: bad })]).toEqual([bad, { ok: false, why: "bad_path" }]);
-      expect([bad, refused({ scratch: bad })]).toEqual([bad, { ok: false, why: "bad_path" }]);
+      expect([bad, refused({ home: bad })]).toEqual([bad, { ok: false, why: "bad_path" }]);
+      expect([bad, refused({ tmp: bad })]).toEqual([bad, { ok: false, why: "bad_path" }]);
       expect([bad, refused({ toolFolders: [bad] })]).toEqual([bad, { ok: false, why: "bad_path" }]);
     }
     expect(refused({ toolFolders: [folder("a:b")] })).toEqual({ ok: false, why: "bad_path" });
-    expect(refused({ cwd: scratch })).toEqual({ ok: false, why: "bad_path" });
+    for (const bad of [work, folder("home/demo/inside")]) {
+      expect(refused({ home: bad })).toEqual({ ok: false, why: "bad_path" });
+      expect(refused({ tmp: bad })).toEqual({ ok: false, why: "bad_path" });
+    }
+    for (const bad of [jobHome, folder("home/.engine/other")]) {
+      expect(refused({ work: bad })).toEqual({ ok: false, why: "bad_path" });
+      expect(refused({ toolFolders: [bad] })).toEqual({ ok: false, why: "bad_path" });
+    }
+    expect(refused({ cwd: tmp })).toEqual({ ok: false, why: "bad_path" });
     for (const port of [0, 80, 70_000, 1.5, engine.port!]) expect(refused({ port })).toEqual({ ok: false, why: "bad_port" });
     for (const argv of [[], [""], ["/bin/echo", "a\0b"]]) {
-      expect(sandbox.runSandboxed(argv, { work, scratch, toolFolders: [], internet: false })).toEqual({ ok: false, why: "bad_command" });
+      expect(sandbox.runSandboxed(argv, { work, home: jobHome, tmp, toolFolders: [], internet: false })).toEqual({ ok: false, why: "bad_command" });
     }
     expect(existsSync(mark)).toBe(false);
   });
 });
 
 describe("a command that cannot start", () => {
-  const start = (sandbox: Sandbox) => sandbox.runSandboxed(["/bin/echo"], { work, scratch, toolFolders: [], internet: false });
+  const start = (sandbox: Sandbox) => sandbox.runSandboxed(["/bin/echo"], { work, home: jobHome, tmp, toolFolders: [], internet: false });
 
   test("is refused with a reason, not thrown", async () => {
     const exec = fakeExec(Object.values(BLOCKS));
@@ -213,9 +229,14 @@ describe.if(process.platform === "darwin")("the real sandbox of this Mac", () =>
     const sandbox = await real();
     writeFileSync(join(home, "private.txt"), "private words");
     writeFileSync(join(dataDir, "memory"), "private words");
+    writeFileSync(join(dataDir, "job", "run.json"), "private words");
     expect((await outputOf(sandbox, ["/usr/bin/touch", join(work, "new")])).code).toBe(0);
     expect(existsSync(join(work, "new"))).toBe(true);
-    for (const closed of [join(home, "private.txt"), join(dataDir, "memory")]) {
+    for (const own of [jobHome, tmp]) {
+      expect((await outputOf(sandbox, ["/usr/bin/touch", join(own, "new")])).code).toBe(0);
+      expect((await outputOf(sandbox, ["/bin/realpath", own])).out.trim()).toBe(own);
+    }
+    for (const closed of [join(home, "private.txt"), join(dataDir, "memory"), join(dataDir, "job", "run.json")]) {
       expect((await outputOf(sandbox, ["/bin/cat", closed])).out).not.toContain("private words");
       expect((await outputOf(sandbox, ["/usr/bin/touch", `${closed}-2`])).code).not.toBe(0);
     }
@@ -233,8 +254,8 @@ describe.if(process.platform === "darwin")("the real sandbox of this Mac", () =>
     }
     expect((await outputOf(sandbox, ["git", "config", "core.hooksPath", "x"], { env })).code).not.toBe(0);
     expect((await outputOf(sandbox, ["/bin/mv", join(work, ".git"), join(work, "old")])).code).not.toBe(0);
-    expect((await outputOf(sandbox, ["/bin/mv", work, join(scratch, "moved")])).code).not.toBe(0);
-    expect((await outputOf(sandbox, ["/bin/mv", scratch, join(work, "moved")])).code).not.toBe(0);
+    expect((await outputOf(sandbox, ["/bin/mv", work, join(tmp, "moved")])).code).not.toBe(0);
+    expect((await outputOf(sandbox, ["/bin/mv", tmp, join(work, "moved")])).code).not.toBe(0);
   });
 
   test("a command gets no open file of Engine and no terminal", async () => {

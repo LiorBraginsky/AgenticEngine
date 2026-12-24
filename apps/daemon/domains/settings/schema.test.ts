@@ -103,10 +103,27 @@ test("hotkeys: ⌃⌥M stays the mute hotkey", () => {
   expect(r).toEqual({ ok: false, issues: ["hotkeys.voice: ⌃⌥M is the mute-microphone hotkey"] });
 });
 
+const GRAPHITE_FILL = { dots: [{ h: 255, s: 0 }], intensity: 0.8, grain: 0.2 };
+const GRAPHITE = {
+  same: true,
+  fills: { windows: GRAPHITE_FILL, palette: GRAPHITE_FILL, pill: GRAPHITE_FILL, cards: GRAPHITE_FILL },
+  panel: { kind: null, depth: 0.5, dot: { h: 255, s: 0 } },
+};
+const CHOSEN = {
+  same: false,
+  fills: {
+    windows: { dots: [{ h: 0, s: 1 }, { h: 360, s: 0.4 }, { h: 200, s: 0 }], intensity: 1, grain: 0 },
+    palette: { dots: [{ h: 30, s: 0.5 }], intensity: 0.4, grain: 0.9 },
+    pill: { dots: [{ h: 90, s: 0.6 }], intensity: 0.5, grain: 0.1 },
+    cards: { dots: [{ h: 300, s: 0.7 }], intensity: 0, grain: 1 },
+  },
+  panel: { kind: "glass", depth: 0.3, dot: { h: 120, s: 0.8 } },
+};
+
 test("appearance: an older file without it gets System theme and the pill top-right with captions", () => {
   const r = parseSettings({ voice: { replyLanguage: "uk" } });
   expect(r.ok).toBe(true);
-  if (r.ok) expect(r.value.appearance).toEqual({ theme: "system", pill: { position: "top-right", custom: null, style: "captions" } });
+  if (r.ok) expect(r.value.appearance).toEqual({ theme: "system", pill: { position: "top-right", custom: null, style: "captions" }, color: GRAPHITE });
 });
 
 test("appearance: theme, the six pill points, a dragged position and the compact style are kept", () => {
@@ -115,7 +132,7 @@ test("appearance: theme, the six pill points, a dragged position and the compact
   }
   const r = parseSettings({ appearance: { theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" } } });
   expect(r.ok).toBe(true);
-  if (r.ok) expect(r.value.appearance).toEqual({ theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" } });
+  if (r.ok) expect(r.value.appearance).toEqual({ theme: "dark", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: GRAPHITE });
 });
 
 test("appearance: unknown values, a custom position without x/y, and fractions out of 0..1 are rejected", () => {
@@ -124,6 +141,47 @@ test("appearance: unknown values, a custom position without x/y, and fractions o
   expect(parseSettings({ appearance: { pill: { style: "huge" } } }).ok).toBe(false);
   expect(parseSettings({ appearance: { pill: { position: "custom" } } }).ok).toBe(false);
   expect(parseSettings({ appearance: { pill: { position: "custom", custom: { x: 1.5, y: 0 } } } }).ok).toBe(false);
+});
+
+const colorOf = (color: unknown): unknown => {
+  const r = parseSettings({ appearance: { color } });
+  return r.ok ? r.value.appearance.color : r.issues;
+};
+
+test("window colour: every value a person can choose is kept, and what is absent reads as Graphite", () => {
+  expect(colorOf(CHOSEN)).toEqual(CHOSEN);
+  for (const kind of ["off", "glass", "solid", null]) {
+    expect(colorOf({ panel: { kind } })).toEqual({ ...GRAPHITE, panel: { ...GRAPHITE.panel, kind } });
+  }
+  expect(colorOf({ fills: { pill: { grain: 0.7 } } })).toEqual({
+    ...GRAPHITE,
+    fills: { ...GRAPHITE.fills, pill: { ...GRAPHITE_FILL, grain: 0.7 } },
+  });
+});
+
+test("window colour: a value outside its range, no dots, four dots and an unknown panel are refused", () => {
+  const dot = { h: 10, s: 0.5 };
+  for (const kind of ["windows", "palette", "pill", "cards"]) {
+    for (const fill of [
+      { dots: [{ h: -1, s: 0.5 }] },
+      { dots: [{ h: 361, s: 0.5 }] },
+      { dots: [{ h: NaN, s: 0.5 }] },
+      { dots: [{ h: 10, s: 1.1 }] },
+      { dots: [{ h: 10, s: -0.1 }] },
+      { dots: [{ h: 10 }] },
+      { dots: [] },
+      { dots: [dot, dot, dot, dot] },
+      { intensity: 1.1 },
+      { intensity: NaN },
+      { grain: -0.1 },
+      { grain: "0.2" },
+    ]) {
+      expect({ kind, fill, ok: parseSettings({ appearance: { color: { fills: { [kind]: fill } } } }).ok }).toEqual({ kind, fill, ok: false });
+    }
+  }
+  for (const panel of [{ kind: "frosted" }, { depth: 2 }, { depth: NaN }, { dot: { h: 400, s: 0 } }]) {
+    expect({ panel, ok: parseSettings({ appearance: { color: { panel } } }).ok }).toEqual({ panel, ok: false });
+  }
 });
 
 test("usage (onboarding ONB-04) defaults to both hotkeys; an older file gets it", () => {

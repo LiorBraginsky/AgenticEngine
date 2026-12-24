@@ -3,17 +3,23 @@ import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.
 import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
 import {
   CHARACTERS,
+  MAX_COLOR_DOTS,
+  MAX_HUE,
+  PANEL_KINDS,
   PILL_POSITIONS,
   PILL_STYLES,
   PRESENCE_MODES,
   THEMES,
   REPLY_LANGUAGES,
   VOICE_LANGUAGES,
+  WINDOW_KINDS,
+  defaultColor,
   defaultStt,
   defaultTts,
   defaultTtsLanguages,
   voiceModel,
   type VoiceLanguage,
+  type WindowKind,
 } from "./catalog.js";
 
 export const SETTINGS_VERSION = 1;
@@ -130,6 +136,35 @@ const TtsVoices = z.preprocess(
     .default({}),
 );
 
+const Fraction = z.number().min(0).max(1);
+const ColorDot = z.object({ h: z.number().min(0).max(MAX_HUE), s: Fraction });
+const COLOR = defaultColor();
+
+const windowFill = (kind: WindowKind) =>
+  z
+    .object({
+      dots: z.array(ColorDot).min(1).max(MAX_COLOR_DOTS).default(COLOR.fills[kind].dots),
+      intensity: Fraction.default(COLOR.fills[kind].intensity),
+      grain: Fraction.default(COLOR.fills[kind].grain),
+    })
+    .default({});
+
+const WindowFills = z.object(
+  Object.fromEntries(WINDOW_KINDS.map((k) => [k, windowFill(k)])) as Record<WindowKind, ReturnType<typeof windowFill>>,
+);
+
+const Color = z.object({
+  same: z.boolean().default(COLOR.same),
+  fills: WindowFills.default({}),
+  panel: z
+    .object({
+      kind: z.enum(PANEL_KINDS).nullable().default(COLOR.panel.kind),
+      depth: Fraction.default(COLOR.panel.depth),
+      dot: ColorDot.default(COLOR.panel.dot),
+    })
+    .default({}),
+});
+
 export const EngineSettingsSchema = z
   .object({
     version: z.literal(SETTINGS_VERSION).default(SETTINGS_VERSION),
@@ -169,6 +204,7 @@ export const EngineSettingsSchema = z
             style: z.enum(PILL_STYLES).default("captions"),
           })
           .default({}),
+        color: Color.default({}),
       })
       .default({}),
     hotkeys: z

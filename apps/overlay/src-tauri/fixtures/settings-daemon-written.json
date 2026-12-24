@@ -33,6 +33,59 @@
       "position": "top-right",
       "custom": null,
       "style": "captions"
+    },
+    "color": {
+      "same": true,
+      "fills": {
+        "windows": {
+          "dots": [
+            {
+              "h": 255,
+              "s": 0
+            }
+          ],
+          "intensity": 0.8,
+          "grain": 0.2
+        },
+        "palette": {
+          "dots": [
+            {
+              "h": 255,
+              "s": 0
+            }
+          ],
+          "intensity": 0.8,
+          "grain": 0.2
+        },
+        "pill": {
+          "dots": [
+            {
+              "h": 255,
+              "s": 0
+            }
+          ],
+          "intensity": 0.8,
+          "grain": 0.2
+        },
+        "cards": {
+          "dots": [
+            {
+              "h": 255,
+              "s": 0
+            }
+          ],
+          "intensity": 0.8,
+          "grain": 0.2
+        }
+      },
+      "panel": {
+        "kind": null,
+        "depth": 0.5,
+        "dot": {
+          "h": 255,
+          "s": 0
+        }
+      }
     }
   },
   "hotkeys": {

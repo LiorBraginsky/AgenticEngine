@@ -1,8 +1,8 @@
 import { VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
 import { MODEL_SERVER_URL } from "../models/index.js";
 
-export { REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_MODELS } from "@agentic/contracts";
-export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel } from "@agentic/contracts";
+export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
+export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel, WindowKind } from "@agentic/contracts";
 
 export function voiceModel(id: string): VoiceModel | undefined {
   return VOICE_MODELS.find((m) => m.id === id);

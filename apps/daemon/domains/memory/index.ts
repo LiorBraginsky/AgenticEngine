@@ -1,5 +1,6 @@
 export { ConsolidationHook } from "./consolidation-hook.js";
 export { currentConversationId } from "./current-conversation.js";
+export { DayRecords, type DayRecordsOptions, type EndedTask } from "./day-records.js";
 export { memDebug } from "./debug-log.js";
 export { registerDistiller } from "./distiller-registration.js";
 export { EmbeddingDrain } from "./embedding/embedding-drain.js";
@@ -17,7 +18,7 @@ export { REMEMBERED_LABEL } from "./memory-provider.js";
 export type { FactOp, MemoryProvider, RememberedFact, SessionMessage, TurnAction, TurnActionLabel, TurnActionOutcome } from "./memory-provider.js";
 export { ENGINE_PLACE, MEMORY_PLACE, startActionRecordRetention } from "./action-records.js";
 export type { MessageInput } from "./action-records.js";
-export { buildMemoryProvider } from "./memory-provider-selector.js";
+export { buildMemoryProvider, createSummaryModel } from "./memory-provider-selector.js";
 export { normalizeFactText } from "./normalize-fact-text.js";
 export { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 export { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";

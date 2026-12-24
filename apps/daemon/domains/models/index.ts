@@ -26,5 +26,5 @@ export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./r
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";
 export { BrainToolDetector } from "./tool-support.js";
 export { UNKNOWN_USAGE } from "./types.js";
-export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelRole, ModelToolDef } from "./types.js";
+export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelResult, ModelRole, ModelToolDef } from "./types.js";
 export { MODEL_FILE_SUFFIX, MODEL_SERVER_PORT, MODEL_SERVER_URL, ModelServer, modelServerArgv, type ModelServerOptions } from "./model-server.js";

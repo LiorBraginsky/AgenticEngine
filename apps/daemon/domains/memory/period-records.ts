@@ -1,5 +1,6 @@
 import type { Database } from "@agentic/kernel";
 import { FORMAT } from "./erased-text.js";
+import { REDACTION_MARKER } from "./schema.js";
 
 const PERIOD_RECORDS_DDL = `
 CREATE TABLE IF NOT EXISTS period_records (
@@ -47,6 +48,16 @@ export interface FoundPeriodLine extends PeriodLine {
   label: string;
 }
 
+export interface DayMessage {
+  at: number;
+  role: "user" | "assistant";
+  text: string;
+}
+
+const LIVE_MESSAGE = `m.role IN ('user','assistant') AND m.content <> ?
+  AND NOT EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone')
+  AND NOT EXISTS (SELECT 1 FROM quarantine_markers q WHERE q.target_id = m.id)`;
+
 export class PeriodRecords {
   private constructor(private readonly db: Database) {}
 
@@ -87,5 +98,36 @@ export class PeriodRecords {
           ORDER BY r.from_ms, r.made_at, r.rowid, l.n`,
       )
       .all(day) as FoundPeriodLine[];
+  }
+
+  builtThrough(now: number): number | undefined {
+    const row = this.db.query("SELECT MAX(to_ms) AS at FROM period_records WHERE to_ms <= ?").get(now) as { at: number | null };
+    return row.at ?? undefined;
+  }
+
+  lastMessageAt(): number | undefined {
+    const row = this.db.query("SELECT MAX(created_at) AS at FROM messages").get() as { at: number | null };
+    return row.at ?? undefined;
+  }
+
+  firstMessageAt(fromMs: number): number | undefined {
+    const row = this.db.query(`SELECT MIN(m.created_at) AS at FROM messages m WHERE m.created_at >= ? AND ${LIVE_MESSAGE}`).get(fromMs, REDACTION_MARKER) as { at: number | null };
+    return row.at ?? undefined;
+  }
+
+  messagesBetween(fromMs: number, toMs: number): DayMessage[] {
+    return this.db
+      .query(
+        `SELECT m.created_at AS at, m.role AS role,
+                COALESCE(
+                  (SELECT x.replacement_content FROM mutations x
+                    WHERE x.target_message_id = m.id AND x.kind = 'correction'
+                    ORDER BY x.authored_by = 'human' DESC, x.created_at DESC LIMIT 1),
+                  m.content) AS text
+           FROM messages m
+          WHERE m.created_at >= ? AND m.created_at < ? AND ${LIVE_MESSAGE}
+          ORDER BY m.created_at, m.turn_index, m.rowid`,
+      )
+      .all(fromMs, toMs, REDACTION_MARKER) as DayMessage[];
   }
 }

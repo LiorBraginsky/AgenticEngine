@@ -5,6 +5,7 @@ import { doorMismatches, doorSelfImports, exportNames } from "../../../../packag
 import * as actionRecords from "./action-records.js";
 import * as consolidationHook from "./consolidation-hook.js";
 import * as currentConversation from "./current-conversation.js";
+import * as dayRecords from "./day-records.js";
 import * as debugLog from "./debug-log.js";
 import * as distillerRegistration from "./distiller-registration.js";
 import * as embeddingDrain from "./embedding/embedding-drain.js";
@@ -35,6 +36,7 @@ describe("memory door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
       "ConsolidationHook",
+      "DayRecords",
       "DumbTailProvider",
       "ENGINE_PLACE",
       "EmbeddingDrain",
@@ -56,6 +58,7 @@ describe("memory door", () => {
       "WriteGate",
       "buildEmbeddingProvider",
       "buildMemoryProvider",
+      "createSummaryModel",
       "currentConversationId",
       "memDebug",
       "memoryIdleMsFromEnv",
@@ -71,6 +74,7 @@ describe("memory door", () => {
       actionRecords,
       consolidationHook,
       currentConversation,
+      dayRecords,
       debugLog,
       distillerRegistration,
       embeddingDrain,

@@ -35,8 +35,14 @@ export function makePaletteDraggable(palette: Pick<Palette, "root" | "input">, d
         if (deps.open()) deps.dropped({ x, y });
       },
     });
-    handle.addEventListener("pointerup", (e) => {
-      if (e.button === 0 && !(e.target as Element | null)?.closest("button")) palette.input.focus();
+    let pressed = false;
+    window.addEventListener("pointerdown", (e) => {
+      const at = e.target as Element | null;
+      pressed = e.button === 0 && at !== null && handle.contains(at) && at.closest("button") === null;
+    }, true);
+    handle.addEventListener("pointerup", () => {
+      if (pressed) palette.input.focus();
+      pressed = false;
     });
   }
 }

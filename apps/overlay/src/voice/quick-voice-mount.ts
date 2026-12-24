@@ -54,8 +54,7 @@ import {
 import type { VoiceIndicatorState } from "./voice-controller.js";
 import { background } from "../lifecycle/background.js";
 
-const PALETTE_WIDTH = 750;
-const PALETTE_HEIGHT = 474;
+const PALETTE = { width: 750, height: 474 };
 
 export interface QuickVoiceOptions {
   voice(): MountedVoice | undefined;
@@ -174,7 +173,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let dropped: { on: Monitor; at: Point } | null = null;
   const placePalette = (m: Monitor | null): Promise<void> => {
     dropped = null;
-    return place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
+    return place(PALETTE, m === null ? null : centeredPosition(m, PALETTE.width, PALETTE.height));
   };
   const toPalette = async (m: Monitor | null): Promise<void> => {
     companion.el.hidden = true;
@@ -208,14 +207,16 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let ctucked: { x: number; y: number } | null = null;
   let home: Awaited<ReturnType<typeof currentMonitor>> = null;
   let abovePalette = false;
+  let orbPlace: OrbSpot["place"] = "above";
   const back = (): void => {
     if (cmode !== "parked") opts.orb?.standDown();
   };
   const spotOnScreen = async (on: Promise<Monitor | null>): Promise<OrbSpot | null> => {
     const m = await on;
     if (m === null || cmode !== "parked") return null;
-    const at = dropped !== null && sameMonitor(dropped.on, m) ? dropped.at : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
-    const p = { ...at, width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
+    if (dropped !== null && !sameMonitor(dropped.on, m)) dropped = null;
+    const at = dropped?.at ?? centeredPosition(m, PALETTE.width, PALETTE.height);
+    const p = { ...at, ...PALETTE };
     if (home !== null && !sameMonitor(m, home)) {
       home = m;
       abovePalette = true;
@@ -224,6 +225,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       ctucked = ctucked && moved.tucked;
     }
     const spot = abovePalette ? orbAbovePalette(p) : parkedSpot(ctucked ?? cplaced, ctucked !== null, p);
+    orbPlace = spot.place;
     return { ...spot, pose: companion.presence.pose() };
   };
   const expandPalette = async (on: Promise<Monitor | null>): Promise<void> => {
@@ -329,9 +331,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         {
           const on = activeMonitor();
           abovePalette = false;
+          dropped = null;
           const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
-          queue(async () => { await standing; });
-          queue(() => expandPalette(on));
+          queue(async () => { await standing; await expandPalette(on); });
         }
         return;
     }
@@ -391,8 +393,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const pref = opts.pill();
           pill.dataset["style"] = pref.style;
           setLayout(true);
-          const fallback = { x: 0, y: 0, ...pillRectSize(pref.style) };
-          const r = m !== null ? pillRect(m, pref) : fallback;
+          const r = m !== null ? pillRect(m, pref) : { x: 0, y: 0, ...pillRectSize(pref.style) };
           placed = { x: r.x, y: r.y };
           await place(r, m === null ? null : r);
           await win.show();
@@ -446,8 +447,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   makeWindowDraggable(pill, {
     position: () => Promise.resolve(pill.hidden ? null : { ...placed }),
     moveTo: (x, y) => {
-      if (pill.hidden) return;
-      void win.setPosition(new LogicalPosition(x, y)).catch(() => {});
+      if (!pill.hidden) void win.setPosition(new LogicalPosition(x, y)).catch(() => {});
     },
     moved: (x, y) => {
       if (pill.hidden) return;
@@ -468,8 +468,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   makeWindowDraggable(companion.el, {
     position: () => Promise.resolve(companion.el.hidden ? null : { ...(ctucked ?? cplaced) }),
     moveTo: (x, y) => {
-      if (companion.el.hidden) return;
-      void win.setPosition(new LogicalPosition(x, y)).catch(() => {});
+      if (!companion.el.hidden) void win.setPosition(new LogicalPosition(x, y)).catch(() => {});
     },
     moved: (x, y) => {
       if (companion.el.hidden) return;
@@ -571,7 +570,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     paletteDropped(at) {
       const on = activeMonitor();
       const spot = serial(async () => {
-        dropped = await on.then((m) => m && { on: m, at });
+        const m = await on;
+        if (cmode !== "parked" || m === null) return null;
+        dropped = { on: m, at };
+        abovePalette ||= orbPlace === "above";
         return spotOnScreen(on);
       });
       if (cmode === "parked") background(opts.orb?.standIn(spot), "voice/quick-voice-mount");

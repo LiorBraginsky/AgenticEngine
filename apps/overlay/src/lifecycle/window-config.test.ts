@@ -54,7 +54,7 @@ test("a window of one task may only show, close, focus, place and size itself", 
   expect(rights.permissions.toSorted()).toEqual(["core:default", ...["close", "set-focus", "set-position", "set-size", "show"].map((p) => `core:window:allow-${p}`)]);
 });
 
-test("a window that floats is on every Space: Mission Control does not show it, so nobody could carry it to another one", () => {
+test("a window that floats asks to be on all Spaces: Mission Control does not show it, so nobody could carry it to another one", () => {
   const floating = conf.app.windows.filter((w) => w.alwaysOnTop === true);
   expect(floating.map((w) => w.label)).toEqual(["main", "widget", "orb", "tasks"]);
   expect(floating.filter((w) => w.visibleOnAllWorkspaces !== true)).toEqual([]);

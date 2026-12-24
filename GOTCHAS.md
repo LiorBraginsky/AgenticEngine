@@ -55,7 +55,7 @@ item takes the next free number, and a removed number is never reused.
 59. WebKit keeps at most 16 live WebGL contexts and drops the oldest. All avatars share one renderer (`apps/overlay/src/presence/avatar/stage.ts`); free every context you create.
 60. macOS ties the Microphone and Accessibility grants to the app's signature. An ad-hoc build gets a new one every time and loses them; `scripts/mac-signing-setup.sh` makes a stable one.
 61. `security -i` cuts a command line at 4096 bytes and may exit 0 when the command failed: cap the line and read the item back. `security add-generic-password -w` without a value ignores stdin and prompts on the terminal.
-62. macOS hides a window above the normal level (`alwaysOnTop`) from Mission Control, so nobody can carry it to another Space. Every floating window sets `visibleOnAllWorkspaces` and is on all of them.
+62. macOS hides a window above the normal level (`alwaysOnTop`) from Mission Control, so nobody can carry it to another Space. Every floating window sets `visibleOnAllWorkspaces` and is on all of them, except perhaps over another app in full screen: that is not checked.
 
 ## Resolved (kept because code comments cite them)
 31. The Origin header is spoofable, so a local non-browser client could reach the Engine. Fixed: per-install token on the WebSockets and on every HTTP route but the OAuth callback (ADR-0013; route table in `packages/contracts`).

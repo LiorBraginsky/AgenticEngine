@@ -11,6 +11,7 @@ import {
   type RouteSpec,
   type SurfaceId,
   type SurfacePolicy,
+  type SwitchableSurfaceId,
 } from "@agentic/contracts";
 import { preflightResponse, withCors } from "./cors.js";
 import { isOriginAllowed } from "./origin.js";
@@ -52,7 +53,9 @@ export interface SocketSurfaceBinding<D> {
   };
 }
 
-export type Bindings<D> = { readonly [S in HttpSurfaceId]: HttpSurfaceBinding<S> } & { readonly socket: SocketSurfaceBinding<D> };
+export type Bindings<D> = { readonly [S in Exclude<HttpSurfaceId, SwitchableSurfaceId>]: HttpSurfaceBinding<S> } & {
+  readonly [S in SwitchableSurfaceId]?: HttpSurfaceBinding<S>;
+} & { readonly socket: SocketSurfaceBinding<D> };
 
 export class Upgrade<D> {
   constructor(
@@ -149,7 +152,7 @@ type LooseHttpBinding = { readonly routes: Readonly<Record<string, HttpBinding>>
 
 const handlerOf = (b: HttpBinding): Handler => (typeof b === "function" ? b : b.handle);
 
-async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, verifier: TokenVerifier, req: Request, url: URL, hostPort: number | undefined): Promise<Response> {
+async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding | undefined, verifier: TokenVerifier, req: Request, url: URL, hostPort: number | undefined): Promise<Response> {
   const policy = SURFACES[surface];
   const { quirks } = policy;
   if (hostPort !== undefined && !hostOk(req, hostPort)) return refuse(policy.refusals.host);
@@ -157,7 +160,7 @@ async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, ver
   const path = quirks.segmentPaths ? segmentPath(url.pathname) : url.pathname;
 
   const tokenless = compiled.find((c) => c.route.auth === "oauth-state" && c.re.test(path));
-  if (tokenless) {
+  if (tokenless && binding) {
     const hit = match([tokenless], req.method, path);
     if (hit) return handlerOf(binding.routes[hit.route.id]!)(req, { url, params: hit.params });
     if (quirks.tokenlessWrongMethod) return refuse(quirks.tokenlessWrongMethod);
@@ -174,6 +177,7 @@ async function answerHttp(surface: HttpSurfaceId, binding: LooseHttpBinding, ver
     return stamp(refuse(policy.refusals.token));
   }
 
+  if (!binding) return stamp(refuse(policy.refusals.off ?? SURFACES.socket.refusals.off));
   const bound = hit ? binding.routes[hit.route.id] : undefined;
   if (!bound) return stamp(await binding.fallback(req, { url, pathKnown: compiled.some((c) => c.re.test(path)) }));
   const ctx: RouteContext = { url, params: hit?.params ?? {} };
@@ -222,7 +226,10 @@ function urlOf(req: Request): URL | undefined {
 }
 
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
-  for (const s of CLAIM_ORDER) assertBound(s, bindings[s].routes);
+  for (const s of CLAIM_ORDER) {
+    const binding = bindings[s];
+    if (binding || s === "socket" || SURFACES[s].refusals.off === undefined) assertBound(s, binding?.routes ?? {});
+  }
   return {
     handle(req, opts) {
       const url = opts.url ?? urlOf(req);

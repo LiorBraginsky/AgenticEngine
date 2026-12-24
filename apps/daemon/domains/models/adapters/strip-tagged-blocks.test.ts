@@ -23,6 +23,19 @@ test("a tool_call block mid-text is removed", async () => {
   expect((await run(["Sure. <tool_call>{\"name\":\"memory_search\"}</tool_call>Done."])).text).toBe("Sure. Done.");
 });
 
+test("an answer that lost a tool call is not a finished one", async () => {
+  const other: ModelEvent = { ...DONE, stopReason: "other" };
+  expect((await run(["Let me look.\n<tool_call>{\"name\":\"memory_search\"}</tool_call>"], [DONE])).events.at(-1)).toStrictEqual(other);
+  expect((await run(["Let me look.\n<tool_ca", "ll>{\"name\""], [DONE])).events.at(-1)).toStrictEqual(other);
+});
+
+test("the stop reason stays when a real tool call came too, or only thinking was removed", async () => {
+  const call: ModelEvent = { type: "tool_call", call: { id: "c1", name: "memory_search", input: {} } };
+  const used: ModelEvent = { ...DONE, stopReason: "tool_use" };
+  expect((await run(["<tool_call>{}</tool_call>"], [call, used])).events.at(-1)).toStrictEqual(used);
+  expect((await run(["<think>I could <tool_call>x</tool_call></think>Hi"], [DONE])).events.at(-1)).toStrictEqual(DONE);
+});
+
 test("a plain '<' and other tags stay", async () => {
   expect((await run(["a < b and <b>bold</b>"])).text).toBe("a < b and <b>bold</b>");
 });

@@ -791,3 +791,54 @@ test("a local model that does not answer is away, by the name of its connection;
     expect(t.runner.awayFrom(id)).toBeUndefined();
   }
 });
+
+test("a message that comes while the tools are loading is counted when they are chosen", async () => {
+  const seen: number[] = [];
+  const t = setup([text("the report")], {
+    tools: (task) => {
+      seen.push(t.store.steps(task.id).length);
+      if (seen.length === 1) t.runner.message(task.id, { text: "use mail" });
+      return [];
+    },
+  });
+  expect((await t.settled(t.start())).status).toBe("done");
+  expect(seen).toStrictEqual([1, 2]);
+  expect(t.requests).toHaveLength(1);
+});
+
+test("a step cut off by a restart does not wait for its tool that is away", async () => {
+  let running = false;
+  const cut = tool("read", untilAborted("late", () => { running = true; }));
+  const t = setup([call("read"), text("the report")], { tools: () => [cut] });
+  const id = t.start();
+  await until(() => running);
+  await t.runner.close();
+  const next = new TaskRunner({ ...t.options, tools: () => [], toolAway: () => "Mail" });
+  closers.push(() => next.close());
+  next.recover();
+  expect((await t.settled(id)).status).toBe("done");
+  expect([t.store.step(id, 3)!.status, t.naps]).toStrictEqual(["unknown", []]);
+});
+
+test("a tool given up is waited for again after a new answer of the model, and after the person continues the task", async () => {
+  const waited = 1_355_000;
+  const total = (naps: number[]): number => naps.reduce((a, b) => a + b, 0);
+  const again = setup([call("gone"), call("gone"), text("the report")], { tools: () => [], toolAway: () => "Mail" });
+  await again.settled(again.start());
+  expect(total(again.naps)).toBe(2 * waited);
+
+  let stopped = false;
+  const both: ModelEvent[] = [...call("gone").slice(0, 1), ...call("gone")];
+  const t = setup([both, text("the report")], {
+    tools: (task) => {
+      if (!stopped && t.store.step(task.id, 3)?.status === "done") stopped = t.runner.stop(task.id);
+      return [];
+    },
+    toolAway: () => "Mail",
+  });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("stopped");
+  expect(t.runner.resume(id)).toBe(true);
+  expect((await t.settled(id)).status).toBe("done");
+  expect(total(t.naps)).toBe(2 * waited);
+});

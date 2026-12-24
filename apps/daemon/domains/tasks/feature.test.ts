@@ -91,7 +91,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     return (await handle(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) }), { params: { id }, url: new URL("http://127.0.0.1/") })).status;
   };
   const offered = (i: number): string[] => requests.map((r) => r.tools!.map((t) => t.name).filter((n) => n.startsWith("mail__")))[i]!;
-  return { id, store, tasks, requests, lists, calls, until, post, offered, ended: () => until("the end", () => store.task(id)!.status !== "working") };
+  return { id, db, store, tasks, requests, lists, calls, until, post, offered, ended: () => until("the end", () => store.task(id)!.status !== "working") };
 }
 
 test("a local model is told which connector tools did not fit; it may call one, and the person's words or a use bring one in", async () => {
@@ -105,6 +105,15 @@ test("a local model is told which connector tools did not fit; it may call one, 
   expect(await t.post("tasks.message", { text: "now mail__kilo" })).toBe(200);
   await t.until("the second answer", () => t.requests.length === 3);
   expect(t.offered(2)).toStrictEqual(["mail__alpha", "mail__bravo", "mail__charlie", "mail__delta", "mail__kilo", "mail__lima"]);
+});
+
+test("a model that turned out to have less room gets fewer connector tools", async () => {
+  const t = setup([say("one"), say("two")], "write");
+  await t.ended();
+  t.db.query("UPDATE tasks SET context_chars = 12000").run();
+  expect(await t.post("tasks.message", { text: "more" })).toBe(200);
+  await t.until("the second answer", () => t.requests.length === 2);
+  expect([t.offered(0).length, t.offered(1).length]).toStrictEqual([6, 3]);
 });
 
 test("a step with a tool of Engine does not ask the connectors", async () => {

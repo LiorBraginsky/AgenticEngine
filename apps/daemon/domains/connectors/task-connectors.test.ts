@@ -113,6 +113,7 @@ test("a connector that did not connect once is not waited for again, and its too
   expect(await first).toStrictEqual([]);
   expect(await tasks.list(never)).toStrictEqual([]);
   const forCall = tasks.list(never, "fixture__get_weather");
+  for (let i = 0; i < 20; i++) await Promise.resolve();
   ready = true;
   waits[2]!.resolve(true);
   expect(await forCall).toHaveLength(1);

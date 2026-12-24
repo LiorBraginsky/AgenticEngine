@@ -78,13 +78,16 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
 
   function flip(model: MyModel): void {
     const on = !listed(model.ref);
+    if (waiting.size === 0) said.hidden = true;
     waiting.set(model.ref, on);
     list?.refresh();
     tail = tail.then(async () => {
       const r = await listModel(deps.api, model, on);
       if (waiting.get(model.ref) === on) waiting.delete(model.ref);
-      said.hidden = r.kind === "ok";
-      said.textContent = r.kind === "ok" ? "" : r.text;
+      if (r.kind === "failed") {
+        said.hidden = false;
+        said.textContent = r.text;
+      }
       deps.onChange(r);
       list?.refresh();
     });

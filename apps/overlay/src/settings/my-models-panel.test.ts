@@ -157,3 +157,17 @@ test("Add a model: a listed model of a person's own server is there too, with th
   expect(q(row(own)).getAttribute("aria-checked")).toBe("true");
   expect(host.textContent).toContain("To add a model from your own server");
 });
+
+test("after Done, a later save that worked does not hide the one that failed", async () => {
+  const e = fakeEngine(two());
+  await mount(e);
+  await click('[data-action="add"]');
+  const real = e.api.fetchFn;
+  let puts = 0;
+  e.api.fetchFn = (u, i) => (i?.method === "PUT" && ++puts === 1 ? Promise.resolve(new Response("", { status: 500 })) : real(u, i));
+  q(row(B)).click();
+  q(row(OURS)).click();
+  await click('[data-action="done"]');
+  expect(puts).toBe(2);
+  expect(q('[data-note="failed"]').textContent).toContain("unreachable");
+});

@@ -3,6 +3,7 @@ import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
+import { keepAllowed } from "./my-models.js";
 import { background } from "../lifecycle/background.js";
 
 export const SAVE_DELAY_CHOICE_MS = 0;
@@ -88,6 +89,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   const cb = {
     edit(mutate: (d: EngineSettings) => void, rerender = true): void {
       if (!draft) return;
+      if (view) keepAllowed(draft, view.settings);
       mutate(draft);
       ui.dirty = isDirty();
       if (!ui.dirty && (ui.issues.length || ui.toast?.kind === "error")) {

@@ -41,7 +41,7 @@ function remoteServer(s: EngineSettings, ref: string): EngineSettings["endpoints
   return server === undefined || isLoopbackUrl(server.baseUrl) ? undefined : server;
 }
 
-const entryFor = (s: EngineSettings, ref: string, name: string): MyModel => ({ ref, name: name.slice(0, 200), ...(remoteServer(s, ref)?.tools === true ? { tools: true } : {}) });
+export const entryFor = (s: EngineSettings, ref: string, name: string): MyModel => ({ ref, name: name.slice(0, 200), ...(remoteServer(s, ref)?.tools === true ? { tools: true } : {}) });
 
 export function problemOf(view: SettingsView, ref: string): string | undefined {
   const server = serverName(ref);
@@ -77,7 +77,22 @@ function keep(next: EngineSettings, list: MyModel[]): string | undefined {
   return undefined;
 }
 
+export function keepAllowed(s: EngineSettings, stored: EngineSettings): void {
+  const ref = s.models.brain;
+  if (ref === null || ref !== stored.models.brain || remoteServer(s, ref)?.tools !== true) return;
+  const list = s.myModels ?? [];
+  if (!list.some((m) => m.ref === ref)) keep(s, [...list, { ref, name: tail(ref), tools: true }]);
+}
+
+export function toolsLocked(s: EngineSettings, server: string): boolean {
+  const ep = s.endpoints[server];
+  return ep !== undefined && ep.tools !== true && !isLoopbackUrl(ep.baseUrl) && serverName(s.models.brain ?? "") !== server;
+}
+
 export function forgetTools(s: EngineSettings, server: string): void {
+  const talking = s.models.brain;
+  const now = talking !== null && serverName(talking) === server ? remoteServer(s, talking) : undefined;
+  if (now?.tools === true) now.tools = false;
   if (s.myModels === undefined) return;
   s.myModels = s.myModels.map((m) => (serverName(m.ref) === server ? { ref: m.ref, name: m.name } : m));
 }
@@ -120,9 +135,8 @@ export function limitTools(s: EngineSettings, before: EngineSettings): void {
   const server = ref === null ? undefined : remoteServer(s, ref);
   if (ref === null || server === undefined) return;
   const entry = s.myModels?.find((m) => m.ref === ref);
-  const changed = ref !== before.models.brain;
-  if (server.tools === true && (entry !== undefined || changed)) server.tools = entry?.tools === true;
-  else if (changed && entry?.tools === true) server.tools = true;
+  const allowed = entry !== undefined ? entry.tools === true : server.tools === true && ref === before.models.brain;
+  if (allowed !== (server.tools === true)) server.tools = allowed;
 }
 
 export function asksForTools(view: SettingsView): { server: string; on: boolean } | undefined {
@@ -197,8 +211,9 @@ export function allowTools(api: SettingsApiDeps, ref: string, on: boolean): Prom
   return change(api, (next, latest) => {
     if (talkingRef(latest) !== ref) return "The model in use has changed. Look again.";
     const full = keep(next, myModels(latest));
-    if (full === undefined) setTools(next, serverName(ref), on);
-    return full;
+    if (on && full !== undefined) return full;
+    setTools(next, serverName(ref), on);
+    return undefined;
   });
 }
 

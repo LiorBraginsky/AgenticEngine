@@ -1,6 +1,6 @@
 import { field, h, section, select, textInput, type Option } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
-import { forgetTools, renameServer, setTools } from "./my-models.js";
+import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
 import type { AgentChoice, EndpointProfile, EngineSettings, KeyState, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
@@ -123,6 +123,8 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
     );
     const tools = h("input", { attrs: { type: "checkbox", name: `endpoint-tools-${name}` } });
     tools.checked = ep.tools === true;
+    tools.disabled = toolsLocked(draft, name);
+    if (tools.disabled) tools.title = "Pick a model on this server first.";
     tools.addEventListener("change", () => cb.edit((d) => setTools(d, name, tools.checked)));
     const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "The model in use on this server can use tools" })]);
     const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;

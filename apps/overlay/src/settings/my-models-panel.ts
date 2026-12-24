@@ -131,8 +131,10 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       api: deps.api,
       view: () => view ?? start,
       onChange: (r) => {
+        const earlier = failed;
         take(r);
         if (adding === screen) failed = undefined;
+        else failed ??= earlier;
         draw();
       },
       onClose: () => {

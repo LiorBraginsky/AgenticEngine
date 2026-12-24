@@ -205,6 +205,17 @@ test("a sign-in that changes while the task gets ready is noticed before anythin
   expect(s.t.sent).toBe(0);
 });
 
+test("a sign-in that changes while the tools get ready holds back a search that was already asked for", async () => {
+  const s = setup();
+  s.t.consent = "sign-in-1";
+  s.t.onTools = () => { s.t.signInId = "sign-in-2"; };
+  const id = s.create();
+  s.store.addStep(id, { kind: "tool", status: "queued", name: "web_search", callId: "c", input: "{}" }, 2);
+  s.runner.wake(id);
+  await s.becomes(id, "waiting");
+  expect([s.t.toolRuns, s.t.sent]).toStrictEqual([0, 0]);
+});
+
 test("a restart starts a task whose question no longer applies", async () => {
   const s = setup();
   const id = await s.waiting();

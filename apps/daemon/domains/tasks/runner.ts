@@ -168,6 +168,7 @@ export class TaskRunner {
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
     const tool = (await this.opts.tools(task, signal)).find((t) => t.def.name === step.name);
     if (signal.aborted) return false;
+    if (this.planOf(task) !== "free") return true;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {

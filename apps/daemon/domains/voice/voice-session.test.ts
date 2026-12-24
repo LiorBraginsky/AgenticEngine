@@ -606,8 +606,8 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
-  async function openedInRussian(tap: ReplyTap) {
-    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["en", "pl", "uk"] }, tap);
+  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added }, tap);
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
     await t.flush();
     t.worker.heard = { text: "Джень добрый.", lang: "ru" };
@@ -643,6 +643,22 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     await tick();
     expect(t.worker.ttsTexts).toEqual(["Готово."]);
   });
+
+  for (const name of ["GitHub", "Claude Code", "Visual Studio Code"]) {
+    test(`a name in another script does not decide the opening's voice: ${name}`, async () => {
+      const tap = new ReplyTap();
+      const t = await openedInRussian(tap, ["en", "uk"]);
+      for (const word of `Готово. ${name} завершив рефакторинг і всі тести пройшли.`.split(" ")) {
+        tap.publish("o1", { type: "delta", text: `${word} ` });
+        await tick();
+      }
+      tap.publish("o1", { type: "round_end", toolUse: false });
+      tap.publish("o1", { type: "done" });
+      t.worker.finishTts();
+      await tick();
+      expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+    });
+  }
 
   test("an opening that nothing explains is spoken when its round ends", async () => {
     const tap = new ReplyTap();

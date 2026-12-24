@@ -46,6 +46,7 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
   zh: /[\p{Script=Han}]/u,
 };
 
+const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export function readableBy(text: string, lang: SpokenLang): boolean {
@@ -76,6 +77,7 @@ const CLEAR_LEAD = 0.5;
 const MAX_BORROWED = 1 / 3;
 const LONG_ENOUGH_WORDS = 12;
 const NEARLY_AS_LIKELY = 0.8;
+const MAX_NAME_WORDS = 3;
 
 export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
   const part = ownScriptText(text);
@@ -103,7 +105,11 @@ export function openingLang(opening: string, next: readonly string[], known: rea
 }
 
 export function awaitsLang(opening: string, next: string, known: readonly SpokenLang[]): boolean {
-  return possibleLangs(opening, known).length > 1 && toldLang(next, known) === undefined;
+  const possible = possibleLangs(opening, known);
+  if (possible.length < 2) return false;
+  const told = toldLang(next, known);
+  if (told === undefined) return true;
+  return !possible.includes(told) && wordsOf(next).length <= MAX_NAME_WORDS;
 }
 
 function toldLang(text: string, known: readonly SpokenLang[]): SpokenLang | undefined {
@@ -136,7 +142,7 @@ function borrows(own: readonly string[], lang: SpokenLang): boolean {
 }
 
 function restsOnOneWord(text: string, pool: readonly SpokenLang[], winner: SpokenLang, rival: SpokenLang): boolean {
-  const words = text.split(/\s+/u).filter((w) => letters(w).length > 0);
+  const words = wordsOf(text);
   if (words.length > LONG_ENOUGH_WORDS) return false;
   return words.some((_, i) => {
     const left = rank(words.filter((_w, j) => j !== i).join(" "), pool);

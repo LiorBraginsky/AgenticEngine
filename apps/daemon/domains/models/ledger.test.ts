@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UsageReply } from "@agentic/contracts";
 import { type Database, openDb } from "@agentic/kernel";
 import { complete } from "./complete.js";
 import { type ModelCaller, ModelLedger } from "./ledger.js";
@@ -187,5 +188,72 @@ describe("the database", () => {
     const ledger = new ModelLedger(db);
     expect((await complete(ledger.record(replies(PAID, DONE), TASK), REQ)).ok).toBe(true);
     expect(log.mock.calls[0]?.[0]).toBe("[model-ledger] off:");
+  });
+});
+
+describe("sums for Settings", () => {
+  const UNKNOWN_USAGE: ModelEvent = { type: "done", stopReason: "end", usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null } };
+
+  test("by model, kind of work and way of paying; what is not known is counted, never taken for zero", async () => {
+    const db = database();
+    let t = 0;
+    const ledger = new ModelLedger(db, () => (t += 1));
+    const run = (ref: ModelRef, caller: ModelCaller, ...events: ModelEvent[]) => complete(ledger.record(replies(ref, ...events), caller), REQ);
+    await run(PAID, TASK, DONE);
+    await run(PAID, TASK, DONE);
+    await run(PAID, TASK, UNKNOWN_USAGE);
+    await run(PAID, { activity: "conversation" }, UNKNOWN_USAGE);
+    await run(LOCAL, TASK, DONE);
+    await run(PLAN, TASK, DONE);
+    const usage = ledger.usage(0);
+    expect(UsageReply.parse(usage)).toStrictEqual(usage!);
+    expect(usage).toStrictEqual({
+      since: 1,
+      rows: [
+        { provider: "anthropic", model: "claude-haiku-5-5", endpoint: null, activity: "conversation", billing: "metered", calls: 1, tokens: { input: null, output: null, cacheRead: null, cacheWrite: null, unknownCalls: 1 }, cost: { usd: null, unknownCalls: 1 } },
+        { provider: "anthropic", model: "claude-haiku-5-5", endpoint: null, activity: "task", billing: "metered", calls: 3, tokens: { input: 2000, output: 400, cacheRead: 60, cacheWrite: 8, unknownCalls: 1 }, cost: { usd: 0.000402, unknownCalls: 1 } },
+        { provider: "chatgpt", model: "gpt-6.2-sol", endpoint: null, activity: "task", billing: "plan", calls: 1, tokens: { input: 1000, output: 200, cacheRead: 30, cacheWrite: 4, unknownCalls: 0 }, cost: { usd: null, unknownCalls: 0 } },
+        { provider: "openai-compat", model: "gemma4:e4b", endpoint: "ollama", activity: "task", billing: "local", calls: 1, tokens: { input: 1000, output: 200, cacheRead: 30, cacheWrite: 4, unknownCalls: 0 }, cost: { usd: 0, unknownCalls: 0 } },
+      ],
+    });
+  });
+
+  test("a call that is open, was cut off or told only a part is counted as unknown, and each endpoint has its own row", async () => {
+    const db = database();
+    const ledger = new ModelLedger(db);
+    const partly: ModelEvent = { type: "done", stopReason: "end", usage: { inputTokens: 5, outputTokens: 1, cacheReadTokens: null, cacheWriteTokens: null } };
+    await complete(ledger.record(replies(PAID, DONE), TASK), REQ);
+    await complete(ledger.record(replies(PAID, partly), TASK), REQ);
+    await complete(ledger.record(replies(PAID, { type: "error", kind: "unavailable", detail: "x" }), TASK), REQ);
+    const open = ledger.record(replies(PAID, { type: "text", delta: "a" }, DONE), TASK).stream(REQ)[Symbol.asyncIterator]();
+    await open.next();
+    expect(rows(db).map((r) => r["state"])).toStrictEqual(["done", "done", "broken", "open"]);
+    await complete(ledger.record(replies(LOCAL, DONE), TASK), REQ);
+    await complete(ledger.record(replies({ ...LOCAL, endpoint: "lmstudio" }, DONE), TASK), REQ);
+    const sums = ledger.usage(0)?.rows ?? [];
+    expect(sums.map((r) => [r.endpoint, r.calls])).toStrictEqual([[null, 4], ["lmstudio", 1], ["ollama", 1]]);
+    expect(sums[0]?.tokens).toStrictEqual({ input: 1005, output: 201, cacheRead: 30, cacheWrite: 4, unknownCalls: 3 });
+    expect(sums[0]?.cost).toStrictEqual({ usd: 0.000201, unknownCalls: 3 });
+    await open.return?.();
+  });
+
+  test("only calls that started in the asked time are summed, and the first call ever is still named", async () => {
+    let t = 0;
+    const ledger = new ModelLedger(database(), () => (t += 10));
+    for (let i = 0; i < 3; i++) await complete(ledger.record(replies(PAID, DONE), TASK), REQ);
+    expect(ledger.usage(30)?.rows.map((r) => r.calls)).toStrictEqual([2]);
+    expect(ledger.usage(1000)).toStrictEqual({ since: 10, rows: [] });
+    expect(new ModelLedger(database()).usage(0)).toStrictEqual({ since: null, rows: [] });
+  });
+
+  test("a ledger that is off has no sums to show", () => {
+    const db = database();
+    db.exec("PRAGMA user_version = 2");
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(new ModelLedger(db).usage(0)).toBeUndefined();
+    } finally {
+      said.mockRestore();
+    }
   });
 });

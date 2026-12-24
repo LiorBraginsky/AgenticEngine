@@ -60,6 +60,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.engine-models-remove": { path: "/settings/engine-models/remove", body: { model: "no-such-model" } },
   "settings.engine-models-add": { path: "/settings/engine-models/add", body: { repo: "nobody/none" } },
   "settings.model-catalog": { path: "/settings/model-catalog?q=x" },
+  "settings.usage": { path: "/settings/usage?from=0" },
   "settings.turns": { path: "/settings/turns" },
   "settings.rules": { path: "/settings/rules" },
   "settings.rules-answer": { path: "/settings/rules/answer", body: { id: crypto.randomUUID(), answer: "remove" } },

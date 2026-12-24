@@ -230,6 +230,7 @@ export function startDaemon(
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
+    usage: (from: number) => ledger.usage(from),
     voiceEnabled: () => voiceHub.enabled,
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,

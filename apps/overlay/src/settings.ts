@@ -15,6 +15,7 @@ import { mountTasksMode } from "./settings/tasks-mode.js";
 import { mountWhoPanel } from "./settings/who-panel.js";
 import { loadVoiceModels } from "./settings/api.js";
 import { mountTabs, TABS } from "./settings/tabs.js";
+import { mountUsagePanel } from "./settings/usage-panel.js";
 import { mountAbout } from "./settings/about.js";
 import { mountReset } from "./settings/reset.js";
 import { mountRulesPanel } from "./rules/settings-panel.js";
@@ -38,10 +39,14 @@ async function main(): Promise<void> {
   const mainEl = document.getElementById("settings-main");
   const side = document.getElementById("settings-sidebar");
   const title = document.getElementById("settings-title");
+  let usage: ReturnType<typeof mountUsagePanel> | undefined;
   const tabs = mainEl && side
     ? mountTabs(side, mainEl, {
         storage: localStorage,
-        onChange: (id) => { if (title) title.textContent = TABS.find((t) => t.id === id)?.label ?? ""; },
+        onChange: (id) => {
+          if (title) title.textContent = TABS.find((t) => t.id === id)?.label ?? "";
+          if (id === "usage") background(usage?.refresh(), "settings");
+        },
       })
     : null;
   const showConn = (c: ConnState): void => {
@@ -150,6 +155,11 @@ async function main(): Promise<void> {
   const rulesRoot = document.getElementById("rules-root");
   const rules = rulesRoot ? mountRulesPanel(rulesRoot, whoApi) : null;
   background(rules?.refresh(), "settings");
+  const usageRoot = document.getElementById("usage-root");
+  const usagePeriod = document.getElementById("usage-period");
+  if (usageRoot && usagePeriod) usage = mountUsagePanel(usageRoot, { api: whoApi, period: usagePeriod });
+  const refreshUsage = (): void => { if (tabs?.current() === "usage") background(usage?.refresh(), "settings"); };
+  refreshUsage();
   const afterLoad = (): void => {
     const d = controller.draft();
     if (!d) return;
@@ -175,6 +185,7 @@ async function main(): Promise<void> {
     background(tasksMode?.refresh(), "settings");
     background(tasksAwake.refresh(), "settings");
     background(rules?.refresh(), "settings");
+    refreshUsage();
   });
 }
 

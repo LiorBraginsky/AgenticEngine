@@ -24,13 +24,15 @@ const VENDORS: Record<string, string> = {
   "openai-compat": "local / custom server",
 };
 
+export const vendorName = (vendor: string): string => VENDORS[vendor] ?? vendor;
+
 export function brainLabel(ref: string | null): string {
   if (ref === null) return "?";
   const i = ref.indexOf(":");
   if (i < 0) return ref;
   const vendor = ref.slice(0, i);
   const rest = ref.slice(i + 1);
-  return `${rest} (${VENDORS[vendor] ?? vendor})`;
+  return `${rest} (${vendorName(vendor)})`;
 }
 
 export function answererText(who: TurnsView["whoAnswers"]): { text: string; alarm: boolean } {

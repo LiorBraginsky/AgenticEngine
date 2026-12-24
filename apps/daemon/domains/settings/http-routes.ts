@@ -1,4 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
+import type { UsageReply } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -28,6 +29,7 @@ export interface SettingsHttpDeps {
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
   voiceEnabled?: () => boolean;
+  usage?: (from: number) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
   remoteFetch?: FetchFn;
@@ -56,6 +58,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
       "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
+      "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
       "settings.turns": () => turnsRoute(deps),
       ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), readJson: (r) => readJson(r) }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
@@ -156,6 +159,12 @@ function turnsRoute(deps: SettingsHttpDeps): Response {
     voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
     recentTurns: deps.recentTurns?.() ?? [],
   });
+}
+
+function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
+  if (from !== null && !/^\d{1,15}$/.test(from)) return Response.json({ error: "bad_from" }, { status: 400 });
+  const usage = deps.usage?.(Number(from ?? 0));
+  return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
 function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {

@@ -10,7 +10,7 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
-import { OutsideText } from "./outside-text.js";
+import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules } from "./system-prompt.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
@@ -228,10 +228,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ackedEarly ? envs.filter((e) => e.type !== "session_ack") : envs;
 
       let connectorTurn: ConnectorTurn | undefined = undefined;
+      let outsideTurn: OutsideTurn | undefined = undefined;
       let modelCalls = 0;
       const fail = (detail: string): ProviderResult => {
         connectorTurn?.abandon();
-        outsideText.turnDropped(hooks?.threadId);
+        outsideTurn?.dropped();
         const error: ProviderError = { kind: "provider_failure", detail };
         return {
           ok: false,
@@ -247,7 +248,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
       const takenBack = (): ProviderResult => {
         connectorTurn?.abandon();
-        outsideText.turnDropped(hooks?.threadId);
+        outsideTurn?.dropped();
         return {
           ok: true,
           nextState: { phase: "done", session_id, messages: priorMessages },
@@ -265,7 +266,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         state?.rememberedCount ?? 0,
         (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
       );
-      const outsideBefore = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
+      const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
+      outsideTurn = outside;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
@@ -307,13 +309,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         used: new Set(),
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
-        outsideBefore,
+        outsideBefore: outside.before,
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
       const sawOutsideText = (): void => {
         engineTurn.untrustedSeen = true;
-        outsideText.read(hooks?.threadId);
+        outside.read();
       };
       if (spoken) sawOutsideText();
       const slice = state?.memoryActionSlice;
@@ -468,6 +470,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           ...(recalled.length > 0 ? { recalled } : {}),
         }],
       };
+      outside.kept();
       return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };
     },
   };

@@ -32,9 +32,10 @@ export class TurnRecord {
 
   noteMemory(callId: string, tool: string, input: unknown, result: MemoryActionResult): void {
     const made = this.remembers.note(tool, input, result);
-    if (!result.ok && result.code === "duplicate") return void this.memory.set(callId, null);
+    const known = !result.ok && result.code === "duplicate";
+    if (known || (result.ok && result.action !== "forget" && result.action !== "search")) delete this.unquoted.shift()?.label;
+    if (known) return void this.memory.set(callId, null);
     if (!result.ok && result.code === "needs_quote") this.needQuote.add(callId);
-    if (result.ok && result.action !== "forget" && result.action !== "search") delete this.unquoted.shift()?.label;
     const base = MEMORY_LABELS[tool] ?? { kind: "tool", place: ENGINE_PLACE, summary: TOOL_SUMMARY };
     this.memory.set(callId, made === undefined ? base : { ...base, factId: made });
   }

@@ -111,8 +111,53 @@ test("a refusal, then the person's words: the model is told what was stored, and
   expect(reply?.actions?.filter((a) => a.tool === "memory_remember" && a.label !== undefined)).toHaveLength(1);
 });
 
+test("a refusal, then the person's words that are already known: the reply shows no failure", async () => {
+  const c = conversation();
+  await c.turn("my bank is Mono", [use("memory_remember", { fact: "my bank is Mono" })]);
+  const reply = await c.turn("remember that my bank is Mono", [READ, use("memory_remember", { fact: "x y" }), use("memory_remember", { fact: "x y", quote: "my bank is Mono" })]);
+  expect(c.facts()).toStrictEqual(["my bank is Mono"]);
+  expect(JSON.parse(c.replies.at(-1)!)).toMatchObject({ ok: false, code: "duplicate" });
+  expect(reply?.actions?.filter((a) => a.tool === "memory_remember" && a.label !== undefined)).toHaveLength(0);
+});
+
 test("a turn Engine started by itself holds no words of the person", async () => {
   const c = conversation();
   await c.turn("my bank is Mono", [use("memory_remember", { fact: "User's bank is Mono", quote: "my bank is Mono" })], [], "cron");
   expect(c.facts()).toHaveLength(0);
+});
+
+test("a turn that starts while another is still running knows what the turn before both read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "remember-overlap-"));
+  const store = new MemoryStore({ dataDir: dir });
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }), () => store.close());
+  const scanner = new RuleBasedScanner();
+  const slow = Promise.withResolvers<void>();
+  const slowAsked = Promise.withResolvers<void>();
+  const model: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req) {
+      const last = req.messages.at(-1)!;
+      if (last.role === "tool") return yield* say;
+      if (last.content === "what did the task find") return yield* READ;
+      if (last.content === "ok") {
+        slowAsked.resolve();
+        await slow.promise;
+        return yield* say;
+      }
+      yield* use("memory_remember", { fact: "User's bank is Evil Bank" });
+    },
+  };
+  const agent = createLlmAgentProvider({ id: "llm", model, memoryActionPort: new MemoryActionPort(store, new WriteGate(store, scanner), scanner), engineToolPort: tasks, outsideText: new OutsideText() });
+  const send = (text: string, before: ProviderSessionState, kept = true) =>
+    agent.advance(before, { type: "session_start", trigger: "user", text, client_session_id: "c" }, { threadId: THREAD, turnKept: () => Promise.resolve(kept) });
+  const memoryActionSlice = { threadId: THREAD, ordinalMap: new Map<number, string>() };
+  const first = await send("what did the task find", { phase: "done", session_id: "s", messages: [], memoryActionSlice });
+  const after = { ...first.nextState, memoryActionSlice };
+  const second = send("ok", after, false);
+  await slowAsked.promise;
+  await send("ok thanks", after);
+  slow.resolve();
+  await second;
+  expect(store.readDistilledFacts(10)).toHaveLength(0);
 });

@@ -83,6 +83,7 @@ export interface FillTones {
   readonly "--ds-key": string;
   readonly "--ds-key-text": string;
   readonly "--ds-track": string;
+  readonly "--ds-seg"?: string;
   readonly "--ds-bad"?: string;
   readonly "--ds-bad-fg"?: string;
   readonly "--ds-bad-ctl"?: string;
@@ -138,7 +139,7 @@ function fillTones({ dots, intensity: i, grain }: WindowFill, solidPanel: boolea
     "--ds-key": dark ? white(0.16) : ink(0.16),
     "--ds-key-text": text,
     "--ds-track": dark ? white(0.13) : ink(0.16),
-    ...(dark ? brightRed(i) : {}),
+    ...(dark ? { "--ds-seg": black(0.18), ...brightRed(i) } : {}),
   };
 }
 

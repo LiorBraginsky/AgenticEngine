@@ -1,5 +1,5 @@
 import { loadSettings, type SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels } from "./local-servers.js";
 
@@ -32,7 +32,7 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
   });
   panelEl = panel.el;
   el.hidden = true;
-  el.replaceChildren(h("h2", { className: "card-title", text: "Models on this Mac" }), h("div", { className: "card-body" }, [panel.el, others]));
+  el.replaceChildren(heading("Models on this Mac"), h("div", { className: "card-body" }, [panel.el, others]));
 
   async function listOthers(): Promise<void> {
     const mine = ++run;

@@ -1,4 +1,4 @@
-import { field, section, select } from "./dom.js";
+import { choice, field, section, select } from "./dom.js";
 import { DEFAULT_APPEARANCE, PILL_POSITIONS, PILL_STYLES, THEMES, parseAppearance, type PillPosition, type PillStyle, type Theme } from "../appearance/prefs.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -13,7 +13,7 @@ const POSITION_LABELS: Record<PillPosition, string> = {
   "bottom-left": "Bottom left",
   custom: "Where I dragged it",
 };
-const STYLE_LABELS: Record<PillStyle, string> = { captions: "With text (two lines)", compact: "Compact (one line)" };
+const STYLE_LABELS: Record<PillStyle, string> = { captions: "Two lines", compact: "One line" };
 
 export const PILL_DRAG_HINT = "Drag the pill to put it anywhere; it stays there.";
 
@@ -28,8 +28,8 @@ function edit(cb: Callbacks, mutate: (a: NonNullable<EngineSettings["appearance"
 export function lookSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const a = parseAppearance(draft.appearance);
   const themes = view.catalog.themes ?? [...THEMES];
-  const theme = select("theme", themes.map((t) => ({ value: t, label: THEME_LABELS[t] })), a.theme, (v) =>
-    edit(cb, (x) => { x.theme = v as Theme; }),
+  const theme = choice("theme", "Theme", themes.map((t) => ({ value: t, label: THEME_LABELS[t] })), a.theme, (v) =>
+    edit(cb, (x) => { x.theme = v; }),
   );
   return section("look", "Look", [field("Theme", theme, "For Settings, the palette and the voice pill.")]);
 }
@@ -41,11 +41,11 @@ export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callb
     edit(cb, (x) => { x.pill.position = v as PillPosition; }),
   );
   const styles = view.catalog.pillStyles ?? [...PILL_STYLES];
-  const style = select("pill-style", styles.map((s) => ({ value: s, label: STYLE_LABELS[s] })), a.pill.style, (v) =>
-    edit(cb, (x) => { x.pill.style = v as PillStyle; }),
+  const style = choice("pill-style", "Text", styles.map((s) => ({ value: s, label: STYLE_LABELS[s] })), a.pill.style, (v) =>
+    edit(cb, (x) => { x.pill.style = v; }),
   );
   return section("pill", "Voice pill", [
     field("Position", position, PILL_DRAG_HINT),
-    field("Style", style, "Shows what you say, what Engine does, and its answer."),
+    field("Text", style, "Shows what you say, what Engine does, and its answer."),
   ]);
 }

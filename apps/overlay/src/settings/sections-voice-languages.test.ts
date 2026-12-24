@@ -29,7 +29,7 @@ function mount(draft: EngineSettings, voiceModels?: readonly VoiceModel[]) {
 
 const values = (s: HTMLSelectElement | null) => [...(s?.options ?? [])].map((o) => o.value);
 
-const rowsOf = (h: HTMLElement) => [...h.querySelectorAll<HTMLSelectElement>("select[name^=tts-]")].map((x) => x.name);
+const rowsOf = (h: HTMLElement) => [...h.querySelectorAll<HTMLSelectElement>("select[name^=tts-]")].map((x) => x.name).sort((a, b) => Number(a === "tts-add") - Number(b === "tts-add"));
 
 test("English alone by default: no other language has a row until the user adds it", () => {
   const s = sampleView().settings;

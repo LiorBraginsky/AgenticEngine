@@ -1,4 +1,4 @@
-import { field, h, section, select, textInput } from "./dom.js";
+import { choice, field, h, heading, section, select, textInput, yesNo } from "./dom.js";
 import { button } from "../ui/ds.js";
 import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
@@ -55,12 +55,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.replyLanguage,
     (v) => cb.edit((d) => { d.voice.replyLanguage = v as ReplyLanguage; }),
   );
-  const enabled = select(
-    "voice-enabled",
-    [{ value: "off", label: "Off" }, { value: "on", label: "On" }],
-    draft.voice.enabled ? "on" : "off",
-    (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
-  );
+  const enabled = yesNo("voice-enabled", draft.voice.enabled, (on) => cb.edit((d) => { d.voice.enabled = on; }));
   const voiceRows = shown.flatMap((lang) => {
     const slot = cb.voiceFallback?.(lang);
     const withSlot = (row: HTMLElement): HTMLElement[] => (slot === undefined ? [row] : [row, slot]);
@@ -85,6 +80,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
       if (lang !== undefined) cb.edit((d) => { d.voice.tts.languages[lang] = LANGUAGE_PACKS[lang].tts; });
     },
   );
+  add?.setAttribute("aria-label", "Add a language");
   return section("voice", "Voice", [
     field("Voice conversation", enabled, VOICE_ENABLED_NOTE),
     field("Reply language", reply),
@@ -92,30 +88,28 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     field("Listens with", sttSelect),
     modelDetails(listener, draft.voice.stt === sttBest),
     deaf.length === 0 ? null : h("p", { className: "hint", attrs: { "data-note": "unheard" }, text: `This model does not hear ${deaf.map((l) => LANGUAGE_PACKS[l].english).join(", ")}.` }),
-    h("h3", { className: "subhead", text: "Speaks with" }),
+    heading("Speaks with", add),
     h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
     ...voiceRows,
-    add,
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
   ]);
 }
 
-const PRESENCE_LABELS: Partial<Record<PresenceMode, string>> = {
+const PRESENCE_LABELS: Record<PresenceMode, string> = {
   orb: "Orb",
-  "voice-only": "Voice only (nothing on screen)",
+  "voice-only": "Voice only",
+  character: "Character",
 };
 
 export function presenceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const options = view.catalog.presenceModes.flatMap((m) => {
-    const label = PRESENCE_LABELS[m];
-    return label === undefined ? [] : [{ value: m, label }];
-  });
+  const options = view.catalog.presenceModes.filter((m) => m !== "character").map((m): { value: PresenceMode; label: string } => ({ value: m, label: PRESENCE_LABELS[m] }));
   const stored = draft.presence.mode;
   if (!options.some((o) => o.value === stored)) {
-    options.push({ value: stored, label: stored === "character" ? "Character (removed, shows as Orb)" : stored });
+    options.push({ value: stored, label: PRESENCE_LABELS[stored] });
   }
-  const mode = select("presence-mode", options, draft.presence.mode, (v) => cb.edit((d) => { d.presence.mode = v as PresenceMode; }));
-  return section("presence", "Presence", [field("How Engine appears", mode)]);
+  const mode = choice("presence-mode", "How Engine appears", options, stored, (v) => cb.edit((d) => { d.presence.mode = v; }));
+  const note = stored === "character" ? "Character was removed and shows as the orb." : "Voice only shows nothing on the screen.";
+  return section("presence", "Presence", [field("How Engine appears", mode, note)]);
 }
 
 const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
@@ -128,8 +122,8 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
   const rows = PERMISSIONS.map((p) =>
     field(
       p.label,
-      select(p.key, view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] })), draft.proactivity[p.key], (v) =>
-        cb.edit((d) => { d.proactivity[p.key] = v as Permission; }),
+      choice(p.key, p.label, view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] })), draft.proactivity[p.key], (v) =>
+        cb.edit((d) => { d.proactivity[p.key] = v; }),
       ),
       p.hint,
     ),
@@ -138,12 +132,9 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
   const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.end = v; }, false), "time");
-  const place = select(
-    "private-place",
-    [{ value: "no", label: "No" }, { value: "yes", label: "Yes, I can be heard here" }],
-    draft.proactivity.privatePlace ? "yes" : "no",
-    (v) => cb.edit((d) => { d.proactivity.privatePlace = v === "yes"; }),
-  );
+  start.setAttribute("aria-label", "Quiet hours from");
+  end.setAttribute("aria-label", "Quiet hours to");
+  const place = yesNo("private-place", draft.proactivity.privatePlace, (on) => cb.edit((d) => { d.proactivity.privatePlace = on; }));
   return section("proactivity", "What Engine does on its own", [
     ...rows,
     field("Quiet hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours. No setting overrides that."),

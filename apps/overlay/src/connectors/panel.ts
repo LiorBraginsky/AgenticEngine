@@ -82,7 +82,7 @@ function labelled(labelText: string, control: HTMLElement): HTMLLabelElement {
 export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps): ConnectorsPanel {
   const api = deps.api;
   const root = h("div", "cx-panel");
-  const heading = h("h1", "cx-title", "Connectors");
+  const heading = h("h2", "cx-title", "Connected");
   const status = h("p", "cx-status");
   status.setAttribute("role", "status");
   const summary = h("p", "cx-summary");
@@ -286,16 +286,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (c.enabled && c.checked_at !== undefined) li.appendChild(h("div", "cx-checked", describeChecked(c.checked_at, now())));
 
     const controls = h("div", "cx-controls");
-    const enable = h("input", "cx-enable");
+    const enable = h("input", "cx-enable ds-switch");
     enable.type = "checkbox";
+    enable.setAttribute("role", "switch");
     enable.checked = c.enabled;
     enable.addEventListener("change", () => {
       enable.disabled = true;
       background(patchConnector(c, { enabled: enable.checked }), "connectors/panel");
     });
     const enableLabel = h("label", "cx-enable-label");
-    enableLabel.append(enable, h("span", undefined, "Enabled"));
-    controls.appendChild(enableLabel);
+    enableLabel.append(h("span", undefined, "Enabled"), enable);
+    head.appendChild(enableLabel);
 
     if (c.status === "needs_auth") {
       const signIn = h("button", "cx-btn cx-signin", "Sign in");

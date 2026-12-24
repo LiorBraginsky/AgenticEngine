@@ -1,7 +1,7 @@
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { h, select } from "./dom.js";
+import { field, h, heading, select, yesNo } from "./dom.js";
 import { connectedServices, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, chooseMemoryModel, listModel, modelName, switchModel, switchNote, type ListChange } from "./my-models.js";
 import { createAddScreen, type AddScreen } from "./my-models-add.js";
@@ -93,12 +93,12 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   function toolsRow(v: SettingsView, now: ModelRow | undefined): Node[] {
     const ask = asksForTools(v);
     if (ask === undefined || now === undefined) return [];
-    const box = h("input", { attrs: { type: "checkbox", name: "my-model-tools", "data-focus": "tools" } });
-    box.checked = ask.on;
+    const box = yesNo("my-model-tools", ask.on);
+    box.dataset["focus"] = "tools";
     box.disabled = busy;
     box.addEventListener("change", guard(() => allowTools(deps.api, now.ref, box.checked)));
     return [
-      h("label", { className: "check" }, [box, h("span", { text: `${now.name} can use Engine's tools` })]),
+      field(`${now.name} can use Engine's tools`, box),
       ...(ask.on ? [h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING })] : []),
     ];
   }
@@ -108,9 +108,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const extra = now !== null && !rows.some((r) => r.ref === now) ? [{ value: now, label: modelName(v, now) }] : [];
     const options = rows.map((r) => ({ value: r.ref, label: `${r.name} · ${r.service.name}`, disabled: r.problem !== undefined && r.ref !== now }));
     const pick = select("my-memory-model", [{ value: "", label: "Same as talking" }, ...options, ...extra], now ?? "", (ref) => guard(() => chooseMemoryModel(deps.api, ref === "" ? null : ref))(), busy);
-    pick.setAttribute("aria-label", "Memory uses");
     pick.setAttribute("data-focus", "memory");
-    return h("div", { className: "mm-part" }, [h("h2", { className: "card-title", text: "Memory uses" }), pick]);
+    return h("div", { className: "mm-part" }, [heading("Memory"), field("Memory uses", pick, "Writes down what to remember, if you turned that on.")]);
   }
 
   function servicesCard(v: SettingsView): HTMLElement {
@@ -118,9 +117,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       h("div", { className: "mm-service" }, [h("span", { className: "ml-logo" }, [serviceMark(s, 18)]), h("span", { className: "ml-name", text: s.name }), h("span", { className: "ml-facts", text: s.note })]),
     );
     return h("div", { className: "mm-part" }, [
-      h("h2", { className: "card-title", text: "Connected services" }),
+      heading("Connected services", link(rows.length > 0 ? "Connect another service" : "Connect a service", "connect", deps.onConnect)),
       rows.length > 0 ? h("div", { className: "mm-services" }, rows) : h("p", { className: "hint", text: "Nothing is connected yet." }),
-      link(rows.length > 0 ? "Connect another service" : "Connect a service", "connect", deps.onConnect),
     ]);
   }
 
@@ -164,12 +162,11 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const note = failed ?? (rows.length > 0 ? switchNote(view) : undefined);
     el.replaceChildren(
       h("div", { className: "mm-part" }, [
-        h("h2", { className: "card-title", text: "My models" }),
+        heading("My models", rows.length > 0 ? link("Add a model", "add", openAdd) : null),
         h("p", { className: "hint", text: rows.length > 0 ? "Click one to talk with it. The conversation goes on, and the new model sees it." : "No model yet. Connect a service first." }),
         rows.length > 0 ? list(rows) : null,
         note !== undefined ? h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: note }) : null,
         ...toolsRow(view, rows.find((r) => r.inUse)),
-        rows.length > 0 ? link("Add a model", "add", openAdd) : null,
       ]),
       ...(rows.length > 0 ? [memoryCard(view, rows)] : []),
       servicesCard(view),

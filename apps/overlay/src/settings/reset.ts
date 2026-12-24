@@ -1,4 +1,5 @@
-import { button, group, row } from "../ui/ds.js";
+import { button } from "../ui/ds.js";
+import { block, field } from "./dom.js";
 import { background } from "../lifecycle/background.js";
 
 export interface ResetDeps {
@@ -29,7 +30,7 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   const idle = (): void => {
     const start = button("Reset Engine…", { kind: "danger", onClick: confirm });
     start.dataset["action"] = "reset-start";
-    host.replaceChildren(group({ title: "Start over" }, [row({ label: "Reset Engine", sub: `${GOES} ${STAYS}`, control: start })]), note);
+    host.replaceChildren(block("Start over", [field("Reset Engine", start, `${GOES} ${STAYS}`)]), note);
   };
 
   function confirm(): void {
@@ -45,7 +46,7 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     const warn = document.createElement("p");
     warn.className = "warn";
     warn.textContent = `This erases everything Engine knows about you on this Mac: ${GOES} ${STAYS} Engine restarts with onboarding.`;
-    host.replaceChildren(group({ title: "Start over" }, [warn, box]), note);
+    host.replaceChildren(block("Start over", [warn, box]), note);
     cancel.focus();
   }
 

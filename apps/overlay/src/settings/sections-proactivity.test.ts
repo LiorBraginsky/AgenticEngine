@@ -50,8 +50,9 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true) {
 
 test("'This place is private' saves privatePlace", () => {
   const m = mount(status());
-  const sel = host!.querySelector<HTMLSelectElement>("select[name=private-place]")!;
-  sel.value = "yes";
+  const sel = host!.querySelector<HTMLInputElement>("input[role=switch][name=private-place]")!;
+  expect(sel.checked).toBe(false);
+  sel.checked = true;
   sel.dispatchEvent(new window.Event("change", { bubbles: true }));
   expect(m.edits.at(-1)?.proactivity.privatePlace).toBe(true);
 });
@@ -96,6 +97,6 @@ test("a failed Unmute says so instead of looking done", async () => {
 
 test("the section has no row about remembering: Memory has the switches", () => {
   mount(null, false);
-  const labels = [...host!.querySelectorAll("select")].map((s) => s.name);
+  const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, input:not([type=time])")].map((s) => s.name))];
   expect(labels).toStrictEqual(["prepare", "speakFirst", "private-place"]);
 });

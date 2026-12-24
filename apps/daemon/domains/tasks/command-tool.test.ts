@@ -12,7 +12,7 @@ import { commandTool, type CommandToolDeps } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { freePort, TaskServers } from "./task-servers.js";
-import { TaskWork } from "./task-work.js";
+import { TaskWork, type Job } from "./task-work.js";
 import { TaskStore, type TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
 
@@ -383,6 +383,30 @@ describe("a server that keeps running", () => {
     expect(outputs(id)[0]).toBe("Exit code 4.\nno such script\n");
     expect(ran[1]!.options.port).toBeUndefined();
     expect(existsSync(join(data, "task-work", id, "3"))).toBe(false);
+  });
+
+  test("one that ends while its number is being saved tells how it ended", async () => {
+    const quiet = (): ReadableStream => new ReadableStream({ start: (c) => c.close() });
+    const child = { pid: 1, exited: Promise.resolve(4), signalCode: null, stdout: quiet(), stderr: quiet() };
+    door = { ok: true, sandbox: { runSandboxed: () => ({ ok: true, group: { process: child, stop: () => Promise.resolve(true) } as never }) } };
+    class SlowToMark extends TaskWork {
+      override make(taskId: string, n: number): Job {
+        const job = super.make(taskId, n);
+        const mark = async (): Promise<void> => {
+          await new Promise((resolve) => setImmediate(resolve));
+          writeFileSync(join(job.home, "..", "run.json"), "{}");
+        };
+        return { ...job, mark };
+      }
+    }
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo, keepRunning: true }) }, 1)!;
+    const tool = commandTool(door, { store, home, work: new SlowToMark(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
+    const prepared = tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
+    expect(text).toBe("Exit code 4.\nIt wrote nothing.");
+    expect(existsSync(join(data, "task-work", id, String(n)))).toBe(false);
   });
 
   test("one that does not listen on the given port keeps running and says so, silent or not", async () => {

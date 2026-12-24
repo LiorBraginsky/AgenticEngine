@@ -28,7 +28,7 @@ export type {
 
 export const DEFAULT_HOTKEYS: Readonly<Record<HotkeyId, string>> = {
   palette: "CommandOrControl+Shift+Space",
-  voice: "PageUp",
+  voice: "CommandOrControl+Control+O",
 };
 
 export const DEFAULT_USAGE: UsageMode = "both";

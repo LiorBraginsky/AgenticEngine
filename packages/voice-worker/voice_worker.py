@@ -612,7 +612,8 @@ class Locked:
 
 
 class ModelLoadExit(Exception):
-    """A model library called sys.exit while it loaded."""
+    """A model library called sys.exit while it loaded. Only that model fails: letting the exit through
+    leaves the worker hanging on its threads."""
 
 
 class RealModels:
@@ -637,8 +638,6 @@ class RealModels:
         try:
             obj = await asyncio.to_thread(ctor)
         except SystemExit as e:
-            # A library that gives up with sys.exit (spaCy's downloader does) must fail this one model,
-            # not end the worker, which would then hang waiting for its threads.
             raise ModelLoadExit(f"loading {model} called sys.exit") from e
         log.info("loaded %s in %.1f s", model, time.monotonic() - t0)
         out.event("loaded", model=model)

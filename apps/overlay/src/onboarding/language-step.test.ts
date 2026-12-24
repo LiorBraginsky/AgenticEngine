@@ -201,7 +201,7 @@ test("Download now asks the Engine for every missing model of the listed languag
   lib.view.states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
   await lib.tick();
   const bar = box(host).querySelector<HTMLProgressElement>("progress")!;
-  expect([bar.value, bar.max]).toEqual([1385, 2855]);
+  expect([bar.value, bar.max]).toEqual([1419, 2889]);
   expect(box(host).querySelector(".ob-vnote")!.textContent).toBe("1.4 GB of 2.9 GB");
   expect(cell().textContent).toBe("1.0 GB of 2.5 GB");
   expect(stateOf(host, "en").textContent).toBe("✓ On this Mac");
@@ -225,6 +225,28 @@ test("the first download also fetches the helpers every conversation needs, when
   click(host, ".ob-dlall");
   await settle();
   expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en", "silero-vad", "smart-turn-v3"]);
+});
+
+test("the voice is ready only when its libraries are here too: they are asked for, counted, and hold back the ready line", async () => {
+  const host = makeHost();
+  const lib = library({
+    "parakeet-tdt-0.6b-v3": { state: "installed", bytes: 2510 * MB },
+    "kokoro-en": { state: "installed", bytes: 345 * MB },
+    "voice-libraries": { state: "missing", bytes: 0 },
+  });
+  lib.view.helpers.push({ id: "voice-libraries", label: "Voice libraries", sizeMb: 450, license: "various" });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(box(host).dataset["state"]).toBe("missing");
+  expect(box(host).textContent).toContain("450 MB");
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["voice-libraries"]);
+  expect(box(host).dataset["state"]).toBe("busy");
+  lib.view.states["voice-libraries"] = { state: "installed", bytes: 450 * MB };
+  await lib.tick();
+  expect(box(host).dataset["state"]).toBe("ready");
 });
 
 test("a failed download shows Retry; where the Engine cannot download, the button is off and says why", async () => {

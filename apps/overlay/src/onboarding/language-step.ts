@@ -2,7 +2,7 @@ import type { VoiceModelsResult } from "../settings/api.js";
 import { VOICE_LANGUAGES, type ModelState, type VoiceLanguage, type VoiceModel, type VoiceModelsView } from "../settings/types.js";
 import { isBusy } from "../settings/voice-models-panel.js";
 import { button, icon } from "../ui/ds.js";
-import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, VOICE_HELPER_IDS, type VoiceChoice } from "./language.js";
+import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, type VoiceChoice } from "./language.js";
 import { renderCatalogue } from "./language-catalogue.js";
 import { betterListening, offered, rankFor, suggestions, unheard, type RowKey } from "./model-rank.js";
 import { background } from "../lifecycle/background.js";
@@ -124,13 +124,16 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function paintBox(): void {
     if (box === undefined) return;
-    const ids = shownIds();
+    const helpers = view?.helpers ?? [];
+    const ids = [...shownIds(), ...helpers.map((x) => x.id)];
     const states = ids.map((id) => stateOf(id));
-    const sized = ids.filter((id) => known(id)?.source !== undefined);
-    const total = sized.reduce((sum, id) => sum + (known(id)?.sizeMb ?? 0), 0);
+    const sizes = new Map(helpers.map((x) => [x.id, x.sizeMb]));
+    const mbOf = (id: string): number => sizes.get(id) ?? (known(id)?.source !== undefined ? (known(id)?.sizeMb ?? 0) : 0);
+    const sized = ids.filter((id) => mbOf(id) > 0);
+    const total = sized.reduce((sum, id) => sum + mbOf(id), 0);
     const have = sized.reduce((sum, id) => {
       const s = view?.states[id];
-      const size = known(id)?.sizeMb ?? 0;
+      const size = mbOf(id);
       return sum + (s?.state === "installed" ? size : s?.state === "downloading" ? Math.min(s.bytes / MB, size) : 0);
     }, 0);
     const kind = view === null ? "waiting"
@@ -414,7 +417,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     voicePicks = Object.fromEntries(languages.map((l) => [l, modelOf(l)]));
     const lacking = (id: string): boolean => view?.states[id]?.state === "missing" || view?.states[id]?.state === "failed";
     const wanted = shownIds().filter(lacking);
-    const ids = [...wanted, ...VOICE_HELPER_IDS.filter(lacking)];
+    const ids = [...wanted, ...(view?.helpers ?? []).map((x) => x.id).filter(lacking)];
     for (const id of wanted) pending.add(id);
     paint();
     for (const model of ids) {

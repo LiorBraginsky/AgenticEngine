@@ -433,7 +433,7 @@ test("after destroy (onboarding closed early) a late settings or look change dra
 });
 
 
-test("the orb on the first page goes idle, listening, working, two seconds each, round and round; leaving the page stops it", () => {
+test("the orb on the first page goes idle, listening, working (idle and listening two seconds, working four), round and round; leaving the page stops it", () => {
   jest.useFakeTimers();
   try {
     const host = makeHost();
@@ -441,7 +441,7 @@ test("the orb on the first page goes idle, listening, working, two seconds each,
     const orb = host.querySelector<HTMLElement>(".ob-hero .presence")!;
     const seen = [orb.dataset["state"]];
     for (let i = 0; i < 6; i++) {
-      jest.advanceTimersByTime(1_999);
+      jest.advanceTimersByTime(orb.dataset["state"] === "working" ? 3_999 : 1_999);
       expect(orb.dataset["state"]).toBe(seen.at(-1));
       jest.advanceTimersByTime(1);
       seen.push(orb.dataset["state"]);

@@ -48,6 +48,12 @@ test("the large presence mounts the avatar in its starting state and theme", () 
   expect(made[0]!.canvas.isConnected).toBe(true);
 });
 
+test("the avatar changes gently only where it is asked to", () => {
+  live.push(mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar(), gentle: true }));
+  live.push(mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar() }));
+  expect(made.map(({ opts }) => opts.gentle)).toEqual([true, false]);
+});
+
 test("the CSS orb steps aside only after the avatar's first frame, and returns when it stops", () => {
   const h = mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar() });
   live.push(h);

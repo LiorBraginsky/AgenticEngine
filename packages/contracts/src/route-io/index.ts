@@ -70,6 +70,8 @@ import {
   type TaskAnswerRequest,
   type TaskContinueRequest,
   type TaskMessageRequest,
+  TaskModeReply,
+  type TaskModeRequest,
 } from "./tasks.js";
 
 export * from "./appearance.js";
@@ -145,6 +147,7 @@ export interface RouteTypes {
   "proactive.offer": { request: unknown; reply: unknown };
 
   "tasks.list": { request: undefined; reply: TasksReply };
+  "tasks.mode": { request: TaskModeRequest; reply: TaskModeReply };
   "tasks.view": { request: undefined; reply: TaskViewReply };
   "tasks.answer": { request: TaskAnswerRequest; reply: TaskReply };
   "tasks.stop": { request: EmptyRequest; reply: TaskReply };
@@ -220,6 +223,7 @@ export const ROUTE_IO = Object.freeze({
   "proactive.offer": { request: "json", reply: { 202: unchecked }, timeoutMs: null, client: false },
 
   "tasks.list": tasks({ 200: TasksReply }, "none"),
+  "tasks.mode": tasks({ 200: TaskModeReply }),
   "tasks.view": tasks({ 200: TaskViewReply }, "none"),
   "tasks.answer": tasks({ 200: TaskReply }),
   "tasks.stop": tasks({ 200: TaskReply }),

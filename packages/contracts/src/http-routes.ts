@@ -81,6 +81,7 @@ export const HTTP_ROUTES = [
   { id: "proactive.offer", surface: "proactive", method: "POST", path: "/proactive/offer", auth: "token" },
 
   { id: "tasks.list", surface: "tasks", method: "GET", path: "/tasks", auth: "token" },
+  { id: "tasks.mode", surface: "tasks", method: "POST", path: "/tasks/mode", auth: "token" },
   { id: "tasks.view", surface: "tasks", method: "GET", path: "/tasks/:id", params: UUID_PARAM, auth: "token" },
   { id: "tasks.answer", surface: "tasks", method: "POST", path: "/tasks/:id/answer", params: UUID_PARAM, auth: "token" },
   { id: "tasks.stop", surface: "tasks", method: "POST", path: "/tasks/:id/stop", params: UUID_PARAM, auth: "token" },

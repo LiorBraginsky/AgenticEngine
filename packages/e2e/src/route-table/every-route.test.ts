@@ -67,6 +67,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.restore": { path: "/proactive/restore", body: {} },
   "proactive.offer": { path: "/proactive/offer", body: {} },
   "tasks.list": { path: "/tasks" },
+  "tasks.mode": { path: "/tasks/mode", body: {} },
   "tasks.view": { path: () => `/tasks/${someId()}` },
   "tasks.answer": { path: () => `/tasks/${someId()}/answer`, body: {} },
   "tasks.stop": { path: () => `/tasks/${someId()}/stop`, body: {} },
@@ -79,6 +80,7 @@ const TASKS_OFF = "no build binds the tasks surface yet, so every tasks route an
 const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
   "rituals.run-skip": "skip looks the run up first; runs are made only by the scheduler, at a ritual's time on the real clock",
   "tasks.list": TASKS_OFF,
+  "tasks.mode": TASKS_OFF,
   "tasks.view": TASKS_OFF,
   "tasks.answer": TASKS_OFF,
   "tasks.stop": TASKS_OFF,

@@ -42,6 +42,11 @@ export interface PeriodRecordInput {
   lines: readonly PeriodLine[];
 }
 
+export interface StoredPeriod extends Pick<PeriodRecordInput, "kind" | "label" | "fromMs" | "toMs" | "tz"> {
+  id: string;
+  order: number;
+}
+
 export interface FoundPeriodLine extends PeriodLine {
   recordId: string;
   kind: PeriodKind;
@@ -77,7 +82,7 @@ export class PeriodRecords {
     return null;
   }
 
-  save(record: PeriodRecordInput, now: number): string {
+  save(record: PeriodRecordInput, now: number, replaces: readonly string[] = []): string {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
@@ -85,8 +90,20 @@ export class PeriodRecords {
         .run(id, record.kind, record.label, record.fromMs, record.toMs, record.tz, record.model, now);
       const insertLine = this.db.query("INSERT INTO period_lines (record_id, n, text, day) VALUES (?, ?, ?, ?)");
       record.lines.forEach((line, i) => insertLine.run(id, i + 1, line.text, line.day));
+      for (const old of replaces) {
+        this.db.query("DELETE FROM period_lines WHERE record_id = ?").run(old);
+        this.db.query("DELETE FROM period_records WHERE id = ?").run(old);
+      }
     })();
     return id;
+  }
+
+  allOf(kind: PeriodKind): StoredPeriod[] {
+    return this.db.query("SELECT id, kind, label, from_ms AS fromMs, to_ms AS toMs, tz, rowid AS 'order' FROM period_records WHERE kind = ? ORDER BY from_ms, rowid").all(kind) as StoredPeriod[];
+  }
+
+  linesIn(recordId: string): PeriodLine[] {
+    return this.db.query("SELECT text, day FROM period_lines WHERE record_id = ? ORDER BY n").all(recordId) as PeriodLine[];
   }
 
   linesOfDay(day: string): FoundPeriodLine[] {
@@ -109,8 +126,8 @@ export class PeriodRecords {
     return new Set(rows.map((r) => r.label));
   }
 
-  endDayAt(now: number): void {
-    this.db.query("UPDATE period_records SET to_ms = ? WHERE kind = 'day' AND from_ms <= ? AND to_ms > ?").run(now, now, now);
+  endAt(now: number): void {
+    this.db.query("UPDATE period_records SET to_ms = ? WHERE from_ms <= ? AND to_ms > ?").run(now, now, now);
   }
 
   builtThrough(now: number): number | undefined {

@@ -102,6 +102,8 @@ test("a task asked for in the conversation saves its file after the person's yes
   expect(readFileSync(file, "utf8")).toBe(REPORT);
   expect(done.resultLine).toBe("Bear is cheaper. The report is in ~/Documents/report.md.");
   expect(await news()).toStrictEqual([`“${title}” is ready`]);
+  await say("anything new?");
+  expect(requestOfTurn(model.requests, "anything new?").messages[0]!.content).toContain(`"${title}": done`);
   const view = TaskViewReply.parse((await d.api("GET", `/tasks/${done.id}`)).body);
   expect(view.steps.map((s) => s.tool ?? s.kind)).toStrictEqual(["user", "model", "write_file", "model"]);
 

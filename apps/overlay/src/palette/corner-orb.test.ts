@@ -254,3 +254,19 @@ test("the orb's window is asked whether it has drawn only after its state was de
   expect(asked).toBe(1);
   expect(t.log.at(-1)).toBe("show");
 });
+
+test("the orb above the palette follows it while it is dragged; one at its own place, or hidden, does not", async () => {
+  const t = setup();
+  const above = orbAbovePalette({ x: 1500, y: 300, width: 750 });
+  t.orb.follow(above);
+  expect(t.log).toEqual([]);
+  t.orb.show();
+  await t.settle();
+  t.log.length = 0;
+  t.orb.follow(above);
+  expect(t.log).toEqual([`move ${above.centre.x - ORB_WINDOW / 2},${above.centre.y - ORB_WINDOW / 2}`]);
+  await t.orb.standIn(Promise.resolve({ centre: { x: 60, y: 60 }, place: "edge" }));
+  t.log.length = 0;
+  t.orb.follow(above);
+  expect(t.log).toEqual([]);
+});

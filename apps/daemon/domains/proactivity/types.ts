@@ -1,13 +1,10 @@
+import { ProactiveAction } from "@agentic/contracts";
 import { z } from "zod";
 
 export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
-export const ProactiveActionSchema = z.union([
-  z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
-  z.object({ kind: z.literal("open_commitments") }),
-]);
-export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
+const Action = z.custom<ProactiveAction>((v) => ProactiveAction.safeParse(v).success);
 
 const LABEL_MAX = 120;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -33,7 +30,7 @@ export const ProactiveOfferSchema = z.object({
     muteKey: z.string().min(1).max(180).optional(),
   }),
   text: z.string().max(4000),
-  action: ProactiveActionSchema.optional(),
+  action: Action.optional(),
 });
 export type ProactiveOffer = z.infer<typeof ProactiveOfferSchema>;
 

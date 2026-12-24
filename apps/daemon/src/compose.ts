@@ -173,7 +173,7 @@ export function startDaemon(
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
   };
-  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), outsideText, ledger };
+  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel

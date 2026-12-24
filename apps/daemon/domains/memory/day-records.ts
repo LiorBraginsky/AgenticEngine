@@ -58,6 +58,8 @@ interface DueDay extends LocalDay {
   timeZone: string;
 }
 
+const refusesInput = (kind: string): boolean => kind === "bad_request" || kind === "too_long";
+
 function repeat(fn: () => void, ms: number): () => void {
   const timer = setInterval(fn, ms);
   timer.unref();
@@ -136,7 +138,7 @@ export class DayRecords {
       if (this.stopping.signal.aborted || !setting.on || setting.since !== since) return false;
       if (JSON.stringify(this.inputOf(day)) !== JSON.stringify(input)) return false;
       if (!answer.ok) {
-        if (answer.kind === "bad_request" && this.refused(day) >= REFUSALS_MAX) break;
+        if (refusesInput(answer.kind) && this.refused(day) >= REFUSALS_MAX) break;
         console.error(`[memory] the record of a day waits for the next try: ${answer.kind}`);
         return false;
       }
@@ -163,7 +165,7 @@ export class DayRecords {
     for (const budget of INPUT_BUDGETS) {
       const { text: content, sources } = renderDay(input, timeZone, budget);
       const answer = await complete(model, { system: DAY_SYSTEM_PROMPT, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, this.stopping.signal);
-      if (answer.ok || answer.kind !== "bad_request" || budget === INPUT_BUDGETS.at(-1) || content.length <= INPUT_BUDGETS.at(-1)!) return { answer, sources };
+      if (answer.ok || !refusesInput(answer.kind) || budget === INPUT_BUDGETS.at(-1) || content.length <= INPUT_BUDGETS.at(-1)!) return { answer, sources };
     }
     throw new Error("unreachable: the last budget always answers");
   }

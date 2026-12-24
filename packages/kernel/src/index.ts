@@ -2,6 +2,7 @@ import "./platform/test-isolation-guard.js";
 export { TokenStore } from "./auth/token-store.js";
 export { isOriginAllowed } from "./http/origin.js";
 export { MAX_REPLY_BYTES, readCapped, readJsonBody, type FetchFn, type JsonBody } from "./http/read-capped.js";
+export { hostAddresses, pinnedGet, type HostAddress, type PinnedGetOptions, type PinnedReply } from "./http/pinned-get.js";
 export { LOOPBACK_HOST, serve, type LoopbackServeOptions } from "./http/serve.js";
 export {
   CALLER_GUARDED_HOST,
@@ -43,7 +44,8 @@ export { TurnTrace } from "./log/turn-trace.js";
 export { background } from "./platform/background.js";
 export { defaultDataDir, resolveDataDir } from "./platform/data-dir.js";
 export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
-export { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./platform/files.js";
+export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, writeFileAtomic, type PathEntry } from "./platform/files.js";
+export { deleteUserFile, listFolder, readUserFile, replaceUserFile, type FolderEntry, type UserFile } from "./platform/user-files.js";
 export { DownloadError, downloadToFile, listFiles, removeFile, type DownloadOptions } from "./platform/download.js";
 export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./platform/host.js";
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";

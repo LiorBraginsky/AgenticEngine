@@ -284,3 +284,29 @@ describe("stall limits", () => {
     expect(stallLimitsFor(OLLAMA, { firstByteMs: 5 })).toEqual({ firstByteMs: 5 });
   });
 });
+
+describe("the price the provider reports", () => {
+  const OPENROUTER = { name: "openrouter", baseUrl: "https://openrouter.ai/api/v1", loopback: false, profile: "generic" } as const;
+  const reply = (usage: Record<string, unknown>) =>
+    [
+      { choices: [{ index: 0, delta: { role: "assistant", content: "hi" }, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7, ...usage } },
+    ]
+      .map((c) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", ...c })}\n\n`)
+      .join("") + "data: [DONE]\n\n";
+
+  test.each([
+    ["the charge", OPENROUTER, { cost: 0.0042 }, 0.0042],
+    ["a free model", OPENROUTER, { cost: 0 }, 0],
+    ["the person's own provider key: the fee and what that provider charges", OPENROUTER, { cost: 0.001, is_byok: true, cost_details: { upstream_inference_cost: 0.02 } }, 0.021],
+    ["own provider key, that provider's charge missing", OPENROUTER, { cost: 0.001, is_byok: true }, undefined],
+    ["no cost", OPENROUTER, {}, undefined],
+    ["a cost that is not a price", OPENROUTER, { cost: "free" }, undefined],
+    ["another server's cost field", DEEPSEEK, { cost: 0.0042 }, undefined],
+  ] as const)("%s", async (_name, endpoint, usage, usd) => {
+    const { c } = client([{ rawSse: reply(usage) }], { endpoint, apiKey: "test-key" });
+    const res = await complete(c, REQ);
+    expect(res.ok && res.usage.outputTokens).toBe(2);
+    expect(res.ok ? res.usage.chargedUsd : "failed").toBe(usd);
+  });
+});

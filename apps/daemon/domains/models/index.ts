@@ -6,7 +6,7 @@ export { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, ke
 export { encodeRecord } from "./chatgpt-auth/record.js";
 export { createChatGPTTokenSource } from "./chatgpt-auth/token-source.js";
 export { openaiJwks, signIn } from "./chatgpt-auth/sign-in.js";
-export { complete } from "./complete.js";
+export { complete, searchWeb, type WebSearchResult } from "./complete.js";
 export {
   DEFAULT_ROLE_MODELS,
   ENDPOINT_PROFILES,
@@ -21,10 +21,11 @@ export {
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
 export { withCostRecording } from "./cost.js";
+export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";
 export { BrainToolDetector } from "./tool-support.js";
 export { UNKNOWN_USAGE } from "./types.js";
-export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelResult, ModelRole, ModelToolDef } from "./types.js";
+export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelResult, ModelRole, ModelSource, ModelToolDef } from "./types.js";
 export { MODEL_FILE_SUFFIX, MODEL_SERVER_PORT, MODEL_SERVER_URL, ModelServer, modelServerArgv, type ModelServerOptions } from "./model-server.js";

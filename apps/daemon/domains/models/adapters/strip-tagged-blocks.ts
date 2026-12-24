@@ -1,8 +1,9 @@
 import type { ModelEvent } from "../types.js";
 
+const TOOL_CALL = "<tool_call>";
 const BLOCKS: ReadonlyArray<readonly [open: string, close: string]> = [
   ["<think>", "</think>"],
-  ["<tool_call>", "</tool_call>"],
+  [TOOL_CALL, "</tool_call>"],
 ];
 
 function partialSuffix(s: string, tag: string): number {
@@ -14,6 +15,7 @@ export async function* stripTaggedBlocks(events: AsyncIterable<ModelEvent>): Asy
   let held = "";
   let close: string | null = null;
   let emittedAny = false;
+  let lostCall = false;
 
   function drain(final: boolean): string {
     let out = "";
@@ -43,6 +45,7 @@ export async function* stripTaggedBlocks(events: AsyncIterable<ModelEvent>): Asy
         out += held.slice(0, at);
         held = held.slice(at + block[0].length);
         close = block[1];
+        lostCall ||= block[0] === TOOL_CALL;
         continue;
       }
       const keep = final ? 0 : Math.max(...BLOCKS.map(([open]) => partialSuffix(held, open)));
@@ -68,7 +71,7 @@ export async function* stripTaggedBlocks(events: AsyncIterable<ModelEvent>): Asy
       continue;
     }
     yield* flush(true);
-    yield ev;
+    yield ev.type === "done" && ev.stopReason === "end" && lostCall ? { ...ev, stopReason: "other" } : ev;
   }
   yield* flush(true);
 }

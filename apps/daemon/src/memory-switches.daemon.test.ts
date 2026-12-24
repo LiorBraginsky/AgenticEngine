@@ -147,6 +147,7 @@ test("a day is summarised only with summaries on, the day after, on the daemon's
       const lines = (): unknown[] => db.query("SELECT text FROM period_lines").all();
       for (const end = Date.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (Date.now() > end) throw new Error("no day was summarised");
       expect(lines()).toEqual([{ text: "Got a dog called Rex" }]);
+      expect(db.query("SELECT state, provider, model FROM model_calls WHERE activity = 'memory'").all()).toEqual([{ state: "done", provider: "fake", model: "m" }]);
     } finally {
       db.close();
     }

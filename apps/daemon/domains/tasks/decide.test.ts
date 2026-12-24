@@ -107,6 +107,18 @@ describe("what a permission covers", () => {
     expect(verdictOf(act.command(`${HOME}/demo2`, true), "auto", [folderForTask, internet], ONLINE)).toBe(FOLDER);
   });
 
+  test("what was given for an inner folder does not hold once commands work in the outer one", () => {
+    const [sub, scope] = [`${DEMO}/sub`, folderAt(`${DEMO}/sub`)];
+    const inner = [
+      past.answered({ kind: "folder", path: sub, cloud: false }, scope, "task"),
+      past.answered({ kind: "internet", folder: sub, lasting: false }, scope, "task"),
+      past.answered({ ...command, folder: sub, cwd: sub }, scope, "task"),
+    ];
+    expect([verdictOf(act.command(sub, true), "auto", inner), verdictOf(act.command(sub), "manual", inner)]).toStrictEqual(["run", "run"]);
+    expect(verdictOf(act.command(sub, true), "auto", inner, IN_DEMO)).toBe("ask internet: deny/always");
+    expect(verdictOf(act.command(sub), "manual", inner, IN_DEMO)).toBe("ask command: deny/task/once");
+  });
+
   test("a folder permission holds for that folder only while it is the same folder", () => {
     const replaced = { ...grant(DEMO), ino: 1 };
     expect(verdictOf(act.read(`${DEMO}/a`), "auto", [], [replaced])).toBe(FOLDER);

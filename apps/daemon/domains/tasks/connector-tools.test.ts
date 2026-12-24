@@ -6,7 +6,7 @@ import type { TaskMode } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
 import type { TaskConnectorCall, TaskConnectorTool } from "../connectors/index.js";
 import type { ModelClient, ModelEvent } from "../models/index.js";
-import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
+import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
 import { Gate } from "./gate.js";
 import { LocalSlot, TaskRunner, TaskStore, type Task } from "./index.js";
 import { placeOf } from "./places.js";
@@ -40,14 +40,16 @@ function setup(over: Partial<TaskConnectorTool>, mode: TaskMode, reply: TaskConn
   const store = TaskStore.open(db)!;
   const listed: TaskConnectorTool[] = [{ ...remote, ...over }];
   const calls: unknown[] = [];
+  const allowed: [string, string][] = [];
   const port: ConnectorsPort = {
     list: () => Promise.resolve(structuredClone(listed)),
-    find: (key, tool) => listed.find((t) => t.connectorKey === key && t.tool === tool),
+    find: (key, tool) => listed.find((t) => (t.connectorKey === key || oldKeys.get(key) === t.connectorKey) && t.tool === tool),
     call: (key, tool, input) => {
       calls.push([key, tool, input]);
       return Promise.resolve(reply);
     },
   };
+  const oldKeys = new Map<string, string>();
   let first = modelCallsTool;
   const client: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -63,7 +65,7 @@ function setup(over: Partial<TaskConnectorTool>, mode: TaskMode, reply: TaskConn
       yield { type: "done", stopReason: "end", usage };
     },
   };
-  const gate = new Gate({ store, mode: () => mode, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const gate = new Gate({ store, mode: () => mode, allowTool: (key, tool) => { allowed.push([key, tool]); return true; }, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
   const runner = new TaskRunner({ store, gate, tools: (_task, signal) => connectorTools(port, signal), system: () => "system", model: () => client, slot: new LocalSlot() });
   closers.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }); }, () => runner.close());
   const settled = async (id: string): Promise<Task> => {
@@ -80,7 +82,7 @@ function setup(over: Partial<TaskConnectorTool>, mode: TaskMode, reply: TaskConn
     runner.wake(id);
     return said;
   };
-  return { id, db, store, runner, listed, calls, settled, answer, output: () => readStepText(store.step(id, 3)!.output)?.text };
+  return { id, oldKeys, db, store, runner, listed, allowed, calls, settled, answer, output: () => readStepText(store.step(id, 3)!.output)?.text };
 }
 
 const table: [string, Partial<TaskConnectorTool>, Record<TaskMode, "runs" | "destructive" | "local" | "chosen" | "manual">][] = [
@@ -115,7 +117,8 @@ test("Always allow runs the call and names the exact connector to allow the tool
   const t = setup({ local: true }, "auto");
   t.runner.wake(t.id);
   await t.settled(t.id);
-  expect(t.answer("always")).toEqual({ ok: true, allowTool: { connectorId: "mail@1", tool: "send" } });
+  expect(t.answer("always")).toEqual({ ok: true });
+  expect(t.allowed).toStrictEqual([["mail@1", "send"]]);
   expect((await t.settled(t.id)).status).toBe("done");
   expect(t.calls).toHaveLength(1);
 });
@@ -137,6 +140,27 @@ test("a tool turned off, or a connector replaced by another, while the card wait
   other.answer("once");
   expect((await other.settled(other.id)).status).toBe("waiting");
   expect(other.calls).toEqual([]);
+});
+
+test("Allow once holds when the same connector has another key after a restart", async () => {
+  const t = setup({ local: true }, "auto");
+  t.runner.wake(t.id);
+  await t.settled(t.id);
+  t.listed[0]!.connectorKey = "mail@after";
+  t.oldKeys.set("mail@1", "mail@after");
+  t.answer("once");
+  expect((await t.settled(t.id)).status).toBe("done");
+  expect(t.calls).toStrictEqual([["mail@after", "send", letter]]);
+});
+
+test("a small model gets the connector tools that fit: used ones first, then those the task names", async () => {
+  const names = ["notes__list_pages", "mail__send_letter", "mail__delete_letter", "drive__upload_file"];
+  const tools = await connectorTools({ list: () => Promise.resolve(names.map((callName) => ({ ...remote, callName }))), find: () => undefined, call: () => Promise.reject(new Error("no call")) }, new AbortController().signal);
+  const size = JSON.stringify(tools[1]!.def).length + JSON.stringify(tools[3]!.def).length;
+  const fitting = (text: string, used: string[], max: number): string[] => fittingTools(tools, text, new Set(used), max).map((t) => t.def.name);
+  expect(fitting("Upload the report", [], 1_000_000)).toStrictEqual(names);
+  expect(fitting("Upload the report", ["mail__send_letter"], size)).toStrictEqual(["mail__send_letter", "drive__upload_file"]);
+  expect(fitting("anything", [], 10)).toStrictEqual([]);
 });
 
 test("after a crash an action is not repeated and is called unknown; reading is repeated", async () => {

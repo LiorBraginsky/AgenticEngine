@@ -1,12 +1,12 @@
 import type { TaskMode } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding } from "@agentic/kernel";
 import type { TaskConnectors } from "../connectors/index.js";
-import type { ModelClient } from "../models/index.js";
+import type { ModelClient, ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { visibleText } from "./card.js";
-import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
+import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
@@ -17,8 +17,10 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { answerPlan } from "./plan-consent.js";
+import { LOCAL_BUDGET_CHARS } from "./prompt.js";
 import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
+import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
@@ -34,7 +36,8 @@ export interface TasksDeps {
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
   savePlanConsent: (signInId: string) => boolean;
-  connectors: ConnectorsPort & Pick<TaskConnectors, "allow">;
+  connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
+  toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
   net?: PageNet;
   now?: () => number;
@@ -48,6 +51,8 @@ export interface Tasks {
   start: () => void;
   stop: () => Promise<void>;
 }
+
+const LOCAL_CONNECTOR_CHARS = LOCAL_BUDGET_CHARS / 4;
 
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
@@ -71,7 +76,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const dataDir = placeOf(realPath(deps.dataDir) ?? deps.dataDir, home);
   if (store === undefined || dataDir === undefined) return undefined;
 
-  const gate = new Gate({ store, mode, around: () => ({ home, dataDir }) });
+  const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
   const slot = new LocalSlot();
   const tools = [...fileTools({ store, home }), pageTool(deps.net)];
   const tell = (task: Task): void => {
@@ -86,10 +91,19 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     gate,
     slot,
     now,
-    tools: async (task, signal) => {
+    tools: async (task, signal, onlyFor) => {
       const client = model(task);
-      return [...tools, ...(client === undefined ? [] : [webSearchTool(client)]), ...(await connectorTools(deps.connectors, signal))];
+      const own = [...tools, ...(client === undefined ? [] : [webSearchTool(client)])];
+      if (own.some((t) => t.def.name === onlyFor)) return own;
+      const connected = await connectorTools(deps.connectors, signal);
+      if (onlyFor !== undefined || client?.ref.local !== true) return [...own, ...connected];
+      const steps = store.steps(task.id);
+      const said = steps.filter((s) => s.kind === "user").map((s) => readStepText(s.input)?.text ?? "");
+      const used = new Set(steps.flatMap((s) => s.name ?? []));
+      return [...own, ...fittingTools(connected, [task.title, ...said].join("\n"), used, LOCAL_CONNECTOR_CHARS)];
     },
+    toolAway: (name) => deps.connectors.away(name),
+    toolSupport: (task) => deps.toolSupport(task.modelRef),
     system: () => taskPrompt(now()),
     model,
     planConsent: deps.planConsent,
@@ -121,10 +135,6 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
         "tasks.answer": answerRoute({
           gate,
           row,
-          allowTool: (connectorKey, tool) => {
-            deps.connectors.allow(connectorKey, tool);
-            return Promise.resolve();
-          },
           onAnswered: (id) => runner.wake(id),
           plan: {
             answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),

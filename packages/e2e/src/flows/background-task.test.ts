@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Outbox, TasksReply, TaskViewReply, type TaskRow } from "../../../contracts/src/index.js";
 import { openDb } from "../../../kernel/src/index.js";
@@ -22,13 +22,16 @@ async function brain(req: SeenRequest): Promise<ModelReply> {
   if (isTask(req) && send && req.messages[1]!.content.includes("message to Dana")) {
     return last.role === "tool" ? { text: last.content } : { toolCalls: [{ name: send.name, arguments: { to: "Dana", text: "Bear is cheaper." } }] };
   }
+  if (isTask(req) && req.messages[1]!.content.includes("Engine's folder")) {
+    return last.role === "tool" ? { text: last.content } : { toolCalls: [{ name: "write_file", arguments: { path: "~/data/notes.txt", content: "x" } }] };
+  }
   if (isTask(req)) return last.role === "tool" ? { text: "Bear is cheaper. The report is in ~/Documents/report.md." } : { toolCalls: [{ name: "write_file", arguments: { path: "~/Documents/report.md", content: REPORT } }] };
   const asked = req.messages.findLast((m) => m.role === "user")!.content;
   const done = req.messages.slice(req.messages.findLastIndex((m) => m.role === "user")).filter((m) => m.role === "tool").length;
   const steps: ModelReply[] = [];
   const lookUp = req.tools.find((t) => t.name.endsWith("look_up"));
   if (asked.includes("notebook") && lookUp) steps.push({ toolCalls: [{ name: lookUp.name, arguments: { topic: "apps" } }] });
-  if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: asked.startsWith("Tell") ? "Send a message to Dana." : "Compare two note apps and save a report." } }] });
+  if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: asked.startsWith("Tell") ? "Send a message to Dana." : asked.startsWith("Write") ? "Write into Engine's folder." : "Compare two note apps and save a report." } }] });
   if (asked.includes("result")) steps.push({ toolCalls: [{ name: "task_read", arguments: { task: "Compare in the background" } }] });
   return steps[done] ?? { text: last.role === "tool" ? `Tool said: ${last.content}` : "ok" };
 }
@@ -153,13 +156,25 @@ test("a task that was working when Engine quit goes on after the next start", as
   expect((await rowWhen(title, "done")).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
 }, 60_000);
 
-test("in Auto a task uses a connector of the person at once; Manual, also over a restart, asks until Always allow", async () => {
+test("in Auto a task uses a connector of the person at once; Manual, from the next step on and over a restart, asks until Always allow", async () => {
   const sent = (): number => mcp.calls.filter((c) => c.name === "send_message").length;
   await say("hello", "Tell Dana in the background");
   expect((await rowWhen("Tell Dana in the background", "done")).resultLine).toContain("From the connector Notebook.");
   expect(sent()).toBe(1);
 
-  expect((await d.api("POST", "/tasks/mode", { mode: "manual" })).body).toStrictEqual({ mode: "manual", allowedFolders: 0 });
+  const thinking = Promise.withResolvers<void>();
+  taskModel = thinking.promise;
+  try {
+    await say("hello", "Tell Dana slowly in the background");
+    expect((await d.api("POST", "/tasks/mode", { mode: "manual" })).body).toStrictEqual({ mode: "manual", allowedFolders: 0 });
+  } finally {
+    thinking.resolve();
+    taskModel = undefined;
+  }
+  expect(await answerCard(await rowWhen("Tell Dana slowly in the background", "waiting"), "deny")).toBe(200);
+  await rowWhen("Tell Dana slowly in the background", "done");
+  expect(sent()).toBe(1);
+
   d = await inst.restart();
   await notebookReady();
   expect((await d.api<{ mode: string }>("GET", "/tasks")).body.mode).toBe("manual");
@@ -175,6 +190,14 @@ test("in Auto a task uses a connector of the person at once; Manual, also over a
   expect(sent()).toBe(3);
   await d.api("POST", "/tasks/mode", { mode: "auto" });
 }, 60_000);
+
+test("a task cannot write into the folder of Engine, reached under another name too", async () => {
+  symlinkSync(inst.dataDir, join(inst.home, "data"));
+  const title = "Write in the background";
+  await say("hello", title);
+  expect((await rowWhen(title, "done")).card).toBeNull();
+  expect(existsSync(join(inst.dataDir, "notes.txt"))).toBe(false);
+}, 30_000);
 
 test("the turn after a harmless one starts at once", async () => {
   expect(await say("Read my notebook", "hello", "again in the background")).toContain('"state":"working"');

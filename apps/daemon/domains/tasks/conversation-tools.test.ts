@@ -15,6 +15,7 @@ const noConnectors: TasksDeps["connectors"] = {
   find: () => undefined,
   call: () => Promise.resolve({ sent: false, problem: "none" }),
   allow: () => false,
+  away: () => false,
 };
 
 let dir: string;
@@ -65,6 +66,7 @@ beforeEach(() => {
     savePlanConsent: () => false,
     saveMode: () => true,
     connectors: noConnectors,
+    toolSupport: () => Promise.resolve("no"),
     proactivity: () => ({
       offer: ({ trigger, text }) => {
         offers.push(`${trigger.kind}/${trigger.label}: ${text}`);
@@ -296,6 +298,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     savePlanConsent: () => false,
     saveMode: () => true,
     connectors: noConnectors,
+    toolSupport: () => Promise.resolve("no"),
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
   });
   expect(off).toBeUndefined();

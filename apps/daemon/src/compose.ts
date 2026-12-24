@@ -128,7 +128,9 @@ export function startDaemon(
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
     model: (modelRef, taskId) => {
       try {
-        const client = opts.brainModel ?? createRoleModelClient("brain", { env: envWithBrain(env, modelRef) });
+        const asked = envWithBrain(env, modelRef);
+        if (!opts.brainModel && roleTarget("brain", asked).configError !== undefined) return undefined;
+        const client = opts.brainModel ?? createRoleModelClient("brain", { env: asked });
         return taskId === undefined ? client : ledger.record(client, { activity: "task", taskId });
       } catch (err) {
         console.error("[tasks] no AI model:", err instanceof Error ? err.message : "non-Error thrown");
@@ -140,6 +142,7 @@ export function startDaemon(
     planConsent: () => settingsStore.get().planConsent,
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),
+    toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
   });
   const enginePlanes = (): EngineToolPort[] => [

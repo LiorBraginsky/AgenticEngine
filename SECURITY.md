@@ -24,9 +24,9 @@ Please report it privately through GitHub's private vulnerability reporting on t
 - External agents (Claude Code bridge and workers) are off unless the daemon starts with
   `AGENTIC_EXTERNAL_AGENTS=1`. Off, they register nothing. On, their `/bridge` socket needs the
   token and refuses any Origin.
-- Background tasks: code decides about every step right before it runs (`domains/tasks/decide.ts`). A file or folder not yet
-  allowed waits for a card; the answer needs the token and covers that call or, if the person says so, its folder. Engine's data, system, home and hidden
-  folders are closed. A task asked for in or right after a turn that read outside text runs nothing before its card is answered.
+- Background tasks: code decides about every step right before it runs (`domains/tasks/decide.ts`), by the mode in Settings. In both modes a task changes any file in an allowed folder without asking. In Auto (default) it also uses remote connectors without asking, even when a text it read led it there; Manual asks for each connector action. In both, actions marked destructive and connectors that are local programs ask, and the person's own choice for a tool wins.
+  A file or folder not yet allowed waits for a card; the answer needs the token and covers that call, that file until the task ends, or, if the person says so, its folder. Engine's data, system, home and hidden folders are closed.
+  A task asked for in or right after a turn that read outside text runs nothing before its card is answered; a message to a task that exists does not wait for one.
   Tasks open only https addresses from the person's words, search results and pages they read (5 such links after private data);
   private addresses are refused, also on redirects. Open: the model's provider sees what a task reads, and changes have no copy.
 - Tests cannot start `security`, so they never reach the real Keychain. The guard does not

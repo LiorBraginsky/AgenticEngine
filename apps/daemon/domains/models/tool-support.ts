@@ -91,17 +91,40 @@ export class BrainToolDetector {
     this.lastAsked = { key, at: now };
     this.running = askToolSupport(ep, model, this.deps.fetchFn, this.stopCtrl.signal)
       .then((answer) => {
-        if (answer === "unknown" || this.stopCtrl.signal.aborted) return;
-        setDetectedToolSupport(ep, model, answer === "yes");
-        (this.deps.log ?? console.log)(
-          `[models] ${ep.name} says ${model} ${answer === "yes" ? "can call tools: tools on" : "cannot call tools: tools stay off"}`,
-        );
-        if (answer === "yes") this.rebuild();
+        if (answer !== "unknown") this.learned(ep, model, answer);
       })
       .finally(() => {
         this.running = undefined;
         this.kick();
       });
+  }
+
+  async supportOf(env: Record<string, string | undefined>): Promise<ToolSupport> {
+    const { tools, endpoint: ep, ref, configError } = roleTarget("brain", env);
+    if (tools) return "yes";
+    if (configError !== undefined || !ep || !canAskToolSupport(ep) || toolsOverride(env) !== undefined) return "no";
+    if (detectedToolSupport(ep, ref.model) !== undefined) return "no";
+    const { fetchFn = (u, i) => fetch(u, i) } = this.deps;
+    let answered = false;
+    const noting: FetchFn = async (url, init) => {
+      const res = await fetchFn(url, init);
+      answered = res.status < 500;
+      return res;
+    };
+    const answer = await askToolSupport(ep, ref.model, noting, this.stopCtrl.signal);
+    if (answer === "unknown") return answered ? "no" : "unknown";
+    this.learned(ep, ref.model, answer);
+    return answer;
+  }
+
+  private learned(ep: EndpointConfig, model: string, answer: "yes" | "no"): void {
+    if (this.stopCtrl.signal.aborted || detectedToolSupport(ep, model) !== undefined) return;
+    setDetectedToolSupport(ep, model, answer === "yes");
+    (this.deps.log ?? console.log)(
+      `[models] ${ep.name} says ${model} ${answer === "yes" ? "can call tools: tools on" : "cannot call tools: tools stay off"}`,
+    );
+    const brain = roleTarget("brain", this.deps.env);
+    if (answer === "yes" && brain.endpoint?.baseUrl === ep.baseUrl && brain.ref.model === model) this.rebuild();
   }
 
   private rebuild(): void {

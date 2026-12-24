@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { resultText } from "./connector-plane.js";
 import { CALL_TIMEOUT_MS, shortReason, type ConnectorManager, type ConnectorTool } from "./manager.js";
+import { background } from "@agentic/kernel";
 import { qualifyToolName } from "./naming.js";
 import type { ConnectorStore } from "./store.js";
 import { chosenPolicy, type ConnectorRecord, type Policy } from "./types.js";
@@ -40,6 +41,7 @@ function nameFor(rec: ConnectorRecord, tool: ConnectorTool, all: readonly Connec
 
 export class TaskConnectors {
   private readonly atStart: ReadonlyMap<string, string | undefined>;
+  private readonly silent = new Set<string>();
 
   constructor(
     private readonly store: ConnectorStore,
@@ -50,13 +52,23 @@ export class TaskConnectors {
 
   async list(signal: AbortSignal): Promise<TaskConnectorTool[]> {
     const ids = this.store.list().filter((c) => c.enabled).map((c) => c.id);
-    await this.untilAborted(Promise.all(ids.map((id) => this.manager.readyWithin(id, CONNECT_WAIT_MS))), signal);
+    const connecting = ids.map(async (id) => {
+      const ready = await this.manager.readyWithin(id, CONNECT_WAIT_MS);
+      if (ready) this.silent.delete(id);
+      else this.silent.add(id);
+    });
+    for (const attempt of connecting) background(attempt, "connectors");
+    await this.untilAborted(Promise.all(connecting.filter((_, i) => !this.silent.has(ids[i]!))), signal);
     if (signal.aborted) return [];
     return this.store.list().flatMap((rec) => {
       if (!rec.enabled || this.manager.status(rec.id).status !== "ready") return [];
       const all = this.manager.cachedTools(rec.id) ?? [];
       return all.filter((t) => t.modelVisible && chosenPolicy(rec, t.name) !== "off").map((t) => this.describe(rec, t, all));
     });
+  }
+
+  away(callName: string): boolean {
+    return this.store.list().some((rec) => rec.enabled && callName.startsWith(`${rec.id}__`) && !["ready", "needs_auth"].includes(this.manager.status(rec.id).status));
   }
 
   find(connectorKey: string, tool: string): TaskConnectorTool | undefined {
@@ -90,13 +102,21 @@ export class TaskConnectors {
   }
 
   private keyOf(rec: ConnectorRecord): string {
-    const instance = this.store.instanceOf(rec.id);
-    const added = instance === this.atStart.get(rec.id) ? "" : `@${instance}`;
+    const added = this.wasAtStart(rec) ? "" : `@${this.store.instanceOf(rec.id)}`;
     return `${rec.id}@${printOf(rec)}${added}`;
   }
 
+  private wasAtStart(rec: ConnectorRecord): boolean {
+    return this.store.instanceOf(rec.id) === this.atStart.get(rec.id);
+  }
+
+  private isFor(connectorKey: string, rec: ConnectorRecord): boolean {
+    const key = this.keyOf(rec);
+    return connectorKey === key || (this.wasAtStart(rec) && connectorKey.startsWith(`${key}@`));
+  }
+
   private record(connectorKey: string): ConnectorRecord | undefined {
-    return this.store.list().find((rec) => this.keyOf(rec) === connectorKey);
+    return this.store.list().find((rec) => this.isFor(connectorKey, rec));
   }
 
   private describe(rec: ConnectorRecord, tool: ConnectorTool, all: readonly ConnectorTool[]): TaskConnectorTool {

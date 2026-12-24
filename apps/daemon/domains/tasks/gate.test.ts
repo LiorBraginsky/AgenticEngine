@@ -29,7 +29,7 @@ const place = (path: string): Place => placeOf(path, home)!;
 function openAgain(): void {
   db = openDb(at(".engine-data", "memory.sqlite"));
   store = TaskStore.open(db)!;
-  gate = new Gate({ store, mode: () => mode, around: () => ({ home, dataDir: place(at(".engine-data")) }) });
+  gate = new Gate({ store, mode: () => mode, allowTool: () => true, around: () => ({ home, dataDir: place(at(".engine-data")) }) });
 }
 
 beforeEach(() => {
@@ -108,7 +108,7 @@ describe("starting a step", () => {
 test("a home folder reached through a link keeps its hidden folders closed", () => {
   mkdirSync(at("real", ".ssh"), { recursive: true });
   symlinkSync(at("real"), at("linked"));
-  gate = new Gate({ store, mode: () => mode, around: () => ({ home: at("linked"), dataDir: place(at(".engine-data")) }) });
+  gate = new Gate({ store, mode: () => mode, allowTool: () => true, around: () => ({ home: at("linked"), dataDir: place(at(".engine-data")) }) });
   const n = queue();
   expect(start(n, () => ({ kind: "list", place: placeOf(at("linked", ".ssh"), at("linked"))! }))).toBe("refused");
   expect(readStepText(store.step(task, n)!.output)).toStrictEqual({ text: REFUSALS.closed });
@@ -494,9 +494,14 @@ describe("the answer route", () => {
     return { id, title, status, reason: null, retryAt: null, doing: null, resultLine: null, cost: { usd: null, unknownCalls: 0 }, card: card(), createdAt, updatedAt, endedAt: null };
   };
   const events: string[] = [];
-  beforeEach(() => (events.length = 0));
+  let saves = true;
+  beforeEach(() => {
+    events.length = 0;
+    saves = true;
+    gate = new Gate({ store, mode: () => mode, allowTool: (c, t) => { events.push(`${c} ${t}`); return saves; }, around: () => ({ home, dataDir: place(at(".engine-data")) }) });
+  });
   const send = async (body: string, id = task) => {
-    const route = answerRoute({ gate, row, allowTool: async (c, t) => void events.push(`${c} ${t}`), onAnswered: () => events.push("answered"), now: () => NOW });
+    const route = answerRoute({ gate, row, onAnswered: () => events.push("answered"), now: () => NOW });
     const res = await route(new Request("http://127.0.0.1/", { method: "POST", body }), { params: { id }, url: new URL("http://127.0.0.1/") });
     return { status: res.status, body: (await res.json()) as unknown };
   };
@@ -519,7 +524,18 @@ describe("the answer route", () => {
       expect(start(n, connector)).toBe("run");
       finish(n);
     }
-    expect(events).toStrictEqual(["answered", "answered", "c1 send"]);
+    expect(events).toStrictEqual(["answered", "c1 send", "answered"]);
+  });
+
+  test("Always allow that could not be saved runs nothing and leaves a card to answer again", async () => {
+    const connector = (): Action => act.connector({ local: true });
+    const n = queue("send");
+    start(n, connector);
+    saves = false;
+    expect(await send(JSON.stringify({ n, hash: card()!.hash, answer: "always" }))).toStrictEqual({ status: 409, body: { error: "changed" } });
+    expect(events).toStrictEqual(["c1 send", "answered"]);
+    expect(start(n, connector)).toBe("waiting");
+    expect(card()!.ask).toMatchObject({ kind: "connector", tool: "send" });
   });
 
   test("a wrong answer says what is wrong and wakes nothing", async () => {

@@ -73,6 +73,50 @@ test("the key of a connector is the same after a restart, and Always allow is sa
   expect(await tasks.call(key, "delete_file", { path: "x" }, never)).toEqual({ sent: false, problem: "the person turned this tool off" });
 });
 
+test("a card about a connector added since the start of Engine still fits it after a restart", async () => {
+  const { store, tasks, reopened } = await setup();
+  await store.remove("fixture");
+  await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH] } });
+  const key = (await tasks.list(never))[0]!.connectorKey;
+  const after = reopened();
+  expect(after.find(key, "delete_file")).toMatchObject({ tool: "delete_file" });
+  expect(after.allow(key, "delete_file")).toBe(true);
+  expect(after.find(key.replace("@", "@x"), "delete_file")).toBeUndefined();
+});
+
+test("a tool is away while its enabled connector is not connected, and only then", async () => {
+  const { store, tasks } = await setup();
+  expect([tasks.away("fixture__get_weather"), tasks.away("other__get_weather")]).toStrictEqual([true, false]);
+  await tasks.list(never);
+  expect(tasks.away("fixture__get_weather")).toBe(false);
+  store.update("fixture", { enabled: false });
+  await manager!.closeAll();
+  expect(tasks.away("fixture__get_weather")).toBe(false);
+});
+
+test("a connector that did not connect once is not waited for again, and its tools return when it does", async () => {
+  const waits: PromiseWithResolvers<boolean>[] = [];
+  const { store, manager: real } = await setup();
+  let ready = false;
+  const slow = Object.assign(Object.create(real) as ConnectorManager, {
+    readyWithin: () => {
+      const wait = Promise.withResolvers<boolean>();
+      waits.push(wait);
+      return wait.promise;
+    },
+    status: () => ({ status: ready ? "ready" : "connecting" }),
+    cachedTools: () => parseTools([{ name: "get_weather" }]),
+  });
+  const tasks = new TaskConnectors(store, slow);
+  const first = tasks.list(never);
+  waits[0]!.resolve(false);
+  expect(await first).toStrictEqual([]);
+  expect(await tasks.list(never)).toStrictEqual([]);
+  ready = true;
+  waits[1]!.resolve(true);
+  expect(await tasks.list(never)).toHaveLength(1);
+});
+
 test("a connector that never answers does not hold a stopped task", async () => {
   const { tasks } = await setup(["-e", "setInterval(() => {}, 1000)"]);
   const stop = new AbortController();

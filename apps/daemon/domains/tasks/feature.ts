@@ -17,6 +17,7 @@ import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
 import { taskPrompt } from "./task-prompt.js";
+import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 
@@ -71,7 +72,8 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const work = new TaskWork(dataDir.path, () => gitIdentity(home));
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
-  const commands = { store, home, work, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
+  const servers = new TaskServers();
+  const commands = { store, home, work, servers, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
@@ -87,6 +89,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     system: () => taskPrompt(now()),
     model: (task) => deps.model(task.modelRef, task.id),
     onChange: tell,
+    onEnd: (id) => background(servers.stop(id), "tasks"),
   });
   const cost = (id: string): { usd: number | null; unknownCalls: number } => {
     const { usd, unknown } = deps.spent(id);
@@ -124,6 +127,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     stop: async () => {
       await runner.close();
+      await servers.stopAll();
       await opening;
     },
   };

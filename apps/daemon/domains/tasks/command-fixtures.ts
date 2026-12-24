@@ -12,7 +12,7 @@ export function openDoor(ran: Ran[] = [], instead: (argv: readonly string[]) => 
       const { cwd, work, home, tmp } = options;
       const group = startProcessGroup([...instead(argv)], {
         cwd: cwd ?? work,
-        env: { PATH: "/usr/bin:/bin", HOME: home, TMPDIR: tmp },
+        env: { ...options.env, PATH: "/usr/bin:/bin", HOME: home, TMPDIR: tmp },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

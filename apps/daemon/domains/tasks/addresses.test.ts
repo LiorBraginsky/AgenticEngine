@@ -84,6 +84,18 @@ test("a page whose call cannot be read counts as a link from a page", () => {
   expect(verdictOf(act.open(link(6)), "auto", steps)).toBe("refuse links");
 });
 
+test("mail or notes read through a connector limit the links from pages as a file does", () => {
+  const before = [past.person(SITE), past.page(SITE, ...LINKS), past.tool("mail_search", "private words")];
+  expect(verdictOf(act.open(link(5)), "auto", [...before, ...opened(4)])).toBe("run");
+  expect(verdictOf(act.open(link(6)), "auto", [...before, ...opened(5)])).toBe("refuse links");
+  expect(verdictOf(act.open(DOC), "auto", [...before, ...opened(5), past.search(DOC)])).toBe("run");
+});
+
+test("searching, saving a file and reading an earlier result again do not start the limit", () => {
+  const steps = [past.person(SITE), past.page(SITE, ...LINKS), past.search(DOC), past.tool("write_file"), past.tool("read_result"), ...opened(6)];
+  expect(verdictOf(act.open(link(7)), "auto", steps)).toBe("run");
+});
+
 test("a page stopped in the middle still counts, whatever became of its attempts", () => {
   const stopped = opened(5).map((s) => ({ ...s, status: "unknown" as const, attempts: 0, output: null }));
   expect(verdictOf(act.open(link(6)), "auto", [past.person(SITE), past.page(SITE, ...LINKS), FILES, ...stopped])).toBe("refuse links");

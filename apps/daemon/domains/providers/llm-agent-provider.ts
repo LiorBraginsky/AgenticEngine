@@ -10,7 +10,8 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
-import { OutsideText } from "./outside-text.js";
+import { OutsideText, type OutsideTurn } from "./outside-text.js";
+import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules } from "./system-prompt.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
@@ -70,6 +71,13 @@ export function formatErrorEnd(ids: { client_session_id: string | undefined; ses
 
 export const EMPTY_REPLY_FALLBACK_TEXT =
   "I didn't get a reply together for that — could you try again?";
+
+function inPersonWords(input: unknown, turn: EngineToolTurn): unknown {
+  if (!turn.untrustedSeen && turn.outsideBefore === false && turn.said) return input;
+  const { quote, ...rest } = (input ?? {}) as Record<string, unknown>;
+  const theirs = typeof quote === "string" ? personWords(turn.said ?? "", quote) : undefined;
+  return theirs === undefined ? undefined : { ...rest, fact: theirs };
+}
 
 async function dispatchTool(
   name: string,
@@ -220,10 +228,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ackedEarly ? envs.filter((e) => e.type !== "session_ack") : envs;
 
       let connectorTurn: ConnectorTurn | undefined = undefined;
+      let outsideTurn: OutsideTurn | undefined = undefined;
       let modelCalls = 0;
       const fail = (detail: string): ProviderResult => {
         connectorTurn?.abandon();
-        outsideText.turnDropped(hooks?.threadId);
+        outsideTurn?.dropped();
         const error: ProviderError = { kind: "provider_failure", detail };
         return {
           ok: false,
@@ -239,7 +248,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
       const takenBack = (): ProviderResult => {
         connectorTurn?.abandon();
-        outsideText.turnDropped(hooks?.threadId);
+        outsideTurn?.dropped();
         return {
           ok: true,
           nextState: { phase: "done", session_id, messages: priorMessages },
@@ -257,7 +266,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         state?.rememberedCount ?? 0,
         (state?.memoryActionSlice?.ordinalMap.size ?? 0) > 0,
       );
-      const outsideBefore = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
+      const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
+      outsideTurn = outside;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch);
@@ -299,13 +309,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         used: new Set(),
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
-        outsideBefore,
+        outsideBefore: outside.before,
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
       const sawOutsideText = (): void => {
         engineTurn.untrustedSeen = true;
-        outsideText.read(hooks?.threadId);
+        outside.read();
       };
       if (spoken) sawOutsideText();
       const slice = state?.memoryActionSlice;
@@ -382,7 +392,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               results.push({ callId: tu.id, name: tu.name, content: refusal("unknown tool") });
               continue;
             }
-            const result = await dispatchTool(tu.name, tu.input, port, turnCtx);
+            const allowed = tu.name === "memory_remember" ? inPersonWords(tu.input, engineTurn) : tu.input;
+            const result = allowed === undefined ? port.refuseUnquoted(turnCtx, actionInputText(tu.name, tu.input)) : await dispatchTool(tu.name, allowed, port, turnCtx);
+            const stored = allowed !== undefined && allowed !== tu.input ? actionInputText(tu.name, allowed) : undefined;
             if (tu.name === "memory_search") sawOutsideText();
             if (result.ok && result.action === "search") {
               const { scope, query } = searchDebugFields(tu.input);
@@ -399,7 +411,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
                 tool: tu.name,
                 outcome: result.ok ? "applied" : `refused-${result.code}`,
                 ...(result.ok && result.factId !== undefined ? { factId: result.factId } : {}),
-                factLen: actionInputText(tu.name, tu.input).length,
+                factLen: actionInputText(tu.name, allowed ?? tu.input).length,
               });
               if (tu.name === "memory_search" && !result.ok) {
                 const { scope, query } = searchDebugFields(tu.input);
@@ -412,8 +424,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
                 });
               }
             }
-            record.noteMemory(tu.id, tu.name, tu.input, result);
-            results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });
+            record.noteMemory(tu.id, tu.name, allowed ?? tu.input, result);
+            results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result, stored) });
           }
           convo.push({ role: "tool", results: results.map(({ callId, name, content }) => ({ callId, name, content })) });
           record.noteResults(results);
@@ -458,6 +470,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           ...(recalled.length > 0 ? { recalled } : {}),
         }],
       };
+      outside.kept();
       return { ok: true, nextState, outbound: withoutEarlyAck(outbound), finalText: replyText, modelCalls, ...(marked.used ? { usedMemory: true } : {}) };
     },
   };

@@ -21,6 +21,8 @@ const MEMORY_LABELS: Record<string, TurnActionLabel> = {
 
 export class TurnRecord {
   private readonly actions: TurnAction[] = [];
+  private readonly unquoted: TurnAction[] = [];
+  private readonly needQuote = new Set<string>();
   private readonly remembers: RememberRecord;
   private readonly memory = new Map<string, TurnActionLabel | null>();
 
@@ -30,7 +32,10 @@ export class TurnRecord {
 
   noteMemory(callId: string, tool: string, input: unknown, result: MemoryActionResult): void {
     const made = this.remembers.note(tool, input, result);
-    if (!result.ok && result.code === "duplicate") return void this.memory.set(callId, null);
+    const known = !result.ok && result.code === "duplicate";
+    if (known || (result.ok && result.action !== "forget" && result.action !== "search")) delete this.unquoted.shift()?.label;
+    if (known) return void this.memory.set(callId, null);
+    if (!result.ok && result.code === "needs_quote") this.needQuote.add(callId);
     const base = MEMORY_LABELS[tool] ?? { kind: "tool", place: ENGINE_PLACE, summary: TOOL_SUMMARY };
     this.memory.set(callId, made === undefined ? base : { ...base, factId: made });
   }
@@ -42,7 +47,9 @@ export class TurnRecord {
   noteResults(results: readonly { callId: string; name: string; content: string; summary?: string }[]): void {
     for (const r of results) {
       const label = this.label(r.callId, r.name, r.summary);
-      this.actions.push({ tool: r.name, outcome: toolOutcome(r.content), ...(label ? { label } : {}) });
+      const action: TurnAction = { tool: r.name, outcome: toolOutcome(r.content), ...(label ? { label } : {}) };
+      this.actions.push(action);
+      if (this.needQuote.has(r.callId)) this.unquoted.push(action);
     }
   }
 

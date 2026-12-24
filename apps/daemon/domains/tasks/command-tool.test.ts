@@ -132,6 +132,7 @@ async function press(id: string, answer: TaskAnswer): Promise<TaskCard["ask"]> {
 
 const byMode = (): Pick<CommandToolDeps, "mode" | "bypass"> => ({ mode: () => mode, bypass: new BypassDoor({ mode: () => mode, home, toolFolders: () => [] }) });
 
+const numberIn = (file: string): number | undefined => (existsSync(file) ? Number(readFileSync(file, "utf8")) || undefined : undefined);
 const sh = (script: string): string[] => ["/bin/sh", "-c", script];
 const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);
 const wait = { argv: sh("touch waiting; while [ ! -e go ]; do sleep 0.05; done"), cwd: "~/demo" };
@@ -256,7 +257,7 @@ describe("a command that does not end well", () => {
   test("Stop ends the command with its children, and Continue does not repeat it", async () => {
     allow(demo);
     const id = begin({ argv: sh("echo run >> runs; sleep 60 & echo $! > child; wait"), cwd: demo });
-    const child = await until("the command's child", () => existsSync(join(demo, "child")) && Number(readFileSync(join(demo, "child"), "utf8")));
+    const child = await until("the command's child", () => numberIn(join(demo, "child")));
     expect((await call("tasks.stop", id)).status).toBe(200);
     await until("the child to end", () => !alive(child));
     expect((await call("tasks.continue", id)).status).toBe(200);
@@ -285,8 +286,7 @@ createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode
     const first = Bun.spawn([process.execPath, script, home, data], { stdout: "ignore", stderr: "inherit" });
     children.push(first);
     const mark = join(data, "task-work", id, "3", "run.json");
-    await until("the command's number on disk", () => existsSync(mark) && existsSync(join(demo, "leader")));
-    const leader = Number(readFileSync(join(demo, "leader"), "utf8"));
+    const leader = await until("the command's number on disk", () => existsSync(mark) && numberIn(join(demo, "leader")));
     expect(JSON.parse(readFileSync(mark, "utf8"))).toStrictEqual({ leader, startedAt: expect.any(String) });
     expect(statSync(mark).mode & 0o777).toBe(0o600);
     first.kill("SIGKILL");
@@ -362,7 +362,7 @@ describe("a server that keeps running", () => {
 
   test("Stop before it answers ends it too", async () => {
     const id = begin({ argv: sh("echo $$ > pid; sleep 60"), cwd: demo, keepRunning: true });
-    const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    const pid = await until("the program", () => numberIn(join(demo, "pid")));
     await call("tasks.stop", id);
     await until("the program to end", () => !alive(pid));
   });
@@ -436,7 +436,7 @@ describe("Bypass", () => {
       { argv: sh("echo $$ > pid; sleep 60 & wait"), cwd: demo },
       { argv: ["/bin/echo"], cwd: demo },
     );
-    const pid = await until("the command", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    const pid = await until("the command", () => numberIn(join(demo, "pid")));
     expect(readdirSync(join(data, "task-work", id)).sort()).toStrictEqual(["3", "5"]);
     mode = "auto";
     tasks.modeChanged();
@@ -613,7 +613,7 @@ describe.if(process.platform === "darwin")("under the real sandbox of this Mac",
 
   test("Stop ends a command and what it started", async () => {
     const id = begin({ argv: sh("sleep 60 & echo $! > pid; wait"), cwd: demo });
-    const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    const pid = await until("the program", () => numberIn(join(demo, "pid")));
     expect((await call("tasks.stop", id)).status).toBe(200);
     await until("the program to end", () => !alive(pid));
   }, 30_000);

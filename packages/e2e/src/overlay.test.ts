@@ -192,6 +192,54 @@ describe("onboarding: languages and their voice models", () => {
   }, T);
 });
 
+describe("onboarding: who does the thinking", () => {
+  test("service, key, model: each on its own screen; Continue saves the model picked from the filtered list", async () => {
+    const e = await start();
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    let keyGiven = false;
+    await widget.route((u) => u.pathname === "/settings" || u.pathname === "/settings/key", async (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      const typed = url.pathname === "/settings/key";
+      keyGiven ||= typed;
+      const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, ...(typed ? { method: "GET" } : {}) });
+      const view = (await res.json()) as { status: { keys: { provider: string; state: string }[] } };
+      const keys = [...view.status.keys.filter((k) => !keyGiven || k.provider !== "compat:openrouter"), ...(keyGiven ? [{ name: "K", label: "OpenRouter", provider: "compat:openrouter", setCommand: "", state: "present" }] : [])];
+      return route.fulfill({ response: res, json: { ...view, status: { ...view.status, keys } } });
+    });
+    const model = (i: number) => ({ id: i === 0 ? "anthropic/claude-sonnet-5.5" : `lab/m-${i}`, name: `Model ${i}`, free: i === 11, maker: "Lab", contextTokens: 128_000, inPrice: i === 11 ? 0 : i, outPrice: i === 11 ? 0 : i * 4, created: i });
+    await widget.route((u) => u.pathname === "/settings/remote-models", (route) =>
+      route.fulfill({ json: { reachable: true, models: Array.from({ length: 12 }, (_, i) => model(i)) }, headers: { "access-control-allow-origin": "*" } }));
+    for (let i = 0; i < 3; i += 1) await widget.locator(".ob-next").click();
+    await widget.locator('.ob-prov[data-choice="compat:openrouter"]').click();
+    expect(await widget.locator(".ob-flow").count()).toBe(0);
+    await widget.locator(".ob-next").click();
+    await widget.getByText("Connect OpenRouter").waitFor();
+    await widget.locator('input[name="setup-key"]').fill(["test", "not", "a", "key"].join("-"));
+    await widget.locator(".ob-next").click();
+    await widget.getByText("Pick a model", { exact: true }).waitFor();
+    expect(await widget.locator(".ob-prov").count()).toBe(0);
+    expect(await widget.locator('.ml-row[aria-checked="true"]').getAttribute("data-model")).toBe("anthropic/claude-sonnet-5.5");
+    expect(await widget.locator(".ob-flow .check").isVisible()).toBe(false);
+    await widget.locator('[data-filter="free"]').click();
+    await widget.locator('.ml-row[data-model="lab/m-11"]').click();
+    expect(await widget.locator(".ml-row").count()).toBe(1);
+    expect(await widget.locator(".ob-flow .check").isVisible()).toBe(true);
+    expect(await widget.locator('[data-note="tools-warning"]').isVisible()).toBe(false);
+    await e.shot(widget, "onboarding-pick-model");
+    await widget.locator(".ob-next").click();
+    await widget.getByText("How should I look?").waitFor();
+    const saved = settingsJson(e) as { agent?: string; models?: { brain?: string }; endpoints?: Record<string, { tools?: boolean }> };
+    expect(saved.agent).toBe("llm");
+    expect(saved.models?.brain).toBe("openai-compat:lab/m-11@openrouter");
+    expect(saved.endpoints?.["openrouter"]?.tools).toBe(false);
+    await widget.locator(".ob-back").click();
+    await widget.getByText("I think with Model 11").waitFor();
+    await e.shot(widget, "onboarding-model-connected");
+  }, T);
+});
+
 describe("onboarding: main way (ONB-04)", () => {
   test("Talk + a shortcut changed on the card are saved, voice turns on, the shell re-applies hotkeys", async () => {
     const e = await start();

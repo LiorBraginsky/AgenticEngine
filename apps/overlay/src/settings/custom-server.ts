@@ -29,7 +29,7 @@ export interface CustomFormState {
   onResize: (() => void) | undefined;
 }
 
-export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm, key: HTMLInputElement) => void, actions: (submit: () => void) => Node): Node[] {
+export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm, key: HTMLInputElement) => void, actions: (submit: () => void) => Node | null): Node[] {
   const ep = d.view?.settings.endpoints[CUSTOM_ENDPOINT];
   const start: CustomForm = d.form ?? { baseUrl: ep?.baseUrl ?? "", model: d.savedModel, tools: ep?.tools === true };
   const input = (name: string, type: string, value: string, placeholder: string): HTMLInputElement => {
@@ -59,6 +59,6 @@ export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm
     h("label", { className: "check" }, [tools, h("span", { text: "This model can use tools" })]),
     warning,
     ...(d.error !== undefined ? [h("p", { className: "error", attrs: { "data-note": "custom" }, text: d.error })] : []),
-    actions(submit),
+    ...[actions(submit)].filter((n) => n !== null),
   ];
 }

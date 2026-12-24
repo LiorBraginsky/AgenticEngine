@@ -259,6 +259,12 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
             refocus = focus;
             draw();
           },
+          onDone: () => {
+            if (!at("model")) return;
+            step += 1;
+            refocus = ".ob-next";
+            draw();
+          },
           onResize: () => cb.onRender?.(),
         });
   const memory = createMemoryStep();
@@ -295,7 +301,11 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     for (let i = 0; i < steps.length; i++) dots.appendChild(el("span", i === step ? "ob-dot ob-dot-on" : "ob-dot"));
     nav.append(...(steps.length > 1 ? [dots] : []), el("span", "ob-spacer"));
     if (step > 0) {
-      const back = button("Back", { onClick: () => { step -= 1; draw(); } });
+      const back = button("Back", { onClick: () => {
+        if (at("model") && model?.back() === true) return;
+        step -= 1;
+        draw();
+      } });
       back.classList.add("ob-back");
       nav.appendChild(back);
     }
@@ -307,12 +317,14 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
           voiceConfirmed = true;
           cb.onVoice?.(languages.choice());
         }
+        if (at("model") && model?.next() === true) return;
         if (at("memory")) memory.confirm();
         if (last) cb.onDone(result());
         else { step += 1; draw(); }
       },
     });
     next.classList.add("ob-next");
+    if (at("model")) next.disabled = model?.canNext() === false;
     nav.appendChild(next);
 
     card.append(top, body, nav);

@@ -30,6 +30,8 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         widget: resolve(__dirname, "widget.html"),
         orb: resolve(__dirname, "orb.html"),
+        tasks: resolve(__dirname, "tasks.html"),
+        task: resolve(__dirname, "task.html"),
         memory: resolve(__dirname, "memory.html"),
         settings: resolve(__dirname, "settings.html"),
       },

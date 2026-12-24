@@ -5,6 +5,7 @@ import { APICallError } from "ai";
 import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
@@ -32,8 +33,16 @@ function isInvalidKey(err: unknown): boolean {
   }
 }
 
+// https://ai.google.dev/gemini-api/docs/generate-content/api-errors
+const LIMITS: LimitRules = {
+  tooLong: { codes: [], message: /input token count .*exceeds the maximum number of tokens/i },
+  noCredit: { codes: [], message: /prepayment credits are depleted|exceeded its monthly spending cap/i },
+};
+
 export function classifyGoogleError(err: unknown): { kind: ModelErrorKind; detail: string } {
   if (isInvalidKey(err)) return { kind: "auth", detail: STATUS_DETAIL.auth };
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   const kind = kindForStatus(status);
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };

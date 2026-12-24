@@ -4,6 +4,7 @@ export interface SessionMessage {
   role: "user" | "assistant";
   content: string;
   actions?: readonly TurnAction[];
+  usedUnknownTools?: true;
   recalled?: readonly string[];
   remembered?: readonly RememberedFact[];
   replaced?: readonly string[];

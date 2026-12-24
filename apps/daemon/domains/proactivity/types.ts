@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const TRIGGER_KINDS = ["ritual", "reminder", "handoff"] as const;
+export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const ProactiveActionSchema = z.union([

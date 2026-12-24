@@ -3,7 +3,9 @@ import { createRoleBaseClient, roleCredential } from "./role-client.js";
 import { complete } from "./complete.js";
 import { fakeGoogleFetch } from "../../../../test-setup/model-fakes/fake-google-fetch.js";
 import { fakeOpenAIResponsesFetch } from "../../../../test-setup/model-fakes/fake-openai-responses-fetch.js";
-import { _resetMemo } from "../secrets/index.js";
+import { _resetMemo, KEYCHAIN_SERVICE, testKeychain } from "../secrets/index.js";
+import { CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem } from "./chatgpt-auth/oauth-item-store.js";
+import { encodeRecord } from "./chatgpt-auth/record.js";
 
 beforeEach(() => _resetMemo());
 
@@ -119,4 +121,17 @@ test("the key a role resolves never reaches the console, from the credential che
     for (const s of spies) s.mockRestore();
   }
   expect(logged.join("\n")).not.toContain(key);
+});
+
+test("the client built for the ChatGPT role knows who is signed in", async () => {
+  const client = createRoleBaseClient("brain", { env: CHATGPT_ENV });
+  const item = chunkedKeychainItem(CHATGPT_OAUTH_ACCOUNT);
+  expect(client.taskPlan?.signInId()).toBeUndefined();
+  const record = { issuedClientId: "c", sub: "u", scopes: [], access: "a", accessExpiresAt: 1, refresh: "r", savedAt: 1 };
+  try {
+    expect((await item.write(encodeRecord(record))).ok).toBe(true);
+    expect(client.taskPlan?.signInId()).toMatch(/^[0-9a-f]{64}$/);
+  } finally {
+    for (const account of ["", "_a0"]) await testKeychain()?.delete(KEYCHAIN_SERVICE, `${CHATGPT_OAUTH_ACCOUNT}${account}`);
+  }
 });

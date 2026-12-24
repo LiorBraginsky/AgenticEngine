@@ -3,18 +3,20 @@ import { LLM_PROVIDER_ALIAS, brainProvider, createBrainProvider } from "./brain-
 import type { AgentProvider } from "./provider.js";
 import type { MemoryActionPort } from "../memory/index.js";
 import type { ConnectorToolPort } from "../connectors/index.js";
+import type { ModelLedger } from "../models/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 
 export function buildInjector(
   env: Record<string, string | undefined>,
-  deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort; engineToolPort?: EngineToolPort },
+  deps?: { memoryActionPort?: MemoryActionPort; connectorToolPort?: ConnectorToolPort; engineToolPort?: EngineToolPort; ledger?: ModelLedger },
 ): AgentProvider {
   const anthropic =
-    deps?.memoryActionPort || deps?.connectorToolPort || deps?.engineToolPort
+    deps?.memoryActionPort || deps?.connectorToolPort || deps?.engineToolPort || deps?.ledger
       ? createBrainProvider({
           ...(deps.memoryActionPort ? { memoryActionPort: deps.memoryActionPort } : {}),
           ...(deps.connectorToolPort ? { connectorToolPort: deps.connectorToolPort } : {}),
           ...(deps.engineToolPort ? { engineToolPort: deps.engineToolPort } : {}),
+          ...(deps.ledger ? { ledger: deps.ledger } : {}),
           env,
         })
       : brainProvider;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ChatGPTAccessToken } from "../adapters/chatgpt.js";
 import { KEYCHAIN_NOT_READABLE, type KeychainItem } from "./oauth-item-store.js";
 import { accessIsFresh, decodeRecord, encodeRecord, type ChatGPTRecord } from "./record.js";
@@ -23,6 +24,8 @@ export interface TokenSourceDeps {
   acquire?: typeof acquireLock;
 }
 
+export type ChatGPTTokenSource = ChatGPTAccessToken & { signInId: () => string | undefined };
+
 type Access = Awaited<ReturnType<ChatGPTAccessToken>>;
 type Loaded = { ok: true; record: ChatGPTRecord } | { ok: false; detail: string };
 
@@ -38,7 +41,7 @@ function orCancelled(shared: Promise<Access>, signal: AbortSignal): Promise<Acce
   });
 }
 
-export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessToken {
+export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTTokenSource {
   const now = deps.now ?? Date.now;
   const refresh = deps.refresh ?? ((r: ChatGPTRecord) => postTokenGrant(refreshGrant(r.issuedClientId, r.refresh)));
   const acquire = deps.acquire ?? acquireLock;
@@ -102,8 +105,23 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
     }
   }
 
-  return async (signal) => {
-    if (cached && now() - cached.at < CACHE_MS && accessIsFresh(cached.record, now())) return { ok: true, token: cached.record.access };
+  const usable = (): ChatGPTRecord | undefined =>
+    cached && now() - cached.at < CACHE_MS && accessIsFresh(cached.record, now()) ? cached.record : undefined;
+
+  function signInId(): string | undefined {
+    let record = usable();
+    if (record === undefined) {
+      const loaded = load();
+      if (!loaded.ok) return undefined;
+      record = loaded.record;
+      if (accessIsFresh(record, now())) use(record);
+    }
+    return createHash("sha256").update(JSON.stringify([record.issuedClientId, record.sub])).digest("hex");
+  }
+
+  const access: ChatGPTAccessToken = async (signal) => {
+    const held = usable();
+    if (held) return { ok: true, token: held.access };
     cached = null;
     const first = load();
     if (!first.ok) return first;
@@ -113,4 +131,5 @@ export function createChatGPTTokenSource(deps: TokenSourceDeps): ChatGPTAccessTo
     });
     return signal ? orCancelled(inFlight, signal) : inFlight;
   };
+  return Object.assign(access, { signInId });
 }

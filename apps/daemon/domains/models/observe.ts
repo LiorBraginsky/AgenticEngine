@@ -9,6 +9,9 @@ export function observeModelClient(client: ModelClient, hooks: ModelObserver): M
   return {
     ref: client.ref,
     capabilities: client.capabilities,
+    ...(client.webSearch ? { webSearch: true } : {}),
+    ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
+    ...(client.taskPlan ? { taskPlan: client.taskPlan } : {}),
     async *stream(req, signal) {
       hooks.onRequest?.(req);
       for await (const ev of client.stream(req, signal)) {

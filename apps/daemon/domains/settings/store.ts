@@ -17,6 +17,8 @@ function revisionOf(s: EngineSettings): string {
   return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
 }
 
+const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual" } });
+
 export class SettingsStore {
   private readonly path: string;
   private current: EngineSettings;
@@ -39,10 +41,10 @@ export class SettingsStore {
     try {
       json = JSON.parse(readText(path));
     } catch {
-      return { settings: defaultSettings(), error: `${SETTINGS_FILENAME} is not valid JSON` };
+      return { settings: unreadable(), error: `${SETTINGS_FILENAME} is not valid JSON` };
     }
     const r = parseSettings(json);
-    if (!r.ok) return { settings: defaultSettings(), error: `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}` };
+    if (!r.ok) return { settings: unreadable(), error: `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}` };
     return { settings: r.value, error: null };
   }
 

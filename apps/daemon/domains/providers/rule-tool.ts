@@ -32,7 +32,7 @@ const REFUSED: Record<RuleRefusal, string> = {
   too_long: `A rule can have up to ${RULE_MAX_CHARS} characters. Nothing was saved. Offer the user a shorter wording.`,
   full: `There are already ${RULES_MAX} rules. Nothing was saved. The user can remove some under Rules in Settings.`,
   duplicate: "This rule is already saved. Just say so.",
-  failed: "The rule could not be saved. Say that truthfully; a card lets the user try again.",
+  failed: "The rule could not be saved. Say that truthfully.",
   gone: "The rule could not be saved.",
 };
 

@@ -15,7 +15,7 @@ export type Action =
   | { kind: "list"; place: Place }
   | { kind: "read"; place: Place }
   | { kind: "write"; place: Place; content: ExactText; diff: ExactText; change: "create" | "change" | "delete" }
-  | { kind: "command"; argv: string[]; cwd: Place; internet: boolean }
+  | { kind: "command"; argv: string[]; cwd: Place; internet: boolean; keepRunning?: true }
   | {
       kind: "connector";
       connectorId: string;
@@ -163,7 +163,7 @@ function decideWrite(action: Extract<Action, { kind: "write" }>, mode: TaskMode,
   return ask({ kind: "change", path: place.path, folder: allowed.folder.path, action: change, diff }, ["deny", "task", "once"], allowed.folder);
 }
 
-function decideCommand({ argv, cwd, internet }: Extract<Action, { kind: "command" }>, mode: TaskMode, s: Situation): Decision {
+function decideCommand({ argv, cwd, internet, keepRunning }: Extract<Action, { kind: "command" }>, mode: TaskMode, s: Situation): Decision {
   const { home, dataDir } = s.around;
   if (inDataDir(cwd, dataDir)) return refuse("engine");
   if (mode === "bypass") return RUN;
@@ -175,7 +175,7 @@ function decideCommand({ argv, cwd, internet }: Extract<Action, { kind: "command
   const needsInternet = internet && !allowed.internet;
   if (mode === "manual") {
     if (!needsInternet && given.some((g) => g.kind === "command" && coversWork(g.scope, folder, cwd))) return RUN;
-    return ask({ kind: "command", argv, folder: folder.path, cwd: cwd.path, internet }, ["deny", "task", "once"], folder);
+    return ask({ kind: "command", argv, folder: folder.path, cwd: cwd.path, internet, ...(keepRunning ? { keepRunning } : {}) }, ["deny", "task", "once"], folder);
   }
   if (!needsInternet) return RUN;
   return ask({ kind: "internet", folder: folder.path, lasting }, ["deny", lasting ? "always" : "task"], folder);

@@ -6,10 +6,9 @@ import { checkReply, ConversationReply, type HatchView } from "@agentic/contract
 import { createDaemonClient } from "@agentic/daemon-client";
 import { TokenStore } from "@agentic/kernel";
 import { decodeCursor, encodeCursor } from "./conversation-feed.js";
-import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { MemoryStore } from "./store.js";
-import { WriteGate } from "./write-gate.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 
 let dataDir: string;
@@ -51,8 +50,7 @@ beforeAll(async () => {
   stamp(seed, [a4!, a5!], 5000);
   expectedOrder = [a5!, a4!, c1!, b4!, b3!, b2!, a3!, b1!, a2!, a1!];
   forgottenMessageId = a3!;
-  const gate = new WriteGate(seed, new RuleBasedScanner());
-  gate.forget(a3!, { actor: "user", authored_by: "human" }, "test");
+  seedErasedMessage(seed, a3!);
   seed.recordQuarantine({ target_id: b2!, rule: "test-rule" });
   seedForgottenHusk(seed, threadC);
   seed.close();

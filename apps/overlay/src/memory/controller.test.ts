@@ -4,14 +4,10 @@ import { join } from "node:path";
 import { createMemoryController, type MemoryController, type MemoryControllerEls } from "./controller.js";
 import { fakeConversation, history, type FakeConversation } from "../conversation/fake-daemon.test-util.js";
 import type { DistilledFactView } from "./types.js";
-import { createConversationFeed } from "../conversation/feed.js";
-import { attachFeedView } from "../conversation/feed-view.js";
 
 const NOW = Date.UTC(2026, 11, 18, 12, 30);
 const made: HTMLElement[] = [];
-const clock = { now: NOW };
-const later = (ms = 500): void => { clock.now += ms; };
-afterEach(() => { for (const e of made.splice(0)) e.remove(); clock.now = NOW; });
+afterEach(() => { for (const e of made.splice(0)) e.remove(); });
 
 function host(tag: keyof HTMLElementTagNameMap = "div"): HTMLElement {
   const d = document.createElement(tag);
@@ -51,15 +47,9 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
       if (d.down) return Promise.reject(new Error("connection refused"));
       const u = new URL(url);
       if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string; target_type?: string; message_id?: string; from?: number; to?: number };
+        const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string };
         d.posts.push({ url: u.pathname, body });
         if (d.postStatus !== undefined) return Promise.resolve(new Response(null, { status: d.postStatus }));
-        if (body.target_type === "message" || body.target_type === "day") {
-          const all = d.conv.all;
-          const hits = all.filter((m) => m.content !== "[forgotten]" && (body.target_type === "message" ? m.id === body.message_id : m.created_at >= body.from! && m.created_at < body.to!));
-          for (const m of hits) all[all.indexOf(m)] = { ...m, content: "[forgotten]" };
-          return Promise.resolve(Response.json({ erased: hits.length }));
-        }
         if (u.pathname === "/memory/forget") d.facts = d.facts.filter((f) => f.id !== body.fact_id);
         if (u.pathname === "/memory/edit") d.facts = d.facts.map((f) => (f.id === body.fact_id ? { ...f, fact: body.replacement ?? "", authored_by: "human" } : f));
         return Promise.resolve(new Response(null, { status: 204 }));
@@ -88,7 +78,7 @@ function make(d: Daemon): { c: MemoryController; els: MemoryControllerEls; keys:
     api: { fetchFn: d.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK" },
     els,
     keys,
-    now: () => clock.now,
+    now: () => NOW,
   });
   c.start();
   return { c, els, keys };
@@ -416,271 +406,15 @@ test("keyboard: entering a section focuses Back; Back by click returns focus to 
   expect(document.activeElement).toBe(section(els, "history"));
 });
 
-const row = (els: MemoryControllerEls, key: string): HTMLElement => els.history.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
-const press = (r: HTMLElement, cls: string): void => { r.querySelector<HTMLElement>(cls)!.click(); };
-async function inHistory(d: Daemon): Promise<{ c: MemoryController; els: MemoryControllerEls; keys: HTMLElement }> {
-  const m = make(d);
-  m.c.open("history");
-  await settle();
-  return m;
-}
-
-test("History: a quiet Forget and Forget this whole day beside each stored message's time; none on a forgotten one", async () => {
-  const msgs = history(70, NOW);
-  msgs[68] = { ...msgs[68]!, content: "[forgotten]" };
-  const { els } = await inHistory(daemon(msgs));
-  expect([...row(els, "m69").querySelectorAll(".feed-meta .msg-actions button")].map((b) => b.textContent)).toEqual(["Forget", "Forget this whole day"]);
-  expect(row(els, "m69").querySelector(".feed-meta .feed-time")).not.toBeNull();
-  expect(row(els, "m68").querySelector(".msg-actions")).toBeNull();
-});
-
-test("History Forget asks in place first; Cancel and Esc close the question unsent, Esc stays in History", async () => {
-  const d = daemon();
-  const { c, els, keys } = await inHistory(d);
-  press(row(els, "m60"), ".msg-forget");
-  expect(row(els, "m60").querySelector(".confirming .msg-question")!.textContent).toBe("Forget this message?");
-  expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-cancel"));
-  press(row(els, "m60"), ".msg-cancel");
-  expect(row(els, "m60").querySelector(".confirming")).toBeNull();
-  expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-forget"));
-  press(row(els, "m60"), ".msg-forget-day");
-  expect(row(els, "m60").querySelector(".msg-question")!.textContent).toBe("Forget everything said today?");
-  row(els, "m60").querySelector(".msg-confirm")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event);
-  expect(row(els, "m60").querySelector(".confirming")).toBeNull();
-  expect(c.view()).toBe("history");
-  esc(keys);
-  expect(c.view()).toBe("home");
-  expect(d.posts).toEqual([]);
-});
-
-test("History Forget confirmed: sends the id, re-reads older pages too, keeps the rows and the place", async () => {
-  const d = daemon();
-  const { els } = await inHistory(d);
-  els.history.scrollTop = 0;
-  els.history.dispatchEvent(new window.Event("scroll") as unknown as Event);
-  await settle();
-  expect(row(els, "m20").querySelector(".turn")!.textContent).toBe("message 20");
-  els.history.scrollTop = 40;
-  press(row(els, "m20"), ".msg-forget");
-  later();
-  press(row(els, "m20"), ".msg-confirm");
-  expect(row(els, "m20").querySelector(".msg-confirm")!.textContent).toBe("Forgetting…");
-  await settle();
-  expect(d.posts).toEqual([{ url: "/memory/forget", body: { target_type: "message", message_id: "m20" } }]);
-  expect(row(els, "m20").querySelector(".feed-forgotten")?.textContent).toBe("Forgotten message");
-  expect(row(els, "m21").querySelector(".turn")!.textContent).toBe("message 21");
-  expect(els.history.querySelectorAll(".feed-row")).toHaveLength(60);
-  expect(els.history.scrollTop).toBe(40);
-  expect(document.activeElement).toBe(els.history);
-});
-
-test("History Forget this whole day: local midnight to the next local midnight of that message; other days stay", async () => {
-  const msgs = history(6, NOW);
-  msgs[0] = { ...msgs[0]!, created_at: NOW - 3 * 86_400_000 };
-  const d = daemon(msgs);
-  const { els } = await inHistory(d);
-  press(row(els, "m3"), ".msg-forget-day");
-  later();
-  press(row(els, "m3"), ".msg-confirm");
-  await settle();
-  const from = new Date(msgs[3]!.created_at);
-  from.setHours(0, 0, 0, 0);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 1);
-  expect(d.posts).toEqual([{ url: "/memory/forget", body: { target_type: "day", from: from.getTime(), to: to.getTime() } }]);
-  expect([...els.history.querySelectorAll(".feed-row")].map((r) => r.querySelector(".feed-forgotten")?.textContent ?? null)).toEqual([null, "5 forgotten messages"]);
-});
-
-test("Forget this whole day on a clock-change day covers its 23 or 25 hours, never an hour of the next day", () => {
-  const script = `
-    import { localDayBounds } from ${JSON.stringify(join(import.meta.dir, "message-actions.ts"))};
-    const days = [[2026, 2, 29], [2026, 9, 25], [2026, 5, 10]].map(([y, m, d]) => localDayBounds(new Date(y, m, d, 12).getTime()));
-    console.log(JSON.stringify(days.map(({ from, to }) => [new Date(from).toISOString(), new Date(to).toISOString()])));
-  `;
-  const child = Bun.spawnSync([process.execPath, "-e", script], { env: { ...process.env, TZ: "Europe/Kyiv" }, stdout: "pipe", stderr: "pipe" });
-  expect(child.stderr.toString()).toBe("");
-  expect(JSON.parse(child.stdout.toString())).toEqual([
-    ["2026-03-28T22:00:00.000Z", "2026-03-29T21:00:00.000Z"],
-    ["2026-10-24T21:00:00.000Z", "2026-10-25T22:00:00.000Z"],
-    ["2026-06-09T21:00:00.000Z", "2026-06-10T21:00:00.000Z"],
-  ]);
-});
-
-test("History Forget errors show the fact actions' messages: locked, daemon down, rejected", async () => {
-  for (const [setup, text] of [
-    [(d: Daemon) => { d.postStatus = 401; }, "Token rejected"],
-    [(d: Daemon) => { d.down = true; }, "Daemon unreachable"],
-    [(d: Daemon) => { d.postStatus = 400; }, "Action rejected by the engine"],
-  ] as const) {
-    const d = daemon();
-    const { els } = await inHistory(d);
-    press(row(els, "m69"), ".msg-forget");
-    setup(d);
-    later();
-    press(row(els, "m69"), ".msg-confirm");
-    await settle();
-    expect(els.history.textContent).toContain(text);
-    expect(els.history.querySelector(".feed-row")).toBeNull();
-  }
-});
-
-test("the palette's feed (no rowActions) has no Forget control", async () => {
-  const conv = fakeConversation(history(4, NOW));
-  const scroller = host();
-  const view = attachFeedView({ scroller, feed: createConversationFeed({ loadPage: conv.loadPage }), now: () => NOW });
-  await view.refresh();
-  expect(scroller.querySelectorAll(".feed-row")).toHaveLength(4);
-  expect(scroller.querySelector(".msg-actions, .feed-meta, button")).toBeNull();
-  view.dispose();
-});
-
-const clickWith = (el: Element, detail: number): void => {
-  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail }) as unknown as Event);
-};
-
-test("a double click on Forget or on Forget this whole day sends nothing; the question opens below, Cancel first", async () => {
-  const d = daemon();
-  const { els } = await inHistory(d);
-  for (const cls of [".msg-forget", ".msg-forget-day"]) {
-    clickWith(row(els, "m60").querySelector(cls)!, 1);
-    const box = row(els, "m60").querySelector(".msg-actions.confirming")!;
-    expect([...box.querySelectorAll("button")].map((b) => b.className)).toEqual(["msg-act msg-cancel", "msg-act msg-confirm"]);
-    clickWith(row(els, "m60").querySelector(".msg-confirm")!, 2);
-    later(100);
-    clickWith(row(els, "m60").querySelector(".msg-confirm")!, 1);
-    await settle();
-    expect(d.posts).toEqual([]);
-    expect(row(els, "m60").querySelector(".msg-confirm")!.textContent).not.toBe("Forgetting…");
-    press(row(els, "m60"), ".msg-cancel");
-  }
-});
-
-test("Enter twice quickly on Forget sends nothing: the focus is on Cancel, and Enter on the action is ignored at first", async () => {
-  const d = daemon();
-  const { els } = await inHistory(d);
-  const enter = (): void => clickWith(document.activeElement!, 0);
-  row(els, "m60").querySelector<HTMLElement>(".msg-forget")!.focus();
-  enter();
-  expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-cancel"));
-  enter();
-  expect(row(els, "m60").querySelector(".confirming")).toBeNull();
-  press(row(els, "m60"), ".msg-forget");
-  row(els, "m60").querySelector<HTMLElement>(".msg-confirm")!.focus();
-  enter();
-  later(399);
-  enter();
-  await settle();
-  expect(d.posts).toEqual([]);
-});
-
-test("a deliberate later click or Enter on the action sends once", async () => {
-  for (const detail of [1, 0]) {
-    const d = daemon();
-    const { els } = await inHistory(d);
-    press(row(els, "m60"), ".msg-forget");
-    later(400);
-    clickWith(row(els, "m60").querySelector(".msg-confirm")!, detail);
-    await settle();
-    expect(d.posts).toEqual([{ url: "/memory/forget", body: { target_type: "message", message_id: "m60" } }]);
-  }
-});
-
-test("the question says facts stay; the day question uses the feed's locale", async () => {
-  const msgs = history(4, NOW);
-  msgs[0] = { ...msgs[0]!, created_at: Date.UTC(2026, 11, 12, 12, 0) };
-  const d = daemon(msgs);
-  const els = makeEls();
-  const c = createMemoryController({ api: { fetchFn: d.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK" }, els, keys: host(), now: () => clock.now, locale: "en-GB" });
-  c.start();
+test("only a fact can be deleted: History offers nothing beside a message, Facts offers Forget", async () => {
+  const { c, els } = make(daemon());
   c.open("history");
   await settle();
-  press(row(els, "m1"), ".msg-forget");
-  expect(row(els, "m1").querySelector(".msg-note")!.textContent).toBe("Facts Engine already learned from it stay. Remove them under Facts.");
-  press(row(els, "m1"), ".msg-cancel");
-  press(row(els, "m0"), ".msg-forget-day");
-  expect(row(els, "m0").querySelector(".msg-question")!.textContent).toBe("Forget everything said on 12 Dec?");
-  expect(row(els, "m0").querySelector(".msg-note")!.textContent).toBe("Facts Engine already learned from that day stay. Remove them under Facts.");
-});
-
-test("each row's actions are one tab stop, the arrow keys move between them, and each says which message it acts on", async () => {
-  const d = daemon();
-  const { els } = await inHistory(d);
-  const one = row(els, "m60").querySelector<HTMLElement>(".msg-forget")!;
-  const day = row(els, "m60").querySelector<HTMLElement>(".msg-forget-day")!;
-  expect([one.tabIndex, day.tabIndex]).toEqual([0, -1]);
-  const time = row(els, "m60").querySelector(".feed-time")!.textContent!;
-  expect(one.getAttribute("aria-label")).toBe(`Forget message from ${time}`);
-  expect(day.getAttribute("aria-label")).toBe("Forget everything said today");
-  one.focus();
-  one.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }) as unknown as Event);
-  expect(document.activeElement).toBe(day);
-  day.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }) as unknown as Event);
-  expect(document.activeElement).toBe(one);
-});
-
-test("an open Forget question closes on Esc wherever the focus is, and on leaving History: never found open on return", async () => {
-  const d = daemon();
-  const { c, els, keys } = await inHistory(d);
-  press(row(els, "m60"), ".msg-forget");
-  els.history.focus();
-  esc(keys);
-  expect(els.history.querySelector(".confirming")).toBeNull();
-  expect(c.view()).toBe("history");
-  press(row(els, "m60"), ".msg-forget-day");
-  els.back.click();
-  expect(c.view()).toBe("home");
-  later();
-  c.open("history");
+  expect(els.history.querySelectorAll(".feed-row").length).toBeGreaterThan(0);
+  expect(els.history.querySelector("button")).toBeNull();
+  c.open("facts");
   await settle();
-  expect(els.history.querySelector(".confirming")).toBeNull();
-  expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
-  expect(d.posts).toEqual([]);
-});
-
-test("an open Forget question goes when History shows a state message: Esc then goes home, and recovery shows no question", async () => {
-  const d = daemon();
-  const { c, els, keys } = await inHistory(d);
-  c.onLivenessState("connected");
-  press(row(els, "m60"), ".msg-forget");
-  c.onLivenessState("unreachable");
-  expect(els.history.querySelector(".confirming")).toBeNull();
-  esc(keys);
-  expect(c.view()).toBe("home");
-  c.open("history");
-  await settle();
-  press(row(els, "m60"), ".msg-forget-day");
-  c.onLivenessState("connected");
-  c.onLivenessState("unauthorized");
-  later();
-  c.onLivenessState("connected");
-  await settle();
-  expect(row(els, "m60").querySelector(".confirming")).toBeNull();
-  expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
-  expect(d.posts).toEqual([]);
-});
-
-test("an open Forget question goes when the window is shown again: Esc then goes home", async () => {
-  const d = daemon();
-  const { c, els, keys } = await inHistory(d);
-  press(row(els, "m60"), ".msg-forget");
-  later();
-  c.onShown();
-  expect(els.history.querySelector(".confirming")).toBeNull();
-  expect(row(els, "m60").querySelector(".msg-forget")).not.toBeNull();
-  await settle();
-  esc(keys);
-  expect(c.view()).toBe("home");
-  expect(d.posts).toEqual([]);
-});
-
-test("hidden row actions are not clickable: pointer-events none until the row is hovered, focused or asking", () => {
-  const css = readFileSync(join(import.meta.dir, "memory-view.css"), "utf8");
-  const rule = (selector: string): string => css.split("\n").find((l) => l.startsWith(`${selector} {`)) ?? "";
-  expect(rule(".mem-root .msg-actions")).toContain("opacity: 0;");
-  expect(rule(".mem-root .msg-actions")).toContain("pointer-events: none;");
-  const shown = rule(".mem-root .feed-row:hover .msg-actions, .mem-root .feed-row:focus-within .msg-actions, .mem-root .msg-actions.confirming");
-  expect(shown).toContain("opacity: 1;");
-  expect(shown).toContain("pointer-events: auto;");
+  expect(els.facts.querySelectorAll(".act-forget")).toHaveLength(2);
 });
 
 test("History: a reply's memory line opens; Undo forgets the fact once; a fact opens in Facts, marked and focused", async () => {
@@ -721,7 +455,7 @@ test("hosted in a window (no onExit): home has no Back and Esc there does nothin
     api: { fetchFn: d.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK" },
     els: els2,
     keys: keys2,
-    now: () => clock.now,
+    now: () => NOW,
     onExit: () => exits.push("exit"),
     onView: (v) => views.push(v),
   });
@@ -780,7 +514,7 @@ test("a Facts redraw that removes the focused control puts the focus on the row 
   expect(c.view()).toBe("home");
 });
 
-test("dropQuestions closes History's question and an armed fact Forget unsent", async () => {
+test("dropQuestions closes an armed fact Forget unsent", async () => {
   const d = daemon();
   const { c, els } = make(d);
   section(els, "facts").click();
@@ -795,13 +529,5 @@ test("dropQuestions closes History's question and an armed fact Forget unsent", 
   expect(c.asking()).toBe(true);
   c.home();
   expect(c.asking()).toBe(false);
-  c.open("history");
-  await settle();
-  press(row(els, "m60"), ".msg-forget");
-  expect(c.asking()).toBe(true);
-  later();
-  c.dropQuestions();
-  expect(c.asking()).toBe(false);
-  expect(document.activeElement).toBe(row(els, "m60").querySelector(".msg-forget"));
   expect(d.posts).toEqual([]);
 });

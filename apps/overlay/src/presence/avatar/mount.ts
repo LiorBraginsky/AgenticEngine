@@ -55,7 +55,7 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
       askAfter(POLL_MS);
       return;
     }
-    if (!stage!.ready) {
+    if (!drawn && !stage!.ready) {
       ask();
       return;
     }

@@ -58,21 +58,19 @@ function createStage(): typeof shared {
 
   let ready = false;
   let gone = false;
-  const warm = (layer: number): void => {
-    if (gone) return;
-    if (layer === orb.scene.children.length) {
-      ready = true;
-      return;
+  const warm = async (): Promise<void> => {
+    for (const layer of orb.scene.children) {
+      if (gone) return;
+      if (side === 0) grow(WARM_PX);
+      orb.fit(WARM_PX);
+      for (const mesh of orb.scene.children) mesh.visible = mesh === layer;
+      renderer.setViewport(0, 0, WARM_PX, WARM_PX);
+      renderer.setScissor(0, 0, WARM_PX, WARM_PX);
+      renderer.setScissorTest(true);
+      renderer.render(orb.scene, orb.camera);
+      renderer.getContext().flush();
+      await new Promise((next) => setTimeout(next, 0));
     }
-    if (side === 0) grow(WARM_PX);
-    orb.fit(WARM_PX);
-    orb.scene.children.forEach((mesh, i) => { mesh.visible = i === layer; });
-    renderer.setViewport(0, 0, WARM_PX, WARM_PX);
-    renderer.setScissor(0, 0, WARM_PX, WARM_PX);
-    renderer.setScissorTest(true);
-    renderer.render(orb.scene, orb.camera);
-    renderer.getContext().flush();
-    setTimeout(() => warm(layer + 1), 0);
   };
   const grow = (px: number): void => {
     side = px;
@@ -147,9 +145,7 @@ function createStage(): typeof shared {
     },
   };
   orb.fit(WARM_PX);
-  background(renderer.compileAsync(orb.scene, orb.camera).then(() => warm(0), (failure: unknown) => {
-    ready = true;
-    throw failure;
-  }), "presence/orb-graphics");
+  const prepared = renderer.compileAsync(orb.scene, orb.camera).then(warm).finally(() => { ready = true; });
+  background(prepared, "presence/orb-graphics");
   return { stage, users };
 }

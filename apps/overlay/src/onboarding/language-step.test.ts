@@ -407,6 +407,23 @@ test("a language the listening model does not hear: the row says so and one that
   expect(host.querySelector(".ob-nudge")).toBeNull();
 });
 
+test("Keep turns the offer of another listening model away for good, and the model stays", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  pickModel(host, "stt", "parakeet-tdt-0.6b-v3");
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="ja"]');
+  click(host, ".ob-nudge-keep");
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  click(host, ".ob-back");
+  click(host, ".ob-next");
+  expect(rows(host)).toEqual(["stt", "en", "ja"]);
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  expect(h.result().voice?.stt).toBe("parakeet-tdt-0.6b-v3");
+});
+
 const recommended = (host: HTMLElement, sel: string): string[] =>
   [...host.querySelectorAll<HTMLElement>(sel)].filter((x) => x.querySelector(".em-badge")?.textContent === "Recommended").map((x) => x.dataset["model"] ?? "");
 

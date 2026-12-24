@@ -128,10 +128,10 @@ export class RunLog {
     return this.db
       .transaction(() => {
         const task = this.store.task(taskId);
-        if (task === undefined) return false;
+        if (task === undefined || this.store.step(taskId, 1)?.answer === "deny") return false;
         if (task.status === "stopped") {
           this.db
-            .query("UPDATE task_steps SET status = 'done', output = ?, ended_at = ? WHERE task_id = ? AND kind = 'tool' AND status = 'queued'")
+            .query("UPDATE task_steps SET status = 'done', output = ?, ended_at = ? WHERE task_id = ? AND kind = 'tool' AND (status = 'queued' OR (status = 'waiting' AND answer IS NOT NULL))")
             .run(writeStepText({ text: NOT_RUN }), now, taskId);
         }
         if (task.status !== "working") this.reopen(taskId, now);

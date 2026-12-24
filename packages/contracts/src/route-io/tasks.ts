@@ -79,6 +79,7 @@ export const TaskStepLine = z.object({
   tool: z.string().nullable(),
   target: z.string().nullable(),
   text: z.string().nullable(),
+  notDone: z.enum(["denied", "refused"]).optional(),
 });
 export type TaskStepLine = z.infer<typeof TaskStepLine>;
 

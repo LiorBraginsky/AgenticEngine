@@ -201,7 +201,6 @@ export const EngineSettingsSchema = z
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
       .object({
-        remember: Permission.default("armed"),
         prepare: Permission.default("armed"),
         speakFirst: Permission.default("never"),
         quietHours: z.object({ start: HHMM, end: HHMM }).default({ start: "21:00", end: "08:00" }),
@@ -249,6 +248,12 @@ export type EngineSettings = z.infer<typeof EngineSettingsSchema>;
 
 export function defaultSettings(): EngineSettings {
   return EngineSettingsSchema.parse({});
+}
+
+const NeverRemember = z.object({ proactivity: z.object({ remember: z.literal("never") }) });
+
+export function neverRemembers(file: unknown): boolean {
+  return NeverRemember.safeParse(file).success;
 }
 
 export type SettingsParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[] };

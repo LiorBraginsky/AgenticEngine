@@ -113,8 +113,7 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
 }
 
 const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
-const PERMISSIONS: { key: "remember" | "prepare" | "speakFirst"; label: string; hint: string }[] = [
-  { key: "remember", label: "Remember things from our chats", hint: "You can see and delete them in Memory." },
+const PERMISSIONS: { key: "prepare" | "speakFirst"; label: string; hint: string }[] = [
   { key: "prepare", label: "Prepare things in the background", hint: "Only when you set a trigger." },
   { key: "speakFirst", label: "Speak first", hint: "Only for your rituals and reminders. Otherwise Engine shows a silent card." },
 ];

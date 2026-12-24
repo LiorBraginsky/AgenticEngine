@@ -11,7 +11,7 @@ export function sampleView(): SettingsView {
       presence: { mode: "orb", character: "ember" },
       hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" },
       memory: { facts: null, summaries: null, since: null },
-      proactivity: { remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
+      proactivity: { prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
     },
     status: {
       loadError: null,

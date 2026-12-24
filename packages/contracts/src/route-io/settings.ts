@@ -44,7 +44,6 @@ export interface EngineSettings {
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
   proactivity: {
-    remember: Permission;
     prepare: Permission;
     speakFirst: Permission;
     quietHours: { start: string; end: string };

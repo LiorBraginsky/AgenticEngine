@@ -52,7 +52,6 @@
     "mode": "auto"
   },
   "proactivity": {
-    "remember": "armed",
     "prepare": "armed",
     "speakFirst": "never",
     "quietHours": {

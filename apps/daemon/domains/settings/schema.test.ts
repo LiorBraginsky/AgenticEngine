@@ -3,7 +3,7 @@ import { defaultSettings, parseSettings } from "./schema.js";
 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
-  expect(s.proactivity).toEqual({ remember: "armed", prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
+  expect(s.proactivity).toEqual({ prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
   expect(s.voice.stt).toBe("parakeet-tdt-0.6b-v3");
   expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   expect(s.voice.replyLanguage).toBe("auto");

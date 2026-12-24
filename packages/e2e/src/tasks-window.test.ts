@@ -67,12 +67,17 @@ async function settle(page: Page): Promise<void> {
   await waitFor("the card to accept presses", async () => (await page.evaluate(() => performance.now())) - from > SETTLE_MS || undefined);
 }
 
+async function settledCard(page: Page): Promise<void> {
+  await page.getByRole("status").filter({ hasText: "Save a file to Documents?" }).waitFor({ state: "attached" });
+  await settle(page);
+}
+
 test("a question comes up in the Tasks window without the keyboard, and a press answers it with its hash", async () => {
   const { e, page, state, windowCalls } = await tasksPage({ mode: "auto", tasks: board(QUESTION) });
   await page.getByRole("heading", { name: "Save a file to Documents?" }).waitFor();
   await waitFor("the window shown", () => windowCalls().length === 3 || undefined);
   expect(windowCalls()).toEqual(["set_focusable", "show", "set_focusable"]);
-  await settle(page);
+  await settledCard(page);
   await e.shot(page, "tasks-card");
   await page.getByRole("button", { name: "Allow once" }).click();
   await waitFor("the window gone", () => windowCalls().includes("hide") || undefined);
@@ -84,7 +89,7 @@ test("answering with the keyboard leads to the next question", async () => {
   const tasks = [row(1, "One", 2, { status: "waiting", card: QUESTION }), row(2, "Two", 2, { status: "waiting", card: second })];
   const { page, state } = await tasksPage({ mode: "auto", tasks });
   await page.getByText("For: One").waitFor();
-  await settle(page);
+  await settledCard(page);
   await page.getByRole("button", { name: "Allow once" }).focus();
   await page.route((u) => u.pathname.endsWith("/answer"), (route) => {
     state.reply = { mode: "auto", tasks: [row(1, "One", 2, {}), tasks[1]!] };

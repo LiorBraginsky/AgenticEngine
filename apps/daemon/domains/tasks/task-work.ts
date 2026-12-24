@@ -67,7 +67,7 @@ export class TaskWork {
       const marks = foldersIn(this.root).flatMap(foldersIn).map(savedMark);
       await Promise.all(marks.map((mark) => (mark === undefined ? false : stopMarkedGroup(mark))));
       for (const folder of foldersIn(this.root)) remove(folder);
-      removeFolder(this.root);
+      if (foldersIn(this.root).length === 0) removeFolder(this.root);
     } catch (err) {
       noted("work left by an earlier run could not be removed", err);
     }

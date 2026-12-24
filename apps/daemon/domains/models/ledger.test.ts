@@ -102,6 +102,18 @@ describe("what a task spent", () => {
     expect(spent.unknown).toBe(1);
   });
 
+  test("a call still open, such as one of a killed Engine, counts as unknown; an open local one is free", async () => {
+    const ledger = new ModelLedger(database());
+    const spent: unknown[] = [];
+    for (const ref of [LOCAL, PAID]) {
+      await complete(ledger.record(client(ref, async function* () {
+        spent.push(ledger.spentOnTask(ref.provider));
+        yield DONE;
+      }), { activity: "task", taskId: ref.provider }), REQ);
+    }
+    expect(spent).toStrictEqual([{ usd: 0, unknown: 0 }, { usd: null, unknown: 1 }]);
+  });
+
   test("the price the provider reports wins over our table", async () => {
     const db = database();
     const ledger = new ModelLedger(db);

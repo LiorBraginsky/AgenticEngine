@@ -780,3 +780,35 @@ test("rolesFor: a model picked for Claude is saved by name; its first suggestion
   expect(rolesFor("anthropic", providers, "c-2")).toEqual({ brain: "anthropic:c-2", fast: "anthropic:c-2", memory: null });
   expect(rolesFor("anthropic", providers, "c-1")).toEqual({ brain: null, fast: null, memory: null });
 });
+
+test("setting up a service adds its model to my models, keeps the one before, and leaves the memory choice alone", async () => {
+  const view = withExtraKeyProvider();
+  view.settings.agent = "llm";
+  view.settings.models = { brain: null, fast: null, memory: "anthropic:claude-haiku-5-5" };
+  const e = fakeEngine({ view });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="google"]');
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "k-1";
+  await click('[data-action="save-key"]');
+  const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
+  expect(put.myModels?.map((m) => m.ref)).toEqual(["anthropic:claude-sonnet-4-6", "google:gem-1"]);
+  expect(put.models).toEqual({ brain: "google:gem-1", fast: "google:gem-1", memory: "anthropic:claude-haiku-5-5" });
+});
+
+test("another server whose key was refused gives the model still in use no tools", async () => {
+  const view = sampleView();
+  const old = "openai-compat:old@custom";
+  view.settings.endpoints["custom"] = { baseUrl: "https://llm.example.net/v1", profile: "generic", tools: false };
+  view.settings.models = { brain: old, fast: old, memory: null };
+  const e = fakeEngine({ view, key: () => json(422, { detail: "refused" }) });
+  mount(e.api);
+  await flush();
+  await click('[data-choice="custom"]');
+  for (const [name, value] of [["custom-model", "new"], ["custom-key", "k-3"]] as const) host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value = value;
+  host.querySelector<HTMLInputElement>('input[name="custom-tools"]')!.checked = true;
+  await click('[data-action="use-custom"]');
+  await flush();
+  expect(e.current().settings.models.brain).toBe(old);
+  expect(e.current().settings.endpoints["custom"]?.tools).toBe(false);
+});

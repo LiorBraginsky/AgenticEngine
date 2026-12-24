@@ -9,6 +9,7 @@ import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
 import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
 import { mountInstalledModels } from "./settings/installed-models.js";
+import { mountMyModels } from "./settings/my-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
 import { createTasksAwake } from "./settings/tasks-awake.js";
 import { mountTasksMode } from "./settings/tasks-mode.js";
@@ -105,6 +106,7 @@ async function main(): Promise<void> {
       background(emit(EV_APPEARANCE_PREF, look), "settings");
       applyHotkeys();
       background(voiceModels?.refresh(), "settings");
+      refreshModels();
     },
   });
   const connectorsRoot = document.getElementById("connectors-root");
@@ -113,18 +115,38 @@ async function main(): Promise<void> {
     ? mountConnectorsPanel(connectorsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
     : null;
   const quickRoot = document.getElementById("quick-setup-root");
-  quickRoot?.removeAttribute("hidden");
   const quick = quickRoot
     ? mountProviderSetup(quickRoot, {
         api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
-        onDone: () => background(controller.load(), "settings"),
+        onDone: () => {
+          background(controller.load(), "settings");
+          refreshModels();
+        },
       })
     : null;
   const focusQuickSetup = (): void => {
     tabs?.select("model");
+    quickRoot?.removeAttribute("hidden");
     quick?.reset();
     quickRoot?.scrollIntoView({ block: "start" });
   };
+  const modelsRoot = document.getElementById("my-models-root");
+  const models = modelsRoot
+    ? mountMyModels(modelsRoot, {
+        api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
+        onSaved: () => {
+          quick?.refresh();
+          background(controller.load(), "settings");
+        },
+        onConnect: focusQuickSetup,
+      })
+    : null;
+  const refreshModels = (): void => {
+    background(models?.refresh().then(() => {
+      if (models.empty()) quickRoot?.removeAttribute("hidden");
+    }), "settings");
+  };
+  refreshModels();
   if (location.hash === "#quick-setup") focusQuickSetup();
   background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => {
     if (e.payload.section === "quick-setup") focusQuickSetup();
@@ -180,6 +202,7 @@ async function main(): Promise<void> {
   });
   window.addEventListener("focus", () => {
     background(controller.load().then(afterLoad), "settings");
+    refreshModels();
     background(connectors?.refresh(), "settings");
     background(voiceModels?.refresh(), "settings");
     background(who?.refresh(), "settings");

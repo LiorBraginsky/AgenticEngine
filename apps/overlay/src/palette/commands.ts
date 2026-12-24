@@ -1,4 +1,4 @@
-export type CommandId = "ask" | "claude" | "rituals" | "settings" | "memory" | "tasks" | "hide";
+export type CommandId = "ask" | "claude" | "rituals" | "settings" | "memory" | "tasks" | "model" | "hide";
 
 export interface Command {
   readonly id: CommandId;
@@ -47,6 +47,8 @@ function baseCommands(ctx: CommandContext): Command[] {
   return list;
 }
 
+const SWITCH_MODEL: Command = { id: "model", title: "Switch model", subtitle: "Talk with another of your models", keywords: ["llm", "ai", "change model"] };
+
 export const CONVERSATION_TITLE = "To conversation";
 
 export function visibleCommands(ctx: CommandContext): Command[] {
@@ -58,7 +60,7 @@ export function visibleCommands(ctx: CommandContext): Command[] {
     shortcut: "↵",
   };
   if (q === "") return [ask, ...baseCommands(ctx)];
-  const scored = baseCommands(ctx)
+  const scored = [...baseCommands(ctx), SWITCH_MODEL]
     .map((c) => {
       const words = [c.title, ...(c.keywords ?? [])];
       return { c, s: Math.max(...words.map((w) => matchScore(w, q))) };

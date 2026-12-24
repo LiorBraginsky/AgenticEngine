@@ -54,6 +54,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   "own-window": "laptop",
   rituals: "check",
   hide: "down",
+  model: "brain",
   send: "send",
   copy: "copy",
   back: "back",

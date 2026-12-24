@@ -31,10 +31,19 @@ export interface TtsChoice {
   languages: Partial<Record<VoiceLanguage, string>>;
 }
 
+export const MAX_MY_MODELS = 50;
+
+export interface MyModel {
+  ref: string;
+  name: string;
+  tools?: boolean;
+}
+
 export interface EngineSettings {
   version: 1;
   agent: AgentChoice;
   models: Record<Role, string | null>;
+  myModels?: MyModel[];
   endpoints: Record<string, EndpointSettings>;
   voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage };
   presence: { mode: PresenceMode; character: Character };

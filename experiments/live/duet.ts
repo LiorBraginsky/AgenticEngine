@@ -3,7 +3,7 @@ import { background } from "@agentic/kernel";
 import { identifyLang, loadLangStats, SentenceStream } from "../../apps/daemon/domains/voice/text.js";
 import { TurnTaker, TURN, type TurnWorker } from "../../apps/daemon/domains/voice/turn-taker.js";
 import type { LoadConfig, TtsStream, VoiceWorker } from "../../apps/daemon/domains/voice/worker-host.js";
-import type { Brain, Ears, Turn } from "./brain.js";
+import { named, type Brain, type Ears, type Language, type Turn } from "./brain.js";
 import type { ServerMessage } from "./wire.js";
 
 export interface DuetOptions {
@@ -11,7 +11,6 @@ export interface DuetOptions {
   brain: Pick<Brain, "answer" | "wantsTheFloor">;
   voices: LoadConfig;
   languages: readonly SpokenLang[];
-  languageNames: readonly string[];
   send(msg: ServerMessage): void;
   sendAudio(pcm: Int16Array): void;
   now?: () => number;
@@ -72,6 +71,7 @@ class Thought {
 
 export class Duet {
   private readonly now: () => number;
+  private readonly names: readonly Language[];
   private readonly history: Turn[] = [];
   private readonly taker: TurnTaker;
   private thought: Thought | undefined;
@@ -86,7 +86,8 @@ export class Duet {
 
   constructor(private readonly opts: DuetOptions) {
     this.now = opts.now ?? Date.now;
-    this.ears = opts.ears ?? "sound";
+    this.ears = opts.ears ?? "both";
+    this.names = named(opts.languages);
     const worker: TurnWorker = {
       vad: async (pcm) => {
         const probs = await opts.worker.vad(pcm);
@@ -172,7 +173,7 @@ export class Duet {
     }
     const text = await heard;
     if (!text) thought.drop();
-    return { text, lang: thought.lang ?? "" };
+    return { text, lang: "" };
   }
 
   private think(thought: Thought, pcm: Int16Array, ears: Ears): Promise<string> {
@@ -188,11 +189,11 @@ export class Duet {
       const answer = this.opts.brain
         .answer(
           pcm,
-          { languages: this.opts.languageNames, history: [...this.history], ears, draft: thought.parakeet },
+          { languages: this.names, history: [...this.history], ears, draft: thought.parakeet },
           {
-            onHeard: (text, name) => {
+            onLanguage: (name) => (thought.lang = this.opts.languages[this.names.findIndex((l) => l.name === name)]),
+            onHeard: (text) => {
               thought.heard = text;
-              thought.lang = this.opts.languages[this.opts.languageNames.indexOf(name)];
               thought.heardAt = this.now();
               resolve(text);
               if (text && !thought.dropped) background(this.speak(thought), "live");
@@ -298,7 +299,7 @@ export class Duet {
     this.lang = lang;
     thought.id = id;
     thought.releasedAt = this.now();
-    thought.turn = { lang: this.opts.languageNames[this.opts.languages.indexOf(lang)] ?? lang, user: text, engine: "" };
+    thought.turn = { lang: this.names.find((l) => l.code === lang)?.name ?? lang, user: text, engine: "" };
     this.history.push(thought.turn);
     this.speaking = thought;
     this.opts.send({ type: "user", id, heard: { engine: text, parakeet: thought.parakeet }, lang });

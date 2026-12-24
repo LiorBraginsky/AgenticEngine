@@ -1,21 +1,25 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { background } from "@agentic/kernel";
 import { SpokenLang } from "@agentic/voice-wire";
 import { ProcessVoiceWorker, type LoadConfig } from "../../apps/daemon/domains/voice/worker-host.js";
 import { Brain } from "./brain.js";
-import { prepare } from "./files.js";
+import { LAB_DIR, prepare } from "./files.js";
 
 const BEST: Partial<Record<SpokenLang, string>> = { en: "kokoro-en", uk: "holos-uk" };
+
+const TRAINED = "parakeet-engine-1";
 
 export const say = (what: string) => console.log(`[live] ${what}`);
 
 export async function startModels(port: number, list: string | undefined) {
   const languages = SpokenLang.array().min(1).parse((list ?? "en,uk,pl,ru").split(","));
-  const names = new Intl.DisplayNames(["en"], { type: "language" });
   const voices: LoadConfig = {
-    stt: process.env["LIVE_STT"] ?? "parakeet-tdt-0.6b-v3",
+    stt: process.env["LIVE_STT"] ?? (existsSync(join(LAB_DIR, TRAINED, "model.safetensors")) ? TRAINED : "parakeet-tdt-0.6b-v3"),
     tts: Object.fromEntries(languages.map((l) => [l, process.env[`LIVE_VOICE_${l.toUpperCase()}`] ?? BEST[l] ?? "macos-say"])),
     added: languages,
   };
+  say(`Listening with ${voices.stt}`);
   const files = await prepare(say);
   say("Starting Gemma");
   const model = Bun.spawn(
@@ -47,5 +51,5 @@ export async function startModels(port: number, list: string | undefined) {
       stop(1);
     },
   );
-  return { ready, stop, worker, voices, languages, languageNames: languages.map((l) => names.of(l) ?? l), brain: new Brain(base) };
+  return { ready, stop, worker, voices, languages, brain: new Brain(base) };
 }

@@ -126,6 +126,8 @@ CATALOG: dict[str, ModelSpec] = {
         "nvidia/parakeet-tdt-0.6b-v3",
         allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
     ),
+    # Trial model for the live experiment: weights only on the owner's Mac, nothing to download.
+    "parakeet-engine-1": ModelSpec("stt", None),
     "whisper-large-v3-turbo": ModelSpec("stt", "mlx-community/whisper-large-v3-turbo"),
     "holos-uk": ModelSpec(
         "tts",
@@ -409,6 +411,9 @@ class WhisperMLX:
 STT_MODELS: dict[str, Callable[[], Any]] = {
     "parakeet-tdt-0.6b-v3-uk": lambda: Parakeet("ihnatov-yuri/parakeet-tdt-0.6b-v3-uk"),
     "parakeet-tdt-0.6b-v3": lambda: Parakeet("nvidia/parakeet-tdt-0.6b-v3"),
+    "parakeet-engine-1": lambda: Parakeet(
+        os.environ.get("ENGINE_STT_DIR") or os.path.expanduser("~/.cache/engine-live/parakeet-engine-1")
+    ),
     "whisper-large-v3-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
 }
 

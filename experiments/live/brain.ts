@@ -6,8 +6,18 @@ export interface Turn {
   engine: string;
 }
 
+export interface Language {
+  code: string;
+  name: string;
+}
+
+export function named(codes: readonly string[]): Language[] {
+  const names = new Intl.DisplayNames(["en"], { type: "language" });
+  return codes.map((code) => ({ code, name: names.of(code) ?? code }));
+}
+
 export interface Heard {
-  languages: readonly string[];
+  languages: readonly Language[];
   history: readonly Turn[];
   ears: Ears;
   draft: string;
@@ -16,7 +26,8 @@ export interface Heard {
 export type Ears = "sound" | "text" | "both";
 
 export interface ReplyEvents {
-  onHeard(text: string, lang: string): void;
+  onHeard(text: string): void;
+  onLanguage(name: string): void;
   onReply(delta: string): void;
 }
 
@@ -32,8 +43,8 @@ const FLOOR_RULES = [
 
 const ANSWER = "One or two short, natural sentences. Talk with the person: never repeat or translate what they said. No lists, no markdown, no emoji. You have no internet, clock, reminders or access to the computer here: say so instead of inventing. If you did not understand, ask briefly.";
 
-export function rules(languages: readonly string[], ears: Ears): string {
-  const start = `You are Engine, a warm and quick voice assistant in a live spoken conversation. The person speaks ${languages.join(", ")}, often with a strong accent from another of these languages, and may switch between them.`;
+export function rules(languages: readonly Language[], ears: Ears): string {
+  const start = `You are Engine, a warm and quick voice assistant in a live spoken conversation. The person speaks ${languages.map((l) => l.name).join(", ")}, often with a strong accent from another of these languages, and may switch between them.`;
   if (ears === "text") {
     return [
       start,
@@ -45,15 +56,30 @@ export function rules(languages: readonly string[], ears: Ears): string {
     start,
     "You hear the person's voice. Decide the language by the words, not by the accent.",
     ...(ears === "both" ? ["You also get a recogniser's transcript. Its sounds are mostly right, its language or alphabet can be wrong. Trust it when it is a sensible phrase that fits what you hear."] : []),
-    "Always answer in exactly two lines. Each line starts with the name of the person's language and a colon.",
-    `Line 1: exactly what the person said, in the normal spelling and alphabet of that language. If there are no words, write only ${NOTHING}`,
-    `Line 2: your spoken answer in the same language. ${ANSWER}`,
+    "Always answer in exactly two lines.",
+    `Line 1: exactly what the person said, in the language they meant and in its normal spelling and alphabet. If there are no words, write only ${NOTHING}`,
+    `Line 2: the name of that language and a colon, then your spoken answer in the same language. ${ANSWER}`,
   ].join("\n");
 }
 
-export function grammar(languages: readonly string[], ears: Ears): string {
-  const forms = languages.map((l) => (ears === "text" ? `"${l}: " line` : `"${l}: " line "\\n${l}: " line`));
-  return `root ::= ${[...forms, ...(ears === "text" ? [] : [`"${NOTHING}"`])].join(" | ")}\nline ::= [^\\n]+`;
+const OTHER_LETTERS = "\\u0370-\\u1DFF\\u2E80-\\uFFFF";
+const isLatin = (l: Language) => new Intl.Locale(l.code).maximize().script === "Latn";
+
+export function grammar(languages: readonly Language[], ears: Ears): string {
+  const kinds = [
+    { rule: "latin", of: languages.filter(isLatin) },
+    { rule: "other", of: languages.filter((l) => !isLatin(l)) },
+  ].filter((k) => k.of.length > 0);
+  const forms = kinds.map(({ rule, of }) => {
+    const reply = `(${of.map((l) => `"${l.name}: "`).join(" | ")}) ${rule}`;
+    return ears === "text" ? reply : `${rule} "\\n" ${reply}`;
+  });
+  if (ears !== "text") forms.push(`"${NOTHING}"`);
+  return [
+    `root ::= ${forms.join(" | ")}`,
+    `latin ::= [^\\n${OTHER_LETTERS}]+`,
+    `other ::= [^\\n${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n]*`,
+  ].join("\n");
 }
 
 export function wav(pcm: Int16Array, rate = 16_000): Uint8Array<ArrayBuffer> {
@@ -90,7 +116,7 @@ export function messages(pcm: Int16Array, said: Heard): unknown[] {
     const reply = `${t.lang}: ${t.engine || "..."}`;
     return [
       { role: "user", content: t.user },
-      { role: "assistant", content: ears === "text" ? reply : `${t.lang}: ${t.user}\n${reply}` },
+      { role: "assistant", content: ears === "text" ? reply : `${t.user}\n${reply}` },
     ];
   });
   const now = {
@@ -109,9 +135,10 @@ export class TwoLines {
 
   constructor(
     private readonly events: ReplyEvents,
-    private readonly known?: string,
+    known?: string,
   ) {
     this.at = known === undefined ? "heard" : "tag";
+    if (known !== undefined) events.onHeard(known);
   }
 
   push(delta: string): void {
@@ -128,20 +155,18 @@ export class TwoLines {
     const tag = TAG.exec(this.buf);
     if (!tag) return;
     this.at = "reply";
-    if (this.known !== undefined) this.events.onHeard(this.known, tag[1] ?? "");
+    this.events.onLanguage(tag[1] ?? "");
     const rest = this.buf.slice(tag[0].length);
     if (rest) this.events.onReply(rest);
   }
 
   end(): void {
     if (this.at === "heard") this.hear(this.buf);
-    else if (this.at === "tag" && this.known !== undefined) this.events.onHeard(this.known, "");
   }
 
   private hear(line: string): void {
-    const tag = TAG.exec(line);
-    const text = line.slice(tag?.[0].length ?? 0).trim();
-    this.events.onHeard(text === NOTHING ? "" : text, tag?.[1] ?? "");
+    const text = line.trim();
+    this.events.onHeard(text === NOTHING ? "" : text);
   }
 }
 

@@ -23,13 +23,16 @@ the microphone.
   short "mhm" does not stop it, a "stop" does.
 - **It remembers only what you heard.** After an interruption the unsaid sentences are not in the history.
 
-Turn-taking, voice detection, Parakeet and the voices are Engine's own code, used unchanged.
+- **One list of languages.** The model can only answer in a language from the list the experiment was
+  started with. It names that language before each answer, and the voice follows the name.
+
+Turn-taking, voice detection, Parakeet and the voices are Engine's own code.
 
 ## Settings
 
 | Variable | Meaning |
 | --- | --- |
-| `LIVE_STT` | a speech-to-text id from `voice_worker.py` |
+| `LIVE_STT` | a speech-to-text id from `voice_worker.py`. Without it: `parakeet-engine-1` when its folder is in `~/.cache/engine-live`, otherwise `parakeet-tdt-0.6b-v3` |
 | `LIVE_VOICE_UK`, `LIVE_VOICE_PL`, … | a voice id for that language |
 | `LIVE_MODEL`, `LIVE_EARS` | paths to other Gemma files |
 | `LIVE_LLAMA_SERVER` | another `llama-server` |

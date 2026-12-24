@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { bytesToPcm } from "../../apps/daemon/domains/voice/worker-host.js";
-import { Brain, type Turn } from "./brain.js";
+import { Brain, named, type Turn } from "./brain.js";
 
 const [dir, base, out, mode = "", draftsPath] = process.argv.slice(2);
 if (!dir || !base || !out) throw new Error("usage: bun measure.ts <folder with t.json and language_voice_number.wav> <model server url> <result.json> [context,reply] [drafts.json]");
@@ -31,11 +31,11 @@ for (const file of readdirSync(dir).sort()) {
   let heardMs = 0;
   const answer = brain.answer(
     pcm,
-    { languages: ["English", "Ukrainian", "Polish", "Russian"], history: mode.includes("context") && before ? [before] : [], ears: drafts.length > 0 ? "both" : "sound", draft: drafts.find((d) => d.l === l && d.v === v && d.i === Number(i))?.txt ?? "" },
+    { languages: named(["en", "uk", "pl", "ru"]), history: mode.includes("context") && before ? [before] : [], ears: drafts.length > 0 ? "both" : "sound", draft: drafts.find((d) => d.l === l && d.v === v && d.i === Number(i))?.txt ?? "" },
     {
-      onHeard: (t, name) => {
+      onLanguage: (name) => (lang = name),
+      onHeard: (t) => {
         txt = t;
-        lang = name;
         heardMs = Math.round(performance.now() - started);
         if (!mode.includes("reply")) stop.abort();
       },

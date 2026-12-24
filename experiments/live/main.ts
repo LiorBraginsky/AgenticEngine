@@ -1,5 +1,6 @@
 import { background, serve } from "@agentic/kernel";
 import { bytesToPcm } from "../../apps/daemon/domains/voice/worker-host.js";
+import { named } from "./brain.js";
 import { Duet } from "./duet.js";
 import { say, startModels } from "./models.js";
 import { ClientMessage, type ServerMessage } from "./wire.js";
@@ -9,7 +10,7 @@ const PORT = Number(process.env["LIVE_PORT"] ?? 47791);
 const MAX_FRAME_BYTES = 64 * 1024;
 const ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 
-const { ready, worker, voices, languages, languageNames, brain } = await startModels(PORT + 1, process.argv[2]);
+const { ready, worker, voices, languages, brain } = await startModels(PORT + 1, process.argv[2]);
 
 function parse(text: string): unknown {
   try {
@@ -45,7 +46,6 @@ serve<Socket, "/">({
         brain,
         voices,
         languages,
-        languageNames,
         send,
         sendAudio: (pcm) => void ws.send(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)),
       });
@@ -65,5 +65,5 @@ serve<Socket, "/">({
   },
 });
 
-say(`Open http://127.0.0.1:${PORT} in Chrome. Languages: ${languageNames.join(", ")}. Ctrl+C ends it.`);
+say(`Open http://127.0.0.1:${PORT} in Chrome. Languages: ${named(languages).map((l) => l.name).join(", ")}. Ctrl+C ends it.`);
 if (process.platform === "darwin" && !process.env["LIVE_NO_OPEN"]) Bun.spawn(["open", `http://127.0.0.1:${PORT}`], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });

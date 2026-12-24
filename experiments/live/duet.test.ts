@@ -38,7 +38,6 @@ function rig(opts: { ears?: Ears; parakeet?: string; floor?: boolean; turn?: num
     },
     voices: { stt: "x", tts: {} },
     languages: ["en", "uk", "pl"],
-    languageNames: ["English", "Ukrainian", "Polish"],
     send: (m) => sent.push(m),
     sendAudio: (pcm) => (audio += pcm.length),
     now: () => clock,
@@ -76,7 +75,8 @@ afterEach(() => {
 async function reply(r: ReturnType<typeof rig>, heard: string, text: string, lang = "English") {
   const ask = r.asks.at(-1);
   expect(ask).toBeDefined();
-  ask?.events.onHeard(heard, lang);
+  ask?.events.onHeard(heard);
+  ask?.events.onLanguage(lang);
   ask?.events.onReply(text);
   ask?.finish();
   await r.flush();
@@ -162,7 +162,7 @@ test("a short stop over the answer stops it and becomes a turn", async () => {
 });
 
 test("a noise that neither model can read is not a turn", async () => {
-  const r = rig({ parakeet: "" });
+  const r = rig({ ears: "sound", parakeet: "" });
   await r.talk(600);
   await r.hush(1_500);
   expect(r.of("user")).toHaveLength(0);
@@ -180,7 +180,6 @@ test("the voice follows the language the brain named, even when the words look l
   const r = rig();
   await r.talk(600);
   await r.hush(300);
-  await reply(r, "Dzien dobry.", "Hotel Krakow.", "Polish");
+  await reply(r, "Dzień dobry.", "Hotel Krakow.", "Polish");
   expect(r.spoken.map((s) => s.lang)).toEqual(["pl"]);
-  expect(r.of("user").map((m) => m.lang)).toEqual(["pl"]);
 });

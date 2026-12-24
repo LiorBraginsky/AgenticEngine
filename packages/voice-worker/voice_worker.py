@@ -38,6 +38,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,8 +66,29 @@ MAX_TEXT = 5000
 TTS_CHUNK = OUT_RATE // 2
 MAX_PCM_B64 = 4 * math.ceil(MAX_PCM_S * IN_RATE * 2 / 3)
 MAX_LINE = MAX_PCM_B64 + 64 * 1024
-LANGS = ("uk", "en", "ru")
-SAY_VOICES = {"uk": "Lesya", "ru": "Milena", "en": "Samantha"}
+LANGS = (
+    "uk", "en", "ru", "ar", "bg", "bn", "ca", "cs", "da", "de",
+    "el", "es", "fi", "fr", "he", "hi", "hr", "hu", "id", "it",
+    "ja", "kk", "kn", "ko", "lt", "ms", "nl", "no", "pl", "pt",
+    "ro", "sk", "sl", "sv", "ta", "te", "th", "tr", "vi", "zh",
+)
+SAY_VOICES = {
+    "uk": "Lesya", "en": "Samantha", "ru": "Milena", "ar": "Majed", "bg": "Daria",
+    "bn": "Piya", "ca": "Montse", "cs": "Zuzana", "da": "Sara", "de": "Anna",
+    "el": "Melina", "es": "Mónica", "fi": "Satu", "fr": "Thomas", "he": "Carmit",
+    "hi": "Lekha", "hr": "Lana", "hu": "Tünde", "id": "Damayanti", "it": "Alice",
+    "ja": "Kyoko", "kk": "Aru", "kn": "Soumya", "ko": "Yuna", "lt": "Ona",
+    "ms": "Amira", "nl": "Xander", "no": "Nora", "pl": "Zosia", "pt": "Luciana",
+    "ro": "Ioana", "sk": "Laura", "sl": "Tina", "sv": "Alva", "ta": "Vani",
+    "te": "Geeta", "th": "Kanya", "tr": "Yelda", "vi": "Linh", "zh": "Tingting",
+}
+SAY_LOCALES = {"no": "nb"}
+QWEN_LANGS = {
+    "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian",
+    "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
+}
+UNADDED_LANG_MIN_PROB = 0.5
+UNADDED_LANG_LEAD = 3.0
 
 FAKE_TTS_SAMPLES_PER_CHAR = OUT_RATE // 50
 FAKE_TTS_CHUNK = OUT_RATE // 10
@@ -81,7 +103,7 @@ class ModelSpec:
 
     kind: str
     repo: str | None
-    lang: str | None = None
+    langs: tuple[str, ...] | None = None
     allow_patterns: tuple[str, ...] | None = None
 
 
@@ -100,12 +122,12 @@ CATALOG: dict[str, ModelSpec] = {
     "holos-uk": ModelSpec(
         "tts",
         "patriotyk/HolosTTS",
-        lang="uk",
+        langs=("uk",),
         allow_patterns=("mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"),
     ),
-    "kokoro-en": ModelSpec("tts", "mlx-community/Kokoro-82M-bf16", lang="en"),
-    "qwen3-tts-ru": ModelSpec("tts", "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16", lang="ru"),
-    "zonos3-mini": ModelSpec("tts", "mlx-community/ZONOS3-Mini"),
+    "kokoro-en": ModelSpec("tts", "mlx-community/Kokoro-82M-bf16", langs=("en",)),
+    "qwen3-tts-ru": ModelSpec("tts", "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16", langs=tuple(QWEN_LANGS)),
+    "zonos3-mini": ModelSpec("tts", "mlx-community/ZONOS3-Mini", langs=("uk", "en", "ru")),
     "macos-say": ModelSpec("tts", None),
     "silero-vad": ModelSpec("helper", "mlx-community/silero-vad"),
     "smart-turn-v3": ModelSpec("helper", "mlx-community/smart-turn-v3"),
@@ -121,6 +143,7 @@ class BadRequest(Exception):
 class LoadConfig:
     stt: str
     tts: dict[str, str]
+    added: tuple[str, ...] = ()
 
 
 def parse_load(msg: dict[str, Any]) -> LoadConfig:
@@ -139,10 +162,25 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
         spec = CATALOG.get(model) if isinstance(model, str) else None
         if spec is None or spec.kind != "tts":
             raise BadRequest(f"unknown tts model for {lang}")
-        if spec.lang not in (None, lang):
+        if spec.langs is not None and lang not in spec.langs:
             raise BadRequest(f"{model} cannot speak {lang}")
         tts[lang] = model
-    return LoadConfig(stt, tts)
+    added = msg.get("added", [])
+    if not isinstance(added, list) or any(lang not in LANGS for lang in added):
+        raise BadRequest(f"added must be a list of languages (each one of {list(LANGS)})")
+    return LoadConfig(stt, tts, tuple(added))
+
+
+def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
+    """The language of one utterance. The prior (the conversation's language) nudges a close call x6,
+    because Ukrainian with Russian words was often heard as Russian, and short Russian phrases as
+    English (the owner's runs, 2026-12-09). A language the user did not add is still heard, but only
+    when the model is sure, or far surer than of any added one: with this many languages a short
+    phrase has many near misses."""
+    likely = {*added, prior} & set(LANGS) or {"en"}
+    p = {c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0) for c in LANGS}
+    enough = min(UNADDED_LANG_MIN_PROB, UNADDED_LANG_LEAD * max(p[c] for c in likely))
+    return max((c for c in LANGS if c in likely or p[c] > 0 and probs.get(c, 0.0) >= enough), key=lambda c: p[c])
 
 
 def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
@@ -331,13 +369,11 @@ class Parakeet:
 
 
 class WhisperMLX:
-    """Whisper on MLX. One encoder pass: pick the language among uk/ru/en per utterance, then decode.
+    """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
-    Nothing is locked: each utterance is heard in whatever language it is in. The prior (the
-    session's reply language) nudges a close call x6, because Ukrainian with Russian words was often
-    heard as Russian, and short Russian phrases as English (the owner's runs, 2026-12-09)."""
+    Nothing is locked: each utterance is heard in whatever language it is in."""
 
-    LANGS = ("uk", "ru", "en")
+    added: tuple[str, ...] = ()
 
     def __init__(self, repo: str) -> None:
         import mlx.core as mx
@@ -357,8 +393,7 @@ class WhisperMLX:
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
         feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
-        p = {c: probs[0][c] * (6.0 if c == prior else 1.0) for c in self.LANGS}
-        lang = max(p, key=lambda c: p[c])
+        lang = pick_language(probs[0], prior, self.added)
         out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
         return out.text.strip(), lang
 
@@ -370,18 +405,42 @@ STT_MODELS: dict[str, Callable[[], Any]] = {
 }
 
 
+def say_voices(listing: str) -> dict[str, str]:
+    """The voice for each language, from what `say -v ?` prints (name, locale, # sample). A language
+    this Mac has no voice for is left out. An empty listing says nothing, so the usual names stand."""
+    found = re.findall(r"^(.+?)\s+([a-z]{2,3})_\w+\s+#", listing, re.MULTILINE)
+    out: dict[str, str] = {}
+    for lang, name in SAY_VOICES.items():
+        names = [n for n, code in found if code == SAY_LOCALES.get(lang, lang)]
+        if names or not found:
+            out[lang] = name if name in names or not names else names[0]
+    return out
+
+
 class MacSay:
-    """Fallback voice: macOS system voices (Lesya / Milena / Samantha). Zero download."""
+    """Fallback voice: one macOS system voice per language. Zero download.
+
+    `say` speaks with another voice, and still succeeds, when it does not know the name it was given.
+    So the names are read from this Mac: a missing one is replaced by any voice of that language, and with none
+    the language is refused rather than read by an English voice."""
 
     rate = OUT_RATE
 
     def __init__(self) -> None:
         if shutil.which("say") is None:
             raise RuntimeError("macOS `say` is not available")
+        try:
+            listing = subprocess.run(["say", "-v", "?"], check=True, capture_output=True, timeout=10).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            log.warning("cannot list the system voices (%s); using the usual names", type(e).__name__)
+            listing = ""
+        self.voices = say_voices(listing)
 
     def stream(self, text: str, lang: str) -> Iterator[np.ndarray]:
         import numpy as np
 
+        if lang not in self.voices:
+            raise BadRequest(f"this Mac has no system voice for {lang}")
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:
@@ -389,7 +448,7 @@ class MacSay:
                 [
                     "say",
                     "-v",
-                    SAY_VOICES.get(lang, "Samantha"),
+                    self.voices[lang],
                     "--file-format=WAVE",
                     f"--data-format=LEI16@{OUT_RATE}",
                     "-o",
@@ -451,8 +510,8 @@ class Kokoro:
             yield r.audio
 
 
-class Qwen3Russian:
-    """Qwen3-TTS 0.6B CustomVoice (Apache-2.0) for Russian, streamed: first audio ~0.25 s."""
+class Qwen3:
+    """Qwen3-TTS 0.6B CustomVoice (Apache-2.0) for its ten languages, streamed: first audio ~0.25 s."""
 
     def __init__(self) -> None:
         from mlx_audio.tts.utils import load_model
@@ -465,7 +524,7 @@ class Qwen3Russian:
 
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         for r in self.model.generate_custom_voice(
-            text=text, speaker=self.speaker, language="Russian", stream=True, streaming_interval=0.32
+            text=text, speaker=self.speaker, language=QWEN_LANGS[lang], stream=True, streaming_interval=0.32
         ):
             self.rate = int(getattr(r, "sample_rate", self.rate))
             yield r.audio
@@ -511,7 +570,7 @@ TTS_MODELS: dict[str, Callable[[], Any]] = {
     "zonos3-mini": Zonos3,
     "holos-uk": Holos,
     "kokoro-en": Kokoro,
-    "qwen3-tts-ru": Qwen3Russian,
+    "qwen3-tts-ru": Qwen3,
     "macos-say": MacSay,
 }
 
@@ -558,6 +617,7 @@ class RealModels:
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}
         self._say_lock = threading.Lock()
+        self.added: tuple[str, ...] = ()
 
     async def _load_one(self, model: str, ctor: Callable[[], Any], out: Out) -> Any:
         out.event("loading", model=model)
@@ -584,6 +644,7 @@ class RealModels:
                 log.error("stt %s failed to load: %s", cfg.stt, type(e).__name__, exc_info=DEBUG)
                 raise BadRequest(f"stt model {cfg.stt} failed to load ({type(e).__name__})") from None
             self.stt_id, self.stt_model = cfg.stt, model
+        self.added = cfg.added
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:
                 continue
@@ -652,6 +713,7 @@ class RealModels:
 
     def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
         engine: Locked = self._need(self.stt_model, "stt")
+        engine.model.added = self.added
         text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
         if not text:
             return "", prior if prior in LANGS else "en"
@@ -791,14 +853,14 @@ class Worker:
             raw = decode_pcm(msg.get("pcm"))
             prior = msg.get("prior", "")
             if prior not in (*LANGS, ""):
-                raise BadRequest("prior must be uk, en, ru or empty")
+                raise BadRequest(f"prior must be empty or one of {list(LANGS)}")
             self.spawn(rid, op, self.run_stt(rid, raw, prior))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
-                raise BadRequest("lang must be uk, en or ru")
+                raise BadRequest(f"lang must be one of {list(LANGS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()

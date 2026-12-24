@@ -23,7 +23,8 @@ export class VoiceWorkerError extends Error {
 
 export interface LoadConfig {
   stt: string;
-  tts: { uk: string; en: string; ru: string };
+  tts: Readonly<Partial<Record<SpokenLang, string>>>;
+  added?: readonly SpokenLang[];
 }
 
 export type WorkerEvent =
@@ -179,14 +180,15 @@ export class ProcessVoiceWorker implements VoiceWorker {
   }
 
   ensureLoaded(cfg: LoadConfig): Promise<void> {
-    const key = JSON.stringify({ stt: cfg.stt, tts: { uk: cfg.tts.uk, en: cfg.tts.en, ru: cfg.tts.ru } });
+    const added = [...(cfg.added ?? [])].sort();
+    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added });
     if (this.loadedKey === key) return Promise.resolve();
     const d = this.degraded;
     if (d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
     if (this.loading?.key === key) return this.loading.promise;
     this.loadedKey = undefined;
     this.degraded = undefined;
-    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts }).then(
+    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added }).then(
       (r) => {
         if (r.degraded !== true) {
           this.loadedKey = key;

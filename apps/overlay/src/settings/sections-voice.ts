@@ -3,15 +3,14 @@ import { button } from "../ui/ds.js";
 import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
-import { LANGUAGE_PACKS } from "../onboarding/language.js";
-import { offered, rankFor } from "../onboarding/model-rank.js";
+import { byEnglishName, DEFAULT_LANGUAGE, LANGUAGE_PACKS } from "../onboarding/language.js";
+import { offered, rankFor, unheard } from "../onboarding/model-rank.js";
 import { background } from "../lifecycle/background.js";
 
-const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
-  auto: "Same as I speak (auto)",
-  uk: "Українська",
-  en: "English",
-  ru: "Русский",
+const languageLabel = (l: ReplyLanguage): string => {
+  if (l === "auto") return "Same as I speak (auto)";
+  const { english, name } = LANGUAGE_PACKS[l];
+  return english === name ? english : `${english} · ${name}`;
 };
 
 export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this only sets the language of replies.";
@@ -40,17 +39,19 @@ function modelDetails(m: VoiceModel | undefined, recommended: boolean): HTMLElem
 
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const models = view.catalog.voiceModels;
-  const shown = VOICE_LANGUAGES.filter((l) => l === "en" || draft.voice.tts.languages[l] !== undefined)
-    .sort((x, y) => Number(y === "en") - Number(x === "en"));
+  const shown = VOICE_LANGUAGES.filter((l) => l === DEFAULT_LANGUAGE || draft.voice.tts.languages[l] !== undefined)
+    .sort((x, y) => Number(y === DEFAULT_LANGUAGE) - Number(x === DEFAULT_LANGUAGE));
   const sttRanked = rankFor(models, "stt", shown);
   const sttBest = sttRanked[0]?.id;
   const stt = offered(sttRanked, shown, draft.voice.stt);
   const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m, m.id === sttBest) })), draft.voice.stt, (v) =>
     cb.edit((d) => { d.voice.stt = v; }),
   );
+  const listener = models.find((m) => m.id === draft.voice.stt);
+  const deaf = listener === undefined ? [] : unheard(listener, shown);
   const reply = select(
     "replyLanguage",
-    view.catalog.replyLanguages.map((l) => ({ value: l, label: LANGUAGE_LABELS[l] })),
+    ["auto" as const, ...byEnglishName(view.catalog.replyLanguages.filter((l) => l !== "auto"))].map((l) => ({ value: l, label: languageLabel(l) })),
     draft.voice.replyLanguage,
     (v) => cb.edit((d) => { d.voice.replyLanguage = v as ReplyLanguage; }),
   );
@@ -66,17 +67,16 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     const pick = select(`tts-${lang}`, options.map((m, i) => ({ value: m.id, label: modelLabel(m, i === 0) })), current, (v) =>
       cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
     );
-    if (lang === "en") return field(LANGUAGE_LABELS[lang], pick);
+    if (lang === DEFAULT_LANGUAGE) return field(languageLabel(lang), pick);
     const remove = button("Remove", { onClick: () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }) });
     remove.dataset["removeVoice"] = lang;
-    remove.setAttribute("aria-label", `Remove ${LANGUAGE_LABELS[lang]}`);
-    return field(LANGUAGE_LABELS[lang], h("span", { className: "row" }, [pick, remove]));
+    remove.setAttribute("aria-label", `Remove ${languageLabel(lang)}`);
+    return field(languageLabel(lang), h("span", { className: "row" }, [pick, remove]));
   });
-  const addable = VOICE_LANGUAGES.filter((l) => !shown.includes(l))
-    .sort((x, y) => LANGUAGE_LABELS[x].localeCompare(LANGUAGE_LABELS[y]));
+  const addable = byEnglishName(VOICE_LANGUAGES.filter((l) => !shown.includes(l)));
   const add = addable.length === 0 ? null : select(
     "tts-add",
-    [{ value: "", label: "Add language…" }, ...addable.map((l) => ({ value: l as string, label: LANGUAGE_LABELS[l] }))],
+    [{ value: "", label: "Add language…" }, ...addable.map((l) => ({ value: l as string, label: languageLabel(l) }))],
     "",
     (v) => {
       const lang = addable.find((l) => l === v);
@@ -88,7 +88,8 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     field("Reply language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
     field("Listens with", sttSelect),
-    modelDetails(models.find((m) => m.id === draft.voice.stt), draft.voice.stt === sttBest),
+    modelDetails(listener, draft.voice.stt === sttBest),
+    deaf.length === 0 ? null : h("p", { className: "hint", attrs: { "data-note": "unheard" }, text: `This model does not hear ${deaf.map((l) => LANGUAGE_PACKS[l].english).join(", ")}.` }),
     h("h3", { className: "subhead", text: "Speaks with" }),
     h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
     ...voiceRows,

@@ -48,7 +48,7 @@ export { DownloadError, downloadToFile, listFiles, removeFile, type DownloadOpti
 export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./platform/host.js";
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
-export { runProcess, startProcess, which, type ChildProcess, type StartOptions, type Stdio } from "./platform/process.js";
+export { runProcess, startProcess, startProcessGroup, which, type ChildProcess, type ProcessGroup, type StartOptions, type Stdio } from "./platform/process.js";
 export { lineSplitter, serveStdioLines, writeStdout, type LineSplitOptions } from "./platform/stdio.js";
 export {
   connectUnix,

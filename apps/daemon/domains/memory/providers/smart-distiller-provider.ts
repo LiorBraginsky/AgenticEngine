@@ -2,13 +2,12 @@ import type { MemoryProvider, DistillDelta, FactOp, RetrievedSlice } from "../me
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
-import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
+import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelLedger, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 export { normalizeFactText };
 import { memDebug } from "../debug-log.js";
 
 export const SMART_MAX_TOKENS = 4096;
-export const SMART_DIGEST_MAX_MSGS_PER_THREAD = 50;
 
 const RETRIEVE_SLICE_N = 20;
 
@@ -52,11 +51,6 @@ export class SmartDistillError extends Error {
 
 export class DistillSkippedError extends Error {
   override name = "DistillSkippedError";
-}
-
-export interface DigestResult {
-  text: string;
-  empty: boolean;
 }
 
 export function extractJsonArray(raw: string): string {
@@ -132,7 +126,7 @@ export function parseOps(raw: string): FactOp[] {
   return ops;
 }
 
-export type SmartDistillerOptions = RoleClientOptions & { connection?: ModelRole };
+export type SmartDistillerOptions = RoleClientOptions & { connection?: ModelRole; ledger?: ModelLedger };
 
 export class SmartDistillerProvider implements MemoryProvider {
   readonly id = "smart";
@@ -140,8 +134,9 @@ export class SmartDistillerProvider implements MemoryProvider {
   private readonly _model: ModelClient;
 
   constructor(opts: SmartDistillerOptions = {}) {
-    const { connection = "memory", ...clientOpts } = opts;
-    this._model = withCostRecording(createRoleBaseClient(connection, clientOpts), "memory");
+    const { connection = "memory", ledger, ...clientOpts } = opts;
+    const model = withCostRecording(createRoleBaseClient(connection, clientOpts), "memory");
+    this._model = ledger ? ledger.record(model, { activity: "memory" }) : model;
   }
 
   get modelRef(): ModelRef {

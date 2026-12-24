@@ -1,6 +1,6 @@
 import { WINDOW_KINDS, defaultColor, type ColorPref, type PanelKind, type PanelPref, type WindowFill, type WindowKind } from "@agentic/contracts";
-import { PRESETS, isPlain, panelKind, swatch } from "../appearance/color.js";
-import { colorField } from "../appearance/color-field.js";
+import { PRESETS, panelKind, swatch } from "../appearance/color.js";
+import { colorMixer, shareSlider } from "../appearance/color-mixer.js";
 import { presetOf, presetRow } from "../appearance/color-presets.js";
 import { segments, toggle } from "../ui/ds.js";
 import { field, h } from "./dom.js";
@@ -56,28 +56,8 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     if (!same(saved, before)) onCommit(saved);
   }
 
-  function slider(label: string, to: (share: number) => Change): { el: HTMLElement; show(share: number, on?: boolean): void } {
-    const input = h("input", { attrs: { type: "range", min: "0", max: "100" } });
-    const share = (): Change => to(Number(input.value) / 100);
-    let keyHeld = false;
-    const release = (): void => {
-      keyHeld = false;
-      if (change) commit(change);
-    };
-    input.addEventListener("input", () => preview(share()));
-    input.addEventListener("change", () => { if (!keyHeld) commit(share()); });
-    input.addEventListener("keydown", () => { keyHeld = true; });
-    input.addEventListener("keyup", release);
-    input.addEventListener("blur", release);
-    return {
-      el: h("label", { className: "wc-slider" }, [h("span", { text: label }), input]),
-      show(at, on = true) {
-        const percent = String(Math.round(at * 100));
-        if (input.value !== percent) input.value = percent;
-        input.setAttribute("aria-valuetext", `${percent}%`);
-        input.disabled = !on;
-      },
-    };
+  function settle(): void {
+    if (change) commit(change);
   }
 
   const one = toggle({ checked: value.same, onChange: (on) => commit(everywhere(on)) });
@@ -89,15 +69,9 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
   kinds.el.classList.add("wc-kinds");
   const name = h("span", { className: "wc-quiet" });
   const presets = presetRow({ label: "Colour", onPick: (dots) => commit(fillWith({ dots })) });
-  const mix = colorField({
-    onPreview: (dots) => preview(fillWith({ dots })),
-    onCommit: (dots) => commit(fillWith({ dots })),
-    onCancel: () => preview(null),
-  });
-  const intensity = slider("Intensity", (share) => fillWith({ intensity: share }));
-  const grain = slider("Grain", (share) => fillWith({ grain: share }));
+  const mixer = colorMixer({ onPreview: (patch) => preview(fillWith(patch)), onSettle: settle, onCancel: () => preview(null) });
   const panels = segments("Inner panel", (["off", "glass", "solid"] as const).map((kind) => ({ value: kind, label: PANEL_LABELS[kind] })), (kind) => commit(panelWith({ kind })));
-  const depth = slider("Depth", (share) => panelWith({ depth: share }));
+  const depth = shareSlider("Depth", { onPreview: (share) => preview(panelWith({ depth: share })), onSettle: settle });
   depth.el.classList.add("wc-line");
   const panelColors = presetRow({
     label: "Panel colour",
@@ -112,7 +86,7 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     h("h2", { className: "card-title", text: "Window colour" }),
     h("div", { className: "card-body wc-picker" }, [
       h("div", {}, [field("Same colour everywhere", one), kinds.el]),
-      h("div", { className: "wc-block" }, [h("div", { className: "wc-line" }, [h("span", { text: "Colour" }), name]), presets.el, mix.el, h("div", { className: "wc-sliders" }, [intensity.el, grain.el])]),
+      h("div", { className: "wc-block" }, [h("div", { className: "wc-line" }, [h("span", { text: "Colour" }), name]), presets.el, mixer.el]),
       h("div", {}, [h("div", { className: "field" }, [h("span", { className: "field-label", text: "Inner panel" }), panels.el, h("span", { className: "hint", text: "Settings, Memory and the palette." })]), depth.el, solid]),
     ]),
   );
@@ -128,9 +102,7 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     WINDOW_KINDS.forEach((k, n) => chips[n]!.style.setProperty("--wc-fill", swatch(color.fills[k].dots)));
     name.textContent = presetOf(fill.dots)?.name ?? "Your own";
     presets.show(fill.dots);
-    mix.show(fill.dots);
-    intensity.show(fill.intensity, !isPlain(fill));
-    grain.show(fill.grain, !isPlain(fill));
+    mixer.show(fill);
     panels.show(panel);
     depth.el.hidden = panel !== "glass";
     depth.show(color.panel.depth);

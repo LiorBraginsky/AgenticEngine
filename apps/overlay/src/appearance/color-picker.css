@@ -35,6 +35,8 @@
 .wc-mix-foot > span { display: flex; gap: 6px; }
 .wc-mix-foot button { width: 28px; padding: 0; justify-content: center; }
 
+.wc-mixer { display: flex; flex-direction: column; gap: 12px; }
+.wc-mixer[hidden] { display: none; }
 .wc-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .wc-slider { display: flex; flex-direction: column; gap: 6px; }
 .wc-slider.wc-line { flex-direction: row; }

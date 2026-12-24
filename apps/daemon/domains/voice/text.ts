@@ -92,9 +92,8 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   const settled = (plain !== undefined && first !== undefined && scoreOf(plain) >= scoreOf(first) ? plain : first) ?? base[0] ?? kept[0] ?? "en";
   const winner = clearWinner(ranked);
   if (winner === undefined || fits.includes(winner)) return winner ?? settled;
-  const unscored = fits.find((l) => !scored.has(l));
-  if (unscored !== undefined) return unscored;
-  return restsOnOneWord(part, pool, winner, settled) ? settled : winner;
+  if (restsOnOneWord(part, pool, winner, settled)) return settled;
+  return fits.find((l) => !scored.has(l) && base.includes(l)) ?? winner;
 }
 
 interface Ranked {

@@ -268,6 +268,15 @@ describe("identifyLang", () => {
       }
     });
 
+    test("an added language the statistics do not know does not take sentences with letters it does not use", () => {
+      for (const lang of ["hr", "sl", "ms"] as const) {
+        expect(identifyLang("I had crème brûlée with Zoë.", ["en", lang])).toBe("en");
+        expect(identifyLang("Erdoğan met Macron.", ["en", lang])).toBe("en");
+        expect(identifyLang("Je suis allé à la plage hier.", ["en", lang])).toBe("fr");
+        expect(identifyLang("Ich möchte später essen.", ["en", lang])).toBe("de");
+      }
+    });
+
     test("short English stays English whatever other Latin languages exist", () => {
       for (const text of ["Sure, done.", "No problem.", "Timer set for ten minutes.", "I saved it.", "Goodbye!", "On it.", "Done.", "Your meeting is at ten.", "Note added.", "All set.", "Playing music.", "Reminder set."]) {
         expect([text, identifyLang(text, ["en"])]).toEqual([text, "en"]);

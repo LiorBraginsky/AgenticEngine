@@ -440,7 +440,7 @@ class MacSay:
         import numpy as np
 
         if lang not in self.voices:
-            raise RuntimeError(f"this Mac has no system voice for {lang}")
+            raise BadRequest(f"this Mac has no system voice for {lang}")
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:

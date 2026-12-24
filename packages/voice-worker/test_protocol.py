@@ -583,7 +583,7 @@ class MacSayTest(unittest.TestCase):
     def test_a_language_without_a_system_voice_is_refused_not_read_in_english(self) -> None:
         listed = subprocess.CompletedProcess(["say"], 0, stdout=SAY_LISTING.encode())
         with mock.patch.object(self.vw.subprocess, "run", return_value=listed) as run:
-            with self.assertRaisesRegex(RuntimeError, "no system voice for kn"):
+            with self.assertRaisesRegex(self.vw.BadRequest, "no system voice for kn"):
                 list(self.vw.MacSay().stream("Hello.", "kn"))
         self.assertEqual(run.call_count, 1)
 

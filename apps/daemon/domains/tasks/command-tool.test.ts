@@ -6,6 +6,7 @@ import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode
 import { openDb, openSandbox, serve, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, unused, type Ran } from "./command-fixtures.js";
+import { DENIED } from "./gate.js";
 import { BypassDoor } from "./bypass-door.js";
 import { commandTool, type CommandToolDeps } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
@@ -25,6 +26,7 @@ let tasks: Tasks;
 let ran: Ran[];
 let door: SandboxOpened;
 let calls: unknown[];
+let beforeResult: (() => Promise<unknown>)[];
 const children: Bun.Subprocess[] = [];
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -33,6 +35,7 @@ const client: ModelClient = {
   capabilities: { tools: true, streaming: true, promptCaching: false },
   async *stream() {
     const input = calls.shift();
+    if (input === undefined) await beforeResult.shift()?.();
     if (input === undefined) yield { type: "text", delta: "the result" };
     else yield { type: "tool_call", call: { id: crypto.randomUUID(), name: "run_command", input } };
     yield { type: "done", stopReason: input === undefined ? "end" : "tool_use", usage };
@@ -64,6 +67,7 @@ beforeEach(() => {
   mode = "auto";
   ran = [];
   calls = [];
+  beforeResult = [];
   door = { ok: true, sandbox: openDoor(ran) };
   tasks = engine();
   store = TaskStore.open(db)!;
@@ -113,7 +117,7 @@ async function cardOf(id: string): Promise<TaskCard> {
   await until("a card", () => store.task(id)!.status === "waiting");
   return TaskViewReply.parse(await (await call("tasks.view", id)).json()).task.card!;
 }
-const call = async (route: "tasks.view" | "tasks.answer" | "tasks.stop" | "tasks.continue", id: string, body: unknown = {}): Promise<Response> => {
+const call = async (route: "tasks.view" | "tasks.answer" | "tasks.stop" | "tasks.continue" | "tasks.message", id: string, body: unknown = {}): Promise<Response> => {
   const handle = tasks.routes.routes[route];
   if (typeof handle !== "function") throw new Error("not a plain handler");
   const request = new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) });
@@ -165,6 +169,39 @@ describe("a command in an allowed folder", () => {
     expect((await press(id, "task")).kind).toBe("folder");
     await ended(id);
     expect(outputs(id)).toStrictEqual(["Say in cwd which folder to work in, with its full path.", `Exit code 0.\n${demo}\n`, `Exit code 0.\n${demo}\n`]);
+  });
+
+  test("a folder allowed for the task stays allowed after Stop and Continue, and is asked about again after the result", async () => {
+    const id = begin({ argv: ["/bin/pwd"], cwd: demo }, wait);
+    expect((await press(id, "task")).kind).toBe("folder");
+    await untilWaiting();
+    await call("tasks.stop", id);
+    writeFileSync(join(demo, "go"), "");
+    calls = [{ argv: ["/bin/pwd"], cwd: demo }];
+    await call("tasks.continue", id);
+    expect((await ended(id)).status).toBe("done");
+    expect(outputs(id).at(-1)).toBe(`Exit code 0.\n${demo}\n`);
+
+    calls = [{ argv: ["/bin/pwd"], cwd: demo }];
+    await call("tasks.message", id, { text: "once more" });
+    expect(await press(id, "deny")).toStrictEqual({ kind: "folder", path: demo, cloud: false });
+    await ended(id);
+    expect(outputs(id).at(-1)).toBe(DENIED);
+  });
+
+  test("a message during the last answer keeps the task at work, and its folder stays allowed", async () => {
+    const id = begin({ argv: ["/bin/pwd"], cwd: demo });
+    beforeResult = [
+      async () => {
+        await call("tasks.message", id, { text: "also this" });
+        calls = [{ argv: ["/bin/pwd"], cwd: demo }];
+        const sent = store.steps(id).at(-1)!.createdAt;
+        await until("the next millisecond", () => Date.now() > sent);
+      },
+    ];
+    expect((await press(id, "task")).kind).toBe("folder");
+    await ended(id);
+    expect(outputs(id)).toStrictEqual([`Exit code 0.\n${demo}\n`, `Exit code 0.\n${demo}\n`]);
   });
 
   test("the internet opens only for a command that asks for it, after one question per folder", async () => {

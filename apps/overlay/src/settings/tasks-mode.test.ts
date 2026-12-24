@@ -160,3 +160,8 @@ test("a no to Bypass, or another choice, takes the warning away and saves no Byp
   await m.pick("auto");
   expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[["/tasks/mode", { mode: "auto" }]], ["auto"], []]);
 });
+
+test("the words about the modes name the questions that stay in Bypass", async () => {
+  const m = await mounted({ mode: "auto" });
+  expect(m.root.querySelector("#tasks-mode-about")?.textContent).toEndWith("Bypass doesn’t ask, except for tools set to Ask first and requests that came from outside text.");
+});

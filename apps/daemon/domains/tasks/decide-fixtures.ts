@@ -73,6 +73,7 @@ const STEP: TaskStep = {
 
 export const past = {
   person: (...urls: string[]): Partial<TaskStep> => ({ kind: "user", askHash: null, input: writeStepText({ text: "brief", urls }) }),
+  model: (input: string | null = null): Partial<TaskStep> => ({ kind: "model", askHash: null, input, output: writeStepText({ text: "said" }) }),
   search: (...urls: string[]): Partial<TaskStep> => ({ name: "web_search", output: writeStepText({ text: "found", urls }) }),
   page: (url: string, ...urls: string[]): Partial<TaskStep> => ({ name: "read_page", input: JSON.stringify({ url }), output: writeStepText({ text: "page", urls }) }),
   tool: (name: string, text = ""): Partial<TaskStep> => ({ name, output: writeStepText({ text }) }),

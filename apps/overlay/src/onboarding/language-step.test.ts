@@ -86,7 +86,8 @@ test("English is the only language at first, and the only tile; each model row n
   expect(modelText(host, "stt")).toBe(stt.label);
   expect(host.querySelector('.ob-vrow[data-row="en"] .ob-vkind')!.textContent).toContain(`${en.sizeMb} MB`);
   expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent).toContain("2.5 GB");
-  expect(stateOf(host, "en").textContent).toBe("Not on this Mac");
+  expect(stateOf(host, "en").dataset["state"]).toBe("missing");
+  expect(stateOf(host, "en").textContent).toBe("Download");
   expect(box(host).dataset["state"]).toBe("missing");
   expect(box(host).textContent).toContain("My voice for English");
   expect(box(host).textContent).toContain("2.9 GB");
@@ -201,7 +202,7 @@ test("Download now asks the Engine for every missing model of the listed languag
   lib.view.states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
   await lib.tick();
   const bar = box(host).querySelector<HTMLProgressElement>("progress")!;
-  expect([bar.value, bar.max]).toEqual([1385, 2855]);
+  expect([bar.value, bar.max]).toEqual([1419, 2889]);
   expect(box(host).querySelector(".ob-vnote")!.textContent).toBe("1.4 GB of 2.9 GB");
   expect(cell().textContent).toBe("1.0 GB of 2.5 GB");
   expect(stateOf(host, "en").textContent).toBe("✓ On this Mac");
@@ -227,6 +228,28 @@ test("the first download also fetches the helpers every conversation needs, when
   expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en", "silero-vad", "smart-turn-v3"]);
 });
 
+test("the voice is ready only when its libraries are here too: they are asked for, counted, and hold back the ready line", async () => {
+  const host = makeHost();
+  const lib = library({
+    "parakeet-tdt-0.6b-v3": { state: "installed", bytes: 2510 * MB },
+    "kokoro-en": { state: "installed", bytes: 345 * MB },
+    "voice-libraries": { state: "missing", bytes: 0 },
+  });
+  lib.view.helpers.push({ id: "voice-libraries", label: "Voice libraries", sizeMb: 450, license: "various" });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(box(host).dataset["state"]).toBe("missing");
+  expect(box(host).textContent).toContain("450 MB");
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["voice-libraries"]);
+  expect(box(host).dataset["state"]).toBe("busy");
+  lib.view.states["voice-libraries"] = { state: "installed", bytes: 450 * MB };
+  await lib.tick();
+  expect(box(host).dataset["state"]).toBe("ready");
+});
+
 test("a failed download shows Retry; where the Engine cannot download, the button is off and says why", async () => {
   const host = makeHost();
   const lib = library({ "kokoro-en": { state: "failed", bytes: 0, detail: "network" } });
@@ -235,7 +258,8 @@ test("a failed download shows Retry; where the Engine cannot download, the butto
   await settle();
   const retry = box(host).querySelector<HTMLButtonElement>(".ob-dlall")!;
   expect([retry.textContent, retry.title]).toEqual(["Retry", "network"]);
-  expect(stateOf(host, "en").textContent).toBe("Failed");
+  expect(stateOf(host, "en").dataset["state"]).toBe("failed");
+  expect(stateOf(host, "en").textContent).toBe("Retry");
 
   const other = makeHost();
   const off = library({}, false);
@@ -245,6 +269,7 @@ test("a failed download shows Retry; where the Engine cannot download, the butto
   const b = box(other).querySelector<HTMLButtonElement>(".ob-dlall")!;
   expect(b.disabled).toBe(true);
   expect(b.title).toContain("macOS");
+  expect(stateOf(other, "en").textContent).toBe("Not on this Mac");
 });
 
 test("an Engine that is not up yet is asked again; leaving the step or closing onboarding stops the polling", async () => {
@@ -488,4 +513,231 @@ test("the language search keeps the focus when the Engine's first answer arrives
   const now = host.querySelector<HTMLInputElement>(".ob-langsearch")!;
   expect(now.value).toBe("ger");
   expect(document.activeElement).toBe(now);
+});
+
+const toLanguagesWith = (host: HTMLElement, way: "voice" | "keyboard"): void => {
+  click(host, ".ob-next");
+  click(host, `.ob-mode[data-usage="${way}"]`);
+  click(host, ".ob-next");
+};
+const next = (host: HTMLElement): HTMLButtonElement => host.querySelector<HTMLButtonElement>(".ob-next")!;
+const dl = (host: HTMLElement, row: string): HTMLButtonElement | null => stateOf(host, row).querySelector<HTMLButtonElement>(".ob-dl");
+const EN_STT = "parakeet-tdt-0.6b-v3";
+const HAVE: ModelState = { state: "installed", bytes: 1 };
+const ALL = { [EN_STT]: HAVE, "kokoro-en": HAVE };
+
+test("Talk: Continue waits until every needed model is here; a row's Download asks for that model and the helpers only", async () => {
+  const host = makeHost();
+  const lib = library({ "smart-turn-v3": { state: "missing", bytes: 0 } });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  expect(next(host).disabled).toBe(true);
+  await settle();
+  expect(next(host).disabled).toBe(true);
+  expect(next(host).title).not.toBe("");
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
+  expect(box(host).textContent).toContain("Continue waits");
+  click(host, ".ob-next");
+  expect(rows(host)).toEqual(["stt", "en"]);
+
+  const en = dl(host, "en")!;
+  expect(en.getAttribute("aria-label")).toBe(`Download ${lib.view.models.find((m) => m.id === "kokoro-en")!.label}`);
+  en.click();
+  await settle();
+  expect(lib.asked).toEqual(["kokoro-en", "smart-turn-v3"]);
+  expect(dl(host, "en")).toBeNull();
+  expect(dl(host, "stt")).not.toBeNull();
+  Object.assign(lib.view.states, { "kokoro-en": HAVE, "smart-turn-v3": HAVE });
+  await lib.tick();
+  expect(next(host).disabled).toBe(true);
+  dl(host, "stt")!.click();
+  await settle();
+  expect(box(host).textContent).toContain("Continue opens when");
+  lib.view.states[EN_STT] = HAVE;
+  await lib.tick();
+  expect(next(host).disabled).toBe(false);
+  expect(next(host).title).toBe("");
+  click(host, ".ob-next");
+  expect(host.querySelector(".ob-vrows")).toBeNull();
+});
+
+test("Talk: a row keeps its Download button, and the focus on it, while another model downloads", async () => {
+  const host = makeHost();
+  const lib = library();
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  dl(host, "en")!.focus();
+  dl(host, "en")!.click();
+  await settle();
+  expect(document.activeElement).not.toBe(document.body);
+  const stt = dl(host, "stt")!;
+  stt.focus();
+  await lib.tick();
+  expect(dl(host, "stt")).toBe(stt);
+  expect(document.activeElement).toBe(stt);
+});
+
+test("Talk is no trap: a failure can be retried, another model picked, or Type chosen", async () => {
+  const failed: ModelState = { state: "failed", bytes: 0, detail: "no space" };
+  const host = makeHost();
+  const lib = library({ ...ALL, [EN_STT]: failed });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  expect(next(host).disabled).toBe(true);
+  expect(box(host).textContent).toContain("Reason: no space.");
+  expect(stateOf(host, "stt").title).toBe("no space");
+  dl(host, "stt")!.click();
+  await settle();
+  expect(lib.asked).toEqual([EN_STT]);
+  lib.view.states[EN_STT] = failed;
+  await lib.tick();
+  expect(dl(host, "stt")!.textContent).toBe("Retry");
+
+  lib.view.states["whisper-large-v3-turbo"] = HAVE;
+  pickModel(host, "stt", "whisper-large-v3-turbo");
+  expect(next(host).disabled).toBe(false);
+  pickModel(host, "stt", EN_STT);
+  expect(next(host).disabled).toBe(true);
+
+  click(host, ".ob-back");
+  click(host, '.ob-mode[data-usage="keyboard"]');
+  click(host, ".ob-next");
+  await settle();
+  expect(next(host).disabled).toBe(false);
+});
+
+test("Talk: an Engine that stays silent is asked for as long as the step waits for it, and an unanswered Download says so", async () => {
+  const host = makeHost();
+  const lib = library();
+  lib.setAnswer(() => ({ kind: "unreachable" }));
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  for (let i = 0; i < 40; i++) await lib.tick();
+  expect(lib.timers.length).toBe(1);
+  expect(next(host).disabled).toBe(true);
+  lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
+  await lib.tick();
+  lib.setAnswer(() => ({ kind: "unreachable" }));
+  dl(host, "en")!.click();
+  await settle();
+  expect(host.textContent).toContain("Engine did not answer");
+});
+
+test("where the Engine cannot download, or has no model list, Talk does not wait", async () => {
+  const host = makeHost();
+  renderOnboarding(host, { ...init, voiceModels: library({}, false).api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  expect(next(host).disabled).toBe(false);
+  const bare = makeHost();
+  renderOnboarding(bare, init, { onDone: () => {} });
+  toLanguagesWith(bare, "voice");
+  expect(next(bare).disabled).toBe(false);
+});
+
+test("Continue with Talk already turns voice on, so it loads before Start; going back to Type takes that away only if voice was off", async () => {
+  for (const wasOn of [false, true]) {
+    const host = makeHost();
+    const sent: unknown[] = [];
+    const h = renderOnboarding(host, { ...init, voiceModels: library(ALL).api }, { onDone: () => {}, onVoice: (_, way) => sent.push(way) });
+    h.setSettings({ voiceOn: wasOn });
+    toLanguagesWith(host, "voice");
+    await settle();
+    click(host, ".ob-next");
+    expect(sent).toEqual([{ usage: "voice" }]);
+    expect(h.opens()).toBe("voice");
+    click(host, ".ob-back");
+    click(host, ".ob-back");
+    click(host, '.ob-mode[data-usage="keyboard"]');
+    click(host, ".ob-next");
+    click(host, ".ob-next");
+    expect(sent[1]).toEqual(wasOn ? { usage: "keyboard" } : { usage: "keyboard", voiceOff: true });
+    expect(h.result().voiceOff).toBe(wasOn ? undefined : true);
+    expect(h.opens()).toBe("keyboard");
+  }
+});
+
+test("Skip while Talk still waits for its models opens the window, not a voice that cannot answer", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-skip");
+  expect(h.result().usage).toBe("voice");
+  expect(h.opens()).toBe("keyboard");
+});
+
+test("settings that arrive only after Talk was handed over are not mistaken for voice having been on", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library(ALL).api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-next");
+  h.setSettings({ voiceOn: true });
+  click(host, ".ob-back");
+  click(host, ".ob-back");
+  click(host, '.ob-mode[data-usage="keyboard"]');
+  expect(h.result().voiceOff).toBe(true);
+});
+
+test("a stored Talk that arrives while the language step is open closes Continue", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(next(host).disabled).toBe(false);
+  h.setSettings({ usage: "voice" });
+  expect(next(host).disabled).toBe(true);
+  expect(box(host).textContent).toContain("Continue waits");
+  expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
+});
+
+test("a stored Talk that arrives after the polling gave up starts it again", async () => {
+  const host = makeHost();
+  const lib = library(ALL);
+  lib.setAnswer(() => ({ kind: "unreachable" }));
+  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  for (let i = 0; i < 40; i++) await lib.tick();
+  expect(lib.timers.length).toBe(0);
+  h.setSettings({ usage: "voice" });
+  expect(next(host).disabled).toBe(true);
+  lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
+  await lib.tick();
+  expect(next(host).disabled).toBe(false);
+});
+
+test("Talk also waits for the default voice after its language is removed, because the Engine still loads it", async () => {
+  const host = makeHost();
+  const lib = library({ [EN_STT]: HAVE, "holos-uk": HAVE });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, '.ob-tile[data-language="en"] .ob-remove');
+  expect(rows(host)).toEqual(["stt", "uk"]);
+  expect(next(host).disabled).toBe(true);
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["kokoro-en"]);
+});
+
+test("a stored default voice that arrives late is checked too, though its language was removed", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library({ ...ALL, "holos-uk": HAVE }).api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, '.ob-tile[data-language="en"] .ob-remove');
+  expect(next(host).disabled).toBe(false);
+  h.setSettings({ voice: { stt: EN_STT, voices: { en: "qwen3-tts-ru" } } });
+  expect(next(host).disabled).toBe(true);
+  h.setSettings({ voice: { stt: EN_STT, voices: { en: "kokoro-en" } } });
+  expect(next(host).disabled).toBe(false);
 });

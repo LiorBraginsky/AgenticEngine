@@ -77,6 +77,14 @@ test("withChoice: a pick never moves a shortcut; Talk turns voice on, Type leave
   expect(base.voice.enabled).toBe(false);
 });
 
+test("voiceOff takes back a Talk that was only tried; anything but true is ignored", () => {
+  const on = { ...base, voice: { ...base.voice, enabled: true } };
+  const undo = choiceFromPayload({ usage: "keyboard", voiceOff: true })!;
+  expect(undo).toEqual({ usage: "keyboard", voiceOff: true });
+  expect(withChoice(on, undo).voice.enabled).toBe(false);
+  expect(choiceFromPayload({ usage: "keyboard", voiceOff: "yes" })).toEqual({ usage: "keyboard" });
+});
+
 test("withChoice: a recorded shortcut changes only its own way, whatever is picked", () => {
   const hk = withChoice(base, { hotkeys: { voice: "Alt+J" } });
   expect(hk.hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });

@@ -51,6 +51,7 @@ export function withVoiceOn(s: EngineSettings): EngineSettings {
 
 export interface UsageChoice {
   usage?: MainWay;
+  voiceOff?: true;
   hotkeys?: Partial<Record<HotkeyId, string>>;
   voice?: VoiceChoice;
   memory?: MemoryAnswer;
@@ -59,10 +60,11 @@ export interface UsageChoice {
 
 export function choiceFromPayload(p: unknown): UsageChoice | undefined {
   if (typeof p !== "object" || p === null) return undefined;
-  const raw = p as { usage?: unknown; hotkeys?: unknown; voice?: unknown; memory?: unknown; fill?: unknown };
+  const raw = p as { usage?: unknown; voiceOff?: unknown; hotkeys?: unknown; voice?: unknown; memory?: unknown; fill?: unknown };
   const out: UsageChoice = {};
   const usage = parseMainWay(raw.usage);
   if (usage !== undefined) out.usage = usage;
+  if (raw.voiceOff === true) out.voiceOff = true;
   const voice = parseVoiceChoice(raw.voice);
   if (voice !== undefined) out.voice = voice;
   const memory = parseMemoryAnswer(raw.memory);
@@ -89,7 +91,7 @@ export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
     ...(c.memory !== undefined ? { memory: withMemoryAnswer(s.memory, c.memory) } : {}),
     ...(c.hotkeys !== undefined ? { hotkeys: withRecorded(stored, c.hotkeys) } : {}),
     ...(c.fill !== undefined ? { appearance: withWindowsFill(parseAppearance(s.appearance), c.fill) } : {}),
-    voice: { ...s.voice, enabled: s.voice.enabled || c.usage === "voice" },
+    voice: { ...s.voice, enabled: c.usage === "voice" || (s.voice.enabled && c.voiceOff !== true) },
   };
 }
 

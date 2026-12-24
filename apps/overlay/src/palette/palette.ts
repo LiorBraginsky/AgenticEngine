@@ -251,7 +251,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function openRituals(): void {
     if (!deps.rituals) return;
-    setView("rituals");
+    setView("rituals", false);
     background(Promise.resolve(deps.rituals.refresh()), "palette/palette");
   }
 
@@ -280,8 +280,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   const noteRead = (): void => { if (view === "chat") deps.tasks?.read?.(feedView.markersInView()); };
 
-  function setView(v: PaletteView): void {
-    noteRead();
+  function setView(v: PaletteView, wasOnScreen = true): void {
+    if (wasOnScreen) noteRead();
     const opening = v === "chat" && view !== "chat";
     view = v;
     input.value = "";
@@ -542,6 +542,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (t !== null) t.textContent = statusLabel.textContent;
     },
     requestStarted(prompt: string, keepDraft = false): void {
+      noteRead();
       noteStored();
       feed.appendLive("user", prompt);
       thinking = true;
@@ -590,7 +591,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       return open && view === "chat";
     },
     popToRoot(): void {
-      if (view !== "root") setView("root");
+      if (view !== "root") setView("root", false);
     },
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),

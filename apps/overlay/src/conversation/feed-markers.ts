@@ -28,8 +28,10 @@ function placeAfterTurn(items: readonly FeedItem[], marker: FeedMarker, startedA
   const at = (item: FeedItem): number => ("message" in item ? item.message.at : item.marker.at);
   const startedBy = items.findIndex((item) => isReply(item) && at(item) >= startedAt);
   const later = items.findIndex((item) => at(item) > marker.at);
-  const place = Math.max(startedBy + 1, later < 0 ? items.length : later);
-  return isReply(items[place]) ? place + 1 : place;
+  let place = Math.max(startedBy + 1, later < 0 ? items.length : later);
+  if (isReply(items[place])) place++;
+  for (let next = items[place]; next !== undefined && "marker" in next && next.marker.at <= marker.at; next = items[place]) place++;
+  return place;
 }
 
 export function interleave(messages: readonly FeedMessage[], markers: readonly FeedMarker[], complete: boolean): FeedItem[] {

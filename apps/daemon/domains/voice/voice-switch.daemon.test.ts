@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
+import { VoiceModelLibrary } from "../settings/index.js";
 import { liveVoiceHubs, type VoiceHub } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";
@@ -14,6 +15,7 @@ let prevDataDir: string | undefined;
 let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let hub: VoiceHub;
+const asked: string[] = [];
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-switch-"));
@@ -29,7 +31,14 @@ beforeAll(async () => {
   delete env["AGENTIC_VOICE"];
   const before = new Set(liveVoiceHubs);
   const { startDaemon } = await import("../../src/index.js");
-  daemon = startDaemon(0, undefined, undefined, null, { env, keyStatus: () => "missing" });
+  daemon = startDaemon(0, undefined, undefined, null, {
+    env,
+    keyStatus: () => "missing",
+    voiceModels: new VoiceModelLibrary({
+      env: { HF_HUB_CACHE: join(dataDir, "hub") },
+      downloader: { download: (source) => { asked.push(source.repo); return Promise.reject(new Error("no network")); } },
+    }),
+  });
   token = new TokenStore(dataDir).token();
   const mine = [...liveVoiceHubs].find((h) => !before.has(h));
   if (!mine) throw new Error("the daemon's voice hub was not found");
@@ -145,7 +154,10 @@ describe("/voice follows Settings → Voice", () => {
   });
 
   test("switched on: accepted, no restart; switched off with a session open: socket closed, worker gone, no voice_disabled; refused again; on again: accepted", async () => {
+    expect(asked).toEqual([]);
     await setVoice(true);
+    await waitFor("the missing models to be asked for", () => asked.length === 4);
+    expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "mlx-community/Kokoro-82M-bf16", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
     expect(await upgrade({ token, origin: ORIGIN })).toBe(101);
 
     const v = await openVoice();

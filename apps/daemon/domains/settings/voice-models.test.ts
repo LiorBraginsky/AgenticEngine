@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
@@ -143,9 +143,12 @@ function manualDownloader(): VoiceModelDownloader & { calls: HfSource[]; finish:
   const calls: HfSource[] = [];
   return {
     calls,
-    download(source) {
+    download(source, signal) {
       calls.push(source);
-      return new Promise<void>((resolve, reject) => pending.push({ resolve, reject }));
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject });
+        signal?.addEventListener("abort", () => { pending.shift(); reject(new Error("stopped")); }, { once: true });
+      });
     },
     finish(err) {
       const p = pending.shift();
@@ -392,4 +395,86 @@ test("uvLibraries runs the worker's own script: --prepare may use the network, -
   const bad = uvLibraries(env, "/w/voice_worker.py", fakeUv(2));
   expect(await bad.ready([])).toBe(false);
   await expect(bad.prepare([])).rejects.toThrow("exit 2");
+});
+
+test("stop: a running download ends and reads as missing, not failed; the next one starts; asking again fetches it again", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.calls.length === 1);
+  expect(lib.stop("kokoro-en")).toBe(true);
+  expect(lib.state("kokoro-en").state).toBe("missing");
+  lib.request("kokoro-en");
+  expect(lib.state("kokoro-en").state).toBe("queued");
+  await until(() => d.calls.length === 2);
+  expect(lib.state("holos-uk").state).toBe("downloading");
+  d.finish(new Error("no network"));
+  await until(() => d.calls.length === 3);
+  expect(d.calls[2]?.repo).toBe("mlx-community/Kokoro-82M-bf16");
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "missing", bytes: 0 });
+});
+
+test("stop: a waiting model leaves the queue; an idle one is left alone; an unknown id is refused", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.calls.length === 1);
+  expect(lib.stop("holos-uk")).toBe(true);
+  expect(lib.state("holos-uk").state).toBe("missing");
+  expect(lib.stop("qwen3-tts-ru")).toBe(true);
+  expect(lib.stop("nope")).toBe(false);
+  expect(lib.state("kokoro-en").state).toBe("downloading");
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(d.calls).toHaveLength(1);
+});
+
+test("stopping the only model does not go on to fetch the voice libraries", async () => {
+  const d = manualDownloader();
+  let prepared = 0;
+  const lib = new VoiceModelLibrary({
+    env: { HF_HUB_CACHE: dir },
+    downloader: d,
+    libraries: { ready: () => Promise.resolve(false), prepare: () => { prepared += 1; return Promise.resolve(); } },
+  });
+  lib.request("kokoro-en");
+  await until(() => d.calls.length === 1);
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(prepared).toBe(0);
+});
+
+test("stop ends the real download process and everything it started", async () => {
+  const uv = join(dir, "uv");
+  const child = join(dir, "child.pid");
+  writeFileSync(uv, `#!/bin/sh\nsleep 60 &\necho $! > "${child}.new"\nmv "${child}.new" "${child}"\nwait\n`);
+  chmodSync(uv, 0o755);
+  const stopper = new AbortController();
+  const run = uvDownloader({ PATH: process.env["PATH"] }, uv).download({ repo: "org/slow" }, stopper.signal);
+  run.catch(() => undefined);
+  await until(() => existsSync(child));
+  const pid = Number(readFileSync(child, "utf8"));
+  stopper.abort();
+  await expect(run).rejects.toThrow("download failed");
+  await until(() => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+});
+
+test("absent lists the models whose files are not all here; usedBytes adds up models and helpers, partial ones too", () => {
+  fakeRepo(dir, "mlx-community/Kokoro-82M-bf16");
+  fakeRepo(dir, "mlx-community/silero-vad", { incomplete: true });
+  fakeRepo(dir, "someone/else");
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  expect(lib.absent(["kokoro-en", "silero-vad", "whisper-large-v3-turbo", "macos-say"])).toEqual(["silero-vad", "whisper-large-v3-turbo"]);
+  expect(lib.usedBytes()).toBe(2500);
 });

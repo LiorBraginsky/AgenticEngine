@@ -63,6 +63,7 @@ export const HTTP_ROUTES = [
   { id: "settings.key", surface: "settings", method: "POST", path: "/settings/key", auth: "token" },
   { id: "settings.voice-models", surface: "settings", method: "GET", path: "/settings/voice-models", auth: "token" },
   { id: "settings.voice-models-download", surface: "settings", method: "POST", path: "/settings/voice-models/download", auth: "token" },
+  { id: "settings.voice-models-stop", surface: "settings", method: "POST", path: "/settings/voice-models/stop", auth: "token" },
   { id: "settings.voice-models-remove", surface: "settings", method: "POST", path: "/settings/voice-models/remove", auth: "token" },
   { id: "settings.local-models", surface: "settings", method: "GET", path: "/settings/local-models", auth: "token" },
   { id: "settings.remote-models", surface: "settings", method: "GET", path: "/settings/remote-models", auth: "token" },

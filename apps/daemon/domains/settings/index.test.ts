@@ -37,6 +37,7 @@ describe("settings door", () => {
       "settingsRoutes",
       "uvDownloader",
       "uvLibraries",
+      "voiceModelsNeeded",
     ]);
   });
 

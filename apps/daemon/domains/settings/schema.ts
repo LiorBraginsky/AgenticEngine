@@ -12,6 +12,7 @@ import {
   PRESENCE_MODES,
   THEMES,
   REPLY_LANGUAGES,
+  SPEECH_SPEEDS,
   VOICE_LANGUAGES,
   WINDOW_KINDS,
   defaultColor,
@@ -192,6 +193,7 @@ export const EngineSettingsSchema = z
         stt: voiceId("stt").default(defaultStt()),
         tts: TtsVoices,
         replyLanguage: z.enum(REPLY_LANGUAGES).default("auto"),
+        speed: z.enum(SPEECH_SPEEDS).default("normal"),
       })
       .default({}),
     presence: z

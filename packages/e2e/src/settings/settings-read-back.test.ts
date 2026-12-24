@@ -82,7 +82,7 @@ test("a complete file from an older install is kept, its voices in today's shape
       appearance: { ...OLDER_INSTALL.appearance, color: GRAPHITE },
       memory: { facts: null, summaries: null, since: null },
       tasks: { mode: "auto", keepAwake: false },
-      voice: { ...OLDER_INSTALL.voice, tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },
+      voice: { ...OLDER_INSTALL.voice, speed: "normal", tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },
     },
     loadError: null,
   });

@@ -254,7 +254,7 @@ export function startDaemon(
     trace,
     settings: () => {
       const v = settingsStore.get().voice;
-      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
+      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage, speed: v.speed };
     },
   });
   const external = claudeCodeBridge

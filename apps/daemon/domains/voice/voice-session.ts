@@ -1,3 +1,4 @@
+import type { SpeechSpeed } from "@agentic/contracts";
 import { background } from "@agentic/kernel";
 import {
   parseClientMessage,
@@ -15,11 +16,9 @@ import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
-export interface VoiceSettings {
-  stt: string;
-  tts: Readonly<Partial<Record<SpokenLang, string>>>;
-  added?: readonly SpokenLang[];
+export interface VoiceSettings extends LoadConfig {
   replyLang: ReplyLang;
+  speed?: SpeechSpeed;
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -511,7 +510,7 @@ export class VoiceSession {
           }
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
-        });
+        }, this.deps.settings().speed);
         await job.stream.done;
       }
     } catch (err) {

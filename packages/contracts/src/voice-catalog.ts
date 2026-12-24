@@ -8,6 +8,8 @@ export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
 export const DEFAULT_VOICE_LANGUAGE: VoiceLanguage = "en";
 export const REPLY_LANGUAGES = ["auto", ...VOICE_LANGUAGES] as const;
 export type ReplyLanguage = (typeof REPLY_LANGUAGES)[number];
+export const SPEECH_SPEEDS = ["slow", "normal", "fast"] as const;
+export type SpeechSpeed = (typeof SPEECH_SPEEDS)[number];
 
 const PARAKEET_LANGUAGES: readonly VoiceLanguage[] = [
   "uk", "en", "ru", "bg", "cs", "da", "de", "el", "es", "fi",

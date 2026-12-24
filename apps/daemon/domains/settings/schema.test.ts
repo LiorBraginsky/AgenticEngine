@@ -30,6 +30,12 @@ test("a partial (older) file gets defaults for every missing section", () => {
   }
 });
 
+test("the speaking speed is slow, normal or fast; an older file without it speaks at normal", () => {
+  expect(parseSettings({ voice: { replyLanguage: "uk" } })).toMatchObject({ ok: true, value: { voice: { speed: "normal" } } });
+  for (const speed of ["slow", "normal", "fast"]) expect(parseSettings({ voice: { speed } })).toMatchObject({ ok: true, value: { voice: { speed } } });
+  for (const speed of ["faster", 1.2, null]) expect(parseSettings({ voice: { speed } }).ok).toBe(false);
+});
+
 test("model refs are checked with the model layer's parser", () => {
   expect(parseSettings({ models: { brain: "anthropic:claude-haiku-5-5" } }).ok).toBe(true);
   const bad = parseSettings({ models: { brain: "nonsense" } });

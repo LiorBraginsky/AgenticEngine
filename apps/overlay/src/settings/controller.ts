@@ -133,7 +133,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
     render(deps.root, view, draft, ui, cb);
     if (name === null) return;
-    const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name);
+    const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
     if (!again) return;
     again.focus();
     if (caret !== null && typeof again.setSelectionRange === "function") {

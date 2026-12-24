@@ -4,8 +4,14 @@ import { resolve } from "node:path";
 
 const WORKER_DIR = resolve(import.meta.dir, "../../../../packages/voice-worker");
 
-test("voice worker Python tests pass", async () => {
-  const proc = Bun.spawn(["python3", "-m", "unittest", "test_protocol"], {
+const HAS_NUMPY = Bun.spawnSync(["python3", "-c", "import numpy"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+
+test("voice worker Python tests pass", () => passes("test_protocol"), 120_000);
+
+test.if(HAS_NUMPY)("slow and fast speech keep the pitch, have the right length and no clicks", () => passes("test_speed"), 120_000);
+
+async function passes(module: string): Promise<void> {
+  const proc = Bun.spawn(["python3", "-m", "unittest", module], {
     cwd: WORKER_DIR,
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
     stdout: "ignore",
@@ -19,7 +25,7 @@ test("voice worker Python tests pass", async () => {
   } finally {
     proc.kill();
   }
-}, 120_000);
+}
 
 type Requirement = { name: string; extras?: string[]; specifier?: string; git?: string; url?: string };
 

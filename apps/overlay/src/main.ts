@@ -18,6 +18,7 @@ const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
 import { forgetFact } from "./memory/memory-write.js";
+import { joinMarkers } from "./conversation/feed-markers.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
@@ -42,8 +43,8 @@ import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
+import { cardAction } from "./proactive/card-action.js";
 import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
-import type { ProactiveAction } from "./proactive/api.js";
 import { mountRuleNotes } from "./rules/host.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
@@ -77,12 +78,13 @@ const ritualsPanel = createRitualsPanel({
   copy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
 });
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
+const tasksSide = tasksInPalette(memoryApi, { palette: () => palette, visible: () => paletteVisible, show: () => { quick?.summon(); return openPaletteForCard(); } });
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
-  tasks: tasksInPalette(memoryApi, { palette: () => palette, show: () => { quick?.summon(); return openPaletteForCard(); } }),
+  tasks: tasksSide,
   feed: createDaemonFeed(memoryApi),
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
-  markers: ritualMarkers(() => ritualsApi.view()),
+  markers: joinMarkers(ritualMarkers(() => ritualsApi.view()), tasksSide.markers),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
     openWindow: () => { invoke("open_window", { label: "memory" }).catch(() => {}); } }),
   onAsk: (text) => background(submitText(text), "main"),
@@ -157,10 +159,10 @@ background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
 let paletteVisible = false;
 let hiddenAt = 0;
 function markPaletteHidden(): void {
+  palette.hidden();
   paletteVisible = false;
   hiddenAt = Date.now();
   cornerOrb.hide();
-  palette.hidden();
   closeScheduler.paletteHidden();
 }
 background(listen("panel-hidden", () => {
@@ -566,7 +568,9 @@ proactive = createProactiveHost({
   paletteOpen: () => paletteVisible,
   contentShown: () => lastRenderKind !== undefined,
   forgetContent: () => { lastRenderKind = undefined; },
-  run: runCardAction,
+  arrived: tasksSide.arrived,
+  seen: tasksSide.seen,
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual }),
 });
 proactive.start();
 
@@ -579,16 +583,6 @@ async function openPaletteForCard(): Promise<boolean> {
   paletteVisible = true;
   cornerOrb.show();
   return true;
-}
-async function runCardAction(action: ProactiveAction): Promise<boolean> {
-  if (action.kind === "open_commitments") {
-    if (!(await openPaletteForCard())) return false;
-    palette.openRituals();
-    return true;
-  }
-  if (inFlight) return false;
-  await openPaletteForCard();
-  return startRitual(action.runId);
 }
 background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);

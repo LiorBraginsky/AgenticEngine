@@ -20,6 +20,8 @@ export interface FeedViewOptions {
 export interface FeedView {
   render(scroll: "bottom" | "keep" | "prepend"): void;
   refresh(opts?: { reread?: boolean }): Promise<FeedLoad>;
+  refreshMarkers(): void;
+  markersInView(): string[];
   dispose(): void;
 }
 
@@ -106,6 +108,17 @@ function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: stri
 }
 
 export function markerRow(mk: FeedMarker, now: number, locale?: string | readonly string[]): HTMLElement {
+  if (mk.open !== undefined) {
+    const { label, run } = mk.open;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "feed-open";
+    open.textContent = label;
+    open.addEventListener("click", run);
+    const row = messageRow({ key: mk.key, role: "engine", text: mk.text, at: mk.at, forgotten: false, live: false }, now, locale, open);
+    row.classList.add("feed-news");
+    return row;
+  }
   const row = div("feed-marker", `${mk.text} ${formatWhen(mk.at, now, locale)}`);
   row.dataset.key = mk.key;
   row.setAttribute("role", "note");
@@ -217,11 +230,23 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     }
   }
 
-  async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
+  function refreshMarkers(): void {
     background(opts.markers?.refresh().then(
       (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
       () => {},
     ), "conversation/feed-view");
+  }
+
+  function markersInView(): string[] {
+    const box = scroller.getBoundingClientRect();
+    return [...scroller.querySelectorAll<HTMLElement>(".feed-news")].flatMap((row) => {
+      const { top, bottom, height } = row.getBoundingClientRect();
+      return height > 0 && top >= box.top - 1 && bottom <= box.bottom + 1 && row.dataset.key !== undefined ? [row.dataset.key] : [];
+    });
+  }
+
+  async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
+    refreshMarkers();
     const r = await (o.reread === true ? feed.reread() : feed.loadLatest());
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
@@ -239,6 +264,8 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   return {
     render,
     refresh,
+    refreshMarkers,
+    markersInView,
     dispose(): void {
       disposed = true;
       scroller.removeEventListener("scroll", onScroll);

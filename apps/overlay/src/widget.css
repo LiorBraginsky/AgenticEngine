@@ -2,6 +2,7 @@
 @import "./ui/ds.css";
 @import "./ui/presence.css";
 @import "./rules/notes.css";
+@import "./settings/model-list.css";
 
 html, body {
   margin: 0;
@@ -481,6 +482,7 @@ html, body {
 .ob-prov:disabled .ob-tile-name { color: var(--ds-text-3); }
 .ob-flow { display: flex; flex-direction: column; gap: 8px; }
 .ob-flow:empty { display: none; }
+.ob-flow [hidden] { display: none !important; }
 .ob-flow p { margin: 0; font: 400 var(--ds-text-small)/1.4 var(--ds-font); color: var(--ds-text-2); }
 .ob-flow p.warn { color: var(--ds-warn); }
 .ob-flow p.error { color: var(--ds-bad); }
@@ -505,6 +507,10 @@ html, body {
 }
 .ob-flow button.secondary { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 1px rgba(0, 0, 0, 0.06); }
 .ob-flow button:disabled { opacity: 0.45; }
+.ob-flow > button.link { align-self: flex-start; height: auto; padding: 0; background: none; color: var(--ds-accent); font: 500 var(--ds-text-small)/1.4 var(--ds-font); }
+.ob-inuse { flex: none; margin-left: auto; color: var(--ds-accent); }
+.ob-used { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--ds-radius-group); background: var(--ds-group); box-shadow: 0 0 0 0.5px var(--ds-ctl-line); }
+.ob-usedacts { display: flex; gap: var(--ds-space-2); }
 .em-panel { display: flex; flex-direction: column; gap: 8px; }
 .em-panel:empty { display: none; }
 .em-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px; border-radius: var(--ds-radius-group); background: var(--ds-group); box-shadow: 0 0 0 0.5px var(--ds-ctl-line); }

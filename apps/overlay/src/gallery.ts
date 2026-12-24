@@ -258,6 +258,7 @@ if (params.get("view") === "ds") {
         if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
         const think = params.get("think");
         if (think !== null && /^[a-z]+$/.test(think)) content.querySelector<HTMLElement>(`.ob-prov[data-choice="${think}"]`)?.click();
+        if (params.get("connect") === "1") content.querySelector<HTMLElement>(".ob-next")?.click();
       }), "gallery");
     }
   }

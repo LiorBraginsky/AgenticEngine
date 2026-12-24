@@ -103,7 +103,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const news = NEWS[task.status];
     if (news === undefined) return;
     const text = `“${inOneSentence(task.title)}” ${news}`;
-    background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id } }), "tasks");
+    background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const hidden = new Map<string, string[]>();

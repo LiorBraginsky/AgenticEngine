@@ -1,3 +1,4 @@
+import type { TaskStatus } from "@agentic/contracts";
 import type { FeedMessage } from "./feed.js";
 
 export interface FeedMarker {
@@ -5,8 +6,18 @@ export interface FeedMarker {
   readonly at: number;
   readonly text: string;
   readonly startedAt?: number;
-  readonly open?: { readonly label: string; run(): void };
+  readonly task?: FeedTask;
 }
+
+export interface FeedTask {
+  readonly status: TaskStatus;
+  readonly line: string;
+  open(): void;
+}
+
+export const isNews = (status: TaskStatus): boolean => status === "done" || status === "failed" || status === "waiting";
+
+export const placesOf = (markers: readonly FeedMarker[]): string => JSON.stringify(markers.map((m) => [m.key, m.at, m.text, m.task?.status]));
 
 export interface FeedMarkers {
   list(): readonly FeedMarker[];

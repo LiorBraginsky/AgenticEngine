@@ -47,6 +47,8 @@ import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
+import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/task-card.js";
+import { createTasksApi } from "./tasks/api.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 import { RuleNotice } from "@agentic/contracts";
@@ -352,7 +354,11 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     return;
   }
   render("proactive", () => {
-    renderProactiveCard(content, item, {
+    const handlers: TaskCardHandlers = {
+      task: async (id) => {
+        const loaded = await createTasksApi(await connectorsDeps()).view(id);
+        return loaded.kind === "ok" ? loaded.reply.task : undefined;
+      },
       event: (ev) => cardEvent(item.id, ev),
       action: async (a) => {
         actionRunning = true;
@@ -364,7 +370,9 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
       },
       close: closeProactive,
       onLayoutChange: resizeToContent,
-    });
+    };
+    if (isTaskItem(item)) renderTaskNews(content, item, handlers);
+    else renderProactiveCard(content, item, handlers);
     proactiveOnScreen = { token, id: item.id };
     presenceEvent({ type: "attention" });
     background(emitTo("main", EV_PROACTIVE_SHOWN, { token }), "widget");

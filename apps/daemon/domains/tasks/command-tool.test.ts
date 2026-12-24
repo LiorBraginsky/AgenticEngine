@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
-import { openDb, type Database, type SandboxOpened } from "@agentic/kernel";
+import { openDb, serve, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, type Ran } from "./command-fixtures.js";
 import { commandTool } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
-import { TaskServers } from "./task-servers.js";
+import { freePort, TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { TaskStore, type TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -347,6 +347,17 @@ describe("a server that keeps running", () => {
     await servers.stopAll();
     expect([servers.portOf(id), existsSync(join(data, "task-work", id, String(n)))]).toStrictEqual([undefined, false]);
   });
+});
+
+test("a port where another program answers is not given to a server", async () => {
+  const other = serve({ port: 0, fetch: () => new Response("other") });
+  try {
+    const picks = [other.port!, 1];
+    expect(await freePort(() => Promise.resolve(picks.shift()!))).toBe(1);
+    expect(await freePort(() => Promise.resolve(other.port!))).toBeUndefined();
+  } finally {
+    await other.stop(true);
+  }
 });
 
 describe("the tool alone", () => {

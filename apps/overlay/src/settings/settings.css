@@ -216,7 +216,7 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 #connectors-root .cx-empty { color: var(--ds-text-2); }
 #connectors-root .cx-error,
 #connectors-root .cx-delete { color: var(--ds-bad); }
-#connectors-root .cx-delete.armed { background: var(--ds-bad); color: #fff; box-shadow: none; }
+#connectors-root .cx-delete.armed { background: var(--ds-bad); color: var(--ds-bad-fg, #fff); box-shadow: none; }
 
 .vm-group h3 { font-size: 13px; margin: 12px 0 4px; color: var(--muted); font-weight: 600; }
 .vm-list { list-style: none; margin: 0; padding: 0; }
@@ -229,7 +229,7 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .vm-ok { color: var(--ok); font-size: 12px; }
 .badge.vm-muted-badge { background: var(--border); color: var(--text); }
 .badge.vm-warn-badge { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
-.vm-state button.danger { background: var(--ds-bad); color: #fff; box-shadow: none; }
+.vm-state button.danger { background: var(--ds-bad); color: var(--ds-bad-fg, #fff); box-shadow: none; }
 
 .who-now { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .who-now li { display: flex; gap: 8px; align-items: baseline; }

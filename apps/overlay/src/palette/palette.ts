@@ -1,4 +1,3 @@
-import type { WindowKind } from "@agentic/contracts";
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
@@ -54,6 +53,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   "own-window": "laptop",
   rituals: "check",
   hide: "down",
+  model: "brain",
   send: "send",
   copy: "copy",
   back: "back",
@@ -123,7 +123,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let noteText: string | undefined;
 
   const root = el("div", "palette ds");
-  root.dataset.window = "palette" satisfies WindowKind;
+  root.dataset.window = "palette";
   const search = el("div", "pl-search");
   const backChip = el("button", "pl-back");
   const backLabel = document.createTextNode("Chat");

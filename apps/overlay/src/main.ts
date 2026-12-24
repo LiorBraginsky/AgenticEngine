@@ -48,6 +48,7 @@ import { mountRuleNotes } from "./rules/host.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
 import { tasksInPalette } from "./tasks/main-side.js";
+import { mountModelSwitch } from "./palette/model-switch.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
 import { openLink } from "./connectors/connectors-api.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -94,6 +95,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
         break;
       }
       case "settings": invoke("open_window", { label: "settings" }).catch(() => {}); break;
+      case "model": background(modelSwitch.open(), "main"); break;
       case "hide": hidePanel().catch(() => {}); break;
     }
   },
@@ -174,6 +176,7 @@ const POP_TO_ROOT_MS = 90_000;
 
 const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const settingsWrite = createSerial();
+const modelSwitch = mountModelSwitch({ api: settingsApi, palette, write: settingsWrite, openSettings: () => { invoke("open_window", { label: "settings" }).catch(() => {}); } });
 const presenceSync = new PresenceSync({
   read: () => readEnginePresence(settingsApi),
   write: (p) => settingsWrite(() => writeEnginePresence(settingsApi, p)),
@@ -186,7 +189,6 @@ const presenceSync = new PresenceSync({
 });
 
 const usageStored = saveChosenUsage(settingsApi, settingsWrite);
-
 background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";

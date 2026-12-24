@@ -8,6 +8,7 @@ export const APPROVAL_CARD_TITLE = "Approval needed";
 export const CARD_COLORS = {
   "--color-text-primary": "--text",
   "--color-text-secondary": "--text-2",
+  "--color-text-danger": "--bad",
   "--color-text-inverse": "--accent-fg",
   "--color-background-inverse": "--sys-accent",
   "--color-background-secondary": "--sel",

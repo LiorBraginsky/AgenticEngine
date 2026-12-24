@@ -8,13 +8,14 @@
   backdrop-filter: none;
 }
 
-:root[data-tinted~="windows"] :is(.us-tip, .st-toast),
+:root[data-tinted~="windows"] :is(.us-tip, .st-toast, .ob-menu),
 :root[data-tinted~="palette"] .pl-actions {
   background: linear-gradient(var(--ds-group), var(--ds-group)), var(--ds-win);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
+:root[data-tinted] :is(.ds-btn-danger, #connectors-root .cx-delete:not(.armed), .act-forget:not(.armed)) { background: var(--ds-bad-ctl, var(--ds-ctl)); }
 :root[data-tinted~="pill"] #voice-pill .vp-wave > span { background: var(--ds-accent); }
 :root[data-tinted~="cards"] #presence-strip {
   --ui-border: var(--ds-line);

@@ -143,17 +143,17 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   }
 
   function startSave(): Promise<void> {
-    if (!chain) {
-      chain = (async () => {
-        try {
-          while (isDirty() && saveTimer === null) {
-            if (!(await saveOnce())) break;
-          }
-        } finally {
-          chain = null;
+    if (chain) return chain;
+    if (!isDirty() || saveTimer !== null) return Promise.resolve();
+    chain = (async () => {
+      try {
+        while (isDirty() && saveTimer === null) {
+          if (!(await saveOnce())) break;
         }
-      })();
-    }
+      } finally {
+        chain = null;
+      }
+    })();
     return chain;
   }
 

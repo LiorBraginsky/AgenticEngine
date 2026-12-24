@@ -68,3 +68,12 @@ test("one server's fields are never mixed from two copies: an edited endpoint li
   latest.endpoints["mine"] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "ollama", tools: true };
   expect(mergeEdits(b, draft, latest).endpoints).toStrictEqual(draft.endpoints);
 });
+
+test("a server connected since stays when an older server edit is undone, and a renamed one does not come back", () => {
+  const server = (port: number) => ({ baseUrl: `http://127.0.0.1:${port}/v1`, profile: "generic" as const });
+  const at = (endpoints: Record<string, ReturnType<typeof server>>) => ({ ...base(), endpoints });
+  const merged = mergeEdits(at({ mine: server(2) }), at({ mine: server(1) }), at({ mine: server(2), fresh: server(3) }));
+  expect(merged.endpoints).toStrictEqual({ mine: server(1), fresh: server(3) });
+  const renamed = mergeEdits(at({ mine: server(1) }), at({ ours: server(1) }), at({ mine: server(1), fresh: server(3) }));
+  expect(renamed.endpoints).toStrictEqual({ fresh: server(3), ours: server(1) });
+});

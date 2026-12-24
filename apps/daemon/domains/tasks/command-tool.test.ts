@@ -124,6 +124,10 @@ async function press(id: string, answer: TaskAnswer): Promise<TaskCard["ask"]> {
 }
 
 const sh = (script: string): string[] => ["/bin/sh", "-c", script];
+const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);
+const wait = { argv: sh("touch waiting; while [ ! -e go ]; do sleep 0.05; done"), cwd: "~/demo" };
+const answer = (port: number): Promise<string | undefined> => fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => undefined);
+const untilWaiting = (): Promise<boolean> => until("the next command", () => existsSync(join(demo, "waiting")));
 
 describe("a command in an allowed folder", () => {
   test("runs with its arguments as they are, changes the folder, and its end and words reach the model", async () => {
@@ -281,13 +285,8 @@ describe("a server that keeps running", () => {
 
   const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
   const server = (before = ""): unknown => ({ argv: [process.execPath, "-e", `${before}${page}`], cwd: demo, keepRunning: true });
-  const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);
-  const wait = { argv: sh("touch waiting; while [ ! -e go ]; do sleep 0.05; done"), cwd: "" };
-  const answer = (port: number): Promise<string | undefined> => fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => undefined);
-  const untilWaiting = (): Promise<boolean> => until("the next command", () => existsSync(join(demo, "waiting")));
   beforeEach(() => {
     allow(demo);
-    wait.cwd = demo;
   });
 
   test("the task goes on while it answers, later commands may reach its port, and it ends with the task", async () => {
@@ -489,5 +488,18 @@ describe.if(process.platform === "darwin")("under the real sandbox of this Mac",
     const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
     expect((await call("tasks.stop", id)).status).toBe(200);
     await until("the program to end", () => !alive(pid));
+  }, 30_000);
+
+  test("a server that keeps running answers on its port, and Stop ends it", async () => {
+    const page = `$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ENV{PORT}, Listen => 5, ReuseAddr => 1) or die "closed";
+while ($c = $s->accept) { <$c>; print $c "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nConnection: close\\r\\n\\r\\nhello"; close $c }`;
+    const id = begin({ argv: ["/usr/bin/perl", "-MIO::Socket::INET", "-e", page], cwd: demo, keepRunning: true }, wait);
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(outputs(id)[0]).toContain(`http://localhost:${port} answers.`);
+    expect(await answer(port)).toBe("hello");
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(port)).toBeUndefined();
   }, 30_000);
 });

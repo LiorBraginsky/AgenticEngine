@@ -19,9 +19,10 @@ import { mountUsagePanel } from "./settings/usage-panel.js";
 import { mountAbout } from "./settings/about.js";
 import { mountReset } from "./settings/reset.js";
 import { mountRulesPanel } from "./rules/settings-panel.js";
-import { status } from "./ui/ds.js";
-import { followAppearance, showAppearance } from "./appearance/look.js";
-import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
+import { mountColorPicker } from "./settings/color-picker.js";
+import { applyTheme, status } from "./ui/ds.js";
+import { followAppearance, paintWindows } from "./appearance/look.js";
+import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
 import { DAEMON_HTTP_BASE } from "@agentic/contracts";
@@ -35,7 +36,12 @@ export const EV_SETTINGS_FOCUS = "settings://focus";
 const BASE_URL = DAEMON_HTTP_BASE;
 
 async function main(): Promise<void> {
-  followAppearance();
+  let editingColor = (): boolean => false;
+  const showLook = ({ theme, color }: AppearancePref): void => {
+    applyTheme(theme);
+    if (!editingColor()) paintWindows(color);
+  };
+  followAppearance(showLook);
   const root = document.getElementById("settings-root");
   if (root === null) return;
   const mainEl = document.getElementById("settings-main");
@@ -96,17 +102,30 @@ async function main(): Promise<void> {
     },
     root,
     onConn: showConn,
+    onDraft: (draft) => {
+      colorRoot?.removeAttribute("hidden");
+      colors?.show(parseAppearance(draft.appearance).color);
+    },
     onSaved: (settings) => {
       const pref = setPresencePref(localStorage, parsePresencePref(settings.presence));
       background(emit(EV_PRESENCE_PREF, { ...pref, source: "engine" }), "settings");
       quick?.sync(settings);
       const look = setAppearance(localStorage, parseAppearance(settings.appearance));
-      showAppearance(look);
+      showLook(look);
       background(emit(EV_APPEARANCE_PREF, look), "settings");
       applyHotkeys();
       background(voiceModels?.refresh(), "settings");
     },
   });
+  const colorRoot = document.getElementById("color-root");
+  const colors = colorRoot
+    ? mountColorPicker(colorRoot, {
+        value: getAppearance(localStorage).color,
+        onPreview: paintWindows,
+        onCommit: (color) => controller.edit((d) => { d.appearance = { ...parseAppearance(d.appearance), color }; }),
+      })
+    : null;
+  editingColor = () => colors?.busy() === true || controller.unsaved();
   const connectorsRoot = document.getElementById("connectors-root");
   connectorsRoot?.removeAttribute("hidden");
   const connectors = connectorsRoot
@@ -165,7 +184,7 @@ async function main(): Promise<void> {
   const afterLoad = (): void => {
     const d = controller.draft();
     if (!d) return;
-    showAppearance(parseAppearance(d.appearance));
+    applyTheme(parseAppearance(d.appearance).theme);
     quick?.sync(d);
   };
   await Promise.all([controller.load(), voiceModels?.refresh()]);
@@ -175,7 +194,7 @@ async function main(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (t && (t.matches("input:not([type=range], [type=radio], [type=checkbox]), textarea") || t.isContentEditable)) return;
     if (controller.undo()) e.preventDefault();
   });
   window.addEventListener("focus", () => {

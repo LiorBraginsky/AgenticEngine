@@ -131,7 +131,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   const hotkeys = (): Record<HotkeyId, string> => withRecorded(engineKeys, edits);
-  const undoTalk = (): Pick<UsageChoice, "voiceOff"> => (talkSent && way === "keyboard" && voiceWasOn === false ? { voiceOff: true } : {});
+  const undoTalk = (): Pick<UsageChoice, "voiceOff"> => (talkSent && way === "keyboard" && voiceWasOn !== true ? { voiceOff: true } : {});
   const result = (): OnboardingResult => ({
     pref,
     ...(way !== undefined ? { usage: way } : {}),
@@ -352,12 +352,16 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
-      if (s.voiceOn !== undefined) voiceWasOn = s.voiceOn;
+      if (s.voiceOn !== undefined && !talkSent) voiceWasOn = s.voiceOn;
       if (s.memory !== undefined) {
         memory.setStored(s.memory);
         if (at("memory")) draw();
       }
       if (host.querySelector(".ob-key.recording") !== null) return;
+      if (at("language")) {
+        const next = host.querySelector<HTMLButtonElement>(".ob-next");
+        if (next !== null) holdNext(next, languages.blocked());
+      }
       if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
       if (focused !== null) refocus = `.ob-mode[data-usage="${shownWay()}"]`;

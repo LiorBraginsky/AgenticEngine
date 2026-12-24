@@ -567,8 +567,10 @@ test("Talk: a row keeps its Download button, and the focus on it, while another 
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguagesWith(host, "voice");
   await settle();
+  dl(host, "en")!.focus();
   dl(host, "en")!.click();
   await settle();
+  expect(document.activeElement).not.toBe(document.body);
   const stt = dl(host, "stt")!;
   stt.focus();
   await lib.tick();
@@ -584,7 +586,7 @@ test("Talk is no trap: a failure can be retried, another model picked, or Type c
   toLanguagesWith(host, "voice");
   await settle();
   expect(next(host).disabled).toBe(true);
-  expect(box(host).textContent).toContain("disk space");
+  expect(box(host).textContent).toContain("Reason: no space.");
   expect(stateOf(host, "stt").title).toBe("no space");
   dl(host, "stt")!.click();
   await settle();
@@ -666,4 +668,43 @@ test("Skip while Talk still waits for its models opens the window, not a voice t
   click(host, ".ob-skip");
   expect(h.result().usage).toBe("voice");
   expect(h.opens()).toBe("keyboard");
+});
+
+test("settings that arrive only after Talk was handed over are not mistaken for voice having been on", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library(ALL).api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-next");
+  h.setSettings({ voiceOn: true });
+  click(host, ".ob-back");
+  click(host, ".ob-back");
+  click(host, '.ob-mode[data-usage="keyboard"]');
+  expect(h.result().voiceOff).toBe(true);
+});
+
+test("a stored Talk that arrives while the language step is open closes Continue", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(next(host).disabled).toBe(false);
+  h.setSettings({ usage: "voice" });
+  expect(next(host).disabled).toBe(true);
+});
+
+test("Talk also waits for the default voice after its language is removed, because the Engine still loads it", async () => {
+  const host = makeHost();
+  const lib = library({ [EN_STT]: HAVE, "holos-uk": HAVE });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, '.ob-tile[data-language="en"] .ob-remove');
+  expect(rows(host)).toEqual(["stt", "uk"]);
+  expect(next(host).disabled).toBe(true);
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["kokoro-en"]);
 });

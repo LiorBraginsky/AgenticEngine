@@ -88,6 +88,11 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   const modelOf = (key: RowKey): string =>
     key === "stt" ? (sttPick ?? stored?.stt ?? RECOMMENDED_STT) : (voicePicks[key] ?? stored?.voices[key] ?? LANGUAGE_PACKS[key].tts);
   const shownIds = (): string[] => [...new Set([modelOf("stt"), ...languages.map((l) => modelOf(l))])];
+  const unlisted = (): string[] => {
+    const id = modelOf(DEFAULT_LANGUAGE);
+    return talk() && !shownIds().includes(id) ? [id] : [];
+  };
+  const extras = (): string[] => [...(view?.helpers ?? []).map((x) => x.id), ...unlisted()];
   const known = (id: string): VoiceModel | undefined => view?.models.find((m) => m.id === id);
   const optionsFor = (key: RowKey): VoiceModel[] => rankFor(view?.models ?? [], key, languages);
   const recommendedFor = (key: RowKey): string | undefined => optionsFor(key)[0]?.id;
@@ -108,7 +113,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   }
 
   function overall(): { ids: string[]; states: ReturnType<typeof stateOf>[]; kind: "waiting" | "busy" | "failed" | "missing" | "ready" } {
-    const ids = [...shownIds(), ...(view?.helpers ?? []).map((x) => x.id)];
+    const ids = [...shownIds(), ...extras()];
     const states = ids.map((id) => stateOf(id));
     const kind = view === null ? "waiting"
       : states.some((s) => s === "downloading" || s === "queued") ? "busy"
@@ -148,6 +153,9 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       get.setAttribute("aria-label", `${label} ${known(id)?.label ?? id}`);
       cell.replaceChildren(get);
       if (hadFocus) get.focus();
+    } else if (hadFocus) {
+      cell.tabIndex = -1;
+      cell.focus();
     }
   }
 
@@ -193,7 +201,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       const retry = start("Retry");
       if (failed?.state === "failed") retry.title = failed.detail;
       text.append(el("span", "ob-mode-name ob-problem", "A download failed"), el("span", "ob-mode-blurb", needed
-        ? "What is on this Mac stays. Check the network and free disk space, then try again. Or pick another model below, or go Back and pick Type."
+        ? `${failed?.state === "failed" ? `Reason: ${failed.detail}. ` : ""}Try again, pick another model below, or go Back and pick Type.`
         : "What is on this Mac stays. Try again, or continue and try later in Settings."));
       kids.push(retry);
     } else if (kind === "missing") {
@@ -448,7 +456,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     voicePicks = { ...voicePicks, ...Object.fromEntries(languages.filter((l) => models.includes(modelOf(l))).map((l) => [l, modelOf(l)])) };
     const lacking = (id: string): boolean => view?.states[id]?.state === "missing" || view?.states[id]?.state === "failed";
     const wanted = models.filter(lacking);
-    const ids = [...wanted, ...(view?.helpers ?? []).map((x) => x.id).filter(lacking)];
+    const ids = [...wanted, ...extras().filter(lacking)];
     for (const id of wanted) pending.add(id);
     paint();
     for (const model of ids) {

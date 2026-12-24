@@ -332,7 +332,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     const cmds = commands();
     if (selected >= cmds.length) selected = Math.max(0, cmds.length - 1);
     list.replaceChildren();
-    list.style.setProperty("--pl-at", String(selected));
     cmds.forEach((c, i) => {
       const item = el("div", "pl-item");
       item.dataset.id = c.id;
@@ -352,6 +351,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   function markSelected(): void {
+    list.style.setProperty("--pl-at", String(selected));
     [...list.children].forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
     syncAria();
   }

@@ -44,6 +44,12 @@ function unreadable(dots: readonly ColorDot[], intensity: number, panel: Panel, 
     { name: `text on ${name}`, text: token("--ds-text"), layers },
     { name: `second text on ${name}`, text: token("--ds-text-2"), layers },
   ]);
+  if (painted["--ds-bad"] !== undefined) {
+    for (const [name, layers] of Object.entries({ "the fill": fill, "the panel": inner, "a group": [...inner, token("--ds-group")] })) {
+      pairs.push({ name: `red text on ${name}`, text: painted["--ds-bad"], layers });
+    }
+    pairs.push({ name: "text on a red button", text: painted["--ds-bad-fg"]!, layers: [painted["--ds-bad"]] });
+  }
   if (painted["--ds-accent"] !== undefined) pairs.push({ name: "text on the accent", text: token("--ds-accent-fg"), layers: [painted["--ds-accent"]] });
   return pairs.map(({ name, text, layers }) => ({ name, ratio: lowestContrast(text, layers) }))
     .filter(({ ratio }) => ratio < READABLE)
@@ -58,6 +64,13 @@ describe("text stays readable on every colour", () => {
       expect(failures).toEqual([]);
     });
   }
+});
+
+test("only a dark coloured window has its own red", () => {
+  const panel = PANELS[0]!;
+  const red = (s: number, dark: boolean): string | undefined => tones({ dots: [{ h: 150, s }], intensity: 0.8, grain: 0 }, panel, dark)["--ds-bad"];
+  expect(red(0.7, true)).toBeString();
+  expect([red(0.7, false), red(0, true), red(0, false)]).toStrictEqual([undefined, undefined, undefined]);
 });
 
 test("the corners of the colour field are orange, yellow, green and blue, and a dot returns to where it was", () => {

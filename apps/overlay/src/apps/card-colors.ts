@@ -4,6 +4,7 @@ import { fillFor, tones, type FillTones } from "../appearance/color.js";
 const TOKENS: Record<keyof typeof CARD_COLORS, keyof FillTones> = {
   "--color-text-primary": "--ds-text",
   "--color-text-secondary": "--ds-text-2",
+  "--color-text-danger": "--ds-bad",
   "--color-text-inverse": "--ds-accent-fg",
   "--color-background-inverse": "--ds-accent",
   "--color-background-secondary": "--ds-sel",

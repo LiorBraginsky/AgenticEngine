@@ -136,18 +136,20 @@ async function keepOne({ start, argv, options, job, output, servers, taskId, sig
   }
   const { process: child, stop } = started.group;
   const readings = [child.stdout, child.stderr].map((stream) => readInto(stream, (text) => output.add(text)));
+  const marked = job.mark(child.pid);
   let over = false;
   const ended = (async (): Promise<Ended> => {
     const code = await child.exited;
     over = true;
     await stop();
     await Promise.all(readings.map((r) => r.finish()));
+    await marked.catch(() => undefined);
     job.remove();
     return { code, signal: child.signalCode, silent: false };
   })();
   servers.add(taskId, { port, stop: () => stop().then(() => ended) }, ended);
   try {
-    await job.mark(child.pid);
+    await marked;
   } catch (err) {
     notMarked(err);
     await stop();

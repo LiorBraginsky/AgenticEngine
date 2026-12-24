@@ -107,6 +107,12 @@ for (const [said, fact] of [["my cat is Rudy", "User's cat is named Rudy"], ["I 
   });
 }
 
+test("a mention without spaces is not one asking word", async () => {
+  const e = engine();
+  await e.turn("我的猫叫小白，今天很可爱", { fact: "用户的猫叫小白", request: "我的猫叫小白" });
+  expect(e.facts()).toEqual([]);
+});
+
 test("an ask that was already served does not allow the next save", async () => {
   const e = engine();
   const served: SessionMessage[] = [
@@ -114,6 +120,7 @@ test("an ask that was already served does not allow the next save", async () => 
     { role: "assistant", content: "Done.", actions: [{ tool: "memory_remember", outcome: "done" }] },
   ];
   await e.turn("my cat is Rudy", { fact: "Cat: Rudy", request: "remember" }, [], "user", served);
+  await e.turn("my cat is Rudy", { fact: "Cat: Rudy", request: "remember" }, [], "user", served.slice(0, 1));
   expect(e.facts()).toEqual([]);
 });
 

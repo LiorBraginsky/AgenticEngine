@@ -1,6 +1,8 @@
 import type { SessionMessage } from "./provider.js";
 import { sameWords, saidWords, sharedWords } from "./person-words.js";
 
+const ONE_WORD_PARTS_MAX = 2;
+
 export type AutomaticFacts = "on" | "off" | null;
 
 export function unaskedSave(tool: string, input: unknown, said: readonly string[], facts: AutomaticFacts): boolean {
@@ -15,11 +17,13 @@ export function unaskedSave(tool: string, input: unknown, said: readonly string[
 function isTheMention(request: string, fact: string, from: readonly string[]): boolean {
   const { shared, total } = sharedWords(request, fact);
   if (from.every((message) => sameWords(message, request))) return shared > 0;
-  return /\S\s+\S/u.test(request.trim()) && shared * 2 > total;
+  const oneWord = !/\s/u.test(request.trim()) && total <= ONE_WORD_PARTS_MAX;
+  return !oneWord && shared * 2 > total;
 }
 
 export function latestWords(said: string, conversation: readonly SessionMessage[]): string[] {
-  const served = conversation.at(-1)?.actions?.some((a) => a.tool === "memory_remember" && a.outcome === "done") === true;
-  const before = said === "" || served ? undefined : conversation.findLast((m) => m.role === "user")?.content;
+  const reply = conversation.at(-1);
+  const open = reply?.role === "assistant" && !reply.actions?.some((a) => a.tool === "memory_remember" && a.outcome === "done");
+  const before = said === "" || !open ? undefined : conversation.findLast((m) => m.role === "user")?.content;
   return before === undefined ? [said] : [said, before];
 }

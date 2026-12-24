@@ -41,6 +41,7 @@ const client: ModelClient = {
 
 function engine(): Tasks {
   return createTasks({
+    ...unused,
     db,
     home,
     dataDir: data,
@@ -49,7 +50,6 @@ function engine(): Tasks {
     model: () => client,
     knowsModel: () => false,
     spent: () => ({ usd: 0, unknown: 0 }),
-    ...unused,
     openSandbox: () => Promise.resolve(door),
     proactivity: () => ({ offer: () => Promise.resolve({ accepted: false }) }) as never,
   })!;

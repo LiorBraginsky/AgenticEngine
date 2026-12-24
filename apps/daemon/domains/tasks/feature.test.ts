@@ -55,6 +55,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     saveMode: () => true,
     model: () => client,
     knowsModel: () => false,
+    serverLabel: () => undefined,
     toolSupport: () => Promise.resolve("no"),
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,

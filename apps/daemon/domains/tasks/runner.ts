@@ -25,6 +25,7 @@ export interface TaskRunnerOptions {
   model: (task: Task) => ModelClient | undefined;
   slot: LocalSlot;
   toolAway?: (name: string) => string | undefined;
+  serverLabel?: (endpoint: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
@@ -213,7 +214,7 @@ export class TaskRunner {
     if (!client.capabilities.tools) {
       const support = (await this.opts.toolSupport?.(task)) ?? "no";
       if (signal.aborted) return false;
-      if (support === "unknown") return this.pause(taskId, "away", client.ref.endpoint);
+      if (support === "unknown") return this.pause(taskId, "away", this.serverOf(client.ref));
       return support === "yes" || this.fail(taskId, "model");
     }
     const seen = this.opts.store.steps(taskId).length;
@@ -272,7 +273,11 @@ export class TaskRunner {
       return true;
     }
     if (kind === "rate_limit") return this.pause(task.id, "busy");
-    return ref.local ? this.pause(task.id, "away", ref.endpoint) : this.pause(task.id, "offline");
+    return ref.local ? this.pause(task.id, "away", this.serverOf(ref)) : this.pause(task.id, "offline");
+  }
+
+  private serverOf({ endpoint }: ModelClient["ref"]): string | undefined {
+    return endpoint === undefined ? undefined : this.opts.serverLabel?.(endpoint);
   }
 
   private pause(taskId: string, by: TaskPause, name?: string): true {

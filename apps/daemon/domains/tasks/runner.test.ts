@@ -761,24 +761,30 @@ test("after giving up on a tool its next queued call does not wait again, and a 
 test("a model not yet asked about tools is asked: no answer pauses the task, only a no fails it", async () => {
   const answers = ["unknown", "unknown", "yes"] as const;
   let asked = 0;
+  const seen: unknown[] = [];
   const t = setup([text("the report")]);
   const run = (toolSupport: NonNullable<TaskRunnerOptions["toolSupport"]>, can: () => boolean): ReturnType<typeof setup> =>
-    setup([text("the report")], { toolSupport, model: () => ({ ...t.client, capabilities: { ...t.client.capabilities, tools: can() } }) });
-  const late = run(() => Promise.resolve(answers[asked++]!), () => asked === answers.length);
+    setup([text("the report")], { toolSupport, serverLabel: () => "Near AI", model: () => ({ ...t.client, ref: { ...t.client.ref, endpoint: "near" }, capabilities: { ...t.client.capabilities, tools: can() } }) });
+  const late = run((task) => {
+    seen.push([late.runner.pausedBy(task.id), late.runner.awayFrom(task.id)]);
+    return Promise.resolve(answers[asked++]!);
+  }, () => asked === answers.length);
   expect((await late.settled(late.start())).status).toBe("done");
   expect(late.naps).toStrictEqual([5_000, 30_000]);
+  expect(seen).toStrictEqual([[null, undefined], ["away", "Near AI"], ["away", "Near AI"]]);
   const never = run(() => Promise.resolve("no"), () => false);
   expect(await never.settled(never.start())).toMatchObject({ status: "failed", reason: "model" });
 });
 
 test("a local model that does not answer is away, by the name of its connection; a remote one means no internet", async () => {
   for (const [ref, shown] of [
-    [{ provider: "fake", model: "m", local: true, endpoint: "near" }, ["away", "near"]],
+    [{ provider: "fake", model: "m", local: true, endpoint: "near" }, ["away", "Near AI"]],
     [{ provider: "fake", model: "m" }, ["offline", undefined]],
   ] as const) {
     const seen: unknown[] = [];
     const t = setup([failure("unavailable"), text("the report")], {
       model: () => ({ ...t.client, ref }),
+      serverLabel: (endpoint) => (endpoint === "near" ? "Near AI" : undefined),
       nap: () => {
         seen.push(t.runner.pausedBy(id), t.runner.awayFrom(id));
         t.db.query("UPDATE tasks SET retry_at = NULL").run();

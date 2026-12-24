@@ -53,6 +53,9 @@ test("a row says what the task does now, only while it works", async () => {
   expect(await doing()).toStrictEqual({ tool: "read_page", target: "a.example" });
   pause = "offline";
   expect((await list()).tasks[0]).toMatchObject({ title: "A\uFFFD", pausedBy: "offline", cost: { usd: 0.5, unknownCalls: 1 }, card: null });
+  pause = "away";
+  deps = { ...deps, awayFrom: () => "No\u202Etion" };
+  expect((await list()).tasks[0]).toMatchObject({ pausedBy: "away", awayFrom: "No\uFFFDtion" });
   end(id, "stopped", null, 3);
   expect(await doing()).toBeNull();
 });

@@ -37,6 +37,7 @@ export interface TasksDeps {
   planConsent: () => string | undefined;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
+  serverLabel: (endpoint: string) => string | undefined;
   toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
   net?: PageNet;
@@ -108,6 +109,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       return [...own, ...fitting];
     },
     toolAway: (name) => deps.connectors.away(name),
+    serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
     system: (task) => taskPrompt(now(), hidden.get(task.id)),
     model,

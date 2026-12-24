@@ -219,31 +219,6 @@ test("a fact forget leaves the records: the recall and the remember of the gone 
   }
 });
 
-test("forgetting either message of a turn deletes that turn's records; a day forget deletes them all", async () => {
-  const { dataDir, restore } = useDataDir("action-records-forget-");
-  try {
-    await withDaemon(dataDir, async (d) => {
-      await d.turn("please remember: likes oolong tea.");
-      await d.turn("remember: plays the cello. look");
-      await d.turn("remember: reads poems. look");
-      const replies = (await d.page()).messages.filter((m) => m.role === "assistant").reverse();
-      const users = (await d.page()).messages.filter((m) => m.role === "user").reverse();
-      const of = (id: string): number => records(d.store).filter((r) => r.message_id === id).length;
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 3, 3]);
-      expect(await d.forget({ target_type: "message", message_id: users[1]!.id })).toBe(200);
-      expect([of(replies[0]!.id), of(replies[1]!.id), of(replies[2]!.id)]).toEqual([1, 0, 3]);
-      expect(await d.forget({ target_type: "message", message_id: replies[2]!.id })).toBe(200);
-      expect(of(replies[2]!.id)).toBe(0);
-      expect(of(replies[0]!.id)).toBe(1);
-      const now = Date.now();
-      expect(await d.forget({ target_type: "day", from: now - DAY, to: now + 1000 })).toBe(200);
-      expect(records(d.store)).toEqual([]);
-    });
-  } finally {
-    restore();
-  }
-});
-
 test("a record older than 90 days stays, and its line still shows under the reply after a second start", async () => {
   const { dataDir, restore } = useDataDir("action-records-old-");
   try {

@@ -9,6 +9,7 @@ import { DumbTailProvider } from "./dumb-tail-provider.js";
 import { REMEMBERED_LABEL } from "../memory-provider.js";
 import { ConsolidationHook } from "../consolidation-hook.js";
 import { registerDistiller } from "../distiller-registration.js";
+import { seedErasedMessage } from "../../../../../test-setup/erased-message.js";
 
 function freshStore() {
   const dir = mkdtempSync(join(tmpdir(), "dt-v2-"));
@@ -73,10 +74,9 @@ test("second dismiss with no new messages produces ops:[] (idempotence via marke
 
 test("distill skips a tombstoned message (F1)", async () => {
   const store = freshStore();
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const t = store.createThread();
   const [mid] = store.appendMessages(t, [{ role: "user", content: "secret" }], "s1");
-  gate.forget(mid!, { actor: "user", authored_by: "human" });
+  seedErasedMessage(store, mid!);
   const delta = await provider.distill(store, t);
   expect(delta.ops.length).toBe(0);
   store.close();
@@ -106,14 +106,13 @@ test("retrieve returns persisted facts as '[remembered] ...' prefixed messages",
 
 test("retrieve skips a fact whose provenance message is tombstoned (defense-in-depth)", async () => {
   const store = freshStore();
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const t = store.createThread();
   const [mid] = store.appendMessages(t, [{ role: "user", content: "secret" }], "s1");
   store.insertDistilledFacts(
     [{ fact: "secret", provenance: mid!, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }],
     "dumb-tail",
   );
-  gate.forget(mid!, { actor: "user", authored_by: "human" });
+  seedErasedMessage(store, mid!);
   const slice = await provider.retrieve(store, t);
   expect(slice.messages.length).toBe(0);
   store.close();

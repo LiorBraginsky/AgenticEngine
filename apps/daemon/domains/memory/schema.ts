@@ -161,7 +161,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(message_id UNINDEXED, 
 
 -- Additive SECOND AFTER DELETE trigger on distilled_facts — cleans fact_embeddings.
 -- Do NOT edit trg_distilled_facts_ad; SQLite fires both. (Message rows are never row-deleted;
--- message_embeddings/message_fts are cleaned in the scrub tx — see WriteGate.forget.)
+-- an erased message has no message_embeddings/message_fts rows.)
 CREATE TRIGGER IF NOT EXISTS trg_distilled_facts_ad_embeddings
 AFTER DELETE ON distilled_facts
 BEGIN

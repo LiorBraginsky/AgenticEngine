@@ -31,9 +31,8 @@ tags: [adr, memory, conversation, privacy]
    The task journal ([[0026-tasks-saved-steps-policy-permissions]]) is a different store: it keeps
    tool arguments and results, because a task cannot continue without them; rule 2 does not
    apply to it.
-5. **Erased with forget.** Forgetting a message or a day deletes the records of those messages'
-   turns (a turn's user message takes the records of every reply of that turn). Forgetting a
-   fact keeps the record; the line then counts it without text.
+5. **Kept after a fact is deleted.** The line then counts the fact without its text. Records of
+   messages erased before 2026-12 stay deleted; messages are no longer erased.
 
 ## Consequences
 

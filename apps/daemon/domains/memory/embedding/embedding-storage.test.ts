@@ -6,6 +6,7 @@ import { MemoryStore, type InsertFactInput } from "../store.js";
 import { WriteGate } from "../write-gate.js";
 import { RuleBasedScanner } from "../scanner/memory-scanner.js";
 import { encodeVector } from "./vector-codec.js";
+import { seedErasedMessage } from "../../../../../test-setup/erased-message.js";
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), "hybrid-03-storage-"));
@@ -156,7 +157,7 @@ test("upsertMessageEmbedding re-checks tombstone status INSIDE its own tx — a 
   const before = store.rawDb().query("SELECT COUNT(*) AS n FROM message_embeddings WHERE message_id = ?").get(mid!) as { n: number };
   expect(before.n).toBe(1);
 
-  gate.forget(mid!, CTX, "user requested");
+  seedErasedMessage(store, mid!);
 
   expect(store.upsertMessageEmbedding(mid!, MODEL_A, DIMS, vec(2))).toBe("skipped");
   const after = store.rawDb().query("SELECT COUNT(*) AS n FROM message_embeddings WHERE message_id = ?").get(mid!) as { n: number };
@@ -216,7 +217,7 @@ test("backfillMessageFts inserts missing rows once, is idempotent on a second ca
     "s1",
     CTX,
   );
-  gate.forget(m3!, CTX, "user requested");
+  seedErasedMessage(store, m3!);
   store.rawDb().exec("DELETE FROM message_fts;");
   expect((store.rawDb().query("SELECT COUNT(*) AS n FROM message_fts").get() as { n: number }).n).toBe(0);
 

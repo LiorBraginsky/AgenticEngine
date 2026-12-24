@@ -8,8 +8,8 @@ test("a thread target is refused, with or without a thread id", () => {
   expect(ForgetRequest.safeParse({ target_type: "thread" }).success).toBe(false);
 });
 
-test("a fact, a message and a day are accepted", () => {
+test("only a fact is accepted: a message and a day are refused", () => {
   expect(ForgetRequest.safeParse({ target_type: "fact", fact_id: ID }).success).toBe(true);
-  expect(ForgetRequest.safeParse({ target_type: "message", message_id: ID }).success).toBe(true);
-  expect(ForgetRequest.safeParse({ target_type: "day", from: 1000, to: 2000 }).success).toBe(true);
+  expect(ForgetRequest.safeParse({ target_type: "message", message_id: ID }).success).toBe(false);
+  expect(ForgetRequest.safeParse({ target_type: "day", from: 1000, to: 2000 }).success).toBe(false);
 });

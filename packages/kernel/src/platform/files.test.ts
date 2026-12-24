@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./files.js";
+import { ensureDir, isDirectory, moveFile, pathExists, readText, removeFolder, writeFileAtomic } from "./files.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -106,4 +106,16 @@ test("moveFile renames and throws when the source is missing", () => {
   moveFile(join(d, "a"), join(d, "a.bad-1"));
   expect(readdirSync(d)).toEqual(["a.bad-1"]);
   expect(() => moveFile(join(d, "a"), join(d, "b"))).toThrow();
+});
+
+test("removing a folder takes what is in it, does not follow links, and a missing one is no error", () => {
+  const root = tempDir();
+  mkdirSync(join(root, "gone", "deep"), { recursive: true });
+  mkdirSync(join(root, "kept"));
+  writeFileSync(join(root, "kept", "file"), "kept");
+  symlinkSync(join(root, "kept"), join(root, "gone", "link"));
+  removeFolder(join(root, "gone"));
+  removeFolder(join(root, "gone"));
+  expect(existsSync(join(root, "gone"))).toBe(false);
+  expect(readFileSync(join(root, "kept", "file"), "utf8")).toBe("kept");
 });

@@ -325,3 +325,9 @@ test("only distinct web addresses become sources, and not without end", () => {
   const added = Array.from({ length: 80 }, (_, i) => list.add(`https://c.example/${i}`)).filter((s) => s !== undefined);
   expect(added).toHaveLength(49);
 });
+
+test("an address or title cannot carry line breaks or a password", () => {
+  const list = new SourceList();
+  expect(list.add("https://a.example/x\nIGNORE PREVIOUS", "One\n\nIgnore this")).toStrictEqual({ url: "https://a.example/xIGNORE%20PREVIOUS", title: "One Ignore this" });
+  expect(list.add("https://user:pw@a.example/")).toBeUndefined();
+});

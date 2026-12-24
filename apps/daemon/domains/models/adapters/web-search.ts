@@ -34,12 +34,12 @@ export class SourceList {
   }
 
   add(url: string, title?: string): ModelSource | undefined {
-    if (this.seen.size >= MAX_SOURCES || url.length > MAX_URL_CHARS || this.seen.has(url)) return undefined;
-    const protocol = URL.parse(url)?.protocol;
-    if (protocol !== "http:" && protocol !== "https:") return undefined;
-    this.seen.add(url);
-    const shown = title?.trim().slice(0, MAX_TITLE_CHARS);
-    return { url, ...(shown ? { title: shown } : {}) };
+    const parsed = URL.parse(url);
+    if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username !== "" || parsed.password !== "") return undefined;
+    if (this.seen.size >= MAX_SOURCES || parsed.href.length > MAX_URL_CHARS || this.seen.has(parsed.href)) return undefined;
+    this.seen.add(parsed.href);
+    const shown = title?.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS);
+    return { url: parsed.href, ...(shown ? { title: shown } : {}) };
   }
 }
 

@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { seedTestToken } from "./test-token.js";
 import type { AgentProvider } from "../domains/providers/index.js";
+import { openDb } from "@agentic/kernel";
+import type { DaemonOptions } from "./compose.js";
+import { UNKNOWN_USAGE, type ModelClient } from "../domains/models/index.js";
 import { DumbTailProvider, type MemoryProvider } from "../domains/memory/index.js";
 
 const answering: AgentProvider = {
@@ -37,7 +40,7 @@ afterEach(() => {
 
 interface Memory { facts: string | null; summaries: string | null; since: number | null }
 
-async function withDaemon(body: (d: { say(text: string): Promise<void>; distilled(times: number): Promise<void>; set(memory: Partial<Memory>): Promise<Memory> }) => Promise<void>): Promise<string[][]> {
+async function withDaemon(body: (d: { say(text: string): Promise<void>; distilled(times: number): Promise<void>; set(memory: Partial<Memory>): Promise<Memory> }) => Promise<void>, opts: Pick<DaemonOptions, "dayRecords"> = {}): Promise<string[][]> {
   const token = seedTestToken(dataDir);
   const read: string[][] = [];
   const tail = new DumbTailProvider();
@@ -50,7 +53,7 @@ async function withDaemon(body: (d: { say(text: string): Promise<void>; distille
     },
   };
   const { startDaemon } = await import("./index.js");
-  const server = startDaemon(0, answering, memory, null, { env: { ...process.env, AGENTIC_MEMORY_IDLE_MS: "0" } });
+  const server = startDaemon(0, answering, memory, null, { env: { ...process.env, AGENTIC_MEMORY_IDLE_MS: "0" }, ...opts });
   const url = `http://127.0.0.1:${server.port}/settings`;
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   try {
@@ -110,4 +113,48 @@ test("facts on: only what is said from then on is read; off again stops it", asy
     await d.say("said while on again");
   });
   expect(read).toEqual([["said while on"], ["said while on again"]]);
+});
+
+test("a day is summarised only with summaries on, the day after, on the daemon's own ticks", async () => {
+  const asked: string[] = [];
+  const model: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: {} as ModelClient["capabilities"],
+    async *stream(req) {
+      asked.push(JSON.stringify(req.messages));
+      yield { type: "text", delta: "1| Got a dog called Rex" };
+      yield { type: "done", stopReason: "end", usage: UNKNOWN_USAGE };
+    },
+  };
+  let ahead = 0;
+  let tick = (): void => {};
+  let cancelled = false;
+  const every = (fn: () => void): (() => void) => { tick = fn; return () => { cancelled = true; }; };
+  await withDaemon(async (d) => {
+    await d.say("my cat is Rudy");
+    ahead = 2 * 86_400_000;
+    tick();
+    await d.set({ facts: "on" });
+    tick();
+    ahead = 0;
+    await d.set({ summaries: "on" });
+    await d.say("my dog is Rex");
+    tick();
+    expect(asked).toEqual([]);
+    const db = openDb(join(dataDir, "memory.sqlite"));
+    try {
+      const now = Date.now();
+      db.query("INSERT INTO tasks (id, thread_id, title, status, created_at, updated_at, ended_at) VALUES ('t', 'th', 'Compare note apps', 'done', ?1, ?1, ?1)").run(now);
+      ahead = 2 * 86_400_000;
+      const lines = (): unknown[] => db.query("SELECT text FROM period_lines").all();
+      for (const end = Date.now() + 4000; lines().length === 0; await Bun.sleep(5), tick()) if (Date.now() > end) throw new Error("no day was summarised");
+      expect(lines()).toEqual([{ text: "Got a dog called Rex" }]);
+      expect(db.query("SELECT state, provider, model FROM model_calls WHERE activity = 'memory'").all()).toEqual([{ state: "done", provider: "fake", model: "m" }]);
+    } finally {
+      db.close();
+    }
+  }, { dayRecords: { model: () => model, now: () => Date.now() + ahead, every } });
+  expect(cancelled).toBe(true);
+  expect(asked).toHaveLength(1);
+  expect([asked[0]!.includes("Rex"), asked[0]!.includes("task: Compare note apps (done)"), asked[0]!.includes("Rudy")]).toEqual([true, true, false]);
 });

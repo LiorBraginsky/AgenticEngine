@@ -3,6 +3,12 @@ import type { Database } from "@agentic/kernel";
 import { prepareTaskTables } from "./schema.js";
 import { writeStepText, type StepText } from "./texts.js";
 
+export interface EndedTask {
+  title: string;
+  state: TaskStatus;
+  endedAt: number;
+}
+
 export interface Task {
   id: string;
   threadId: string;
@@ -85,6 +91,17 @@ export class TaskStore {
     return this.db
       .query(`SELECT ${TASK_COLUMNS} FROM tasks WHERE status IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC, id LIMIT ?`)
       .all(JSON.stringify(statuses), limit) as Task[];
+  }
+
+  endedBetween(fromMs: number, toMs: number): EndedTask[] {
+    return this.db
+      .query(
+        `SELECT title, status AS state, ended_at AS endedAt FROM tasks
+         WHERE status IN ('done','failed','stopped') AND ended_at >= ? AND ended_at < ?
+           AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_id = tasks.id AND n = 1 AND answer = 'deny')
+         ORDER BY ended_at, id`,
+      )
+      .all(fromMs, toMs) as EndedTask[];
   }
 
   steps(taskId: string): TaskStep[] {

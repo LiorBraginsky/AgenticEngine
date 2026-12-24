@@ -3,7 +3,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import type { ResolveOpts } from "../secrets/index.js";
-import { roleCredential, roleIsSet, roleTarget, type ModelLedger, type ModelRole, type RoleCredential } from "../models/index.js";
+import { createRoleBaseClient, roleCredential, roleIsSet, roleTarget, type ModelClient, type ModelLedger, type ModelRole, type RoleCredential, withCostRecording } from "../models/index.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([["dumb-tail", new DumbTailProvider()]]);
 
@@ -43,4 +43,9 @@ export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvi
   const env = opts?.env;
   const picked = distillConnection(env ?? hostEnv(), opts?.resolveKey ?? (() => resolveMemoryRoleKey(env)));
   return new SmartDistillerProvider({ ...picked, ...(env ? { env } : {}), ...(opts?.fetch ? { fetch: opts.fetch } : {}), ...(opts?.ledger ? { ledger: opts.ledger } : {}) });
+}
+
+export function createSummaryModel(env: Record<string, string | undefined>): ModelClient {
+  const { connection, apiKey } = distillConnection(env);
+  return withCostRecording(createRoleBaseClient(connection, { env, ...(apiKey !== undefined ? { apiKey } : {}) }), "memory");
 }

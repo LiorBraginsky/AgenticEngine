@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
@@ -53,6 +53,7 @@ export interface DaemonOptions {
   onProactivity?: (port: ProactivityPort) => void;
   proactivity?: ProactivityPort;
   ritualsNow?: () => number;
+  dayRecords?: Partial<Pick<DayRecordsOptions, "model" | "now" | "timeZone" | "every">>;
   ritualsTickMs?: number;
   externalAgents?: boolean;
 }
@@ -331,6 +332,18 @@ export function startDaemon(
     }),
   });
   if (server.port !== undefined) boundPort = server.port;
+  const dayRecords = store.periodRecords && new DayRecords({
+    records: store.periodRecords,
+    scanner,
+    setting: () => {
+      const { summaries, since } = settingsStore.get().memory;
+      return { on: summaries === "on", since };
+    },
+    endedTasks: (fromMs, toMs) => tasks?.ended(fromMs, toMs) ?? [],
+    ...opts.dayRecords,
+    model: () => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" }),
+  });
+  dayRecords?.start();
   ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   tasks?.start();
@@ -341,6 +354,7 @@ export function startDaemon(
     idleConsolidator.stop();
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();
+    const dayRecordsDone = dayRecords?.stop();
     unsubscribeFacts();
     const tasksDone = tasks?.stop();
     unsubscribeSettings();
@@ -353,6 +367,7 @@ export function startDaemon(
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     await settlePending(pendingDismisses);
     await prepDone;
+    await dayRecordsDone;
     await tasksDone;
     ritualStore.close();
   };

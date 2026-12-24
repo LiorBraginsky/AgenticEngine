@@ -23,7 +23,7 @@ import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { answerPlan } from "./plan-consent.js";
 import { LOCAL_BUDGET_CHARS } from "./prompt.js";
 import { TaskRunner } from "./runner.js";
-import { TaskStore, type Task } from "./store.js";
+import { type EndedTask, TaskStore, type Task } from "./store.js";
 import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
@@ -58,6 +58,7 @@ export interface Tasks {
   conversationTurn: () => () => void;
   settingsChanged: () => void;
   connectorRemoved: (id: string) => void;
+  ended: (fromMs: number, toMs: number) => EndedTask[];
   modeChanged: () => void;
   start: () => void;
   stop: () => Promise<void>;
@@ -183,6 +184,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },
+    ended: (fromMs, toMs) => store.endedBetween(fromMs, toMs),
     start: () => {
       background(sandbox(), "tasks");
       runner.recover();

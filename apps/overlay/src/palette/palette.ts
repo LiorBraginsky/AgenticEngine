@@ -3,13 +3,13 @@ import { createConversationFeed, type ConversationFeed } from "../conversation/f
 import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
-import { icon, keycaps, type IconName } from "../ui/ds.js";
+import { icon, type IconName } from "../ui/ds.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
 import { tasksActions } from "../tasks/palette-actions.js";
 import { background } from "../lifecycle/background.js";
-import { shortcutKeys } from "./shortcut-keys.js";
+import { shortcutEl } from "./shortcut-keys.js";
 
 export type PaletteView = "root" | "chat" | "rituals" | "memory" | "tasks";
 export type PaletteCommand = Exclude<CommandId, "ask">;
@@ -65,12 +65,6 @@ function lead(id: CommandId | ActionId): HTMLElement {
   const box = el("span", "pl-icon");
   box.appendChild(icon(ICONS[id]));
   return box;
-}
-
-function shortcutEl(shortcut: string, cls = "pl-item-key"): HTMLElement {
-  const k = keycaps(shortcutKeys(shortcut), true);
-  k.classList.add(cls);
-  return k;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {

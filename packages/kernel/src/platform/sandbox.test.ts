@@ -82,7 +82,7 @@ describe("the profile", () => {
         '(literal (string-append (param "WORK") "/.git/config.worktree"))',
         '(literal (string-append (param "WORK") "/.git/commondir"))',
         '(literal (string-append (param "WORK") "/HEAD"))',
-        '(deny file-write-unlink (literal (string-append (param "WORK") "/.git")) (literal (param "WORK")))',
+        '(deny file-write-unlink (literal (string-append (param "WORK") "/.git")) (literal (param "WORK")) (literal (param "SCRATCH")))',
         '(deny file-read* file-write* (subpath (param "DATA")))',
       ]) expect(text.indexOf(rule)).toBeGreaterThan(lastAllow);
       expect(text.indexOf("(deny process-info* (target others))")).toBeGreaterThan(text.indexOf("(allow process-info*"));
@@ -179,6 +179,7 @@ describe("running a command", () => {
       expect([bad, refused({ scratch: bad })]).toEqual([bad, { ok: false, why: "bad_path" }]);
       expect([bad, refused({ toolFolders: [bad] })]).toEqual([bad, { ok: false, why: "bad_path" }]);
     }
+    expect(refused({ toolFolders: [folder("a:b")] })).toEqual({ ok: false, why: "bad_path" });
     expect(refused({ cwd: scratch })).toEqual({ ok: false, why: "bad_path" });
     for (const port of [0, 80, 70_000, 1.5, engine.port!]) expect(refused({ port })).toEqual({ ok: false, why: "bad_port" });
     for (const argv of [[], [""], ["/bin/echo", "a\0b"]]) {
@@ -210,11 +211,19 @@ describe.if(process.platform === "darwin")("the real sandbox of this Mac", () =>
     writeFileSync(join(work, "a"), "a");
     expect((await outputOf(sandbox, ["git", "add", "a"], { env })).code).toBe(0);
     expect((await outputOf(sandbox, ["git", "commit", "-qm", "a"], { env })).code).toBe(0);
-    for (const target of [".git/hooks/pre-commit", ".git/commondir", ".git/config.worktree", "HEAD"]) {
+    for (const target of [".git/hooks/pre-commit", ".git/commondir", ".git/config.worktree", "HEAD", ".git/COMMONDIR", ".git/Config.Worktree", "head"]) {
       expect((await outputOf(sandbox, ["/usr/bin/touch", join(work, target)])).code).not.toBe(0);
     }
     expect((await outputOf(sandbox, ["git", "config", "core.hooksPath", "x"], { env })).code).not.toBe(0);
     expect((await outputOf(sandbox, ["/bin/mv", join(work, ".git"), join(work, "old")])).code).not.toBe(0);
     expect((await outputOf(sandbox, ["/bin/mv", work, join(scratch, "moved")])).code).not.toBe(0);
+    expect((await outputOf(sandbox, ["/bin/mv", scratch, join(work, "moved")])).code).not.toBe(0);
+  });
+
+  test("a command gets no open file of Engine and no terminal", async () => {
+    const sandbox = await real();
+    const { out } = await outputOf(sandbox, ["/bin/ls", "/dev/fd"]);
+    expect(out.trim().split(/\s+/).filter((fd) => Number(fd) > 3)).toEqual([]);
+    expect((await outputOf(sandbox, ["/bin/dd", "if=/dev/tty", "of=/dev/null", "count=0"])).code).not.toBe(0);
   });
 });

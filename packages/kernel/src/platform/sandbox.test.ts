@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openSandbox, sandboxProfile, type Sandbox, type SandboxOptions } from "./sandbox.js";
+import { openSandboxOn, sandboxProfile, type Sandbox, type SandboxOptions } from "./sandbox.js";
 
 let root: string;
 let home: string;
@@ -42,7 +42,7 @@ function fakeExec(blocks: readonly string[], first = ""): string {
   return path;
 }
 
-const open = (sandboxExec: string, platform: NodeJS.Platform = "darwin") => openSandbox({ platform, sandboxExec, home, dataDir, enginePort: engine.port! });
+const open = (sandboxExec: string, platform: NodeJS.Platform = "darwin") => openSandboxOn({ platform, sandboxExec, home, dataDir, enginePort: engine.port! });
 
 async function opened(sandboxExec = fakeExec(Object.values(BLOCKS))): Promise<Sandbox> {
   const result = await open(sandboxExec);
@@ -186,6 +186,23 @@ describe("running a command", () => {
       expect(sandbox.runSandboxed(argv, { work, scratch, toolFolders: [], internet: false })).toEqual({ ok: false, why: "bad_command" });
     }
     expect(existsSync(mark)).toBe(false);
+  });
+});
+
+describe("a command that cannot start", () => {
+  const start = (sandbox: Sandbox) => sandbox.runSandboxed(["/bin/echo"], { work, scratch, toolFolders: [], internet: false });
+
+  test("is refused with a reason, not thrown", async () => {
+    const exec = fakeExec(Object.values(BLOCKS));
+    const sandbox = await opened(exec);
+    rmSync(exec);
+    expect(start(sandbox)).toEqual({ ok: false, why: "cannot_start" });
+  });
+
+  test("a data folder that is gone is not blamed on the work folder", async () => {
+    const sandbox = await opened();
+    rmSync(dataDir, { recursive: true });
+    expect(start(sandbox)).toEqual({ ok: false, why: "cannot_start" });
   });
 });
 

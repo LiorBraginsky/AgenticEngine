@@ -1,14 +1,13 @@
 import type { ShellState } from "../memory-liveness.js";
-import type { ConversationFeed, FeedLoad, FeedMessage } from "../conversation/feed.js";
+import type { ConversationFeed, FeedLoad } from "../conversation/feed.js";
 import { attachFeedView, type FeedView } from "../conversation/feed-view.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createDaemonFeed } from "../conversation/daemon-feed.js";
 import { openLink } from "../connectors/connectors-api.js";
 import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
-import { forgetFact, editFact, forgetMessage, forgetDay, type WriteResult } from "./memory-write.js";
+import { forgetFact, editFact, type WriteResult } from "./memory-write.js";
 import { disarmForget } from "./actions.js";
-import { buildMessageActions, localDayBounds, type Confirming, type ForgetKind } from "./message-actions.js";
 import { SECTIONS, renderHome, type SectionId } from "./sections.js";
 import { background } from "../lifecycle/background.js";
 
@@ -54,12 +53,10 @@ const NOTHING_SAID = "Nothing said yet. What you and Engine say shows here.";
 export function createMemoryController(deps: MemoryControllerDeps): MemoryController {
   const { els } = deps;
   const feed = deps.feed ?? createDaemonFeed(deps.api);
-  const clock = deps.now ?? Date.now;
   let current: MemoryView = "home";
   let lastLiveness: ShellState | undefined;
   let loadGen = 0;
   let historyCovered = true;
-  let confirming: (Confirming & { key: string }) | undefined;
   let pendingFact: string | undefined;
   let touched: { id: string; index: number } | undefined;
 
@@ -78,20 +75,6 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     scroller: els.history,
     feed,
     canDraw: () => !historyCovered,
-    rowActions: (m) => (m.live || m.forgotten ? undefined : buildMessageActions({
-      message: m,
-      ...(confirming?.key === m.key ? { confirming } : {}),
-      now: clock(),
-      clock,
-      ...(deps.locale === undefined ? {} : { locale: deps.locale }),
-      onAsk: (kind) => { confirming = { key: m.key, kind, busy: false, askedAt: clock() }; redrawAt(m.key, ".msg-cancel"); },
-      onCancel: () => {
-        const asked = confirming?.kind;
-        confirming = undefined;
-        redrawAt(m.key, asked === "day" ? ".msg-forget-day" : ".msg-forget");
-      },
-      onConfirm: (kind) => background(forgetFromHistory(m, kind), "memory/controller"),
-    })),
     memoryActions: {
       undo: async (factId) => {
         const r = await forgetFact(deps.api, factId);
@@ -129,17 +112,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function cover(text: string): void {
     renderState(els.history, text);
     historyCovered = true;
-    if (confirming?.busy !== true) confirming = undefined;
     if (current === "history") refocus(els.history);
-  }
-
-  function dropQuestion(): void {
-    if (confirming === undefined || confirming.busy) return;
-    const key = confirming.key;
-    confirming = undefined;
-    if (current !== "history") return;
-    redrawAt(key);
-    refocus(rowOf(key)?.querySelector<HTMLElement>(".msg-forget") ?? els.history);
   }
 
   async function loadHistory(): Promise<void> {
@@ -149,36 +122,6 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (gen !== loadGen) return;
     if (r.kind !== "ok") { cover(stateText(r)); return; }
     if (historyCovered) { historyCovered = false; historyView.render("bottom"); }
-  }
-
-  function rowOf(key: string): HTMLElement | undefined {
-    return [...els.history.querySelectorAll<HTMLElement>(".feed-row")].find((r) => r.dataset.key === key || (r.dataset.keys?.split(" ").includes(key) ?? false));
-  }
-
-  function redrawAt(key: string, focus?: string): void {
-    const before = rowOf(key)?.getBoundingClientRect().top;
-    historyView.render("keep");
-    const row = rowOf(key);
-    if (before !== undefined && row !== undefined) els.history.scrollTop += row.getBoundingClientRect().top - before;
-    if (focus !== undefined) (row?.querySelector<HTMLElement>(focus) ?? els.history).focus({ preventScroll: true });
-  }
-
-  async function forgetFromHistory(m: FeedMessage, kind: ForgetKind): Promise<void> {
-    confirming = { key: m.key, kind, busy: true, askedAt: confirming?.askedAt ?? clock() };
-    redrawAt(m.key);
-    els.history.focus({ preventScroll: true });
-    const day = localDayBounds(m.at);
-    const r = kind === "message" ? await forgetMessage(deps.api, m.key) : await forgetDay(deps.api, day.from, day.to);
-    confirming = undefined;
-    if (current !== "history") return;
-    if (r.kind === "unauthorized" || r.kind === "unreachable") { applyDownState(r.kind); return; }
-    if (r.kind === "bad_request") { cover(REJECTED); return; }
-    const gen = ++loadGen;
-    const read = await feed.reread();
-    if (gen !== loadGen) return;
-    if (read.kind !== "ok") { cover(stateText(read)); return; }
-    redrawAt(m.key);
-    els.history.focus({ preventScroll: true });
   }
 
   function beingChanged(): boolean {
@@ -268,7 +211,6 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function home(): void {
     const left = current;
     loadGen++;
-    if (confirming?.busy !== true) confirming = undefined;
     show("home");
     if (left !== "home") els.home.querySelector<HTMLElement>(`[data-section="${left}"]`)?.focus();
   }
@@ -285,7 +227,6 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   }
 
   function onShown(): void {
-    dropQuestion();
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
     if (current === "history") background(loadHistory(), "memory/controller");
     else if (current === "facts" && !beingChanged()) background(loadFacts({ quiet: true }), "memory/controller");
@@ -307,21 +248,16 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         return;
       }
       k.preventDefault();
-      if (current === "history" && confirming !== undefined && !confirming.busy) {
-        dropQuestion();
-        return;
-      }
       home();
     });
     show("home");
   }
 
   function asking(): boolean {
-    return confirming !== undefined || (current === "facts" && els.facts.querySelector(".act-forget.armed") !== null);
+    return current === "facts" && els.facts.querySelector(".act-forget.armed") !== null;
   }
 
   function dropQuestions(): void {
-    dropQuestion();
     for (const b of els.facts.querySelectorAll<HTMLButtonElement>(".act-forget.armed:not([disabled])")) disarmForget(b);
   }
 

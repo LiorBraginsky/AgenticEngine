@@ -201,27 +201,21 @@ test("canDraw false: a load that lands does not draw over what the owner shows",
   expect(el.querySelectorAll(".feed-row")).toHaveLength(4);
 });
 
-test("rowActions: a row's control sits beside its time; a redraw (older page above) keeps its focus", async () => {
-  const conv = fakeConversation(history(70, NOW));
-  const feed = createConversationFeed({ loadPage: conv.loadPage });
+test("a redraw (older page above) keeps the focus on a row's control", async () => {
+  const msgs = history(70, NOW);
+  msgs[41] = { ...msgs[41]!, actions: [{ kind: "recalled", text: "likes tea", fact_id: "11111111-1111-4111-8111-111111111111" }] };
+  const conv = fakeConversation(msgs);
   const el = laidOut();
-  const rowActions = (m: { key: string }): HTMLElement => {
-    const b = document.createElement("button");
-    b.className = "act one";
-    b.textContent = `act ${m.key}`;
-    return b;
-  };
-  view = attachFeedView({ scroller: el, feed, now: () => NOW, rowActions });
+  view = attachFeedView({ scroller: el, feed: createConversationFeed({ loadPage: conv.loadPage }), now: () => NOW });
   await view.refresh();
-  const first = el.querySelector<HTMLElement>('[data-key="m40"] .feed-meta .act')!;
-  expect(first.previousElementSibling?.className).toBe("feed-time");
+  const first = el.querySelector<HTMLElement>('[data-key="m41"] .feed-acts-toggle')!;
   first.focus();
   el.scrollTop = 0;
   el.dispatchEvent(new window.Event("scroll") as unknown as Event);
   await settle();
   expect(el.querySelectorAll(".feed-row")).toHaveLength(60);
   expect(document.activeElement).not.toBe(first);
-  expect(document.activeElement).toBe(el.querySelector('[data-key="m40"] .act'));
+  expect(document.activeElement).toBe(el.querySelector('[data-key="m41"] .feed-acts-toggle'));
 });
 
 test("a run of consecutive forgotten messages is ONE quiet row with the first one's time; a single one keeps its own row", async () => {
@@ -240,7 +234,6 @@ test("a run of consecutive forgotten messages is ONE quiet row with the first on
   const rows = [...scroller!.querySelectorAll<HTMLElement>(".feed-row")];
   expect(rows.map((r) => r.querySelector(".turn, .feed-forgotten")?.textContent)).toEqual(["kept", "3 forgotten messages", "also kept", "Forgotten message"]);
   expect(rows[1]!.className).toBe("feed-row feed-forgotten-run");
-  expect(rows[1]!.dataset.keys).toBe("b c d");
   expect(rows[1]!.querySelector(".feed-time")!.textContent).toBe(formatWhen(day + 60_000, NOW, "en-GB"));
   expect(rows[3]!.className).toBe("feed-row feed-engine");
 });

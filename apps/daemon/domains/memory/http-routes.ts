@@ -72,28 +72,12 @@ async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Respons
   if (!parsed.ok) return parsed.res;
   const body = ForgetRequest.safeParse(parsed.data);
   if (!body.success) return Response.json({ error: "bad_body" }, { status: 400 });
-  const target = body.data;
   try {
-    switch (target.target_type) {
-      case "fact":
-        deps.hatch.forgetFactById(target.fact_id, HTTP_CTX, target.reason);
-        return new Response(null, { status: 204 });
-      case "message":
-      case "day": {
-        const result = target.target_type === "message"
-          ? deps.hatch.forgetMessage(target.message_id, HTTP_CTX)
-          : deps.hatch.forgetDay(target.from, target.to, HTTP_CTX);
-        return result.ok ? Response.json({ erased: result.erased }) : forgetFailure(result.reason);
-      }
-    }
+    deps.hatch.forgetFactById(body.data.fact_id, HTTP_CTX, body.data.reason);
+    return new Response(null, { status: 204 });
   } catch (err: unknown) {
     return mapWriteError(err);
   }
-}
-
-function forgetFailure(reason: "not_found" | "refused_machine"): Response {
-  if (reason === "not_found") return Response.json({ error: "target_not_found" }, { status: 404 });
-  return Response.json({ error: "internal" }, { status: 500 });
 }
 
 async function handleEdit(req: Request, deps: MemoryHttpDeps): Promise<Response> {

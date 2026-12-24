@@ -5,7 +5,7 @@
 > and brings it back when you can act. Widgets are its hands.
 
 **Status (December 2026):** working prototype on macOS. Text conversation with real Claude replies and a
-transparent memory system (threads, stable facts, local hybrid retrieval, "forget" that really forgets).
+transparent memory system (threads, stable facts, local hybrid retrieval, facts you can edit and delete).
 Voice, rituals (the daily loop), MCP Apps connectors and `.app` packaging have code; see the ADR table.
 
 ## Read first

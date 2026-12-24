@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { TokenStore } from "@agentic/kernel";
 import type { MemoryProvider, DistillDelta } from "./memory-provider.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 
 let dataDir: string;
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
@@ -91,12 +92,11 @@ test("turn 2 with the minted thread_id hydrates turn-1's messages (within-thread
   expect(contents).toEqual(["deploy is yeet.sh", "what's the deploy?"]);
 });
 
-test("forget hard-scrubs content on disk; message + tombstone rows remain; tail redacts", () => {
+test("a message erased earlier reads as the marker in the tail; its row stays", () => {
   const store = new MemoryStore({ dataDir });
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const db = store.rawDb();
   const row = db.query("SELECT id, thread_id FROM messages WHERE content = 'deploy is yeet.sh' LIMIT 1").get() as { id: string; thread_id: string };
-  gate.forget(row.id, { actor: "user", authored_by: "human" }, "test");
+  seedErasedMessage(store, row.id);
   const after = db.query("SELECT content FROM messages WHERE id = ?").get(row.id) as { content: string };
   expect(after.content).toBe(REDACTION_MARKER);
   expect(after.content).not.toContain("yeet.sh");

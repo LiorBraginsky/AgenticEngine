@@ -28,11 +28,6 @@ function daemon(conv: FakeConversation, asked: Asked = { pages: 0, posts: [] }):
     if (init?.method === "POST") {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       asked.posts.push({ path: u.pathname, body });
-      if (body.target_type === "message") {
-        const i = conv.all.findIndex((m) => m.id === body.message_id);
-        if (i >= 0) conv.all[i] = { ...conv.all[i]!, content: "[forgotten]" };
-        return Promise.resolve(Response.json({ erased: i >= 0 ? 1 : 0 }));
-      }
       if (u.pathname === "/memory/forget") facts = facts.filter((f) => f.id !== body.fact_id);
       if (u.pathname === "/memory/edit") facts = facts.map((f) => (f.id === body.fact_id ? { ...f, fact: String(body.replacement) } : f));
       return Promise.resolve(new Response(null, { status: 204 }));
@@ -231,9 +226,8 @@ test("Memory's styles are scoped: every rule of memory-view.css is under .mem-ro
     .filter((s) => !s.startsWith("@"))
     .flatMap((s) => s.split(",").map((x) => x.trim()));
   expect(selectors.length).toBeGreaterThan(20);
-  expect(selectors).toContain(".mem-root .msg-actions");
+  expect(selectors).toContain(".mem-root .fact-list");
   for (const s of selectors) expect(s.startsWith(".mem-root ")).toBe(true);
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mem-root \.msg-actions \{ transition: none; \} \}/);
 });
 
 const facts = (q: <T extends HTMLElement>(sel: string) => T): string[] => [...q(".mem-facts").querySelectorAll(".fact-text")].map((e) => e.textContent ?? "");
@@ -300,58 +294,6 @@ test("the focus fallen to <body> (a click on nothing) does not strand the keys: 
   expect(document.activeElement).toBe(p.input);
   key("Escape", document.body);
   expect(p.view()).toBe("root");
-});
-
-test("Forget on a History message in the palette: the question, Cancel first; confirmed, the row is forgotten and the focus stays in Memory", async () => {
-  const { p, q, esc, openMemoryRow, daemonAsked, clock } = setup();
-  openMemoryRow();
-  q(".mem-section[data-section='history']").click();
-  await settle();
-  const row = (): HTMLElement => q(".mem-feed .feed-row[data-key='m5']");
-  row().querySelector<HTMLButtonElement>(".msg-forget")!.click();
-  expect(row().querySelector(".msg-question")!.textContent).toBe("Forget this message?");
-  expect(document.activeElement).toBe(row().querySelector(".msg-cancel"));
-  expect(p.asking()).toBe(true);
-  clock.now += 1000;
-  row().querySelector<HTMLButtonElement>(".msg-confirm")!.click();
-  await settle();
-  expect(daemonAsked.posts).toEqual([{ path: "/memory/forget", body: { target_type: "message", message_id: "m5" } }]);
-  expect(row().querySelector(".feed-forgotten")).not.toBeNull();
-  expect(p.asking()).toBe(false);
-  expect(q(".pl-mem").contains(document.activeElement)).toBe(true);
-  esc();
-  expect(q(".pl-mem-title").textContent).toBe("Memory");
-});
-
-test("a message forgotten in History is gone from the chat too, on a page older than the newest", async () => {
-  const { p, q, esc, openMemoryRow, clock } = setup(history(70, NOW));
-  const older = async (sel: string): Promise<void> => {
-    q(sel).dispatchEvent(new window.Event("scroll") as unknown as Event);
-    await settle();
-  };
-  await settle();
-  p.handleKey({ key: "Enter" });
-  await settle();
-  await older(".pl-chat");
-  expect(q(".pl-chat").textContent).toContain("message 20");
-  p.popToRoot();
-  openMemoryRow();
-  q(".mem-section[data-section='history']").click();
-  await settle();
-  await older(".mem-feed");
-  q(".mem-feed .feed-row[data-key='m20'] .msg-forget").click();
-  clock.now += 1000;
-  q(".mem-feed .feed-row[data-key='m20'] .msg-confirm").click();
-  await settle();
-  esc();
-  esc();
-  expect(p.view()).toBe("root");
-  await settle();
-  p.handleKey({ key: "Enter" });
-  expect(p.view()).toBe("chat");
-  await settle();
-  expect(q(".pl-chat .feed-row[data-key='m20'] .feed-forgotten")).not.toBeNull();
-  expect(q(".pl-chat").textContent).not.toContain("message 20");
 });
 
 test("a turn starting while Memory is shown leaves it through the one exit: the focus is in the field, the poll and keys stop, no question stays", async () => {
@@ -431,7 +373,7 @@ test("summoned while in History: the conversation is fetched once, not twice", a
 test("the host's keys come first in Memory: voice's Esc is not a step back, and every key reaches the host", async () => {
   let voice = true;
   const seen: string[] = [];
-  const { p, q, key, openMemoryRow } = setup(history(6, NOW), {
+  const { q, key, openMemoryRow } = setup(history(6, NOW), {
     hostKey: (e) => {
       seen.push(e.key);
       if (e.key === "Escape" && voice) { voice = false; e.preventDefault(); return true; }
@@ -441,17 +383,12 @@ test("the host's keys come first in Memory: voice's Esc is not a step back, and 
   openMemoryRow();
   q(".mem-section[data-section='history']").click();
   await settle();
-  q(".mem-feed .feed-row[data-key='m5'] .msg-forget").dispatchEvent(new window.MouseEvent("click", { bubbles: true }) as unknown as Event);
-  expect(p.asking()).toBe(true);
   key("Escape");
-  expect(p.asking()).toBe(true);
   expect(q(".pl-mem-title").textContent).toBe("Memory, History");
-  key("Escape");
-  expect(p.asking()).toBe(false);
   key("ArrowDown");
   key("Escape");
   expect(q(".pl-mem-title").textContent).toBe("Memory");
-  expect(seen).toEqual(["Escape", "Escape", "ArrowDown", "Escape"]);
+  expect(seen).toEqual(["Escape", "ArrowDown", "Escape"]);
 });
 
 test("opening Memory is announced, and its heading reads \"Memory, <section>\"", async () => {
@@ -536,14 +473,14 @@ test("⌘O and Ctrl+O in Memory open the Memory window once each and leave Memor
 
 test("an open Forget question is never confirmed by opening the window: it closes unconfirmed, as on any way out of Memory", async () => {
   let opened = 0;
-  const { p, q, openMemoryRow, daemonAsked, clock } = setup(history(6, NOW), { openWindow: () => { opened++; } });
+  const { p, q, openMemoryRow, daemonAsked } = setup(history(6, NOW), { openWindow: () => { opened++; } });
   openMemoryRow();
-  q(".mem-section[data-section='history']").click();
+  q(".mem-section[data-section='facts']").click();
   await settle();
-  q<HTMLButtonElement>(".mem-feed .feed-row[data-key='m5'] .msg-forget").click();
+  const armed = factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!;
+  armed.click();
   expect(p.asking()).toBe(true);
-  clock.now += 1000;
-  cmdO(q(".mem-feed .feed-row[data-key='m5'] .msg-cancel"));
+  cmdO(armed);
   await settle();
   expect(opened).toBe(1);
   expect(p.view()).toBe("root");

@@ -53,28 +53,6 @@
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
 }
 
-.mem-root .mem-feed .feed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-height: 20px; }
-.mem-root .mem-feed .feed-user .feed-meta { flex-direction: row-reverse; }
-.mem-root .msg-actions { display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
-.mem-root .feed-row:hover .msg-actions, .mem-root .feed-row:focus-within .msg-actions, .mem-root .msg-actions.confirming { opacity: 1; pointer-events: auto; }
-.mem-root .msg-actions.confirming { flex-basis: 100%; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 2px; }
-.mem-root .mem-feed .feed-user .msg-actions.confirming { align-items: flex-end; text-align: right; }
-.mem-root .mem-feed .feed-engine .msg-actions.confirming { padding-left: 30px; }
-.mem-root .msg-buttons { display: flex; gap: 6px; }
-.mem-root .msg-act {
-  padding: 1px 6px; margin: 0;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: transparent; color: var(--ds-text-2);
-  font: 500 var(--ds-text-caption)/1.3 var(--ds-font); cursor: default;
-}
-.mem-root .msg-act:hover { background: var(--ds-sel); color: var(--ds-text); }
-.mem-root .msg-act[disabled] { opacity: 0.6; }
-.mem-root .msg-question { color: var(--ds-text); font: 500 var(--ds-text-caption)/1.3 var(--ds-font); }
-.mem-root .msg-note { color: var(--ds-text-2); font: 400 var(--ds-text-caption)/1.3 var(--ds-font); }
-.mem-root .msg-buttons .msg-act { background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); }
-.mem-root .msg-act.msg-confirm, .mem-root .msg-act.msg-confirm:hover { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { .mem-root .msg-actions { transition: none; } }
-
 .mem-root .fact-list {
   background: var(--ds-group);
   border-radius: var(--ds-radius-group);

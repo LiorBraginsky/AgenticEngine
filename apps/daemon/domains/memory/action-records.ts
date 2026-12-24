@@ -1,7 +1,6 @@
 import type { Database } from "@agentic/kernel";
 import { ACTION_PLACE_MAX, ACTION_SUMMARY_MAX } from "@agentic/contracts";
 import type { TurnAction, TurnActionOutcome } from "./memory-provider.js";
-import type { TurnSlot } from "./turn-actions.js";
 import type { MemoryStore } from "./store.js";
 
 export const ACTION_RECORD_RETENTION_DAYS = 90;
@@ -143,19 +142,4 @@ export function startActionRecordRetention(opts: ActionRecordRetentionOptions): 
   };
   run();
   return (opts.every ?? unrefInterval)(run, ACTION_RECORD_PRUNE_EVERY_MS);
-}
-
-export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id: string })[], messageIds: readonly string[]): void {
-  const del = db.query("DELETE FROM action_records WHERE message_id = ?");
-  const indexOf = new Map(slots.map((s, i) => [s.id, i]));
-  for (const id of messageIds) {
-    const i = indexOf.get(id);
-    if (i === undefined) continue;
-    const s = slots[i]!;
-    if (s.role === "assistant") del.run(s.id);
-    if (s.role !== "user") continue;
-    let j = i + 1;
-    while (slots[j]?.role === "user" && slots[j]!.sessionId === s.sessionId) j++;
-    for (; slots[j]?.role === "assistant" && slots[j]!.sessionId === s.sessionId; j++) del.run(slots[j]!.id);
-  }
 }

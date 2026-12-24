@@ -7,6 +7,7 @@ import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../m
 import type { AgentProvider } from "./provider.js";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import { seedTestToken } from "../../src/test-token.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 
 const ORIGIN = "tauri://localhost";
 const THREAD = "0b9d5a3e-7c21-4f6a-8e44-5d2f1c9a7b10";
@@ -83,7 +84,6 @@ interface Daemon {
   store: MemoryStore;
   forgetFact(factId: string): Promise<number>;
   editFact(factId: string, replacement: string): Promise<number>;
-  forgetMessage(messageId: string): Promise<number>;
   lastReplyId(): Promise<string>;
   returned: string[][];
 }
@@ -146,7 +146,6 @@ async function withDaemon<T>(dataDir: string, body: (d: Daemon) => Promise<T>): 
         });
         return res.status;
       },
-      forgetMessage: (messageId) => forget({ target_type: "message", message_id: messageId }),
       async lastReplyId() {
         const res = await fetch(`http://127.0.0.1:${port}/memory/conversation`, { headers: auth });
         return ConversationReply.parse(await res.json()).messages.find((m) => m.role === "assistant")!.id;
@@ -243,7 +242,7 @@ test("Undo forgets the fact its own remember made; the line then has its count o
   }
 });
 
-test("a forget shows under its reply; a reply the user made Engine forget carries no actions", async () => {
+test("a forget shows under its reply; a reply erased earlier carries no actions", async () => {
   const { dataDir, restore } = useDataDir("feed-actions-forget-");
   try {
     await withDaemon(dataDir, async (d) => {
@@ -251,7 +250,7 @@ test("a forget shows under its reply; a reply the user made Engine forget carrie
       await d.turn("please forget the tea");
       expect((await d.feed())[1]!.actions).toEqual([{ kind: "forgot" }]);
       expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered" }]);
-      expect(await d.forgetMessage(await d.lastReplyId())).toBe(200);
+      seedErasedMessage(d.store, await d.lastReplyId());
       const [, forgotten] = await d.feed();
       expect(forgotten).toEqual({ text: "[forgotten]" });
     });
@@ -328,14 +327,14 @@ test("forged or garbage marks recall nothing; repeated marks recall a fact once"
   }
 });
 
-test("a reply whose turn was scrubbed by a forget keeps its line without the text", async () => {
+test("a reply whose turn was scrubbed by an earlier forget keeps its line without the text", async () => {
   const { dataDir, restore } = useDataDir("feed-actions-scrub-");
   try {
     await withDaemon(dataDir, async (d) => {
       await d.turn("please remember: likes oolong tea.");
-      const all = (await d.page(10)).messages;
-      const user = all.find((m) => m.role === "user")!;
-      expect(await d.forgetMessage(user.id)).toBe(200);
+      seedErasedMessage(d.store, (await d.page(10)).messages.find((m) => m.role === "user")!.id);
+      d.store.rawDb().exec("DELETE FROM action_records");
+      d.store.rawDb().query("UPDATE memory_action_events SET fact_text = ?").run("[forgotten]");
       const [reply] = await d.feed();
       expect(reply!.actions).toEqual([{ kind: "remembered" }]);
     });

@@ -20,7 +20,7 @@ reused, so gaps in the sequence are expected.
 | [0022](0022-proactivity-permission-ladder.md) | Proactivity via permission ladder; approval before side effects | accepted, not built |
 | [0023](0023-presence-layer.md) | Presence: preset characters, orb, or voice only | accepted, not built |
 | [0024](0024-layered-structure.md) | Layered structure: kernel door, domain order, one route table, contracts, one client | accepted, implemented |
-| [0025](0025-action-records.md) | Engine's actions are kept as short records: what is stored, what never is, 90 days, erased with forget | accepted, implemented |
+| [0025](0025-action-records.md) | Engine's actions are kept as short records: what is stored, what never is, 90 days | accepted, implemented |
 | [0026](0026-tasks-saved-steps-policy-permissions.md) | Tasks are saved steps, one policy function and permissions that do not expire | proposed |
 | [0027](0027-commands-run-in-a-sandbox.md) | A task's commands run in the allowed folder, inside a sandbox | proposed |
 | [0028](0028-period-records-switches-and-rules.md) | Period records, two background switches, and rules as a plain file | proposed |

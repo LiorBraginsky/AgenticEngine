@@ -170,7 +170,7 @@ END;
 
 -- Engine's actions under a reply: short records the APP writes at the end of a turn.
 -- Never tool arguments, results, page text, tokens, prompts, model text or a fact's text.
--- Kept 90 days; erased with the turn's messages. An existing store gets the table here and
+-- Kept 90 days. An existing store gets the table here and
 -- messages.input from the guarded ALTER in action-records.ts.
 CREATE TABLE IF NOT EXISTS action_records (
   id          TEXT PRIMARY KEY,

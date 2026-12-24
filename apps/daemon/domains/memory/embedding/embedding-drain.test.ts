@@ -8,6 +8,7 @@ import { RuleBasedScanner } from "../scanner/memory-scanner.js";
 import { EmbeddingDrain } from "./embedding-drain.js";
 import { FixtureEmbeddingProvider } from "./fixture-embedding-provider.js";
 import type { EmbeddingProvider } from "./embedding-provider.js";
+import { seedErasedMessage } from "../../../../../test-setup/erased-message.js";
 
 function fresh() {
   const dir = mkdtempSync(join(tmpdir(), "hybrid-03-drain-"));
@@ -148,7 +149,7 @@ test(
       onEmbed: () => {
         if (!scrubbed) {
           scrubbed = true;
-          gate.forget(scrubId!, CTX, "race test");
+          seedErasedMessage(store, scrubId!);
         }
       },
     });

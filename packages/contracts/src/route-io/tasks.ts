@@ -6,7 +6,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
-export const TASK_PAUSES = ["offline", "busy"] as const;
+export const TASK_PAUSES = ["offline", "busy", "away"] as const;
 export type TaskPause = (typeof TASK_PAUSES)[number];
 
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
@@ -36,7 +36,7 @@ export const TaskAsk = z.discriminatedUnion("kind", [
     why: z.enum(["destructive", "local", "chosen", "manual"]),
   }),
   z.object({ kind: z.literal("change"), path: z.string(), folder: z.string(), action: z.enum(["create", "change", "delete"]), diff: ExactText }),
-  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean() }),
+  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean(), keepRunning: z.literal(true).optional() }),
   z.object({ kind: z.literal("plan"), plan: z.string() }),
 ]);
 export type TaskAsk = z.infer<typeof TaskAsk>;
@@ -60,6 +60,7 @@ export const TaskRow = z.object({
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),
   pausedBy: z.enum(TASK_PAUSES).nullable().optional(),
+  awayFrom: z.string().optional(),
   doing: TaskDoing.nullable(),
   resultLine: z.string().nullable(),
   cost: TaskCost,
@@ -87,7 +88,10 @@ export type TaskStepLine = z.infer<typeof TaskStepLine>;
 export const TaskViewReply = z.object({ task: TaskRow, result: z.string().nullable(), steps: z.array(TaskStepLine), sources: z.array(z.string()).optional() });
 export type TaskViewReply = z.infer<typeof TaskViewReply>;
 
-export const TaskModeRequest = z.strictObject({ mode: z.enum(["manual", "auto"]) });
+export const TaskModeRequest = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.enum(["manual", "auto"]) }),
+  z.strictObject({ mode: z.literal("bypass"), confirm: z.literal(true) }),
+]);
 export type TaskModeRequest = z.infer<typeof TaskModeRequest>;
 export const TaskModeReply = z.object({ mode: z.enum(TASK_MODES), allowedFolders: z.number().int().nonnegative() });
 export type TaskModeReply = z.infer<typeof TaskModeReply>;

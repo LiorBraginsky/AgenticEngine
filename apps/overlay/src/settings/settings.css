@@ -103,6 +103,9 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .field > .hint { grid-area: hint; justify-self: start; }
 .field:not(:has(> .hint)) > .field-label { grid-row: 1 / -1; }
 .card-body > * + *, .role > * + .field, .vm-group + .vm-group { border-top: 0.5px solid var(--ds-line); }
+.tasks-warning:empty { display: none; }
+.tasks-warning { padding: 9px 0; }
+.tasks-warning > * + * { margin: var(--ds-space-2) 0 0; }
 .tasks-modes { display: flex; padding: 2px; border-radius: var(--ds-radius-ctl); background: var(--ds-sel); }
 .card-body > p.tasks-said:empty { padding: 0; border-top: 0; }
 .tasks-modes label { position: relative; display: block; cursor: default; }

@@ -102,6 +102,8 @@ export function stepText(step: TaskStepLine): string {
   return step.status === "unknown" ? `Stopped partway: ${toolText(call, "now")}` : toolText(call, "now");
 }
 
+const whom = (task: TaskRow): string => task.awayFrom ?? "this task’s AI";
+
 export function lineOf(task: TaskRow): string {
   const withCost = (words: string, ended: boolean): string => [words, costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
   switch (task.status) {
@@ -111,6 +113,7 @@ export function lineOf(task: TaskRow): string {
     case "stopped": return withCost("Stopped", true);
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
+      if (task.pausedBy === "away") return withCost(`Paused: can’t reach ${whom(task)}`, false);
       if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
       return withCost(task.retryAt === null ? (task.doing === null ? "Working" : toolText(task.doing, "now")) : "Paused: trying again soon", false);
   }
@@ -196,7 +199,10 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         lines: [...placeOf(ask.folder), ...(ask.cwd === ask.folder ? [] : [`Runs in ${nameText(ask.cwd)}`])],
         code: { text: nameText(commandText(ask.argv)), truncated: false },
         forTask: true,
-        notes: ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : [],
+        notes: [
+          ...(ask.keepRunning ? ["It keeps running until the task ends or you stop it."] : []),
+          ...(ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : []),
+        ],
       };
     case "plan":
       return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };
@@ -232,6 +238,7 @@ export function helpText(task: TaskRow): string | undefined {
   if (task.status === "failed") return task.reason === null ? "Something went wrong. Continue to try again." : HELP[task.reason];
   if (task.status !== "working") return undefined;
   if (task.pausedBy === "offline") return "No internet. It goes on by itself when you are back online.";
+  if (task.pausedBy === "away") return `Can’t reach ${whom(task)}. Engine tries again by itself.`;
   if (task.pausedBy === "busy") return "The AI is busy. The task goes on by itself.";
   return task.retryAt === null ? undefined : "The AI did not answer. Engine tries again by itself.";
 }

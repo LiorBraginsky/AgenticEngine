@@ -3,7 +3,7 @@ import type { Database } from "@agentic/kernel";
 import { INTERRUPTED, type Gate, type Prepare, type Prepared } from "./gate.js";
 import { readAnswerNote, writeAnswerNote, type ModelAnswer } from "./model-answer.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
-import { writeStepText, type StepText } from "./texts.js";
+import { readStepText, writeStepText, type StepText } from "./texts.js";
 import type { TaskTool } from "./tool.js";
 
 const MAX_ATTEMPTS = 3;
@@ -12,6 +12,15 @@ const MAX_SAME_CALLS = 5;
 const NOT_RUN = "Not run: the person stopped the task before this and then wrote a new message.";
 
 export type Begun = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "closed" } | { do: "left" };
+
+export interface NewTask {
+  threadId: string;
+  title: string;
+  brief: string;
+  folder?: string;
+  urls: string[];
+  outsideText: boolean;
+}
 
 export type StepGate = Pick<Gate, "start" | "startAgain">;
 
@@ -27,6 +36,17 @@ export class RunLog {
 
   workingIds(): string[] {
     return (this.db.query("SELECT id FROM tasks WHERE status = 'working' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
+  }
+
+  create({ threadId, title, brief, folder, urls, outsideText }: NewTask, now: number): Task {
+    const text = folder === undefined ? brief : `${brief}\n\nFolder: ${folder}`;
+    return this.db
+      .transaction(() => {
+        const { id } = this.store.create({ threadId, title }, { text, urls }, now, outsideText ? "queued" : "done");
+        if (outsideText) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
+        return this.store.task(id)!;
+      })
+      .immediate();
   }
 
   openStep(taskId: string): TaskStep | undefined {
@@ -51,7 +71,10 @@ export class RunLog {
         const again = this.gate.startAgain(taskId, n, safely(tool.prepare), now);
         return again.do === "run" ? again : { do: "closed" };
       }
-      if (step.kind === "user" && step.status === "queued") throw new Error("words of the person start only with their card");
+      if (step.kind === "user" && step.status === "queued") {
+        const text = readStepText(step.input)?.text ?? "";
+        return { do: this.gate.start(taskId, n, afterOutsideText(step.n === 1 ? "task" : "message", text, null), now).do === "waiting" ? "left" : "closed" };
+      }
       const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name}.` }) : safely(tool.prepare);
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
@@ -124,7 +147,7 @@ export class RunLog {
       .immediate();
   }
 
-  message(taskId: string, said: StepText, now: number): boolean {
+  message(taskId: string, said: StepText, now: number, afterCard = false): boolean {
     return this.db
       .transaction(() => {
         const task = this.store.task(taskId);
@@ -135,8 +158,8 @@ export class RunLog {
             .run(writeStepText({ text: NOT_RUN }), now, taskId);
         }
         if (task.status !== "working") this.reopen(taskId, now);
-        this.db.query("UPDATE tasks SET result = NULL WHERE id = ?").run(taskId);
-        this.store.addStep(taskId, { kind: "user", status: "done", said }, now);
+        if (!afterCard) this.db.query("UPDATE tasks SET result = NULL WHERE id = ?").run(taskId);
+        this.store.addStep(taskId, { kind: "user", status: afterCard ? "queued" : "done", said }, now);
         if (task.status === "waiting") this.db.query("UPDATE tasks SET status = 'waiting' WHERE id = ?").run(taskId);
         return true;
       })
@@ -181,6 +204,10 @@ export class RunLog {
     return latest.every((s) => s.name === latest[0]!.name && s.input === latest[0]!.input);
   }
 }
+
+const afterOutsideText =
+  (starts: "task" | "message", text: string, folder: string | null): Prepare =>
+  () => ({ action: { kind: "start", starts, text, folder, outsideText: true }, target: "" });
 
 const safely =
   (prepare: Prepare): Prepare =>

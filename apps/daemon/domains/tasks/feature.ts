@@ -43,6 +43,7 @@ export interface TasksDeps {
   planConsent: () => string | undefined;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
+  serverLabel: (endpoint: string) => string | undefined;
   toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
   openSandbox: () => Promise<SandboxOpened>;
@@ -125,6 +126,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       return [...own, ...fitting];
     },
     toolAway: (name) => deps.connectors.away(name),
+    serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
     system: (task) => taskPrompt(now(), hidden.get(task.id)),
     model,
@@ -137,7 +139,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id) };
+  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 

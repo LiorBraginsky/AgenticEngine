@@ -29,10 +29,11 @@ export const unused = {
     find: () => undefined,
     call: () => Promise.resolve({ sent: false, problem: "none" }),
     allow: () => false,
-    away: () => false,
+    away: () => undefined,
   },
   planConsent: () => undefined,
   savePlanConsent: () => false,
+  serverLabel: () => undefined,
   saveMode: () => false,
   toolSupport: () => Promise.resolve("no"),
 } satisfies Partial<TasksDeps>;

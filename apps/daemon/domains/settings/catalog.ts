@@ -129,6 +129,10 @@ export const LOCAL_SERVERS: readonly LocalServer[] = [
 
 export const ENGINE_SERVER: LocalServer = { name: "engine", label: "Engine", baseUrl: MODEL_SERVER_URL, profile: "generic", tools: true };
 
+export function localServerLabel(name: string): string | undefined {
+  return name === ENGINE_SERVER.name ? undefined : (LOCAL_SERVERS.find((s) => s.name === name)?.label ?? name);
+}
+
 export interface EngineModel {
   id: string;
   name: string;

@@ -64,7 +64,7 @@ describe("the tasks replies", () => {
 
   test("a paused row may say why, and need not", () => {
     const ok = (pausedBy: unknown): boolean => checkReply("tasks.stop", 200, { task: { ...row({ retryAt: 5 }), pausedBy } }).ok;
-    expect([undefined, null, "offline", "busy", "asleep"].map(ok)).toEqual([true, true, true, true, false]);
+    expect([undefined, null, "offline", "busy", "away", "asleep"].map(ok)).toEqual([true, true, true, true, true, false]);
   });
 
   test("an unknown cost is null, not a missing or negative number", () => {

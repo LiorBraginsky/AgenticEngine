@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TaskMode } from "@agentic/contracts";
+import { TasksReply, type TaskMode } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
 import type { TaskConnectorTool } from "../connectors/index.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
@@ -56,6 +56,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     saveMode: () => true,
     model: () => client,
     knowsModel: () => false,
+    serverLabel: () => undefined,
     toolSupport: () => Promise.resolve("no"),
     spent: () => ({ usd: null, unknown: 0 }),
     keepAwake: {
@@ -81,7 +82,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
         return Promise.resolve({ sent: true, text: "sent", isError: false });
       },
       allow: () => true,
-      away: () => false,
+      away: () => undefined,
       ...over,
     },
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
@@ -144,9 +145,11 @@ test("Always allow that is not saved leaves the card; a call to a connector that
   await t.ended();
   expect([t.store.task(t.id)!.status, t.calls]).toStrictEqual(["waiting", []]);
 
-  const away = setup([use("mail__alpha")], "send", { list: () => Promise.resolve([]), away: (name) => name === "mail__alpha" });
+  const away = setup([use("mail__alpha")], "send", { list: () => Promise.resolve([]), away: (name) => (name === "mail__alpha" ? "Mail" : undefined) });
   await away.until("a pause", () => away.store.task(away.id)!.retryAt !== null);
   expect(away.store.step(away.id, 3)!.status).toBe("queued");
+  const list = away.tasks.routes.routes["tasks.list"] as (req: Request) => Response | Promise<Response>;
+  expect(TasksReply.parse(await (await list(new Request("http://127.0.0.1/"))).json()).tasks[0]).toMatchObject({ pausedBy: "away", awayFrom: "Mail" });
 });
 
 test("a removed connector closes the card about it", async () => {

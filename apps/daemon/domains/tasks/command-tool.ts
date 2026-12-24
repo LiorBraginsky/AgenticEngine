@@ -120,9 +120,9 @@ interface Keeping {
 
 async function keepOne({ sandbox, argv, options, job, output, servers, taskId, signal, answerMs }: Keeping): Promise<Ended | { problem: string } | { port: number; answers: boolean }> {
   await servers.stop(taskId);
-  const port = await freePort();
-  const started = signal.aborted ? undefined : sandbox.runSandboxed(argv, { ...options, port, env: { PORT: String(port) } });
-  if (started?.ok !== true) {
+  const port = await freePort().catch(() => undefined);
+  const started = signal.aborted || port === undefined ? undefined : sandbox.runSandboxed(argv, { ...options, port, env: { PORT: String(port) } });
+  if (port === undefined || started?.ok !== true) {
     job.remove();
     return { problem: NOT_STARTED[started?.why ?? "cannot_start"] };
   }

@@ -49,3 +49,27 @@ test("last Tuesday: the model is told today's date, asks for the day with no que
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("a blank date is no date, and a call with neither a query nor a date is told so", async () => {
+  const seen: unknown[] = [];
+  const port = { canSearch: true, search: async (_ctx: unknown, input: unknown) => { seen.push(input); return { ok: true, action: "search", results: [] }; } } as unknown as MemoryActionPort;
+  const calls = [{ query: "sofa", when: " " }, {}];
+  const requests: ModelRequest[] = [];
+  const model: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req) {
+      requests.push(structuredClone({ ...req }));
+      const input = calls[requests.length - 1];
+      if (input) yield { type: "tool_call", call: { id: `c${requests.length}`, name: "memory_search", input } };
+      else yield { type: "text", delta: "ok" };
+      yield { type: "done", stopReason: input ? "tool_use" : "end", usage: UNKNOWN_USAGE };
+    },
+  };
+  await createLlmAgentProvider({ id: "llm", model, memoryActionPort: port }).advance(
+    { phase: "done", session_id: "", messages: [], memoryActionSlice: { threadId: "t", ordinalMap: new Map() } },
+    { type: "session_start", trigger: "user", text: "find it", client_session_id: "c" },
+  );
+  expect(seen).toStrictEqual([{ query: "sofa", scope: "all" }]);
+  expect(JSON.stringify(requests[2]!.messages)).toContain("nothing_to_search");
+});

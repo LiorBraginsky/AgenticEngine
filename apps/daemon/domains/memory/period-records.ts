@@ -104,6 +104,11 @@ export class PeriodRecords {
       .all(firstDay, lastDay) as FoundPeriodLine[];
   }
 
+  labelsOf(kind: PeriodKind): Set<string> {
+    const rows = this.db.query("SELECT DISTINCT label FROM period_records WHERE kind = ?").all(kind) as { label: string }[];
+    return new Set(rows.map((r) => r.label));
+  }
+
   endDayAt(now: number): void {
     this.db.query("UPDATE period_records SET to_ms = ? WHERE kind = 'day' AND from_ms <= ? AND to_ms > ?").run(now, now, now);
   }

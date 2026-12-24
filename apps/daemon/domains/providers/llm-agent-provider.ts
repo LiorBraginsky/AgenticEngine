@@ -106,8 +106,9 @@ async function dispatchTool(
     }
     if (name === "memory_search") {
       const query = typeof i["query"] === "string" ? i["query"] : undefined;
-      const when = i["when"] === undefined || i["when"] === null || i["when"] === "" ? undefined : String(i["when"]);
-      if (query === undefined && when === undefined) return { ok: true, action: "search", results: [] };
+      const asked = i["when"] === undefined || i["when"] === null ? "" : String(i["when"]).trim();
+      const when = asked === "" ? undefined : asked;
+      if (query === undefined && when === undefined) return { ok: false, code: "nothing_to_search", message: "Give `query`, `when` or both." };
       const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
       return await port.search(ctx, { scope, ...(query !== undefined ? { query } : {}), ...(when !== undefined ? { when } : {}) });
     }

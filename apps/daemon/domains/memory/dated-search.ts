@@ -1,22 +1,13 @@
-import { capped } from "./action-records.js";
+import { monthOf, type Period } from "./calendar.js";
 import type { EndedTask } from "./day-records.js";
 import { localDate, localDayOf } from "./local-day.js";
-import type { FoundPeriodLine, PeriodKind, PeriodRecords } from "./period-records.js";
+import type { DayMessage, FoundPeriodLine, PeriodRecords } from "./period-records.js";
 
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 const LINES_MAX = 40;
 const TASKS_MAX = 10;
 const WORDS_BESIDE_LINES_MAX = 8;
 const WORDS_ALONE_MAX = 20;
-const WORDS_MAX_CHARS = 500;
-const WHEN = /^(\d{4})-(?:W(\d{2})|(\d{2})(?:-(\d{2}))?)$/u;
-
-export interface Period {
-  kind: PeriodKind;
-  firstDay: string;
-  lastDay: string;
-}
 
 export interface DatedHit {
   kind: "summary" | "task" | "archive";
@@ -29,24 +20,6 @@ export interface DatedSources {
   records: PeriodRecords;
   endedTasks?: (fromMs: number, toMs: number) => EndedTask[];
   timeZone: string;
-}
-
-const isoDay = (utcMs: number): string => new Date(utcMs).toISOString().slice(0, 10);
-
-export function parsePeriod(when: string): Period | undefined {
-  const m = WHEN.exec(when.trim());
-  if (m === null) return undefined;
-  const [year, week, month, day] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
-  if (m[2] !== undefined) {
-    const jan4 = Date.UTC(year, 0, 4);
-    const monday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY_MS + (week - 1) * 7 * DAY_MS;
-    const thursdayYear = new Date(monday + 3 * DAY_MS).getUTCFullYear();
-    return week >= 1 && thursdayYear === year ? { kind: "week", firstDay: isoDay(monday), lastDay: isoDay(monday + 6 * DAY_MS) } : undefined;
-  }
-  if (month < 1 || month > 12) return undefined;
-  if (m[4] === undefined) return { kind: "month", firstDay: isoDay(Date.UTC(year, month - 1, 1)), lastDay: isoDay(Date.UTC(year, month, 0)) };
-  const only = isoDay(Date.UTC(year, month - 1, day));
-  return only === when.trim() ? { kind: "day", firstDay: only, lastDay: only } : undefined;
 }
 
 function localMidnights(label: string, timeZone: string): { fromMs: number; toMs: number } {
@@ -62,17 +35,29 @@ function evenly<T>(items: readonly T[], max: number): T[] {
 
 function linesOf(period: Period, records: PeriodRecords): FoundPeriodLine[] {
   const all = records.linesBetween(period.firstDay, period.lastDay);
-  const months = all.filter((l) => l.kind === "month");
+  if (period.kind === "month") {
+    const months = records.labelsOf("month");
+    return all.filter((l) => l.kind === "month" || !months.has(monthOf(l.day)));
+  }
   const closer = all.filter((l) => l.kind !== "month");
-  const [first, second] = period.kind === "month" ? [months, closer] : [closer, months];
-  return first.length > 0 ? first : second;
+  return closer.length > 0 ? closer : all;
 }
 
-function closest<T extends { text: string }>(said: readonly T[], query: string, max: number): T[] {
+function matching(said: readonly DayMessage[], query: string, max: number): DayMessage[] {
+  const texts = said.map((m) => m.text.toLowerCase());
   const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== ""))];
-  const scored = said.map((m, i) => ({ m, i, score: words.filter((w) => m.text.toLowerCase().includes(w)).length })).filter((s) => s.score > 0);
-  if (scored.length === 0) return evenly(said, max);
-  return scored.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, max).sort((a, b) => a.i - b.i).map((s) => s.m);
+  const scores = said.map(() => 0);
+  for (const word of words) {
+    const holders = texts.flatMap((text, i) => (text.includes(word) ? [i] : []));
+    for (const i of holders) scores[i]! += Math.log((said.length + 1) / holders.length);
+  }
+  return said
+    .map((m, i) => ({ m, i, score: scores[i]! }))
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, max)
+    .sort((a, b) => a.i - b.i)
+    .map((s) => s.m);
 }
 
 export function searchPeriod(period: Period, query: string, { records, endedTasks, timeZone }: DatedSources): DatedHit[] {
@@ -80,14 +65,17 @@ export function searchPeriod(period: Period, query: string, { records, endedTask
   const { toMs } = localMidnights(period.lastDay, timeZone);
   const lines = linesOf(period, records);
   const said = records.messagesBetween(fromMs, toMs);
+  const max = lines.length > 0 ? WORDS_BESIDE_LINES_MAX : WORDS_ALONE_MAX;
+  const matched = matching(said, query, max);
+  const aside = query.trim() !== "" && matched.length === 0 ? ", does not match the query" : "";
   return [
     ...evenly(lines, LINES_MAX).map((l): DatedHit => ({ kind: "summary", date: l.day, source: `my summary of that ${l.kind}`, text: l.text })),
     ...evenly(endedTasks?.(fromMs, toMs) ?? [], TASKS_MAX).map((t): DatedHit => ({ kind: "task", date: localDate(t.endedAt, timeZone), source: `background task: ${t.state}`, text: t.title })),
-    ...closest(said, query, lines.length > 0 ? WORDS_BESIDE_LINES_MAX : WORDS_ALONE_MAX).map((m): DatedHit => ({
+    ...(matched.length > 0 ? matched : evenly(said, max)).map((m): DatedHit => ({
       kind: "archive",
       date: localDate(m.at, timeZone),
-      source: m.role === "user" ? "you said" : "I said",
-      text: capped(m.text, WORDS_MAX_CHARS),
+      source: `${m.role === "user" ? "you said" : "I said"}${aside}`,
+      text: m.text,
     })),
   ];
 }

@@ -77,7 +77,7 @@ export function sandboxProfile({ tools, internet, port }: { tools: number; inter
     `  (subpath ${inWork("/.git/hooks")})`,
     ...["/.git/config", "/.git/config.worktree", "/.git/commondir", "/HEAD"].map((path) => `  (literal ${inWork(path)})`),
     ")",
-    `(deny file-write-unlink (literal ${inWork("/.git")}) (literal (param "WORK")))`,
+    `(deny file-write-unlink (literal ${inWork("/.git")}) (literal (param "WORK")) (literal (param "SCRATCH")))`,
     '(deny file-read* file-write* (subpath (param "DATA")))',
     "",
   ].join("\n");
@@ -115,6 +115,7 @@ function command(argv: readonly string[], options: SandboxOptions, host: Host & 
   const home = realPath(host.home);
   const data = realPath(host.dataDir);
   if (home === undefined || data === undefined) return { ok: false, why: "bad_path" };
+  if (toolFolders.some((folder) => folder.includes(":"))) return { ok: false, why: "bad_path" };
   if (![work, scratch, cwd, ...toolFolders].every(isRealFolder) || !within(work, cwd)) return { ok: false, why: "bad_path" };
   if ([work, scratch, ...toolFolders].some((folder) => within(folder, home) || within(data, folder))) return { ok: false, why: "bad_path" };
   if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65_535 || port === host.enginePort)) return { ok: false, why: "bad_port" };

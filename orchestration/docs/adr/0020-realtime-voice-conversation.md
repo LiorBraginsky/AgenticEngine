@@ -94,6 +94,9 @@ Proposed decisions:
    language, its voice and a listening model tuned for it are added by the user; until then the
    macOS voice speaks that language. This replaces the Ukrainian fine-tune as the default in
    decision 2 and the three default voices above.
+   Amended 2026-12-25 (the owner): the default listening model is Whisper large-v3-turbo, for every
+   language, and it is the recommended one whatever languages are added. A saved choice stays. Both
+   Parakeet models stay in the list to pick. This replaces the listening model of the amendment above.
 4. **One assistant character in every language**: same register, same address form, same
    behaviour; the reply language is fixed per session while the input language is never locked
    (mixed Ukrainian, Russian and English must be understood).

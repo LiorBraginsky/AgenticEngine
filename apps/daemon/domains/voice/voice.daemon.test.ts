@@ -169,7 +169,7 @@ describe("/voice session over a real socket with the --fake worker", () => {
 
     c.send({ type: "voice_start", reply_lang: "auto" });
     const loading = await c.next("voice_state", (m) => m.state === "loading");
-    expect(loading.detail).toBe("parakeet-tdt-0.6b-v3");
+    expect(loading.detail).toBe("whisper-large-v3-turbo");
     await c.next("voice_state", (m) => m.state === "listening");
 
     c.mic(5000, 1.0);
@@ -231,7 +231,7 @@ describe("/voice session over a real socket with the --fake worker", () => {
       spy.mockRestore();
     }
     const voice = lines.filter((l) => l.startsWith("[voice] session"));
-    expect(voice).toEqual(["[voice] session started (stt parakeet-tdt-0.6b-v3)", "[voice] session ended (stopped by the app)"]);
+    expect(voice).toEqual(["[voice] session started (stt whisper-large-v3-turbo)", "[voice] session ended (stopped by the app)"]);
   }, 20000);
 
   async function startStopOnce(): Promise<void> {

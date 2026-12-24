@@ -18,10 +18,10 @@ const models: VoiceModel[] = [
 ];
 const ids = (xs: readonly VoiceModel[]): string[] => xs.map((x) => x.id);
 
-test("listening: with English alone the default is first; an added language brings its tuned model to the top", () => {
+test("listening: the default is first whatever the languages; a model tuned for an added language comes next", () => {
   expect(ids(rankFor(models, "stt", ["en"]))).toEqual(["base", "tuned-ru", "tuned-uk", "en-only"]);
-  expect(ids(rankFor(models, "stt", ["en", "uk"]))).toEqual(["tuned-uk", "base", "tuned-ru", "en-only"]);
-  expect(ids(rankFor(models, "stt", ["en", "uk", "ru"]))).toEqual(["tuned-ru", "tuned-uk", "base", "en-only"]);
+  expect(ids(rankFor(models, "stt", ["en", "uk"]))).toEqual(["base", "tuned-uk", "tuned-ru", "en-only"]);
+  expect(ids(rankFor(models, "stt", ["en", "uk", "ru"]))).toEqual(["base", "tuned-ru", "tuned-uk", "en-only"]);
 });
 
 test("a fine-tune for a language nobody added is last and not offered, unless it is the model in use", () => {
@@ -30,7 +30,7 @@ test("a fine-tune for a language nobody added is last and not offered, unless it
   expect(ids(english)).toEqual(["base", "tuned-ru", "tuned-uk", "en-only", "fine-uk"]);
   expect(ids(offered(english, ["en"], "base"))).not.toContain("fine-uk");
   expect(ids(offered(english, ["en"], "fine-uk"))).toContain("fine-uk");
-  expect(ids(offered(rankFor(own, "stt", ["en", "uk"]), ["en", "uk"], "base"))[0]).toBe("fine-uk");
+  expect(ids(offered(rankFor(own, "stt", ["en", "uk"]), ["en", "uk"], "base"))[1]).toBe("fine-uk");
 });
 
 test("listening: hearing every added language comes before being tuned for one of them", () => {
@@ -48,14 +48,14 @@ test("a voice: only the ones that speak the language; made for it first, then th
 
 test("the short list is the best three, and always holds the model in use", () => {
   const ranked = rankFor(models, "stt", ["en", "uk"]);
-  expect(ids(suggestions(ranked, "base"))).toEqual(["tuned-uk", "base", "tuned-ru"]);
-  expect(ids(suggestions(ranked, "en-only"))).toEqual(["tuned-uk", "base", "en-only"]);
-  expect(ids(suggestions(ranked, "gone"))).toEqual(["tuned-uk", "base", "tuned-ru"]);
+  expect(ids(suggestions(ranked, "base"))).toEqual(["base", "tuned-uk", "tuned-ru"]);
+  expect(ids(suggestions(ranked, "en-only"))).toEqual(["base", "tuned-uk", "en-only"]);
+  expect(ids(suggestions(ranked, "gone"))).toEqual(["base", "tuned-uk", "tuned-ru"]);
 });
 
-test("a better listening model is offered only when it is tuned for more of the user's languages", () => {
-  expect(betterListening(models, ["en"], "base")).toBeUndefined();
-  expect(betterListening(models, ["en", "uk"], "base")?.id).toBe("tuned-uk");
-  expect(betterListening(models, ["en", "uk"], "tuned-uk")).toBeUndefined();
-  expect(betterListening(models, ["uk", "ru"], "tuned-uk")).toBeUndefined();
+test("another listening model is offered only when it hears more of the user's languages", () => {
+  expect(betterListening(models, ["en", "uk"], "base")).toBeUndefined();
+  expect(betterListening(models, ["en", "uk"], "tuned-ru")).toBeUndefined();
+  expect(betterListening(models, ["en", "uk"], "en-only")?.id).toBe("base");
+  expect(betterListening(models, ["en", "uk"], "gone")).toBeUndefined();
 });

@@ -126,7 +126,6 @@ CATALOG: dict[str, ModelSpec] = {
         "nvidia/parakeet-tdt-0.6b-v3",
         allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
     ),
-    # Trial model for the live experiment: weights only on the owner's Mac, nothing to download.
     "parakeet-engine-1": ModelSpec("stt", None),
     "whisper-large-v3-turbo": ModelSpec("stt", "mlx-community/whisper-large-v3-turbo"),
     "holos-uk": ModelSpec(

@@ -13,6 +13,8 @@ const TURN = Math.PI * 2;
 
 type Vec = Record<string, number>;
 
+const CARRIED = ["level", "time", "spin", "flow", "twist", "orbitPhase", "shapePhase", "pullPhase"] as const;
+
 const SLOW: ReadonlySet<string> = new Set(["relief", "wave", "waveFreq", "bumps", "bumpHeight", "dotBlots", "dashBlots", "shape"]);
 
 const without = (look: object, key: string): object =>
@@ -138,6 +140,36 @@ export class Motion {
     this.swell.x = this.pop.x = this.swell.v = this.pop.v = 0;
     this.frame.history.fill(0);
     this.step(0);
+  }
+
+  snapshot(): number[] {
+    const f = this.frame;
+    return [
+      ...CARRIED.map((k) => f[k]), this.hopPhase, this.rockPhase, this.breathPhase,
+      this.swell.x, this.swell.v, this.pop.x, this.pop.v, this.level, this.historyClock,
+      ...Object.values(this.act), ...this.palette.flat(), ...f.history,
+    ];
+  }
+
+  restore(values: readonly number[]): boolean {
+    if (values.length !== this.snapshot().length || !values.every(Number.isFinite)) return false;
+    let i = 0;
+    const next = (): number => values[i++]!;
+    const f = this.frame;
+    for (const k of CARRIED) f[k] = next();
+    this.hopPhase = next();
+    this.rockPhase = next();
+    this.breathPhase = next();
+    this.swell.x = next();
+    this.swell.v = next();
+    this.pop.x = next();
+    this.pop.v = next();
+    this.level = next();
+    this.historyClock = next();
+    for (const key of Object.keys(this.act)) this.act[key] = next();
+    for (const colour of this.palette) for (let ch = 0; ch < 3; ch++) colour[ch] = next();
+    for (let h = 0; h < HISTORY; h++) f.history[h] = next();
+    return true;
   }
 
   get calm(): boolean {

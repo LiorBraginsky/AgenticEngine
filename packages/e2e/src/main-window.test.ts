@@ -409,6 +409,18 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(places(e).length).toBeGreaterThan(before);
   }, T);
 
+  test("the palette appears only once its window is on the pointer's monitor, not first on the orb's", async () => {
+    const { e, main } = await talkingOnRight();
+    pointerOn(e, LEFT);
+    const before = places(e).length;
+    await deliver(main, "panel-shown", null);
+    const glass = await waitFor("the palette's glass", () => e.calls.find((c) => c.cmd === "set_window_bare" && c.args["bare"] === false));
+    const moved = e.calls.findIndex((c, i) => i < e.calls.indexOf(glass) && c.cmd === "plugin:window|set_position" && c.args["label"] === "main"
+      && (c.args["value"] as { Logical: { x: number } }).Logical.x === (1440 - 750) / 2);
+    expect(moved).toBeGreaterThan(-1);
+    expect(places(e).slice(before).every(onLeft)).toBe(true);
+  }, T);
+
   test("the palette opens at the pointer though the orb is tucked on the other monitor", async () => {
     const { e, main } = await talkingOnRight();
     await tuck(e, main);

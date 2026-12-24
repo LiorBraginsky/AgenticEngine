@@ -136,6 +136,43 @@ test("the orb on screen stays where it is while the palette is open, and is the 
   expect(after.slice(0, 2)).toEqual(["show main", "hide orb"]);
 }, T);
 
+const mainWindowSteps = (calls: Engine["calls"]): string[] =>
+  calls.filter((c) => c.from === "main" && (c.cmd === "set_window_bare" || (c.args["label"] === "main" && /\|(set_size|set_position)$/.test(c.cmd))))
+    .map((c) => (c.cmd === "set_window_bare" ? `bare ${String(c.args["bare"])}` : c.cmd.split("|")[1]!));
+
+interface Pose { at: number; values: number[] }
+const posesTo = (calls: Engine["calls"], event: string): Pose[] =>
+  calls.filter((c) => c.args["event"] === event).flatMap((c) => (c.args["payload"] as { pose?: Pose }).pose ?? []);
+
+test("the window has the palette's glass only at the palette's size and place, and the orb goes on from the same frame both ways", async () => {
+  const { e, main } = await talking();
+  const orbShownIn = (): Promise<{ companion: boolean; palette: boolean }> => main.evaluate(() => {
+    const doc = (globalThis as unknown as { document: { querySelector(s: string): { checkVisibility(): boolean } } }).document;
+    return { companion: doc.querySelector("#companion").checkVisibility(), palette: doc.querySelector("#palette-host").checkVisibility() };
+  });
+  const whileMoving: { companion: boolean; palette: boolean }[] = [];
+  let watching = true;
+  e.handlers.set("plugin:window|set_size", async (call) => {
+    if (watching && call.args["label"] === "main") whileMoving.push(await orbShownIn());
+  });
+  const start = e.calls.length;
+  await openPalette(main);
+  await waitFor("the palette in place", () => e.callsOf("set_window_bare").at(-1)?.args["bare"] === false || undefined);
+  expect(mainWindowSteps(e.calls.slice(start))).toEqual(["set_size", "set_position", "bare false"]);
+  const [there] = posesTo(e.calls.slice(start), "orb-state");
+
+  const mark = e.calls.length;
+  await deliver(main, "panel-hidden");
+  await waitFor("the stand-in gone", () => orbCalls(e).at(-1) === "hide" || undefined);
+  watching = false;
+  expect(mainWindowSteps(e.calls.slice(mark)).slice(0, 3)).toEqual(["bare true", "set_size", "set_position"]);
+  const [back] = posesTo(e.calls.slice(mark), "orb-pose");
+  const motionTime = (p: Pose | undefined): number => p?.values[1] ?? Number.NaN;
+  expect(motionTime(back)).toBeGreaterThan(motionTime(there));
+  expect(motionTime(back) - motionTime(there)).toBeLessThan((back!.at - there!.at) / 1_000 + 0.1);
+  expect(whileMoving).toEqual([{ companion: false, palette: false }, { companion: false, palette: false }]);
+}, T);
+
 test("text typed in the palette stays there: a spoken answer comes as a card, and the next spoken phrase does not wipe it", async () => {
   const { e, main } = await talking();
   const input = main.locator("#query-input");

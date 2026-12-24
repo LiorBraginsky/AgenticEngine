@@ -41,6 +41,7 @@ function setup(over: Partial<CornerOrbDeps> = {}) {
     show: () => { log.push("show"); return Promise.resolve(); },
     hide: () => { log.push("hide"); return Promise.resolve(); },
     send: (s, place) => { log.push(`send ${s} ${place}`); },
+    pose: () => Promise.resolve(undefined),
     enabled: () => look,
     ...over,
   };
@@ -222,4 +223,21 @@ test("the palette closed while a later show is under way: the orb on screen is n
     await t.settle();
     expect(t.log.at(-1)).toBe("hide");
   }
+});
+
+test("the orb's window comes on screen only after it has drawn what it was told, with the pose of the orb it stands in for", async () => {
+  const pose = { at: 1, values: [1, 2] };
+  const drawn = Promise.withResolvers<undefined>();
+  const sent: unknown[] = [];
+  const t = setup({ pose: () => drawn.promise, send: (_s, _place, p) => { sent.push(p); } });
+  void t.orb.standIn(Promise.resolve({ ...SPOT, pose }));
+  await t.settle();
+  expect(sent).toEqual([pose]);
+  expect(t.log).not.toContain("show");
+  drawn.resolve(undefined);
+  await t.settle();
+  expect(t.log.at(-1)).toBe("show");
+  t.orb.show();
+  await t.settle();
+  expect(sent).toStrictEqual([pose, undefined]);
 });

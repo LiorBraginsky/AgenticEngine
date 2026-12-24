@@ -19,6 +19,8 @@ const fakeAvatar = (works = true): MountAvatar => (canvas, opts = {}) => {
     setTheme: (t) => { calls.push(`theme:${t}`); },
     setReducedMotion: () => {},
     wake: () => { calls.push("wake"); },
+    pose: () => ({ at: 0, values: [1] }),
+    paint: (from) => { calls.push(`paint:${from?.values.join() ?? ""}`); },
     destroy: () => { calls.push("destroy"); },
   };
   return handle;

@@ -1,3 +1,5 @@
+import type { OrbPose } from "./pose.js";
+
 export const ACTIVITIES = ["idle", "listening", "thinking", "working", "speaking", "attention"] as const;
 export type Activity = (typeof ACTIVITIES)[number];
 
@@ -15,6 +17,8 @@ export interface AvatarHandle {
   setTheme(theme: Theme): void;
   setReducedMotion(on: boolean): void;
   wake(): void;
+  pose(): OrbPose;
+  paint(from?: OrbPose): void;
   destroy(): void;
 }
 

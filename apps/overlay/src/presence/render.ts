@@ -2,6 +2,7 @@ import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
 import { mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
 import { mountAvatar, type MountAvatar } from "./avatar/index.js";
+import type { OrbPose } from "./avatar/pose.js";
 
 export interface PresenceDeps {
   readonly mountAvatar?: MountAvatar;
@@ -73,6 +74,8 @@ function upgradeOrb(
           setState: (state) => { h.setTheme(theme()); h.setState(state); },
           setLevel: (level) => h.setLevel(level),
           wake: () => h.wake(),
+          pose: () => h.pose(),
+          paint: (from) => h.paint(from),
           destroy: () => h.destroy(),
         };
       } catch {
@@ -97,6 +100,8 @@ export interface PresenceHandle {
   setPref(pref: PresencePref): void;
   setLevel(level: number): void;
   wake(): void;
+  pose(): OrbPose | undefined;
+  paint(from?: OrbPose): void;
 }
 
 export function mountPresence(
@@ -267,5 +272,9 @@ export function mountPresence(
     retryGl();
     orbGl?.wake();
   };
-  return { el, update, setPref, setLevel, wake, destroy };
+  const paint = (from?: OrbPose): void => {
+    wake();
+    orbGl?.paint?.(from);
+  };
+  return { el, update, setPref, setLevel, wake, pose: () => orbGl?.pose?.(), paint, destroy };
 }

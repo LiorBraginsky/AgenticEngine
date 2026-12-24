@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
-import { openDb, type Database, type SandboxOpened } from "@agentic/kernel";
+import { openDb, openSandbox, serve, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, unused, type Ran } from "./command-fixtures.js";
 import { commandTool } from "./command-tool.js";
@@ -347,4 +347,44 @@ test("the name for git comes from the person's settings, and a strange value is 
   expect(gitIdentity(home)).toBe("");
   writeFileSync(join(home, ".gitconfig"), '[user "x"]\nname = Other\n[USER]\n  Name = Ann Example\n  email = "a\\"b"\n');
   expect(gitIdentity(home)).toBe('[user]\n\tname = "Ann Example"\n');
+});
+
+describe.if(process.platform === "darwin")("under the real sandbox of this Mac", () => {
+  let engineItself: ReturnType<typeof serve>;
+  beforeEach(async () => {
+    engineItself = serve({ port: 0, fetch: () => new Response(null) });
+    door = await openSandbox({ dataDir: data, enginePort: engineItself.port! });
+    expect(door.ok).toBe(true);
+    allow(demo);
+  });
+  afterEach(() => engineItself.stop(true));
+
+  test("commands work in the folder and nowhere else, and git commits under the person's name", async () => {
+    writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Test Person\n\temail = person@example.com\n");
+    writeFileSync(join(home, "private.txt"), "private words");
+    expect(await Bun.spawn(["git", "init", "-q", demo], { stdout: "ignore", stderr: "ignore" }).exited).toBe(0);
+    const id = begin(
+      { argv: sh("echo made > made && cat made"), cwd: demo },
+      { argv: ["/bin/cat", join(home, "private.txt")], cwd: demo },
+      { argv: ["/usr/bin/touch", join(home, "new.txt")], cwd: demo },
+      { argv: ["git", "add", "made"], cwd: demo },
+      { argv: ["git", "commit", "-qm", "first"], cwd: demo },
+      { argv: ["git", "log", "--format=%an %s"], cwd: demo },
+    );
+    await ended(id);
+    const [made, read, outside, add, commit, log] = outputs(id);
+    expect(made).toBe("Exit code 0.\nmade\n");
+    expect(read).toStartWith("Exit code 1.");
+    expect(read).not.toContain("private words");
+    expect([outside!.startsWith("Exit code 0."), existsSync(join(home, "new.txt"))]).toStrictEqual([false, false]);
+    expect([add, commit, log]).toStrictEqual(["Exit code 0.\nIt wrote nothing.", "Exit code 0.\nIt wrote nothing.", "Exit code 0.\nTest Person first\n"]);
+    expect(existsSync(join(data, "task-work", id))).toBe(false);
+  }, 30_000);
+
+  test("Stop ends a command and what it started", async () => {
+    const id = begin({ argv: sh("sleep 60 & echo $! > pid; wait"), cwd: demo });
+    const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("the program to end", () => !alive(pid));
+  }, 30_000);
 });

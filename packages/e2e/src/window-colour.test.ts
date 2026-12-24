@@ -311,6 +311,52 @@ test("first run: Continue without a pick stores no colour and repaints nothing",
   expect(e.callsOf("plugin:event|emit").map((call) => call.args["event"])).not.toContain("appearance-pref");
 }, T);
 
+test("first run: Mix my own fits the window on every screen, and a drag on the field mixes without moving the window", async () => {
+  const { e, widget, next, card } = await toTheColourStep();
+  const height = (): number => {
+    const { value } = e.callsOf("plugin:window|set_size").findLast((call) => call.from === "widget")!.args as { value: { Logical: { height: number } } };
+    return value.Logical.height;
+  };
+  const field = widget.locator(".wc-field");
+  const grain = widget.getByRole("slider", { name: "Grain" });
+  const inWindow = (at: Locator): Promise<boolean> =>
+    at.evaluate((el, windowHeight) => {
+      interface Node { contains(other: unknown): boolean; getBoundingClientRect(): { x: number; width: number; bottom: number } }
+      const node = el as unknown as Node;
+      const { x, width, bottom } = node.getBoundingClientRect();
+      const { document } = globalThis as unknown as { document: { elementFromPoint(x: number, y: number): unknown } };
+      return bottom <= windowHeight && node.contains(document.elementFromPoint(x + width / 2, bottom - 2));
+    }, height());
+
+  await widget.setViewportSize({ width: 520, height: 875 });
+  await widget.getByRole("button", { name: "Mix my own" }).click();
+  await settled(widget);
+  await waitFor("the window as high as the card", async () => (await Promise.all([widget.locator(".ob-skip"), field, grain, next].map(inWindow))).every(Boolean) || undefined);
+
+  const box = (await field.boundingBox())!;
+  await widget.mouse.move(box.x + 60, box.y + 60);
+  await widget.mouse.down();
+  await widget.mouse.move(box.x + 60, box.y + 20, { steps: 4 });
+  const seen = await background(card);
+  await widget.mouse.move(box.x + 380, box.y + 20, { steps: 4 });
+  await widget.mouse.up();
+  await settled(widget);
+  expect(await background(card)).not.toBe(seen);
+  const dot = (await widget.getByRole("slider", { name: "Colour 1, use arrow keys" }).boundingBox())!;
+  const now = (await field.boundingBox())!;
+  expect(dot.x + dot.width / 2 - now.x).toBeGreaterThan(300);
+  expect(e.callsOf("plugin:window|outer_position").filter((call) => call.from === "widget")).toEqual([]);
+
+  await widget.setViewportSize({ width: 520, height: 560 });
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await waitFor("Continue in the smaller window", async () => (height() <= 560 && (await inWindow(next))) || undefined);
+  expect(await inWindow(grain)).toBe(false);
+  await grain.scrollIntoViewIfNeeded();
+  await grain.press("ArrowRight");
+  await settled(widget);
+  expect([await inWindow(grain), await inWindow(next)]).toEqual([true, true]);
+}, T);
+
 interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }
 const at = (page: Page, x: number, y: number): Promise<"drags" | "page"> =>
   page.evaluate(([left, top]) => {

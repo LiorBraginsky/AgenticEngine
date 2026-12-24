@@ -479,6 +479,9 @@ html, body {
 .ob-color .wc-preset { width: 38px; height: 38px; }
 .ob-color .wc-field { height: 120px; }
 .ob-more.ds-btn { align-self: center; padding: 0 12px; color: var(--ds-text-2); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.ob-scrolls { overflow-y: auto; scrollbar-width: thin; }
+.ob-scrolls > * { flex: none; }
+.ob-scrolls > :first-child { margin-top: 0; }
 
 .ob-provs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ob-prov {

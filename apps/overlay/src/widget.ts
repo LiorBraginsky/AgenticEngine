@@ -168,6 +168,7 @@ const drawConversation = (turns: readonly Turn[]): void => renderConversation(co
 
 const WIDGET_WIDTH_LOGICAL = 360;
 const ONBOARDING_WIDTH_LOGICAL = 520;
+const ONBOARDING_TOP = 0.18;
 const widgetWidth = (): number => (currentMode === "onboarding" ? ONBOARDING_WIDTH_LOGICAL : WIDGET_WIDTH_LOGICAL);
 
 function resizeToContent(): void {
@@ -176,6 +177,7 @@ function resizeToContent(): void {
     const HOST_SHELL_PX = 24;
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
+    const stepEl = content.querySelector<HTMLElement>(".ob-body");
     const stripPx = (strip.hidden ? 0 : Math.ceil(strip.getBoundingClientRect().height) + 8) + Math.ceil(requireEl("rule-notes-root").getBoundingClientRect().height);
 
     let fullContent: number;
@@ -183,16 +185,21 @@ function resizeToContent(): void {
       contentEl.style.maxHeight = "";
       fullContent = contentEl.scrollHeight + TEXT_CARD_CHROME_PX + HOST_SHELL_PX + stripPx;
     } else {
-      fullContent = host.scrollHeight + HOST_SHELL_PX;
+      const scrolledAway = stepEl?.classList.contains("ob-scrolls") === true ? stepEl.scrollHeight - stepEl.clientHeight : 0;
+      fullContent = host.scrollHeight + HOST_SHELL_PX + scrolledAway;
     }
 
     const screenH = window.screen.availHeight || window.innerHeight || 800;
-    const h = clampWidgetHeight(fullContent, screenH);
+    const h = clampWidgetHeight(fullContent, screenH, currentMode === "onboarding" ? 1 - ONBOARDING_TOP : undefined);
     background(getCurrentWindow().setSize(new LogicalSize(widgetWidth(), h)), "widget");
 
     if (contentEl !== null && fullContent > h) {
       const scrollArea = h - TEXT_CARD_CHROME_PX - HOST_SHELL_PX - stripPx;
       contentEl.style.maxHeight = `${Math.max(scrollArea, 0)}px`;
+    }
+    if (stepEl !== null) {
+      stepEl.style.maxHeight = fullContent > h ? `${stepEl.scrollHeight - (fullContent - h)}px` : "";
+      stepEl.classList.toggle("ob-scrolls", fullContent > h);
     }
   });
 }
@@ -519,7 +526,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     if (monitor !== null) {
       const sf = monitor.scaleFactor;
       const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - ONBOARDING_WIDTH_LOGICAL) / 2;
-      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * 0.18;
+      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * ONBOARDING_TOP;
       await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
     }
   } catch {

@@ -2,8 +2,8 @@ export const WIDGET_MIN_HEIGHT = 64;
 
 export const MAX_HEIGHT_FRACTION = 0.65;
 
-export function clampWidgetHeight(contentHeight: number, screenHeight: number): number {
-  const ceiling = Math.floor(screenHeight * MAX_HEIGHT_FRACTION);
+export function clampWidgetHeight(contentHeight: number, screenHeight: number, share = MAX_HEIGHT_FRACTION): number {
+  const ceiling = Math.floor(screenHeight * share);
   return Math.min(Math.max(contentHeight, WIDGET_MIN_HEIGHT), ceiling);
 }
 

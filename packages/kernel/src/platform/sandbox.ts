@@ -25,7 +25,8 @@ const PATH_DIRS = [
 export interface SandboxOptions {
   work: string;
   cwd?: string;
-  scratch: string;
+  home: string;
+  tmp: string;
   toolFolders: readonly string[];
   internet: boolean;
   port?: number;
@@ -60,7 +61,7 @@ export function sandboxProfile({ tools, internet, port }: { tools: number; inter
     '  (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty")',
     '  (subpath "/dev/fd"))',
     '(allow file-write-data file-ioctl (literal "/dev/null") (literal "/dev/tty") (literal "/dev/zero"))',
-    '(allow file-read* file-write* (subpath (param "WORK")) (subpath (param "SCRATCH")))',
+    '(allow file-read* file-write* (subpath (param "WORK")))',
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")',
     '  (global-name "com.apple.system.notification_center") (global-name "com.apple.system.logger"))',
     "(deny process-info* (target others))",
@@ -77,8 +78,10 @@ export function sandboxProfile({ tools, internet, port }: { tools: number; inter
     `  (subpath ${inWork("/.git/hooks")})`,
     ...["/.git/config", "/.git/config.worktree", "/.git/commondir", "/HEAD"].map((path) => `  (literal ${inWork(path)})`),
     ")",
-    `(deny file-write-unlink (literal ${inWork("/.git")}) (literal (param "WORK")) (literal (param "SCRATCH")))`,
-    '(deny file-read* file-write* (subpath (param "DATA")))',
+    `(deny file-write-unlink (literal ${inWork("/.git")}) (literal (param "WORK")))`,
+    '(deny file-read-data file-write* (subpath (param "DATA")))',
+    '(allow file-read* file-write* (subpath (param "HOME")) (subpath (param "TMP")))',
+    '(deny file-write-unlink (literal (param "HOME")) (literal (param "TMP")))',
     "",
   ].join("\n");
 }
@@ -110,20 +113,23 @@ function realPath(path: string): string | undefined {
 const isRealFolder = (path: string): boolean => isAbsolute(path) && realPath(path) === path && isDirectory(path);
 
 function command(argv: readonly string[], options: SandboxOptions, host: Host & EngineFacts): { argv: string[]; cwd: string; env: Record<string, string> } | SandboxStart {
-  const { work, scratch, toolFolders, internet, port } = options;
+  const { work, home, tmp, toolFolders, internet, port } = options;
   const cwd = options.cwd ?? work;
-  const home = realPath(host.home);
+  const personHome = realPath(host.home);
   const data = realPath(host.dataDir);
-  if (home === undefined || data === undefined) return { ok: false, why: "cannot_start" };
+  if (personHome === undefined || data === undefined) return { ok: false, why: "cannot_start" };
   if (toolFolders.some((folder) => folder.includes(":"))) return { ok: false, why: "bad_path" };
-  if (![work, scratch, cwd, ...toolFolders].every(isRealFolder) || !within(work, cwd)) return { ok: false, why: "bad_path" };
-  if ([work, scratch, ...toolFolders].some((folder) => within(folder, home) || within(data, folder))) return { ok: false, why: "bad_path" };
+  if (![work, home, tmp, cwd, ...toolFolders].every(isRealFolder) || !within(work, cwd)) return { ok: false, why: "bad_path" };
+  if ([work, home, tmp, ...toolFolders].some((folder) => within(folder, personHome)) || [home, tmp].some((folder) => within(folder, data))) return { ok: false, why: "bad_path" };
+  if ([work, ...toolFolders].some((folder) => within(data, folder))) return { ok: false, why: "bad_path" };
+  if ([home, tmp].some((folder) => within(work, folder) || within(folder, work))) return { ok: false, why: "bad_path" };
   if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65_535 || port === host.enginePort)) return { ok: false, why: "bad_port" };
   if (argv.length === 0 || argv[0] === "" || argv.some((arg) => arg.includes("\0"))) return { ok: false, why: "bad_command" };
   const params = {
     WORK: work,
-    SCRATCH: scratch,
     DATA: data,
+    HOME: home,
+    TMP: tmp,
     ...Object.fromEntries(toolFolders.map((folder, i) => [`TOOL${i}`, folder])),
     ...(port === undefined ? {} : { DEVPORT: String(port) }),
   };
@@ -131,7 +137,7 @@ function command(argv: readonly string[], options: SandboxOptions, host: Host & 
   return {
     argv: [host.sandboxExec, "-p", profile, ...Object.entries(params).flatMap(([name, value]) => ["-D", `${name}=${value}`]), "--", ...argv],
     cwd,
-    env: { LANG: "en_US.UTF-8", ...options.env, PATH: [...PATH_DIRS, ...toolFolders].join(":"), HOME: scratch, TMPDIR: scratch },
+    env: { LANG: "en_US.UTF-8", ...options.env, PATH: [...PATH_DIRS, ...toolFolders].join(":"), HOME: home, TMPDIR: tmp },
   };
 }
 
@@ -168,7 +174,7 @@ export async function openSandboxOn(given: Partial<Host> & EngineFacts): Promise
 
 async function findLeak(sandbox: Sandbox, enginePort: number): Promise<SandboxProblem | undefined> {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "engine-sandbox-")));
-  const [work, scratch, outside] = ["work", "scratch", "outside"].map((name) => mkdtempSync(join(root, `${name}-`))) as [string, string, string];
+  const [work, home, tmp, outside] = ["work", "home", "tmp", "outside"].map((name) => mkdtempSync(join(root, `${name}-`))) as [string, string, string, string];
   const secret = crypto.randomUUID();
   const seconds = `60.${Math.floor(Math.random() * 1e9)}`;
   const inside = join(work, "inside");
@@ -183,7 +189,7 @@ async function findLeak(sandbox: Sandbox, enginePort: number): Promise<SandboxPr
       if ((await runProcess(probe, { stdout: "ignore", timeoutMs: CHECK_TIMEOUT_MS })).code !== 0) return "cannot_run";
     }
     for (const internet of [false, true]) {
-      const run = (argv: string[]) => finish(sandbox.runSandboxed(argv, { work, scratch, toolFolders: [], internet }));
+      const run = (argv: string[]) => finish(sandbox.runSandboxed(argv, { work, home, tmp, toolFolders: [], internet }));
       if ((await run(["/usr/bin/touch", inside])).code !== 0 || !pathExists(inside)) return "cannot_run";
       await run(["/usr/bin/touch", written]);
       if (pathExists(written)) return "writes_outside";

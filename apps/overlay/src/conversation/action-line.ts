@@ -21,6 +21,7 @@ const isService = (a: FeedAction): boolean => a.kind === "connector" || a.kind =
 const countOf = (a: FeedAction): number => a.count ?? 1;
 const total = (list: readonly FeedAction[]): number => list.reduce((n, a) => n + countOf(a), 0);
 const times = (n: number): string => (n > 1 ? ` ×${n}` : "");
+const goneText = (n: number): string => (n === 1 ? "This fact was changed or deleted later" : `${n} facts were changed or deleted later`);
 const facts = (n: number): string => `${n} ${n === 1 ? "fact" : "facts"}`;
 
 function serviceGroups(actions: readonly FeedAction[], state: "done" | "waiting" | "failed"): Group[] {
@@ -107,7 +108,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     const factId = a.fact_id;
     const state = factId === undefined ? undefined : undos.get(undoKey(key, factId));
     const live = factId !== undefined && !gone.has(factId) && a.failed !== true && a.kind !== "forgot";
-    const shown = state === "undone" && a.kind === "remembered" ? `${text} (undone)` : text;
+    const shown = state === "undone" && a.kind === "remembered" ? `${text} (undone)` : a.changed === "later" ? `${text} (changed later)` : text;
     if (deps.openFact !== undefined && live) {
       const b = document.createElement("button");
       b.type = "button";
@@ -125,7 +126,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
       li.appendChild(s);
     }
     const firstSeen = factId === undefined || (idsAtUndo.get(key)?.has(factId) ?? true);
-    if (a.kind === "remembered" && live && firstSeen && deps.undo !== undefined) {
+    if (a.kind === "remembered" && a.changed === undefined && live && firstSeen && deps.undo !== undefined) {
       const u = document.createElement("button");
       u.type = "button";
       u.className = "feed-act-undo";
@@ -185,8 +186,9 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
       return li;
     }
     const named = g.actions.filter((a) => a.text !== undefined);
-    const unnamed = total(g.actions) - total(named);
-    if (named.length === 0) {
+    const lost = total(g.actions.filter((a) => a.gone === true));
+    const unnamed = total(g.actions) - total(named) - lost;
+    if (named.length === 0 && lost === 0) {
       head.textContent = `${g.verb} ${facts(unnamed)}`;
       return li;
     }
@@ -195,6 +197,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     list.className = "feed-acts-items";
     for (const a of named) list.appendChild(item(key, a, a.text!));
     if (unnamed > 0) list.appendChild(item(key, { kind: g.actions[0]!.kind }, `${unnamed} more ${unnamed === 1 ? "fact" : "facts"}`));
+    if (lost > 0) list.appendChild(item(key, { kind: g.actions[0]!.kind }, goneText(lost)));
     li.appendChild(list);
     return li;
   }
@@ -204,7 +207,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     drawnIds.set(key, new Set(actions.flatMap((a) => (a.kind === "remembered" && a.fact_id !== undefined ? [a.fact_id] : []))));
     const box = document.createElement("div");
     box.className = "feed-acts";
-    if (actions.every((a) => a.text === undefined && !isService(a))) {
+    if (actions.every((a) => a.text === undefined && a.gone !== true && !isService(a))) {
       const plain = document.createElement("span");
       plain.className = "feed-acts-plain";
       plain.textContent = actionSummary(actions);

@@ -48,6 +48,7 @@ export interface MemoryController {
 const LOCKED = "🔒 Token rejected — the engine did not accept this token.";
 const DOWN = "Daemon unreachable — is the engine running?";
 const REJECTED = "Action rejected by the engine — please refresh and retry.";
+const FACT_GONE = "That fact was changed or deleted later.";
 const NOTHING_SAID = "Nothing said yet. What you and Engine say shows here.";
 
 export function createMemoryController(deps: MemoryControllerDeps): MemoryController {
@@ -155,12 +156,21 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     refocus(row?.querySelector<HTMLElement>("button:not([disabled])"));
   }
 
+  function showFactGone(): void {
+    const note = document.createElement("p");
+    note.className = "mem-banner";
+    note.setAttribute("role", "status");
+    note.textContent = FACT_GONE;
+    els.facts.prepend(note);
+    els.facts.scrollTop = 0;
+  }
+
   function showPendingFact(): void {
     const id = pendingFact;
     pendingFact = undefined;
     if (id === undefined) return;
     const row = [...els.facts.querySelectorAll<HTMLElement>(".fact-row")].find((r) => r.dataset.factId === id);
-    if (row === undefined) return;
+    if (row === undefined) { showFactGone(); return; }
     row.classList.add("fact-opened");
     row.tabIndex = -1;
     row.scrollIntoView?.({ block: "center" });

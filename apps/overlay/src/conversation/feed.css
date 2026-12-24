@@ -46,6 +46,16 @@
   text-align: center;
 }
 .feed-marker::before, .feed-marker::after { content: ""; flex: 1; border-top: 1px solid var(--ds-line); }
+.feed-open {
+  margin-left: 30px;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-2);
+  font: 500 var(--ds-text-small)/1.3 var(--ds-font);
+  text-align: left;
+}
+.feed-open:hover { color: var(--ds-text); text-decoration: underline; }
 .feed-row.feed-forgotten-run { align-items: center; }
 .feed-forgotten-run .feed-forgotten { padding: 0; border: 0; font: italic 400 var(--ds-text-small)/1.3 var(--ds-font); }
 .feed-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 30px; min-width: 0; max-width: 100%; }
@@ -98,7 +108,7 @@
   text-align: left;
   cursor: default;
 }
-.feed-act-fact { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); }
+.feed-act-fact { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-undo { color: var(--ds-accent); font-weight: 500; }
 .feed-act-link { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-fact:hover, .feed-act-link:hover, .feed-act-undo:hover { background: var(--ds-sel); }

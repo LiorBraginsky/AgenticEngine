@@ -3,7 +3,7 @@ import type { Envelope } from "@agentic/protocol";
 
 export type ReplyTextEvent =
   | { type: "delta"; text: string }
-  | { type: "round_end"; toolUse: boolean; tools?: string[] }
+  | { type: "round_end"; toolUse: boolean; tools?: string[]; unsaved?: true }
   | { type: "done" };
 
 export type { SessionMessage, TurnAction, TurnActionOutcome };

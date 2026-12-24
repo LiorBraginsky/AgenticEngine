@@ -54,6 +54,7 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
+        .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .resizable(false)
         .shadow(false)

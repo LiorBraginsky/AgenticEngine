@@ -54,7 +54,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   }
   if (item.action) {
     const a = item.action;
-    const act = button(a.kind === "start_ritual" ? "Start" : "Open", {
+    const act = button(a.kind === "start_ritual" ? "Start" : a.kind === "open_task" ? "Open task" : "Open", {
       kind: "primary",
       onClick: () => {
         act.disabled = true;
@@ -65,7 +65,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
           }
           else {
             act.disabled = false;
-            say("Couldn't start it.");
+            say(a.kind === "start_ritual" ? "Couldn't start it." : "Couldn't open it.");
           }
         }), "proactive/card");
       },

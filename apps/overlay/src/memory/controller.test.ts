@@ -474,6 +474,11 @@ test("hosted in a window (no onExit): home has no Back and Esc there does nothin
   await settle();
   expect(c2.view()).toBe("facts");
   expect(els2.facts.querySelector(".fact-opened .fact-text")?.textContent).toBe("Lives in Kyiv");
+  c2.openFact("F-gone");
+  await settle();
+  expect(els2.facts.querySelector(".fact-opened")).toBeNull();
+  expect(els2.facts.querySelector('[role="status"]')?.textContent).toBe("That fact was changed or deleted later.");
+  expect(els2.facts.querySelectorAll(".fact-row")).toHaveLength(2);
 });
 
 test("the window page hosts the same views, scoped: memory.html's shell is a .mem-root and memory.css takes the scoped views", () => {

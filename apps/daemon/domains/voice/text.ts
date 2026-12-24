@@ -99,11 +99,16 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
 export function openingLang(opening: string, next: readonly string[], known: readonly SpokenLang[]): SpokenLang | undefined {
   const possible = possibleLangs(opening, known);
   if (possible.length < 2) return identifyLang(opening, known);
-  for (const text of next) {
-    const told = letters(text).length > 0 ? possibleLangs(text, known) : [];
-    if (told.length === 1 && possible.includes(told[0]!)) return told[0]!;
-  }
-  return undefined;
+  return next.map((text) => toldLang(text, known)).find((l) => l !== undefined && possible.includes(l));
+}
+
+export function awaitsLang(opening: string, next: string, known: readonly SpokenLang[]): boolean {
+  return possibleLangs(opening, known).length > 1 && toldLang(next, known) === undefined;
+}
+
+function toldLang(text: string, known: readonly SpokenLang[]): SpokenLang | undefined {
+  const possible = letters(text).length > 0 ? possibleLangs(text, known) : [];
+  return possible.length === 1 ? possible[0] : undefined;
 }
 
 function possibleLangs(text: string, known: readonly SpokenLang[]): SpokenLang[] {

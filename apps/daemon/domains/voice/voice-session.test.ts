@@ -636,6 +636,14 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
   });
 
+  test("an opening is not held once the next words are clearly in a language it cannot be", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    tap.publish("o1", { type: "delta", text: "Готово. Claude Code finished the refactor and " });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Готово."]);
+  });
+
   test("an opening that nothing explains is spoken when its round ends", async () => {
     const tap = new ReplyTap();
     const t = await openedInRussian(tap);

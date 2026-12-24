@@ -10,7 +10,7 @@ import {
 } from "@agentic/voice-wire";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
-import { activityLabel, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
@@ -404,7 +404,7 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && !openingLang(opening, [next], [...this.langs, ...this.added])), unsubscribe: () => undefined, dead: false };
+    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.langs, ...this.added])), unsubscribe: () => undefined, dead: false };
     this.link = link;
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }

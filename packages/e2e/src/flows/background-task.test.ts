@@ -1,0 +1,137 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { Outbox, TasksReply, TaskViewReply, type TaskRow } from "../../../contracts/src/index.js";
+import { openDb } from "../../../kernel/src/index.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
+import { Installation, localModelSettings, waitFor, type Daemon } from "../safety-net/harness.js";
+import { McpServer } from "../safety-net/mcp-server.js";
+import { ScriptedModel, type ModelReply, type SeenRequest } from "../safety-net/scripted-model.js";
+
+const REPORT = "Bear is cheaper. https://bear.example/";
+const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read"];
+
+const isTask = (req: SeenRequest): boolean => req.messages[0]!.content.startsWith("You are doing one background task");
+
+function brain(req: SeenRequest): ModelReply {
+  const last = req.messages.at(-1)!;
+  if (isTask(req)) return last.role === "tool" ? { text: "Bear is cheaper. The report is in ~/Documents/report.md." } : { toolCalls: [{ name: "write_file", arguments: { path: "~/Documents/report.md", content: REPORT } }] };
+  const asked = req.messages.findLast((m) => m.role === "user")!.content;
+  const done = req.messages.slice(req.messages.findLastIndex((m) => m.role === "user")).filter((m) => m.role === "tool").length;
+  const steps: ModelReply[] = [];
+  const lookUp = req.tools.find((t) => t.name.endsWith("look_up"));
+  if (asked.includes("notebook") && lookUp) steps.push({ toolCalls: [{ name: lookUp.name, arguments: { topic: "apps" } }] });
+  if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: "Compare two note apps and save a report." } }] });
+  if (asked.includes("result")) steps.push({ toolCalls: [{ name: "task_read", arguments: { task: "Compare in the background" } }] });
+  return steps[done] ?? { text: last.role === "tool" ? `Tool said: ${last.content}` : "ok" };
+}
+
+let model: ScriptedModel;
+let mcp: McpServer;
+let inst: Installation;
+let d: Daemon;
+
+beforeAll(async () => {
+  model = new ScriptedModel(brain);
+  mcp = new McpServer();
+  inst = new Installation({
+    settings: localModelSettings(model.baseUrl),
+    connectors: {
+      version: 1,
+      connectors: [{ id: "notebook", name: "Notebook", enabled: true, source: "manual", transport: { type: "http", url: mcp.url, headers: {} }, tools: {} }],
+    },
+  });
+  mkdirSync(join(inst.home, "Documents"));
+  d = await inst.start();
+  await waitFor("the connector to be ready", async () => {
+    const r = await d.api<{ connectors: { status: string }[] }>("GET", "/connectors");
+    return r.body.connectors[0]?.status === "ready";
+  }, 15_000);
+}, 40_000);
+
+afterAll(async () => {
+  await inst?.dispose();
+  await model?.stop();
+  await mcp?.stop();
+});
+
+async function say(...texts: string[]): Promise<string> {
+  const main = await d.openMain();
+  try {
+    let answer = "";
+    for (const text of texts) answer = (await main.turn(text)).text;
+    return answer;
+  } finally {
+    await main.close();
+  }
+}
+
+const rows = async (): Promise<TaskRow[]> => TasksReply.parse((await d.api("GET", "/tasks")).body).tasks;
+const rowWhen = (title: string, status: TaskRow["status"]): Promise<TaskRow> =>
+  waitFor(`"${title}" to be ${status}`, async () => (await rows()).find((t) => t.title === title && t.status === status));
+const answerCard = async ({ id, card }: TaskRow, answer: string): Promise<number> => (await d.api("POST", `/tasks/${id}/answer`, { n: card!.n, hash: card!.hash, answer })).status;
+const news = async (): Promise<string[]> => Outbox.parse((await d.api("GET", "/proactive?after=0")).body).items.map((i) => i.text);
+
+test("a task asked for in the conversation saves its file after the person's yes, also over a restart", async () => {
+  const title = "Compare in the background";
+  const file = join(realpathSync(inst.home), "Documents/report.md");
+  expect(await say(title)).toContain('"state":"working"');
+
+  const waiting = await rowWhen(title, "waiting");
+  expect(waiting.card!.ask).toStrictEqual({ kind: "file", path: file, exists: false, cloud: false, content: { text: REPORT, truncated: false } });
+  expect(await news()).toStrictEqual([`“${title}” needs your answer`]);
+  await say("hello there");
+  expect(requestOfTurn(model.requests, "hello there").messages[0]!.content).toContain(`"${title}": waiting for the user's answer on its card`);
+
+  d = await inst.restart();
+  expect(existsSync(file)).toBe(false);
+  expect((await rowWhen(title, "waiting")).card).toStrictEqual(waiting.card);
+  expect(await answerCard(waiting, "once")).toBe(200);
+
+  const done = await rowWhen(title, "done");
+  expect(readFileSync(file, "utf8")).toBe(REPORT);
+  expect(done.resultLine).toBe("Bear is cheaper. The report is in ~/Documents/report.md.");
+  expect(await news()).toStrictEqual([`“${title}” is ready`]);
+  const view = TaskViewReply.parse((await d.api("GET", `/tasks/${done.id}`)).body);
+  expect(view.steps.map((s) => s.tool ?? s.kind)).toStrictEqual(["user", "model", "write_file", "model"]);
+
+  expect(await say("What is the result?")).toContain("Bear is cheaper.");
+  expect(requestOfTurn(model.requests, "What is the result?").messages[0]!.content).not.toContain("Open background tasks");
+}, 60_000);
+
+test("a task's model sees only the brief and the task's own tools", () => {
+  const seen = model.requests.find(isTask)!;
+  expect(seen.messages.slice(1).map((m) => m.content)).toStrictEqual(["Compare two note apps and save a report."]);
+  expect(seen.messages[0]!.content).not.toContain("remember");
+  expect(seen.tools.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page"]);
+});
+
+test.each([
+  ["in the same turn", ["Read my notebook, then compare in the background"]],
+  ["in the turn before", ["Read my notebook", "ok, do it in the background"]],
+])("a task asked for after outside text %s runs nothing before the person's yes", async (_when, said) => {
+  const before = model.requests.filter(isTask).length;
+  expect(await say("hello", ...said)).toContain("waiting for the user's answer on its card");
+  const waiting = await rowWhen(said.at(-1)!, "waiting");
+  expect(waiting.card!.ask).toStrictEqual({ kind: "start", starts: "task", text: "Compare two note apps and save a report.", folder: null });
+  expect(await answerCard(waiting, "deny")).toBe(200);
+  await rowWhen(waiting.title, "stopped");
+  expect(model.requests.filter(isTask)).toHaveLength(before);
+}, 30_000);
+
+test("the turn after a harmless one starts at once", async () => {
+  expect(await say("Read my notebook", "hello", "again in the background")).toContain('"state":"working"');
+}, 30_000);
+
+test("with a database of a newer Engine there are no task routes, tools or words in the prompt", async () => {
+  await inst.stop();
+  const db = openDb(join(inst.dataDir, "memory.sqlite"));
+  db.exec("PRAGMA user_version = 2");
+  db.close();
+  d = await inst.start();
+  await say("good morning");
+  const last = requestOfTurn(model.requests, "good morning");
+  expect(last.tools.filter((t) => TASK_TOOLS.includes(t.name))).toStrictEqual([]);
+  expect(last.messages[0]!.content).not.toContain("background task");
+  expect((await d.api("GET", "/tasks")).status).toBe(404);
+}, 40_000);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPrivateHost, isPublicIp, pageAddress } from "./addresses.js";
+import { addressesIn, isPrivateHost, isPublicIp, pageAddress } from "./addresses.js";
 import { decide } from "./decide.js";
 import { act, past, situation, verdict, verdictOf } from "./decide-fixtures.js";
 import type { TaskStep } from "./store.js";
@@ -128,4 +128,26 @@ describe("private addresses", () => {
   test("only web pages have an address", () => {
     expect(["file:///etc/passwd", "ftp://a.example/", "javascript:alert(1)", "data:text/plain,x", "not an address", ""].map(pageAddress)).toStrictEqual(Array.from({ length: 6 }, () => undefined));
   });
+});
+
+test.each([
+  ["look at https://a.example/x?y=1#top.", ["https://a.example/x?y=1"]],
+  ["read example.com, please", ["https://example.com/"]],
+  ["(see http://a.example/wiki/Bun_(food)) now", ["https://a.example/wiki/Bun_(food)"]],
+  ["порівняй сайт.укр і docs.example/ціни!", ["https://xn--80aswg.xn--j1amh/", "https://docs.example/%D1%86%D1%96%D0%BD%D0%B8", "https://docs.example/"]],
+  ["请看https://a.example/b的内容", ["https://a.example/b%E7%9A%84%E5%86%85%E5%AE%B9", "https://a.example/b"]],
+  ["write to me@mail.example or to @some.name", []],
+  ["version 1.2.3, at 10.30, e.g. now... ok", []],
+  ["file:///etc/passwd and javascript:alert(1)", []],
+  ["https://user:pass@a.example/", []],
+  ["", []],
+])("the addresses in the person's words: %s", (words, found) => {
+  expect(addressesIn(words)).toStrictEqual(found);
+});
+
+test("many or odd words are read quickly and give at most 50 addresses", () => {
+  const started = performance.now();
+  expect(addressesIn(Array.from({ length: 200 }, (_, i) => `https://a.example/${i}`).join(" "))).toHaveLength(50);
+  for (const odd of ["a.", "a-", "a.a-", "https://", "x.y(", "x.y/)))"]) addressesIn(odd.repeat(20_000));
+  expect(performance.now() - started).toBeLessThan(2_000);
 });

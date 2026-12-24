@@ -568,13 +568,40 @@ test("the addresses a tool found are kept beside its text", async () => {
   expect(kept.text).toEndWith("[the last 10000 characters were not kept]");
 });
 
-test("words that need a card and have none yet fail the task instead of reaching the model", async () => {
-  const t = setup([]);
-  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "brief" }, t.clock());
-  t.store.addStep(id, { kind: "user", status: "queued", said: { text: "from a page" } }, t.clock());
+test.each([
+  ["once", { status: "done", result: "did both" }, [{ role: "user", content: "brief" }, { role: "user", content: "from a page" }]],
+  ["deny", { status: "done", result: "did the first" }, [{ role: "user", content: "brief" }]],
+] as const)("in Bypass words after outside text wait for a card, also while a step runs; answered %s", async (answer, end, read) => {
+  let mode: TaskMode = "bypass";
+  const dir = mkdtempSync(join(tmpdir(), "runner-card-"));
+  const db = openDb(join(dir, "memory.sqlite"));
+  closers.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const store = TaskStore.open(db)!;
+  const cards = new Gate({ store, mode: () => mode, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const running = gate();
+  const finish = gate();
+  const slow = tool("read", async () => {
+    running.open();
+    await finish.opened;
+    return { text: "content" };
+  });
+  const t = setup([call("read"), text(end.result)], { store, gate: cards, tools: () => [slow] });
+  const { id } = store.create({ threadId: "th", title: "T" }, { text: "brief" }, 1);
   t.runner.wake(id);
-  expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "crashing" });
-  expect(t.requests).toEqual([]);
+  await running.opened;
+  expect(t.runner.message(id, { text: "from a page" }, true)).toBe(true);
+  expect(store.task(id)!.status).toBe("working");
+  finish.open();
+  await until(() => store.task(id)!.status === "waiting");
+  expect(readStepText(store.step(id, 3)!.output)).toEqual({ text: "content" });
+  expect(t.requests).toHaveLength(1);
+  expect(readAsk(store.step(id, 4)!.ask)!.ask).toEqual({ kind: "start", starts: "message", text: "from a page", folder: null });
+  mode = "auto";
+  expect(cards.answer(id, { n: 4, hash: store.step(id, 4)!.askHash!, answer }, 2)).toEqual({ ok: true });
+  t.runner.wake(id);
+  await until(() => store.task(id)!.status === "done");
+  expect(store.task(id)).toMatchObject(end);
+  expect(t.requests[1]!.messages.filter((m) => m.role === "user")).toEqual([...read]);
 });
 
 test("words that come with a card while the task waits for the local slot are not sent", async () => {

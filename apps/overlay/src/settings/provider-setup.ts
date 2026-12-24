@@ -131,7 +131,7 @@ type Screen =
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
   | { kind: "remote"; vendor: string; models: RemoteModel[]; whole: boolean; error?: string; selected?: string; tools?: boolean }
-  | { kind: "error"; text: string };
+  | { kind: "error"; text: string; retry?: () => void };
 export type ScreenKind = Screen["kind"];
 
 export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string, localServer = LOCAL_ENDPOINT): EngineSettings["models"] {
@@ -184,7 +184,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     return deps.embedded === true ? null : button(text, onClick, "", { "data-action": action });
   }
   const row = (nodes: readonly (Node | null)[]): HTMLElement | null => (nodes.some((n) => n !== null) ? h("div", { className: "row" }, [...nodes]) : null);
-
   const idle = (mine: number): void => {
     if (mine !== run || !busy) return;
     busy = false;
@@ -201,7 +200,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       busy = false;
       if (from.kind === "local") return go({ ...from, error: text, selected: `${localModel ?? ""}@${localServer ?? ""}` });
       if (from.kind === "remote") return go({ ...from, error: text, ...(localModel !== undefined ? { selected: localModel } : {}), ...(tools !== undefined ? { tools } : {}) });
-      go({ kind: "error", text });
+      go({ kind: "error", text, retry: () => background(apply(choice, localModel, localServer, tools), "settings/provider-setup") });
     };
     try {
       go({ kind: "working", text: "Saving…" });
@@ -526,6 +525,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = doneScreen(screen.result);
         break;
       case "error":
+        main = screen.retry ?? null;
         body = present([h("p", { className: "error", text: screen.text }), backButton()]);
         break;
     }

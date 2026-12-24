@@ -259,7 +259,7 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         }
         return true;
       }
-      if (stage === "tiles" && saved) {
+      if (stage === "tiles" && saved && inUse() !== undefined) {
         picked = undefined;
         stage = "summary";
         deps.redraw(".ob-next");

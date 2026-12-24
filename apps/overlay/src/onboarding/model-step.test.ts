@@ -418,3 +418,37 @@ test("tools allowed for a model that left the list are not passed on to another;
   await click('.ml-row[data-model="lab/m5"]');
   expect(box().checked).toBe(true);
 });
+
+test("a server that was stored but whose model was refused can be sent again with Continue", async () => {
+  const v = sampleView();
+  v.settings.endpoints["custom"] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic", tools: false };
+  const e = fakeEngine(v);
+  await open(e.api);
+  await connect("custom");
+  host.querySelector<HTMLInputElement>('[name="custom-model"]')!.value = "m-7";
+  e.refuse.put = true;
+  await click(".ob-next");
+  expect(host.querySelector(".ob-flow .error")!.textContent).toBe("models.brain: bad");
+  expect(next().disabled).toBe(false);
+  e.refuse.put = false;
+  await click(".ob-next");
+  expect(e.puts().at(-1)?.models.brain).toBe("openai-compat:m-7@custom");
+  expect(title()).toBe(LOOK);
+});
+
+test("Back leaves the step when the model saved here is no longer one of the services", async () => {
+  const e = fakeEngine();
+  await open(e.api);
+  await connect("local");
+  await click(".ob-next");
+  await click(".ob-back");
+  const s = e.puts().at(-1)!;
+  await e.api.fetchFn("http://127.0.0.1:7777/settings", { method: "PUT", body: JSON.stringify({ ...s, models: { brain: "openai-compat:x@elsewhere", fast: null, memory: null } }) });
+  e.refuse.put = true;
+  await click('[data-action="change-model"]');
+  await click(".ob-next");
+  await click(".ob-back");
+  expect(title()).toBe("Who should do my thinking?");
+  await click(".ob-back");
+  expect(title()).not.toBe("Who should do my thinking?");
+});

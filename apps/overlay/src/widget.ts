@@ -413,7 +413,7 @@ function completeOnboarding(): void {
   background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
   if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, voiceOff: r.voiceOff, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
   }
 }
 
@@ -434,6 +434,7 @@ async function loadOnboardingSettings(): Promise<void> {
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
+      voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),
     });
@@ -466,7 +467,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     },
     onDone: () => {
       if (currentMode !== "onboarding") return;
-      const way: MainWay = onboarding?.result().usage === "voice" ? "voice" : "keyboard";
+      const way: MainWay = onboarding?.opens() ?? "keyboard";
       completeOnboarding();
       markMemoryAsked(localStorage);
       currentMode = undefined;
@@ -477,8 +478,8 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,
-    onVoice: (voice) => {
-      emitTo("main", EV_USAGE_CHOSEN, { voice }).catch(() => {});
+    onVoice: (voice, way) => {
+      emitTo("main", EV_USAGE_CHOSEN, { ...way, voice }).catch(() => {});
     },
   });
   background(loadOnboardingSettings(), "widget");

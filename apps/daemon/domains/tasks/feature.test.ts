@@ -39,6 +39,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
   const requests: ModelRequest[] = [];
   const lists: (string | undefined)[] = [];
   const calls: string[] = [];
+  const awake = { wanted: true, held: 0 };
   const client: ModelClient = {
     ref: { provider: "fake", model: "m", local: true },
     capabilities: { tools: true, streaming: true, promptCaching: false },
@@ -57,6 +58,15 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     knowsModel: () => false,
     toolSupport: () => Promise.resolve("no"),
     spent: () => ({ usd: null, unknown: 0 }),
+    keepAwake: {
+      wanted: () => awake.wanted,
+      platform: "darwin",
+      start: () => {
+        awake.held += 1;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        return { exited: promise, kill: () => { awake.held -= 1; resolve(); } };
+      },
+    },
     planConsent: () => undefined,
     savePlanConsent: () => false,
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
@@ -92,7 +102,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     return (await handle(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) }), { params: { id }, url: new URL("http://127.0.0.1/") })).status;
   };
   const offered = (i: number): string[] => requests.map((r) => r.tools!.map((t) => t.name).filter((n) => n.startsWith("mail__")))[i]!;
-  return { id, db, store, tasks, requests, lists, calls, until, post, offered, ended: () => until("the end", () => store.task(id)!.status !== "working") };
+  return { id, db, store, tasks, awake, requests, lists, calls, until, post, offered, ended: () => until("the end", () => store.task(id)!.status !== "working") };
 }
 
 test("a local model is told which connector tools did not fit; it may call one, and the person's words or a use bring one in", async () => {
@@ -149,4 +159,24 @@ test("a removed connector closes the card about it", async () => {
   await t.until("the end", () => t.store.task(t.id)!.status === "done");
   expect(await t.post("tasks.answer", { n: 3, hash, answer: "once" })).toBe(409);
   expect(t.calls).toStrictEqual([]);
+});
+
+test("the Mac is held awake while a task works; the setting counts at once, and the end of the work or of Engine lets go", async () => {
+  const sending = Promise.withResolvers<{ sent: true; text: string; isError: false }>();
+  const t = setup([use("mail__alpha"), say("done")], "send", { call: () => sending.promise });
+  expect(t.awake.held).toBe(1);
+  t.awake.wanted = false;
+  t.tasks.settingsChanged();
+  expect(t.awake.held).toBe(0);
+  t.awake.wanted = true;
+  t.tasks.settingsChanged();
+  expect(t.awake.held).toBe(1);
+  sending.resolve({ sent: true, text: "sent", isError: false });
+  await t.until("let go", () => t.awake.held === 0);
+  expect(t.store.task(t.id)!.status).toBe("done");
+
+  const left = setup([use("mail__alpha")], "send", { call: () => new Promise(() => {}) });
+  expect(left.awake.held).toBe(1);
+  void left.tasks.stop();
+  expect(left.awake.held).toBe(0);
 });

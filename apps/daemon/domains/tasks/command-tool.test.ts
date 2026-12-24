@@ -54,6 +54,7 @@ function engine(): Tasks {
     knowsModel: () => false,
     spent: () => ({ usd: 0, unknown: 0 }),
     openSandbox: () => Promise.resolve(door),
+    keepAwake: { wanted: () => false },
     proactivity: () => ({ offer: () => Promise.resolve({ accepted: false }) }) as never,
   })!;
 }

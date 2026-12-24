@@ -47,7 +47,7 @@ export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
 export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic, type PathEntry } from "./platform/files.js";
 export { deleteUserFile, listFolder, readUserFile, replaceUserFile, type FolderEntry, type UserFile } from "./platform/user-files.js";
 export { DownloadError, downloadToFile, listFiles, removeFile, type DownloadOptions } from "./platform/download.js";
-export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./platform/host.js";
+export { homeDir, hostEnv, hostExecPath, hostPlatform, ownProcessId, parentProcessId, tempDir } from "./platform/host.js";
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
 export {

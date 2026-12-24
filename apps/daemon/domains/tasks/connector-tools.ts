@@ -75,6 +75,6 @@ export function fittingTools(tools: readonly TaskTool[], text: string, used: Rea
   return tools.filter((tool) => chosen.has(tool));
 }
 
-export async function connectorTools(port: ConnectorsPort, signal: AbortSignal): Promise<TaskTool[]> {
-  return (await port.list(signal)).map((listed) => connectorTool(port, listed));
+export async function connectorTools(port: ConnectorsPort, signal: AbortSignal, forCall?: string): Promise<TaskTool[]> {
+  return (await port.list(signal, forCall)).map((listed) => connectorTool(port, listed));
 }

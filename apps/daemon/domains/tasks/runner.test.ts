@@ -715,7 +715,7 @@ test("a tool that throws or does not exist gives the model an answer, not a brok
   const t = setup([call("read"), call("made_up"), text("the report")], { tools: () => [broken] });
   const id = t.start();
   expect((await t.settled(id)).status).toBe("done");
-  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", "There is no tool named made_up now."]);
+  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", expect.stringContaining("There is no tool named made_up now.")]);
 });
 
 test("a step whose tool is away waits with the person's answer kept, and runs when the tool is back", async () => {
@@ -736,8 +736,26 @@ test("a tool that stays away is given up, and the model hears it", async () => {
   const t = setup([call("read"), text("the report")], { tools: () => [], toolAway: () => true });
   const id = t.start();
   expect((await t.settled(id)).status).toBe("done");
-  expect(t.output(id, 3)).toBe("There is no tool named read now.");
-  expect(t.naps.length).toBeGreaterThan(4);
+  expect(t.output(id, 3)).toStartWith("There is no tool named read now.");
+  expect(t.naps.reduce((a, b) => a + b, 0)).toBe(5_000 + 30_000 + 120_000 + 600_000 + 600_000);
+});
+
+test("after giving up on a tool its next queued call does not wait again, and a running tool shows no pause", async () => {
+  const both: ModelEvent[] = [...call("gone").slice(0, 1), ...call("gone")];
+  const t = setup([both, text("the report")], { tools: () => [], toolAway: () => true });
+  const id = t.start();
+  await t.settled(id);
+  expect(t.naps.reduce((a, b) => a + b, 0)).toBe(1_355_000);
+
+  const seen: unknown[] = [];
+  const back = tool("read", () => {
+    seen.push(late.store.task(lateId)!.retryAt, late.runner.pausedBy(lateId), late.runner.resume(lateId));
+    return Promise.resolve({ text: "ok" });
+  });
+  const late = setup([call("read"), text("the report")], { tools: () => (late.naps.length === 0 ? [] : [back]), toolAway: () => true });
+  const lateId = late.start();
+  expect((await late.settled(lateId)).status).toBe("done");
+  expect(seen).toStrictEqual([null, null, false]);
 });
 
 test("a model not yet asked about tools is asked: no answer pauses the task, only a no fails it", async () => {

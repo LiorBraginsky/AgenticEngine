@@ -46,6 +46,7 @@ export class TaskRunner {
   private readonly pauses = new Map<string, { by: TaskPause; count: number }>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly gaveUpTool = new Set<string>();
   private closed = false;
 
   constructor(private readonly opts: TaskRunnerOptions) {
@@ -111,6 +112,7 @@ export class TaskRunner {
 
   private cancel(taskId: string): void {
     this.pauses.delete(taskId);
+    this.gaveUpTool.delete(taskId);
     this.runs.get(taskId)?.abort.abort();
   }
 
@@ -171,8 +173,10 @@ export class TaskRunner {
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
     const tool = (await this.opts.tools(task, signal, step.name ?? "")).find((t) => t.def.name === step.name);
     if (signal.aborted) return false;
-    const waits = this.pauses.get(task.id)?.count ?? 0;
-    if (tool === undefined && waits < MAX_WAITS_FOR_TOOL && this.opts.toolAway?.(step.name ?? "") === true) return this.pause(task.id, "offline");
+    if (tool === undefined && step.status !== "started" && !this.gaveUpTool.has(task.id) && this.opts.toolAway?.(step.name ?? "") === true) {
+      if ((this.pauses.get(task.id)?.count ?? 0) < MAX_WAITS_FOR_TOOL) return this.pause(task.id, "offline");
+      this.gaveUpTool.add(task.id);
+    }
     this.pauses.delete(task.id);
     if (this.planOf(task) !== "free") return true;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
@@ -207,6 +211,7 @@ export class TaskRunner {
       if (support === "unknown") return this.pause(taskId, "offline");
       return support === "yes" || this.fail(taskId, "model");
     }
+    const seen = this.opts.store.steps(taskId).length;
     const tools = (await this.opts.tools(task, signal)).map((t) => t.def);
     if (signal.aborted) return false;
     const release = client.ref.local ? await this.opts.slot.acquire(signal) : () => {};
@@ -214,6 +219,7 @@ export class TaskRunner {
     try {
       if (signal.aborted) return false;
       if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
+      if (this.opts.store.steps(taskId).length !== seen) return true;
       if (this.planOf(task) !== "free") return true;
       return await this.callModel(taskId, client, tools, signal);
     } finally {
@@ -235,6 +241,7 @@ export class TaskRunner {
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);
+    this.gaveUpTool.delete(taskId);
     const read = (answer.usage.inputTokens ?? 0) + (answer.usage.cacheReadTokens ?? 0) + (answer.usage.cacheWriteTokens ?? 0);
     if (client.ref.local && read > 0 && prompt.chars > read * CUT_CONTEXT_CHARS_PER_TOKEN) return this.fail(taskId, "context");
     const problem = answerProblem(answer, tools.map((t) => t.name));

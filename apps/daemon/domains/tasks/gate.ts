@@ -91,6 +91,21 @@ export class Gate {
       .immediate();
   }
 
+  forgetConnector(id: string, now: number): string[] {
+    const { db } = this.deps.store;
+    return db
+      .transaction(() => {
+        const waiting = db.query("SELECT task_id AS taskId, n, ask FROM task_steps WHERE status = 'waiting'").all() as { taskId: string; n: number; ask: string | null }[];
+        const about = waiting.filter(({ ask }) => readAsk(ask)?.connectorId?.startsWith(`${id}@`) === true);
+        for (const { taskId, n } of about) {
+          db.query("UPDATE task_steps SET status = 'queued', ask = NULL, ask_hash = NULL, answer = NULL WHERE task_id = ? AND n = ?").run(taskId, n);
+          if (this.deps.store.task(taskId)?.status === "waiting") this.setTask(taskId, "working", now);
+        }
+        return about.map(({ taskId }) => taskId);
+      })
+      .immediate();
+  }
+
   private startNow(taskId: string, n: number, prepare: Prepare, now: number): Started {
     const { store, mode } = this.deps;
     const step = store.step(taskId, n);

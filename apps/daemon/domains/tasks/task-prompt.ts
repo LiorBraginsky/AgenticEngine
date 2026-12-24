@@ -8,11 +8,19 @@ export const TASK_PROMPT =
   "Some actions wait for the user's permission. When a tool answers that it was not allowed, do not look for a way around it: finish without it and say so.\n" +
   "Write in the language of the user's request.";
 
-const TOOLS_HIDDEN =
-  "The connected services have more tools than you see here. A hidden one appears when the user writes to this task which service to use and what to do there. If you need one, say this and do not say that it does not exist.";
+const MAX_HIDDEN_NAMES = 30;
 
-export function taskPrompt(now: number, toolsHidden = false): string {
+function hiddenTools(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  const more = names.length > MAX_HIDDEN_NAMES ? ` and ${names.length - MAX_HIDDEN_NAMES} more` : "";
+  return (
+    `\nThe connected services have more tools than you see here: ${names.slice(0, MAX_HIDDEN_NAMES).join(", ")}${more}. ` +
+    "They exist, but did not fit. If you need one, tell the user its name: it can appear when the user writes that name to this task."
+  );
+}
+
+export function taskPrompt(now: number, hidden: readonly string[] = []): string {
   const date = new Date(now);
   const day = date.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-  return `${TASK_PROMPT}${toolsHidden ? `\n${TOOLS_HIDDEN}` : ""}\n\nToday is ${day}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`;
+  return `${TASK_PROMPT}${hiddenTools(hidden)}\n\nToday is ${day}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`;
 }

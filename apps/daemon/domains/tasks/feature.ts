@@ -48,11 +48,12 @@ export interface Tasks {
   routes: HttpSurfaceBinding<"tasks">;
   conversationTurn: () => () => void;
   settingsChanged: () => void;
+  connectorRemoved: (id: string) => void;
   start: () => void;
   stop: () => Promise<void>;
 }
 
-const LOCAL_CONNECTOR_CHARS = LOCAL_BUDGET_CHARS / 4;
+const CONNECTOR_SHARE = 4;
 
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
@@ -86,29 +87,29 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text }), "tasks");
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
-  const toolsHidden = new Set<string>();
+  const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
     store,
     gate,
     slot,
     now,
     tools: async (task, signal, onlyFor) => {
-      toolsHidden.delete(task.id);
+      hidden.delete(task.id);
       const client = model(task);
       const own = [...tools, ...(client === undefined ? [] : [webSearchTool(client)])];
       if (own.some((t) => t.def.name === onlyFor)) return own;
-      const connected = await connectorTools(deps.connectors, signal);
+      const connected = await connectorTools(deps.connectors, signal, onlyFor);
       if (onlyFor !== undefined || client?.ref.local !== true) return [...own, ...connected];
       const steps = store.steps(task.id);
       const said = steps.filter((s) => s.kind === "user").map((s) => readStepText(s.input)?.text ?? "");
       const used = new Set(steps.flatMap((s) => s.name ?? []));
-      const fitting = fittingTools(connected, [task.title, ...said].join("\n"), used, LOCAL_CONNECTOR_CHARS);
-      if (fitting.length < connected.length) toolsHidden.add(task.id);
+      const fitting = fittingTools(connected, [task.title, ...said].join("\n"), used, Math.min(task.contextChars ?? LOCAL_BUDGET_CHARS, LOCAL_BUDGET_CHARS) / CONNECTOR_SHARE);
+      if (fitting.length < connected.length) hidden.set(task.id, connected.filter((t) => !fitting.includes(t)).map((t) => t.def.name));
       return [...own, ...fitting];
     },
     toolAway: (name) => deps.connectors.away(name),
     toolSupport: (task) => deps.toolSupport(task.modelRef),
-    system: (task) => taskPrompt(now(), toolsHidden.has(task.id)),
+    system: (task) => taskPrompt(now(), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
     onChange: tell,
@@ -154,6 +155,9 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     conversationTurn: () => slot.conversationTurn(),
     settingsChanged: () => runner.planChanged(),
+    connectorRemoved: (id) => {
+      for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
+    },
     start: () => runner.recover(),
     stop: () => runner.close(),
   };

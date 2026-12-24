@@ -39,6 +39,8 @@ function nameFor(rec: ConnectorRecord, tool: ConnectorTool, all: readonly Connec
   return qualifyToolName(rec.id, tool.name, taken);
 }
 
+const callPrefix = (id: string): string => `${id}__`;
+
 export class TaskConnectors {
   private readonly atStart: ReadonlyMap<string, string | undefined>;
   private readonly silent = new Set<string>();
@@ -50,7 +52,7 @@ export class TaskConnectors {
     this.atStart = new Map(store.list().map((rec) => [rec.id, store.instanceOf(rec.id)]));
   }
 
-  async list(signal: AbortSignal): Promise<TaskConnectorTool[]> {
+  async list(signal: AbortSignal, forCall = ""): Promise<TaskConnectorTool[]> {
     const ids = this.store.list().filter((c) => c.enabled).map((c) => c.id);
     const connecting = ids.map(async (id) => {
       const ready = await this.manager.readyWithin(id, CONNECT_WAIT_MS);
@@ -58,7 +60,7 @@ export class TaskConnectors {
       else this.silent.add(id);
     });
     for (const attempt of connecting) background(attempt, "connectors");
-    await this.untilAborted(Promise.all(connecting.filter((_, i) => !this.silent.has(ids[i]!))), signal);
+    await this.untilAborted(Promise.all(connecting.filter((_, i) => !this.silent.has(ids[i]!) || forCall.startsWith(callPrefix(ids[i]!)))), signal);
     if (signal.aborted) return [];
     return this.store.list().flatMap((rec) => {
       if (!rec.enabled || this.manager.status(rec.id).status !== "ready") return [];
@@ -68,7 +70,7 @@ export class TaskConnectors {
   }
 
   away(callName: string): boolean {
-    return this.store.list().some((rec) => rec.enabled && callName.startsWith(`${rec.id}__`) && !["ready", "needs_auth"].includes(this.manager.status(rec.id).status));
+    return this.store.list().some((rec) => rec.enabled && callName.startsWith(callPrefix(rec.id)) && !["ready", "needs_auth"].includes(this.manager.status(rec.id).status));
   }
 
   find(connectorKey: string, tool: string): TaskConnectorTool | undefined {

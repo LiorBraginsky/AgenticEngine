@@ -488,6 +488,21 @@ test("the text of a file on a card keeps its emoji", () => {
   expect(card()!.ask).toMatchObject({ content: { text: "❤️ 👩‍💻 👩🏽‍💻\uFFFD a\uFFFDb\uFFFD" } });
 });
 
+test("a removed connector takes its open cards and unused answers with it, and no other", () => {
+  const about = (connectorId: string) => (): Action => ({ ...(act.connector({ local: true }) as Extract<Action, { kind: "connector" }>), connectorId });
+  const n = queue("send");
+  start(n, about("mail@1"));
+  const { hash } = card()!;
+  expect(gate.forgetConnector("ma", NOW)).toStrictEqual([]);
+  expect(gate.forgetConnector("mail", NOW)).toStrictEqual([task]);
+  expect(store.task(task)!.status).toBe("working");
+  expect(gate.answer(task, { n, hash, answer: "once" }, NOW)).toMatchObject({ ok: false });
+  start(n, about("mail@1"));
+  gate.answer(task, { n, hash: card()!.hash, answer: "once" }, NOW);
+  gate.forgetConnector("mail", NOW);
+  expect(start(n, about("mail@1"))).toBe("waiting");
+});
+
 describe("the answer route", () => {
   const row = (id: string): TaskRow => {
     const { title, status, createdAt, updatedAt } = store.task(id)!;

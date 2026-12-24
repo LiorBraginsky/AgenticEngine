@@ -112,9 +112,14 @@ test("a connector that did not connect once is not waited for again, and its too
   waits[0]!.resolve(false);
   expect(await first).toStrictEqual([]);
   expect(await tasks.list(never)).toStrictEqual([]);
+  const forCall = tasks.list(never, "fixture__get_weather");
   ready = true;
-  waits[1]!.resolve(true);
-  expect(await tasks.list(never)).toHaveLength(1);
+  waits[2]!.resolve(true);
+  expect(await forCall).toHaveLength(1);
+  const again = tasks.list(never);
+  ready = false;
+  waits[3]!.resolve(false);
+  expect(await again).toStrictEqual([]);
 });
 
 test("a connector that never answers does not hold a stopped task", async () => {

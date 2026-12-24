@@ -108,8 +108,13 @@ export class BrainToolDetector {
     let answered = false;
     const noting: FetchFn = async (url, init) => {
       const res = await fetchFn(url, init);
-      answered = res.status < 500;
-      return res;
+      if (!res.ok) {
+        answered = res.status === 404;
+        return res;
+      }
+      const body = await readCapped(res, MAX_REPLY_BYTES);
+      answered = true;
+      return new Response(body ?? "", { status: res.status });
     };
     const answer = await askToolSupport(ep, ref.model, noting, this.stopCtrl.signal);
     if (answer === "unknown") return answered ? "no" : "unknown";

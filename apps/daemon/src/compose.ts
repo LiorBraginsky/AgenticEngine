@@ -145,6 +145,7 @@ export function startDaemon(
     toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
   });
+  connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),

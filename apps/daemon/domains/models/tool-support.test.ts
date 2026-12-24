@@ -255,6 +255,10 @@ describe("BrainToolDetector", () => {
       new BrainToolDetector({ env: ENV, fetchFn: fakeShow(reply).fetchFn, onSupported: quiet, log: quiet }).supportOf(ENV);
     expect(await ask(() => Promise.reject(new TypeError("refused")))).toBe("unknown");
     expect(await ask(() => new Response(null, { status: 503 }))).toBe("unknown");
+    expect(await ask(() => new Response(null, { status: 429 }))).toBe("unknown");
+    const cut = new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode("{")); c.error(new Error("cut")); } });
+    expect(await ask(() => new Response(cut))).toBe("unknown");
+    expect(await ask(() => Response.json({ license: "x" }))).toBe("no");
     expect(await ask(() => new Response(null, { status: 404 }))).toBe("no");
     expect(await ask(() => caps(["completion"]))).toBe("no");
     expect(await ask(() => caps(["tools"]))).toBe("no");

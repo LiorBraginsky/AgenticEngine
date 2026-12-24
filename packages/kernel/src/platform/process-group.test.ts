@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { startProcessGroup, type ProcessGroup } from "./process.js";
+import { markGroup, startProcessGroup, stopMarkedGroup, type ProcessGroup } from "./process.js";
 
 const BUN = process.execPath;
 const IDLE = "setInterval(() => {}, 1000)";
@@ -88,4 +88,34 @@ test("stop does not touch a process outside the group", async () => {
   groups.push(other, group);
   expect(await group.stop()).toBe(true);
   expect(isAlive(other.process.pid)).toBe(true);
+});
+
+test("a group is found again by its number and start time, and stopped with its children", async () => {
+  const group = leaderWithChild(IDLE, IDLE);
+  const child = await firstPid(group);
+  const mark = await markGroup(group.process.pid);
+  expect(mark?.leader).toBe(group.process.pid);
+  expect(await stopMarkedGroup(mark!)).toBe(true);
+  await untilDead(child);
+  await group.process.exited;
+  expect(await markGroup(group.process.pid)).toBeUndefined();
+  expect(await stopMarkedGroup(mark!)).toBe(false);
+});
+
+test("another process with the same number is left alone", async () => {
+  const group = leaderWithChild(IDLE, IDLE);
+  const child = await firstPid(group);
+  expect(await stopMarkedGroup({ leader: group.process.pid, startedAt: "Thu Jan  1 00:00:00 1970" })).toBe(false);
+  for (const leader of [0, 1, -group.process.pid, 1.5, NaN]) expect(await stopMarkedGroup({ leader, startedAt: "" })).toBe(false);
+  expect([isAlive(group.process.pid), isAlive(child)]).toEqual([true, true]);
+});
+
+test("a process that leads no group has no mark", async () => {
+  const child = Bun.spawn([BUN, "-e", IDLE], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  try {
+    expect(await markGroup(child.pid)).toBeUndefined();
+  } finally {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
 });

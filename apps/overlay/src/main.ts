@@ -42,6 +42,7 @@ import { createSerial } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
+import { paintWindows } from "./appearance/look.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { cardAction } from "./proactive/card-action.js";
 import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
@@ -70,6 +71,7 @@ let presencePref = getPresencePref(localStorage);
 let quick: QuickVoice | undefined = undefined;
 
 applyTheme(getAppearance(localStorage).theme);
+paintWindows(getAppearance(localStorage).color);
 const voiceRef: { current?: MountedVoice } = {};
 const ritualsApi = createRitualsApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: () => authToken.trim() });
 const ritualsPanel = createRitualsPanel({
@@ -525,13 +527,11 @@ const applyAppearance = (a: AppearancePref): void => {
   appearanceGen += 1;
   appearance = setAppearance(localStorage, a);
   applyTheme(appearance.theme);
+  paintWindows(appearance.color);
 };
-{
-  const gen = appearanceGen;
-  background(readEngineAppearance(settingsApi).then((a) => {
-    if (a && gen === appearanceGen) applyAppearance(a);
-  }), "main");
-}
+background(readEngineAppearance(settingsApi).then((a) => {
+  if (a && appearanceGen === 0) applyAppearance(a);
+}), "main");
 background(listen<unknown>(EV_APPEARANCE_PREF, (event) => {
   applyAppearance(parseAppearance(event.payload));
   quick?.replace();

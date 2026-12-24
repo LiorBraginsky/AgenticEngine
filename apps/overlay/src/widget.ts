@@ -7,6 +7,9 @@ import { ShowAppArgs } from "@agentic/protocol";
 import type { ColorPickerPrimitive, ColorSwatch } from "@agentic/protocol";
 import { mountApp, type MountedApp } from "./apps/app-host.js";
 import { apiFromDeps } from "./apps/bridge-routing.js";
+import { cardColors } from "./apps/card-colors.js";
+import { followAppearance, paintWindows } from "./appearance/look.js";
+import { getAppearance } from "./appearance/prefs.js";
 import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
@@ -52,7 +55,7 @@ import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/t
 import { createTasksApi } from "./tasks/api.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-import { RuleNotice } from "@agentic/contracts";
+import { RuleNotice, type WindowKind } from "@agentic/contracts";
 import { answerRule } from "./rules/api.js";
 import { createRuleNotes } from "./rules/notes.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -69,6 +72,7 @@ let teardownContent: (() => void) | undefined;
 function render(mode: NonNullable<typeof currentMode>, draw: () => (() => void) | void): void {
   clearContent();
   currentMode = mode;
+  content.dataset["window"] = "cards" satisfies WindowKind;
   teardownContent = draw() ?? undefined;
   resizeToContent();
 }
@@ -147,6 +151,14 @@ function presenceEvent(event: PresenceEvent): void {
   }
   if (before !== presenceModel.state) resizeToContent();
 }
+
+let { color } = getAppearance(localStorage);
+followAppearance((appearance) => {
+  color = appearance.color;
+  paintWindows(color);
+  activeApp?.refreshLook();
+});
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => activeApp?.refreshLook());
 
 const conversation = daemonCardFeed(connectorsDeps);
 const drawConversation = (turns: readonly Turn[]): void => renderConversation(content, turns, () => { background(emit(EV_TEXT_DISMISS), "widget"); });
@@ -305,6 +317,7 @@ background(listen<unknown>(EV_SHOW_APP, (event) => {
       onLayoutChange: resizeToContent,
       screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
       prefersDark: () => isDarkTheme(),
+      cardColors: () => cardColors(color, isDarkTheme()),
     });
     activeApp = app;
     presenceEvent({ type: "content-shown" });
@@ -483,6 +496,7 @@ async function askAboutMemoryOnce(): Promise<void> {
 
 async function showOnboarding(only?: "memory"): Promise<void> {
   currentMode = "onboarding";
+  content.dataset["window"] = "windows" satisfies WindowKind;
   emitTo("main", EV_ONBOARDING_OPEN, true).catch(() => {});
   onboarding?.destroy();
   const voiceModels = {

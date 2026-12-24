@@ -81,7 +81,7 @@
 .mem-root .act-btn:hover { background: var(--ds-sel); }
 .mem-root .act-btn[disabled] { opacity: 0.5; }
 .mem-root .act-forget { color: var(--ds-bad); }
-.mem-root .act-forget.armed { background: var(--ds-bad); color: var(--ds-accent-fg); box-shadow: none; }
+.mem-root .act-forget.armed { background: var(--ds-bad); color: var(--ds-bad-fg, var(--ds-accent-fg)); box-shadow: none; }
 .mem-root .inline-editor { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
 .mem-root .inline-editor textarea {
   flex-basis: 100%; box-sizing: border-box; padding: 6px 8px;

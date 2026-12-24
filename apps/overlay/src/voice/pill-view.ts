@@ -1,3 +1,4 @@
+import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
@@ -32,6 +33,7 @@ export interface PillView {
 export function createPillView(host: HTMLElement, pref: PresencePref, onStop: () => void): PillView {
   const el = document.createElement("div");
   el.id = "voice-pill";
+  el.dataset["window"] = "pill" satisfies WindowKind;
 
   const top = document.createElement("div");
   top.className = "vp-top";

@@ -1,4 +1,4 @@
-import { AppBridge, PostMessageTransport, type McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { AppBridge, PostMessageTransport, type McpUiHostContext, type McpUiStyles } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { AppPayload } from "@agentic/protocol";
 import { buildAppCsp, buildAppSrcdoc } from "./app-csp.js";
 import {
@@ -20,22 +20,27 @@ export interface AppHostDeps {
   onLayoutChange: () => void;
   screenHeight: () => number;
   prefersDark: () => boolean;
+  cardColors?: () => Record<string, string>;
   hostVersion?: string;
 }
 
 export interface MountedApp {
   setText(content: string): void;
+  refreshLook(): void;
   destroy(): void;
 }
 
-function hostContext(deps: AppHostDeps, theme: "light" | "dark"): McpUiHostContext {
+const themeNow = (deps: AppHostDeps): "light" | "dark" => (deps.prefersDark() ? "dark" : "light");
+
+function hostContext(deps: AppHostDeps, firstParty: boolean): McpUiHostContext {
   const maxHeight = clampAppFrameHeight(Number.MAX_SAFE_INTEGER, deps.screenHeight(), 0);
   return {
-    theme,
+    theme: themeNow(deps),
     displayMode: "inline",
     availableDisplayModes: ["inline"],
     platform: "desktop",
     containerDimensions: { width: APP_FRAME_WIDTH, maxHeight },
+    ...(firstParty ? { styles: { variables: (deps.cardColors?.() ?? {}) as McpUiStyles } } : {}),
   };
 }
 
@@ -43,7 +48,6 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   host.replaceChildren();
 
   const firstParty = app.connector_id === FIRST_PARTY_CONNECTOR_ID;
-  const theme = deps.prefersDark() ? "dark" : "light";
 
   const card = document.createElement("div");
   card.className = "color-picker-widget app-card";
@@ -77,7 +81,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.title = title.textContent;
   iframe.style.height = `${APP_FRAME_INITIAL_HEIGHT}px`;
-  iframe.style.colorScheme = firstParty ? theme : "light";
+  iframe.style.colorScheme = firstParty ? themeNow(deps) : "light";
   card.appendChild(iframe);
 
   host.appendChild(card);
@@ -106,14 +110,14 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const win = iframe.contentWindow;
   if (win === null) {
     showFailure("This app could not be shown.");
-    return { setText: (c) => setText(c), destroy };
+    return { setText: (c) => setText(c), refreshLook: () => {}, destroy };
   }
 
   const b = new AppBridge(
     null,
     { name: "AgenticEngine", version: deps.hostVersion ?? "0.1.0" },
     { openLinks: {}, serverTools: {} },
-    { hostContext: hostContext(deps, theme) },
+    { hostContext: hostContext(deps, firstParty) },
   );
   bridge = b;
 
@@ -153,5 +157,11 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
     deps.onLayoutChange();
   }
 
-  return { setText, destroy };
+  function refreshLook(): void {
+    if (destroyed || !firstParty || !iframe.isConnected) return;
+    iframe.style.colorScheme = themeNow(deps);
+    b.setHostContext(hostContext(deps, firstParty));
+  }
+
+  return { setText, refreshLook, destroy };
 }

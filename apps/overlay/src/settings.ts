@@ -21,7 +21,8 @@ import { mountUsagePanel } from "./settings/usage-panel.js";
 import { mountAbout } from "./settings/about.js";
 import { mountReset } from "./settings/reset.js";
 import { mountRulesPanel } from "./rules/settings-panel.js";
-import { applyTheme, status } from "./ui/ds.js";
+import { status } from "./ui/ds.js";
+import { followAppearance, showAppearance } from "./appearance/look.js";
 import { EV_APPEARANCE_PREF, parseAppearance, setAppearance } from "./appearance/prefs.js";
 import type { ConnState } from "./settings/ui-types.js";
 import { parseHotkeyNotes } from "./hotkeys/notes.js";
@@ -36,6 +37,7 @@ export const EV_SETTINGS_FOCUS = "settings://focus";
 const BASE_URL = DAEMON_HTTP_BASE;
 
 async function main(): Promise<void> {
+  followAppearance();
   const root = document.getElementById("settings-root");
   if (root === null) return;
   const mainEl = document.getElementById("settings-main");
@@ -104,7 +106,7 @@ async function main(): Promise<void> {
       background(emit(EV_PRESENCE_PREF, { ...pref, source: "engine" }), "settings");
       quick?.sync(settings);
       const look = setAppearance(localStorage, parseAppearance(settings.appearance));
-      applyTheme(look.theme);
+      showAppearance(look);
       background(emit(EV_APPEARANCE_PREF, look), "settings");
       applyHotkeys();
       background(voiceModels?.refresh(), "settings");
@@ -189,7 +191,7 @@ async function main(): Promise<void> {
   const afterLoad = (): void => {
     const d = controller.draft();
     if (!d) return;
-    applyTheme(parseAppearance(d.appearance).theme);
+    showAppearance(parseAppearance(d.appearance));
     quick?.sync(d);
   };
   await Promise.all([controller.load(), voiceModels?.refresh()]);

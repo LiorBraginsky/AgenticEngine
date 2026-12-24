@@ -113,6 +113,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let noteText: string | undefined;
 
   const root = el("div", "palette ds");
+  root.dataset.window = "palette";
   const search = el("div", "pl-search");
   const backChip = el("button", "pl-back");
   const backLabel = document.createTextNode("Chat");
@@ -350,6 +351,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   }
 
   function markSelected(): void {
+    list.style.setProperty("--pl-at", String(selected));
     [...list.children].forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
     syncAria();
   }

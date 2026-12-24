@@ -1,7 +1,7 @@
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
-import { getAppearance } from "./appearance/prefs.js";
+import { followAppearance } from "./appearance/look.js";
 import { openLink } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 import { background } from "./lifecycle/background.js";
@@ -15,15 +15,12 @@ import { otherAis } from "./tasks/other-ais.js";
 import { createTaskWindow } from "./tasks/task-window.js";
 import { keptInside, TASKS_WIDTH } from "./tasks/shell.js";
 import { tokenWhenReady } from "./tasks/token.js";
-import { applyTheme } from "./ui/ds.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 
 const host = document.getElementById("task-host");
 if (host === null) throw new Error("task.html has no #task-host");
 const win = getCurrentWindow();
-const theme = (): void => applyTheme(getAppearance(localStorage).theme);
-theme();
-window.addEventListener("storage", theme);
+followAppearance();
 
 const screenHeight = window.screen.availHeight || 800;
 host.style.setProperty("--tk-screen", `${screenHeight}px`);

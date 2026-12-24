@@ -20,6 +20,9 @@ import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { mountAvatarGallery } from "./presence/avatar/gallery.js";
 import { applyTheme } from "./ui/ds.js";
+import { cardColors } from "./apps/card-colors.js";
+import { paintWindows } from "./appearance/look.js";
+import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
 import { approvalCardArgs, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
@@ -45,6 +48,8 @@ function el(tag: string, attrs: Record<string, string> = {}): HTMLElement {
 const pref = lookPref(params.get("look"));
 const themeParam = params.get("theme");
 const theme = themeParam === "light" || themeParam === "dark" ? themeParam : "system";
+const { color } = getAppearance(localStorage);
+paintWindows(color);
 
 const WEATHER_APP: AppPayload = {
   connector_id: "weather",
@@ -171,8 +176,8 @@ if (params.get("view") === "ds") {
   const state = params.get("state") ?? "thinking";
   const frame = el("div", { class: state.startsWith("onboarding") ? "g-widget-frame g-onboarding" : "g-widget-frame" });
   const host = el("div", { id: "widget-host" });
-  const strip = el("div", { id: "presence-strip" });
-  const content = el("div", { id: "widget-content" });
+  const strip = el("div", { id: "presence-strip", "data-window": "cards" });
+  const content = el("div", { id: "widget-content", "data-window": state.startsWith("onboarding") ? "windows" : "cards" });
   host.append(strip, content);
   frame.appendChild(host);
   root.appendChild(frame);
@@ -314,6 +319,7 @@ function showApp(host: HTMLElement, app: AppPayload): void {
     onLayoutChange: () => {},
     screenHeight: () => 900,
     prefersDark: () => isDarkTheme(),
+    cardColors: () => cardColors(color, isDarkTheme()),
   });
 }
 

@@ -1,4 +1,5 @@
 @import "./tokens.css";
+@import "./windows.css";
 
 .ds {
   color-scheme: light dark;
@@ -113,7 +114,7 @@
   border-radius: var(--ds-radius-key);
   background: var(--ds-key);
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 0 var(--ds-ctl-line);
-  font: 500 11px/1 var(--ds-font); color: var(--ds-text-2);
+  font: 500 11px/1 var(--ds-font); color: var(--ds-key-text, var(--ds-text-2));
 }
 .ds-keys-small .ds-key { min-width: 18px; height: 18px; }
 

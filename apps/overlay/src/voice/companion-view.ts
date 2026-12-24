@@ -1,3 +1,4 @@
+import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
@@ -27,6 +28,7 @@ export interface CompanionView {
 export function createCompanionView(host: HTMLElement, pref: PresencePref, opts: CompanionViewOptions): CompanionView {
   const el = document.createElement("div");
   el.id = "companion";
+  el.dataset["window"] = "pill" satisfies WindowKind;
 
   const orb = document.createElement("div");
   orb.className = "cp-orb";

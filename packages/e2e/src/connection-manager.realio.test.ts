@@ -6,7 +6,10 @@ import { ConnectionManager } from "../../../apps/overlay/src/ws/connection-manag
 import type { WebSocketLike } from "../../../apps/overlay/src/ws/types.js";
 import { TokenStore } from "@agentic/kernel";
 
+const dialed: string[] = [];
+
 function realFactory(url: string, token: string): WebSocketLike {
+  dialed.push(url);
   const s = new WebSocket(url, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
   return {
     send: (d) => s.send(d),
@@ -232,3 +235,18 @@ test("real-I/O (Fix 2): daemon killed+restarted → manager AUTO-reconnects → 
   process.env.AGENTIC_DATA_DIR = prevDataDir;
   process.env.LLM_PROVIDER = prevProvider;
 }, 15000);
+
+test("real-I/O: the clients of the tests above no longer dial", async () => {
+  const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const url = `ws://127.0.0.1:${closed.port}`;
+  await closed.stop(true);
+  const before = dialed.length;
+  await new Promise<void>((resolve) => {
+    let own = 0;
+    makeManager(() => {
+      if (++own === 10) resolve();
+      return realFactory(url, daemonToken);
+    }, daemonToken, { baseMs: 10, capMs: 50, random: () => 0.5 }).connect();
+  });
+  expect(dialed.slice(before).filter((u) => u !== url)).toStrictEqual([]);
+}, 8000);

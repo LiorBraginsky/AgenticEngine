@@ -151,7 +151,7 @@ describe("happy path: session_start", () => {
       cache_control: { type: string };
     }>;
     expect(Array.isArray(sysBlocks)).toBe(true);
-    expect(sysBlocks[0]!.text).toBe(COMPOSED_SYSTEM_PROMPT);
+    expect(sysBlocks[0]!.text).toStartWith(`${COMPOSED_SYSTEM_PROMPT}\n\nToday is `);
     expect(sysBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
     expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
     expect(p.max_tokens).toBe(512);
@@ -431,7 +431,7 @@ describe("capability-conditional system prompt (chunk 2c-03, spec §3.8)", () =>
     };
     const sysText = params.system[0]!.text;
 
-    expect(sysText).toBe(COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS);
+    expect(sysText).toStartWith(`${COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS}\n\nToday is `);
     expect(sysText.toLowerCase()).toContain("this turn");
     expect(sysText).not.toContain(
       "You cannot modify, delete, or forget your own memory.",

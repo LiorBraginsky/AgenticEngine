@@ -7,6 +7,7 @@ mod hotkeys;
 mod login_item;
 mod reset;
 mod sidecar;
+mod task_window;
 
 #[derive(Default)]
 struct VoiceMute(std::sync::atomic::AtomicBool);
@@ -451,6 +452,7 @@ pub fn run() {
             hide_panel,
             mute_voice,
             open_window,
+            task_window::open_task_window,
             read_auth_token,
             reset::finish_reset,
             reset::reset_engine,

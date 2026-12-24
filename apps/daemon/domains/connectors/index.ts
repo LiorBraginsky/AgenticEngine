@@ -19,3 +19,5 @@ export { ConnectorOAuthProvider } from "./oauth.js";
 export { createKeychainConnectorSecrets, createMemoryConnectorSecrets, oauthAccount } from "./secrets.js";
 export type { ConnectorSecrets } from "./secrets.js";
 export { ConnectorStore } from "./store.js";
+export { TaskConnectors } from "./task-connectors.js";
+export type { TaskConnectorCall, TaskConnectorTool } from "./task-connectors.js";

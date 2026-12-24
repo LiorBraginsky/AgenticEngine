@@ -11,6 +11,7 @@ const ORIGIN_REFUSAL: Record<string, string> = {
   "/proactive": "403 Forbidden origin",
   "/rituals": "403 Forbidden origin",
   "/settings": "403 Forbidden origin",
+  "/tasks": "403 Forbidden origin",
 };
 const SOCKET_ORIGIN_REFUSAL = "403 Forbidden origin";
 const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
@@ -20,6 +21,7 @@ const PREFLIGHT: Record<string, { methods: string; headers: string }> = {
   "/proactive": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
   "/rituals": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
   "/settings": { methods: "GET, PUT, POST, OPTIONS", headers: "authorization, content-type, if-match" },
+  "/tasks": { methods: "GET, POST, OPTIONS", headers: "authorization, content-type" },
 };
 const ALLOWED_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
 const LOOK_ALIKE_ORIGINS = ["tauri://localhost.evil.example", "http://localhost:14200", "http://tauri.localhost:80", "tauri://localhost/", "TAURI://LOCALHOST", "null", "", "http://localhost:1420"];

@@ -90,14 +90,18 @@ export class PeriodRecords {
   }
 
   linesOfDay(day: string): FoundPeriodLine[] {
+    return this.linesBetween(day, day);
+  }
+
+  linesBetween(firstDay: string, lastDay: string): FoundPeriodLine[] {
     return this.db
       .query(
         `SELECT l.record_id AS recordId, r.kind AS kind, r.label AS label, l.text AS text, l.day AS day
            FROM period_lines l JOIN period_records r ON r.id = l.record_id
-          WHERE l.day = ?
-          ORDER BY r.from_ms, r.made_at, r.rowid, l.n`,
+          WHERE l.day BETWEEN ? AND ?
+          ORDER BY l.day, r.from_ms, r.made_at, r.rowid, l.n`,
       )
-      .all(day) as FoundPeriodLine[];
+      .all(firstDay, lastDay) as FoundPeriodLine[];
   }
 
   endDayAt(now: number): void {

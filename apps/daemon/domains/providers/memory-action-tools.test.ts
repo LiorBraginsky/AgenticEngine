@@ -63,7 +63,7 @@ test("totality guard: Record<MemoryActionToolName,...> missing a row is a compil
 test("hybrid-05: memory_search is registered as kind:'read' (the totality guard forces classification)", () => {
   expect(MEMORY_ACTION_TOOLS.memory_search.kind).toBe("read");
   expect(MEMORY_ACTION_TOOLS.memory_search.input_schema.type).toBe("object");
-  expect(MEMORY_ACTION_TOOLS.memory_search.input_schema.required).toEqual(["query"]);
+  expect(MEMORY_ACTION_TOOLS.memory_search.input_schema.required).toEqual([]);
 });
 
 test("hybrid-05: MEMORY_ACTION_TOOLS_PARAM stays write-only (byte-identical to 2c — the no-search invariant)", () => {

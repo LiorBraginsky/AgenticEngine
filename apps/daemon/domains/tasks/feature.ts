@@ -86,12 +86,14 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text }), "tasks");
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
+  const toolsHidden = new Set<string>();
   const runner = new TaskRunner({
     store,
     gate,
     slot,
     now,
     tools: async (task, signal, onlyFor) => {
+      toolsHidden.delete(task.id);
       const client = model(task);
       const own = [...tools, ...(client === undefined ? [] : [webSearchTool(client)])];
       if (own.some((t) => t.def.name === onlyFor)) return own;
@@ -100,11 +102,13 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       const steps = store.steps(task.id);
       const said = steps.filter((s) => s.kind === "user").map((s) => readStepText(s.input)?.text ?? "");
       const used = new Set(steps.flatMap((s) => s.name ?? []));
-      return [...own, ...fittingTools(connected, [task.title, ...said].join("\n"), used, LOCAL_CONNECTOR_CHARS)];
+      const fitting = fittingTools(connected, [task.title, ...said].join("\n"), used, LOCAL_CONNECTOR_CHARS);
+      if (fitting.length < connected.length) toolsHidden.add(task.id);
+      return [...own, ...fitting];
     },
     toolAway: (name) => deps.connectors.away(name),
     toolSupport: (task) => deps.toolSupport(task.modelRef),
-    system: () => taskPrompt(now()),
+    system: (task) => taskPrompt(now(), toolsHidden.has(task.id)),
     model,
     planConsent: deps.planConsent,
     onChange: tell,

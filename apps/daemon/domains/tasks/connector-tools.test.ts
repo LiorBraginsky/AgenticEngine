@@ -154,12 +154,12 @@ test("Allow once holds when the same connector has another key after a restart",
 });
 
 test("a small model gets the connector tools that fit: used ones first, then those the task names", async () => {
-  const names = ["notes__list_pages", "mail__send_letter", "mail__delete_letter", "drive__upload_file"];
+  const names = ["notes__list_pages", "mail__send_letter", "mail__delete_letter", "drive__uploadFile"];
   const tools = await connectorTools({ list: () => Promise.resolve(names.map((callName) => ({ ...remote, callName }))), find: () => undefined, call: () => Promise.reject(new Error("no call")) }, new AbortController().signal);
   const size = JSON.stringify(tools[1]!.def).length + JSON.stringify(tools[3]!.def).length;
   const fitting = (text: string, used: string[], max: number): string[] => fittingTools(tools, text, new Set(used), max).map((t) => t.def.name);
   expect(fitting("Upload the report", [], 1_000_000)).toStrictEqual(names);
-  expect(fitting("Upload the report", ["mail__send_letter"], size)).toStrictEqual(["mail__send_letter", "drive__upload_file"]);
+  expect(fitting("Upload the report", ["mail__send_letter"], size)).toStrictEqual(["mail__send_letter", "drive__uploadFile"]);
   expect(fitting("anything", [], 10)).toStrictEqual([]);
 });
 

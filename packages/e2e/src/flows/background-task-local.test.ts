@@ -79,6 +79,8 @@ test("tasks on a local model that is asked about its tools go on after a restart
   const offered = tasksAsked()[0]!.tools.map((t) => t.name);
   expect(offered).toEqual(expect.arrayContaining(["write_file", "web_search", "workspace__tool_0"]));
   expect(JSON.stringify(tasksAsked()[0]!.tools).length).toBeLessThan(18_000);
+  expect(tasksAsked()[0]!.messages[0]!.content).toContain("more tools than you see here");
+  expect(offered).not.toContain("workspace__tool_39");
 
   d = await inst.restart();
   await waitFor("the task's model to be asked again", () => tasksAsked().length === 2);

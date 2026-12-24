@@ -36,6 +36,7 @@ describe("settings door", () => {
       "resolveTts",
       "settingsRoutes",
       "uvDownloader",
+      "uvLibraries",
     ]);
   });
 

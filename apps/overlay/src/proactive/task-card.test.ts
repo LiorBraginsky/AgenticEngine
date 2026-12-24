@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TaskRow } from "@agentic/contracts";
+import type { TaskRow, TaskViewReply } from "@agentic/contracts";
 import { idOf, NOW, task } from "../tasks/fixtures.test-util.js";
 import type { CardEvent } from "./api.js";
 import { isTaskItem, renderTaskNews, type TaskItem } from "./task-card.js";
@@ -11,20 +11,22 @@ const ITEM: TaskItem = {
   action: { kind: "open_task", taskId: idOf(1) }, state: "card", canSay: false, why: "Speak first is off.",
 };
 
-async function shown(row: TaskRow | undefined) {
+async function shown(row: TaskRow | undefined, file?: TaskViewReply["file"], opens = true) {
   const host = document.createElement("div");
   const events: CardEvent[] = [];
   const opened: unknown[] = [];
+  const files: string[] = [];
   let closed = 0;
   renderTaskNews(host, ITEM, {
-    task: () => Promise.resolve(row),
+    task: () => Promise.resolve(row && { task: row, result: null, steps: [], ...(file && { file }) }),
+    openFile: (id) => { files.push(id); return Promise.resolve(opens); },
     event: (ev) => { events.push(ev); return Promise.resolve("ok"); },
     action: (a) => { opened.push(a); return Promise.resolve(true); },
     close: () => { closed++; },
   });
   await settle();
   const at = (sel: string): HTMLElement => host.querySelector<HTMLElement>(sel)!;
-  return { host, events, opened, at, closed: () => closed };
+  return { host, events, opened, files, at, closed: () => closed };
 }
 
 test("the card tells the main point of the result as text, and opens the task", async () => {
@@ -54,6 +56,23 @@ test("Why, Mute and Never stay behind the ⋯ button", async () => {
   expect(t.at(".proactive-why").hidden).toBe(false);
   t.at('[data-proactive="more"]').click();
   expect(t.at(".proactive-why").hidden).toBe(true);
+});
+
+test("a file the task wrote opens from the card; one that is not plain text is shown in Finder", async () => {
+  const done = task(1, { status: "done", endedAt: NOW });
+  const t = await shown(done, { name: "notes.md", opens: true });
+  const open = t.at('[data-proactive="file"]');
+  expect([open.textContent, open.title]).toEqual(["Open file", "notes.md"]);
+  open.click();
+  await settle();
+  expect([t.files, t.events, t.closed()]).toEqual([[idOf(1)], ["opened"], 1]);
+  const shell = await shown(done, { name: "run.command", opens: false }, false);
+  const reveal = shell.at('[data-proactive="file"]') as HTMLButtonElement;
+  expect(reveal.textContent).toBe("Show in Finder");
+  reveal.click();
+  await settle();
+  expect([shell.at(".proactive-note").textContent, reveal.disabled, shell.closed()]).toEqual(["Couldn't open the file.", false, 0]);
+  expect((await shown(done)).host.querySelector('[data-proactive="file"]')).toBeNull();
 });
 
 test("only news of a task gets this card", () => {

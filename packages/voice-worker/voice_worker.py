@@ -583,6 +583,43 @@ TTS_MODELS: dict[str, Callable[[], Any]] = {
 }
 
 
+def ukrainian_text() -> None:
+    """Holos's stress marks: they fetch Stanza's Ukrainian models on first use."""
+    from ukrainian_word_stress import Stressifier
+
+    Stressifier()
+
+
+def has_ukrainian_text() -> bool:
+    import stanza
+
+    try:
+        stanza.Pipeline("uk", processors="tokenize,pos,mwt", download_method=None, verbose=False)
+    except Exception:
+        return False
+    return True
+
+
+TEXT_DATA: dict[str, tuple[Callable[[], bool], Callable[[], None]]] = {
+    "holos-uk": (has_ukrainian_text, ukrainian_text),
+}
+
+
+def text_data(voices: list[str], fetch: bool) -> bool:
+    """Whether everything these voices need besides their weights is on this Mac; `fetch` gets what
+    is missing. Running this script at all means that uv has installed the libraries."""
+    for voice in voices:
+        if voice not in TEXT_DATA:
+            continue
+        present, get = TEXT_DATA[voice]
+        if present():
+            continue
+        if not fetch:
+            return False
+        get()
+    return True
+
+
 class Locked:
     """A model and the one thread that loads and drives it.
 
@@ -992,6 +1029,8 @@ def quiet_libraries() -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="AgenticEngine local voice worker (JSON lines on stdin/stdout)")
     ap.add_argument("--fake", action="store_true", help="deterministic stdlib-only models for tests")
+    ap.add_argument("--prepare", nargs="*", metavar="VOICE", help="download the libraries and these voices' text data, then exit")
+    ap.add_argument("--check", nargs="*", metavar="VOICE", help="exit 0 when --prepare has nothing left to download")
     args = ap.parse_args()
 
     proto_fd = os.dup(1)
@@ -1003,6 +1042,14 @@ def main() -> int:
     stderr_log.setFormatter(WordlessFormatter("voice-worker %(levelname)s %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[stderr_log])
     quiet_libraries()
+
+    if args.prepare is not None or args.check is not None:
+        voices = args.check if args.prepare is None else args.prepare
+        try:
+            return 0 if text_data(voices, fetch=args.prepare is not None) else 1
+        except Exception as e:
+            log.error("the voices' text data is not ready: %s", type(e).__name__, exc_info=DEBUG)
+            return 1
 
     try:
         models: Models = FakeModels() if args.fake else RealModels()

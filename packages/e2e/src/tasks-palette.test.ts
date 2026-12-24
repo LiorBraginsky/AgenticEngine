@@ -39,7 +39,7 @@ async function palettePage(prepare?: (e: Engine) => Promise<void>) {
   for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: MONITOR, available_monitors: [MONITOR], current_monitor: MONITOR, scale_factor: 1, get_all_windows: ["main", "tasks"] })) {
     e.handlers.set(`plugin:window|${cmd}`, () => answer);
   }
-  const state = { sent: [] as { path: string; body: unknown }[], links: [] as unknown[], done: false, rows: undefined as (() => TaskRow[]) | undefined, looks: 0 };
+  const state = { sent: [] as { path: string; body: unknown }[], links: [] as unknown[], done: false, rows: undefined as (() => TaskRow[]) | undefined, looks: 0, file: undefined as TaskViewReply["file"] };
   const tasks = (): TaskRow[] => state.rows?.() ?? [
     state.done ? row(ID, "Compare three note apps", { status: "done", endedAt: at }) : row(ID, "Compare three note apps", { status: "waiting", card: CARD }),
     row(OTHER, "Plan the trip to Lviv", { doing: { tool: "read_page", target: "train times" } }),
@@ -49,7 +49,7 @@ async function palettePage(prepare?: (e: Engine) => Promise<void>) {
     const task = tasks().find((t) => t.id === id);
     if (task === undefined) return undefined;
     const steps = id === ID ? (state.done ? STEPS.map((s) => ({ ...s, status: "done" as const })) : STEPS) : STEPS.slice(0, 2);
-    return { task, result: state.done && id === ID ? "Saved the table. Bear is the cheapest of the three." : null, steps, sources: state.done && id === ID ? ["https://bear.app/pricing", "https://obsidian.md/"] : [] };
+    return { task, ...(state.file === undefined ? {} : { file: state.file }), result: state.done && id === ID ? "Saved the table. Bear is the cheapest of the three." : null, steps, sources: state.done && id === ID ? ["https://bear.app/pricing", "https://obsidian.md/"] : [] };
   };
   await e.context.route((u) => u.pathname === "/tasks" || u.pathname.startsWith("/tasks/"), async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -302,6 +302,16 @@ test("the open conversation tells the result; read there, it brings no card, and
   await page.getByText("Saved the table.").waitFor();
 }, T);
 
+test("a question read in the conversation does not count as the result that came just before the palette closed", async () => {
+  const { page, cards, state, outbox } = await conversationPage();
+  const createdAt = await page.evaluate(() => new Date().toISOString());
+  state.rows = () => [row(ID, "Compare three note apps", { status: "done", endedAt: at, resultLine: "Bear is the cheapest of the three." })];
+  outbox.items = [{ id: "22222222-2222-4222-8222-000000000001", seq: 1, createdAt, text: "“Compare three note apps” is ready", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId: ID }, state: "card", canSay: false, why: "w" }];
+  await deliver(page, "panel-hidden", null);
+  await page.clock.fastForward(10_000);
+  await waitFor("the card", () => cards()[0] === "“Compare three note apps” is ready" || undefined);
+}, T);
+
 test("a result that came below what was on screen still brings its card once the palette is closed", async () => {
   const { page, chat, cards, finish } = await conversationPage(40);
   await chat.evaluate((c) => { c.scrollTop = 200; });
@@ -356,14 +366,19 @@ test("a waiting task's news keeps its card when Engine is about to say it aloud:
 
 test("the card about a finished task tells its main point, with the rare actions behind ⋯", async () => {
   const { e, state } = await palettePage();
+  state.file = { name: "Note apps comparison.md", opens: true };
   state.rows = () => [row(ID, "Compare three note apps", { status: "done", endedAt: at, resultLine: "Bear is the cheapest of the three." })];
   const widget = await e.open("widget", "widget.html");
   await widget.setViewportSize({ width: 384, height: 260 });
   await deliver(widget, "show-proactive", { token: 1, item: { id: "22222222-2222-4222-8222-000000000001", seq: 1, createdAt: new Date().toISOString(), text: "“Compare three note apps” is ready", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId: ID }, state: "card", canSay: false, why: "Speak first is off." } });
   await widget.getByText("Bear is the cheapest of the three.").waitFor();
+  await widget.getByRole("button", { name: "Open file" }).waitFor();
   await e.shot(widget, "task-card-ready");
   expect(await widget.getByText("Mute today").isVisible()).toBe(false);
   await widget.getByRole("button", { name: "More" }).click();
   await widget.getByText("Mute today").waitFor();
   await e.shot(widget, "task-card-more");
+  await widget.getByRole("button", { name: "Open file" }).click();
+  await waitFor("the file asked for", () => state.sent.length > 0 || undefined);
+  expect(state.sent).toEqual([{ path: "open-file", body: {} }]);
 }, T);

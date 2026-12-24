@@ -1,11 +1,6 @@
 import type { Database } from "@agentic/kernel";
 import { ACTION_PLACE_MAX, ACTION_SUMMARY_MAX } from "@agentic/contracts";
 import type { TurnAction, TurnActionOutcome } from "./memory-provider.js";
-import type { MemoryStore } from "./store.js";
-
-export const ACTION_RECORD_RETENTION_DAYS = 90;
-const DAY_MS = 24 * 60 * 60 * 1000;
-export const ACTION_RECORDS_KEPT_MS = ACTION_RECORD_RETENTION_DAYS * DAY_MS;
 
 export type ActionRecordKind = "recalled" | "remembered" | "forgot" | "connector" | "tool";
 export type MessageInput = "voice" | "text";
@@ -118,34 +113,4 @@ export function rememberedFactIds(db: Database, replyIds: readonly string[]): Ma
     if (ids.length > 0) out.set(replyId, ids);
   }
   return out;
-}
-
-export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: number): number {
-  return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORDS_KEPT_MS).changes;
-}
-
-export const ACTION_RECORD_PRUNE_EVERY_MS = DAY_MS;
-
-export interface ActionRecordRetentionOptions {
-  store: Pick<MemoryStore, "rawDb">;
-  now: () => number;
-  every?: (fn: () => void, ms: number) => () => void;
-}
-
-function unrefInterval(fn: () => void, ms: number): () => void {
-  const t = setInterval(fn, ms);
-  (t as { unref?: () => void }).unref?.();
-  return () => clearInterval(t);
-}
-
-export function startActionRecordRetention(opts: ActionRecordRetentionOptions): () => void {
-  const run = (): void => {
-    try {
-      pruneActionRecords(opts.store, opts.now());
-    } catch (err) {
-      console.error("[memory] action-record prune failed:", err instanceof Error ? err.name : "non-Error thrown");
-    }
-  };
-  run();
-  return (opts.every ?? unrefInterval)(run, ACTION_RECORD_PRUNE_EVERY_MS);
 }

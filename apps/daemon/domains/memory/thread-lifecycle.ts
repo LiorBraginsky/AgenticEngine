@@ -9,7 +9,7 @@ import { memDebug } from "./debug-log.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
-import { ACTION_RECORDS_KEPT_MS, rememberedFactIds, repliesWithTools, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
+import { rememberedFactIds, repliesWithTools, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -17,6 +17,7 @@ function errorClass(err: unknown): string {
   return err instanceof Error ? err.constructor.name : typeof err;
 }
 
+const TOOLS_UNKNOWN_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
 const TAIL_LIMIT = 50;
 
 const WHEN_IDLE_TIMEOUT_MS_DEFAULT = 5000;
@@ -142,7 +143,7 @@ export class ThreadLifecycle {
     const logged = this.replyActions.forThread(threadId);
     const withTools = repliesWithTools(this.store.rawDb(), replyIds);
     const recordsGone = (i: number): boolean =>
-      entries[i]!.createdAt < Date.now() - ACTION_RECORDS_KEPT_MS || entries[i - 1]?.message.content === REDACTION_MARKER;
+      entries[i]!.createdAt < Date.now() - TOOLS_UNKNOWN_AFTER_MS || entries[i - 1]?.message.content === REDACTION_MARKER;
     return withReplyActions(entries, logged, audited, saved).map((m, i) => {
       const { id } = entries[i]!;
       const unknown = m.role === "assistant" && !logged?.has(id) && (withTools.has(id) || recordsGone(i));

@@ -46,7 +46,7 @@ export function orbWindowLink(): Pick<CornerOrbDeps, "send" | "pose"> {
   const asker = createPoseAsker((id) => { emitTo(ORB_LABEL, EV_POSE_ASK, { id }).catch(() => {}); });
   background(listen<unknown>(EV_POSE, (event) => asker.answered(event.payload)), "palette/orb-pose");
   return {
-    send: (state, place, pose) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place, pose }).catch(() => {}); },
+    send: (state, place, pose) => emitTo(ORB_LABEL, EV_ORB_STATE, { state, place, pose }).catch(() => {}),
     pose: () => asker.ask(),
   };
 }

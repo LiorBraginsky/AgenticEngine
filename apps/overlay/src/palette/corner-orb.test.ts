@@ -40,7 +40,7 @@ function setup(over: Partial<CornerOrbDeps> = {}) {
     raise: () => Promise.resolve(),
     show: () => { log.push("show"); return Promise.resolve(); },
     hide: () => { log.push("hide"); return Promise.resolve(); },
-    send: (s, place) => { log.push(`send ${s} ${place}`); },
+    send: (s, place) => { log.push(`send ${s} ${place}`); return Promise.resolve(); },
     pose: () => Promise.resolve(undefined),
     enabled: () => look,
     ...over,
@@ -229,7 +229,7 @@ test("the orb's window comes on screen only after it has drawn what it was told,
   const pose = { at: 1, values: [1, 2] };
   const drawn = Promise.withResolvers<undefined>();
   const sent: unknown[] = [];
-  const t = setup({ pose: () => drawn.promise, send: (_s, _place, p) => { sent.push(p); } });
+  const t = setup({ pose: () => drawn.promise, send: (_s, _place, p) => { sent.push(p); return Promise.resolve(); } });
   void t.orb.standIn(Promise.resolve({ ...SPOT, pose }));
   await t.settle();
   expect(sent).toEqual([pose]);
@@ -240,4 +240,17 @@ test("the orb's window comes on screen only after it has drawn what it was told,
   t.orb.show();
   await t.settle();
   expect(sent).toStrictEqual([pose, undefined]);
+});
+
+test("the orb's window is asked whether it has drawn only after its state was delivered", async () => {
+  const delivered = Promise.withResolvers<void>();
+  let asked = 0;
+  const t = setup({ send: () => delivered.promise, pose: () => { asked += 1; return Promise.resolve(undefined); } });
+  t.orb.show();
+  await t.settle();
+  expect(asked).toBe(0);
+  delivered.resolve();
+  await t.settle();
+  expect(asked).toBe(1);
+  expect(t.log.at(-1)).toBe("show");
 });

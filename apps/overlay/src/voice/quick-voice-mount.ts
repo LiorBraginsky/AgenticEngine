@@ -4,6 +4,7 @@ import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow, type Monitor } from "@tauri-apps/api/window";
 import type { PresencePref } from "../presence/prefs.js";
 import type { PresenceView } from "../presence/state.js";
+import type { OrbPose } from "../presence/avatar/pose.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
@@ -17,6 +18,7 @@ import {
   companionStep,
   tuckedRect,
   orbStateFor,
+  orbStateNow,
   parkedSpot,
   type CompanionEffect,
   type CompanionInput,
@@ -166,8 +168,11 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   };
   const toPalette = async (m: Monitor | null): Promise<void> => {
     companion.el.hidden = true;
-    await place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
-    await setLayoutTo("palette");
+    try {
+      await place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
+    } finally {
+      await setLayoutTo("palette");
+    }
   };
   const toCompanion = async (size: { width: number; height: number }, at: Point | null): Promise<void> => {
     if (layout === "companion") {
@@ -177,11 +182,15 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     }
     const bare = setLayoutTo("companion");
     companion.el.hidden = true;
-    await bare;
-    await place(size, at);
-    const pose = await opts.orb?.pose();
-    companion.el.hidden = false;
-    companion.presence.paint(pose);
+    let pose: OrbPose | undefined;
+    try {
+      await bare;
+      await place(size, at);
+      pose = await opts.orb?.pose();
+    } finally {
+      companion.el.hidden = false;
+      companion.presence.paint(pose);
+    }
   };
   const setLayout = (pillOn: boolean): void => background(setLayoutTo(pillOn ? "pill" : "palette"), "voice/quick-voice-mount");
 
@@ -208,7 +217,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let voiceOrb: PresenceView["state"] | null = null;
   let ambient: PresenceView["state"] = "idle";
   const paintCompanionOrb = (): void => {
-    const state = voiceOrb ?? ambient;
+    const state = orbStateNow(voiceOrb, ambient, companionOnScreen(cmode));
     companion.presence.update({ state, label: "", elapsedMs: 0 });
     opts.orb?.setState(state);
   };

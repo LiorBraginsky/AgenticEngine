@@ -60,7 +60,7 @@ export interface CornerOrbDeps {
   raise(): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
-  send(state: PresenceState, place: OrbPlace, pose?: OrbPose): void;
+  send(state: PresenceState, place: OrbPlace, pose?: OrbPose): Promise<void>;
   pose(): Promise<OrbPose | undefined>;
   enabled(): boolean;
 }
@@ -89,7 +89,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     const at = windowAt(spot.centre);
     place = spot.place;
     await deps.moveTo(at.x, at.y);
-    deps.send(state, place, onScreen ? undefined : spot.pose);
+    await deps.send(state, place, onScreen ? undefined : spot.pose);
     if (!onScreen) await deps.pose();
     if (due()) await deps.raise();
     if (due()) {
@@ -163,7 +163,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     setState(next) {
       if (next === state) return;
       state = next;
-      if (visible) deps.send(next, place);
+      if (visible) background(deps.send(next, place), "palette/corner-orb");
     },
   };
 }

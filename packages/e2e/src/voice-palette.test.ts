@@ -173,6 +173,33 @@ test("the window has the palette's glass only at the palette's size and place, a
   expect(whileMoving).toEqual([{ companion: false, palette: false }, { companion: false, palette: false }]);
 }, T);
 
+test("a question typed while the microphone listens: the orb thinks, then listens again", async () => {
+  const { e, main } = await talking();
+  const orb = e.context.pages().find((p) => p.url().endsWith("orb.html"))!.locator("#orb-host .presence");
+  const shows = (state: string): Promise<unknown> => waitFor(`the orb ${state}`, async () => (await orb.getAttribute("data-state")) === state || undefined, 30_000);
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    await openPalette(main);
+    await shows("listening");
+    await main.locator("#query-input").fill("typed question");
+    await main.locator("#query-input").press("Enter");
+    await shows("thinking");
+  } finally {
+    answer();
+  }
+  await shows("listening");
+}, T);
+
+test("a window that could not be resized still shows the palette", async () => {
+  const { e, main } = await talking();
+  e.handlers.set("plugin:window|set_size", (call) => {
+    if (call.args["label"] === "main") throw new Error("no resize");
+  });
+  await openPalette(main);
+  expect(await main.locator("#query-input").isVisible()).toBe(true);
+}, T);
+
 test("text typed in the palette stays there: a spoken answer comes as a card, and the next spoken phrase does not wipe it", async () => {
   const { e, main } = await talking();
   const input = main.locator("#query-input");

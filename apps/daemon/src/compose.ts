@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, startActionRecordRetention, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, currentConversationId, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelServer, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer } from "../domains/connectors/index.js";
@@ -49,8 +49,6 @@ export interface DaemonOptions {
   onProactivity?: (port: ProactivityPort) => void;
   proactivity?: ProactivityPort;
   ritualsNow?: () => number;
-  memoryNow?: () => number;
-  memoryEvery?: (fn: () => void, ms: number) => () => void;
   ritualsTickMs?: number;
   externalAgents?: boolean;
 }
@@ -66,7 +64,6 @@ export function startDaemon(
   const store = new MemoryStore({ dataDir });
   const scanner = new RuleBasedScanner();
   const gate = new WriteGate(store, scanner);
-  const stopRetention = startActionRecordRetention({ store, now: opts.memoryNow ?? Date.now, ...(opts.memoryEvery ? { every: opts.memoryEvery } : {}) });
   const embedding = embeddingProvider ?? buildEmbeddingProvider({ dataDir });
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
@@ -295,7 +292,6 @@ export function startDaemon(
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
     embeddingDrain.stop();
-    stopRetention();
     idleConsolidator.stop();
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();

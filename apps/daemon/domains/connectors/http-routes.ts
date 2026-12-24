@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { z as zod4 } from "zod4";
 import { readJsonBody, startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
@@ -26,6 +27,7 @@ export interface ConnectorsHttpDeps {
   openLink: OpenLinkFn;
 }
 
+const ConnectorChangeBody = PatchConnectorBody.extend({ default_tools: zod4.array(zod4.string()).max(1000).optional() });
 const MAX_BODY_BYTES = 1024 * 1024;
 export const CHECK_DEADLINE_MS = 20_000;
 const catalogAddsInFlight = new Set<string>();
@@ -191,7 +193,7 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.update": async (req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        const parsed = await parseBody(req, zod3Issues(PatchConnectorBody));
+        const parsed = await parseBody(req, zod3Issues(ConnectorChangeBody));
         if (!parsed.ok) return parsed.res;
         const rec = store.update(id, parsed.data);
         if (!rec) return notFound();

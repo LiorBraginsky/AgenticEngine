@@ -75,7 +75,7 @@ export class RunLog {
         const text = readStepText(step.input)?.text ?? "";
         return { do: this.gate.start(taskId, n, afterOutsideText(step.n === 1 ? "task" : "message", text, null), now).do === "waiting" ? "left" : "closed" };
       }
-      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name}.` }) : safely(tool.prepare);
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now.` }) : safely(tool.prepare);
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };

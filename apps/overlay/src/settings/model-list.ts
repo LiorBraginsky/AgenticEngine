@@ -71,7 +71,8 @@ export interface ModelList {
 export interface ModelListOptions {
   models: readonly ListModel[];
   suggested?: readonly string[];
-  selected?: string;
+  selected?: string | undefined;
+  inUse?: string | undefined;
   onChange?: (id: string) => void;
   onResize?: () => void;
 }
@@ -81,7 +82,7 @@ export function modelList(o: ModelListOptions): ModelList {
   const known = (id: string | undefined): boolean => o.models.some((m) => m.id === id);
   let picked = (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
   const split = suggested.length > 0 && o.models.some((m) => !suggested.includes(m.id));
-  const now = split && known(o.selected) && !suggested.includes(picked) ? picked : undefined;
+  const now = split && known(o.inUse) && !suggested.includes(o.inUse ?? "") ? o.inUse : undefined;
   let filter: ModelFilter = NO_FILTER;
   const box = h("div", { className: "ml-list", attrs: { role: "radiogroup", "aria-label": "Models" } });
   const hiddenPick = h("p", { className: "hint", attrs: { "data-note": "hidden-pick" } });
@@ -98,6 +99,7 @@ export function modelList(o: ModelListOptions): ModelList {
     hiddenPick.textContent = `Still picked: ${o.models.find((m) => m.id === picked)?.name ?? picked}`;
   };
   const pick = (id: string): void => {
+    if (id === picked) return;
     picked = id;
     mark();
     o.onChange?.(id);
@@ -132,7 +134,7 @@ export function modelList(o: ModelListOptions): ModelList {
   };
 
   box.addEventListener("keydown", (e) => {
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     const all = rows();
     const at = all.findIndex((r) => r === document.activeElement);
     if (step === 0 || at < 0) return;

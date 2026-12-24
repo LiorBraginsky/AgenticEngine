@@ -1,5 +1,8 @@
+import { h } from "./dom.js";
 import type { RemoteModel } from "./remote-models.js";
 import type { ProviderEntry, SettingsView } from "./types.js";
+
+export const failure = (text: string | undefined): Node | null => (text !== undefined ? h("p", { className: "error", attrs: { "data-note": "failed", role: "alert" }, text }) : null);
 
 const keyProvider = (view: SettingsView | null, vendor: string): ProviderEntry | undefined => view?.catalog.providers.find((p) => p.keyProvider === vendor);
 
@@ -14,8 +17,8 @@ export function modelInUse(view: SettingsView | null, used: string): string | un
   return brain.slice(brain.indexOf(":") + 1).replace(/@[^@]*$/, "");
 }
 
-export function nameInUse(view: SettingsView | null, used: string, seen: ReadonlyMap<string, string>): string {
-  const id = modelInUse(view, used);
-  if (id === undefined) return "";
+export function nameInUse(view: SettingsView | null, used: string | null, seen: ReadonlyMap<string, string>): string {
+  const id = used === null ? undefined : modelInUse(view, used);
+  if (used === null || id === undefined) return "";
   return seen.get(id) ?? keyProvider(view, used)?.modelNames?.[id] ?? id.slice(id.lastIndexOf("/") + 1);
 }

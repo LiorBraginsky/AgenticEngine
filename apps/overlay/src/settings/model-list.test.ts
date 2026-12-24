@@ -66,9 +66,10 @@ test("nothing fits: the list says how to get out of it", () => {
 });
 
 test("the model in use comes first when it is none of the suggested ones", () => {
-  const { groups, rows } = show({ models: long, suggested: ["m/2"], selected: "m/0" });
+  const { groups, rows } = show({ models: long, suggested: ["m/2"], selected: "m/5", inUse: "m/0" });
   expect(groups()).toEqual(["In use now", "Suggested", "All models · 10"]);
   expect(rows().slice(0, 2)).toEqual(["m/0", "m/2"]);
+  expect(host!.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')!.dataset["model"]).toBe("m/5");
 });
 
 test("a short list is only its rows; arrows move the pick, with one tab stop", () => {

@@ -303,6 +303,7 @@ test("a save the Engine refuses keeps the screen, the pick and the reason; Back 
   expect(title()).toBe("Pick a model");
   expect(host.querySelector('[data-note="failed"]')!.textContent).toBe("models.brain: bad");
   expect(picked()).toBe("lab/m5");
+  expect(host.querySelector(".ob-flow")!.textContent).not.toContain("In use now");
   await click(".ob-back");
   expect(title()).toBe("Who should do my thinking?");
   expect(tiles().every((t) => t.getAttribute("aria-checked") === "false")).toBe(true);
@@ -328,4 +329,92 @@ test("another key can be given from the model screen", async () => {
   await click('.ob-flow [data-action="replace-key"]');
   expect(title()).toBe("Connect Router");
   expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
+});
+
+test("a refused form or key can be corrected and sent again with Continue", async () => {
+  const e = fakeEngine(routed(false), many);
+  await open(e.api);
+  e.refuse.put = true;
+  await connect("compat:router");
+  await typeKey("k-1");
+  expect(host.querySelector('[data-note="key"]')).not.toBeNull();
+  expect(next().disabled).toBe(false);
+  await click(".ob-back");
+  await connect("custom");
+  host.querySelector<HTMLInputElement>('[name="custom-url"]')!.value = "http://127.0.0.1:1234/v1";
+  host.querySelector<HTMLInputElement>('[name="custom-model"]')!.value = "m";
+  await click(".ob-next");
+  expect(host.querySelector('[data-note="custom"]')!.textContent).toBe("models.brain: bad");
+  expect(next().disabled).toBe(false);
+  e.refuse.put = false;
+  await click(".ob-next");
+  expect(title()).toBe(LOOK);
+});
+
+test("a key just saved is not asked for again after Back", async () => {
+  await open(fakeEngine(routed(false), many).api);
+  await connect("compat:router");
+  await typeKey("k-1");
+  expect(title()).toBe("Pick a model");
+  await click(".ob-back");
+  await connect("compat:router");
+  expect(title()).toBe("Pick a model");
+});
+
+test("a saved key is not asked for when the settings arrive after the tile was opened", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  let release = (): void => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  e.api.fetchFn = (url, init) => gate.then(() => base(url, init));
+  await open(e.api);
+  await connect("anthropic");
+  expect(title()).toBe("Connect Claude");
+  release();
+  await flush();
+  expect(title()).toBe("Pick a model");
+});
+
+test("a download that ends after the user left the local screen changes nothing", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  let done = false;
+  const local = { canDownload: true, inUse: [], server: "engine", models: [{ id: "small", name: "Small", file: "s.gguf", url: "https://example.test/s.gguf", bytes: 4e9, sha256: "0".repeat(64), licence: "MIT", licenceUrl: "https://example.test/l", recommended: true, note: "" }] };
+  const timers: (() => void)[] = [];
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms?: number) => (ms === 1000 ? timers.push(run) : realTimeout(run, ms))) as typeof setTimeout;
+  try {
+    e.api.fetchFn = (url, init) =>
+      new URL(url).pathname === "/settings/engine-models"
+        ? Promise.resolve(json(200, { ...local, states: { small: done ? { state: "installed", bytes: 4e9 } : { state: "downloading", bytes: 4e9, done: 1 } } }))
+        : base(url, init);
+    e.api.timeoutMs = 5000;
+    await open(e.api);
+    await connect("local");
+    expect(timers.length).toBeGreaterThan(0);
+    await click(".ob-back");
+    await connect("openai");
+    host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value = "typed";
+    done = true;
+    for (const run of timers.splice(0)) run();
+    await flush();
+    expect(title()).toBe("Connect OpenAI");
+    expect(host.querySelector<HTMLInputElement>('[name="setup-key"]')!.value).toBe("typed");
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+});
+
+test("tools allowed for a model that left the list are not passed on to another; pressing the picked row keeps the switch", async () => {
+  const v = routed();
+  v.settings.endpoints["router"] = { baseUrl: "https://router.example/api/v1", profile: "generic", tools: true };
+  v.settings.models = { brain: "openai-compat:lab/gone@router", fast: null, memory: null };
+  await open(fakeEngine(v, { reachable: true, models: many.models.slice(5) }).api);
+  await connect("compat:router");
+  const box = (): HTMLInputElement => host.querySelector<HTMLInputElement>('[name="remote-tools"]')!;
+  expect(picked()).toBe("lab/m5");
+  expect(box().checked).toBe(false);
+  box().checked = true;
+  await click('.ml-row[data-model="lab/m5"]');
+  expect(box().checked).toBe(true);
 });

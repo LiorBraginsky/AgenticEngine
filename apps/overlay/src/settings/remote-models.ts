@@ -35,7 +35,8 @@ export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string):
 export interface RemotePickerOptions {
   models: readonly RemoteModel[];
   suggested: readonly string[];
-  selected?: string;
+  selected?: string | undefined;
+  inUse?: string | undefined;
   tools?: boolean;
   hint: string;
   onResize?: () => void;
@@ -56,7 +57,8 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
   const list: ModelList = modelList({
     models: o.models,
     suggested: o.suggested,
-    ...(o.selected !== undefined ? { selected: o.selected } : {}),
+    selected: o.selected,
+    inUse: o.inUse,
     onChange: (id) => {
       box.checked = false;
       sync(id);

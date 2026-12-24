@@ -230,7 +230,10 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         title = setupTitle();
         body.append(el("h1", "ob-title", title), flow);
       } else if (stage === "summary" && used !== undefined) summary(body, used);
-      else tiles(body);
+      else {
+        if (view !== null) stage = "tiles";
+        tiles(body);
+      }
       if (setup === undefined) background(mount(), "onboarding/model-step");
       else if (view === null) setup.refresh();
     },

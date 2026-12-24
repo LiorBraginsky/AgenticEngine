@@ -2,7 +2,7 @@ import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
-import { modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
+import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
 import { icon } from "../ui/ds.js";
@@ -185,6 +185,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
   const row = (nodes: readonly (Node | null)[]): HTMLElement | null => (nodes.some((n) => n !== null) ? h("div", { className: "row" }, [...nodes]) : null);
 
+  const idle = (mine: number): void => {
+    if (mine !== run || !busy) return;
+    busy = false;
+    deps.onScreen?.();
+  };
   const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go({ kind: "choose" }), "secondary"));
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
@@ -231,14 +236,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       go({ kind: "done", result });
       deps.onDone?.(result);
     } finally {
-      if (mine === run) busy = false;
+      idle(mine);
     }
   }
 
   async function checkLocal(): Promise<void> {
     const mine = ++run;
     go({ kind: "local-checking" });
-    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => background(checkLocal(), "settings/provider-setup"), ...(deps.onRender ? { onResize: deps.onRender } : {}) });
+    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => { if (!busy && screen.kind.startsWith("local")) background(checkLocal(), "settings/provider-setup"); }, ...(deps.onRender ? { onResize: deps.onRender } : {}) });
     engineModels.refresh();
     const found = await findLocalModels(deps.api, localServersOf(view));
     if (mine === run) go({ kind: "local", found });
@@ -267,11 +272,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       }
       r = await storeKey(deps.api, vendor, value);
     } finally {
-      if (mine === run) busy = false;
+      idle(mine);
     }
     if (mine !== run) return;
     if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail, replace: true });
     if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?", replace: true });
+    setView(r.view);
     await useVendor(vendor);
   }
 
@@ -293,22 +299,17 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   const modelOf = (vendor: string): string | undefined => (usedChoice(view) === vendor ? modelInUse(view, vendor) : undefined);
 
-  function modelName(): string {
-    const used = usedChoice(view);
-    return used === null ? "" : nameInUse(view, used, names);
-  }
-
   function remoteScreen(s: Extract<Screen, { kind: "remote" }>): Node[] {
     const { vendor } = s;
     for (const m of s.models) names.set(m.id, m.name);
     const server = view !== null ? serverOf(vendor, view) : undefined;
     const now = modelOf(vendor);
-    const tools = s.tools ?? (server !== undefined && now !== undefined && view?.settings.endpoints[server.name]?.tools === true);
-    const selected = s.selected ?? now;
+    const tools = s.tools ?? (server !== undefined && s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true);
     const picker = remoteModelPicker({
       models: s.models,
       suggested: suggestedModels(view, vendor).map((m) => m.id),
-      ...(selected !== undefined ? { selected } : {}),
+      selected: s.selected ?? now,
+      inUse: now,
       tools,
       hint: !s.whole ? "The full list of models didn't load, so here are the suggested ones." : server !== undefined ? `Prices are per 1M tokens, as ${labelOf(vendor)} lists them.` : "You can change it any time in Settings.",
       ...(deps.onRender ? { onResize: deps.onRender } : {}),
@@ -324,8 +325,6 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       deps.embedded === true ? button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "link", { "data-action": "replace-key" }) : null,
     ]);
   }
-
-  const failure = (text: string | undefined): Node | null => (text !== undefined ? h("p", { className: "error", attrs: { "data-note": "failed", role: "alert" }, text }) : null);
 
   async function saveCustom(form: CustomForm, keyInput: HTMLInputElement): Promise<void> {
     const key = keyInput.value.trim();
@@ -355,7 +354,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         if (r.kind !== "ok") return again(r.kind === "not-stored" ? r.detail : r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?");
       }
     } finally {
-      if (mine === run) busy = false;
+      idle(mine);
     }
     await apply(CUSTOM_ENDPOINT, form.model);
   }
@@ -545,10 +544,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   draw();
   const refresh = (): void => {
     background(loadSettings(deps.api).then((r) => {
-      if (r.kind === "ok" && !destroyed) {
-        setView(r.view);
-        if (screen.kind === "choose") draw();
-      }
+      if (r.kind !== "ok" || destroyed) return;
+      const late = view === null && screen.kind === "key" && el.querySelector("input")?.value === "" ? screen.vendor : undefined;
+      setView(r.view);
+      if (screen.kind === "choose") draw();
+      else if (late !== undefined && deps.embedded === true && saved(late)) background(useVendor(late), "settings/provider-setup");
     }), "settings/provider-setup");
   };
   refresh();
@@ -580,7 +580,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     },
     canSubmit: () => main !== null && !busy,
     busy: () => busy,
-    modelName,
+    modelName: () => nameInUse(view, usedChoice(view), names),
     reset: () => {
       if (busy) return;
       run++;

@@ -99,7 +99,7 @@ test("an answer in the small list takes the card out of the task's own window wi
   await waitFor("the look that was already planned", () => looks.length > before || undefined);
   const list = await e.open("tasks", "tasks.html");
   await list.getByRole("heading", { name: "Save a file to Documents?" }).waitFor();
-  await waitFor("the small list shown", () => e.calls.some((c) => c.cmd === "plugin:window|show" && c.from === "tasks") || undefined);
+  await list.getByRole("status").filter({ hasText: "Save a file to Documents?" }).waitFor({ state: "attached" });
   await list.clock.runFor(600);
   await list.getByRole("button", { name: "Deny" }).click();
   await card.waitFor({ state: "hidden" });

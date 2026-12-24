@@ -15,10 +15,10 @@ fn label_for(task: &str) -> Option<String> {
     is_uuid.then(|| format!("{PREFIX}{task}"))
 }
 
-fn free_place(first: (f64, f64), taken: &[(f64, f64)]) -> (f64, f64) {
-    let step = |i: usize| (first.0 + i as f64 * CASCADE, first.1 + i as f64 * CASCADE);
-    let covers = |at: (f64, f64)| taken.iter().any(|t| (t.0 - at.0).abs() < CASCADE / 2.0 && (t.1 - at.1).abs() < CASCADE / 2.0);
-    (0..CASCADE_STEPS).map(step).find(|at| !covers(*at)).unwrap_or_else(|| step(taken.len() % CASCADE_STEPS))
+fn free_step(first_left: f64, taken_lefts: &[f64]) -> f64 {
+    let step = |i: usize| i as f64 * CASCADE;
+    let is_free = |by: &f64| taken_lefts.iter().all(|left| (left - first_left - by).abs() >= CASCADE / 2.0);
+    (0..CASCADE_STEPS).map(step).find(is_free).unwrap_or_else(|| step(taken_lefts.len() % CASCADE_STEPS))
 }
 
 fn place(win: &tauri::WebviewWindow) -> Option<(f64, f64)> {
@@ -37,7 +37,7 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
         let _ = win.set_focus();
         return Ok(());
     }
-    let taken: Vec<_> = app.webview_windows().iter().filter(|(l, _)| l.starts_with(PREFIX)).filter_map(|(_, w)| place(w)).collect();
+    let taken: Vec<_> = app.webview_windows().iter().filter(|(l, _)| l.starts_with(PREFIX)).filter_map(|(_, w)| place(w)).map(|(left, _)| left).collect();
     let win = tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App("task.html".into()))
         .inner_size(WIDTH, HEIGHT)
         .transparent(true)
@@ -50,9 +50,9 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
         .build()
         .map_err(|e| e.to_string())?;
     crate::center_on_pointer_monitor(&win, false);
-    if let Some(first) = place(&win) {
-        let (x, y) = free_place(first, &taken);
-        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    if let Some((left, top)) = place(&win) {
+        let by = free_step(left, &taken);
+        let _ = win.set_position(tauri::LogicalPosition::new(left + by, top + by));
     }
     Ok(())
 }
@@ -72,11 +72,11 @@ mod tests {
 
     #[test]
     fn windows_do_not_cover_each_other_and_do_not_walk_off() {
-        let first = (100.0, 50.0);
-        assert_eq!(free_place(first, &[]), first);
-        assert_eq!(free_place(first, &[first]), (128.0, 78.0));
-        assert_eq!(free_place(first, &[(128.0, 78.0)]), first);
-        let all: Vec<_> = (0..8).map(|i| (100.0 + 28.0 * i as f64, 50.0 + 28.0 * i as f64)).collect();
-        assert_eq!(free_place(first, &all), first);
+        assert_eq!(free_step(100.0, &[]), 0.0);
+        assert_eq!(free_step(100.0, &[100.0]), 28.0);
+        assert_eq!(free_step(100.0, &[128.0]), 0.0);
+        assert_eq!(free_step(100.0, &[100.0, 156.0]), 28.0);
+        let all: Vec<_> = (0..8).map(|i| 100.0 + 28.0 * i as f64).collect();
+        assert_eq!(free_step(100.0, &all), 0.0);
     }
 }

@@ -23,10 +23,9 @@ export interface TaskConnectorTool {
 
 export type TaskConnectorCall = { sent: true; text: string; isError: boolean } | { sent: boolean; problem: string };
 
-function keyOf({ id, transport }: ConnectorRecord): string {
+function printOf({ transport }: ConnectorRecord): string {
   const where = transport.type === "stdio" ? [transport.command, transport.args, transport.cwd ?? null] : [transport.url];
-  const print = createHash("sha256").update(JSON.stringify([transport.type, ...where])).digest("hex").slice(0, 16);
-  return `${id}@${print}`;
+  return createHash("sha256").update(JSON.stringify([transport.type, ...where])).digest("hex").slice(0, 16);
 }
 
 function nameFor(rec: ConnectorRecord, tool: ConnectorTool, all: readonly ConnectorTool[]): string {
@@ -40,10 +39,14 @@ function nameFor(rec: ConnectorRecord, tool: ConnectorTool, all: readonly Connec
 }
 
 export class TaskConnectors {
+  private readonly atStart: ReadonlyMap<string, string | undefined>;
+
   constructor(
     private readonly store: ConnectorStore,
     private readonly manager: ConnectorManager,
-  ) {}
+  ) {
+    this.atStart = new Map(store.list().map((rec) => [rec.id, store.instanceOf(rec.id)]));
+  }
 
   async list(signal: AbortSignal): Promise<TaskConnectorTool[]> {
     const ids = this.store.list().filter((c) => c.enabled).map((c) => c.id);
@@ -75,7 +78,9 @@ export class TaskConnectors {
     const ready = await this.untilAborted(this.manager.readyWithin(rec.id, CONNECT_WAIT_MS), signal);
     signal.throwIfAborted();
     if (ready !== true) return { sent: false, problem: this.manager.status(rec.id).error ?? "the connector did not connect in time" };
-    if (this.record(connectorKey)?.enabled !== true) return { sent: false, problem: "the connector was removed or turned off" };
+    const now = this.record(connectorKey);
+    if (now?.enabled !== true) return { sent: false, problem: "the connector was removed or turned off" };
+    if (chosenPolicy(now, tool) === "off") return { sent: false, problem: "the person turned this tool off" };
     try {
       return { sent: true, ...resultText(await this.manager.callTool(rec.id, tool, input, { timeoutMs: CALL_TIMEOUT_MS, signal })) };
     } catch (err) {
@@ -84,13 +89,19 @@ export class TaskConnectors {
     }
   }
 
+  private keyOf(rec: ConnectorRecord): string {
+    const instance = this.store.instanceOf(rec.id);
+    const added = instance === this.atStart.get(rec.id) ? "" : `@${instance}`;
+    return `${rec.id}@${printOf(rec)}${added}`;
+  }
+
   private record(connectorKey: string): ConnectorRecord | undefined {
-    return this.store.list().find((rec) => keyOf(rec) === connectorKey);
+    return this.store.list().find((rec) => this.keyOf(rec) === connectorKey);
   }
 
   private describe(rec: ConnectorRecord, tool: ConnectorTool, all: readonly ConnectorTool[]): TaskConnectorTool {
     return {
-      connectorKey: keyOf(rec),
+      connectorKey: this.keyOf(rec),
       connector: rec.name,
       tool: tool.name,
       callName: nameFor(rec, tool, all),

@@ -32,7 +32,7 @@ describe("connectors door", () => {
       "ENGINE_CONNECTOR_ID",
       "ENGINE_EXAMPLES_FLAG",
       "PendingApprovals",
-    "TaskConnectors",
+      "TaskConnectors",
       "approvalCardApp",
       "connectorsRoutes",
       "createKeychainConnectorSecrets",

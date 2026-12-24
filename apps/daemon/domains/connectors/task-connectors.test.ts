@@ -52,11 +52,14 @@ test("a call reaches the connector, and a removed or replaced one is not called"
   const [weather] = await tasks.list(never);
   const key = weather!.connectorKey;
   expect(await tasks.call(key, "get_weather", { city: "Lviv" }, never)).toEqual({ sent: true, text: "Sunny in Lviv, 21C", isError: false });
-  await store.remove("fixture");
-  await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH, "other"] } });
-  expect(tasks.find(key, "get_weather")).toBeUndefined();
-  expect(tasks.allow(key, "get_weather")).toBe(false);
-  expect(await tasks.call(key, "get_weather", { city: "Lviv" }, never)).toEqual({ sent: false, problem: "the connector was removed or turned off" });
+  for (const args of [[FIXTURE_SERVER_PATH, "other"], [FIXTURE_SERVER_PATH]]) {
+    await store.remove("fixture");
+    await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args } });
+    expect((await tasks.list(never))[0]!.connectorKey).not.toBe(key);
+    expect(tasks.find(key, "get_weather")).toBeUndefined();
+    expect(tasks.allow(key, "get_weather")).toBe(false);
+    expect(await tasks.call(key, "get_weather", { city: "Lviv" }, never)).toEqual({ sent: false, problem: "the connector was removed or turned off" });
+  }
 });
 
 test("the key of a connector is the same after a restart, and Always allow is saved unless the tool is off", async () => {
@@ -67,6 +70,7 @@ test("the key of a connector is the same after a restart, and Always allow is sa
   expect(tasks.find(key, "delete_file")).toMatchObject({ choice: "auto" });
   store.update("fixture", { tools: { delete_file: "off" } });
   expect(tasks.allow(key, "delete_file")).toBe(false);
+  expect(await tasks.call(key, "delete_file", { path: "x" }, never)).toEqual({ sent: false, problem: "the person turned this tool off" });
 });
 
 test("a connector that never answers does not hold a stopped task", async () => {

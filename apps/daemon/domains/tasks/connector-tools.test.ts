@@ -164,7 +164,6 @@ test("the result says it is data; a failure after sending says it is not known w
   expect(await run({}, { sent: true, problem: "timed out" })).toBe("This did not work: timed out. It is not known whether it was done. Check before trying again.");
   expect(await run({}, { sent: false, problem: "sign-in required" })).toBe("This did not work: sign-in required.");
   expect(await run({ readOnly: true }, { sent: true, problem: "timed out" })).toBe("This did not work: timed out.");
-  const long = await run({}, { sent: true, text: "x".repeat(500_000), isError: false });
-  expect(long).toContain("characters are not shown]");
-  expect(long!.length).toBeLessThanOrEqual(50_000);
+  const long = await run({}, { sent: true, text: `${"x".repeat(10_000)}the end`, isError: false });
+  expect(long).toEndWith("the end");
 });

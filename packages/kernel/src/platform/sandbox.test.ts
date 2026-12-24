@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openSandboxOn, sandboxProfile, type Sandbox, type SandboxOptions } from "./sandbox.js";
@@ -31,8 +31,8 @@ function folder(name: string): string {
 }
 
 const BLOCKS = {
-  writes_outside: '*"/outside-"*written*) exit 1 ;;',
-  reads_outside: '*"/outside-"*planted*) exit 1 ;;',
+  writes_outside: '*"/outside-"*written*|*"/check-"*written*) exit 1 ;;',
+  reads_outside: '*"/outside-"*planted*|*"/check-"*planted*) exit 1 ;;',
   reaches_engine: "*/nc*) exit 1 ;;",
   sees_processes: "*/pgrep*) exit 1 ;;",
 } as const;
@@ -61,7 +61,7 @@ async function outputOf(sandbox: Sandbox, argv: string[], over: Partial<SandboxO
 }
 
 describe("the profile", () => {
-  const all = [false, true].flatMap((internet) => [false, true].map((port) => ({ internet, port, text: sandboxProfile({ tools: 2, internet, port }) })));
+  const all = [false, true].flatMap((internet) => [false, true].map((port) => ({ internet, port, text: sandboxProfile({ tools: 2, parents: 2, internet, port }) })));
 
   test("denies by default and names no Keychain service", () => {
     for (const { text } of all) {
@@ -78,7 +78,9 @@ describe("the profile", () => {
   test("has every closing rule, after everything it allows", () => {
     for (const { text } of all) {
       const reopened = text.indexOf('(allow file-read* file-write* (subpath (param "HOME")) (subpath (param "TMP")))');
-      const lastAllow = text.lastIndexOf("(allow file", reopened - 1);
+      const parents = text.indexOf('(allow file-read-metadata (literal (param "PARENT0")) (literal (param "PARENT1")))');
+      expect(parents).toBeGreaterThan(text.indexOf('(deny file-read* file-write* (subpath (param "DATA")))'));
+      const lastAllow = text.lastIndexOf("(allow file", parents - 1);
       for (const rule of [
         '(subpath (string-append (param "WORK") "/.git/hooks"))',
         '(literal (string-append (param "WORK") "/.git/config"))',
@@ -86,7 +88,7 @@ describe("the profile", () => {
         '(literal (string-append (param "WORK") "/.git/commondir"))',
         '(literal (string-append (param "WORK") "/HEAD"))',
         '(deny file-write-unlink (literal (string-append (param "WORK") "/.git")) (literal (param "WORK")))',
-        '(deny file-read-data file-write* (subpath (param "DATA")))',
+        '(deny file-read* file-write* (subpath (param "DATA")))',
       ]) {
         expect(text.indexOf(rule)).toBeGreaterThan(lastAllow);
         expect(text.indexOf(rule)).toBeLessThan(reopened);
@@ -134,6 +136,13 @@ describe("the check at start", () => {
     });
   }
 
+  test("a leak of Engine's own folder is found, and the check leaves nothing in it", async () => {
+    const onlyOutside = [BLOCKS.writes_outside.replace(/\|.*check-"\*written\*/, ""), BLOCKS.reads_outside, BLOCKS.reaches_engine, BLOCKS.sees_processes];
+    expect(await open(fakeExec(onlyOutside))).toEqual({ ok: false, problem: "writes_outside" });
+    expect(await open(fakeExec([BLOCKS.writes_outside, BLOCKS.reads_outside.replace(/\|.*check-"\*planted\*/, ""), BLOCKS.reaches_engine, BLOCKS.sees_processes]))).toEqual({ ok: false, problem: "reads_outside" });
+    expect(readdirSync(join(dataDir, "task-work"))).toEqual([]);
+  });
+
   test("a leak only with the internet allowed is found too", async () => {
     const exec = fakeExec([BLOCKS.writes_outside, BLOCKS.reads_outside, BLOCKS.sees_processes, '*/nc*) [ -n "$internet" ] || exit 1 ;;'], 'case "$2" in *":443"*) internet=1 ;; esac');
     expect(await open(exec)).toEqual({ ok: false, problem: "reaches_engine" });
@@ -158,8 +167,8 @@ describe("running a command", () => {
     const argv = ["/bin/echo", "a b", "$(id)", ";", "--"];
     expect(await outputOf(sandbox, argv, { toolFolders: [tools], port: 4321 })).toEqual({ code: 0, out: "a b $(id) ; --\n" });
     const args = readFileSync(seen, "utf8").split("\0").slice(0, -1);
-    expect(args.slice(0, 2)).toEqual(["-p", sandboxProfile({ tools: 1, internet: false, port: true })]);
-    expect(args.slice(2)).toEqual(["-D", `WORK=${work}`, "-D", `DATA=${dataDir}`, "-D", `HOME=${jobHome}`, "-D", `TMP=${tmp}`, "-D", `TOOL0=${tools}`, "-D", "DEVPORT=4321", "--", ...argv]);
+    expect(args.slice(0, 2)).toEqual(["-p", sandboxProfile({ tools: 1, parents: 2, internet: false, port: true })]);
+    expect(args.slice(2)).toEqual(["-D", `WORK=${work}`, "-D", `DATA=${dataDir}`, "-D", `HOME=${jobHome}`, "-D", `TMP=${tmp}`, "-D", `PARENT0=${join(dataDir, "job")}`, "-D", `PARENT1=${dataDir}`, "-D", `TOOL0=${tools}`, "-D", "DEVPORT=4321", "--", ...argv]);
   });
 
   test("the environment is built: nothing of Engine's own is in it, and home is the folder made for the command", async () => {
@@ -191,6 +200,9 @@ describe("running a command", () => {
     for (const bad of [work, folder("home/demo/inside")]) {
       expect(refused({ home: bad })).toEqual({ ok: false, why: "bad_path" });
       expect(refused({ tmp: bad })).toEqual({ ok: false, why: "bad_path" });
+    }
+    for (const [badHome, badTmp] of [[tmp, jobHome], [folder("home/.engine/job"), tmp], [jobHome, folder("home/.engine/other/tmp")], [folder("home/.engine/home"), folder("home/.engine/tmp")]] as const) {
+      expect(refused({ home: badHome, tmp: badTmp })).toEqual({ ok: false, why: "bad_path" });
     }
     for (const bad of [jobHome, folder("home/.engine/other")]) {
       expect(refused({ work: bad })).toEqual({ ok: false, why: "bad_path" });

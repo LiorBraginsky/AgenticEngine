@@ -2,7 +2,7 @@ import type { TaskAnswer, TaskAsk, TaskMode } from "@agentic/contracts";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { isKnownAddress, isPrivateHost, pageAddress } from "./addresses.js";
-import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, type Place, type Surroundings } from "./places.js";
+import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, isUnder, type Place, type Surroundings } from "./places.js";
 import { permissionsOf, type Given, type Scope } from "./saved.js";
 import type { TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -15,7 +15,7 @@ export type Action =
   | { kind: "list"; place: Place }
   | { kind: "read"; place: Place }
   | { kind: "write"; place: Place; content: ExactText; diff: ExactText; change: "create" | "change" | "delete" }
-  | { kind: "command"; argv: string[]; cwd: Place; internet: boolean }
+  | { kind: "command"; argv: string[]; cwd: Place; internet: boolean; keepRunning?: true }
   | {
       kind: "connector";
       connectorId: string;
@@ -70,6 +70,8 @@ const ask = (request: TaskAsk, answers: TaskAnswer[], scope: Scope | null = null
   connectorId,
 });
 
+const coversWork = (scope: Scope, folder: Scope, place: Place): boolean => covers(scope, place) && isUnder(folder.path, scope.path);
+
 const covers = (scope: Scope, place: Place): boolean => place.folders.some((f) => f.path === scope.path && f.ino === scope.ino);
 
 interface Allowed {
@@ -83,9 +85,13 @@ function allowedFolder(place: Place, grants: readonly Grant[], given: readonly G
   const granted = deepest(grants);
   const folder = granted ?? deepest(given.filter((g) => g.kind === "folder").map((g) => g.scope));
   if (folder === undefined) return undefined;
-  const internet = grants.some((g) => g.internet && covers(g, place)) || given.some((g) => g.kind === "internet" && covers(g.scope, place));
+  const internet = grants.some((g) => g.internet && coversWork(g, folder, place)) || given.some((g) => g.kind === "internet" && coversWork(g.scope, folder, place));
   return { folder: { path: folder.path, ino: folder.ino }, lasting: granted !== undefined, internet };
 }
+
+export const allowedFor = (place: Place, grants: readonly Grant[], steps: readonly TaskStep[]): Scope | undefined => allowedFolder(place, grants, permissionsOf(steps))?.folder;
+
+export const foldersGiven = (steps: readonly TaskStep[]): string[] => [...new Set(permissionsOf(steps).flatMap((g) => (g.kind === "folder" ? [g.scope.path] : [])))];
 
 const hasRun = (s: TaskStep): boolean => {
   if (s.status === "queued" || s.status === "waiting" || s.answer === "deny") return false;
@@ -157,7 +163,7 @@ function decideWrite(action: Extract<Action, { kind: "write" }>, mode: TaskMode,
   return ask({ kind: "change", path: place.path, folder: allowed.folder.path, action: change, diff }, ["deny", "task", "once"], allowed.folder);
 }
 
-function decideCommand({ argv, cwd, internet }: Extract<Action, { kind: "command" }>, mode: TaskMode, s: Situation): Decision {
+function decideCommand({ argv, cwd, internet, keepRunning }: Extract<Action, { kind: "command" }>, mode: TaskMode, s: Situation): Decision {
   const { home, dataDir } = s.around;
   if (inDataDir(cwd, dataDir)) return refuse("engine");
   if (mode === "bypass") return RUN;
@@ -168,8 +174,8 @@ function decideCommand({ argv, cwd, internet }: Extract<Action, { kind: "command
   const { folder, lasting } = allowed;
   const needsInternet = internet && !allowed.internet;
   if (mode === "manual") {
-    if (!needsInternet && given.some((g) => g.kind === "command" && covers(g.scope, cwd))) return RUN;
-    return ask({ kind: "command", argv, folder: folder.path, cwd: cwd.path, internet }, ["deny", "task", "once"], folder);
+    if (!needsInternet && given.some((g) => g.kind === "command" && coversWork(g.scope, folder, cwd))) return RUN;
+    return ask({ kind: "command", argv, folder: folder.path, cwd: cwd.path, internet, ...(keepRunning ? { keepRunning } : {}) }, ["deny", "task", "once"], folder);
   }
   if (!needsInternet) return RUN;
   return ask({ kind: "internet", folder: folder.path, lasting }, ["deny", lasting ? "always" : "task"], folder);

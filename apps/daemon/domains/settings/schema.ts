@@ -195,8 +195,8 @@ export const EngineSettingsSchema = z
       })
       .default({}),
     tasks: z
-      .object({ mode: z.enum(["manual", "auto"]).catch("manual").default("auto") })
-      .catch({ mode: "manual" })
+      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto"), keepAwake: z.boolean().catch(false).default(false) })
+      .catch({ mode: "manual", keepAwake: false })
       .default({}),
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z

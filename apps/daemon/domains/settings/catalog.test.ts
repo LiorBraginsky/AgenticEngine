@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
-import { PROVIDERS } from "./catalog.js";
+import { localServerLabel, PROVIDERS } from "./catalog.js";
 
 test("every selectable catalogue vendor is one the model layer can build, and vice versa", () => {
   const selectable = [...new Set(PROVIDERS.filter((p) => !p.comingSoon).map((p) => p.vendor))].sort();
@@ -58,4 +58,8 @@ test("Engine's own models are pinned files with a size, a SHA-256 and a licence"
     expect(m.bytes).toBeGreaterThan(1e9);
     expect(m.licence.length).toBeGreaterThan(0);
   }
+});
+
+test("a local server is named as in Settings; Engine's own has no name of its own", () => {
+  expect(["ollama", "lmstudio", "my-server", "engine"].map(localServerLabel)).toStrictEqual(["Ollama", "LM Studio", "my-server", undefined]);
 });

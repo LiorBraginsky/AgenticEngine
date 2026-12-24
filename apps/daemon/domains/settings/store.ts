@@ -17,7 +17,7 @@ function revisionOf(s: EngineSettings): string {
   return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
 }
 
-const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual" } });
+const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual", keepAwake: false } });
 
 export class SettingsStore {
   private readonly path: string;

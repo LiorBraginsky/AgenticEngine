@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { pageAddress } from "./addresses.js";
 import { cardOf, visibleName, visibleText } from "./card.js";
+import { didRun } from "./command-tool.js";
 import type { ModelClient } from "../models/index.js";
 import { didWrite } from "./file-tools.js";
 import { planCard } from "./plan-consent.js";
@@ -21,6 +22,7 @@ export interface ViewRoutesDeps {
   store: TaskStore;
   mode: () => TaskMode;
   pausedBy: (taskId: string) => TaskPause | null;
+  awayFrom?: (taskId: string) => string | undefined;
   cost: (taskId: string) => TaskRow["cost"];
   model?: (task: Task) => Pick<ModelClient, "taskPlan"> | undefined;
 }
@@ -55,6 +57,7 @@ function lineOf(result: string | null): string | null {
 
 export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
+  const away = deps.awayFrom?.(id);
   const open = status === "working" || status === "waiting" ? deps.store.openSteps(id) : [];
   return {
     id,
@@ -63,6 +66,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     reason,
     retryAt,
     pausedBy: deps.pausedBy(id),
+    ...(away === undefined ? {} : { awayFrom: visibleName(cut(away, LINE_CHARS_MAX)) }),
     doing: doingOf(task, open),
     resultLine: lineOf(task.result),
     cost: deps.cost(id),
@@ -77,7 +81,8 @@ function notDone(step: TaskStep): Pick<TaskStepLine, "notDone"> {
   if (step.answer === "deny") return { notDone: "denied" };
   if (step.kind !== "tool" || step.status !== "done") return {};
   const output = readStepText(step.output);
-  const failed = (step.name === "write_file" && !didWrite(output?.text ?? "")) || (step.name === "read_page" && output?.urls === undefined);
+  const failed =
+    (step.name === "write_file" && !didWrite(output?.text ?? "")) || (step.name === "run_command" && output !== undefined && !didRun(output.text)) || (step.name === "read_page" && output?.urls === undefined);
   return step.attempts === 0 || failed ? { notDone: "refused" } : {};
 }
 

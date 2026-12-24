@@ -12,6 +12,7 @@ export const ENDED_TASKS_MAX = 50;
 const OPEN_TASKS_MAX = 500;
 const LINE_CHARS_MAX = 200;
 const STEP_CHARS_MAX = 8000;
+export const SOURCES_MAX = 50;
 
 export interface ViewRoutesDeps {
   store: TaskStore;
@@ -80,6 +81,12 @@ function stepLine(step: TaskStep): TaskStepLine {
   };
 }
 
+function sourcesOf(steps: readonly TaskStep[]): string[] {
+  const found = steps.filter((s) => s.name === "web_search").flatMap((s) => readStepText(s.output)?.urls ?? []);
+  const addresses = found.flatMap((raw) => pageAddress(raw)?.href ?? []);
+  return [...new Set(addresses)].slice(0, SOURCES_MAX);
+}
+
 export function listRoute(deps: ViewRoutesDeps): Handler {
   return () => {
     const open = deps.store.tasks(["working", "waiting"], OPEN_TASKS_MAX);
@@ -93,6 +100,7 @@ export function viewRoute(deps: ViewRoutesDeps): Handler {
     const task = deps.store.task(params.id ?? "");
     if (task === undefined) return Response.json({ error: "not_found" } satisfies TaskRefusal, { status: 404 });
     const result = task.result === null ? null : visibleText(task.result);
-    return Response.json({ task: taskRow(deps, task), result, steps: deps.store.steps(task.id).map(stepLine) } satisfies TaskViewReply);
+    const steps = deps.store.steps(task.id);
+    return Response.json({ task: taskRow(deps, task), result, steps: steps.map(stepLine), sources: sourcesOf(steps) } satisfies TaskViewReply);
   };
 }

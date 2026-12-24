@@ -6,7 +6,7 @@ import { TaskRefusal, TasksReply, TaskViewReply, type TaskPause } from "@agentic
 import { openDb, type Database } from "@agentic/kernel";
 import { writeAsk } from "./saved.js";
 import { TaskStore, type NewStep } from "./store.js";
-import { ENDED_TASKS_MAX, listRoute, viewRoute, type ViewRoutesDeps } from "./view-routes.js";
+import { ENDED_TASKS_MAX, listRoute, SOURCES_MAX, viewRoute, type ViewRoutesDeps } from "./view-routes.js";
 
 let dir: string;
 let db: Database;
@@ -98,6 +98,7 @@ test("an opened task has the person's words, the model's words and its steps wit
       { ...line, n: 5, kind: "tool", tool: "mail_send", target: null },
       { ...line, n: 6, kind: "model" },
     ],
+    sources: [],
   } as TaskViewReply);
 });
 
@@ -125,4 +126,17 @@ test("a failed task says why, and one with a broken card does not hide the other
 test("a task that is not there is not found", async () => {
   const res = await viewRoute(deps)(request, ctx(crypto.randomUUID()));
   expect([res.status, TaskRefusal.parse(await res.json())]).toStrictEqual([404, { error: "not_found" }]);
+});
+
+test("the sources are the addresses the searches found, each once, and none from the words of a model or a page", async () => {
+  const id = create("t");
+  const found = (name: string, text: string, urls: string[]) => ({ ...tool(name, {}), output: JSON.stringify({ text, urls }) });
+  expect((await view(id)).sources).toStrictEqual([]);
+  store.addStep(id, found("web_search", "see https://prose.example/", ["https://b.example/2", "javascript:alert(1)", "http://a.example/1#top"]), 2);
+  store.addStep(id, { kind: "model", status: "done", output: "https://model.example/" }, 3);
+  store.addStep(id, found("read_page", "page", ["https://page.example/"]), 4);
+  store.addStep(id, found("web_search", "again", ["https://a.example/1", "https://c.example/3"]), 5);
+  expect((await view(id)).sources).toStrictEqual(["https://b.example/2", "https://a.example/1", "https://c.example/3"]);
+  store.addStep(id, found("web_search", "many", Array.from({ length: SOURCES_MAX }, (_, i) => `https://many.example/${i}`)), 6);
+  expect((await view(id)).sources).toHaveLength(SOURCES_MAX);
 });

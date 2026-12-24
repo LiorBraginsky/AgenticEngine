@@ -31,32 +31,20 @@ export function boundHotkeys(voiceOn: boolean): HotkeyId[] {
   return voiceOn ? [...HOTKEY_IDS] : ["palette"];
 }
 
-export function swapHotkeys(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
-  const voice = h.palette === SECONDARY_PALETTE ? DEFAULT_HOTKEYS.voice : h.palette;
-  return fixPalette({ palette: h.voice, voice });
-}
-
 export function fixPalette(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
   if (!paletteCannotTake(h.palette) && h.palette !== h.voice) return { ...h };
   return { ...h, palette: h.voice === SECONDARY_PALETTE ? DEFAULT_HOTKEYS.palette : SECONDARY_PALETTE };
 }
 
-export function shortcutsFor(
+export function withRecorded(
   stored: Readonly<Record<HotkeyId, string>>,
-  from: MainWay,
-  to: MainWay,
-  edits: Readonly<Partial<Record<HotkeyId, string>>> = {},
+  edits: Readonly<Partial<Record<HotkeyId, string>>>,
 ): Record<HotkeyId, string> {
-  return fixPalette({ ...(from === to ? stored : swapHotkeys(stored)), ...edits });
+  return Object.keys(edits).length === 0 ? { ...stored } : fixPalette({ ...stored, ...edits });
 }
 
 export function withVoiceOn(s: EngineSettings): EngineSettings {
   return s.voice.enabled ? s : { ...s, voice: { ...s.voice, enabled: true } };
-}
-
-export function withMainWay(s: EngineSettings, way: MainWay): EngineSettings {
-  const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  return { ...s, usage: way, hotkeys: shortcutsFor(stored, mainWayOf(s.usage), way) };
 }
 
 export interface UsageChoice {
@@ -90,14 +78,11 @@ export function choiceFromPayload(p: unknown): UsageChoice | undefined {
 export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
   const s = c.voice !== undefined ? withVoiceChoice(s0, c.voice) : s0;
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
-  const from = mainWayOf(s.usage);
-  const to = c.usage ?? from;
-  const changesKeys = to !== from || c.hotkeys !== undefined;
   return {
     ...s,
     ...(c.usage !== undefined ? { usage: c.usage } : {}),
     ...(c.memory !== undefined ? { memory: withMemoryAnswer(s.memory, c.memory) } : {}),
-    ...(changesKeys ? { hotkeys: shortcutsFor(stored, from, to, c.hotkeys) } : {}),
+    ...(c.hotkeys !== undefined ? { hotkeys: withRecorded(stored, c.hotkeys) } : {}),
     voice: { ...s.voice, enabled: s.voice.enabled || c.usage === "voice" },
   };
 }

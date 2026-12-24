@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, swapHotkeys, withChoice, withMainWay, writeEngineUsage } from "./usage.js";
+import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, mainWayOf, openMainWay, parseUsage, persistUsage, withChoice, withRecorded, writeEngineUsage } from "./usage.js";
 import type { SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, type EngineSettings } from "../settings/types.js";
 
@@ -24,14 +24,6 @@ test("mainWayOf: \"voice\" is Talk; the rest is Type; never inferred from the ke
   expect(mainWayOf("keyboard")).toBe("keyboard");
   expect(mainWayOf("both")).toBe("keyboard");
   expect(mainWayOf(undefined)).toBe("keyboard");
-});
-
-test("review: from the old \"both\" with voice on, picking Type swaps nothing (⌘⇧Space keeps the window)", () => {
-  const both = { ...base, usage: "both" as const, voice: { ...base.voice, enabled: true } };
-  const t = withMainWay(both, "keyboard");
-  expect(t.hotkeys).toEqual(both.hotkeys);
-  expect(t.usage).toBe("keyboard");
-  expect(withMainWay(both, "voice").hotkeys?.voice).toBe("CommandOrControl+Shift+Space");
 });
 
 test("parseUsage accepts only known modes", () => {
@@ -67,55 +59,34 @@ test("a memory answer changes only the switches it names", () => {
   expect(withChoice(stored, { usage: "keyboard" }).memory).toStrictEqual(stored.memory);
 });
 
-test("withChoice: Talk swaps on the Engine's own keys and turns voice on; recorded keys go on their card", () => {
-  expect(withChoice(base, { usage: "voice" })).toMatchObject({ usage: "voice", voice: { enabled: true }, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
-  expect(withChoice(base, { usage: "keyboard" })).toMatchObject({ usage: "keyboard", voice: { enabled: false }, hotkeys: DEFAULT_HOTKEYS });
+test("withChoice: a pick never moves a shortcut; Talk turns voice on, Type leaves voice as it was", () => {
+  const custom = { palette: "Alt+K", voice: "F5" };
+  const swapped = { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" };
+  for (const hotkeys of [DEFAULT_HOTKEYS, custom, swapped]) {
+    for (const usage of ["both", "keyboard", "voice"] as const) {
+      const s = { ...base, usage, hotkeys };
+      expect(withChoice(s, { usage: "voice" })).toEqual({ ...s, usage: "voice", voice: { ...s.voice, enabled: true } });
+      expect(withChoice(s, { usage: "keyboard" })).toEqual({ ...s, usage: "keyboard" });
+    }
+  }
   const on = { ...base, voice: { ...base.voice, enabled: true } };
   expect(withChoice(on, { usage: "keyboard" }).voice.enabled).toBe(true);
+  expect(base.voice.enabled).toBe(false);
+});
+
+test("withChoice: a recorded shortcut changes only its own way, whatever is picked", () => {
   const hk = withChoice(base, { hotkeys: { voice: "Alt+J" } });
   expect(hk.hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });
   expect(hk.voice.enabled).toBe(false);
   expect(hk).not.toHaveProperty("usage");
-  const custom = { ...base, usage: "keyboard" as const, hotkeys: { palette: "Alt+K", voice: "F5" } };
-  expect(withChoice(custom, { usage: "voice" }).hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "Alt+K" });
-  const talk = { ...base, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
-  expect(withChoice(talk, { usage: "voice" }).hotkeys).toEqual(talk.hotkeys);
-  expect(base.voice.enabled).toBe(false);
+  expect(withChoice(base, { usage: "voice", hotkeys: { voice: "Alt+J" } }).hotkeys).toEqual({ ...DEFAULT_HOTKEYS, voice: "Alt+J" });
 });
 
-test("swapHotkeys: the main shortcut moves to the other way; a bare key never opens the window", () => {
-  expect(swapHotkeys({ palette: "Alt+K", voice: "Control+Alt+J" })).toEqual({ palette: "Control+Alt+J", voice: "Alt+K" });
-  expect(swapHotkeys(DEFAULT_HOTKEYS)).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
+test("a recorded shortcut never leaves both on one key, and a bare key never opens the window", () => {
+  expect(withRecorded({ palette: "Alt+K", voice: "F5" }, { voice: "Alt+K" })).toEqual({ palette: "Alt+Shift+Space", voice: "Alt+K" });
+  expect(withRecorded({ palette: "F5", voice: "F6" }, {})).toEqual({ palette: "F5", voice: "F6" });
   expect(fixPalette({ palette: "F5", voice: "Alt+Shift+Space" })).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "Alt+Shift+Space" });
   expect(fixPalette({ palette: "Alt+K", voice: "Alt+K" }).palette).toBe("Alt+Shift+Space");
-});
-
-test("withMainWay (Settings) swaps only on a real change, never switches voice, and a round trip restores the keys", () => {
-  const kb = { ...base, usage: "keyboard" as const };
-  expect(kb.voice.enabled).toBe(false);
-  const talk = withMainWay(kb, "voice");
-  expect(talk).toEqual({ ...kb, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
-  expect(talk.voice.enabled).toBe(false);
-  expect(talk.voice).toBe(kb.voice);
-  const kbOn = { ...kb, voice: { ...kb.voice, enabled: true } };
-  expect(withMainWay(kbOn, "voice").voice.enabled).toBe(true);
-  expect(withMainWay(kb, "keyboard").hotkeys).toEqual(kb.hotkeys);
-  expect(withMainWay(kb, "keyboard").voice.enabled).toBe(false);
-  expect(withMainWay(withMainWay(kbOn, "voice"), "keyboard").voice.enabled).toBe(true);
-  expect(withMainWay(talk, "keyboard")).toEqual({ ...kb, hotkeys: DEFAULT_HOTKEYS });
-  const custom = { ...base, usage: "keyboard" as const, hotkeys: { palette: "Alt+K", voice: "PageUp" } };
-  expect(withMainWay(withMainWay(custom, "voice"), "keyboard").hotkeys).toEqual(custom.hotkeys);
-  const shiftF5 = { ...base, usage: "keyboard" as const, hotkeys: { palette: "CommandOrControl+Shift+Space", voice: "Shift+F5" } };
-  expect(withMainWay(shiftF5, "voice").hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
-  const talkPgUp = { ...talk, hotkeys: { palette: "Alt+Shift+Space", voice: "PageUp" } };
-  expect(withMainWay(talkPgUp, "voice").hotkeys).toEqual(talkPgUp.hotkeys);
-});
-
-test("onboarding still turns voice on for Talk, though the Settings pick does not", () => {
-  const kb = { ...base, usage: "keyboard" as const };
-  expect(withChoice(kb, { usage: "voice" }).voice.enabled).toBe(true);
-  expect(withMainWay(kb, "voice").voice.enabled).toBe(false);
-  expect(withChoice(kb, { usage: "voice" })).toEqual({ ...withMainWay(kb, "voice"), voice: { ...kb.voice, enabled: true } });
 });
 
 test("persistUsage retries while the engine is not up, then applies the hotkeys once", async () => {

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir, startProcess, tempDir, type ChildProcess } from "@agentic/kernel";
-import { resolveTts, VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
+import { resolveTts, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
 export function voiceModelsInUse(s: EngineSettings): string[] {
@@ -25,6 +25,14 @@ export type ModelState =
 export interface VoiceModelDownloader {
   download(source: HfSource): Promise<void>;
 }
+
+export interface VoiceLibraries {
+  ready(voices: readonly string[]): Promise<boolean>;
+  prepare(voices: readonly string[]): Promise<void>;
+}
+
+const LIBRARIES_BYTES = VOICE_LIBRARIES.sizeMb * 1_000_000;
+export const RECHECK_LIBRARIES_MS = 10_000;
 
 export function librarySources(): Map<string, HfSource | null> {
   const m = new Map<string, HfSource | null>();
@@ -119,6 +127,8 @@ export function isInstalled(cacheRoot: string, source: HfSource): { installed: b
 export interface VoiceLibraryDeps {
   env: Record<string, string | undefined>;
   downloader?: VoiceModelDownloader;
+  libraries?: VoiceLibraries;
+  now?: () => number;
   log?: (line: string) => void;
 }
 
@@ -126,8 +136,13 @@ export class VoiceModelLibrary {
   private readonly sources = librarySources();
   private readonly queue: string[] = [];
   private active: string | null = null;
+  private working = false;
   private readonly failures = new Map<string, string>();
   private idle: Promise<void> = Promise.resolve();
+  private librariesWanted = false;
+  private readyVoices: ReadonlySet<string> | undefined;
+  private librariesChecked: { voices: string; at: number } | undefined;
+  private checking: Promise<void> | undefined;
 
   constructor(private readonly deps: VoiceLibraryDeps) {}
 
@@ -136,10 +151,15 @@ export class VoiceModelLibrary {
   }
 
   knows(id: string): boolean {
-    return this.sources.has(id);
+    return this.sources.has(id) || (id === VOICE_LIBRARIES.id && this.deps.libraries !== undefined);
+  }
+
+  helpers(): readonly Omit<VoiceHelper, "source">[] {
+    return this.deps.libraries ? [...VOICE_HELPERS, VOICE_LIBRARIES] : VOICE_HELPERS;
   }
 
   state(id: string): ModelState {
+    if (id === VOICE_LIBRARIES.id && this.deps.libraries) return this.librariesState(this.deps.libraries);
     const source = this.sources.get(id);
     if (source === undefined) throw new Error(`unknown voice model ${id}`);
     if (source === null) return { state: "builtin" };
@@ -153,17 +173,60 @@ export class VoiceModelLibrary {
   }
 
   states(): Record<string, ModelState> {
-    return Object.fromEntries([...this.sources.keys()].map((id) => [id, this.state(id)]));
+    return Object.fromEntries([...this.sources.keys(), ...(this.deps.libraries ? [VOICE_LIBRARIES.id] : [])].map((id) => [id, this.state(id)]));
   }
 
   request(id: string): boolean {
-    if (!this.deps.downloader || !this.sources.has(id)) return false;
-    const s = this.state(id).state;
-    if (s === "builtin" || s === "installed" || s === "queued" || s === "downloading") return true;
-    this.failures.delete(id);
-    this.queue.push(id);
-    if (this.active === null) this.idle = this.drain();
+    if (!this.deps.downloader || !this.knows(id)) return false;
+    if (this.sources.get(id) === null) return true;
+    if (id !== VOICE_LIBRARIES.id) {
+      const s = this.state(id).state;
+      if (s === "missing" || s === "failed") {
+        this.failures.delete(id);
+        this.queue.push(id);
+      }
+    }
+    const nothingNew = this.queue.length === 0 && (this.active === VOICE_LIBRARIES.id || this.librariesReady(this.voicesOnDisk()));
+    if (this.deps.libraries && !nothingNew) {
+      this.failures.delete(VOICE_LIBRARIES.id);
+      this.librariesWanted = true;
+    }
+    if (!this.working) this.idle = this.drain();
     return true;
+  }
+
+  private voicesOnDisk(): string[] {
+    const cache = hfCacheRoot(this.deps.env);
+    return VOICE_MODELS.filter((m) => m.stage === "tts" && m.source && isInstalled(cache, m.source).installed).map((m) => m.id);
+  }
+
+  private librariesReady(voices: readonly string[]): boolean {
+    const ready = this.readyVoices;
+    return ready !== undefined && voices.every((v) => ready.has(v));
+  }
+
+  private librariesState(libraries: VoiceLibraries): ModelState {
+    if (this.active === VOICE_LIBRARIES.id) return { state: "downloading", bytes: 0 };
+    if (this.librariesWanted) return { state: "queued", bytes: 0 };
+    const voices = this.voicesOnDisk();
+    if (this.librariesReady(voices)) return { state: "installed", bytes: LIBRARIES_BYTES };
+    const failed = this.failures.get(VOICE_LIBRARIES.id);
+    if (!this.deps.downloader) return { state: "missing", bytes: 0 };
+    const now = (this.deps.now ?? Date.now)();
+    const last = this.librariesChecked;
+    const fresh = last?.voices === voices.join();
+    if (!this.checking && !(fresh && now - last.at < RECHECK_LIBRARIES_MS)) {
+      this.checking = libraries.ready(voices).catch(() => false).then((ok) => {
+        if (ok) {
+          this.readyVoices = new Set(voices);
+          this.failures.delete(VOICE_LIBRARIES.id);
+        }
+        this.librariesChecked = { voices: voices.join(), at: (this.deps.now ?? Date.now)() };
+        this.checking = undefined;
+      });
+    }
+    if (failed !== undefined) return { state: "failed", bytes: 0, detail: failed };
+    return { state: fresh ? "missing" : "queued", bytes: 0 };
   }
 
   remove(id: string, inUse: readonly string[]): { ok: true } | { ok: false; error: "unknown_model" | "in_use" | "busy" | "not_removable" } {
@@ -183,26 +246,47 @@ export class VoiceModelLibrary {
   }
 
   private async drain(): Promise<void> {
-    const downloader = this.deps.downloader;
+    const { downloader, libraries } = this.deps;
     if (!downloader) return;
-    for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
-      const source = this.sources.get(id);
-      if (!source) continue;
-      this.active = id;
-      this.deps.log?.(`[voice-models] downloading ${id}`);
-      try {
-        await downloader.download(source);
-        if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
-          throw new Error("download finished but some model files are missing");
-        }
-        this.deps.log?.(`[voice-models] ${id} downloaded`);
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : "download failed";
-        this.failures.set(id, detail);
-        this.deps.log?.(`[voice-models] ${id} failed: ${detail}`);
-      } finally {
-        this.active = null;
+    this.working = true;
+    while (this.queue.length > 0 || this.librariesWanted) {
+      const id = this.queue.shift();
+      if (id !== undefined) {
+        const source = this.sources.get(id);
+        if (source) await this.fetch(id, () => this.fetchModel(downloader, source));
+        continue;
       }
+      this.librariesWanted = false;
+      if (libraries) await this.fetch(VOICE_LIBRARIES.id, () => this.fetchLibraries(libraries));
+    }
+    this.working = false;
+  }
+
+  private async fetchModel(downloader: VoiceModelDownloader, source: HfSource): Promise<void> {
+    await downloader.download(source);
+    if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
+      throw new Error("download finished but some model files are missing");
+    }
+  }
+
+  private async fetchLibraries(libraries: VoiceLibraries): Promise<void> {
+    const voices = this.voicesOnDisk();
+    await libraries.prepare(voices);
+    this.readyVoices = new Set(voices);
+  }
+
+  private async fetch(id: string, get: () => Promise<void>): Promise<void> {
+    this.active = id;
+    this.deps.log?.(`[voice-models] downloading ${id}`);
+    try {
+      await get();
+      this.deps.log?.(`[voice-models] ${id} downloaded`);
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : "download failed";
+      this.failures.set(id, detail);
+      this.deps.log?.(`[voice-models] ${id} failed: ${detail}`);
+    } finally {
+      this.active = null;
     }
   }
 }
@@ -225,22 +309,43 @@ export function downloadArgv(source: HfSource, uv = "uv"): string[] {
 
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
 
+async function runUv(argv: string[], env: Record<string, string | undefined>, timeoutMs: number): Promise<number> {
+  let proc: ChildProcess<"ignore", "ignore", "ignore">;
+  try {
+    proc = startProcess(argv, { cwd: tempDir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  } catch {
+    throw new Error("uv is not installed (brew install uv)");
+  }
+  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  try {
+    return await proc.exited;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const downloadFailed = (code: number): Error => new Error(`download failed (exit ${code}); check the network and disk space`);
+
 export function uvDownloader(env: Record<string, string | undefined>, uv = "uv"): VoiceModelDownloader {
   return {
     async download(source) {
-      let proc: ChildProcess<"ignore", "ignore", "ignore">;
-      try {
-        proc = startProcess(downloadArgv(source, uv), { cwd: tempDir(), env: downloadEnv(env), stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      } catch {
-        throw new Error("uv is not installed (brew install uv)");
-      }
-      const timer = setTimeout(() => proc.kill(), DOWNLOAD_TIMEOUT_MS);
-      try {
-        const code = await proc.exited;
-        if (code !== 0) throw new Error(`download failed (exit ${code}); check the network and disk space`);
-      } finally {
-        clearTimeout(timer);
-      }
+      const code = await runUv(downloadArgv(source, uv), env, DOWNLOAD_TIMEOUT_MS);
+      if (code !== 0) throw downloadFailed(code);
+    },
+  };
+}
+
+const CHECK_TIMEOUT_MS = 60 * 1000;
+
+export function uvLibraries(env: Record<string, string | undefined>, workerScript: string, uv = "uv"): VoiceLibraries {
+  const run = [uv, "run", "--quiet"];
+  return {
+    async ready(voices) {
+      return (await runUv([...run, "--offline", "--script", workerScript, "--check", ...voices], env, CHECK_TIMEOUT_MS)) === 0;
+    },
+    async prepare(voices) {
+      const code = await runUv([...run, "--script", workerScript, "--prepare", ...voices], env, DOWNLOAD_TIMEOUT_MS);
+      if (code !== 0) throw downloadFailed(code);
     },
   };
 }

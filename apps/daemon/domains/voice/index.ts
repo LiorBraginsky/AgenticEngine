@@ -1,5 +1,6 @@
 export { EndConversationTool } from "./end-conversation-tool.js";
 export { liveVoiceHubs, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+export { DEFAULT_WORKER_SCRIPT } from "./worker-host.js";
 export { ReplyTap } from "./reply-tap.js";
 export type { ReplyTextEvent } from "./reply-tap.js";
 export { identifyLang, MAX_SPOKEN_SENTENCES, speakableSentences, speakableText, splitSentences } from "./text.js";

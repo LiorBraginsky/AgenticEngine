@@ -3,6 +3,7 @@
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
 #   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 removed torch.jit.script, which Kokoro's curated-transformers 0.1 calls on import
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",

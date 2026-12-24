@@ -32,7 +32,7 @@ function asUvLocksIt(line: string): Requirement {
   };
 }
 
-type Lock = { manifest: { requirements: Requirement[] }; package: { name: string; version: string }[] };
+type Lock = { "requires-python": string; manifest: { requirements: Requirement[] }; package: { name: string; version: string }[] };
 
 const readLock = async (): Promise<Lock> => Bun.TOML.parse(await Bun.file(resolve(WORKER_DIR, "voice_worker.py.lock")).text()) as Lock;
 
@@ -41,9 +41,10 @@ const byName = (a: Requirement, b: Requirement): number => a.name.localeCompare(
 test("voice_worker.py.lock matches the worker's libraries (else run `uv lock --script packages/voice-worker/voice_worker.py`)", async () => {
   const script = await Bun.file(resolve(WORKER_DIR, "voice_worker.py")).text();
   const block = /^# \/\/\/ script\n([\s\S]*?)^# \/\/\/$/m.exec(script)?.[1] ?? "";
-  const asked = (Bun.TOML.parse(block.replace(/^# ?/gm, "")) as { dependencies: string[] }).dependencies;
+  const asked = Bun.TOML.parse(block.replace(/^# ?/gm, "")) as { "requires-python": string; dependencies: string[] };
   const lock = await readLock();
-  expect(lock.manifest.requirements.toSorted(byName)).toEqual(asked.map(asUvLocksIt).toSorted(byName));
+  expect(lock["requires-python"].replaceAll(" ", "")).toBe(asked["requires-python"].replaceAll(" ", ""));
+  expect(lock.manifest.requirements.toSorted(byName)).toEqual(asked.dependencies.map(asUvLocksIt).toSorted(byName));
 });
 
 test("the locked torch still has torch.jit.script, which curated-transformers 0.1 calls when Kokoro loads", async () => {

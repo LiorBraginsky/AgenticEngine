@@ -41,12 +41,10 @@ async function unusedPort(): Promise<number> {
   return port;
 }
 
-export async function freePort(pick = unusedPort): Promise<number | undefined> {
-  for (let tries = 0; tries < PORT_TRIES; tries++) {
-    const port = await pick();
-    if (!(await somethingAnswers(port))) return port;
-  }
-  return undefined;
+export async function freePort(pick = unusedPort): Promise<number> {
+  let port = await pick();
+  for (let tries = 1; tries < PORT_TRIES && (await somethingAnswers(port)); tries++) port = await pick();
+  return port;
 }
 
 async function answers(host: string, port: number): Promise<boolean> {

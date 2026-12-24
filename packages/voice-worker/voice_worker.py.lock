@@ -10,7 +10,7 @@ resolution-markers = [
 requirements = [
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "holos-tts-mlx", specifier = ">=0.1" },
-    { name = "ipa-uk", git = "https://github.com/patriotyk/ipa-uk.git" },
+    { name = "ipa-uk", url = "https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz" },
     { name = "misaki", extras = ["en"] },
     { name = "mlx", specifier = "<0.33" },
     { name = "mlx-audio", specifier = ">=0.6.6" },
@@ -19,8 +19,9 @@ requirements = [
     { name = "parakeet-mlx", specifier = ">=0.8" },
     { name = "torch", specifier = "<2.16" },
     { name = "transformers", specifier = ">=5" },
-    { name = "ukrainian-word-stress", git = "https://github.com/patriotyk/ukrainian-word-stress.git" },
+    { name = "ukrainian-word-stress", url = "https://github.com/patriotyk/ukrainian-word-stress/archive/d5b37ea0abe9711930d9c3b0b13edec5a0675512.tar.gz" },
 ]
+overrides = [{ name = "ukrainian-accentor", url = "https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz" }]
 
 [[package]]
 name = "addict"
@@ -600,7 +601,8 @@ wheels = [
 [[package]]
 name = "ipa-uk"
 version = "0.0.1"
-source = { git = "https://github.com/patriotyk/ipa-uk.git#3faf05ec50fd4880965b6c76f8e479a4f82117f5" }
+source = { url = "https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz" }
+sdist = { hash = "sha256:dfe4679dd8b983243c24d71e0a740ebe66c9e86fe97151cfadfa539bcd78e662" }
 
 [[package]]
 name = "isodate"
@@ -2295,23 +2297,47 @@ wheels = [
 [[package]]
 name = "ukrainian-accentor"
 version = "0.1.1"
-source = { git = "https://github.com/egorsmkv/ukrainian-accentor?rev=main#3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1" }
+source = { url = "https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "six" },
     { name = "torch" },
 ]
+sdist = { hash = "sha256:e7d09b5ba0ca5df187908b3886bd1df68634c39b9ac9048b81c47ac93280c069" }
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy" },
+    { name = "pandas", marker = "extra == 'dev'" },
+    { name = "six" },
+    { name = "torch", specifier = ">=1.9" },
+    { name = "tqdm", marker = "extra == 'dev'" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "ukrainian-word-stress"
 version = "1.1.1"
-source = { git = "https://github.com/patriotyk/ukrainian-word-stress.git#d5b37ea0abe9711930d9c3b0b13edec5a0675512" }
+source = { url = "https://github.com/patriotyk/ukrainian-word-stress/archive/d5b37ea0abe9711930d9c3b0b13edec5a0675512.tar.gz" }
 dependencies = [
     { name = "marisa-trie" },
     { name = "stanza" },
     { name = "ukrainian-accentor" },
 ]
+sdist = { hash = "sha256:c1ba37b4f6b2cf6076aa4c7edba82ac5e065014c1547cf27131cf7f7ac2fa97d" }
+
+[package.metadata]
+requires-dist = [
+    { name = "coverage", marker = "extra == 'test'" },
+    { name = "marisa-trie" },
+    { name = "pytest", marker = "extra == 'test'" },
+    { name = "stanza" },
+    { name = "tqdm", marker = "extra == 'dev'" },
+    { name = "ua-gec", marker = "extra == 'dev'" },
+    { name = "ukrainian-accentor", git = "https://github.com/egorsmkv/ukrainian-accentor?rev=main" },
+]
+provides-extras = ["test", "dev"]
 
 [[package]]
 name = "uritemplate"

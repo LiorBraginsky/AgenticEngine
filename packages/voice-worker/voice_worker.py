@@ -6,9 +6,13 @@
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
 #   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
-#   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
-#   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
+#   "ukrainian-word-stress @ https://github.com/patriotyk/ukrainian-word-stress/archive/d5b37ea0abe9711930d9c3b0b13edec5a0675512.tar.gz",
+#   "ipa-uk @ https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz",
 # ]
+#
+# [tool.uv]
+# # Archives, not git: a Mac without Apple's developer tools has no git. ukrainian-word-stress asks for this one through git.
+# override-dependencies = ["ukrainian-accentor @ https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz"]
 # ///
 """Local voice worker: ears and mouth for the AgenticEngine daemon. No brain, no turn-taking.
 

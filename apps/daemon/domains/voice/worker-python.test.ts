@@ -32,7 +32,7 @@ function asUvLocksIt(line: string): Requirement {
   };
 }
 
-type Lock = { "requires-python": string; manifest: { requirements: Requirement[] }; package: { name: string; version: string }[] };
+type Lock = { "requires-python": string; manifest: { requirements: Requirement[] }; package: { name: string; version: string; source: { git?: string } }[] };
 
 const readLock = async (): Promise<Lock> => Bun.TOML.parse(await Bun.file(resolve(WORKER_DIR, "voice_worker.py.lock")).text()) as Lock;
 
@@ -53,4 +53,9 @@ test("the locked torch still has torch.jit.script, which curated-transformers 0.
   expect(versions("curated-transformers")).toEqual(["0.1.1"]);
   expect(versions("torch")).toHaveLength(1);
   expect(Bun.semver.satisfies(versions("torch")[0]!, "<2.16.0")).toBe(true);
+});
+
+test("no library is installed through git, which a Mac without Apple's developer tools does not have", async () => {
+  const lock = await readLock();
+  expect(lock.package.filter((p) => p.source.git !== undefined).map((p) => p.name)).toEqual([]);
 });

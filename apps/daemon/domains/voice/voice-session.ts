@@ -416,7 +416,7 @@ export class VoiceSession {
     }
     let sentences: string[] = [];
     if (ev.type === "delta") sentences = link.splitter.push(ev.text);
-    else if (ev.type === "round_end" && ev.toolUse && memoryWriteRound(ev.tools ?? [])) link.splitter.dropRound();
+    else if (ev.type === "round_end" && ev.toolUse && (ev.unsaved === true || memoryWriteRound(ev.tools ?? []))) link.splitter.dropRound();
     else if (ev.type === "round_end") sentences = link.splitter.endRound();
     if (ev.type === "done") {
       this.unlink();

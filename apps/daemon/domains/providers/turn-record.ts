@@ -1,4 +1,4 @@
-import { ENGINE_PLACE, MEMORY_PLACE, type MemoryActionResult, type SessionMessage, type TurnAction, type TurnActionLabel } from "../memory/index.js";
+import { CHANGED_SUMMARY, ENGINE_PLACE, MEMORY_PLACE, type MemoryActionResult, type SessionMessage, type TurnAction, type TurnActionLabel } from "../memory/index.js";
 import { toolOutcome } from "./action-record.js";
 import { RememberRecord } from "./remember-record.js";
 
@@ -32,11 +32,14 @@ export class TurnRecord {
 
   noteMemory(callId: string, tool: string, input: unknown, result: MemoryActionResult): void {
     const made = this.remembers.note(tool, input, result);
+    if (!result.ok && result.code === "not_asked") return void this.memory.set(callId, null);
     const known = !result.ok && result.code === "duplicate";
     if (known || (result.ok && result.action !== "forget" && result.action !== "search")) delete this.unquoted.shift()?.label;
     if (known) return void this.memory.set(callId, null);
     if (!result.ok && result.code === "needs_quote") this.needQuote.add(callId);
     const base = MEMORY_LABELS[tool] ?? { kind: "tool", place: ENGINE_PLACE, summary: TOOL_SUMMARY };
+    const changed = made === undefined ? this.remembers.target(tool, input, result) : undefined;
+    if (changed !== undefined) return void this.memory.set(callId, { ...base, summary: CHANGED_SUMMARY, factId: changed });
     this.memory.set(callId, made === undefined ? base : { ...base, factId: made });
   }
 

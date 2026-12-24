@@ -35,6 +35,7 @@ const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
 describe("memory door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
+      "CHANGED_SUMMARY",
       "ConsolidationHook",
       "DayRecords",
       "DumbTailProvider",

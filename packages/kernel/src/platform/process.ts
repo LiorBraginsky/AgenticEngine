@@ -29,6 +29,7 @@ export interface ProcessGroup<In extends Stdio = Stdio, Out extends Stdio = Stdi
 const STOP_GRACE_MS = 2_000;
 const KILL_WAIT_MS = 2_000;
 const POLL_MS = 20;
+const PS_TIMEOUT_MS = 5_000;
 
 export function startProcessGroup<const In extends Stdio = "ignore", const Out extends Stdio = Stdio, const Err extends Stdio = Stdio>(
   argv: string[],
@@ -44,6 +45,30 @@ export function startProcessGroup<const In extends Stdio = "ignore", const Out e
 async function stopGroup(leader: number, graceMs: number): Promise<boolean> {
   if (!signalGroup(leader, "SIGTERM") || (await groupGone(leader, graceMs))) return true;
   return !signalGroup(leader, "SIGKILL") || (await groupGone(leader, KILL_WAIT_MS));
+}
+
+export interface GroupMark {
+  leader: number;
+  startedAt: string;
+}
+
+export async function markGroup(leader: number): Promise<GroupMark | undefined> {
+  const ps = Bun.spawn(["/bin/ps", "-o", "pgid=,lstart=", "-p", String(leader)], {
+    env: { LC_ALL: "C", TZ: "UTC" },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    timeout: PS_TIMEOUT_MS,
+  });
+  const [line] = await Promise.all([new Response(ps.stdout).text(), ps.exited]);
+  const [, group, startedAt] = /^\s*(\d+)\s+(\S.*\S)\s*$/.exec(line) ?? [];
+  return startedAt === undefined || Number(group) !== leader ? undefined : { leader, startedAt };
+}
+
+export async function stopMarkedGroup({ leader, startedAt }: GroupMark, graceMs = STOP_GRACE_MS): Promise<boolean> {
+  if (!Number.isSafeInteger(leader) || leader <= 1) return false;
+  if ((await markGroup(leader))?.startedAt !== startedAt) return false;
+  return stopGroup(leader, graceMs);
 }
 
 async function groupGone(leader: number, withinMs: number): Promise<boolean> {

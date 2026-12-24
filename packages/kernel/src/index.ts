@@ -44,13 +44,25 @@ export { TurnTrace } from "./log/turn-trace.js";
 export { background } from "./platform/background.js";
 export { defaultDataDir, resolveDataDir } from "./platform/data-dir.js";
 export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
-export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, writeFileAtomic, type PathEntry } from "./platform/files.js";
+export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic, type PathEntry } from "./platform/files.js";
 export { deleteUserFile, listFolder, readUserFile, replaceUserFile, type FolderEntry, type UserFile } from "./platform/user-files.js";
 export { DownloadError, downloadToFile, listFiles, removeFile, type DownloadOptions } from "./platform/download.js";
 export { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./platform/host.js";
 export { keychainFind, keychainInteractive, keychainRemove, type KeychainFindProcess } from "./platform/keychain.js";
 export { openDb, type Database, type DbOptions, type Statement } from "./platform/db.js";
-export { runProcess, startProcess, startProcessGroup, which, type ChildProcess, type ProcessGroup, type StartOptions, type Stdio } from "./platform/process.js";
+export {
+  markGroup,
+  runProcess,
+  startProcess,
+  startProcessGroup,
+  stopMarkedGroup,
+  which,
+  type ChildProcess,
+  type GroupMark,
+  type ProcessGroup,
+  type StartOptions,
+  type Stdio,
+} from "./platform/process.js";
 export { lineSplitter, serveStdioLines, writeStdout, type LineSplitOptions } from "./platform/stdio.js";
 export {
   connectUnix,

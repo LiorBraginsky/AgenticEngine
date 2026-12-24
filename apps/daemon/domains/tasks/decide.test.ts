@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { TaskAsk } from "@agentic/contracts";
+import type { TaskAsk, TaskMode } from "@agentic/contracts";
 import { decide, type Action, type Grant } from "./decide.js";
 import { act, DATA, DEMO, filePlace, folderAt, folderPlace, grant, HOME, MODES, past, situation, verdictOf } from "./decide-fixtures.js";
+import { writeAnswerNote } from "./model-answer.js";
 import type { TaskStep } from "./store.js";
 
 type Row = readonly [what: string, action: Action, manual: string, auto: string, bypass: string, grants?: readonly Grant[], steps?: readonly Partial<TaskStep>[]];
@@ -161,6 +162,29 @@ describe("what a permission covers", () => {
     const internet: TaskAsk = { kind: "internet", folder: DEMO, lasting: false };
     for (const ask of [command, change, internet]) expect(verdictOf(act.read(`${DEMO}/a`), "auto", [past.answered(ask, folderAt(DEMO), "task")])).toBe(FOLDER);
   });
+
+  const ALL_FOR_TASK: [string, Action, TaskMode, Partial<TaskStep>, Grant[], string][] = [
+    ["a file", act.write(report), "auto", past.answered(file(report), reportScope, "once"), [], FILE],
+    ["a folder", act.read(`${DEMO}/a`), "auto", past.answered({ kind: "folder", path: DEMO, cloud: false }, folderAt(DEMO), "task"), [], FOLDER],
+    ["a folder allowed on the way to another card", act.read(`${DEMO}/a`), "auto", past.answered(command, folderAt(DEMO), "once", [{ kind: "folder", scope: folderAt(DEMO) }]), [], FOLDER],
+    ["the internet", act.command(DEMO, true), "auto", past.answered({ kind: "internet", folder: DEMO, lasting: false }, folderAt(DEMO), "task"), IN_DEMO, "ask internet: deny/always"],
+    ["changes", act.write(`${DEMO}/a`), "manual", past.answered(change, folderAt(DEMO), "task"), IN_DEMO, CHANGE],
+    ["commands", act.command(DEMO), "manual", past.answered(command, folderAt(DEMO), "task"), IN_DEMO, COMMAND],
+  ];
+  for (const [what, action, inMode, given, grants, asked] of ALL_FOR_TASK) {
+    test(`${what} allowed for the task: holds while it works, ends with its result`, () => {
+      const cut = past.model(writeAnswerNote({ modelRef: "m", text: "", calls: [], problem: "cut" }));
+      const working = [given, past.model(), past.tool("list_folder"), cut, past.person()];
+      expect(verdictOf(action, inMode, working, grants)).toBe("run");
+      const saidMeanwhile = [given, { ...past.model(), createdAt: 2 }, { ...past.person(), createdAt: 1 }];
+      expect(verdictOf(action, inMode, saidMeanwhile, grants)).toBe("run");
+      const refusedMeanwhile: Partial<TaskStep> = { ...past.person(), createdAt: 1, answer: "deny" };
+      expect(verdictOf(action, inMode, [given, { ...past.model(), createdAt: 2 }, refusedMeanwhile, { ...past.person(), createdAt: 3 }], grants)).toBe(asked);
+      const reported = [given, past.model(), past.person()];
+      expect(verdictOf(action, inMode, reported, grants)).toBe(asked);
+      expect(verdictOf(action, inMode, [...reported, given], grants)).toBe("run");
+    });
+  }
 
   test("a file permission ends when its folder was replaced", () => {
     expect(verdictOf(act.write(report), "auto", [past.answered(file(report), { path: report, ino: 1 }, "once")])).toBe(FILE);

@@ -68,14 +68,18 @@ export function pageAddress(raw: string): URL | undefined {
 
 const ADDRESSES_MAX = 50;
 const ADDRESS_IN_WORDS = /(?<![\p{L}\p{N}@._-])(?:https?:\/\/)?(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+(?::\d+)?(?![\p{L}\p{N}@-])(?:[/?#][^\s<>"]*)?/giu;
-const NOT_ASCII = /[^\x21-\x7E].*$/u;
+const TEXT_BEFORE = /^[^\x21-\x7E]+-?(?=[a-z0-9])/iu;
+const TEXT_AFTER = /-?[^\x21-\x7E].*$/u;
 
 function withoutEndMarks(address: string): string {
   let end = address.length;
+  let unopened = address.split(")").length - address.split("(").length;
   while (end > 0) {
     const last = address[end - 1]!;
-    if (last === ")" && address.slice(0, end).split("(").length >= address.slice(0, end).split(")").length) break;
+    if (last === ")" && unopened <= 0) break;
     if (!/[^\p{L}\p{N}/=&#_~%+$-]/u.test(last)) break;
+    if (last === ")") unopened--;
+    if (last === "(") unopened++;
     end--;
   }
   return address.slice(0, end);
@@ -84,7 +88,7 @@ function withoutEndMarks(address: string): string {
 export function addressesIn(words: string): string[] {
   const found = new Set<string>();
   for (const [match] of words.matchAll(ADDRESS_IN_WORDS)) {
-    for (const part of [match, match.replace(NOT_ASCII, "")]) {
+    for (const part of [match, match.replace(TEXT_BEFORE, "").replace(TEXT_AFTER, "")]) {
       const url = pageAddress(/^https?:/i.test(part) ? withoutEndMarks(part) : `https://${withoutEndMarks(part)}`);
       if (url !== undefined && url.hostname.includes(".")) found.add(url.href);
       if (found.size === ADDRESSES_MAX) return [...found];

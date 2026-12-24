@@ -39,6 +39,8 @@ export interface Tasks {
   stop: () => Promise<void>;
 }
 
+const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
+
 const NEWS: Partial<Record<Task["status"], string>> = { waiting: "needs your answer", done: "is ready", failed: "did not finish" };
 
 function openStore(db: Database): TaskStore | undefined {
@@ -65,7 +67,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
-    const text = `“${visibleText(task.title)}” ${news}`;
+    const text = `“${inOneSentence(task.title)}” ${news}`;
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text }), "tasks");
   };
   const runner = new TaskRunner({

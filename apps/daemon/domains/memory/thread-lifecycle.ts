@@ -8,7 +8,7 @@ import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
-import { rememberedFactIds, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
+import { rememberedFactIds, repliesWithTools, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -136,8 +136,11 @@ export class ThreadLifecycle {
     const meta = this.store.readThreadTailMeta(threadId, TAIL_LIMIT);
     const entries = this.store.readThreadTail(threadId, TAIL_LIMIT).map((message, i) => ({ ...meta[i]!, message }));
     const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), entries.length < TAIL_LIMIT);
-    const saved = rememberedFactIds(this.store.rawDb(), entries.filter((e) => e.message.role === "assistant").map((e) => e.id));
-    return withReplyActions(entries, this.replyActions.forThread(threadId), audited, saved);
+    const replyIds = entries.filter((e) => e.message.role === "assistant").map((e) => e.id);
+    const saved = rememberedFactIds(this.store.rawDb(), replyIds);
+    const logged = this.replyActions.forThread(threadId);
+    const forgotten = repliesWithTools(this.store.rawDb(), replyIds.filter((id) => !logged?.has(id)));
+    return withReplyActions(entries, logged, audited, saved).map((m, i) => (forgotten.has(entries[i]!.id) ? { ...m, usedUnknownTools: true } : m));
   }
 
   recalledFacts(messageId: string): readonly string[] | undefined {

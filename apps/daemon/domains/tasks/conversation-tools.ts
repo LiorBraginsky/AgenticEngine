@@ -28,12 +28,12 @@ const TOOLS: ModelToolDef[] = [
     description:
       "Start work in the background and keep talking: finding things on the web, reading pages, reading or writing files, anything with several steps. " +
       "Use it when the user asks for such work, not for what you can answer now. The task sees only the brief, not this conversation. " +
-      "Then say in one short sentence that it started; never say that it is done.",
+      "Then say in one short sentence that it started, or that it waits for the user; never say that it is done.",
     inputSchema: {
       type: "object",
       properties: {
         title: { type: "string", description: "A few words, in the user's language." },
-        brief: { type: "string", description: "Everything the task needs, in the user's language: the goal, the details and web addresses from this conversation, what the result should be." },
+        brief: { type: "string", description: "What the task needs, in at most a few short paragraphs in the user's language: the goal, the details and web addresses from this conversation, what the result should be." },
         folder: { type: "string", description: "The folder to work in, only if the user named one." },
       },
       required: ["title", "brief"],
@@ -145,7 +145,7 @@ export class ConversationTools implements EngineToolPort {
       urls: addressesIn(turn.said ?? ""),
       outsideText: afterOutsideText(turn),
     });
-    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status] });
+    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status], ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) });
   }
 
   private message(input: unknown, turn: EngineToolTurn): EngineToolResult {

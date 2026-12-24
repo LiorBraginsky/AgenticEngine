@@ -12,6 +12,7 @@ import type {
   ModelStopReason,
   ModelToolDef,
   ModelUsage,
+  TaskPlan,
 } from "../types.js";
 
 export type ProviderOptions = Record<string, Record<string, unknown>>;
@@ -33,6 +34,7 @@ export interface AiSdkVendor {
   chargedUsd?(rawUsage: unknown): number | undefined;
   search?: VendorSearch;
   taskRefusal?: string;
+  taskPlan?: TaskPlan;
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
@@ -140,6 +142,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
     capabilities: vendor.capabilities,
     ...(vendor.search ? { webSearch: true } : {}),
     ...(vendor.taskRefusal ? { taskRefusal: vendor.taskRefusal } : {}),
+    ...(vendor.taskPlan ? { taskPlan: vendor.taskPlan } : {}),
     async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
       const search = req.webSearch ? vendor.search : undefined;
       if (req.webSearch && !search) {

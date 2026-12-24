@@ -212,7 +212,7 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
-  return { ...body, proactivity: { ...(p ?? {}), ...own } };
+  return { ...body, planConsent: current.planConsent, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {

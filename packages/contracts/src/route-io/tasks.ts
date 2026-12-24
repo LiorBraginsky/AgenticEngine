@@ -37,6 +37,7 @@ export const TaskAsk = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("change"), path: z.string(), folder: z.string(), action: z.enum(["create", "change", "delete"]), diff: ExactText }),
   z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean() }),
+  z.object({ kind: z.literal("plan"), plan: z.string() }),
 ]);
 export type TaskAsk = z.infer<typeof TaskAsk>;
 export type TaskAskKind = TaskAsk["kind"];
@@ -98,7 +99,7 @@ export type TaskContinueRequest = z.infer<typeof TaskContinueRequest>;
 export const TaskMessageRequest = z.strictObject({ text: z.string().trim().min(1).max(TASK_MESSAGE_MAX_CHARS) });
 export type TaskMessageRequest = z.infer<typeof TaskMessageRequest>;
 
-export const TASK_REFUSALS = ["bad_body", "too_large", "not_found", "changed", "not_waiting", "not_offered", "wrong_status", "unknown_model"] as const;
+export const TASK_REFUSALS = ["bad_body", "too_large", "not_found", "changed", "not_waiting", "not_offered", "wrong_status", "unknown_model", "not_saved"] as const;
 export const TaskRefusal = z.object({ error: z.enum(TASK_REFUSALS) });
 export type TaskRefusal = z.infer<typeof TaskRefusal>;
 

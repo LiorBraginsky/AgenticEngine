@@ -12,6 +12,7 @@ export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; t
 export interface ChatGPTClientOptions {
   model: string;
   accessToken: ChatGPTAccessToken;
+  signInId?: () => string | undefined;
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
   timeoutMs?: number;
@@ -155,6 +156,7 @@ export function createChatGPTModelClient(opts: ChatGPTClientOptions): ModelClien
   return createAiSdkClient({
     ref: { provider: "chatgpt", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
+    taskPlan: { name: "ChatGPT", signInId: opts.signInId ?? (() => undefined) },
     reasoning: "low",
     providerOptions: { openai: { store: false } },
     classifyError: classifyChatGPTError,

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { TaskAnswerRequest, TaskRow, TaskViewReply } from "@agentic/contracts";
 import type { AnswerResult, TaskLoad, TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
-import { asking, idOf, NOW, task } from "./fixtures.test-util.js";
+import { asking, card, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
 import { createTasksPanel } from "./panel.js";
@@ -373,4 +373,17 @@ test("a group keeps the keyboard while its rows change and when it is folded", a
   head("working").click();
   expect((document.activeElement as HTMLElement).dataset["group"]).toBe("working");
   expect(t.events).not.toContain("focus");
+});
+
+test("the plan question in a task: Not now goes back to the list and sends nothing, Allow sends the answer", async () => {
+  const waiting = task(1, { status: "waiting", card: card({ kind: "plan", plan: "Some AI" }, ["deny", "always"], { n: 1, hash: "plan" }) });
+  const { t, panel } = await opened([waiting], waiting.id);
+  t.at += SETTLE_MS;
+  await t.press("Not now");
+  expect([panel.inThread(), t.calls]).toStrictEqual([false, []]);
+  await panel.enter("");
+  await flush();
+  t.at += SETTLE_MS;
+  await t.press("Allow");
+  expect(t.calls).toStrictEqual([["answer", waiting.id, { n: 1, hash: "plan", answer: "always" }]]);
 });

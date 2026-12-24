@@ -13,6 +13,7 @@ export interface CardDeskDeps {
   api: Pick<TasksApi, "answer">;
   now(): number;
   onAnswered(task: TaskRow | undefined): void;
+  onLater(): void;
   refresh(): Promise<void>;
 }
 
@@ -23,12 +24,17 @@ export interface CardDesk {
   clear(): void;
 }
 
-export function createCardDesk({ api, now, onAnswered, refresh }: CardDeskDeps): CardDesk {
+export function createCardDesk({ api, now, onAnswered, onLater, refresh }: CardDeskDeps): CardDesk {
   let current: { key: string; mode: TaskMode; view: DeskCard } | undefined;
   const shownHash = new Map<string, string>();
   const changed = new Set<string>();
 
   async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
+    if (task.card.ask.kind === "plan" && answer === "deny") {
+      view.release();
+      onLater();
+      return;
+    }
     const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });
     if (result.kind === "failed") {
       view.say(NOT_SENT);

@@ -22,6 +22,7 @@ export interface PollerDeps {
   api: ProactiveApiDeps;
   canShow(): boolean;
   show(item: OutboxItem): void;
+  seen?(item: OutboxItem): boolean;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -72,6 +73,7 @@ export class ProactivePoller {
         for (const item of r.items) {
           if (item.seq <= this.after) continue;
           this.after = item.seq;
+          if (this.deps.seen?.(item) === true) continue;
           const at = this.now();
           this.firstSeen.set(item.id, at);
           this.queue.push({ item, at });

@@ -20,6 +20,7 @@ export interface FeedViewOptions {
 export interface FeedView {
   render(scroll: "bottom" | "keep" | "prepend"): void;
   refresh(opts?: { reread?: boolean }): Promise<FeedLoad>;
+  refreshMarkers(): void;
   dispose(): void;
 }
 
@@ -106,6 +107,15 @@ function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: stri
 }
 
 export function markerRow(mk: FeedMarker, now: number, locale?: string | readonly string[]): HTMLElement {
+  if (mk.open !== undefined) {
+    const { label, run } = mk.open;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "feed-open";
+    open.textContent = label;
+    open.addEventListener("click", run);
+    return messageRow({ key: mk.key, role: "engine", text: mk.text, at: mk.at, forgotten: false, live: false }, now, locale, open);
+  }
   const row = div("feed-marker", `${mk.text} ${formatWhen(mk.at, now, locale)}`);
   row.dataset.key = mk.key;
   row.setAttribute("role", "note");
@@ -217,11 +227,15 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     }
   }
 
-  async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
+  function refreshMarkers(): void {
     background(opts.markers?.refresh().then(
       (marked) => { if (marked && feed.loaded()) render(atBottom() ? "bottom" : "keep"); },
       () => {},
     ), "conversation/feed-view");
+  }
+
+  async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
+    refreshMarkers();
     const r = await (o.reread === true ? feed.reread() : feed.loadLatest());
     if (r.kind !== "ok") return r;
     const bottom = atBottom();
@@ -239,6 +253,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
   return {
     render,
     refresh,
+    refreshMarkers,
     dispose(): void {
       disposed = true;
       scroller.removeEventListener("scroll", onScroll);

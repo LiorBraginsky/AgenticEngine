@@ -108,6 +108,7 @@ export interface Palette {
   asking(): boolean;
   hasConversation(): boolean;
   refresh(): void;
+  tasksChanged(): void;
 }
 
 export const ASK_NOTE = "Type a question and press ↵.";
@@ -594,5 +595,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     },
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),
+    tasksChanged: () => feedView.refreshMarkers(),
   };
 }

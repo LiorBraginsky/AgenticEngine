@@ -33,8 +33,9 @@ const STEPS: TaskViewReply["steps"] = [
   { n: 4, kind: "tool", status: "waiting", tool: "write_file", target: "Note apps comparison.md", text: null },
 ];
 
-async function palettePage() {
+async function palettePage(prepare?: (e: Engine) => Promise<void>) {
   const e = (engine = await Engine.start());
+  await prepare?.(e);
   for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: MONITOR, available_monitors: [MONITOR], current_monitor: MONITOR, scale_factor: 1, get_all_windows: ["main", "tasks"] })) {
     e.handlers.set(`plugin:window|${cmd}`, () => answer);
   }
@@ -251,4 +252,57 @@ test("a press that moves the mark still opens its task, and folding or a finishe
   await page.mouse.move(at.x + 6, at.y + 5);
   await page.mouse.up();
   await page.getByPlaceholder("Add something to this task…").waitFor();
+}, T);
+
+async function conversationPage() {
+  const opened = await palettePage((e) => e.context.clock.install());
+  const { e, page } = opened;
+  const outbox = { epoch: "e1", items: [] as unknown[] };
+  const events: unknown[] = [];
+  await e.context.route((u) => u.pathname === "/memory/conversation", (route) =>
+    route.fulfill({ json: { messages: [{ id: "m1", role: "user", content: "Compare three note apps", created_at: at - 60_000 }], next_before: null } }));
+  await e.context.route((u) => u.pathname === "/proactive", (route) => route.fulfill({ json: outbox }));
+  await e.context.route((u) => u.pathname.startsWith("/proactive/items/"), (route) => {
+    events.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  const cards = (): number => e.calls.filter((c) => c.args.event === "show-proactive").length;
+  const tell = (seq: number): void => {
+    outbox.items = [{ id: `22222222-2222-4222-8222-00000000000${seq}`, seq, createdAt: new Date().toISOString(), text: "“Compare three note apps” is ready", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId: ID }, state: "card", canSay: false, why: "w" }];
+  };
+  await focusWindow(page);
+  return { ...opened, events, cards, tell };
+}
+
+test("the open conversation tells that a task waits, then its result, without a card, and a press opens the task", async () => {
+  const { e, page, state, events, cards, tell } = await conversationPage();
+  const shown = page.locator(".pl-chat");
+  await deliver(page, "tasks-open", {});
+  await waitFor("the palette shown", () => e.callsOf("open_window").some((c) => c.args.label === "main") || undefined);
+  await page.keyboard.press("Escape");
+  await page.getByText("Open Conversation").first().click();
+  await shown.getByText("“Compare three note apps” needs your answer: Save a file to Documents?").waitFor();
+
+  const done = row(ID, "Compare three note apps", { status: "done", endedAt: at, resultLine: "Bear is the cheapest of the three." });
+  state.done = true;
+  state.rows = () => [done];
+  tell(1);
+  await page.clock.fastForward(10_000);
+  await shown.getByText("Bear is the cheapest of the three.").waitFor();
+  expect(await shown.getByText("needs your answer").count()).toBe(0);
+  await waitFor("the notice marked as seen", () => events.length > 0 || undefined);
+  expect([events, cards()]).toEqual([[{ event: "opened" }], 0]);
+  await e.shot(page, "conversation-task-result");
+
+  await shown.getByRole("button", { name: "Open “Compare three note apps”" }).click();
+  await page.getByPlaceholder("Add something to this task…").waitFor();
+  await page.getByText("Saved the table.").waitFor();
+}, T);
+
+test("the card about a task opens its thread in the palette", async () => {
+  const { e, page } = await conversationPage();
+  await deliver(page, "proactive-action", { req: 1, action: { kind: "open_task", taskId: ID } });
+  await page.getByRole("heading", { name: "Save a file to Documents?" }).waitFor();
+  await waitFor("the answer to the card", () => e.calls.some((c) => c.args.event === "proactive-action-done" && (c.args.payload as { ok?: unknown }).ok === true) || undefined);
+  expect(e.callsOf("open_window").some((c) => c.args.label === "main")).toBe(true);
 }, T);

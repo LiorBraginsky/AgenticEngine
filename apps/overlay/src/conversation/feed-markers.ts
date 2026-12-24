@@ -4,11 +4,19 @@ export interface FeedMarker {
   readonly key: string;
   readonly at: number;
   readonly text: string;
+  readonly open?: { readonly label: string; run(): void };
 }
 
 export interface FeedMarkers {
   list(): readonly FeedMarker[];
   refresh(): Promise<boolean>;
+}
+
+export function joinMarkers(...sources: readonly FeedMarkers[]): FeedMarkers {
+  return {
+    list: () => sources.flatMap((s) => s.list()),
+    refresh: async () => (await Promise.all(sources.map((s) => s.refresh()))).includes(true),
+  };
 }
 
 export type FeedItem = { message: FeedMessage } | { marker: FeedMarker };

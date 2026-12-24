@@ -58,8 +58,10 @@ export function removeFolder(path: string): void {
   try {
     rmSync(path, { recursive: true, force: true });
   } catch {
-    openFolders(path);
-    rmSync(path, { recursive: true, force: true });
+    const moved = `${path}.gone-${crypto.randomUUID()}`;
+    renameSync(path, moved);
+    openFolders(moved);
+    rmSync(moved, { recursive: true, force: true });
   }
 }
 

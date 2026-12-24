@@ -138,5 +138,5 @@ test.if(process.getuid?.() !== 0)("removing a folder also takes folders that wer
   mkdirSync(join(root, "gone", "closed", "deep"), { recursive: true });
   chmodSync(join(root, "gone", "closed"), 0);
   removeFolder(join(root, "gone"));
-  expect(existsSync(join(root, "gone"))).toBe(false);
+  expect(readdirSync(root)).toEqual([]);
 });

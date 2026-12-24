@@ -272,8 +272,13 @@ describe.if(process.platform === "darwin")("the real sandbox of this Mac", () =>
 
   test("a command gets no open file of Engine and no terminal", async () => {
     const sandbox = await real();
-    const { out } = await outputOf(sandbox, ["/bin/ls", "/dev/fd"]);
-    expect(out.trim().split(/\s+/).filter((fd) => Number(fd) > 3)).toEqual([]);
+    const closeAll = "for n in 3 4 5 6 7 8 9; do eval \"exec $n>&-\"; done; exec /bin/ls /dev/fd";
+    const plain = Bun.spawn(["/bin/sh", "-c", closeAll], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const own = (await new Response(plain.stdout).text()).trim().split(/\s+/);
+    await plain.exited;
+    expect(own).toContain("2");
+    expect(own.filter((fd) => Number(fd) > 9)).toEqual([]);
+    expect((await outputOf(sandbox, ["/bin/ls", "/dev/fd"])).out.trim().split(/\s+/)).toEqual(own);
     expect((await outputOf(sandbox, ["/bin/dd", "if=/dev/tty", "of=/dev/null", "count=0"])).code).not.toBe(0);
   });
 });

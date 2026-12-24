@@ -21,7 +21,7 @@ const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was emp
 // https://platform.claude.com/docs/en/api/errors
 // https://platform.claude.com/docs/en/api/rate-limits
 const LIMITS: LimitRules = {
-  tooLong: { codes: ["request_too_large"], message: /^prompt is too long|exceed context limit/i },
+  tooLong: { codes: ["request_too_large"], message: /^(?:prompt is too long|.*exceed context limit)/i },
   noCredit: {
     codes: ["billing_error", "enforced_spend_limit_reached"],
     message: /credit balance is too low|^you have reached your specified (workspace )?api usage limits/i,

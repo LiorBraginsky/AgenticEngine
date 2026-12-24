@@ -33,9 +33,18 @@ function priceAt(key: string, at: number): ModelPrice | undefined {
 
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
+export type ModelBilling = "metered" | "plan" | "local";
+
+export function billingOf(ref: ModelRef): ModelBilling {
+  if (ref.local) return "local";
+  return PLAN_BILLED.has(ref.provider) ? "plan" : "metered";
+}
+
 export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.now()): number | null {
-  if (ref.local) return 0;
-  if (PLAN_BILLED.has(ref.provider)) return null;
+  const billing = billingOf(ref);
+  if (billing === "local") return 0;
+  if (billing === "plan") return null;
+  if (usage.chargedUsd !== undefined) return usage.chargedUsd;
   const price = priceAt(`${ref.provider}:${ref.model}`, at);
   if (!price) return null;
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usage;
@@ -101,7 +110,7 @@ export function withCostRecording(
           ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
           estUsd: estimateUsd(client.ref, usage, started),
-          ...(PLAN_BILLED.has(client.ref.provider) ? { billing: "plan" as const } : {}),
+          ...(billingOf(client.ref) === "plan" ? { billing: "plan" as const } : {}),
           latencyMs: now() - started,
           ok,
         });

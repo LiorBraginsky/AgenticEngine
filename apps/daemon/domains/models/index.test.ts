@@ -13,6 +13,7 @@ import * as completeModule from "./complete.js";
 import * as config from "./config.js";
 import * as cost from "./cost.js";
 import * as door from "./index.js";
+import * as ledger from "./ledger.js";
 import * as modelServer from "./model-server.js";
 import * as observe from "./observe.js";
 import * as roleClient from "./role-client.js";
@@ -33,6 +34,7 @@ describe("models door", () => {
       "MODEL_FILE_SUFFIX",
       "MODEL_SERVER_PORT",
       "MODEL_SERVER_URL",
+      "ModelLedger",
       "ModelServer",
       "SUPPORTED_PROVIDERS",
       "UNKNOWN_USAGE",
@@ -63,7 +65,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, modelServer, observe, roleClient, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, ledger, modelServer, observe, roleClient, toolSupport, types];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

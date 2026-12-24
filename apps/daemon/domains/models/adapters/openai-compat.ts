@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { z } from "zod";
 import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
@@ -45,6 +46,22 @@ const LIMITS: LimitRules = {
   temporary: ["openrouter_in_flight_budget"],
 };
 
+const ChargedUsage = z.object({
+  cost: z.number().nonnegative(),
+  is_byok: z.boolean().optional(),
+  cost_details: z.object({ upstream_inference_cost: z.number().nonnegative().nullish() }).nullish(),
+});
+
+// https://openrouter.ai/docs/cookbook/administration/usage-accounting
+function chargedByOpenRouter(rawUsage: unknown): number | undefined {
+  const parsed = ChargedUsage.safeParse(rawUsage);
+  if (!parsed.success) return undefined;
+  const { cost, is_byok: ownKey, cost_details: details } = parsed.data;
+  if (!ownKey) return cost;
+  const upstream = details?.upstream_inference_cost;
+  return typeof upstream === "number" ? cost + upstream : undefined;
+}
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
   const limit = limitError(err, LIMITS);
   if (limit) return limit;
@@ -87,6 +104,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
+    ...(new URL(endpoint.baseUrl).hostname === "openrouter.ai" ? { chargedUsd: chargedByOpenRouter } : {}),
     onKeyRefused: () => {
       if (opts.secret !== null) forgetResolved(opts.secret, opts.resolverOpts);
     },

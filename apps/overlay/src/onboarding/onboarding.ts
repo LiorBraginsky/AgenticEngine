@@ -5,11 +5,10 @@ import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
-import { renderLookStep } from "./look-step.js";
+import { LOOK_TITLE, renderLookStep } from "./look-step.js";
 import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
-import { el, radioGroup } from "./dom.js";
 import { MAIN_WAY_LABELS, mainWayOf, withRecorded, type UsageChoice } from "./usage.js";
 
 export interface OnboardingResult extends UsageChoice {
@@ -51,6 +50,42 @@ const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: st
 ];
 
 const SHORTCUT_NAMES: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement; container?: HTMLElement }>(
+  cls: string,
+  label: string,
+  items: readonly I[],
+  current: T | undefined,
+  onPick: (item: I) => void,
+): HTMLElement {
+  const g = el("div", cls);
+  g.setAttribute("role", "radiogroup");
+  g.setAttribute("aria-label", label);
+  items.forEach((item, i) => {
+    const { node } = item;
+    const on = item.value === current;
+    node.setAttribute("role", "radio");
+    node.setAttribute("aria-checked", String(on));
+    node.tabIndex = on || (current === undefined && i === 0) ? 0 : -1;
+    node.addEventListener("click", () => onPick(item));
+    node.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+      if (d === 0) return;
+      e.preventDefault();
+      const next = items[(i + d + items.length) % items.length];
+      if (next !== undefined) onPick(next);
+    });
+    g.appendChild(item.container ?? node);
+  });
+  return g;
+}
 
 export interface OnboardingHandle {
   setPref(pref: PresencePref): void;
@@ -152,7 +187,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   };
 
   const look = (body: HTMLElement): void => {
-    live.push(renderLookStep(body, pref, (picked) => {
+    live.push(renderLookStep(body, pref, (items, current, pick) => radioGroup("ob-choices", LOOK_TITLE, items, current, pick), (picked) => {
       pref = picked;
       cb.onPrefChange?.(pref);
     }));

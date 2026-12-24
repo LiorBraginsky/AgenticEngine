@@ -1,65 +1,95 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
-import { renderLookStep, SCENE_MS } from "./look-step.js";
+import { SCENE_MS } from "./look-step.js";
+import { renderOnboarding, type OnboardingHandle } from "./onboarding.js";
 
 beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
 
-function open(pref: PresencePref = DEFAULT_PRESENCE): { body: HTMLElement; picks: PresencePref[]; destroy(): void } {
-  const body = document.createElement("div");
-  document.body.appendChild(body);
+interface Opened { host: HTMLElement; picks: PresencePref[]; handle: OnboardingHandle; before: number }
+function open(presence: PresencePref = DEFAULT_PRESENCE): Opened {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
   const picks: PresencePref[] = [];
-  const step = renderLookStep(body, pref, (p) => picks.push(p));
-  return { body, picks, destroy: () => { step.destroy(); body.remove(); } };
+  const handle = renderOnboarding(host, { presence }, { onDone: () => {}, onPrefChange: (p) => picks.push(p) });
+  for (let i = 0; i < 2; i++) next(host);
+  const before = jest.getTimerCount();
+  next(host);
+  return { host, picks, handle, before };
 }
-const orbState = (body: HTMLElement): string | undefined => body.querySelector<HTMLElement>(".presence")!.dataset["state"];
-const choice = (body: HTMLElement, mode: string): HTMLElement => body.querySelector<HTMLElement>(`.ob-choice[data-choice="${mode}"]`)!;
+const next = (host: HTMLElement): void => host.querySelector<HTMLElement>(".ob-next")!.click();
+const orbState = (host: HTMLElement): string | undefined => host.querySelector<HTMLElement>(".presence")!.dataset["state"];
+const choice = (host: HTMLElement, mode: string): HTMLElement => host.querySelector<HTMLElement>(`.ob-choice[data-choice="${mode}"]`)!;
 
-test("the look step shows the large orb, the only sizes that draw the new one", () => {
-  const s = open();
-  expect(s.body.querySelector(".presence-xl .presence-orb")).not.toBeNull();
-  expect(s.body.querySelector(".presence-sm")).toBeNull();
-  s.destroy();
+test("the look step shows the orb at the size that draws the current one", () => {
+  const { host, handle } = open();
+  expect(host.querySelector(".presence-xl .presence-orb")).not.toBeNull();
+  expect(host.querySelector(".presence-sm")).toBeNull();
+  handle.destroy();
 });
 
-test("the orb goes idle, listening, working and round again, and stops when the step closes", () => {
-  const s = open();
-  const seen = [orbState(s.body)];
+test("the orb goes idle, listening, working and round again", () => {
+  const { host, handle } = open();
+  const seen = [orbState(host)];
   for (let i = 0; i < 3; i++) {
     jest.advanceTimersByTime(SCENE_MS);
-    seen.push(orbState(s.body));
+    seen.push(orbState(host));
   }
   expect(seen).toEqual(["idle", "listening", "working", "idle"]);
-  s.destroy();
-  jest.advanceTimersByTime(SCENE_MS);
-  expect(orbState(s.body)).toBe("idle");
+  handle.destroy();
+});
+
+const leaving: readonly [string, (o: Opened) => void][] = [
+  ["Continue", ({ host }) => next(host)],
+  ["Back", ({ host }) => host.querySelector<HTMLElement>(".ob-back")!.click()],
+  ["closing onboarding", ({ handle }) => handle.destroy()],
+];
+for (const [name, leave] of leaving) {
+  test(`${name} stops the look step: its words stay put and no timer is left`, () => {
+    const o = open();
+    expect(jest.getTimerCount()).toBeGreaterThan(o.before);
+    const stage = o.host.querySelector<HTMLElement>(".ob-look-stage")!;
+    leave(o);
+    expect(jest.getTimerCount()).toBeLessThanOrEqual(o.before);
+    jest.advanceTimersByTime(SCENE_MS);
+    expect(stage.dataset["state"]).toBe("idle");
+    o.handle.destroy();
+  });
+}
+
+test("a look change from outside while the step is open does not double its timers", () => {
+  const { host, handle } = open();
+  const running = jest.getTimerCount();
+  handle.setPref({ mode: "voice-only", character: "ember" });
+  expect(jest.getTimerCount()).toBe(running);
+  expect(host.querySelector<HTMLElement>(".ob-look-stage")!.dataset["look"]).toBe("voice-only");
+  handle.destroy();
 });
 
 test("a pick swaps the stage in place: same orb, new caption, focus on the picked look", () => {
-  const s = open({ mode: "orb", character: "bit" });
-  const orb = s.body.querySelector(".presence");
-  const stage = s.body.querySelector<HTMLElement>(".ob-look-stage")!;
+  const { host, picks, handle } = open({ mode: "orb", character: "bit" });
+  const orb = host.querySelector(".presence");
+  const stage = host.querySelector<HTMLElement>(".ob-look-stage")!;
   expect(stage.dataset["look"]).toBe("orb");
-  choice(s.body, "voice-only").click();
+  choice(host, "voice-only").click();
   expect(stage.dataset["look"]).toBe("voice-only");
-  expect(s.body.querySelector(".presence")).toBe(orb);
-  expect(s.body.textContent).toContain("A small panel with your words and my answers.");
-  expect(document.activeElement).toBe(choice(s.body, "voice-only"));
-  expect(s.picks).toEqual([{ mode: "voice-only", character: "bit" }]);
-  s.destroy();
+  expect(host.querySelector(".presence")).toBe(orb);
+  expect(host.textContent).toContain("A small panel with your words and my answers.");
+  expect(document.activeElement).toBe(choice(host, "voice-only"));
+  expect(picks).toEqual([{ mode: "voice-only", character: "bit" }]);
+  handle.destroy();
 });
 
 test("arrow keys move between the looks both ways", () => {
-  const s = open();
+  const { host, picks, handle } = open();
   const press = (mode: string, key: string): void => {
-    choice(s.body, mode).dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    choice(host, mode).dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   };
   press("orb", "ArrowRight");
-  expect(choice(s.body, "voice-only").getAttribute("aria-checked")).toBe("true");
-  expect(choice(s.body, "voice-only").tabIndex).toBe(0);
-  expect(choice(s.body, "orb").tabIndex).toBe(-1);
+  expect(choice(host, "voice-only").getAttribute("aria-checked")).toBe("true");
+  expect([choice(host, "orb").tabIndex, choice(host, "voice-only").tabIndex]).toEqual([-1, 0]);
   press("voice-only", "ArrowLeft");
-  expect(choice(s.body, "orb").getAttribute("aria-checked")).toBe("true");
-  expect(s.picks.map((p) => p.mode)).toEqual(["voice-only", "orb"]);
-  s.destroy();
+  expect(choice(host, "orb").getAttribute("aria-checked")).toBe("true");
+  expect(picks.map((p) => p.mode)).toEqual(["voice-only", "orb"]);
+  handle.destroy();
 });

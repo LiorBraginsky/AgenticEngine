@@ -421,7 +421,7 @@ html, body {
 .ob-catrow[aria-checked="true"] .ob-catmark { background: var(--ds-accent); box-shadow: none; }
 .ob-hint { margin: var(--ds-space-2) 2px 0; font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-3); }
 .ob-open .ds-keys { display: inline-flex; vertical-align: middle; margin: 0 2px; }
-.ob-look-stage { position: relative; height: 236px; margin-top: -26px; }
+.ob-look-stage { position: relative; height: 236px; margin-top: -26px; pointer-events: none; }
 .ob-look-stage > div {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   transition: opacity var(--ds-med) var(--ds-ease), transform var(--ds-med) var(--ds-ease);
@@ -458,7 +458,7 @@ html, body {
   background: var(--ds-ctl); box-shadow: 0 0 0 0.5px var(--ds-ctl-line), 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform var(--ds-med) var(--ds-ease);
 }
-.ob-choices:has([data-choice="voice-only"][aria-checked="true"])::before { transform: translateX(100%); }
+.ob-look-stage[data-look="voice-only"] ~ .ob-choices::before { transform: translateX(100%); }
 .ob-choice {
   position: relative; margin: 0; padding: 0; border: 0; border-radius: 14px; background: none; cursor: default;
   color: var(--ds-text-2); font: 500 var(--ds-text-body)/1 var(--ds-font);

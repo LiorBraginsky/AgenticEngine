@@ -2,13 +2,25 @@ import { mountPresence } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { MODE_LABELS, PRESENCE_MODES, type PresenceMode } from "../presence/presets.js";
 import type { PresenceState } from "../presence/state.js";
-import { el, radioGroup } from "./dom.js";
 
-const TITLE = "How should I look?";
+export const LOOK_TITLE = "How should I look?";
 const CAPTIONS: Readonly<Record<PresenceMode, string>> = {
   orb: "I float on your screen. Drag me anywhere.",
   "voice-only": "A small panel with your words and my answers.",
 };
+
+export interface LookItem {
+  readonly value: PresenceMode;
+  readonly node: HTMLButtonElement;
+}
+type MakeRadios = (items: readonly LookItem[], current: PresenceMode, onPick: (item: LookItem) => void) => HTMLElement;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
 
 interface Scene {
   readonly state: PresenceState;
@@ -48,7 +60,7 @@ function voicePanel(): { node: HTMLElement; words: HTMLElement } {
   return { node, words };
 }
 
-export function renderLookStep(body: HTMLElement, initial: PresencePref, onPick: (pref: PresencePref) => void): { destroy(): void } {
+export function renderLookStep(body: HTMLElement, initial: PresencePref, makeRadios: MakeRadios, onPick: (pref: PresencePref) => void): { destroy(): void } {
   const stage = el("div", "ob-look-stage");
   stage.setAttribute("aria-hidden", "true");
   const orbLayer = el("div", "ob-look-orb");
@@ -69,6 +81,7 @@ export function renderLookStep(body: HTMLElement, initial: PresencePref, onPick:
   show(FIRST);
 
   const caption = el("p", "ob-text ob-center");
+  caption.setAttribute("aria-live", "polite");
   const items = PRESENCE_MODES.map((mode) => {
     const node = el("button", "ob-choice", MODE_LABELS[mode].name);
     node.type = "button";
@@ -83,13 +96,13 @@ export function renderLookStep(body: HTMLElement, initial: PresencePref, onPick:
       node.tabIndex = value === mode ? 0 : -1;
     }
   };
-  const choices = radioGroup("ob-choices", TITLE, items, initial.mode, ({ value, node }) => {
+  const choices = makeRadios(items, initial.mode, ({ value, node }) => {
     select(value);
     node.focus();
     onPick({ ...initial, mode: value });
   });
   select(initial.mode);
-  body.append(stage, el("h1", "ob-title ob-center", TITLE), caption, choices, el("p", "ob-hint ob-center", "You can change this later in Settings."));
+  body.append(stage, el("h1", "ob-title ob-center", LOOK_TITLE), caption, choices, el("p", "ob-hint ob-center", "You can change this later in Settings."));
 
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return orb;
   let turn = 0;

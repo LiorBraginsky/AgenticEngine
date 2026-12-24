@@ -519,7 +519,7 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;

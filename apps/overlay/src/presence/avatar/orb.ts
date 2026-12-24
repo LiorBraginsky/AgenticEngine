@@ -35,6 +35,7 @@ export interface OrbScene {
   readonly scene: Scene;
   readonly camera: Camera;
   prepare(frame: Frame, px: number): void;
+  fit(px: number): void;
   dispose(): void;
 }
 
@@ -46,12 +47,18 @@ export function orbScene(uniforms: Uniforms): OrbScene {
   const lines = linesLayer(uniforms);
   const blots = blotsLayer(uniforms);
   scene.add(back, ball, lines.mesh, blots.mesh, front);
+  const fit = (px: number): void => {
+    lines.fit(px);
+    blots.fit(px);
+  };
   return {
+    fit,
     scene, camera: new Camera(),
     prepare(f, px) {
-      lines.fit(px);
+      fit(px);
+      back.visible = true;
+      lines.mesh.visible = true;
       blots.mesh.visible = f.dotBlots > 0.02 || f.dashBlots > 0.02;
-      if (blots.mesh.visible) blots.fit(px);
       front.visible = f.spark > 0.01;
       ball.visible = f.shape < 0.9;
     },

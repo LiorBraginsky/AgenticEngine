@@ -108,6 +108,13 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .tasks-warning { padding: 9px 0; }
 .tasks-warning > * + * { margin: var(--ds-space-2) 0 0; }
 .card-body > p.tasks-said:empty { padding: 0; border-top: 0; }
+.voice-fallback { display: flex; align-items: center; gap: 12px; padding: 0 0 9px; }
+.voice-fallback[hidden] { display: none; }
+.card-body > .field + .voice-fallback { border-top: 0; }
+.voice-fallback-text { flex: 1; min-width: 0; }
+.voice-fallback-text p { margin: 0; font-size: var(--ds-text-caption); line-height: 1.4; }
+.voice-fallback .ds-btn { flex: none; }
+.voice-fallback [aria-disabled="true"] { opacity: 0.6; }
 .hint { color: var(--ds-text-2); font-size: var(--ds-text-caption); line-height: 1.35; }
 .card-body > p.hint, .card-body > p.warn, .card-body > p.error, .card-body > p.conn { padding: 9px 0; }
 .row { display: flex; gap: var(--ds-space-2); align-items: center; }

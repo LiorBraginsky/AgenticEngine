@@ -7,7 +7,8 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { parsePresencePref, setPresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE_PREF } from "./presence/events.js";
 import { mountConnectorsPanel } from "./connectors/panel.js";
-import { mountVoiceModelsPanel } from "./settings/voice-models-panel.js";
+import { mountVoiceModelsPanel, type VoiceModelsPanel } from "./settings/voice-models-panel.js";
+import { createFallbackSlots } from "./voice/fallback.js";
 import { mountInstalledModels } from "./settings/installed-models.js";
 import { mountMyModels } from "./settings/my-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
@@ -94,7 +95,10 @@ async function main(): Promise<void> {
     );
   };
   const proactiveApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
+  let voiceModels: VoiceModelsPanel | null = null;
+  const fallbacks = createFallbackSlots((model) => background(voiceModels?.download(model), "settings"));
   const controller = createSettingsController({
+    voiceFallback: (lang) => fallbacks.slot(lang),
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token },
     proactive: {
       status: () => fetchProactiveStatus(proactiveApi),
@@ -172,8 +176,8 @@ async function main(): Promise<void> {
   }), "settings");
   const voiceModelsRoot = document.getElementById("voice-models-root");
   voiceModelsRoot?.removeAttribute("hidden");
-  const voiceModels = voiceModelsRoot
-    ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } })
+  voiceModels = voiceModelsRoot
+    ? mountVoiceModelsPanel(voiceModelsRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token }, onView: (view) => fallbacks.update(view) })
     : null;
   const installedRoot = document.getElementById("installed-models-root");
   const installed = installedRoot ? mountInstalledModels(installedRoot, { api: { fetchFn: (u, i) => fetch(u, i), baseUrl: BASE_URL, token } }) : null;

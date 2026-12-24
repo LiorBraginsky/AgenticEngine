@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
 import type { HfSource } from "./catalog.js";
+import { handleSettingsHttp } from "./http-routes.js";
+import { SettingsStore } from "./store.js";
 import { repoDir, VoiceModelLibrary } from "./voice-models.js";
 
 let dataDir: string;
@@ -170,4 +172,33 @@ test("saving settings that choose a missing model queues its download, even with
   const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
   expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state ?? "none");
   expect(v.states["macos-say"]?.state).toBe("builtin");
+});
+
+test("POST download also tries a fallen-back voice again: after its files are asked for, and even where nothing can be downloaded", async () => {
+  const steps: string[] = [];
+  const fallback = { lang: "en", model: "kokoro-en", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: true };
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: cache } });
+  const ask = lib.request.bind(lib);
+  lib.request = (id) => { steps.push(`files ${id}`); return ask(id); };
+  const settings = new SettingsStore(dataDir);
+  const post = (retried: boolean): Promise<Response> => handleSettingsHttp(
+    new Request("http://127.0.0.1:7777/settings/voice-models/download", { method: "POST", headers: { ...auth(), host: "127.0.0.1:7777", "content-type": "application/json" }, body: JSON.stringify({ model: "kokoro-en" }) }),
+    7777,
+    {
+      tokenStore: new TokenStore(dataDir),
+      settings,
+      bootLayer: { applied: [], overriddenByEnv: [] },
+      appliedSettings: () => settings.get(),
+      env: {},
+      keyStatus: () => "missing",
+      voiceModels: lib,
+      voiceHealth: () => ({ fallbacks: [fallback], loaded: ["holos-uk"] }),
+      retryVoice: (id) => { steps.push(`voice ${id}`); return retried; },
+    },
+  );
+  const res = await post(true);
+  expect(res.status).toBe(202);
+  expect(await res.json()).toMatchObject({ fallbacks: [fallback], loadedVoices: ["holos-uk"] });
+  expect(steps).toEqual(["files kokoro-en", "voice kokoro-en"]);
+  expect((await post(false)).status).toBe(409);
 });

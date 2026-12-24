@@ -262,3 +262,21 @@ test("Other models: opens while a download in it runs, and stays open across re-
   await panel!.refresh();
   expect(other().open).toBe(true);
 });
+
+test("a voice being tried again keeps the polling on, and every view reaches onView", async () => {
+  const f = { lang: "en", model: "kokoro-en", fallback: "macos-say", why: "OSError", during: "loading" as const };
+  let trying = true;
+  const { reqs, api } = fakeDaemon({ get: () => json(200, { ...viewWith({}), fallbacks: trying ? [{ ...f, trying }] : [] }) });
+  const timers = manualTimers();
+  const seen: (boolean | undefined)[] = [];
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  panel = mountVoiceModelsPanel(host, { api, setTimer: timers.setTimer, clearTimer: timers.clearTimer, onView: (v) => { seen.push(v.fallbacks?.[0]?.trying); } });
+  await panel.download("kokoro-en");
+  expect(reqs.map((r) => [r.method, r.body])).toEqual([["POST", { model: "kokoro-en" }]]);
+  expect(timers.pending).toHaveLength(1);
+  trying = false;
+  await timers.fire();
+  expect(seen).toStrictEqual([true, undefined]);
+  expect(timers.pending).toHaveLength(0);
+});

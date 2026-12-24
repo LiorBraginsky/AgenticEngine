@@ -203,14 +203,14 @@ test("the look changes after the palette closed: no orb comes up", async () => {
 
 test("the palette closed while a later show is under way: the orb on screen is not shown again before it leaves", async () => {
   for (const slowStep of ["move", "raise"]) {
-    let hold: Promise<void> | undefined;
+    let closing = false;
     const slow = Promise.withResolvers<void>();
     const t = setup();
-    const wait = (step: string) => (step === slowStep ? hold ?? Promise.resolve() : Promise.resolve());
+    const wait = (step: string) => (closing && step === slowStep ? slow.promise : Promise.resolve());
     const orb = createCornerOrb({ ...t.deps, moveTo: () => wait("move"), raise: () => wait("raise") });
     await orb.standIn(Promise.resolve(SPOT));
     expect(t.log.filter((x) => x === "show")).toHaveLength(1);
-    hold = slow.promise;
+    closing = true;
     orb.show();
     await t.settle();
     orb.hide();

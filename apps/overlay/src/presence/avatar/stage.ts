@@ -1,13 +1,17 @@
 import { Vector2, Vector3, WebGLRenderer } from "three";
+import { background } from "../../lifecycle/background.js";
 import { HISTORY, type Frame } from "./motion.js";
 import { orbScene, RADIUS } from "./orb.js";
 
+const WARM_PX = 32;
+
 export interface Stage {
+  readonly ready: boolean;
   draw(to: CanvasRenderingContext2D, frame: Frame, light: number, cssPx: number): void;
   release(): void;
 }
 
-let shared: { stage: Stage; users: Set<() => void> } | undefined;
+let shared: { stage: Omit<Stage, "release">; users: Set<() => void> } | undefined;
 
 export function joinStage(onLost: () => void): Stage | null {
   shared ??= createStage();
@@ -15,9 +19,12 @@ export function joinStage(onLost: () => void): Stage | null {
   const mine = shared;
   mine.users.add(onLost);
   return {
+    get ready() {
+      return mine.stage.ready;
+    },
     draw: mine.stage.draw,
     release() {
-      if (mine.users.delete(onLost) && mine.users.size === 0) mine.stage.release();
+      mine.users.delete(onLost);
     },
   };
 }
@@ -49,26 +56,43 @@ function createStage(): typeof shared {
   };
   const orb = orbScene(u);
 
-  const free = (): void => {
-    surface.removeEventListener("webglcontextlost", onContextLost);
+  let ready = false;
+  let gone = false;
+  const warm = async (): Promise<void> => {
+    for (const layer of orb.scene.children) {
+      if (gone) return;
+      if (side === 0) grow(WARM_PX);
+      orb.fit(WARM_PX);
+      for (const mesh of orb.scene.children) mesh.visible = mesh === layer;
+      renderer.setViewport(0, 0, WARM_PX, WARM_PX);
+      renderer.setScissor(0, 0, WARM_PX, WARM_PX);
+      renderer.setScissorTest(true);
+      renderer.render(orb.scene, orb.camera);
+      renderer.getContext().flush();
+      await new Promise((next) => setTimeout(next, 0));
+    }
+  };
+  const grow = (px: number): void => {
+    side = px;
+    renderer.setSize(side, side, false);
+  };
+
+  const onContextLost = (): void => {
+    gone = true;
     orb.dispose();
     renderer.dispose();
-    renderer.forceContextLoss();
-    if (shared?.stage === stage) shared = undefined;
-  };
-  const onContextLost = (): void => {
     if (shared?.stage === stage) shared = undefined;
     for (const lost of [...users]) lost();
   };
-  surface.addEventListener("webglcontextlost", onContextLost);
+  surface.addEventListener("webglcontextlost", onContextLost, { once: true });
 
-  const stage: Stage = {
-    draw(to, f, light, cssPx) {
+  const stage = {
+    get ready() {
+      return ready;
+    },
+    draw(to: CanvasRenderingContext2D, f: Frame, light: number, cssPx: number): void {
       const px = Math.min(to.canvas.width, to.canvas.height);
-      if (px > side) {
-        side = px;
-        renderer.setSize(side, side, false);
-      }
+      if (px > side) grow(px);
       const t = Math.min(1, Math.max(0, (cssPx - 24) / 52));
       const detail = t * t * (3 - 2 * t);
       const radius = RADIUS.small + (RADIUS.large - RADIUS.small) * detail;
@@ -119,7 +143,9 @@ function createStage(): typeof shared {
       to.clearRect(0, 0, width, height);
       to.drawImage(surface, 0, side - px, px, px, (width - px) / 2, (height - px) / 2, px, px);
     },
-    release: free,
   };
+  orb.fit(WARM_PX);
+  const prepared = renderer.compileAsync(orb.scene, orb.camera).then(warm).finally(() => { ready = true; });
+  background(prepared, "presence/orb-graphics");
   return { stage, users };
 }

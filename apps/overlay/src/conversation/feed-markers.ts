@@ -4,6 +4,7 @@ export interface FeedMarker {
   readonly key: string;
   readonly at: number;
   readonly text: string;
+  readonly startedAt?: number;
   readonly open?: { readonly label: string; run(): void };
 }
 
@@ -21,10 +22,21 @@ export function joinMarkers(...sources: readonly FeedMarkers[]): FeedMarkers {
 
 export type FeedItem = { message: FeedMessage } | { marker: FeedMarker };
 
+const isReply = (item: FeedItem | undefined): boolean => item !== undefined && "message" in item && item.message.role === "engine";
+
+function placeAfterTurn(items: readonly FeedItem[], marker: FeedMarker, startedAt: number): number {
+  const at = (item: FeedItem): number => ("message" in item ? item.message.at : item.marker.at);
+  const startedBy = items.findIndex((item) => isReply(item) && at(item) >= startedAt);
+  const later = items.findIndex((item) => at(item) > marker.at);
+  const place = Math.max(startedBy + 1, later < 0 ? items.length : later);
+  return isReply(items[place]) ? place + 1 : place;
+}
+
 export function interleave(messages: readonly FeedMessage[], markers: readonly FeedMarker[], complete: boolean): FeedItem[] {
   const first = messages[0];
   if (first === undefined) return [];
-  const marks = markers.filter((m) => complete || m.at >= first.at).sort((a, b) => a.at - b.at);
+  const shown = markers.filter((m) => complete || m.at >= first.at).sort((a, b) => a.at - b.at);
+  const marks = shown.filter((m) => m.startedAt === undefined);
   const out: FeedItem[] = [];
   let i = 0;
   for (const message of messages) {
@@ -32,5 +44,6 @@ export function interleave(messages: readonly FeedMessage[], markers: readonly F
     out.push({ message });
   }
   while (i < marks.length) out.push({ marker: marks[i++]! });
+  for (const marker of shown) if (marker.startedAt !== undefined) out.splice(placeAfterTurn(out, marker, marker.startedAt), 0, { marker });
   return out;
 }

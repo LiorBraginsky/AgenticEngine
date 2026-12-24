@@ -9,6 +9,7 @@ import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
 import { tasksActions } from "../tasks/palette-actions.js";
 import { background } from "../lifecycle/background.js";
+import { shortcutKeys } from "./shortcut-keys.js";
 
 export type PaletteView = "root" | "chat" | "rituals" | "memory" | "tasks";
 export type PaletteCommand = Exclude<CommandId, "ask">;
@@ -23,7 +24,7 @@ export interface PaletteDeps {
   feed?: ConversationFeed;
   markers?: FeedMarkers;
   memoryActions?: ActionLineDeps;
-  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void; openWindow?(taskId: string): void };
+  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void; openWindow?(taskId: string): void; read?(markers: readonly string[]): void };
   memory?: (exit: () => void) => PaletteMemory;
 }
 
@@ -59,12 +60,6 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   back: "back",
   run: "send",
 };
-
-export function shortcutKeys(shortcut: string): string[] {
-  const mods = /^[⌘⇧⌥⌃]*/.exec(shortcut)?.[0] ?? "";
-  const rest = shortcut.slice(mods.length);
-  return rest === "" ? [...mods] : [...mods, rest];
-}
 
 function lead(id: CommandId | ActionId): HTMLElement {
   const box = el("span", "pl-icon");
@@ -283,7 +278,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     deps.onAsk(text);
   }
 
+  const noteRead = (): void => { if (view === "chat") deps.tasks?.read?.(feedView.markersInView()); };
+
   function setView(v: PaletteView): void {
+    noteRead();
     const opening = v === "chat" && view !== "chat";
     view = v;
     input.value = "";
@@ -533,6 +531,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       else if (tasks) { const before = tasks.on(); background(tasks.check().then((on) => { if (on !== before && view === "root") renderList(); }), "palette/palette"); }
     },
     hidden(): void {
+      noteRead();
       if (memoryOnScreen) memory?.pause();
       tasks?.pause();
     },

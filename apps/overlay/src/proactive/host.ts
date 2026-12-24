@@ -1,7 +1,7 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WidgetWindow } from "../widgets/window.js";
 import { WIDGET_LABEL } from "../widgets/events.js";
-import { postCardEvent, ProactiveAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
+import { ProactiveAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./events.js";
 import { canShowCard, ProactivePoller } from "./poller.js";
 import { background } from "../lifecycle/background.js";
@@ -15,7 +15,8 @@ export interface ProactiveHostDeps {
   paletteOpen(): boolean;
   contentShown(): boolean;
   forgetContent(): void;
-  inConversation(item: OutboxItem): boolean;
+  arrived(item: OutboxItem): void;
+  seen(item: OutboxItem): boolean;
   run(action: ProactiveAction): Promise<boolean>;
 }
 
@@ -27,18 +28,15 @@ export interface ProactiveHost {
 
 const tokenOf = (payload: unknown): unknown => (payload as { token?: unknown } | null)?.token;
 
-export function createProactiveHost({ api, widget, turnRunning, paletteOpen, contentShown, forgetContent, inConversation, run }: ProactiveHostDeps): ProactiveHost {
+export function createProactiveHost({ api, widget, turnRunning, paletteOpen, contentShown, forgetContent, arrived, seen, run }: ProactiveHostDeps): ProactiveHost {
   let shown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
   let lastToken = 0;
 
   const poller = new ProactivePoller({
     api,
     canShow: () => canShowCard({ turnRunning: turnRunning(), paletteOpen: paletteOpen(), cardShown: shown !== undefined, widgetHasContent: contentShown(), widgetVisible: widget.visible }),
-    seen: (item) => {
-      if (!inConversation(item)) return false;
-      background(postCardEvent(api, item.id, "opened"), "proactive/host");
-      return true;
-    },
+    arrived,
+    seen,
     show: (item) => {
       const token = ++lastToken;
       forgetContent();

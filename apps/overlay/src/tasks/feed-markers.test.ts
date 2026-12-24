@@ -22,7 +22,7 @@ test("a result, a failure and a question are told; a task that works or was stop
   );
   expect(await markers.refresh()).toBe(true);
   expect(markers.list().map((m) => [m.key, m.at, m.text])).toEqual([
-    [`task-${idOf(1)}`, NOW, "Bear is the cheapest."],
+    [`task-${idOf(1)}`, NOW, "“Compare three note apps” is ready. Bear is the cheapest."],
     [`task-${idOf(2)}`, NOW - 1, "“Compare three note apps”: Didn't finish: your account needs credit."],
     [`task-${idOf(3)}`, asking(3).updatedAt, "“Compare three note apps” needs your answer: Save a file to Documents?"],
     [`task-${idOf(6)}`, NOW, "“Compare three note apps” is ready."],
@@ -46,4 +46,15 @@ test("an answered question leaves; a daemon out of reach changes nothing; tasks 
   set({ kind: "off" });
   expect(await markers.refresh()).toBe(true);
   expect(markers.list()).toEqual([]);
+});
+
+test("a slow older reply does not bring back an answered question", async () => {
+  const replies = [Promise.withResolvers<TasksLoad>(), Promise.withResolvers<TasksLoad>()];
+  let n = 0;
+  const markers = taskMarkers({ load: () => replies[n++]!.promise }, () => {});
+  const both = [markers.refresh(), markers.refresh()];
+  replies[1]!.resolve({ kind: "ok", reply: { mode: "auto", tasks: [task(1, { status: "done", endedAt: NOW })] } });
+  replies[0]!.resolve({ kind: "ok", reply: { mode: "auto", tasks: [asking(1)] } });
+  expect(await Promise.all(both)).toEqual([false, true]);
+  expect(markers.list().map((m) => m.text)).toEqual(["“Compare three note apps” is ready."]);
 });

@@ -21,6 +21,7 @@ export interface FeedView {
   render(scroll: "bottom" | "keep" | "prepend"): void;
   refresh(opts?: { reread?: boolean }): Promise<FeedLoad>;
   refreshMarkers(): void;
+  markersInView(): string[];
   dispose(): void;
 }
 
@@ -114,7 +115,9 @@ export function markerRow(mk: FeedMarker, now: number, locale?: string | readonl
     open.className = "feed-open";
     open.textContent = label;
     open.addEventListener("click", run);
-    return messageRow({ key: mk.key, role: "engine", text: mk.text, at: mk.at, forgotten: false, live: false }, now, locale, open);
+    const row = messageRow({ key: mk.key, role: "engine", text: mk.text, at: mk.at, forgotten: false, live: false }, now, locale, open);
+    row.classList.add("feed-news");
+    return row;
   }
   const row = div("feed-marker", `${mk.text} ${formatWhen(mk.at, now, locale)}`);
   row.dataset.key = mk.key;
@@ -234,6 +237,14 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     ), "conversation/feed-view");
   }
 
+  function markersInView(): string[] {
+    const box = scroller.getBoundingClientRect();
+    return [...scroller.querySelectorAll<HTMLElement>(".feed-news")].flatMap((row) => {
+      const { top, bottom, height } = row.getBoundingClientRect();
+      return height > 0 && top >= box.top - 1 && bottom <= box.bottom + 1 && row.dataset.key !== undefined ? [row.dataset.key] : [];
+    });
+  }
+
   async function refresh(o: { reread?: boolean } = {}): Promise<FeedLoad> {
     refreshMarkers();
     const r = await (o.reread === true ? feed.reread() : feed.loadLatest());
@@ -254,6 +265,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
     render,
     refresh,
     refreshMarkers,
+    markersInView,
     dispose(): void {
       disposed = true;
       scroller.removeEventListener("scroll", onScroll);

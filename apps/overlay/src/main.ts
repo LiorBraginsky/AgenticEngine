@@ -161,10 +161,10 @@ background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
 let paletteVisible = false;
 let hiddenAt = 0;
 function markPaletteHidden(): void {
+  palette.hidden();
   paletteVisible = false;
   hiddenAt = Date.now();
   cornerOrb.hide();
-  palette.hidden();
   closeScheduler.paletteHidden();
 }
 background(listen("panel-hidden", () => {
@@ -570,7 +570,8 @@ proactive = createProactiveHost({
   paletteOpen: () => paletteVisible,
   contentShown: () => lastRenderKind !== undefined,
   forgetContent: () => { lastRenderKind = undefined; },
-  inConversation: tasksSide.inConversation,
+  arrived: tasksSide.arrived,
+  seen: tasksSide.seen,
   run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual }),
 });
 proactive.start();

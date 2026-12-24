@@ -8,7 +8,7 @@ import type { OutboxItem } from "../proactive/api.js";
 import { loadSettings } from "../settings/api.js";
 import { createTasksApi } from "./api.js";
 import { EV_OPEN_TASK, EV_SHOW_TASKS, EV_TASKS_CHANGED, openedTask, TASKS_LABEL } from "./events.js";
-import { taskMarkers } from "./feed-markers.js";
+import { markerKey, taskMarkers } from "./feed-markers.js";
 import { foldedGroups } from "./list.js";
 import { otherAis } from "./other-ais.js";
 import { createTasksPanel } from "./panel.js";
@@ -23,7 +23,9 @@ export interface MainSide {
 export interface TasksSide extends NonNullable<PaletteDeps["tasks"]> {
   readonly markers: FeedMarkers;
   open(taskId?: string): Promise<boolean>;
-  inConversation(item: OutboxItem): boolean;
+  read(markers: readonly string[]): void;
+  arrived(item: OutboxItem): void;
+  seen(item: OutboxItem): boolean;
 }
 
 export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { palette, visible, show }: MainSide): TasksSide {
@@ -42,6 +44,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
   });
   const openWindow = (task: string): void => background(invoke("open_task_window", { task }), "tasks/main-side");
   offerTaskMenu(panel.element, taskMenu({ palette: (id) => palette().openTasks(id), window: openWindow }));
+  const readAt = new Map<string, number>();
   async function open(taskId?: string): Promise<boolean> {
     palette().openTasks(taskId);
     const shown = await show();
@@ -53,7 +56,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     if (opened !== undefined) background(open(opened.taskId), "tasks/main-side");
   }), "tasks/main-side");
   background(listen(EV_TASKS_CHANGED, () => {
-    palette().tasksChanged();
+    if (visible()) palette().tasksChanged();
     if (palette().view() === "tasks") background(panel.refresh(), "tasks/main-side");
   }), "tasks/main-side");
   return {
@@ -62,10 +65,12 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     showSmallWindow: () => background(emitTo(TASKS_LABEL, EV_SHOW_TASKS), "tasks/main-side"),
     markers: taskMarkers(tasksApi, (id) => palette().openTasks(id)),
     open,
-    inConversation(item) {
-      if (item.action?.kind !== "open_task" || !visible() || palette().view() !== "chat") return false;
-      palette().tasksChanged();
-      return true;
+    read(markers) {
+      if (visible()) for (const key of markers) readAt.set(key, Date.now());
     },
+    arrived(item) {
+      if (item.action?.kind === "open_task" && visible()) palette().tasksChanged();
+    },
+    seen: (item) => item.action?.kind === "open_task" && (readAt.get(markerKey(item.action.taskId)) ?? 0) >= Date.parse(item.createdAt),
   };
 }

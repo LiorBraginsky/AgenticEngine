@@ -22,6 +22,16 @@ test("interleave: a marker older than the loaded span shows only once the start 
   expect(interleave([], [mark("x", 1)], true)).toEqual([]);
 });
 
+test("interleave: news of a task stands after the turn that started it and never between a question and its reply", () => {
+  const reply = (key: string, at: number): FeedMessage => ({ ...msg(key, at), role: "engine" });
+  const news = (at: number, startedAt: number): FeedMarker => ({ ...mark("news", at), startedAt });
+  const stored = [msg("start it", 100), reply("started", 100), msg("weather?", 200), reply("sunny", 220)];
+  expect(shape(interleave(stored, [news(95, 90)], true))).toEqual(["start it", "started", "[news]", "weather?", "sunny"]);
+  expect(shape(interleave(stored, [news(210, 90)], true))).toEqual(["start it", "started", "weather?", "sunny", "[news]"]);
+  expect(shape(interleave(stored, [news(150, 90)], true))).toEqual(["start it", "started", "[news]", "weather?", "sunny"]);
+  expect(shape(interleave(stored, [news(300, 90)], true)).at(-1)).toBe("[news]");
+});
+
 let scroller: HTMLElement | undefined;
 let view: FeedView | undefined;
 afterEach(() => { view?.dispose(); scroller?.remove(); view = undefined; scroller = undefined; });

@@ -283,6 +283,7 @@ test("the prompt tells the conversation which tasks ended in the last day, witho
   const section = tasks.tools.promptSection!("th", true);
   expect(section).toContain(`- [${done.slice(0, 8)}] "Finished": done`);
   expect(section).toContain("task_read");
+  expect(tasks.tools.promptSection!("th", false)).not.toContain("task_read");
   for (const absent of ["Long ago", "Dropped", "secret of the page", "# Open background tasks"]) expect(section).not.toContain(absent);
 });
 

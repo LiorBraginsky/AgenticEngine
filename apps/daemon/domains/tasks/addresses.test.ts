@@ -136,6 +136,9 @@ test.each([
   ["(see http://a.example/wiki/Bun_(food)) now", ["https://a.example/wiki/Bun_(food)"]],
   ["порівняй сайт.укр і docs.example/ціни!", ["https://xn--80aswg.xn--j1amh/", "https://docs.example/%D1%86%D1%96%D0%BD%D0%B8", "https://docs.example/"]],
   ["请看https://a.example/b的内容", ["https://a.example/b%E7%9A%84%E5%86%85%E5%AE%B9", "https://a.example/b"]],
+  ["请看example.com的内容", ["https://xn--example-qg2rl02m.xn--com-rz1em08b192b/", "https://example.com/"]],
+  ["ב-example.com וגם בbun.example", ["https://example.com/", "https://bun.example/"]],
+  ["на example.com-у", ["https://example.xn--com--y6d/", "https://example.com/"]],
   ["write to me@mail.example or to @some.name", []],
   ["version 1.2.3, at 10.30, e.g. now... ok", []],
   ["file:///etc/passwd and javascript:alert(1)", []],
@@ -148,6 +151,7 @@ test.each([
 test("many or odd words are read quickly and give at most 50 addresses", () => {
   const started = performance.now();
   expect(addressesIn(Array.from({ length: 200 }, (_, i) => `https://a.example/${i}`).join(" "))).toHaveLength(50);
-  for (const odd of ["a.", "a-", "a.a-", "https://", "x.y(", "x.y/)))"]) addressesIn(odd.repeat(20_000));
+  for (const odd of ["a.", "a-", "a.a-", "https://", "x.yy(", "x.yy/)))"]) addressesIn(odd.repeat(20_000));
+  for (const mark of [")", "(", ".", "-", "я", "я-"]) addressesIn(`x.yy/${mark.repeat(100_000)}`);
   expect(performance.now() - started).toBeLessThan(2_000);
 });

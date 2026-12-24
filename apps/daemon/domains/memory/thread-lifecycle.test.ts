@@ -2,6 +2,7 @@ import { test, expect, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
+import type { SessionMessage } from "./memory-provider.js";
 import { MemoryStore } from "./store.js";
 import { WriteGate, REDACTION_MARKER } from "./write-gate.js";
 import { ThreadLifecycle } from "./thread-lifecycle.js";
@@ -296,5 +297,22 @@ test("a turn that replaced a fact takes that fact's Undo from the earlier reply,
   lifecycle.endTurn(t, "s2", [{ role: "user", content: "it is Munich now" }, { role: "assistant", content: "Done.", replaced: [factId] }]);
   expect(lifecycle.rememberedFacts(reply)).toBeUndefined();
   expect(link()).toEqual({ link: null });
+  store.close();
+});
+
+test("after a restart a reply that used tools is still known to have used them, without their names", async () => {
+  const { store, lifecycle } = fresh();
+  const t = store.createThread();
+  const say = (session: string, actions?: SessionMessage["actions"]): void =>
+    lifecycle.endTurn(t, session, [{ role: "user", content: "hi" }, { role: "assistant", content: "Done.", ...(actions ? { actions } : {}) }]);
+  say("s1");
+  say("s2", [{ tool: "notebook__read", outcome: "done", label: { kind: "connector", place: "Notebook", summary: "Used a tool" } }]);
+  say("s3", [{ tool: "memory_search", outcome: "done", label: { kind: "tool", place: "Memory", summary: "Searched memory" } }]);
+  say("s4", [{ tool: "memory_forget", outcome: "done", label: { kind: "forgot", place: "Memory", summary: "Forgot a fact" } }]);
+  const marks = async (l: ThreadLifecycle): Promise<unknown[]> =>
+    (await l.beginTurn({ type: "session_start", trigger: "user", thread_id: t })).priorMessages.filter((m) => m.role === "assistant").map((m) => m.usedUnknownTools);
+  expect(await marks(lifecycle)).toStrictEqual([undefined, undefined, undefined, undefined]);
+  const restarted = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
+  expect(await marks(restarted)).toStrictEqual([undefined, true, true, undefined]);
   store.close();
 });

@@ -135,7 +135,7 @@ test.each([
   const { onlyOwnWords, ...turn } = { ...own(), ...over };
   const given = onlyOwnWords === undefined ? turn : { ...turn, onlyOwnWords };
   const started = await use("task_start", { title: "T", brief: "Do it.", folder: "/work" }, given);
-  expect(started).toMatchObject({ ok: true, state: "waiting for the user's answer on its card" });
+  expect(started).toMatchObject({ ok: true, state: "waiting for the user's answer on its card", note: "Not started: the user must answer its card first." });
   const [task] = store.tasks(["waiting"], 5);
   const [, reply] = await post("tasks.view", task!.id);
   const { card } = TaskViewReply.parse(reply).task;
@@ -254,6 +254,12 @@ test("the person can stop, continue with another AI and write to a task", async 
   expect(readStepText(store.steps(id).filter((s) => s.kind === "user").at(-1)!.input)).toStrictEqual({ text: "and look at d.example", urls: ["https://d.example/"] });
   expect(models.at(-1)).toBe("fake:other");
   expect(offers).toStrictEqual(["task/Background tasks: “Compare apps” is ready"]);
+});
+
+test("a title with sentence marks still leaves one sentence for the notice", async () => {
+  answer = () => "ready";
+  await ended(await begin("Ask Dr. Smith? Then buy v1.2!"));
+  expect(offers.at(-1)).toBe("task/Background tasks: “Ask Dr Smith Then buy v1.2!” is ready");
 });
 
 test("a wrong body, a too large one and an unknown task are refused", async () => {

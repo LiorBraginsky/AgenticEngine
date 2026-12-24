@@ -13,7 +13,10 @@ const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read"];
 
 const isTask = (req: SeenRequest): boolean => req.messages[0]!.content.startsWith("You are doing one background task");
 
-function brain(req: SeenRequest): ModelReply {
+let taskModel: Promise<void> | undefined;
+
+async function brain(req: SeenRequest): Promise<ModelReply> {
+  if (isTask(req)) await taskModel;
   const last = req.messages.at(-1)!;
   if (isTask(req)) return last.role === "tool" ? { text: "Bear is cheaper. The report is in ~/Documents/report.md." } : { toolCalls: [{ name: "write_file", arguments: { path: "~/Documents/report.md", content: REPORT } }] };
   const asked = req.messages.findLast((m) => m.role === "user")!.content;
@@ -43,10 +46,7 @@ beforeAll(async () => {
   });
   mkdirSync(join(inst.home, "Documents"));
   d = await inst.start();
-  await waitFor("the connector to be ready", async () => {
-    const r = await d.api<{ connectors: { status: string }[] }>("GET", "/connectors");
-    return r.body.connectors[0]?.status === "ready";
-  }, 15_000);
+  await notebookReady();
 }, 40_000);
 
 afterAll(async () => {
@@ -54,6 +54,9 @@ afterAll(async () => {
   await model?.stop();
   await mcp?.stop();
 });
+
+const notebookReady = (): Promise<unknown> =>
+  waitFor("the connector to be ready", async () => (await d.api<{ connectors: { status: string }[] }>("GET", "/connectors")).body.connectors[0]?.status === "ready", 15_000);
 
 async function say(...texts: string[]): Promise<string> {
   const main = await d.openMain();
@@ -118,6 +121,33 @@ test.each([
   await rowWhen(waiting.title, "stopped");
   expect(model.requests.filter(isTask)).toHaveLength(before);
 }, 30_000);
+
+test("a restart between the outside text and the task does not skip the person's yes", async () => {
+  await say("Read my notebook");
+  d = await inst.restart();
+  await notebookReady();
+  expect(await say("yes, now in the background")).toContain("waiting for the user's answer on its card");
+  expect(await say("hello", "and one more in the background")).toContain('"state":"working"');
+}, 60_000);
+
+test("a task that was working when Engine quit goes on after the next start", async () => {
+  const title = "Slow in the background";
+  const thinking = Promise.withResolvers<void>();
+  taskModel = thinking.promise;
+  const asked = model.requests.filter(isTask).length;
+  try {
+    await say(title);
+    await waitFor("the task's model to be asked", () => model.requests.filter(isTask).length > asked);
+    d = await inst.restart();
+    await waitFor("the task's model to be asked again", () => model.requests.filter(isTask).length > asked + 1);
+    expect((await rowWhen(title, "working")).doing).toBeNull();
+  } finally {
+    thinking.resolve();
+    taskModel = undefined;
+  }
+  expect(await answerCard(await rowWhen(title, "waiting"), "once")).toBe(200);
+  expect((await rowWhen(title, "done")).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
+}, 60_000);
 
 test("the turn after a harmless one starts at once", async () => {
   expect(await say("Read my notebook", "hello", "again in the background")).toContain('"state":"working"');

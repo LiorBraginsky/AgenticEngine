@@ -106,6 +106,11 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
+export function repliesWithTools(db: Database, replyIds: readonly string[]): Set<string> {
+  const records = [...readActionRecords(db, replyIds)];
+  return new Set(records.flatMap(([id, rows]) => (rows.some((r) => r.kind === "connector" || r.kind === "tool") ? [id] : [])));
+}
+
 export function rememberedFactIds(db: Database, replyIds: readonly string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [replyId, records] of readActionRecords(db, replyIds)) {

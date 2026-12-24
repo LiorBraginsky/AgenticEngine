@@ -136,6 +136,7 @@ const ENGINE_MEMORY_TOOLS = new Set(["memory_remember", "memory_forget"]);
 
 function lastReplyOwnWords(conversation: readonly SessionMessage[], port: EngineToolPort): boolean {
   const last = conversation.findLast((m) => m.role === "assistant");
+  if (last?.usedUnknownTools) return false;
   return (last?.actions ?? []).every(
     ({ tool, label }) => label?.kind !== "connector" && (ENGINE_MEMORY_TOOLS.has(tool) || port.returnsOwnWords?.(tool) === true),
   );

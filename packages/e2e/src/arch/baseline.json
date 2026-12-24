@@ -183,7 +183,7 @@
   "R7": {
     "rootTsconfig": 650,
     "overlayTsconfig": 145,
-    "tests": 389
+    "tests": 416
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

@@ -98,6 +98,11 @@ export function resolveWorkerScript(env: Record<string, string | undefined>, mod
 export const DEFAULT_WORKER_SCRIPT = resolveWorkerScript(hostEnv(), import.meta.dir);
 export const DEFAULT_WORKER_COMMAND: readonly string[] = ["uv", "run", "--script", DEFAULT_WORKER_SCRIPT];
 
+export function repairCommandFor(command: readonly string[]): readonly string[] | undefined {
+  const [exe, sub, ...rest] = command;
+  return exe === "uv" && sub === "run" ? [exe, sub, "--refresh", ...rest] : undefined;
+}
+
 export function pcmToBase64(pcm: Int16Array): string {
   return Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64");
 }
@@ -128,7 +133,10 @@ function spawnWorker(cmd: string[]) {
 export const DEGRADED_RETRY_MS = 120_000;
 
 export class ProcessVoiceWorker implements VoiceWorker {
-  private readonly proc: Proc;
+  private proc: Proc;
+  private repair: readonly string[] | undefined;
+  private sentBeforeReady: string[] = [];
+  private disposed = false;
   private readonly pending = new Map<string, Pending>();
   private readonly listeners = new Set<(ev: WorkerEvent) => void>();
   private nextId = 1;
@@ -143,10 +151,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
 
   constructor(
     command: readonly string[] = DEFAULT_WORKER_COMMAND,
-    opts: { path?: string; degradedRetryMs?: number; now?: () => number } = {},
+    opts: { path?: string; degradedRetryMs?: number; now?: () => number; repairCommand?: readonly string[] } = {},
   ) {
     this.degradedRetryMs = opts.degradedRetryMs ?? DEGRADED_RETRY_MS;
     this.now = opts.now ?? Date.now;
+    this.repair = opts.repairCommand ?? repairCommandFor(command);
     const exe = command[0];
     if (!exe) throw new VoiceWorkerError("worker_unavailable", "empty voice worker command");
     if (!which(exe, opts.path)) {
@@ -158,12 +167,31 @@ export class ProcessVoiceWorker implements VoiceWorker {
     } catch (err) {
       throw new VoiceWorkerError("worker_unavailable", `voice worker failed to spawn: ${(err as Error).message}`);
     }
-    background(this.readStdout(), "voice");
-    background(this.readStderr(), "voice");
-    this.exitPromise = this.proc.exited.then(
-      (code) => this.onExit(code),
-      () => this.onExit(null),
-    );
+    this.exitPromise = this.follow();
+  }
+
+  private async follow(): Promise<void> {
+    const { proc } = this;
+    background(this.readStdout(proc), "voice");
+    background(this.readStderr(proc), "voice");
+    const code = await proc.exited.catch(() => null);
+    if (code !== 0 && code !== null && proc.signalCode === null && this.startRepaired()) return this.follow();
+    this.onExit(code);
+  }
+
+  private startRepaired(): boolean {
+    const command = this.repair;
+    if (command === undefined || this.disposed) return false;
+    this.repair = undefined;
+    const sent = this.sentBeforeReady.splice(0);
+    console.error("[voice] the worker could not start; starting it once more with its libraries checked again");
+    try {
+      this.proc = spawnWorker([...command]);
+    } catch {
+      return false;
+    }
+    for (const line of sent) this.writeLine(line);
+    return true;
   }
 
   get exited(): boolean {
@@ -253,6 +281,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   }
 
   async dispose(reason = "stopped"): Promise<void> {
+    this.disposed = true;
     if (!this.dead) {
       if (this.proc.exitCode === null && this.proc.signalCode === null) this.stopReason ??= reason;
       this.failAll(new VoiceWorkerError("worker_stopped", "voice worker stopped"));
@@ -334,8 +363,14 @@ export class ProcessVoiceWorker implements VoiceWorker {
 
   private write(obj: Record<string, unknown>): boolean {
     if (this.dead) return false;
+    const line = JSON.stringify(obj) + "\n";
+    if (this.repair !== undefined) this.sentBeforeReady.push(line);
+    return this.writeLine(line) || this.repair !== undefined;
+  }
+
+  private writeLine(line: string): boolean {
     try {
-      const sent = [this.proc.stdin.write(JSON.stringify(obj) + "\n"), this.proc.stdin.flush()];
+      const sent = [this.proc.stdin.write(line), this.proc.stdin.flush()];
       Promise.all(sent).catch((err: unknown) => {
         const code = (err as { code?: unknown } | null)?.code;
         console.error(`[voice] a request could not reach the worker (${typeof code === "string" ? code : "write failed"})`);
@@ -374,6 +409,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
     }
     const ev = WorkerEventLine.safeParse(json);
     if (ev.success) {
+      if (ev.data.ev === "ready") {
+        this.repair = undefined;
+        this.sentBeforeReady = [];
+      }
       if (ev.data.ev === "fatal") {
         console.error("[voice-worker] fatal:", ev.data.message);
         this.failAll(new VoiceWorkerError("worker_crashed", `voice worker fatal: ${ev.data.message}`));
@@ -390,11 +429,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.pending.get(reply.data.id)?.onReply(reply.data);
   }
 
-  private async readStdout(): Promise<void> {
+  private async readStdout(proc: Proc): Promise<void> {
     const decoder = new TextDecoder();
     let buf = "";
     try {
-      for await (const chunk of this.proc.stdout) {
+      for await (const chunk of proc.stdout) {
         buf += decoder.decode(chunk, { stream: true });
         let nl: number;
         while ((nl = buf.indexOf("\n")) >= 0) {
@@ -408,11 +447,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
     }
   }
 
-  private async readStderr(): Promise<void> {
+  private async readStderr(proc: Proc): Promise<void> {
     const decoder = new TextDecoder();
     let buf = "";
     try {
-      for await (const chunk of this.proc.stderr) {
+      for await (const chunk of proc.stderr) {
         buf += decoder.decode(chunk, { stream: true });
         let nl: number;
         while ((nl = buf.indexOf("\n")) >= 0) {

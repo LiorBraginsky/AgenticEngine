@@ -342,19 +342,21 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       item.dataset.id = c.id;
       item.id = `pl-opt-${c.id}`;
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(i === selected));
       const text = el("span", "pl-item-text");
       text.appendChild(el("span", "pl-item-title", c.title));
       if (c.subtitle !== undefined) text.appendChild(el("span", "pl-item-sub", c.subtitle));
       item.append(lead(c.id), text);
       if (c.shortcut !== undefined) item.appendChild(shortcutEl(c.shortcut));
-      item.addEventListener("mousemove", () => {
-        if (selected !== i) { selected = i; renderList(); renderFooter(); }
-      });
+      item.addEventListener("mousemove", () => { if (selected !== i) { selected = i; markSelected(); renderFooter(); } });
       item.addEventListener("click", () => { selected = i; runCommand(c); });
       list.appendChild(item);
     });
+    markSelected();
     list.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function markSelected(): void {
+    [...list.children].forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
     syncAria();
   }
 

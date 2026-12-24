@@ -180,3 +180,17 @@ test("keeping the Mac awake is off by default, and a damaged value is off withou
     expect(r.ok && r.value.tasks).toStrictEqual({ mode: "auto", keepAwake: kept });
   }
 });
+
+test("my models: kept as saved, absent in an older file, and refused when a ref is broken or listed twice", () => {
+  const list = [{ ref: "openai-compat:maker/one@openrouter", name: "One", tools: true }, { ref: "anthropic:claude-haiku-5-5", name: "Haiku" }];
+  const kept = parseSettings({ myModels: list });
+  expect(kept.ok && kept.value.myModels).toEqual(list);
+  expect("myModels" in defaultSettings()).toBe(false);
+  expect(parseSettings({ myModels: [{ ref: "nonsense", name: "x" }] }).ok).toBe(false);
+  expect(parseSettings({ myModels: [list[1], list[1]] }).ok).toBe(false);
+  expect(parseSettings({ myModels: Array.from({ length: 51 }, (_, i) => ({ ref: `anthropic:m-${i}`, name: "m" })) }).ok).toBe(false);
+});
+
+test("my models: an entry whose server is gone does not make the file unreadable", () => {
+  expect(parseSettings({ endpoints: {}, myModels: [{ ref: "openai-compat:x@gone", name: "x" }] }).ok).toBe(true);
+});

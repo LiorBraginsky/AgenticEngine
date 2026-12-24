@@ -2,6 +2,7 @@ import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
+import { setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
@@ -11,7 +12,6 @@ import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } fr
 import { background } from "../lifecycle/background.js";
 
 export type SetupChoice = string;
-
 export { CUSTOM_ENDPOINT, TOOLS_WARNING } from "./custom-server.js";
 
 export interface SetupResult {
@@ -220,7 +220,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         const ep = server !== undefined ? next.endpoints[server.name] : undefined;
         if (ep !== undefined && tools !== undefined) ep.tools = tools;
         next.agent = "llm";
-        next.models = models;
+        useModels(next, deps.embedded === true ? models : { ...models, memory: next.models.memory }, latest, names);
         return next;
       });
       if (mine !== run) return;
@@ -339,7 +339,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       go({ kind: "working", text: "Saving the server…" });
       const added = await updateSettings(deps.api, (latest) => {
         const next: EngineSettings = structuredClone(latest.settings);
-        next.endpoints[CUSTOM_ENDPOINT] = { baseUrl: form.baseUrl, profile: "generic", tools: form.tools };
+        setServer(next, latest, CUSTOM_ENDPOINT, { baseUrl: form.baseUrl, profile: "generic", tools: form.tools });
         return JSON.stringify(next.endpoints) === JSON.stringify(latest.settings.endpoints) ? null : next;
       });
       if (mine !== run) return;
@@ -532,7 +532,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     if (deps.embedded === true) {
       el.replaceChildren(...body);
     } else {
-      const foot = h("p", { className: "hint qs-foot", text: "Everything runs through one model. Roles and custom servers are in Advanced." });
+      const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in Advanced." });
       el.replaceChildren(h("h2", { className: "card-title", text: "How Engine thinks" }), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }

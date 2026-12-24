@@ -384,6 +384,7 @@ describe("settings: model", () => {
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
     await tab(s, "Model");
+    await s.getByRole("button", { name: "Connect another service" }).click();
     await s.locator('[data-choice="anthropic"]').click();
     await s.locator('[data-note="key-saved"]').waitFor();
     await e.shot(s, "settings-saved-key");

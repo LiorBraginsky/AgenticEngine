@@ -4,6 +4,7 @@ import type { ModelClient } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
+import { BypassDoor } from "./bypass-door.js";
 import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
@@ -43,6 +44,7 @@ export interface Tasks {
   tools: EngineToolPort;
   routes: HttpSurfaceBinding<"tasks">;
   conversationTurn: () => () => void;
+  modeChanged: () => void;
   start: () => void;
   stop: () => Promise<void>;
 }
@@ -76,7 +78,9 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
   const servers = new TaskServers();
-  const commands = { store, home, work, servers, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
+  const toolFolders = (): string[] => toolFoldersOf(realPath(home) ?? home, dataDir.path);
+  const bypass = new BypassDoor({ mode, home, toolFolders });
+  const commands = { store, home, work, servers, mode, bypass, toolFolders };
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
@@ -124,6 +128,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       },
       fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
     },
+    modeChanged: () => background(bypass.modeChanged(), "tasks"),
     conversationTurn: () => slot.conversationTurn(),
     start: () => {
       background(sandbox(), "tasks");

@@ -39,15 +39,21 @@ test("the mode is saved, and the reply says how many folders tasks may work in",
   expect([res.status, TaskModeReply.parse(await res.json()), t.mode]).toStrictEqual([200, { mode: "auto", allowedFolders: 1 }, "auto"]);
 });
 
-test("Bypass, an unknown mode and extra fields are refused, and a save that failed is told", async () => {
+test("Bypass without a confirmation, an unknown mode and extra fields are refused, and a save that failed is told", async () => {
   const { t, send } = setup();
-  for (const body of [{ mode: "bypass" }, { mode: "bypass", confirm: true }, {}, { mode: "auto", more: 1 }]) {
+  for (const body of [{ mode: "bypass" }, { mode: "bypass", confirm: false }, { mode: "auto", confirm: true }, {}, { mode: "auto", more: 1 }]) {
     const res = await send(body);
     expect([res.status, TaskRefusal.parse(await res.json()).error]).toStrictEqual([400, "bad_body"]);
   }
   t.saves = false;
   const res = await send({ mode: "auto" });
   expect([res.status, TaskRefusal.parse(await res.json()).error, t.mode]).toStrictEqual([500, "not_saved", "manual"]);
+});
+
+test("Bypass with a confirmation is saved", async () => {
+  const { t, send } = setup();
+  const res = await send({ mode: "bypass", confirm: true });
+  expect([res.status, t.mode]).toStrictEqual([200, "bypass"]);
 });
 
 test("a new mode counts from the next step and answers no card", async () => {

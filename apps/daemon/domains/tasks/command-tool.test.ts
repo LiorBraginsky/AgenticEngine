@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
 import { openDb, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, type Ran } from "./command-fixtures.js";
-import { commandTool } from "./command-tool.js";
+import { BypassDoor } from "./bypass-door.js";
+import { commandTool, type CommandToolDeps } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { TaskServers } from "./task-servers.js";
@@ -123,6 +124,8 @@ async function press(id: string, answer: TaskAnswer): Promise<TaskCard["ask"]> {
   TaskReply.parse(await (await call("tasks.answer", id, { n, hash, answer })).json());
   return ask;
 }
+
+const byMode = (): Pick<CommandToolDeps, "mode" | "bypass"> => ({ mode: () => mode, bypass: new BypassDoor({ mode: () => mode, home, toolFolders: () => [] }) });
 
 const sh = (script: string): string[] => ["/bin/sh", "-c", script];
 
@@ -339,7 +342,7 @@ describe("a server that keeps running", () => {
     const servers = new TaskServers();
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("sleep 60"), cwd: demo, keepRunning: true }) }, 1)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers, toolFolders: () => [], silentMs: 50, answerMs: 400 });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers, ...byMode(), toolFolders: () => [], silentMs: 50, answerMs: 400 });
     const prepared = tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
@@ -350,13 +353,85 @@ describe("a server that keeps running", () => {
   });
 });
 
+describe("Bypass", () => {
+  test("a command runs as the person, without the sandbox and without a card, and gets no secret of Engine", async () => {
+    process.env["AGENTIC_TEST_SECRET"] = "not for tasks";
+    try {
+      mode = "bypass";
+      door = { ok: false, problem: "not_macos" };
+      const id = begin({ argv: ["/usr/bin/env"], cwd: demo, internet: true });
+      await ended(id);
+      const names = outputs(id)[0]!.split("\n").slice(1, -1).map((line) => line.split("=")[0]);
+      expect(names).toContain("HOME");
+      expect(names.filter((name) => !["USER", "LOGNAME", "SHELL", "TMPDIR", "SSH_AUTH_SOCK", "LANG", "HOME", "PATH", "BUN_OPTIONS"].includes(name!))).toStrictEqual([]);
+      expect(outputs(id)[0]).toContain(`\nHOME=${home}\n`);
+      expect(ran).toStrictEqual([]);
+    } finally {
+      delete process.env["AGENTIC_TEST_SECRET"];
+    }
+  });
+
+  test.each(["manual", "auto"] as const)("in %s a command goes through the sandbox only", async (now) => {
+    mode = now;
+    allow(demo);
+    const id = begin({ argv: ["/bin/echo"], cwd: demo });
+    if (now === "manual") await press(id, "once");
+    await ended(id);
+    expect(ran.length).toBe(1);
+    expect(new BypassDoor({ mode: () => now, home, toolFolders: () => [] }).start(["/bin/echo"], demo)).toStrictEqual({ ok: false, why: "bypass_off" });
+  });
+
+  test("leaving it stops the command and the server that run without the sandbox, and the next command is asked about", async () => {
+    mode = "bypass";
+    const page = 'require("node:http").createServer((_, r) => r.end()).listen(process.env.PORT, "127.0.0.1")';
+    const id = begin(
+      { argv: [process.execPath, "-e", page], cwd: demo, keepRunning: true },
+      { argv: sh("echo $$ > pid; sleep 60 & wait"), cwd: demo },
+      { argv: ["/bin/echo"], cwd: demo },
+    );
+    const pid = await until("the command", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    expect(readdirSync(join(data, "task-work", id)).sort()).toStrictEqual(["3", "5"]);
+    mode = "auto";
+    tasks.modeChanged();
+    expect((await cardOf(id)).ask).toStrictEqual({ kind: "folder", path: demo, cloud: false });
+    expect(alive(pid)).toBe(false);
+    await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
+    expect(ran).toStrictEqual([]);
+  }, 15_000);
+
+  test("a change between the decision and the start runs nothing, in either direction", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    for (const [from, to] of [["bypass", "auto"], ["auto", "bypass"]] as const) {
+      const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: from, input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
+      const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
+      mode = from;
+      const prepared = tool.prepare(store.step(id, n)!);
+      if ("refused" in prepared) throw new Error(prepared.refused);
+      mode = to;
+      const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
+      expect(text).toStartWith("The person changed how tasks work just now");
+    }
+    expect([ran, existsSync(join(demo, "ran"))]).toStrictEqual([[], false]);
+  });
+
+  test("a command begun in Bypass and found after a crash in Auto is not repeated", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "started", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
+    tasks.start();
+    await ended(id);
+    expect([store.step(id, n)!.status, existsSync(join(demo, "ran")), ran]).toStrictEqual(["unknown", false, []]);
+  });
+});
+
 describe("the tool alone", () => {
   const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000): Promise<string> => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
     const step: TaskStep = store.step(id, n)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), toolFolders: () => [], silentMs });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [], silentMs });
     const prepared = tool.prepare(step);
     if ("refused" in prepared) return prepared.refused;
     return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
@@ -383,7 +458,7 @@ describe("the tool alone", () => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), toolFolders: () => [] });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
     const prepared = tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };

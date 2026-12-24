@@ -408,7 +408,7 @@ describe("Bypass", () => {
     expect(ran).toStrictEqual([]);
   }, 15_000);
 
-  test("a no to a later message that ends the task ends its server too", async () => {
+  test("a no to a later message does not end the work of the message allowed before it, and the server ends with that work", async () => {
     mode = "bypass";
     const id = begin();
     await ended(id);
@@ -423,8 +423,10 @@ describe("Bypass", () => {
     expect(await answer(port)).toBe("hello");
     await say("from another page");
     writeFileSync(join(demo, "go"), "");
+    calls = [{ argv: ["/bin/echo", "still at work"], cwd: demo }];
     await press(id, "deny");
-    expect(store.task(id)!.status).toBe("done");
+    await ended(id);
+    expect(outputs(id).at(-1)).toBe("Exit code 0.\nstill at work\n");
     await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
     expect(await answer(port)).toBeUndefined();
   }, 15_000);

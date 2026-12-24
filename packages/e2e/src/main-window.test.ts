@@ -10,6 +10,7 @@ const POLL_MS = 10_000;
 const POLL_STEP_MS = 500;
 const ACK_MS = 5_000;
 const CONFIRMATION_MS = 1_200;
+const GLIDE_OVER_MS = 700;
 const WINDOWS = ["main", "widget", "settings", "memory"];
 const FAKE_VOICE: EngineOptions = {
   initScripts: [micShim()],
@@ -382,7 +383,8 @@ describe("with two monitors, what is called comes to the pointer, and what is op
 
   async function tuck(e: Engine, main: Page): Promise<void> {
     await deliver(main, "voice-hotkey", null);
-    await waitFor("the orb still at the edge", () => places(e).slice(-2).every((at) => at.x === 2880 - 120) || undefined);
+    await waitFor("the orb at the edge", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
+    await main.clock.fastForward(GLIDE_OVER_MS);
     await settled(main);
   }
 

@@ -55,6 +55,7 @@ export interface ConnectorStoreOpts {
 }
 
 export class ConnectorStore {
+  private removed: ((id: string) => void) | undefined;
   private readonly path: string;
   private readonly secrets: ConnectorSecrets;
   private readonly claudeDesktopPath: string;
@@ -216,12 +217,17 @@ export class ConnectorStore {
     this.save();
   }
 
+  onRemoved(listener: (id: string) => void): void {
+    this.removed = listener;
+  }
+
   async remove(id: string): Promise<boolean> {
     const idx = this.connectors.findIndex((x) => x.id === id);
     if (idx < 0) return false;
     const [c] = this.connectors.splice(idx, 1);
     this.instances.delete(id);
     this.save();
+    this.removed?.(id);
     const values = c!.transport.type === "stdio" ? Object.values(c!.transport.env) : Object.values(c!.transport.headers);
     for (const v of values) if (typeof v !== "string") await this.secrets.delete(v.$secret);
     await this.secrets.delete(oauthAccount(id));

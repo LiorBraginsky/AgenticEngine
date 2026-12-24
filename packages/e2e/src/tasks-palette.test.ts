@@ -151,8 +151,9 @@ test("a task pressed in the small window opens in the palette; one that failed o
   expect(state.sent).toEqual([{ path: "continue", body: {} }]);
 }, T);
 
-test("without tasks the palette has no trace of them", async () => {
+test("while the engine keeps tasks off the palette has no trace of them", async () => {
   const e = (engine = await Engine.start());
+  await e.context.route((u) => u.pathname === "/tasks", (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
   const page = await e.open("main", "index.html");
   await page.getByPlaceholder("Ask Engine anything…").waitFor();
   const asked = page.waitForResponse((r) => new URL(r.url()).pathname === "/tasks");

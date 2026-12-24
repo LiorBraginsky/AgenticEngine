@@ -10,7 +10,7 @@ flowchart TD
     secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; tasks["tasks"]; rituals["rituals"]; evals["evals"]
   end
   overlay --> contracts & protocol & voice_wire & daemon_client
-  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & rituals & evals & kernel & contracts & protocol
+  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol
   secrets --> kernel
   models --> secrets & kernel
   memory --> secrets & models & kernel & contracts & protocol
@@ -22,7 +22,7 @@ flowchart TD
   bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
   proactivity --> settings & voice & kernel & contracts
   projects --> models & providers & bridge & kernel
-  tasks --> models & connectors & kernel & contracts
+  tasks --> models & connectors & providers & proactivity & kernel & contracts
   rituals --> models & providers & proactivity & kernel & contracts
   evals --> models & memory & providers
   kernel --> contracts
@@ -43,10 +43,10 @@ flowchart TD
 | 8 | bridge | secrets … voice | models, connectors, providers, voice |
 | 9 | proactivity | secrets … bridge | settings, voice |
 | 10 | projects | secrets … proactivity | models, providers, bridge |
-| 11 | tasks | secrets … projects | models, connectors |
+| 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
-## Routes (`packages/contracts/src/http-routes.ts`, 55 routes; auth level per route)
+## Routes (`packages/contracts/src/http-routes.ts`, 56 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |
@@ -54,5 +54,5 @@ flowchart TD
 | rituals | 8 | token 8 |
 | settings | 14 | token 14 |
 | proactive | 6 | token 6 |
-| tasks | 6 | token 6 |
+| tasks | 7 | token 7 |
 | socket | 3 | socket 2, socket-local 1 |

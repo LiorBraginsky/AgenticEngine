@@ -32,6 +32,10 @@ export class EndConversationTool implements EngineToolPort {
     return name === END_CONVERSATION_TOOL;
   }
 
+  returnsOwnWords(name: string): boolean {
+    return name === END_CONVERSATION_TOOL;
+  }
+
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     return Promise.resolve(this.end(name, input, turn));
   }

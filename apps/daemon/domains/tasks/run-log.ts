@@ -58,6 +58,7 @@ export class RunLog {
 
   begin(taskId: string, n: number, tool: TaskTool | undefined, now: number): Begun {
     return this.whileWorking<Begun>(taskId, { do: "left" }, () => {
+      this.db.query("UPDATE tasks SET retry_at = NULL WHERE id = ?").run(taskId);
       const step = this.store.step(taskId, n)!;
       if (step.status === "started") {
         if (tool === undefined || tool.afterCrash === "leave") {
@@ -75,7 +76,7 @@ export class RunLog {
         const text = readStepText(step.input)?.text ?? "";
         return { do: this.gate.start(taskId, n, afterOutsideText(step.n === 1 ? "task" : "message", text, null), now).do === "waiting" ? "left" : "closed" };
       }
-      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now.` }) : safely(tool.prepare);
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now. If it belongs to a connected service, that service was removed, turned off or could not be reached.` }) : safely(tool.prepare);
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };

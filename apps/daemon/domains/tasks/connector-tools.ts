@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { TaskConnectors, TaskConnectorTool } from "../connectors/index.js";
+import { readAsk } from "./saved.js";
 import type { TaskStep } from "./store.js";
 import type { TaskTool } from "./tool.js";
 
@@ -27,14 +28,16 @@ function connectorTool(port: ConnectorsPort, listed: TaskConnectorTool): TaskToo
     prepare: (step) => {
       const input = inputOf(step);
       if (input === undefined) return { refused: BAD_INPUT };
+      const asked = readAsk(step.ask)?.connectorId ?? connectorKey;
       const now = port.find(connectorKey, tool);
       if (now === undefined) return { refused: GONE };
       const text = JSON.stringify(input, null, 2);
       const { choice, readOnly, destructive, local } = now;
       const shown = { text: text.slice(0, CARD_CHARS_MAX), truncated: text.length > CARD_CHARS_MAX };
+      const key = port.find(asked, tool)?.connectorKey === connectorKey ? asked : connectorKey;
       return {
-        action: { kind: "connector", connectorId: connectorKey, connector, tool, input: shown, choice, readOnly, destructive, local },
-        target: `${connectorKey}/${tool}`,
+        action: { kind: "connector", connectorId: key, connector, tool, input: shown, choice, readOnly, destructive, local },
+        target: `${key}/${tool}`,
       };
     },
     run: async (step, { signal }) => {
@@ -51,6 +54,27 @@ function connectorTool(port: ConnectorsPort, listed: TaskConnectorTool): TaskToo
   };
 }
 
-export async function connectorTools(port: ConnectorsPort, signal: AbortSignal): Promise<TaskTool[]> {
-  return (await port.list(signal)).map((listed) => connectorTool(port, listed));
+const MIN_WORD_CHARS = 3;
+const NAME_WEIGHT = 100;
+const wordsOf = (text: string): Set<string> =>
+  new Set((text.match(/\p{Lu}?[\p{Ll}\p{Lo}\p{N}]+|\p{Lu}+/gu) ?? []).map((word) => word.toLowerCase()).filter((word) => word.length >= MIN_WORD_CHARS));
+
+export function fittingTools(tools: readonly TaskTool[], text: string, used: ReadonlySet<string>, maxChars: number): TaskTool[] {
+  const said = wordsOf(text);
+  const shared = (words: string): number => wordsOf(words).intersection(said).size;
+  const ranks = new Map(tools.map((tool) => [tool, used.has(tool.def.name) ? Infinity : NAME_WEIGHT * shared(tool.def.name) + shared(tool.def.description)]));
+  const rank = (tool: TaskTool): number => ranks.get(tool) ?? 0;
+  const chosen = new Set<TaskTool>();
+  let left = maxChars;
+  for (const tool of tools.toSorted((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a)))) {
+    const chars = JSON.stringify(tool.def).length;
+    if (chars > left) continue;
+    chosen.add(tool);
+    left -= chars;
+  }
+  return tools.filter((tool) => chosen.has(tool));
+}
+
+export async function connectorTools(port: ConnectorsPort, signal: AbortSignal, forCall?: string): Promise<TaskTool[]> {
+  return (await port.list(signal, forCall)).map((listed) => connectorTool(port, listed));
 }

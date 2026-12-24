@@ -148,11 +148,11 @@ test("the list shows every state, keeps a folded group folded, and Stop all asks
   expect(state.stopped.toSorted()).toEqual([idOf(1), idOf(3), idOf(4)]);
 }, T);
 
-test("the daemon of today has no tasks: the window never shows", async () => {
+test("with no tasks yet the window never shows", async () => {
   const e = (engine = await Engine.start());
   const page = await e.open("tasks", "tasks.html");
   const asked = await page.waitForResponse((r) => new URL(r.url()).pathname === "/tasks");
-  expect(asked.status()).toBe(404);
+  expect(((await asked.json()) as TasksReply).tasks).toStrictEqual([]);
   expect(e.calls.some((c) => c.from === "tasks" && c.cmd === "plugin:window|show")).toBe(false);
 }, T);
 

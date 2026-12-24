@@ -3,7 +3,7 @@ import { complete, type ModelClient, type ModelEvent, type ModelToolDef } from "
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
-import { couldNot, RunLog, type StepGate } from "./run-log.js";
+import { couldNot, RunLog, type NewTask, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import type { StepText } from "./texts.js";
 import type { TaskTool, ToolRun } from "./tool.js";
@@ -53,6 +53,12 @@ export class TaskRunner {
     for (const id of this.log.workingIds()) this.wake(id);
   }
 
+  create(task: NewTask): Task {
+    const created = this.log.create(task, this.now());
+    if (created.status === "working") this.wake(created.id);
+    return created;
+  }
+
   wake(taskId: string): void {
     const run = this.runs.get(taskId);
     if (run !== undefined && !run.abort.signal.aborted) run.again = true;
@@ -74,8 +80,8 @@ export class TaskRunner {
     return resumed;
   }
 
-  message(taskId: string, said: StepText): boolean {
-    const added = this.log.message(taskId, said, this.now());
+  message(taskId: string, said: StepText, afterCard = false): boolean {
+    const added = this.log.message(taskId, said, this.now(), afterCard);
     if (added) this.wake(taskId);
     return added;
   }

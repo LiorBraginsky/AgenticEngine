@@ -28,6 +28,7 @@ export interface SettingsControllerDeps {
   onConn?: (state: ConnState) => void;
   timers?: Timers;
   proactive?: ProactiveSettingsApi;
+  voiceFallback?(lang: string): HTMLElement;
 }
 
 export interface SettingsController {
@@ -114,6 +115,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     storeKey(name: string, provider: string, value: string): void {
       background(doStoreKey(name, provider, value), "settings/controller");
     },
+    ...(deps.voiceFallback ? { voiceFallback: deps.voiceFallback } : {}),
     ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));

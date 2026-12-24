@@ -6,7 +6,7 @@ use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 pub const DEFAULT_PALETTE: &str = "CommandOrControl+Shift+Space";
-pub const DEFAULT_VOICE: &str = "PageUp";
+pub const DEFAULT_VOICE: &str = "CommandOrControl+Control+O";
 const MAX_LEN: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]

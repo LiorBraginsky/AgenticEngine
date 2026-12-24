@@ -30,7 +30,7 @@ export const HOTKEY_KEYS = [
 ] as const;
 export const HOTKEY_BARE_KEYS: readonly string[] = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`), "PageUp", "PageDown"];
 const HOTKEY_RE = new RegExp(`^(CommandOrControl\\+)?(Control\\+)?(Alt\\+)?(Shift\\+)?(${HOTKEY_KEYS.join("|")})$`);
-export const DEFAULT_HOTKEYS = { palette: "CommandOrControl+Shift+Space", voice: "PageUp" } as const;
+export const DEFAULT_HOTKEYS = { palette: "CommandOrControl+Shift+Space", voice: "CommandOrControl+Control+O" } as const;
 const hotkey = (bare: boolean) =>
   z
     .string()

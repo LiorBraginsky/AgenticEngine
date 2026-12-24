@@ -19,7 +19,7 @@ its own language.
 
 ## How to get to it (user POV)
 
-- Turn voice on (onboarding Talk, Settings → Voice, or `Turn voice on`). Press PageUp and speak. Press it again to stop.
+- Turn voice on (onboarding Talk, Settings → Voice, or `Turn voice on`). Press ⌃⌘O and speak. Press it again to stop.
 - With voice off, the palette's mic is burgundy.
 - Say "ok, that's all, thanks". Engine says goodbye and the pill closes.
 
@@ -47,7 +47,7 @@ Steps:
   - Observe: `speak_text "Bye, talk soon!"`, then `voice_end user_asked`, and one more `plugin:window|hide` from the main window.
   - Evidence: `F15/1-voice-listening.png`, `F15/2-after-voice-end.png`, `F15/ws-transcript.jsonl`, `F15/shell-calls.json`.
 - **Reply language (`F17.reply-language`).** Manual only. In the built app with real voice models, turn voice on with English and Ukrainian, then say one sentence in Ukrainian and one in English in separate turns. Each answer is spoken in the language of its sentence. Then switch the reply language to English and repeat: the answers are in English.
-- **Real audio (`F5.real-audio`).** Manual: grant the microphone permission, press PageUp, speak Ukrainian, and hear the answer. Mute: no audio goes out.
+- **Real audio (`F5.real-audio`).** Manual: grant the microphone permission, press ⌃⌘O, speak Ukrainian, and hear the answer. Mute: no audio goes out.
 
 ## Gotchas
 

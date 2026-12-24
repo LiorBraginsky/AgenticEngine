@@ -100,13 +100,13 @@ test("main-way step (ONB-04): Talk and Type, each with its own shortcut; the pic
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "voice" });
 });
 
-test("with the defaults, picking Talk keeps PageUp for talk and ⌘⇧Space for the window", () => {
+test("with the defaults, picking Talk keeps ⌘⌃O for talk and ⌘⇧Space for the window", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, { ...init, usage: "keyboard" }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
   click(host, '.ob-mode[data-usage="voice"]');
-  expect(ways(host)).toEqual([["voice", "PgUp"], ["keyboard", "⌘⇧Space"]]);
+  expect(ways(host)).toEqual([["voice", "⌘⌃O"], ["keyboard", "⌘⇧Space"]]);
   click(host, ".ob-skip");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "voice" });
 });
@@ -176,7 +176,7 @@ test("a shortcut recorded on a card stays on it when the pick changes, and so do
   click(plain, ".ob-next");
   click(plain, '.ob-mode[data-usage="voice"]');
   click(plain, '.ob-mode[data-usage="keyboard"]');
-  expect(ways(plain)).toEqual([["voice", "PgUp"], ["keyboard", "⌘⇧Space"]]);
+  expect(ways(plain)).toEqual([["voice", "⌘⌃O"], ["keyboard", "⌘⇧Space"]]);
 });
 
 test("review: a recorded shortcut that matches an old default never puts both on one key", () => {
@@ -385,7 +385,7 @@ test("the last step says what Start opens and which shortcut brings the main way
   click(talkHost, ".ob-next");
   click(talkHost, '.ob-mode[data-usage="voice"]');
   for (let i = 2; i < ONBOARDING_STEPS; i++) click(talkHost, ".ob-next");
-  expect(hint(talkHost)).toEqual(["voice", "PgUp"]);
+  expect(hint(talkHost)).toEqual(["voice", "⌘⌃O"]);
   expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
 
   const again = makeHost();

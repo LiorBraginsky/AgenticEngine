@@ -29,7 +29,7 @@ Please report it privately through GitHub's private vulnerability reporting on t
   A task asked for in or right after a turn that read outside text runs nothing before its card is answered; a message to a task that exists does not wait for one.
   Tasks open only https addresses from the person's words, search results and pages they read (5 such links after private data); private addresses are refused, also on redirects. Open: the model's provider sees what a task reads, and changes have no copy.
 - In Manual and Auto a task's commands start only through the kernel's macOS sandbox door, which opens the allowed folder, a temporary home and system tools, and the internet
-  (port 443, any address) only after a yes for that folder. A task that starts a server gets one free port of this Mac for it. If its check at start fails, commands are refused. Known limits: ADR-0027. In Bypass (Settings, after a warning)
-  they run as the person without a sandbox: they can read keys, change any file and send data anywhere.
+  (port 443, any address) only after a yes for that folder. A task that starts a server gets one free port of this Mac for it. If its check at start fails, commands are refused. Known limits: ADR-0027.
+- In Bypass (Settings, after a warning) commands run as the person without a sandbox: they can read keys, change any file and send data anywhere. A program that such a command left outside its process group goes on after Bypass is turned off. The other steps also lose the limits above, except these: file steps cannot touch Engine's data, private addresses are refused, a connector tool the person set to ask or off stays so, and a task or message after outside text waits for a card.
 - Tests cannot start `security`, so they never reach the real Keychain. The guard does not
   recognise a program name known only at run time (a shell variable, a renamed copy).

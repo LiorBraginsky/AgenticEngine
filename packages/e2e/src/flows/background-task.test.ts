@@ -114,7 +114,7 @@ test("a task's model sees only the brief and the task's own tools", () => {
   expect(seen.messages.slice(1).map((m) => m.content)).toStrictEqual(["Compare two note apps and save a report."]);
   expect(seen.messages[0]!.content).not.toContain("remember");
   expect(seen.messages[0]!.content).not.toContain("more tools than you see here");
-  expect(seen.tools.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "web_search", "notebook__look_up", "notebook__send_message"]);
+  expect(seen.tools.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "run_command", "web_search", "notebook__look_up", "notebook__send_message"]);
 });
 
 test.each([

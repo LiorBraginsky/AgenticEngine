@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import * as os from "node:os";
-import { homeDir, hostEnv, hostExecPath, hostPlatform, parentProcessId, tempDir } from "./host.js";
+import { homeDir, hostEnv, hostExecPath, hostPlatform, ownProcessId, parentProcessId, tempDir } from "./host.js";
 
 const KEY = "KERNEL_HOST_TEST_VALUE";
 const saved = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
@@ -60,4 +60,5 @@ test("hostPlatform, hostExecPath and parentProcessId are the runtime's own value
   expect(hostPlatform()).toBe(process.platform);
   expect(hostExecPath()).toBe(process.execPath);
   expect(parentProcessId()).toBe(process.ppid);
+  expect(ownProcessId()).toBe(process.pid);
 });

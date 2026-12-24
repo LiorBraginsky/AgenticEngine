@@ -99,18 +99,16 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
 });
 const input = palette.input;
 const mainWindow = getCurrentWindow();
-const orbWindow = (): Promise<WebviewWindow | null> => WebviewWindow.getByLabel(ORB_LABEL);
+let orbHandle: WebviewWindow | null = null;
+const orbWindow = async (): Promise<WebviewWindow | null> => (orbHandle ??= await WebviewWindow.getByLabel(ORB_LABEL));
 const cornerOrb = createCornerOrb({
   paletteRect: async () => {
     const [pos, size, scale] = await Promise.all([mainWindow.outerPosition(), mainWindow.outerSize(), mainWindow.scaleFactor()]);
     return scale > 0 ? { x: pos.x / scale, y: pos.y / scale, width: size.width / scale } : null;
   },
   moveTo: async (x, y) => { await (await orbWindow())?.setPosition(new LogicalPosition(x, y)); },
-  show: async () => {
-    const w = await orbWindow();
-    await w?.setAlwaysOnTop(true);
-    await w?.show();
-  },
+  raise: async () => { await (await orbWindow())?.setAlwaysOnTop(true); },
+  show: async () => { await (await orbWindow())?.show(); },
   hide: async () => { await (await orbWindow())?.hide(); },
   send: (state, place) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place }).catch(() => {}); },
   enabled: () => presencePref.mode !== "voice-only",

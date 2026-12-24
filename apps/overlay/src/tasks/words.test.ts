@@ -126,4 +126,9 @@ describe("card words", () => {
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
     expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
   });
+
+  test("a command that goes on after its step says so", () => {
+    const ask: TaskAsk = { kind: "command", argv: ["bun", "dev"], folder: "/Users/dana/demo", cwd: "/Users/dana/demo", internet: false };
+    expect([words(ask).notes, words({ ...ask, keepRunning: true }).notes]).toStrictEqual([[], ["It keeps running until the task ends or you stop it."]]);
+  });
 });

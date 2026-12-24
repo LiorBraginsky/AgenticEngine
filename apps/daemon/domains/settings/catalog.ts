@@ -50,6 +50,7 @@ export interface ProviderEntry {
   logo?: string;
   endpoint?: { name: string; baseUrl: string; profile: "ollama" | "generic" };
   suggestedModels: readonly string[];
+  modelNames?: Readonly<Record<string, string>>;
   comingSoon?: boolean;
 }
 
@@ -69,6 +70,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     keyProvider: "anthropic",
     logo: MARK.spark,
     suggestedModels: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-4-6"],
+    modelNames: { "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5", "claude-sonnet-4-6": "Claude Sonnet 4.6" },
   },
   {
     vendor: "openai",
@@ -77,6 +79,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     keyProvider: "openai",
     logo: MARK.blossom,
     suggestedModels: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"],
+    modelNames: { "gpt-6-luna": "GPT-6 Luna", "gpt-6.1-terra": "GPT-6.1 Terra", "gpt-6.2-sol": "GPT-6.2 Sol" },
   },
   {
     vendor: "google",
@@ -87,6 +90,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     keyHelp: "aistudio.google.com → Get API key",
     logo: MARK.star,
     suggestedModels: ["gemini-3.8-flash"],
+    modelNames: { "gemini-3.8-flash": "Gemini 3.8 Flash" },
   },
   {
     vendor: "openai-compat",
@@ -104,6 +108,7 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     logo: MARK.router,
     endpoint: { name: "openrouter", baseUrl: "https://openrouter.ai/api/v1", profile: "generic" },
     suggestedModels: ["anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "openai/gpt-6.2-sol"],
+    modelNames: { "anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5", "anthropic/claude-haiku-5.5": "Claude Haiku 5.5", "openai/gpt-6.2-sol": "GPT-6.2 Sol" },
   },
   {
     vendor: "chatgpt",

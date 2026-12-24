@@ -54,7 +54,7 @@ export interface ConnectorsPanel {
   destroy(): void;
 }
 
-const POLICY_LABELS: Record<Policy, string> = { auto: "Auto", ask: "Ask first", off: "Off" };
+const CHOICE_LABELS: Record<Policy | "default", string> = { default: "Default", auto: "Auto", ask: "Ask first", off: "Off" };
 const PLAIN_SIGN_IN = "sign-in required";
 const STATUS_LABELS: Record<ConnectorView["status"], string> = {
   disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
@@ -339,17 +339,18 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
         if (t.has_app) row.appendChild(h("span", "cx-badge cx-hasapp", "app"));
         const select = h("select", "cx-policy");
         select.setAttribute("aria-label", `Permission for ${t.title ?? t.name}`);
-        for (const p of ["auto", "ask", "off"] as const) {
-          const opt = h("option", undefined, POLICY_LABELS[p]);
+        const chosen = c.default_tools?.includes(t.name) ? "default" : t.policy;
+        for (const p of ["default", "auto", "ask", "off"] as const) {
+          const opt = h("option", undefined, CHOICE_LABELS[p]);
           opt.value = p;
-          opt.selected = p === t.policy;
           select.appendChild(opt);
         }
+        select.value = chosen;
         select.addEventListener("change", () => {
           const value = select.value;
-          if (value !== "auto" && value !== "ask" && value !== "off") return;
+          if (value !== "default" && value !== "auto" && value !== "ask" && value !== "off") return;
           select.disabled = true;
-          background(patchConnector(c, { tools: { [t.name]: value } }), "connectors/panel");
+          background(patchConnector(c, value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } }), "connectors/panel");
         });
         row.appendChild(select);
         tools.appendChild(row);

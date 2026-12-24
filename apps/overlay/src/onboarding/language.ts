@@ -1,4 +1,6 @@
-import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
+import { VOICE_MODELS } from "@agentic/contracts";
+import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
+import { madeFor } from "./model-rank.js";
 
 export interface LanguagePack {
   name: string;
@@ -6,11 +8,59 @@ export interface LanguagePack {
   tts: string;
 }
 
-export const LANGUAGE_PACKS: Readonly<Record<VoiceLanguage, LanguagePack>> = {
-  uk: { name: "Українська", english: "Ukrainian", tts: "holos-uk" },
-  en: { name: "English", english: "English", tts: "kokoro-en" },
-  ru: { name: "Русский", english: "Russian", tts: "qwen3-tts-ru" },
+const NAMES: Readonly<Record<VoiceLanguage, readonly [name: string, english: string]>> = {
+  uk: ["Українська", "Ukrainian"],
+  en: ["English", "English"],
+  ru: ["Русский", "Russian"],
+  ar: ["العربية", "Arabic"],
+  bg: ["Български", "Bulgarian"],
+  bn: ["বাংলা", "Bengali"],
+  ca: ["Català", "Catalan"],
+  cs: ["Čeština", "Czech"],
+  da: ["Dansk", "Danish"],
+  de: ["Deutsch", "German"],
+  el: ["Ελληνικά", "Greek"],
+  es: ["Español", "Spanish"],
+  fi: ["Suomi", "Finnish"],
+  fr: ["Français", "French"],
+  he: ["עברית", "Hebrew"],
+  hi: ["हिन्दी", "Hindi"],
+  hr: ["Hrvatski", "Croatian"],
+  hu: ["Magyar", "Hungarian"],
+  id: ["Bahasa Indonesia", "Indonesian"],
+  it: ["Italiano", "Italian"],
+  ja: ["日本語", "Japanese"],
+  kk: ["Қазақша", "Kazakh"],
+  kn: ["ಕನ್ನಡ", "Kannada"],
+  ko: ["한국어", "Korean"],
+  lt: ["Lietuvių", "Lithuanian"],
+  ms: ["Bahasa Melayu", "Malay"],
+  nl: ["Nederlands", "Dutch"],
+  no: ["Norsk", "Norwegian"],
+  pl: ["Polski", "Polish"],
+  pt: ["Português", "Portuguese"],
+  ro: ["Română", "Romanian"],
+  sk: ["Slovenčina", "Slovak"],
+  sl: ["Slovenščina", "Slovenian"],
+  sv: ["Svenska", "Swedish"],
+  ta: ["தமிழ்", "Tamil"],
+  te: ["తెలుగు", "Telugu"],
+  th: ["ไทย", "Thai"],
+  tr: ["Türkçe", "Turkish"],
+  vi: ["Tiếng Việt", "Vietnamese"],
+  zh: ["中文", "Chinese"],
 };
+
+const speaker = (l: VoiceLanguage): VoiceModel | undefined =>
+  VOICE_MODELS.find((m) => m.stage === "tts" && madeFor(m, l)) ?? VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(l));
+
+export const LANGUAGE_PACKS = Object.fromEntries(
+  VOICE_LANGUAGES.map((l) => [l, { name: NAMES[l][0], english: NAMES[l][1], tts: speaker(l)?.id ?? "" }]),
+) as Readonly<Record<VoiceLanguage, LanguagePack>>;
+
+export function byEnglishName(languages: readonly VoiceLanguage[]): VoiceLanguage[] {
+  return [...languages].sort((a, b) => LANGUAGE_PACKS[a].english.localeCompare(LANGUAGE_PACKS[b].english, "en"));
+}
 
 export const RECOMMENDED_STT = "parakeet-tdt-0.6b-v3";
 

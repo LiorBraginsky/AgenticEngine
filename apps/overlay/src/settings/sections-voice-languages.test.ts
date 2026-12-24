@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { AUTO_VOICE_NOTE, voiceSection } from "./sections-voice.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings, VoiceModel } from "./types.js";
-import { VOICE_MODELS } from "@agentic/contracts";
+import { VOICE_LANGUAGES, VOICE_MODELS } from "@agentic/contracts";
 import type { Callbacks } from "./ui-types.js";
 
 let host: HTMLElement | null = null;
@@ -39,7 +39,10 @@ test("English alone by default: no other language has a row until the user adds 
   expect(m.sel("tts-en")?.value).toBe("kokoro-en");
   expect(m.host.querySelector("[data-remove-voice]")).toBeNull();
   expect(m.sel("tts-add")?.value).toBe("");
-  expect(values(m.sel("tts-add"))).toEqual(["", "ru", "uk"]);
+  const addable = [...m.sel("tts-add")!.options].slice(1).map((x) => x.text);
+  expect(values(m.sel("tts-add")).sort()).toEqual(["", ...VOICE_LANGUAGES.filter((l) => l !== "en")].sort());
+  expect(addable[0]).toBe("Arabic · العربية");
+  expect(addable).toEqual([...addable].sort());
   expect(m.host.querySelector('[data-note="auto-voice"]')?.textContent).toBe(AUTO_VOICE_NOTE);
 });
 
@@ -56,7 +59,8 @@ test("adding a language gives it its voice; removing it takes only that language
 
   const two = mount(m.edits.at(-1)!);
   expect(rowsOf(two.host)).toEqual(["tts-en", "tts-uk", "tts-add"]);
-  expect(values(two.sel("tts-add"))).toEqual(["", "ru"]);
+  expect(values(two.sel("tts-add"))).toContain("ru");
+  expect(values(two.sel("tts-add"))).not.toContain("uk");
   two.host.querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
   expect(two.edits.at(-1)?.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
   two.host.remove();
@@ -64,7 +68,7 @@ test("adding a language gives it its voice; removing it takes only that language
   const none = sampleView().settings;
   none.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk", ru: "qwen3-tts-ru" } };
   const all = mount(none);
-  expect(rowsOf(all.host)).toEqual(["tts-en", "tts-uk", "tts-ru"]);
+  expect(rowsOf(all.host)).toEqual(["tts-en", "tts-uk", "tts-ru", "tts-add"]);
   expect(all.sel("tts-en")?.value).toBe("zonos3-mini");
 });
 

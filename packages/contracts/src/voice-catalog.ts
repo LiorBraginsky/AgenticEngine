@@ -1,7 +1,18 @@
-export const REPLY_LANGUAGES = ["auto", "uk", "en", "ru"] as const;
+export const VOICE_LANGUAGES = [
+  "uk", "en", "ru", "ar", "bg", "bn", "ca", "cs", "da", "de",
+  "el", "es", "fi", "fr", "he", "hi", "hr", "hu", "id", "it",
+  "ja", "kk", "kn", "ko", "lt", "ms", "nl", "no", "pl", "pt",
+  "ro", "sk", "sl", "sv", "ta", "te", "th", "tr", "vi", "zh",
+] as const;
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
+export const REPLY_LANGUAGES = ["auto", ...VOICE_LANGUAGES] as const;
 export type ReplyLanguage = (typeof REPLY_LANGUAGES)[number];
-export type VoiceLanguage = Exclude<ReplyLanguage, "auto">;
-export const VOICE_LANGUAGES: readonly VoiceLanguage[] = ["uk", "en", "ru"];
+
+const PARAKEET_LANGUAGES: readonly VoiceLanguage[] = [
+  "uk", "en", "ru", "bg", "cs", "da", "de", "el", "es", "fi",
+  "fr", "hr", "hu", "it", "lt", "nl", "pl", "pt", "ro", "sk",
+  "sl", "sv",
+];
 
 export interface VoiceModel {
   id: string;
@@ -43,7 +54,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     id: "parakeet-tdt-0.6b-v3",
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (multilingual)",
-    languages: ["uk", "en", "ru"],
+    languages: PARAKEET_LANGUAGES,
     sizeMb: 2510,
     license: "CC-BY-4.0",
     isDefault: true,
@@ -57,12 +68,12 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     id: "whisper-large-v3-turbo",
     stage: "stt",
     label: "Whisper large-v3-turbo",
-    languages: ["uk", "en", "ru"],
+    languages: VOICE_LANGUAGES,
     sizeMb: 1615,
     license: "MIT",
     isDefault: false,
     tunedFor: ["ru"],
-    note: "Better Russian, about 0.6 s slower.",
+    note: "Hears every language here. Better Russian, about 0.6 s slower.",
     source: { repo: "mlx-community/whisper-large-v3-turbo" },
   },
   {
@@ -89,8 +100,9 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
   {
     id: "qwen3-tts-ru",
     stage: "tts",
-    label: "Qwen3-TTS (Russian)",
-    languages: ["ru"],
+    label: "Qwen3-TTS (10 languages)",
+    languages: ["de", "es", "fr", "it", "ja", "ko", "pt", "ru", "zh", "en"],
+    tunedFor: ["de", "es", "fr", "it", "ja", "ko", "pt", "ru", "zh"],
     sizeMb: 1900,
     license: "Apache-2.0",
     isDefault: false,
@@ -99,19 +111,19 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
   {
     id: "zonos3-mini",
     stage: "tts",
-    label: "ZONOS3-Mini (one voice, all languages)",
+    label: "ZONOS3-Mini (one voice: English, Russian, Ukrainian)",
     languages: ["uk", "en", "ru"],
     sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
-    note: "Experimental. One voice for every language, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
     id: "macos-say",
     stage: "tts",
     label: "macOS system voice",
-    languages: ["uk", "en", "ru"],
+    languages: VOICE_LANGUAGES,
     sizeMb: 0,
     license: "system",
     isDefault: true,

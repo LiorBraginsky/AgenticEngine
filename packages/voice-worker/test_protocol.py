@@ -253,6 +253,12 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertIn("stt", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l2", "stt": "whisper-large-v3-turbo", "tts": {"en": "holos-uk"}})
         self.assertIn("cannot speak", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l3", "stt": "whisper-large-v3-turbo", "tts": {"pl": "qwen3-tts-ru"}})
+        self.assertIn("cannot speak", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l4", "stt": "whisper-large-v3-turbo", "tts": {}, "added": ["xx"]})
+        self.assertIn("added", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l5", "stt": "whisper-large-v3-turbo", "tts": {"de": "qwen3-tts-ru", "ja": "macos-say"}, "added": ["de"]})
+        self.assertEqual(self.w.until(lambda m: m.get("id") == "l5")[-1], {"id": "l5", "ok": True})
 
     def test_download_in_fake_mode(self) -> None:
         self.w.send({"op": "download", "id": "d", "model": "kokoro-en"})
@@ -488,6 +494,44 @@ class DebugLogTest(unittest.TestCase):
         self.assertNotIn("секретний", err)
 
 
+SAY_LISTING = """\
+Bad News            en_US    # Hello! My name is Bad News.
+Samantha            en_US    # Hello! My name is Samantha.
+Majed               ar_001   # مرحبًا! اسمي ماجد.
+Eddy (German (Germany)) de_DE    # Hallo! Ich heiße Eddy.
+Nora                nb_NO    # Hei! Jeg heter Nora.
+Lesya               uk_UA    # Привіт! Мене звуть Леся.
+"""
+
+
+class SayVoicesTest(unittest.TestCase):
+    def test_a_known_voice_else_any_of_that_language(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        voices = vw.say_voices(SAY_LISTING)
+        self.assertEqual(
+            {k: voices[k] for k in ("en", "ar", "de", "no", "uk")},
+            {"en": "Samantha", "ar": "Majed", "de": "Eddy (German (Germany))", "no": "Nora", "uk": "Lesya"},
+        )
+        self.assertEqual(set(voices), set(vw.LANGS))
+        self.assertEqual(set(vw.say_voices("")), set(vw.LANGS))
+
+
+class PickLanguageTest(unittest.TestCase):
+    def test_added_languages_compete_and_another_one_wins_only_when_sure(self) -> None:
+        sys.path.insert(0, str(HERE))
+        from voice_worker import pick_language as pick
+
+        near = {"uk": 0.3, "ru": 0.35, "bg": 0.2, "pl": 0.1}
+        self.assertEqual(pick(near, "", ("en", "uk")), "uk")
+        self.assertEqual(pick(near, "", ("en", "uk", "ru")), "ru")
+        self.assertEqual(pick(near, "uk", ("en", "uk", "ru")), "uk")
+        self.assertEqual(pick({"ja": 0.9, "en": 0.05}, "en", ("en",)), "ja")
+        self.assertEqual(pick({"ja": 0.4, "en": 0.05}, "en", ("en",)), "en")
+        self.assertIn(pick({}, "", ()), ("en",))
+
+
 class MacSayTest(unittest.TestCase):
     """The `say` program is always a stand-in here: no sound, no real speech."""
 
@@ -510,7 +554,9 @@ class MacSayTest(unittest.TestCase):
     def speak(self, text: str, fails: bool = False, drain: Any = list) -> list[str]:
         seen: list[list[str]] = []
 
-        def fake_say(argv: list[str], **_: Any) -> None:
+        def fake_say(argv: list[str], **_: Any) -> Any:
+            if argv == ["say", "-v", "?"]:
+                return subprocess.CompletedProcess(argv, 0, stdout=SAY_LISTING.encode())
             seen.append(argv)
             self.assertEqual(argv[0], "say")
             path = argv[argv.index("-o") + 1]

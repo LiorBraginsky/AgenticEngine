@@ -5,7 +5,7 @@ import type { VoiceModelsApi } from "./language-step.js";
 import { DEFAULT_PRESENCE } from "../presence/prefs.js";
 import type { VoiceModelsResult } from "../settings/api.js";
 import type { ModelState, VoiceModelsView } from "../settings/types.js";
-import { VOICE_MODELS } from "../../../daemon/domains/settings/catalog.js";
+import { VOICE_LANGUAGES, VOICE_MODELS } from "../../../daemon/domains/settings/catalog.js";
 
 const MB = 1_000_000;
 const init = { presence: DEFAULT_PRESENCE };
@@ -107,7 +107,11 @@ test("Add language lists the other languages in alphabetical order and adds a ti
   await settle();
   expect(host.querySelector(".ob-addlang")).toBeNull();
   click(host, ".ob-add");
-  expect([...host.querySelectorAll<HTMLElement>(".ob-addlang")].map((b) => b.dataset["language"])).toEqual(["ru", "uk"]);
+  const listed = [...host.querySelectorAll<HTMLElement>(".ob-addlang")];
+  expect(listed.map((b) => b.dataset["language"]).sort()).toEqual(VOICE_LANGUAGES.filter((l) => l !== "en").sort());
+  const names = listed.map((b) => b.querySelector(".ob-mode-name")!.textContent ?? "");
+  expect(names.slice(0, 3)).toEqual(["Arabic", "Bengali", "Bulgarian"]);
+  expect(names).toEqual([...names].sort());
   click(host, '.ob-addlang[data-language="uk"]');
   expect(tilesOf(host)).toEqual(["en", "uk"]);
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
@@ -115,7 +119,7 @@ test("Add language lists the other languages in alphabetical order and adds a ti
   expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="ru"]');
-  expect(host.querySelector(".ob-add")).toBeNull();
+  expect(tilesOf(host)).toEqual(["en", "uk", "ru"]);
   click(host, '.ob-tile[data-language="ru"] .ob-remove');
   expect(tilesOf(host)).toEqual(["en", "uk"]);
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
@@ -144,7 +148,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("whisper-large-v3-turbo");
 
   click(host, '.ob-vrow[data-row="en"] .ob-change');
-  expect([...items("en")].sort()).toEqual(lib.view.models.filter((m) => m.stage === "tts" && m.languages.includes("en")).map((m) => m.id).sort());
+  expect(items("en")).toEqual(["kokoro-en", "macos-say", "qwen3-tts-ru"]);
   expect(items("en")[0]).toBe("kokoro-en");
   click(host, '.ob-menu[data-pick="en"] .ob-menuitem[data-model="macos-say"]');
   expect(stateOf(host, "en").textContent).toBe("Built in");
@@ -349,6 +353,52 @@ test("adding a language offers the listening model tuned for it, first in the me
   click(other, ".ob-nudge-use");
   expect(other.querySelector(".ob-nudge")).toBeNull();
   expect(h2.result().voice).toEqual({ languages: ["en", "uk"], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } });
+});
+
+test("Add language is searchable by the English name and the language's own; Polish gets the Mac's voice, German a downloaded one", async () => {
+  const host = makeHost();
+  renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-add");
+  const search = host.querySelector<HTMLInputElement>(".ob-langsearch")!;
+  expect(document.activeElement).toBe(search);
+  const shown = (q: string): (string | undefined)[] => {
+    search.value = q;
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+    return [...host.querySelectorAll<HTMLElement>(".ob-addlang")].filter((b) => !b.hidden).map((b) => b.dataset["language"]);
+  };
+  const none = host.querySelector<HTMLElement>(".ob-langpick .ob-hint")!;
+  expect(shown("deut")).toEqual(["de"]);
+  expect(shown(" POLISH ")).toEqual(["pl"]);
+  expect(none.hidden).toBe(true);
+  expect(shown("klingon")).toEqual([]);
+  expect(none.hidden).toBe(false);
+  shown("");
+  const model = (l: string): string | null => host.querySelector(`.ob-vrow[data-row="${l}"] .ob-vmodel`)!.getAttribute("data-model");
+  click(host, '.ob-addlang[data-language="pl"]');
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="de"]');
+  expect([model("pl"), model("de")]).toEqual(["macos-say", "qwen3-tts-ru"]);
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+});
+
+test("a language the listening model does not hear: the row says so and one that hears it is offered", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  const kind = (): string => host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent ?? "";
+  expect(kind()).toContain("all languages");
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="ja"]');
+  expect(kind()).toContain("not 日本語");
+  expect(host.querySelector(".ob-nudge-text")!.textContent).toContain("does not hear 日本語");
+  expect(h.result().voice?.stt).toBeUndefined();
+  click(host, ".ob-nudge-use");
+  expect(h.result().voice?.stt).toBe("whisper-large-v3-turbo");
+  expect(kind()).toContain("all languages");
+  expect(host.querySelector(".ob-nudge")).toBeNull();
 });
 
 const recommended = (host: HTMLElement, sel: string): string[] =>

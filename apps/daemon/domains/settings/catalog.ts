@@ -35,7 +35,8 @@ export interface TtsChoice {
 }
 
 export function resolveTts(t: TtsChoice): Record<VoiceLanguage, string> {
-  return Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, t.languages[l] ?? t.default])) as Record<VoiceLanguage, string>;
+  const speaks = (id: string, l: VoiceLanguage): boolean => voiceModel(id)?.languages.includes(l) ?? false;
+  return Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, t.languages[l] ?? (speaks(t.default, l) ? t.default : defaultTts())])) as Record<VoiceLanguage, string>;
 }
 
 export type ConnectionKind = "api-key" | "local" | "sign-in";

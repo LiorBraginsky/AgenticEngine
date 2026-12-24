@@ -89,14 +89,15 @@ function voiceId(stage: "stt" | "tts", lang?: VoiceLanguage) {
   });
 }
 
-const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" };
+const OLD_DEFAULT_TTS = { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } as const;
+const OLD_LANGUAGES = ["uk", "en", "ru"] as const;
 
 export function migrateTts(v: unknown): unknown {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
   const o = v as Record<string, unknown>;
-  if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
+  if ("default" in o || "languages" in o || !OLD_LANGUAGES.some((l) => l in o)) return v;
   const languages: Record<string, unknown> = {};
-  for (const l of VOICE_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
+  for (const l of OLD_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
   return { languages };
 }
 
@@ -118,7 +119,7 @@ const TtsVoices = z.preprocess(
         .superRefine((v, ctx) => {
           const m = voiceModel(v);
           if (!m || m.stage !== "tts") ctx.addIssue({ code: z.ZodIssueCode.custom, message: `unknown tts model "${v}"` });
-          else if (!VOICE_LANGUAGES.every((l) => m.languages.includes(l))) {
+          else if (!OLD_LANGUAGES.every((l) => m.languages.includes(l))) {
             ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${v}" does not speak every language; set it per language instead` });
           }
         })

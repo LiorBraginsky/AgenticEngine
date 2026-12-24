@@ -1,5 +1,6 @@
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { beforeAll, describe, expect, test } from "bun:test";
-import type { SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang } from "@agentic/voice-wire";
 import { takeMemoryMarks } from "../providers/index.js";
 import {
   activityLabel,
@@ -193,6 +194,16 @@ describe("captions", () => {
   });
 });
 
+test("the wire carries exactly the languages the catalogue offers", () => {
+  expect([...SpokenLang.options].sort()).toEqual([...VOICE_LANGUAGES].sort());
+});
+
+test("sentences end at the full stops of Chinese, Japanese, Hindi and Arabic too", () => {
+  expect(speakableSentences("你好。今天天气很好！走吧？")).toEqual(["你好。", "今天天气很好！", "走吧？"]);
+  expect(speakableSentences("नमस्ते। आप कैसे हैं?")).toEqual(["नमस्ते।", "आप कैसे हैं?"]);
+  expect(speakableSentences("كيف حالك؟ أنا بخير.")).toEqual(["كيف حالك؟", "أنا بخير."]);
+});
+
 describe("identifyLang", () => {
   const withoutStats: [string, SpokenLang | undefined, SpokenLang][] = [
     ["Підготувати звіт", "ru", "uk"],
@@ -237,6 +248,30 @@ describe("identifyLang", () => {
       expect(identifyLang("Готово, смотри GitHub.", ["en"])).toBe("ru");
       expect(identifyLang("Так, звичайно.", ["ru"])).toBe("uk");
       expect(identifyLang("Все зроблено, дивись результат.", ["ru"])).toBe("uk");
+    });
+
+    test("every offered language is recognised from a plain sentence", () => {
+      const said: [string, SpokenLang][] = [
+        ["Das Wetter ist heute sehr schön.", "de"], ["Dobrze, przypomnę ci jutro rano.", "pl"], ["¿Qué tiempo hace hoy en Madrid?", "es"],
+        ["Quel temps fait-il aujourd'hui à Paris ?", "fr"], ["今日の天気はとてもいいです。", "ja"], ["今天天气很好。", "zh"], ["오늘 날씨가 좋습니다.", "ko"],
+        ["שלום, מה שלומך?", "he"], ["مرحبا، كيف حالك؟", "ar"], ["आज मौसम अच्छा है।", "hi"], ["Καλημέρα, τι κάνεις;", "el"], ["วันนี้อากาศดี", "th"],
+      ];
+      for (const [text, lang] of said) expect([text, identifyLang(text, ["en"])]).toEqual([text, lang]);
+    });
+
+    test("an added language the statistics do not know is not taken for its neighbour", () => {
+      const said: [string, SpokenLang][] = [["Kakvo je vrijeme danas?", "hr"], ["Kakšno je danes vreme?", "sl"], ["Bagaimana cuaca hari ini?", "ms"]];
+      for (const [text, lang] of said) {
+        expect([text, identifyLang(text, ["en", lang])]).toEqual([text, lang]);
+        expect(identifyLang("Your meeting is at ten.", [lang, "en"])).toBe("en");
+        expect(identifyLang("Sure, done.", ["en", lang])).toBe("en");
+      }
+    });
+
+    test("short English stays English whatever other Latin languages exist", () => {
+      for (const text of ["Sure, done.", "No problem.", "Timer set for ten minutes.", "I saved it.", "Goodbye!", "On it.", "Done.", "Your meeting is at ten.", "Note added.", "All set.", "Playing music.", "Reminder set."]) {
+        expect([text, identifyLang(text, ["en"])]).toEqual([text, "en"]);
+      }
     });
 
     test("a text that could be either keeps the conversation's language", () => {

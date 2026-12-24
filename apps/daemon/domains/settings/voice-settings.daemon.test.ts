@@ -51,6 +51,9 @@ test("an old settings file keeps each language's voice, a changed one included",
     if (Date.now() > deadline) throw new Error("the worker never got a load request");
     await Bun.sleep(20);
   }
-  const first = JSON.parse(readFileSync(loadsFile, "utf8").trim().split("\n")[0]!) as { tts: unknown };
-  expect(first.tts).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
+  const first = JSON.parse(readFileSync(loadsFile, "utf8").trim().split("\n")[0]!) as { tts: Record<string, string>; added: string[] };
+  const { uk, en, ru, ...others } = first.tts;
+  expect({ uk, en, ru }).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
+  expect([...new Set(Object.values(others))]).toEqual(["macos-say"]);
+  expect(first.added).toEqual(["en", "ru", "uk"]);
 });

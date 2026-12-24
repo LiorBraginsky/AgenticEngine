@@ -235,7 +235,7 @@ test("Undo forgets the fact its own remember made; the line then has its count o
       await d.turn("please remember: lives in Lisbon.");
       const id = (await d.feed())[0]!.actions![0]!.fact_id!;
       expect(await d.forgetFact(id)).toBe(204);
-      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered" }]);
+      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", gone: true }]);
     });
   } finally {
     restore();
@@ -249,7 +249,7 @@ test("a forget shows under its reply; a reply erased earlier carries no actions"
       await d.turn("please remember: likes oolong tea.");
       await d.turn("please forget the tea");
       expect((await d.feed())[1]!.actions).toEqual([{ kind: "forgot" }]);
-      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered" }]);
+      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", gone: true }]);
       seedErasedMessage(d.store, await d.lastReplyId());
       const [, forgotten] = await d.feed();
       expect(forgotten).toEqual({ text: "[forgotten]" });
@@ -270,7 +270,7 @@ test("Undo under a reply can only reach the fact that reply's remember made, nev
       const [first, second] = await d.feed();
       expect(second!.actions).toEqual([{ kind: "remembered", text: "likes oolong tea", fact_id: expect.stringMatching(UUID) }]);
       expect(second!.actions![0]!.fact_id).not.toBe(firstId);
-      expect(first!.actions).toEqual([{ kind: "remembered" }]);
+      expect(first!.actions).toEqual([{ kind: "remembered", gone: true }]);
     });
   } finally {
     restore();
@@ -289,7 +289,7 @@ test("a fact of the same text made after the remember (not by it) gives that rem
         { fact: "likes oolong tea", canonical: "likes oolong tea", provenance: `thread:${THREAD}`, scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [] },
         "test",
       );
-      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered" }]);
+      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", gone: true }]);
     });
   } finally {
     restore();
@@ -386,7 +386,7 @@ type FeedLine = { text: string; actions?: ConversationAction[] };
 function expectOwnIdsOnly(feed: readonly FeedLine[], returned: readonly string[][]): void {
   expect(feed.length).toBe(returned.length);
   feed.forEach((line, i) => {
-    for (const a of line.actions ?? []) if (a.kind === "remembered" && a.fact_id !== undefined) expect(returned[i]).toContain(a.fact_id);
+    for (const a of line.actions ?? []) if (a.kind === "remembered" && a.fact_id !== undefined && a.changed === undefined) expect(returned[i]).toContain(a.fact_id);
   });
 }
 
@@ -410,13 +410,13 @@ test("a remember onto a fact the user pinned made no fact: its line has no id an
       expect(events.map((e) => e.outcome)).toEqual(["applied", "applied", "applied"]);
       const feed = await d.feed();
       expectOwnIdsOnly(feed, d.returned);
-      expect(feed[0]!.actions).toEqual([{ kind: "remembered" }]);
+      expect(feed[0]!.actions).toEqual([{ kind: "remembered", text: "drinks decaf", fact_id: coffee, changed: "later" }]);
       expect(feed[1]!.actions).toEqual([{ kind: "remembered", text: "likes oolong tea", fact_id: tea[0] }]);
       expect(feed[2]!.actions).toEqual([{ kind: "remembered" }]);
       expect(await d.forgetFact(tea[0]!)).toBe(204);
       const after = await d.feed();
       expectOwnIdsOnly(after, d.returned);
-      expect(after.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined)).toBe(false);
+      expect(after.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed === undefined)).toBe(false);
       expect(d.store.readFactById(coffee)?.fact).toBe("drinks decaf");
     });
   } finally {
@@ -424,7 +424,7 @@ test("a remember onto a fact the user pinned made no fact: its line has no id an
   }
 });
 
-test("a remember that replaced a fact is a count only: no Undo may delete a fact older than its turn", async () => {
+test("a remember that replaced a fact leads to it but is marked changed: no Undo may delete a fact older than its turn", async () => {
   const { dataDir, restore } = useDataDir("feed-actions-replace-");
   try {
     await withDaemon(dataDir, async (d) => {
@@ -433,9 +433,9 @@ test("a remember that replaced a fact is a count only: no Undo may delete a fact
       const berlin = d.returned[0]![0]!;
       expect(d.returned[1]).toEqual([berlin]);
       const feed = await d.feed();
-      expect(feed[0]!.actions).toEqual([{ kind: "remembered" }]);
-      expect(feed[1]!.actions).toEqual([{ kind: "remembered" }]);
-      expect(feed.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined)).toBe(false);
+      expect(feed[0]!.actions).toEqual([{ kind: "remembered", gone: true }]);
+      expect(feed[1]!.actions).toEqual([{ kind: "remembered", text: "lives in Munich", fact_id: berlin, changed: "here" }]);
+      expect(feed.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed === undefined)).toBe(false);
       expect(d.store.readFactById(berlin)?.fact).toBe("lives in Munich");
     });
   } finally {
@@ -454,14 +454,14 @@ test("a fact a later remember replaced never gives an earlier line its Undo back
       expect(d.returned[2]).toEqual([berlin]);
       expect(d.store.readFactById(berlin)?.fact).toBe("lives in Berlin");
       const feed = await d.feed();
-      expect(feed.map((l) => l.actions)).toEqual([[{ kind: "remembered" }], [{ kind: "remembered" }], [{ kind: "remembered" }]]);
+      expect(feed.map((l) => l.actions)).toEqual([[{ kind: "remembered", gone: true }], [{ kind: "remembered", gone: true }], [{ kind: "remembered", text: "lives in Berlin", fact_id: berlin, changed: "here" }]]);
     });
   } finally {
     restore();
   }
 });
 
-test("a fact the user edited after the remember loses the line's text and id", async () => {
+test("a fact the user edited after the remember is shown as it is now, marked changed", async () => {
   const { dataDir, restore } = useDataDir("feed-actions-edited-");
   try {
     await withDaemon(dataDir, async (d) => {
@@ -469,7 +469,7 @@ test("a fact the user edited after the remember loses the line's text and id", a
       const id = d.returned[0]![0]!;
       expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", text: "lives in Lisbon", fact_id: id }]);
       expect(await d.editFact(id, "lives in Porto")).toBe(204);
-      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered" }]);
+      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", text: "lives in Porto", fact_id: id, changed: "later" }]);
     });
   } finally {
     restore();
@@ -492,7 +492,7 @@ test("a remember's fact id never reaches the messages table, the thread mirror o
       const ids = d.returned.flat();
       expect(ids.length).toBe(3);
       const feed = await d.feed();
-      expect(feed.map((l) => l.actions?.[0]?.fact_id)).toStrictEqual([undefined, undefined, ids[2]]);
+      expect(feed.map((l) => l.actions?.[0]?.fact_id)).toStrictEqual([undefined, ids[1], ids[2]]);
       const rows = JSON.stringify(d.store.rawDb().query("SELECT * FROM messages").all());
       const mirror = readdirSync(join(dataDir, "threads")).map((f) => readFileSync(join(dataDir, "threads", f), "utf8")).join("\n");
       expect(mirror).toContain("Done.");

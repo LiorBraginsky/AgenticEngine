@@ -14,7 +14,10 @@ uv run --script packages/voice-worker/voice_worker.py          # real models (ma
 uv run --script packages/voice-worker/voice_worker.py --fake   # no models, for tests and CI
 ```
 
-uv reads the dependency block at the top of the script. The `--fake` path needs only the standard
+uv reads the dependency block at the top of the script and takes the exact versions from
+`voice_worker.py.lock` next to it, so a new release of a library cannot change the worker by itself.
+After a change to the block run `uv lock --script packages/voice-worker/voice_worker.py`; add
+`--upgrade` to take newer versions, then run the smoke test below on a Mac. The `--fake` path needs only the standard
 library, so `python3 packages/voice-worker/voice_worker.py --fake` works too.
 
 They talk JSON lines over stdin/stdout. No port is opened. stdout carries only the protocol; every

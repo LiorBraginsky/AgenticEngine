@@ -33,7 +33,8 @@ function copiedRepo(editLib: (source: string) => string = (s) => s) {
   symlinkSync(join(DAEMON, "node_modules"), join(root, "apps/daemon/node_modules"));
   for (const f of ["build-sidecar.ts", "model-server-release.json"]) copyFileSync(join(import.meta.dir, f), join(scripts, f));
   writeFileSync(join(scripts, "build-sidecar-lib.ts"), editLib(readFileSync(join(import.meta.dir, "build-sidecar-lib.ts"), "utf8")));
-  writeFileSync(join(worker, VOICE_WORKER_SCRIPT), "");
+  writeFileSync(join(worker, VOICE_WORKER_SCRIPT), "the worker");
+  writeFileSync(join(worker, `${VOICE_WORKER_SCRIPT}.lock`), "its locked versions");
   const unpacked = join(root, "unpacked.txt");
   writeFileSync(unpacked, "");
   program(bin, "rustc", `echo "host: ${TRIPLE}"`);
@@ -45,6 +46,7 @@ function copiedRepo(editLib: (source: string) => string = (s) => s) {
     'globalThis.fetch = (() => Promise.resolve(new Response(Bun.env.SERVED_BYTES))) as unknown as typeof fetch;\nawait import("./build-sidecar.ts");\n',
   );
   return {
+    bundledWorker: join(target, "sidecar/voice-worker"),
     uvArchive: join(target, `${uv.dir}-${UV_VERSION}.tar.gz`),
     modelServerArchive: join(target, `${modelServer.dir}-${TRIPLE}.tar.gz`),
     unpacked: () => readFileSync(unpacked, "utf8").split("\n").filter(Boolean),
@@ -75,4 +77,11 @@ test("a model server archive whose bytes do not match the pinned SHA-256 stops t
   expect(code).toBe(1);
   expect(repo.unpacked()).toEqual([repo.uvArchive]);
   expect(existsSync(repo.modelServerArchive)).toBe(false);
+}, 30_000);
+
+test("the bundled voice worker comes with its locked library versions", async () => {
+  const repo = copiedRepo();
+  await repo.build();
+  expect(readFileSync(join(repo.bundledWorker, VOICE_WORKER_SCRIPT), "utf8")).toBe("the worker");
+  expect(readFileSync(join(repo.bundledWorker, `${VOICE_WORKER_SCRIPT}.lock`), "utf8")).toBe("its locked versions");
 }, 30_000);

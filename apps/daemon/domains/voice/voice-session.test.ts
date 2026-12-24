@@ -616,6 +616,23 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
   });
 
+  test("a save the person did not ask for is neither spoken nor shown as remembering", async () => {
+    const tap = new ReplyTap();
+    const t = await turnReady(tap);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: t.id, client_session_id: "m1" }));
+    tap.publish("m1", { type: "delta", text: "I'll remember that." });
+    tap.publish("m1", { type: "round_end", toolUse: true, tools: [], unsaved: true });
+    tap.publish("m1", { type: "delta", text: "Nice name." });
+    tap.publish("m1", { type: "round_end", toolUse: false });
+    tap.publish("m1", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Nice name." }));
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Nice name."]);
+    expect(t.out.filter((m) => m.type === "activity")).toEqual([]);
+  });
+
   test("text from before the link is replayed; a tool round's preamble is said once, then the answer", async () => {
     const tap = new ReplyTap();
     const t = await turnReady(tap);

@@ -15,7 +15,7 @@ const noConnectors: TasksDeps["connectors"] = {
   find: () => undefined,
   call: () => Promise.resolve({ sent: false, problem: "none" }),
   allow: () => false,
-  away: () => false,
+  away: () => undefined,
 };
 
 let dir: string;

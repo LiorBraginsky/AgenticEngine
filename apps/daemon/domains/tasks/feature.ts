@@ -118,7 +118,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id) };
+  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 

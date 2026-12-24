@@ -24,7 +24,7 @@ export interface TaskRunnerOptions {
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
   slot: LocalSlot;
-  toolAway?: (name: string) => boolean;
+  toolAway?: (name: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
@@ -43,7 +43,7 @@ interface Run {
 export class TaskRunner {
   private readonly log: RunLog;
   private readonly runs = new Map<string, Run>();
-  private readonly pauses = new Map<string, { by: TaskPause; count: number }>();
+  private readonly pauses = new Map<string, { by: TaskPause; count: number; name?: string | undefined }>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly gaveUpTool = new Set<string>();
@@ -101,6 +101,10 @@ export class TaskRunner {
 
   pausedBy(taskId: string): TaskPause | null {
     return this.pauses.get(taskId)?.by ?? null;
+  }
+
+  awayFrom(taskId: string): string | undefined {
+    return this.pauses.get(taskId)?.name;
   }
 
   async close(): Promise<void> {
@@ -173,8 +177,9 @@ export class TaskRunner {
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
     const tool = (await this.opts.tools(task, signal, step.name ?? "")).find((t) => t.def.name === step.name);
     if (signal.aborted) return false;
-    if (tool === undefined && step.status !== "started" && !this.gaveUpTool.has(task.id) && this.opts.toolAway?.(step.name ?? "") === true) {
-      if ((this.pauses.get(task.id)?.count ?? 0) < MAX_WAITS_FOR_TOOL) return this.pause(task.id, "offline");
+    const away = tool === undefined && step.status !== "started" && !this.gaveUpTool.has(task.id) ? this.opts.toolAway?.(step.name ?? "") : undefined;
+    if (away !== undefined) {
+      if ((this.pauses.get(task.id)?.count ?? 0) < MAX_WAITS_FOR_TOOL) return this.pause(task.id, "away", away);
       this.gaveUpTool.add(task.id);
     }
     this.pauses.delete(task.id);
@@ -208,7 +213,7 @@ export class TaskRunner {
     if (!client.capabilities.tools) {
       const support = (await this.opts.toolSupport?.(task)) ?? "no";
       if (signal.aborted) return false;
-      if (support === "unknown") return this.pause(taskId, "offline");
+      if (support === "unknown") return this.pause(taskId, "away", client.ref.endpoint);
       return support === "yes" || this.fail(taskId, "model");
     }
     const seen = this.opts.store.steps(taskId).length;
@@ -239,7 +244,7 @@ export class TaskRunner {
 
     const answer = await complete(client, { system, cacheSystem: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
-    if (!answer.ok) return this.afterFailure(task, answer.kind, budgetChars, prompt.chars);
+    if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);
     this.gaveUpTool.delete(taskId);
     const read = (answer.usage.inputTokens ?? 0) + (answer.usage.cacheReadTokens ?? 0) + (answer.usage.cacheWriteTokens ?? 0);
@@ -255,7 +260,7 @@ export class TaskRunner {
     return true;
   }
 
-  private afterFailure(task: Task, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
+  private afterFailure(task: Task, { ref }: ModelClient, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
     if (kind === "auth") return this.fail(task.id, "key");
     if (kind === "no_credit") return this.fail(task.id, "credit");
     if (kind === "bad_request") return this.fail(task.id, "model");
@@ -266,12 +271,13 @@ export class TaskRunner {
       this.log.shrink(task.id, smaller, this.now());
       return true;
     }
-    return this.pause(task.id, kind === "rate_limit" ? "busy" : "offline");
+    if (kind === "rate_limit") return this.pause(task.id, "busy");
+    return ref.local ? this.pause(task.id, "away", ref.endpoint) : this.pause(task.id, "offline");
   }
 
-  private pause(taskId: string, by: TaskPause): true {
+  private pause(taskId: string, by: TaskPause, name?: string): true {
     const count = this.pauses.get(taskId)?.count ?? 0;
-    this.pauses.set(taskId, { by, count: count + 1 });
+    this.pauses.set(taskId, { by, count: count + 1, name });
     this.log.pause(taskId, this.now() + (RETRY_MS[count] ?? LAST_RETRY_MS), this.now());
     return true;
   }

@@ -69,8 +69,8 @@ export class TaskConnectors {
     });
   }
 
-  away(callName: string): boolean {
-    return this.store.list().some((rec) => rec.enabled && callName.startsWith(callPrefix(rec.id)) && !["ready", "needs_auth"].includes(this.manager.status(rec.id).status));
+  away(callName: string): string | undefined {
+    return this.store.list().find((rec) => rec.enabled && callName.startsWith(callPrefix(rec.id)) && !["ready", "needs_auth"].includes(this.manager.status(rec.id).status))?.name;
   }
 
   find(connectorKey: string, tool: string): TaskConnectorTool | undefined {

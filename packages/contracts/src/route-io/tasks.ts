@@ -6,7 +6,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
-export const TASK_PAUSES = ["offline", "busy"] as const;
+export const TASK_PAUSES = ["offline", "busy", "away"] as const;
 export type TaskPause = (typeof TASK_PAUSES)[number];
 
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
@@ -60,6 +60,7 @@ export const TaskRow = z.object({
   reason: z.enum(TASK_FAILURES).nullable(),
   retryAt: z.number().nullable(),
   pausedBy: z.enum(TASK_PAUSES).nullable().optional(),
+  awayFrom: z.string().optional(),
   doing: TaskDoing.nullable(),
   resultLine: z.string().nullable(),
   cost: TaskCost,

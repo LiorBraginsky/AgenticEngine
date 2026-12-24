@@ -721,7 +721,7 @@ test("a tool that throws or does not exist gives the model an answer, not a brok
 test("a step whose tool is away waits with the person's answer kept, and runs when the tool is back", async () => {
   let back = 3;
   const done = asking(says("sent"));
-  const t = setup([call("read"), text("the report")], { tools: () => (t.naps.length < back ? [] : [done]), toolAway: () => true });
+  const t = setup([call("read"), text("the report")], { tools: () => (t.naps.length < back ? [] : [done]), toolAway: () => "Mail" });
   back = 0;
   const id = t.start();
   expect((await t.settled(id)).status).toBe("waiting");
@@ -733,7 +733,7 @@ test("a step whose tool is away waits with the person's answer kept, and runs wh
 });
 
 test("a tool that stays away is given up, and the model hears it", async () => {
-  const t = setup([call("read"), text("the report")], { tools: () => [], toolAway: () => true });
+  const t = setup([call("read"), text("the report")], { tools: () => [], toolAway: () => "Mail" });
   const id = t.start();
   expect((await t.settled(id)).status).toBe("done");
   expect(t.output(id, 3)).toStartWith("There is no tool named read now.");
@@ -742,7 +742,7 @@ test("a tool that stays away is given up, and the model hears it", async () => {
 
 test("after giving up on a tool its next queued call does not wait again, and a running tool shows no pause", async () => {
   const both: ModelEvent[] = [...call("gone").slice(0, 1), ...call("gone")];
-  const t = setup([both, text("the report")], { tools: () => [], toolAway: () => true });
+  const t = setup([both, text("the report")], { tools: () => [], toolAway: () => "Mail" });
   const id = t.start();
   await t.settled(id);
   expect(t.naps.reduce((a, b) => a + b, 0)).toBe(1_355_000);
@@ -752,7 +752,7 @@ test("after giving up on a tool its next queued call does not wait again, and a 
     seen.push(late.store.task(lateId)!.retryAt, late.runner.pausedBy(lateId), late.runner.resume(lateId));
     return Promise.resolve({ text: "ok" });
   });
-  const late = setup([call("read"), text("the report")], { tools: () => (late.naps.length === 0 ? [] : [back]), toolAway: () => true });
+  const late = setup([call("read"), text("the report")], { tools: () => (late.naps.length === 0 ? [] : [back]), toolAway: () => "Mail" });
   const lateId = late.start();
   expect((await late.settled(lateId)).status).toBe("done");
   expect(seen).toStrictEqual([null, null, false]);
@@ -769,4 +769,25 @@ test("a model not yet asked about tools is asked: no answer pauses the task, onl
   expect(late.naps).toStrictEqual([5_000, 30_000]);
   const never = run(() => Promise.resolve("no"), () => false);
   expect(await never.settled(never.start())).toMatchObject({ status: "failed", reason: "model" });
+});
+
+test("a local model that does not answer is away, by the name of its connection; a remote one means no internet", async () => {
+  for (const [ref, shown] of [
+    [{ provider: "fake", model: "m", local: true, endpoint: "near" }, ["away", "near"]],
+    [{ provider: "fake", model: "m" }, ["offline", undefined]],
+  ] as const) {
+    const seen: unknown[] = [];
+    const t = setup([failure("unavailable"), text("the report")], {
+      model: () => ({ ...t.client, ref }),
+      nap: () => {
+        seen.push(t.runner.pausedBy(id), t.runner.awayFrom(id));
+        t.db.query("UPDATE tasks SET retry_at = NULL").run();
+        return Promise.resolve();
+      },
+    });
+    const id = t.start();
+    expect((await t.settled(id)).status).toBe("done");
+    expect(seen).toStrictEqual([...shown]);
+    expect(t.runner.awayFrom(id)).toBeUndefined();
+  }
 });

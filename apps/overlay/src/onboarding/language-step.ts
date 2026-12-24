@@ -2,9 +2,9 @@ import type { VoiceModelsResult } from "../settings/api.js";
 import { VOICE_LANGUAGES, type ModelState, type VoiceLanguage, type VoiceModel, type VoiceModelsView } from "../settings/types.js";
 import { isBusy } from "../settings/voice-models-panel.js";
 import { button, icon } from "../ui/ds.js";
-import { DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, VOICE_HELPER_IDS, type VoiceChoice } from "./language.js";
+import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, VOICE_HELPER_IDS, type VoiceChoice } from "./language.js";
 import { renderCatalogue } from "./language-catalogue.js";
-import { betterListening, offered, rankFor, suggestions, type RowKey } from "./model-rank.js";
+import { betterListening, offered, rankFor, suggestions, unheard, type RowKey } from "./model-rank.js";
 import { background } from "../lifecycle/background.js";
 
 export interface VoiceModelsApi {
@@ -60,6 +60,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   let changing: RowKey | undefined;
   let browsing: RowKey | undefined;
   let adding = false;
+  let search = "";
   const declined = new Set<string>();
   let touched = false;
   let view: VoiceModelsView | null = null;
@@ -210,7 +211,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
           voicePicks = Object.fromEntries(Object.entries(voicePicks).filter(([x]) => x !== l));
           if (changing === l) changing = undefined;
           touched = true;
-          deps.redraw(adding ? ".ob-addlang" : ".ob-add");
+          deps.redraw(adding ? ".ob-langsearch" : ".ob-add");
         });
         tile.appendChild(remove);
       }
@@ -223,8 +224,9 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       add.setAttribute("aria-expanded", String(adding));
       add.addEventListener("click", () => {
         adding = !adding;
+        search = "";
         changing = undefined;
-        deps.redraw(adding ? ".ob-addlang" : ".ob-add");
+        deps.redraw(adding ? ".ob-langsearch" : ".ob-add");
       });
       wrap.appendChild(add);
     }
@@ -232,16 +234,35 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   }
 
   function languageList(): HTMLElement {
+    const box = el("div", "ob-langpick");
+    const field = el("input", "ob-search ob-langsearch");
+    field.type = "search";
+    field.placeholder = "Search languages";
+    field.setAttribute("aria-label", "Search languages");
+    field.value = search;
     const list = el("div", "ob-langlist");
-    const rest = VOICE_LANGUAGES.filter((l) => !languages.includes(l)).sort((a, b) => LANGUAGE_PACKS[a].name.localeCompare(LANGUAGE_PACKS[b].name));
-    for (const l of rest) {
+    const none = el("p", "ob-hint", "No voice for that language yet.");
+    none.setAttribute("role", "status");
+    const rows: { words: string; row: HTMLElement }[] = [];
+    const filter = (): void => {
+      const q = search.trim().toLowerCase();
+      for (const { words, row } of rows) row.hidden = !words.includes(q);
+      none.hidden = rows.some(({ row }) => !row.hidden);
+      list.hidden = !none.hidden;
+    };
+    field.addEventListener("input", () => {
+      search = field.value;
+      filter();
+    });
+    for (const l of byEnglishName(VOICE_LANGUAGES.filter((x) => !languages.includes(x)))) {
       const { name, english } = LANGUAGE_PACKS[l];
       const b = el("button", "ob-addlang");
       b.type = "button";
       b.dataset["language"] = l;
-      const n = el("span", "ob-mode-name", name);
+      const n = el("span", "ob-mode-blurb", english !== name ? name : "");
       n.lang = l;
-      b.append(n, el("span", "ob-mode-blurb", english !== name ? english : ""));
+      b.append(el("span", "ob-mode-name", english), n);
+      rows.push({ words: `${english} ${name}`.toLowerCase(), row: b });
       b.addEventListener("click", () => {
         languages = [...languages, l];
         voicePicks = { ...voicePicks, [l]: modelOf(l) };
@@ -251,13 +272,18 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       });
       list.appendChild(b);
     }
-    return list;
+    filter();
+    box.append(field, list, none);
+    return box;
   }
 
   function nudge(): HTMLElement | null {
     const better = betterListening(view?.models ?? [], languages, modelOf("stt"));
     if (better === undefined || declined.has(better.id)) return null;
+    const used = known(modelOf("stt"));
+    const deaf = used === undefined ? [] : unheard(used, languages);
     const tuned = (better.tunedFor ?? []).filter((l) => languages.includes(l));
+    const why = deaf.length > 0 ? `The listening model does not hear ${listNames(deaf)}. This one hears more` : `There is a listening model tuned for ${listNames(tuned)}`;
     const n = el("div", "ob-nudge");
     n.setAttribute("role", "status");
     const use = button("Use it", { onClick: () => pick("stt", better.id) });
@@ -271,7 +297,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     });
     keep.classList.add("ob-nudge-keep");
     keep.setAttribute("aria-label", "Keep the listening model I have");
-    n.append(el("span", "ob-nudge-text", `There is a listening model tuned for ${listNames(tuned)}: ${better.label} · ${sizeOf(better)}`), use, keep);
+    n.append(el("span", "ob-nudge-text", `${why}: ${better.label} · ${sizeOf(better)}`), use, keep);
     return n;
   }
 
@@ -282,7 +308,8 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     r.dataset["row"] = key;
     const head = el("div", "ob-vhead");
     const size = m !== undefined ? ` · ${sizeOf(m)}` : "";
-    if (key === "stt") head.append(el("span", "ob-mode-name", "Listening"), el("span", "ob-vkind", `all languages${size}`));
+    const deaf = m !== undefined ? unheard(m, languages) : [];
+    if (key === "stt") head.append(el("span", "ob-mode-name", "Listening"), el("span", "ob-vkind", `${deaf.length === 0 ? "all languages" : `not ${listNames(deaf)}`}${size}`));
     else {
       const n = el("span", "ob-mode-name", LANGUAGE_PACKS[key].name);
       n.lang = key;
@@ -367,7 +394,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function show(hadView: boolean): void {
     if (!onScreen) return;
-    if (!hadView && view !== null) deps.redraw();
+    if (!hadView && view !== null) deps.redraw(document.activeElement?.matches(".ob-langsearch") ? ".ob-langsearch" : undefined);
     else paint();
     schedule();
   }

@@ -1,8 +1,16 @@
-import { test, expect } from "bun:test";
-import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import { afterEach, test, expect, jest, spyOn } from "bun:test";
+import { renderOnboarding as render, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
 import type { VoiceChoice } from "./language.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
+
+const opened: OnboardingHandle[] = [];
+afterEach(() => { for (const h of opened.splice(0)) h.destroy(); });
+const renderOnboarding: typeof render = (...args) => {
+  const h = render(...args);
+  opened.push(h);
+  return h;
+};
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -424,3 +432,45 @@ test("after destroy (onboarding closed early) a late settings or look change dra
   expect(host.innerHTML).toBe(before);
 });
 
+
+test("the orb on the first page goes idle, listening, working, two seconds each, round and round; leaving the page stops it", () => {
+  jest.useFakeTimers();
+  try {
+    const host = makeHost();
+    const h = renderOnboarding(host, init, { onDone: () => {} });
+    const orb = host.querySelector<HTMLElement>(".ob-hero .presence")!;
+    const seen = [orb.dataset["state"]];
+    for (let i = 0; i < 6; i++) {
+      jest.advanceTimersByTime(1_999);
+      expect(orb.dataset["state"]).toBe(seen.at(-1));
+      jest.advanceTimersByTime(1);
+      seen.push(orb.dataset["state"]);
+    }
+    expect(seen).toEqual(["idle", "listening", "working", "idle", "listening", "working", "idle"]);
+    click(host, ".ob-next");
+    expect(jest.getTimerCount()).toBe(0);
+    click(host, ".ob-back");
+    expect(host.querySelector<HTMLElement>(".ob-hero .presence")!.dataset["state"]).toBe("idle");
+    h.setPref({ mode: "voice-only", character: "bit" });
+    expect(jest.getTimerCount()).toBe(1);
+    h.destroy();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("with reduced motion the orb on the first page stays idle", () => {
+  jest.useFakeTimers();
+  const media = spyOn(window, "matchMedia").mockImplementation((query: string) => Object.assign(new window.EventTarget(), { matches: query.includes("reduced-motion"), media: query }) as unknown as MediaQueryList);
+  try {
+    const host = makeHost();
+    const h = renderOnboarding(host, init, { onDone: () => {} });
+    jest.advanceTimersByTime(10_000);
+    expect(host.querySelector<HTMLElement>(".ob-hero .presence")!.dataset["state"]).toBe("idle");
+    h.destroy();
+  } finally {
+    media.mockRestore();
+    jest.useRealTimers();
+  }
+});

@@ -126,3 +126,28 @@ test("a move with no button held ends the drag: a later hover does not move the 
   expect(moves).toHaveLength(count);
   expect(done).toHaveLength(1);
 });
+
+test("a drag onto a monitor whose top edge is elsewhere does not throw the window back, though WebKit's screenY jumps there", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const moves: [number, number][] = [];
+  const done: [number, number][] = [];
+  let y = 300;
+  detach = makeWindowDraggable(root, {
+    position: () => Promise.resolve({ x: 100, y: 50 }),
+    moveTo: (mx, my) => { moves.push([mx, my]); },
+    moved: (mx, my) => { done.push([mx, my]); },
+  }, () => () => Promise.resolve(y));
+  pointer(root, "pointerdown", 500, 300);
+  await settle();
+  y = 310;
+  pointer(root, "pointermove", 900, 310);
+  await settle();
+  y = 320;
+  pointer(root, "pointermove", 1500, 320 + 420);
+  await settle();
+  pointer(root, "pointerup", 1500, 320 + 420);
+  await settle();
+  expect(done).toEqual([[1100, 70]]);
+  expect(moves.every(([, my]) => my <= 70)).toBe(true);
+});

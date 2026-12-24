@@ -24,7 +24,7 @@ describe("voice wire", () => {
   test("ignores unknown, malformed and invalid frames without throwing", () => {
     expect(parseClientMessage("not json")).toBeUndefined();
     expect(parseClientMessage(JSON.stringify({ type: "rm_rf" }))).toBeUndefined();
-    expect(parseClientMessage(JSON.stringify({ type: "voice_start", reply_lang: "de" }))).toBeUndefined();
+    expect(parseClientMessage(JSON.stringify({ type: "voice_start", reply_lang: "xx" }))).toBeUndefined();
     expect(parseClientMessage(JSON.stringify({ type: "speak", turn_id: "", text: "x" }))).toBeUndefined();
   });
 

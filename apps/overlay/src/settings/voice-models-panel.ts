@@ -27,7 +27,9 @@ interface Row {
 
 const MB = 1_000_000;
 const MAX_FAILED_POLLS = 5;
-const LANG_NAMES: Record<string, string> = { uk: "UK", en: "EN", ru: "RU" };
+const MAX_LISTED_LANGUAGES = 3;
+const spokenIn = (languages: readonly string[]): string =>
+  languages.length > MAX_LISTED_LANGUAGES ? `${languages.length} languages` : languages.map((l) => l.toUpperCase()).join(" · ");
 
 function mb(bytes: number): string {
   return `${Math.round(bytes / MB)} MB`;
@@ -143,7 +145,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
       const asRow = (m: VoiceModelsView["models"][number]): Row => ({
         id: m.id,
         label: m.label,
-        meta: [m.languages.map((l) => LANG_NAMES[l] ?? l).join(" · "), m.source ? sizeText(m.sizeMb) : "no download", `licence ${m.license}`].join(" · "),
+        meta: [spokenIn(m.languages), m.source ? sizeText(m.sizeMb) : "no download", `licence ${m.license}`].join(" · "),
         sizeMb: m.sizeMb,
         isDefault: m.isDefault,
         ...(m.note ? { note: m.note } : {}),

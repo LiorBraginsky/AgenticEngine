@@ -276,7 +276,7 @@ export class VoiceHub {
     try {
       worker = this.spawnWorker();
       const s = (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
-      await worker.ensureLoaded({ stt: s.stt, tts: s.tts });
+      await worker.ensureLoaded({ stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}) });
       console.log("[voice] models loaded ahead of the first voice session");
     } catch (err) {
       console.error("[voice] prewarm failed:", err instanceof Error ? err.message : String(err));

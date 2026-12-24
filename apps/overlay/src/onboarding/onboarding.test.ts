@@ -19,7 +19,7 @@ function makeHost(): HTMLElement {
 }
 const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
 const step = (host: HTMLElement): string | null => host.querySelector(".onboarding-card")!.getAttribute("data-step");
-const ONBOARDING_STEPS = 6;
+const ONBOARDING_STEPS = 7;
 const init = { presence: DEFAULT_PRESENCE, usage: "both" as const, hotkeys: { ...DEFAULT_HOTKEYS } };
 const voice: VoiceChoice = { languages: ["en"], voices: {} };
 const ways = (host: HTMLElement): [string, string][] =>
@@ -33,11 +33,11 @@ const press = (host: HTMLElement, id: string, init: KeyboardEventInit): void => 
   host.querySelector(`.ob-key[data-hotkey="${id}"]`)!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 };
 
-test("six steps: hello, mode, language, look, memory, think; Continue walks them and Start finishes", () => {
+test("seven steps: hello, mode, language, look, colour, memory, think; Continue walks them and Start finishes", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, init, { onDone: (r) => { done = r; } });
-  expect(host.querySelectorAll(".ob-dot").length).toBe(6);
+  expect(host.querySelectorAll(".ob-dot").length).toBe(7);
   expect(step(host)).toBe("0");
   expect(host.querySelector(".ob-back")).toBeNull();
   expect(host.querySelector(".ob-next")!.textContent).toBe("Continue");
@@ -55,9 +55,12 @@ test("six steps: hello, mode, language, look, memory, think; Continue walks them
   expect(host.textContent).toContain("You can change this later in Settings.");
   click(host, ".ob-next");
   expect(step(host)).toBe("4");
-  expect(host.querySelector(".ob-title")!.textContent).toBe("What should Engine remember?");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("Pick your colour");
   click(host, ".ob-next");
   expect(step(host)).toBe("5");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("What should Engine remember?");
+  click(host, ".ob-next");
+  expect(step(host)).toBe("6");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, voice, memory: { confirmed: true } });

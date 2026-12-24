@@ -61,6 +61,15 @@ function parseFill(v: unknown, fallback: WindowFill): WindowFill {
   };
 }
 
+export function parseChosenFill(v: unknown): WindowFill | undefined {
+  return parseDots(record(v)["dots"]) === null ? undefined : parseFill(v, defaultColor().fills.windows);
+}
+
+export function withWindowsFill(appearance: AppearancePref, windows: WindowFill): AppearancePref {
+  const { color } = appearance;
+  return { ...appearance, color: { ...color, fills: { ...color.fills, windows } } };
+}
+
 function parseColor(v: unknown): ColorPref {
   const c = record(v);
   const fills = record(c["fills"]);

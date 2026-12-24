@@ -10,18 +10,19 @@ export function tauriShim(label: string): string {
     return id;
   };
   const runCallback = (id, data) => { const cb = callbacks.get(id); if (cb) cb(data); };
-  window.__e2eDeliver = (event, payload) => {
-    for (const id of [...(listeners.get(event) || [])]) runCallback(id, { event, payload, id });
+  const hears = (target, only) => only === undefined || !target || target.kind === "Any" || target.label === only;
+  window.__e2eDeliver = (event, payload, only) => {
+    for (const { id, target } of [...(listeners.get(event) || [])]) if (hears(target, only)) runCallback(id, { event, payload, id });
   };
   const invoke = async (cmd, args = {}) => {
     if (cmd === "plugin:event|listen") {
       if (!listeners.has(args.event)) listeners.set(args.event, []);
-      listeners.get(args.event).push(args.handler);
+      listeners.get(args.event).push({ id: args.handler, target: args.target });
       return args.handler;
     }
     if (cmd === "plugin:event|unlisten") {
       const list = listeners.get(args.event) || [];
-      const i = list.indexOf(args.eventId);
+      const i = list.findIndex((l) => l.id === args.eventId);
       if (i !== -1) list.splice(i, 1);
       return null;
     }

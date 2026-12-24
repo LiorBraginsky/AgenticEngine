@@ -2,9 +2,11 @@ import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
 import { mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
 import { mountAvatar, type MountAvatar } from "./avatar/index.js";
+import type { OrbPose } from "./avatar/pose.js";
 
 export interface PresenceDeps {
   readonly mountAvatar?: MountAvatar;
+  readonly gentle?: boolean;
 }
 
 const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg", "xl"]);
@@ -43,6 +45,7 @@ function upgradeOrb(
   onDrawn: () => void,
   onStop: () => void,
   avatar: MountAvatar | null,
+  gentle: boolean,
 ): GlOrbHandle | null {
   const attempt = (mount: (canvas: HTMLCanvasElement, deps: Parameters<typeof mountGlOrb>[1]) => GlOrbHandle | null): GlOrbHandle | null => {
     const canvas = document.createElement("canvas");
@@ -67,12 +70,14 @@ function upgradeOrb(
     const drawn = attempt((canvas, deps) => {
       const theme = (): "dark" | "light" => (darkTheme() ? "dark" : "light");
       try {
-        const h = avatar(canvas, { ...deps, theme: theme() });
+        const h = avatar(canvas, { ...deps, theme: theme(), gentle });
         if (h === null) return null;
         return {
           setState: (state) => { h.setTheme(theme()); h.setState(state); },
           setLevel: (level) => h.setLevel(level),
           wake: () => h.wake(),
+          pose: () => h.pose(),
+          paint: (from) => h.paint(from),
           destroy: () => h.destroy(),
         };
       } catch {
@@ -97,6 +102,8 @@ export interface PresenceHandle {
   setPref(pref: PresencePref): void;
   setLevel(level: number): void;
   wake(): void;
+  pose(): OrbPose | undefined;
+  paint(from?: OrbPose): void;
 }
 
 export function mountPresence(
@@ -158,6 +165,7 @@ export function mountPresence(
         }
       },
       avatar,
+      deps.gentle ?? false,
     );
     if (orbGl === null) fail();
     else orbGl.setLevel(lastLevel);
@@ -267,5 +275,9 @@ export function mountPresence(
     retryGl();
     orbGl?.wake();
   };
-  return { el, update, setPref, setLevel, wake, destroy };
+  const paint = (from?: OrbPose): void => {
+    wake();
+    orbGl?.paint?.(from);
+  };
+  return { el, update, setPref, setLevel, wake, pose: () => orbGl?.pose?.(), paint, destroy };
 }

@@ -19,6 +19,8 @@ const fakeAvatar = (works = true): MountAvatar => (canvas, opts = {}) => {
     setTheme: (t) => { calls.push(`theme:${t}`); },
     setReducedMotion: () => {},
     wake: () => { calls.push("wake"); },
+    pose: () => ({ at: 0, values: [1] }),
+    paint: (from) => { calls.push(`paint:${from?.values.join() ?? ""}`); },
     destroy: () => { calls.push("destroy"); },
   };
   return handle;
@@ -46,6 +48,12 @@ test("the large presence mounts the avatar in its starting state and theme", () 
   expect(made[0]!.opts.initial).toBe("attention");
   expect(made[0]!.opts.theme).toBe("light");
   expect(made[0]!.canvas.isConnected).toBe(true);
+});
+
+test("the avatar changes gently only where it is asked to", () => {
+  live.push(mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar(), gentle: true }));
+  live.push(mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar() }));
+  expect(made.map(({ opts }) => opts.gentle)).toEqual([true, false]);
 });
 
 test("the CSS orb steps aside only after the avatar's first frame, and returns when it stops", () => {

@@ -37,6 +37,22 @@ describe("Motion", () => {
     }
   });
 
+  it("goes on from another orb's snapshot frame for frame, even in the middle of a change", () => {
+    const from = new Motion("idle", 0.2);
+    run(from, 3);
+    from.setLevel(0.6);
+    from.setState("speaking");
+    run(from, 0.1);
+    const to = new Motion("idle", 0.9);
+    to.setState("speaking");
+    expect(to.restore(JSON.parse(JSON.stringify(from.snapshot())) as number[])).toBe(true);
+    for (let i = 0; i < 30; i++) {
+      const [a, b] = [structuredClone(from.step(DT)), structuredClone(to.step(DT))];
+      expect(b).toEqual(a);
+    }
+    expect(to.restore([1, 2, 3])).toBe(false);
+  });
+
   it("settles an activity in about 300 ms and a mood more slowly", () => {
     const m = new Motion("idle");
     m.setState("speaking");
@@ -46,6 +62,30 @@ describe("Motion", () => {
     expect(m.frame.focus).toBeLessThan(0.75);
     run(m, 0.5);
     expect(m.frame.focus).toBeGreaterThan(0.93);
+  });
+
+  it("changes gently when asked: a soft start, no pop, there in about a second and a half", () => {
+    const quick = new Motion("idle");
+    const gentle = new Motion("idle");
+    gentle.gentle = true;
+    for (const m of [quick, gentle]) m.setState("working");
+    run(quick, 0.1);
+    for (let i = 0; i < 6; i++) {
+      const { scale } = gentle.frame;
+      gentle.step(DT);
+      expect(Math.abs(gentle.frame.scale - scale)).toBeLessThan(0.003);
+    }
+    expect(quick.frame.shape).toBeGreaterThan(0.4);
+    expect(gentle.frame.shape).toBeLessThan(0.02);
+    let largest = 0;
+    for (let i = 0; i < 90; i++) {
+      const { shape, scale } = gentle.frame;
+      gentle.step(DT);
+      expect(Math.abs(gentle.frame.scale - scale)).toBeLessThan(0.003);
+      largest = Math.max(largest, Math.abs(gentle.frame.shape - shape));
+    }
+    expect(largest).toBeLessThan(0.05);
+    expect(gentle.frame.shape).toBeGreaterThan(0.9);
   });
 
   it("treats zero intensity as neutral and survives bad levels", () => {

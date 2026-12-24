@@ -5,6 +5,8 @@ const TAU_HIGHLIGHT = 0.07;
 const TAU_ACTIVITY = 0.12;
 const TAU_SECONDARY = 0.19;
 const TAU_MOOD = 0.26;
+const GENTLE_SLOWER = 2.5;
+const GENTLE_START_S = 0.6;
 
 export const HISTORY = 16;
 const HISTORY_STEP = 0.022;
@@ -12,6 +14,8 @@ const PHASE_WRAP = 7200;
 const TURN = Math.PI * 2;
 
 type Vec = Record<string, number>;
+
+const CARRIED = ["level", "time", "spin", "flow", "twist", "orbitPhase", "shapePhase", "pullPhase"] as const;
 
 const SLOW: ReadonlySet<string> = new Set(["relief", "wave", "waveFreq", "bumps", "bumpHeight", "dotBlots", "dashBlots", "shape"]);
 
@@ -85,6 +89,8 @@ class Spring {
 
 export class Motion {
   reduced = false;
+  gentle = false;
+  private sinceState = Infinity;
   private activity: Activity;
   private mood: Mood = "neutral";
   private intensity = 0;
@@ -120,6 +126,8 @@ export class Motion {
   setState(next: Activity): void {
     if (next === this.activity) return;
     this.activity = next;
+    this.sinceState = 0;
+    if (this.gentle) return;
     this.breathPhase = 0;
     if (!this.reduced) this.pop.v += 5.5;
   }
@@ -140,6 +148,36 @@ export class Motion {
     this.step(0);
   }
 
+  snapshot(): number[] {
+    const f = this.frame;
+    return [
+      ...CARRIED.map((k) => f[k]), this.hopPhase, this.rockPhase, this.breathPhase,
+      this.swell.x, this.swell.v, this.pop.x, this.pop.v, this.level, this.historyClock,
+      ...Object.values(this.act), ...this.palette.flat(), ...f.history,
+    ];
+  }
+
+  restore(values: readonly number[]): boolean {
+    if (values.length !== this.snapshot().length || !values.every(Number.isFinite)) return false;
+    let i = 0;
+    const next = (): number => values[i++]!;
+    const f = this.frame;
+    for (const k of CARRIED) f[k] = next();
+    this.hopPhase = next();
+    this.rockPhase = next();
+    this.breathPhase = next();
+    this.swell.x = next();
+    this.swell.v = next();
+    this.pop.x = next();
+    this.pop.v = next();
+    this.level = next();
+    this.historyClock = next();
+    for (const key of Object.keys(this.act)) this.act[key] = next();
+    for (const colour of this.palette) for (let ch = 0; ch < 3; ch++) colour[ch] = next();
+    for (let h = 0; h < HISTORY; h++) f.history[h] = next();
+    return true;
+  }
+
   get calm(): boolean {
     const moving = Math.abs(this.pop.v) > 0.02 || this.level > 0.01 || this.swell.x > 0.01;
     if (moving) return false;
@@ -150,7 +188,11 @@ export class Motion {
   }
 
   step(dt: number): Frame {
-    if (dt > 0) this.approach(ease(dt, TAU_ACTIVITY), ease(dt, TAU_HIGHLIGHT), ease(dt, TAU_SECONDARY), ease(dt, TAU_MOOD));
+    if (dt > 0) {
+      this.sinceState += dt;
+      const look = this.gentle ? (dt * smooth(this.sinceState, 0, GENTLE_START_S)) / GENTLE_SLOWER : dt;
+      this.approach(ease(look, TAU_ACTIVITY), ease(look, TAU_HIGHLIGHT), ease(look, TAU_SECONDARY), ease(dt, TAU_MOOD));
+    }
     const f = this.frame;
     const act = this.act as unknown as Omit<(typeof ACTIVITY_LOOKS)["idle"], "colors">;
     const feel = this.feel as unknown as Omit<(typeof MOOD_LOOKS)["neutral"], "tint">;

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { createLevelDriver, levelActive, receiveLevel, SILENT, STALE_AFTER_MS, stepLevel } from "./level.js";
+import { createLevelDriver, createLevelRoute, levelActive, receiveLevel, SILENT, STALE_AFTER_MS, stepLevel } from "./level.js";
 import { parsePresenceLevel } from "./events.js";
 
 test("rises fast toward a received level and falls back slower", () => {
@@ -56,4 +56,23 @@ describe("createLevelDriver", () => {
     push(0.5);
     expect(queue.length).toBe(1);
   });
+});
+
+test("the orb window hears a level only while it shows, each value once, and always the return to silence", () => {
+  let visible = false;
+  const orb: number[] = [];
+  const voice: number[] = [];
+  const route = createLevelRoute({ orbVisible: () => visible, toOrb: (l) => orb.push(l), toVoice: (l) => voice.push(l) });
+  route(0.4);
+  route(0);
+  expect(orb).toEqual([]);
+  visible = true;
+  route(0);
+  route(0.6);
+  visible = false;
+  route(0.3);
+  route(0);
+  route(0);
+  expect(orb).toEqual([0.6, 0]);
+  expect(voice).toEqual([0.4, 0, 0, 0.6, 0.3, 0, 0]);
 });

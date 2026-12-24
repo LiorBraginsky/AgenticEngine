@@ -382,7 +382,8 @@ describe("with two monitors, what is called comes to the pointer, and what is op
 
   async function tuck(e: Engine, main: Page): Promise<void> {
     await deliver(main, "voice-hotkey", null);
-    await waitFor("the orb at the edge", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
+    await waitFor("the orb still at the edge", () => places(e).slice(-2).every((at) => at.x === 2880 - 120) || undefined);
+    await settled(main);
   }
 
   async function cardSent(e: Engine, main: Page): Promise<void> {
@@ -409,6 +410,26 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(places(e).length).toBeGreaterThan(before);
   }, T);
 
+  for (const hidden of [true, false]) {
+    test(`${hidden ? "a tucked" : "an"} orb on the other monitor comes to the palette at once, and stays on its monitor after`, async () => {
+      const { e, main } = await talkingOnRight();
+      e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+      if (hidden) await tuck(e, main);
+      pointerOn(e, LEFT);
+      const before = places(e).length;
+      await deliver(main, "panel-shown", null);
+      await waitFor("the palette in the middle of the pointer's monitor", () => places(e).at(-1)?.x === (1440 - 750) / 2 || undefined);
+      const orbs = e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "orb")
+        .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+      const palette = places(e).at(-1)!;
+      expect(orbs.length).toBeGreaterThan(0);
+      expect(orbs.every((o) => o.x === palette.x + 375 - 112 && Math.abs(o.y - (palette.y - 58 - 112)) <= 1)).toBe(true);
+      await deliver(main, "panel-hidden", null);
+      await waitFor("the orb at the edge of the pointer's monitor", () => places(e).at(-1)?.x === 1440 - 120 || undefined);
+      expect(places(e).slice(before).map((at) => at.x).filter((x) => x >= 1440)).toEqual([]);
+    }, T);
+  }
+
   test("the palette appears only once its window is on the pointer's monitor, not first on the orb's", async () => {
     const { e, main } = await talkingOnRight();
     pointerOn(e, LEFT);
@@ -419,6 +440,128 @@ describe("with two monitors, what is called comes to the pointer, and what is op
       && (c.args["value"] as { Logical: { x: number } }).Logical.x === (1440 - 750) / 2);
     expect(moved).toBeGreaterThan(-1);
     expect(places(e).slice(before).every(onLeft)).toBe(true);
+  }, T);
+
+  const placesOf = (e: Engine, label: string): { x: number; y: number }[] =>
+    e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === label)
+      .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+
+  async function dragPalette(e: Engine, main: Page, by: { x: number; y: number }, handle = "#query-input"): Promise<void> {
+    const box = (await main.locator(handle).boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    e.handlers.set("plugin:window|cursor_position", () => ({ x: 700, y: 400 }));
+    await main.mouse.move(from.x, from.y);
+    const read = e.callsOf("plugin:window|cursor_position").length;
+    await main.mouse.down();
+    await waitFor("the pointer read at the press", () => e.callsOf("plugin:window|cursor_position").length > read || undefined);
+    await settled(main);
+    e.handlers.set("plugin:window|cursor_position", () => ({ x: 700 + by.x, y: 400 + by.y }));
+    await main.mouse.move(from.x + by.x, from.y + by.y, { steps: 4 });
+    await main.mouse.up();
+  }
+
+  for (const orbOut of [false, true]) {
+    test(`the palette is dragged to the other monitor by its empty field, and the orb goes with it${orbOut ? " from its own place" : ""}`, async () => {
+      const e = await start(orbOut ? FAKE_VOICE : {});
+      e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+      const main = await openMain(e);
+      if (orbOut) {
+        await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+        await settled(main);
+        await deliver(main, "voice-hotkey", null);
+        await listening(main);
+      }
+      e.handlers.set("plugin:window|outer_position", () => ({ x: 345, y: 200 }));
+      e.handlers.set("plugin:window|outer_size", () => ({ width: 750, height: 474 }));
+      await deliver(main, "panel-shown", null);
+      await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+      await waitFor("the orb shown", () => e.callsOf("plugin:window|show").some((c) => c.args.label === "orb") || undefined);
+      await settled(main);
+      await dragPalette(e, main, { x: 1440, y: 30 });
+      await waitFor("the palette on the other monitor", () => placesOf(e, "main").at(-1)?.x === 345 + 1440 || undefined);
+      expect(placesOf(e, "main").at(-1)).toEqual({ x: 1785, y: 230 });
+      await waitFor("the orb above it", () => placesOf(e, "orb").at(-1)?.x === 1785 + 375 - 112 || undefined);
+      expect(placesOf(e, "orb").at(-1)).toEqual({ x: 1785 + 375 - 112, y: 230 - 58 - 112 });
+      expect(await main.locator("#query-input").evaluate((el) => el.matches(":focus"))).toBe(true);
+    }, T);
+  }
+
+  async function paletteOverOrb(): Promise<{ e: Engine; main: Page }> {
+    const e = await start(FAKE_VOICE);
+    e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+    e.handlers.set("plugin:window|outer_position", () => ({ x: 345, y: 200 }));
+    e.handlers.set("plugin:window|outer_size", () => ({ width: 750, height: 474 }));
+    const main = await openMain(e);
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    await settled(main);
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    await summoned(e, main);
+    return { e, main };
+  }
+  async function summoned(e: Engine, main: Page): Promise<void> {
+    const before = placesOf(e, "orb").length;
+    await deliver(main, "panel-shown", null);
+    await waitFor("the orb placed", () => placesOf(e, "orb").length > before || undefined);
+    await waitFor("the palette in the middle", () => places(e).at(-1)?.x === 345 || undefined);
+    await settled(main);
+  }
+
+  test("a palette dragged by its footer over the orb's own place takes the orb above it, and the next palette forgets that place", async () => {
+    const { e, main } = await paletteOverOrb();
+    const own = placesOf(e, "orb").at(-1)!;
+    expect(own.x).toBeGreaterThan(345 + 750);
+    await dragPalette(e, main, { x: 335, y: 0 }, ".pl-status");
+    await waitFor("the orb above the palette", () => placesOf(e, "orb").at(-1)?.x === 680 + 375 - 112 || undefined);
+    e.handlers.set("plugin:window|outer_position", () => ({ x: 680, y: 200 }));
+    await dragPalette(e, main, { x: -335, y: 0 }, ".pl-status");
+    await waitFor("the orb still above the palette", () => placesOf(e, "orb").at(-1)?.x === 345 + 375 - 112 || undefined);
+    e.handlers.set("plugin:window|outer_position", () => ({ x: 345, y: 200 }));
+    await dragPalette(e, main, { x: 335, y: 0 }, ".pl-status");
+    await waitFor("the orb above the palette again", () => placesOf(e, "orb").at(-1)?.x === 680 + 375 - 112 || undefined);
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    await settled(main);
+    await summoned(e, main);
+    expect(placesOf(e, "orb").at(-1)).toEqual(own);
+  }, T);
+
+  test("a selection that ends over the palette's footer is kept", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    const focused = (): Promise<boolean> => main.locator("#query-input").evaluate((el) => el.matches(":focus"));
+    await main.locator("#query-input").evaluate((el) => { (el as unknown as { blur(): void }).blur(); });
+    const at = async (sel: string): Promise<[number, number]> => {
+      const b = (await main.locator(sel).first().boundingBox())!;
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+    await main.mouse.move(...(await at(".pl-body")));
+    await main.mouse.down();
+    await main.locator("#query-input").evaluate((el) => { (el as unknown as { blur(): void }).blur(); });
+    await main.mouse.move(...(await at(".pl-status")));
+    await main.mouse.up();
+    expect(await focused()).toBe(false);
+    await main.mouse.down();
+    await main.mouse.up();
+    expect(await focused()).toBe(true);
+  }, T);
+
+  test("Start with Talk brings an orb that is already out to the pointer's monitor", async () => {
+    const { e, main } = await talkingOnRight();
+    pointerOn(e, LEFT);
+    const before = places(e).length;
+    await deliver(main, "onboarding-done", { way: "voice" });
+    await waitFor("the orb moved", () => places(e).length > before || undefined);
+    expect(places(e).slice(before).every(onLeft)).toBe(true);
+    await listening(main);
+  }, T);
+
+  test("Start with Type opens the palette at the pointer though an orb is out on the other monitor", async () => {
+    const { e, main } = await talkingOnRight();
+    pointerOn(e, LEFT);
+    await deliver(main, "onboarding-done", { way: "keyboard" });
+    await waitFor("the palette in the middle of the pointer's monitor", () => places(e).at(-1)?.x === (1440 - 750) / 2 || undefined);
+    await waitFor("its window opened", () => e.callsOf("open_window").some((c) => c.args.label === "main") || undefined);
   }, T);
 
   test("the palette opens at the pointer though the orb is tucked on the other monitor", async () => {

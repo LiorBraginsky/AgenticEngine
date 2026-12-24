@@ -151,3 +151,24 @@ test("a drag onto a monitor whose top edge is elsewhere does not throw the windo
   expect(done).toEqual([[1100, 70]]);
   expect(moves.every(([, my]) => my <= 70)).toBe(true);
 });
+
+test("an empty field marked for it drags the window; one with text in it, or not marked, does not", async () => {
+  const { root, moves } = setup();
+  const field = document.createElement("input");
+  field.placeholder = "Ask";
+  root.appendChild(field);
+  const drag = async (): Promise<number> => {
+    const before = moves.length;
+    pointer(field, "pointerdown", 10, 10);
+    pointer(field, "pointermove", 40, 30);
+    await settle();
+    pointer(field, "pointerup", 40, 30);
+    await settle();
+    return moves.length - before;
+  };
+  expect(await drag()).toBe(0);
+  field.dataset["dragEmpty"] = "";
+  expect(await drag()).toBeGreaterThan(0);
+  field.value = "words";
+  expect(await drag()).toBe(0);
+});

@@ -74,7 +74,7 @@ describe("what is not known", () => {
     expect(cells(body)[0]?.at(-1)).toBe("Free, on this Macplus 1 call with unknown tokens");
   });
 
-  test("part of the tokens missing is said also when the price is unknown or known for more calls", async () => {
+  test("part of the tokens missing is said whatever is known about the price", async () => {
     const { tokens } = row();
     const unpriced = row({ model: "unpriced", calls: 3, tokens: { ...tokens, unknownCalls: 1 }, cost: { usd: null, unknownCalls: 3 } });
     const charged = row({ model: "charged", calls: 5, tokens: { ...tokens, unknownCalls: 3 }, cost: { usd: 1, unknownCalls: 1 } });
@@ -82,7 +82,7 @@ describe("what is not known", () => {
     const { panel, body } = page(() => Response.json({ since: 1, rows: [unpriced, charged, same] }));
     await panel.refresh();
     expect(cells(body).map((c) => c.at(-1))).toStrictEqual([
-      "About $2.00plus 1 call with unknown cost",
+      "About $2.00plus 1 call with unknown costplus 1 call with unknown tokens",
       "About $1.00plus 1 call with unknown costplus 3 calls with unknown tokens",
       "Cost unknownplus 1 call with unknown tokens",
     ]);

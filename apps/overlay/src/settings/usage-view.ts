@@ -43,10 +43,9 @@ export function costOf({ billings, usd }: UsageSum): string {
 
 const missingCost = (s: UsageSum): string | null => (s.usd !== null && s.unknownCost > 0 ? `plus ${calls(s.unknownCost)} with unknown cost` : null);
 
-function missingTokens({ tokens: { unknownCalls, ...known }, usd, unknownCost }: UsageSum): string | null {
+function missingTokens({ tokens: { unknownCalls, ...known } }: UsageSum): string | null {
   const allBlank = Object.values(known).every((n) => n === null);
-  const saidWithCost = usd !== null && unknownCost >= unknownCalls;
-  return unknownCalls === 0 || allBlank || saidWithCost ? null : `plus ${calls(unknownCalls)} with unknown tokens`;
+  return unknownCalls === 0 || allBlank ? null : `plus ${calls(unknownCalls)} with unknown tokens`;
 }
 
 export function tokensOf({ tokens: { input, output, cacheRead, cacheWrite, unknownCalls } }: UsageSum): string {

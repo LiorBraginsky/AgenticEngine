@@ -1,6 +1,7 @@
 import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
+import { createMicLevel } from "./mic-level.js";
 import { background } from "../lifecycle/background.js";
 
 export type VoiceIndicatorState = VoiceState | "muted";
@@ -35,6 +36,7 @@ export interface VoiceControllerDeps {
   askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
   onState(state: VoiceIndicatorState, detail?: string): void;
   onCaption?(ev: CaptionEvent): void;
+  onLevel?(level: number): void;
   timers?: CaptionTimers;
   onBridgeStatus?(status: { target: VoiceTargetName; connected: boolean }): void;
   url?: string;
@@ -45,6 +47,7 @@ const END_DRAIN_SLACK_MS = 150;
 
 const MAX_SPEAK_CHARS = 20_000;
 const NORMAL_CLOSURE = 1000;
+const LISTENS: ReadonlySet<VoiceState> = new Set(["listening", "hearing"]);
 
 export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
   idle: "off",
@@ -171,8 +174,11 @@ export class VoiceController {
   private openMic(s: Session): void {
     const cap = this.deps.createCapture();
     s.capture = cap;
+    const levelOf = createMicLevel();
     cap.start((frame) => {
-      if (this.isLive(s) && s.capture === cap) s.client.sendAudio(frame);
+      if (!this.isLive(s) || s.capture !== cap) return;
+      s.client.sendAudio(frame);
+      this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? levelOf(frame) : 0);
     }).then(
       () => {
         if (!this.isLive(s) || s.capture !== cap) cap.stop();

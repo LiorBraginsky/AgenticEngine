@@ -61,6 +61,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   const brainCalls: string[] = [];
   const brainReplies: ReturnType<typeof deferred<string | undefined>>[] = [];
   const captions: CaptionEvent[] = [];
+  const levels: number[] = [];
   let now = 0;
   let timers: { at: number; fn: () => void; h: number }[] = [];
   let nextH = 0;
@@ -72,6 +73,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   };
   const ctl = new VoiceController({
     onCaption: (ev) => captions.push(ev),
+    onLevel: (level) => levels.push(level),
     timers: {
       set: (fn, ms) => {
         const h = ++nextH;
@@ -106,7 +108,7 @@ function setup(opts: { brain?: (text: string, onSent?: (clientSessionId: string)
   });
   const server = (msg: object) => fake.fire("message", { data: JSON.stringify(msg) });
   const speaks = () => fake.json().filter((m): m is Extract<ClientMessage, { type: "speak" }> => m?.type === "speak");
-  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks, captions, fire, pendingTimers: () => timers.length };
+  return { fake, ctl, captures, players, states, brainCalls, brainReplies, server, speaks, captions, levels, fire, pendingTimers: () => timers.length };
 }
 
 const turn = (id: string, text = `said ${id}`) => ({ type: "user_turn", turn_id: id, text, lang: "uk" });
@@ -539,4 +541,24 @@ test("voice_end: unmuting during the goodbye does not reopen the mic; a repeated
   expect(t.captures).toHaveLength(1);
   t.fire(650);
   expect(t.ctl.active).toBe(false);
+});
+
+test("the mic level is told while Engine listens, is zero while it answers, and stops with the mic", () => {
+  const t = setup();
+  const loud = new Int16Array(640).fill(9_000);
+  t.ctl.start("auto");
+  const mic = t.captures[0]!;
+  const levelsIn = (state: string): number[] => {
+    t.levels.length = 0;
+    t.server({ type: "voice_state", state });
+    mic.onFrame!(loud);
+    return [...t.levels];
+  };
+  for (const state of ["listening", "hearing"]) expect(levelsIn(state)[0]).toBeGreaterThan(0.5);
+  for (const state of ["thinking", "speaking"]) expect(levelsIn(state)).toEqual([0]);
+  t.server({ type: "voice_state", state: "listening" });
+  t.ctl.setMuted(true);
+  t.levels.length = 0;
+  mic.onFrame!(loud);
+  expect(t.levels).toEqual([]);
 });

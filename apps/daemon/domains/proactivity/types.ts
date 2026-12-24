@@ -6,6 +6,7 @@ export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const ProactiveActionSchema = z.union([
   z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("open_commitments") }),
+  z.object({ kind: z.literal("open_task"), taskId: z.string().uuid() }),
 ]);
 export type ProactiveAction = z.infer<typeof ProactiveActionSchema>;
 

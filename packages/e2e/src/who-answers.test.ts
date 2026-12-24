@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { loadTurns } from "../../../apps/overlay/src/settings/api.js";
 
@@ -47,6 +48,6 @@ test("the overlay's client reads who answered a real turn", async () => {
   if (r.kind !== "ok") return;
   expect(r.view.whoAnswers).toEqual({ agent: "mock", brain: null });
   expect(r.view.recentTurns[0]).toMatchObject({ kind: "answered", agent: "mock", model: null });
-  expect(Object.keys(r.view.voice.tts).sort()).toEqual(["en", "ru", "uk"]);
+  expect(Object.keys(r.view.voice.tts).sort()).toEqual([...VOICE_LANGUAGES].sort());
   expect(r.view.voice.enabled).toBe(true);
 });

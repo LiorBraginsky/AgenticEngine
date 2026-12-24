@@ -33,6 +33,14 @@ test("a fine-tune for a language nobody added is last and not offered, unless it
   expect(ids(offered(rankFor(own, "stt", ["en", "uk"]), ["en", "uk"], "base"))[0]).toBe("fine-uk");
 });
 
+test("listening: hearing every added language comes before being tuned for one of them", () => {
+  const wide = m("wide", "stt", ["uk", "en", "ru", "ja"]);
+  const own = [...models, wide];
+  expect(ids(rankFor(own, "stt", ["en", "uk", "ja"]))[0]).toBe("wide");
+  expect(betterListening(own, ["en", "uk", "ja"], "tuned-uk")?.id).toBe("wide");
+  expect(betterListening(own, ["en", "ja"], "wide")).toBeUndefined();
+});
+
 test("a voice: only the ones that speak the language; made for it first, then the default", () => {
   expect(ids(rankFor(models, "uk", ["en", "uk"]))).toEqual(["uk-voice", "say", "any"]);
   expect(ids(rankFor(models, "en", ["en"]))).toEqual(["en-voice", "say", "any"]);

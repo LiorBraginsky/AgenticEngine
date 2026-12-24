@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { TasksReply, TaskViewReply, type TaskRow } from "@agentic/contracts";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { ConnectorManager, ConnectorStore, createMemoryConnectorSecrets } from "../domains/connectors/index.js";
-import { FIXTURE_SERVER_PATH } from "../domains/connectors/fixtures/stdio-fixture-server.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../domains/models/index.js";
 import { SettingsStore } from "../domains/settings/index.js";
 import { startDaemon } from "./index.js";
@@ -65,9 +64,13 @@ async function engine(set: { onPlan: boolean; first?: { name: string; input: unk
   };
   const env = daemonEnv({ home: homedir(), dataDir, port: 0 }, { LLM_PROVIDER: "llm" });
   const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets() });
-  if (set.connector) await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH] } });
+  if (set.connector) await store.add({ name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [] } });
   const manager = new ConnectorManager({ store, port: () => server.port! });
   cleanups.push(() => manager.closeAll());
+  if (set.connector) {
+    const tool = { name: "delete_file", description: "Deletes a file", inputSchema: { type: "object" }, modelVisible: true, readOnly: false, destructive: true };
+    Object.assign(manager, { readyWithin: () => Promise.resolve(true), status: () => ({ status: "ready" }), cachedTools: () => [tool] });
+  }
   const server = startDaemon(0, undefined, undefined, null, { brainModel, settings, env, connectors: { store, manager } });
   cleanups.push(() => server.stop(true));
   const api = (path: string, body?: unknown): Promise<Response> =>

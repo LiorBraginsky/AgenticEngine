@@ -496,11 +496,20 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(ownWindow(e, "show")).toBe(shown);
   }, T);
 
+  test("a card that a turn brings during a talk closes the palette too", async () => {
+    const { e, main } = await paletteInTalk();
+    await ask(main, "hello engine");
+    await waitFor("the picker sent to its window", () => sent(e, "show-picker").length > 0 || undefined);
+    await main.locator("#companion").waitFor();
+    await listening(main);
+  }, T);
+
   test("a palette hidden by its hotkey during a talk does not come back as the orb out on the screen", async () => {
     const { e, main } = await paletteInTalk();
     e.handlers.set("plugin:window|is_visible", () => false);
     await loseKeyboard(main);
     await settled(main);
+    expect(await main.locator("#companion").isVisible()).toBe(false);
     await deliver(main, "panel-hidden", null);
     await waitFor("the orb tucked", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
     expect(await main.locator("#companion").getAttribute("data-state")).not.toMatch(/^(listening|hearing)$/);
@@ -521,6 +530,30 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     await settled(main);
     expect([ownWindow(e, "show"), e.callsOf("hide_panel").length]).toEqual([shown, hidden]);
   }, T);
+
+  const others: [string, (main: Page) => Promise<void>, (e: Engine) => number][] = [
+    ["the memory window", async (main) => {
+      await main.locator(".pl-item", { has: main.locator(".pl-item-title", { hasText: /^Memory$/ }) }).click();
+      await main.locator(".pl-mem-window").click();
+    }, (e) => e.calls.findIndex((c) => c.cmd === "open_window" && c.args.label === "memory")],
+    ["the small Tasks window", async (main) => {
+      await main.locator(".pl-item-title", { hasText: "Tasks" }).click();
+      await main.locator(".pl-actions-btn").click();
+      await main.getByText("Open the small Tasks window").click();
+    }, (e) => e.calls.findIndex((c) => c.args.event === "tasks-show")],
+  ];
+  for (const [name, openIt, opened] of others) {
+    test(`${name} opened from the palette closes it first`, async () => {
+      const e = await start();
+      const main = await openMain(e);
+      await loseKeyboard(main, "focus");
+      await openIt(main);
+      await waitFor(`${name} opened`, () => opened(e) >= 0 || undefined);
+      const hidden = e.calls.findIndex((c) => c.cmd === "hide_panel");
+      expect(hidden).toBeGreaterThan(-1);
+      expect(hidden).toBeLessThan(opened(e));
+    }, T);
+  }
 
   test("Settings opened from the palette closes it first", async () => {
     const e = await start();

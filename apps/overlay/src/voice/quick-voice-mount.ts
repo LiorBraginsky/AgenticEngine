@@ -429,7 +429,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const m = await activeMonitor();
           setLayout(false);
           await placePalette(m);
-          opts.onExpanded();
+          if (mode === "off") opts.onExpanded();
         });
         return;
     }

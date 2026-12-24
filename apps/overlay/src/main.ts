@@ -209,7 +209,7 @@ async function hidePanel(): Promise<void> {
   if (quick?.paletteHidden() !== true) await invoke("hide_panel");
 }
 async function leavePalette(): Promise<void> {
-  if (!paletteVisible || quick?.isPill === true) return;
+  if (quick?.isPill === true) return;
   if (voiceRef.current?.active === true) quick?.open();
   else await hidePanel().catch(() => {});
 }
@@ -229,21 +229,21 @@ function onToolCall(ctx: ToolCallContext): void {
   activeCtx = ctx;
   pickerSettled = false;
   lastRenderKind = "picker";
-  hidePanel().catch(() => {});
+  background(leavePalette(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW, { picker: ctx.picker }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
 function onShowText(content: string): void {
   if (lastRenderKind !== "app") lastRenderKind = "text";
-  hidePanel().catch(() => {});
+  background(leavePalette(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_TEXT, { content }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
 function onShowApp(app: AppPayload): void {
   lastRenderKind = "app";
-  hidePanel().catch(() => {});
+  background(leavePalette(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_APP, { app }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
@@ -367,7 +367,7 @@ function submitText(
         recorded = true;
         if (inChat) { viaPalette = answeredInline = true; return; }
       }
-      if (inPill()) return;
+      if (inPill()) { answeredInline ||= viaPalette; return; }
       onShowText(content);
     },
     onShowApp: (app) => {

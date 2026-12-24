@@ -282,6 +282,30 @@ test("a spoken turn that already has a card keeps it: opening the palette before
   }
 }, T);
 
+test("a phrase asked with the palette open, then a click outside: the orb answers, and the chat shows the answer without an error", async () => {
+  const { e, main } = await talking();
+  e.handlers.set("plugin:window|is_visible", () => true);
+  await openPalette(main);
+  await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+  await settled(main);
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    const before = asked;
+    await say(main);
+    await waitFor("the phrase at the model", () => asked > before || undefined, 30_000);
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("blur")); });
+    await main.locator("#companion").waitFor();
+  } finally {
+    answer();
+  }
+  await waitFor("the answer in the chat", async () => (await main.locator(".pl-chat .turn").allTextContents()).some((t) => t.includes(REPLY)) || undefined, 30_000);
+  await waitFor("the turn over", async () => (await main.locator("#companion").getAttribute("data-state")) === "listening" || undefined, 30_000);
+  await settled(main);
+  expect(await main.locator(".pl-error").count()).toBe(0);
+  expect(e.calls.filter((c) => c.args["event"] === "show-text")).toEqual([]);
+}, T);
+
 test("a spoken turn answered in the pill leaves the memory question on screen", async () => {
   const { e, main } = await talking({ memoryQuestion: true });
   const card = e.context.pages().find((p) => p.url().endsWith("widget.html"))!;

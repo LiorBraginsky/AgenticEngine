@@ -96,6 +96,21 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   return fits.find((l) => !scored.has(l) && base.includes(l)) ?? winner;
 }
 
+export function openingLang(opening: string, next: readonly string[], known: readonly SpokenLang[]): SpokenLang | undefined {
+  const possible = possibleLangs(opening, known);
+  if (possible.length < 2) return identifyLang(opening, known);
+  for (const text of next) {
+    const told = letters(text).length > 0 ? possibleLangs(text, known) : [];
+    if (told.length === 1 && possible.includes(told[0]!)) return told[0]!;
+  }
+  return undefined;
+}
+
+function possibleLangs(text: string, known: readonly SpokenLang[]): SpokenLang[] {
+  const langs = [...new Set(known)];
+  return [...new Set(langs.map((l) => identifyLang(text, [l, ...langs])))];
+}
+
 interface Ranked {
   l: SpokenLang;
   score: number;
@@ -182,11 +197,20 @@ function speechPieces(sentence: string): string[] {
 export class SentenceStream {
   private round = "";
   private emittedInRound = 0;
+  private opened = false;
+
+  constructor(private readonly unclear: (opening: string, next: string) => boolean = () => false) {}
+
+  get ahead(): string {
+    const wholeWords = this.round.replace(/\S+$/u, "");
+    return splitSentences(speakableText(wholeWords))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
+  }
 
   push(delta: string): string[] {
     this.round += delta;
     const sents = splitSentences(speakableText(this.round));
     const finished = sents.length - 1;
+    if (!this.opened && finished === 1 && this.unclear(sents[0]!, this.ahead)) return [];
     return this.take(sents, finished);
   }
 
@@ -205,6 +229,7 @@ export class SentenceStream {
 
   private take(sents: string[], finished: number): string[] {
     const out: string[] = [];
+    this.opened ||= finished > 0;
     while (this.emittedInRound < finished) out.push(...speechPieces(sents[this.emittedInRound++]!));
     return out;
   }

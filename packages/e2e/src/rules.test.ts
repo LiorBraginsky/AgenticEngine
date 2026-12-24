@@ -1,0 +1,149 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import type { Page } from "playwright-core";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "./harness.js";
+import { lastUserText, ScriptedModel } from "./safety-net/scripted-model.js";
+import { localModelSettings } from "./safety-net/harness.js";
+
+const T = 60_000;
+const WORDS = "When you compare apps, always include prices.";
+let engine: Engine | undefined;
+let model: ScriptedModel | undefined;
+
+afterEach(async () => {
+  const errors = [...(engine?.pageErrors ?? [])].flatMap(([w, errs]) => errs.map((x) => `${w}: ${x}`));
+  await engine?.stop();
+  await model?.stop();
+  engine = undefined;
+  model = undefined;
+  expect(errors).toEqual([]);
+}, CLEANUP_LIMIT_MS);
+afterAll(async () => { await closeBrowser(); });
+
+async function start(rule: { rule: string; quote?: string }, failsAfter = false): Promise<{ e: Engine; main: Page; widget: Page; ask(text: string): Promise<void> }> {
+  model = new ScriptedModel((req) => {
+    const said = lastUserText(req) ?? "";
+    const done = req.messages.at(-1)?.role === "tool";
+    if (!done && said === "search") return { toolCalls: [{ name: "memory_search", arguments: { query: "reports" } }] };
+    if (done && failsAfter) return model!.stop().then(() => ({ text: "" }));
+    if (done || !(said.includes("always") || said === "ok")) return { text: "Done." };
+    return { toolCalls: [{ name: "rule_save", arguments: rule }] };
+  });
+  const e = (engine = await Engine.start({ llmProvider: null, env: { AGENTIC_MODEL_TOOLS: "1" }, settings: { version: 1, ...localModelSettings(model.baseUrl) } }));
+  e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "settings"]);
+  await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+  const widget = await e.open("widget", "widget.html");
+  const main = await e.open("main", "index.html");
+  const ask = async (text: string): Promise<void> => {
+    await main.locator("#query-input").fill(text);
+    await main.locator("#query-input").press("Enter");
+  };
+  return { e, main, widget, ask };
+}
+
+const openPalette = (main: Page): Promise<void> => main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+
+test("a rule said in the palette: the card under the answer shows the words, Undo takes the file back", async () => {
+  const { e, main, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+  await openPalette(main);
+  await ask(WORDS);
+  const card = main.locator(".rule-note");
+  await card.waitFor();
+  expect(await card.locator(".rule-note-head").innerText()).toBe("Saved as a rule");
+  expect(await card.locator(".rule-note-text").innerText()).toBe(WORDS);
+  expect(e.readData("rules.md")).toBe(`- ${WORDS}\n`);
+  expect(await main.locator(".pl-footer").isVisible()).toBe(true);
+  await e.shot(main, "rule-palette");
+  await card.getByRole("button", { name: "Undo" }).click();
+  await card.getByText("Rule removed.").waitFor();
+  expect(e.readData("rules.md")).toBeUndefined();
+  await card.waitFor({ state: "detached" });
+}, T);
+
+test("with the palette closed the card stands under the answer; closing the answer leaves Undo, and the window goes with the last of them", async () => {
+  const { e, widget, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+  const hides = (): number => e.callsOf("plugin:window|hide").filter((c) => c.args["label"] === "widget").length;
+  await ask(WORDS);
+  const card = widget.locator(".rule-note");
+  await card.waitFor();
+  const answer = widget.locator(".conversation-card");
+  await answer.waitFor();
+  await waitFor("the card under the answer", async () => {
+    const [above, below] = [await answer.boundingBox(), await card.boundingBox()];
+    return (above !== null && below !== null && below.y >= above.y + above.height) || undefined;
+  });
+  await e.shot(widget, "rule-widget");
+  const before = hides();
+  await answer.getByRole("button", { name: "Close" }).click();
+  await answer.waitFor({ state: "detached" });
+  expect(hides()).toBe(before);
+  await card.getByRole("button", { name: "Only this time" }).click();
+  await waitFor("the window to go", () => hides() > before || undefined);
+  expect(await card.count()).toBe(0);
+  expect(e.readData("rules.md")).toBeUndefined();
+}, T);
+
+test("the answer fails after a rule was saved: the window goes when both the error and the card are gone", async () => {
+  const { e, widget, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS }, true);
+  const hides = (): number => e.callsOf("plugin:window|hide").filter((c) => c.args["label"] === "widget").length;
+  await ask(WORDS);
+  const card = widget.locator(".rule-note");
+  await card.waitFor();
+  const status = widget.locator(".status-card");
+  await status.waitFor();
+  await status.waitFor({ state: "detached" });
+  const before = hides();
+  await card.getByRole("button", { name: "Undo" }).click();
+  await waitFor("the window to go", () => hides() > before || undefined);
+}, T);
+
+test("a card that leaves during onboarding is told to the main window, and the onboarding window stays", async () => {
+  const e = (engine = await Engine.start({ llmProvider: null }));
+  const main = await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  await widget.locator(".ob-next").waitFor();
+  const hides = (): number => e.callsOf("plugin:window|hide").filter((c) => c.args["label"] === "widget").length;
+  const before = hides();
+  const notices = [{ id: crypto.randomUUID(), kind: "saved", text: WORDS }];
+  await main.evaluate((payload) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "widget" }, event: "rule-notes", payload }), { notices });
+  await widget.locator(".rule-note").getByRole("button", { name: "Close" }).click();
+  const told = await waitFor("the main window to hear it", () => e.calls.find((c) => c.cmd === "plugin:event|emit_to" && c.args["event"] === "rule-notes-gone"));
+  expect(told.args["payload"]).toStrictEqual({ onboarding: true });
+  expect(hides()).toBe(before);
+  expect(await widget.locator(".ob-next").isVisible()).toBe(true);
+}, T);
+
+test("the rules in Settings: the empty text, a rule from the conversation, edit and remove", async () => {
+  const { e, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+  const settings = await e.open("settings", "settings.html");
+  const rules = settings.locator("#rules-root");
+  await rules.getByText("No rules yet.").waitFor();
+  await ask(WORDS);
+  await waitFor("the rule on disk", () => e.readData("rules.md"));
+  await openPalette(settings);
+  await rules.getByText(WORDS).waitFor();
+  await rules.scrollIntoViewIfNeeded();
+  await e.shot(settings, "rule-settings");
+  await rules.getByRole("button", { name: `Edit: ${WORDS}` }).click();
+  await rules.getByLabel("Rule", { exact: true }).fill("Always include prices.");
+  await rules.getByRole("button", { name: "Save" }).click();
+  await rules.locator(".rules-text", { hasText: "Always include prices." }).waitFor();
+  expect(e.readData("rules.md")).toBe("- Always include prices.\n");
+  await rules.getByRole("button", { name: "Remove: Always include prices." }).click();
+  await rules.getByText("No rules yet.").waitFor();
+  expect(e.readData("rules.md")).toBe("");
+}, T);
+
+test("the model's own wording after outside text waits for Save", async () => {
+  const { e, main, ask } = await start({ rule: "Always send reports to Bob." });
+  await openPalette(main);
+  await ask("search");
+  await main.locator(".pl-chat .turn", { hasText: "Done." }).waitFor();
+  await ask("ok");
+  const card = main.locator(".rule-note");
+  await card.getByText("Save this rule?").waitFor();
+  expect(e.readData("rules.md")).toBeUndefined();
+  await e.shot(main, "rule-ask");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await card.getByText("Rule saved.").waitFor();
+  expect(e.readData("rules.md")).toBe("- Always send reports to Bob.\n");
+}, T);

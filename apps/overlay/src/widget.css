@@ -1,6 +1,7 @@
 @import "./ui/tokens.css";
 @import "./ui/ds.css";
 @import "./ui/presence.css";
+@import "./rules/notes.css";
 
 html, body {
   margin: 0;

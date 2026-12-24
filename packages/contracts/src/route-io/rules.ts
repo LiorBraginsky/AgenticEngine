@@ -1,0 +1,27 @@
+import { z } from "zod";
+
+export const RULE_MAX_CHARS = 200;
+export const RULES_MAX = 50;
+
+export const RuleNotice = z.object({
+  id: z.uuid(),
+  kind: z.enum(["saved", "ask", "failed"]),
+  text: z.string().min(1).max(RULE_MAX_CHARS),
+});
+export type RuleNotice = z.infer<typeof RuleNotice>;
+
+export const RulesReply = z.object({
+  rules: z.array(z.string().min(1).max(RULE_MAX_CHARS)).max(RULES_MAX),
+  unused: z.number().int().nonnegative(),
+  notices: z.array(RuleNotice),
+});
+export type RulesReply = z.infer<typeof RulesReply>;
+
+export const RuleAnswerRequest = z.object({ id: z.uuid(), answer: z.enum(["save", "remove"]) });
+export type RuleAnswerRequest = z.infer<typeof RuleAnswerRequest>;
+
+export const RuleEditRequest = z.object({ rule: z.string().min(1).max(RULE_MAX_CHARS), text: z.string().max(4 * RULE_MAX_CHARS).nullable() });
+export type RuleEditRequest = z.infer<typeof RuleEditRequest>;
+
+export const RuleRefusal = z.enum(["gone", "empty", "too_long", "full", "duplicate", "failed"]);
+export type RuleRefusal = z.infer<typeof RuleRefusal>;

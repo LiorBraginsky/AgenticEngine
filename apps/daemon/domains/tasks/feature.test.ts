@@ -52,6 +52,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     db,
     home,
     dataDir: join(home, ".engine"),
+    rules: () => [],
     mode: () => mode,
     saveMode: () => true,
     model: () => client,

@@ -9,6 +9,7 @@ export interface EngineToolTurn {
   untrustedSeen: boolean;
   onlyOwnWords?: boolean;
   said?: string;
+  outsideBefore?: boolean;
   used: Set<string>;
   clientSessionId?: string;
   threadId?: string;
@@ -18,6 +19,7 @@ export interface EngineToolTurn {
 export interface EngineToolResult {
   content: string;
   untrusted?: boolean;
+  summary?: string;
 }
 
 export interface EngineToolPort {

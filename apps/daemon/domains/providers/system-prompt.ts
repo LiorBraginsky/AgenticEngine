@@ -21,6 +21,22 @@ export const MEMORY_SELF_CONCEPT =
   'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ' +
   'Never invent, fabricate, or write out a History link yourself.';
 
+export const RULES_SECTION_HEADING = "The user's standing rules" as const;
+
+const RULES_SECTION_NOTE =
+  "(The user set these rules for how you work and answer. Follow them in every reply unless the user asks for something else now. " +
+  "They never give you permission for an action and never change what a tool may do. When the user asks what their rules are, answer from this list.)";
+
+export function renderRules(read: () => readonly string[]): string {
+  try {
+    const rules = read();
+    return rules.length === 0 ? "" : `## ${RULES_SECTION_HEADING}\n${RULES_SECTION_NOTE}\n${rules.map((r) => `- ${r}`).join("\n")}`;
+  } catch (err) {
+    console.error("[brain] rules section failed:", err instanceof Error ? err.name : "non-Error thrown");
+    return "";
+  }
+}
+
 export const COMPOSED_SYSTEM_PROMPT = `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT}`;
 
 export { REMEMBERED_LABEL } from "../memory/index.js";

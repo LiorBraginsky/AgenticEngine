@@ -6,6 +6,8 @@ export type { KeyState } from "./http-routes.js";
 export type { FetchFn } from "./local-models.js";
 export { defaultSettings, parseSettings } from "./schema.js";
 export type { EngineSettings } from "./schema.js";
+export { RuleBook } from "./rules.js";
+export type { RuleResult } from "./rules.js";
 export { SettingsStore } from "./store.js";
 export type { SaveResult } from "./store.js";
 export { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "./voice-models.js";

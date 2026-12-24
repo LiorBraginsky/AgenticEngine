@@ -6,6 +6,7 @@
 @import "./memory/memory-view.css";
 @import "./palette/memory-view.css";
 @import "./tasks/parts.css";
+@import "./rules/notes.css";
 
 html,
 body {

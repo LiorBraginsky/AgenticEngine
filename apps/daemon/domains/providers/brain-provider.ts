@@ -4,6 +4,7 @@ import type { MemoryActionPort } from "../memory/index.js";
 import type { ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createRoleModelClient, type ModelClient, type ModelLedger, withCostRecording } from "../models/index.js";
+import type { OutsideText } from "./outside-text.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 
 export interface BrainProviderOptions {
@@ -16,6 +17,8 @@ export interface BrainProviderOptions {
   memoryActionPort?: MemoryActionPort;
   connectorToolPort?: ConnectorToolPort;
   engineToolPort?: EngineToolPort;
+  rules?: () => readonly string[];
+  outsideText?: OutsideText;
   env?: Record<string, string | undefined>;
   ledger?: ModelLedger;
 }
@@ -24,7 +27,7 @@ export const LLM_PROVIDER_ID = "llm";
 export const LLM_PROVIDER_ALIAS = "anthropic-api";
 
 export function createBrainProvider(opts: BrainProviderOptions = {}): AgentProvider {
-  const { modelClient, memoryActionPort, connectorToolPort, engineToolPort, ledger, ...transport } = opts;
+  const { modelClient, memoryActionPort, connectorToolPort, engineToolPort, rules, outsideText, ledger, ...transport } = opts;
   const model = modelClient ? withCostRecording(modelClient, "brain") : createRoleModelClient("brain", transport);
   return createLlmAgentProvider({
     id: LLM_PROVIDER_ID,
@@ -32,6 +35,8 @@ export function createBrainProvider(opts: BrainProviderOptions = {}): AgentProvi
     ...(memoryActionPort ? { memoryActionPort } : {}),
     ...(connectorToolPort ? { connectorToolPort } : {}),
     ...(engineToolPort ? { engineToolPort } : {}),
+    ...(rules ? { rules } : {}),
+    ...(outsideText ? { outsideText } : {}),
   });
 }
 

@@ -1,11 +1,11 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
-import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort } from "../domains/providers/index.js";
+import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, settingsRoutes, uvDownloader, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -115,6 +115,12 @@ export function startDaemon(
     now: ritualsNow,
     ...(opts.ritualsTickMs !== undefined ? { tickMs: opts.ritualsTickMs } : {}),
   });
+  const ruleBook = new RuleBook({
+    dataDir,
+    onRemoved: (text) => store.recordForgottenFact({ raw_text: text, canonical: null, provenance: "rules", actor: "user", authored_by: "human" }),
+  });
+  const ruleTool = new RuleTool(ruleBook);
+  const outsideText = new OutsideText();
   const conversation = (): string => currentConversationId(store) ?? store.createThread();
   const currentConversation = (): string | null => currentConversationId(store);
   const ritualsDeps = { store: ritualStore, onChange: kickPrep, now: ritualsNow, conversation, currentConversation };
@@ -122,6 +128,7 @@ export function startDaemon(
     db: store.rawDb(),
     home: homeDir(),
     dataDir,
+    rules: () => ruleBook.rules(),
     mode: () => settingsStore.get().tasks.mode,
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
     model: (modelRef, taskId) => {
@@ -154,6 +161,7 @@ export function startDaemon(
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
     ...(tasks ? [tasks.tools] : []),
     ritualTools,
+    ruleTool,
   ];
   const engineToolPort: EngineToolPort = {
     tools: () => enginePlanes().flatMap((p) => p.tools()),
@@ -165,11 +173,12 @@ export function startDaemon(
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
   };
+  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), outsideText, ledger };
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel
-      ? createBrainProvider({ modelClient: opts.brainModel, memoryActionPort, connectorToolPort: connectorManager, engineToolPort, ledger })
-      : buildInjector(env, { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, ledger }));
+      ? createBrainProvider({ modelClient: opts.brainModel, ...brainDeps })
+      : buildInjector(env, brainDeps));
   const trace = opts.trace ?? new TurnTrace({ dataDir });
   const providerModel = new WeakMap<AgentProvider, string | null>();
   const describeBrain = (p: AgentProvider): string | null => {
@@ -217,6 +226,7 @@ export function startDaemon(
   const engineModels = new EngineModelLibrary({ server: modelServer, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
   const settingsDeps = {
     settings: settingsStore,
+    rules: ruleBook,
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),

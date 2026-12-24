@@ -12,7 +12,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS } from "./widgets/events.js";
+import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS } from "./widgets/events.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
 import { parseRestartOutcome, renderStatus } from "./widgets/status.js";
@@ -49,6 +49,9 @@ import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type P
 import { renderProactiveCard } from "./proactive/card.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
+import { RuleNotice } from "@agentic/contracts";
+import { answerRule } from "./rules/api.js";
+import { createRuleNotes } from "./rules/notes.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 
@@ -152,7 +155,7 @@ function resizeToContent(): void {
     const HOST_SHELL_PX = 24;
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
-    const stripPx = strip.hidden ? 0 : Math.ceil(strip.getBoundingClientRect().height) + 8;
+    const stripPx = (strip.hidden ? 0 : Math.ceil(strip.getBoundingClientRect().height) + 8) + Math.ceil(requireEl("rule-notes-root").getBoundingClientRect().height);
 
     let fullContent: number;
     if (contentEl !== null) {
@@ -172,6 +175,26 @@ function resizeToContent(): void {
     }
   });
 }
+
+background(listen(EV_CLEAR, () => {
+  if (currentMode === "onboarding") return;
+  clearContent();
+  content.replaceChildren();
+  currentMode = undefined;
+  presenceEvent({ type: "settled" });
+  resizeToContent();
+}), "widget");
+
+const ruleNotes = createRuleNotes({
+  answer: async (body) => answerRule(await connectorsDeps(), body),
+  onChange: resizeToContent,
+  onEmpty: () => background(emitTo("main", EV_RULE_NOTES_GONE, { onboarding: currentMode === "onboarding" }), "widget"),
+});
+requireEl("rule-notes-root").append(ruleNotes.element);
+background(listen<{ notices?: unknown }>(EV_RULE_NOTES, (event) => {
+  const parsed = RuleNotice.array().safeParse(event.payload?.notices);
+  if (parsed.success) ruleNotes.add(parsed.data);
+}), "widget");
 
 background(listen<{ picker: ColorPickerPrimitive }>(EV_SHOW, (event) => {
   finishOnboardingIfOpen();

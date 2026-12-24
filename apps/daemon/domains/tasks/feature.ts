@@ -3,7 +3,7 @@ import { background, realPath, type Database, type HttpSurfaceBinding, type Sand
 import type { TaskConnectors } from "../connectors/index.js";
 import type { ModelClient, ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
-import type { EngineToolPort } from "../providers/index.js";
+import { type EngineToolPort, renderRules } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { BypassDoor } from "./bypass-door.js";
 import { visibleText } from "./card.js";
@@ -35,6 +35,7 @@ export interface TasksDeps {
   db: Database;
   home: string;
   dataDir: string;
+  rules: () => readonly string[];
   mode: () => TaskMode;
   saveMode: ModeRouteDeps["save"];
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
@@ -129,7 +130,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     toolAway: (name) => deps.connectors.away(name),
     serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
-    system: (task) => taskPrompt(now(), hidden.get(task.id)),
+    system: (task) => taskPrompt(now(), renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
     onChange: tell,

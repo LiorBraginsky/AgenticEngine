@@ -6,6 +6,7 @@ import { editFact, forgetFact } from "../../../../apps/overlay/src/memory/memory
 import { runMemoryCheck } from "../../../../apps/overlay/src/memory-liveness.js";
 import { fetchOutbox, fetchProactiveStatus, postCardEvent, restoreTrigger, unmuteToday } from "../../../../apps/overlay/src/proactive/api.js";
 import { createRitualsApi } from "../../../../apps/overlay/src/rituals/api.js";
+import { answerRule, editRule, loadRules } from "../../../../apps/overlay/src/rules/api.js";
 import * as settings from "../../../../apps/overlay/src/settings/api.js";
 
 const BASE = "http://127.0.0.1:4321";
@@ -74,6 +75,9 @@ const CASES: Case[] = [
     today: (f) => settings.removeVoiceModel(sdeps(f), "kokoro-en"),
     viaClient: (c) => c.send("settings.voice-models-remove", { body: { model: "kokoro-en" } }),
   },
+  { name: "rules", kind: "settings", today: (f) => loadRules(sdeps(f)), viaClient: (c) => c.send("settings.rules") },
+  { name: "rule card answer", kind: "settings", today: (f) => answerRule(sdeps(f), { id: UUID, answer: "remove" }), viaClient: (c) => c.send("settings.rules-answer", { body: { id: UUID, answer: "remove" } }) },
+  { name: "rule edit", kind: "settings", today: (f) => editRule(sdeps(f), { rule: "a", text: null }), viaClient: (c) => c.send("settings.rules-edit", { body: { rule: "a", text: null } }) },
   { name: "turns", kind: "settings", today: (f) => settings.loadTurns(sdeps(f)), viaClient: (c) => c.send("settings.turns") },
   {
     name: "outbox with epoch",

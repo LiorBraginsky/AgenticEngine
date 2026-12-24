@@ -7,6 +7,7 @@ export const EV_TEXT_DISMISS = "text-dismiss";
 export const EV_SHOW_LOADER = "show-loader";
 export const EV_SHOW_STATUS = "show-status";
 export const EV_SHOW_APP = "show-app";
+export const EV_WIDGET_MOVED = "widget-moved";
 export const EV_CLEAR = "clear-content";
 export const EV_RULE_NOTES = "rule-notes";
 export const EV_RULE_NOTES_GONE = "rule-notes-gone";

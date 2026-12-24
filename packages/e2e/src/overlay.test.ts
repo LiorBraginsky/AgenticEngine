@@ -146,16 +146,14 @@ describe("settings: keyboard shortcuts", () => {
     await e.shot(s, "settings-shortcut-recorded");
   }, T);
 
-  test("Talk as the main way keeps the command-window shortcut (no lock-out)", async () => {
-    const e = await start();
+  test("with Talk stored as the main way, both shortcuts are shown and the command window's is in use (no lock-out)", async () => {
+    const e = await start({ settings: { version: 1, usage: "voice" } });
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
-    await s.locator('select[name="usage"]').selectOption("voice");
-    await waitFor("usage saved", () => settingsJson(e).usage === "voice" || undefined);
-    await waitFor("the Talk view", async () => (await s.locator('select[name="usage"]').inputValue()) === "voice" || undefined);
-    await s.locator('[data-hotkey="palette"]').waitFor();
+    await s.locator('[data-hotkey="voice"]').waitFor();
     expect(await s.locator('[data-hotkey="palette"]').isEnabled()).toBe(true);
     expect(await s.locator('[data-hotkey-off="palette"]').count()).toBe(0);
+    expect(await s.locator('select[name="usage"]').count()).toBe(0);
     await e.shot(s, "settings-voice-only");
   }, T);
 });
@@ -202,7 +200,12 @@ describe("onboarding: main way (ONB-04)", () => {
     await widget.locator(".ob-next").click();
     await widget.getByText("How will you mostly use me?").waitFor();
     expect(await widget.locator(".ob-way").count()).toBe(2);
+    const keys = (): Promise<string[]> => widget.locator(".ob-key").allInnerTexts();
+    const before = await keys();
     await widget.locator('.ob-mode[data-usage="voice"]').click();
+    await widget.locator('.ob-mode[data-usage="voice"][aria-checked="true"]').waitFor();
+    expect(await keys()).toEqual(before);
+    await e.shot(widget, "onboarding-talk-picked");
     await widget.locator('.ob-key[data-hotkey="voice"]').click();
     await widget.evaluate(() => {
       const g = globalThis as unknown as { document: { body: { dispatchEvent(e: unknown): boolean } }; KeyboardEvent: new (t: string, i: object) => unknown };
@@ -217,7 +220,7 @@ describe("onboarding: main way (ONB-04)", () => {
       return s.usage === "voice" && s.hotkeys?.voice === "Alt+J" ? s : undefined;
     });
     expect(saved.voice?.enabled).toBe(true);
-    expect(saved.hotkeys?.palette).toBe("Alt+Shift+Space");
+    expect(saved.hotkeys?.palette).toBe("CommandOrControl+Shift+Space");
     await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length > applied || undefined);
     expect(main.isClosed()).toBe(false);
   }, T);

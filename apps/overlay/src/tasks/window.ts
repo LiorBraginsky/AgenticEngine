@@ -183,6 +183,7 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
     const mode = reply?.mode ?? "auto";
     offered.add(key);
     const view = desk.view(task, mode);
+    view.settle();
     screen = { kind: "card", taskId: task.id, key, mode, view };
     painted = "";
     paint(view.el, view.foot);

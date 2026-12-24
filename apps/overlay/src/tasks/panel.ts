@@ -82,7 +82,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
   let latest = 0;
   let painted = "";
   let cardShown: DeskCard | undefined;
-  let sending = false;
+  const sending = new Set<string>();
   let revealed: string | undefined;
   let added = "";
   let events: PanelEvents = { moved: () => {}, gone: () => {}, focusLost: () => {}, say: () => {}, escape: () => {}, chose: () => {} };
@@ -225,6 +225,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     keepEqual(extra, [note === undefined ? null : el("p", "tk-said", [note]), choices === undefined ? null : choiceBox(task.id, choices)]);
     if (opening) scroller.replaceChildren(article, extra);
     const newCard = card !== undefined && card !== cardShown;
+    if (newCard) card.settle();
     cardShown = card;
     const nowAdded = extra.textContent ?? "";
     if (box !== undefined && newCard) box.scrollIntoView?.({ block: box.offsetHeight > scroller.clientHeight ? "start" : "nearest" });
@@ -298,6 +299,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (list.kind === "ok") reply = list.reply;
     if (one?.kind === "ok") thread = one.reply;
     if (one?.kind === "gone") return openThread(undefined);
+    if (thread?.task.status !== "failed") choices = undefined;
     const lost = list.kind === "unreachable" || one?.kind === "unreachable";
     if (lost) note = NOT_REACHED;
     else if (note === NOT_REACHED) note = undefined;
@@ -367,16 +369,16 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
         return false;
       }
       const said = text.trim();
-      if (said === "" || sending) return false;
+      if (said === "" || sending.has(taskId)) return false;
       if (said.length > TASK_MESSAGE_MAX_CHARS) {
         note = TOO_LONG;
         paint();
         return false;
       }
       const id = taskId;
-      sending = true;
+      sending.add(id);
       const sent = await api.message(id, said);
-      sending = false;
+      sending.delete(id);
       if (taskId === id) {
         note = sent ? undefined : NOT_SENT;
         paint();

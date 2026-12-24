@@ -19,6 +19,7 @@ async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewR
     set: (next: TaskRow[]) => { t.load = { kind: "ok", reply: { mode: "auto", tasks: next } }; },
     calls: [] as unknown[],
     works: true,
+    onTheWay: undefined as Promise<void> | undefined,
     answer: { kind: "ok", task: task(1) } as AnswerResult,
     ais: [] as AiChoice[],
     events: [] as string[],
@@ -44,7 +45,7 @@ async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewR
       },
       answer: async (id: string, a: TaskAnswerRequest) => { t.calls.push(["answer", id, a]); return t.answer; },
       stop: (id) => act("stop", id),
-      message: (id, text) => act("message", id, text),
+      message: async (id, text) => { const worked = act("message", id, text); await t.onTheWay; return worked; },
       resume: (id, model) => act("continue", id, model),
     },
     folded: foldedGroups({ getItem: () => t.saved, setItem: (_, v) => { t.saved = v; } }),
@@ -95,6 +96,47 @@ test("a message is not sent twice while the first one is on its way", async () =
   const { t, panel } = await opened([task(1)], idOf(1));
   expect(await Promise.all([panel.enter("once"), panel.enter("once")])).toEqual([true, false]);
   expect(t.calls).toHaveLength(1);
+});
+
+test("a card that left the thread and came back unchanged is quiet for half a second again", async () => {
+  const { t } = await opened([asking(1)], idOf(1));
+  t.at += SETTLE_MS;
+  t.set([task(1, { status: "stopped" })]);
+  await t.poll();
+  t.set([asking(1)]);
+  await t.poll();
+  await t.press("Allow once");
+  expect(t.calls).toHaveLength(0);
+  t.at += SETTLE_MS;
+  await t.press("Allow once");
+  expect(t.calls).toHaveLength(1);
+});
+
+test("a message to one task does not hold back a message to another", async () => {
+  const { t, panel } = await opened([task(1), task(2)], idOf(1));
+  let arrive: (() => void) | undefined;
+  t.onTheWay = new Promise((resolve) => { arrive = resolve; });
+  const first = panel.enter("one");
+  t.onTheWay = undefined;
+  panel.back();
+  panel.move(1);
+  await panel.enter("");
+  expect(panel.chosen()).toBe(idOf(2));
+  expect(await panel.enter("two")).toBe(true);
+  arrive?.();
+  expect(await first).toBe(true);
+  expect(t.calls).toStrictEqual([["message", idOf(1), "one"], ["message", idOf(2), "two"]]);
+});
+
+test("the choice of another AI goes away when the task works again", async () => {
+  const failed = task(1, { status: "failed", reason: "credit" });
+  const { t } = await opened([failed], idOf(1));
+  t.ais = [{ label: "Other AI", ref: "other:ai" }] as unknown as AiChoice[];
+  await t.press("Try another AI");
+  expect(t.text()).toContain("Other AI");
+  t.set([task(1)]);
+  await t.poll();
+  expect(t.text()).not.toContain("Other AI");
 });
 
 test("the card in the thread answers with its hash, after half a second, and tells the small window", async () => {

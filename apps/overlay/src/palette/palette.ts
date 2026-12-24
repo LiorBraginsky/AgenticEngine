@@ -527,7 +527,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       input.select();
       background(feedView.refresh({ reread: true }), "palette/palette");
       if (view === "tasks") tasks?.resume();
-      else if (tasks) background(tasks.check().then(() => { if (view === "root") renderList(); }), "palette/palette");
+      else if (tasks) { const before = tasks.on(); background(tasks.check().then((on) => { if (on !== before && view === "root") renderList(); }), "palette/palette"); }
     },
     hidden(): void {
       if (memoryOnScreen) memory?.pause();

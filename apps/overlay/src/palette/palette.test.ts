@@ -546,6 +546,21 @@ test("words typed for a task never end up in the conversation when a question fa
   expect(asked).toEqual([]);
 });
 
+test("bringing the palette up rebuilds its rows only when tasks were turned on or off", async () => {
+  let known = false;
+  let real = false;
+  const panel: TasksPanel = { ...tasksPanel(false).panel, on: () => known, check: async () => (known = real) };
+  const { p, ids } = setup({ tasks: { panel, showSmallWindow: () => {} } });
+  const row = p.root.querySelector(".pl-item");
+  const focus = async (): Promise<void> => { p.focus(); for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  await focus();
+  expect(row?.isConnected).toBe(true);
+  real = true;
+  await focus();
+  expect(ids()).toContain("tasks");
+  expect(row?.isConnected).toBe(false);
+});
+
 test("the chosen row of the list is told to a screen reader", () => {
   const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {} } });
   p.openTasks();

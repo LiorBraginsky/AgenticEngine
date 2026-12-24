@@ -71,6 +71,7 @@ export interface CornerOrb {
   hide(): void;
   standIn(spot: Promise<OrbSpot | null>): Promise<void>;
   standDown(): void;
+  follow(spot: OrbSpot): void;
   setState(state: PresenceState): void;
   pose(): Promise<OrbPose | undefined>;
   readonly visible: boolean;
@@ -158,6 +159,11 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       wanted = false;
       held = undefined;
       hideNow();
+    },
+    follow(spot) {
+      if (!visible || place !== "above") return;
+      const at = windowAt(spot.centre);
+      background(deps.moveTo(at.x, at.y), "palette/corner-orb");
     },
     pose: () => (onScreen ? deps.pose() : Promise.resolve(undefined)),
     setState(next) {

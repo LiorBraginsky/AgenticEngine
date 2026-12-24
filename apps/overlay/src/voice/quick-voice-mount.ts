@@ -13,7 +13,6 @@ import { glideWindow, type Point } from "./window-glide.js";
 import {
   companionMenu,
   companionOnScreen,
-  companionRect,
   companionSize,
   companionStep,
   tuckedRect,
@@ -97,6 +96,7 @@ export interface QuickVoice {
   replace(): void;
   open(): void;
   summon(): void;
+  paletteDropped(at: Point): void;
   paletteHidden(): void;
 }
 
@@ -142,6 +142,10 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let cmode: CompanionMode = "off";
   let summonGen = 0;
   let lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopLinger = (): void => {
+    clearTimeout(lingerTimer);
+    lingerTimer = undefined;
+  };
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => {
     void serial(job).catch(() => {});
@@ -167,10 +171,15 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     await win.setSize(new LogicalSize(size.width, size.height));
     if (at !== null) await win.setPosition(new LogicalPosition(Math.round(at.x), Math.round(at.y)));
   };
+  let dropped: { on: Monitor; at: Point } | null = null;
+  const placePalette = (m: Monitor | null): Promise<void> => {
+    dropped = null;
+    return place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
+  };
   const toPalette = async (m: Monitor | null): Promise<void> => {
     companion.el.hidden = true;
     try {
-      await place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
+      await placePalette(m);
     } finally {
       await setLayoutTo("palette");
     }
@@ -205,7 +214,8 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const spotOnScreen = async (on: Promise<Monitor | null>): Promise<OrbSpot | null> => {
     const m = await on;
     if (m === null || cmode !== "parked") return null;
-    const p = { ...centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT), width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
+    const at = dropped !== null && sameMonitor(dropped.on, m) ? dropped.at : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+    const p = { ...at, width: PALETTE_WIDTH, height: PALETTE_HEIGHT };
     if (home !== null && !sameMonitor(m, home)) {
       home = m;
       abovePalette = true;
@@ -233,8 +243,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const crun = (effect: CompanionEffect, from: CompanionMode, by: CompanionInput["type"]): void => {
     switch (effect) {
       case "show":
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         opts.onCollapsed();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
@@ -243,10 +252,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const fresh = from === "off" || home === null || (here !== null && !sameMonitor(here, home));
           if (fresh) home = here;
           const size = companionSize(companion.bubble);
-          if (fresh && home !== null) {
-            const r = companionRect(home, opts.pill(), companion.bubble);
-            cplaced = { x: r.x, y: r.y };
-          }
+          if (fresh && home !== null) cplaced = placesOn(home, opts.pill()).out;
           const edge = !fresh && (from === "tucked" || from === "parked") ? ctucked : null;
           ctucked = null;
           companion.setTucked(null);
@@ -269,8 +275,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         opts.voice()?.stop();
         return;
       case "tuck":
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         queue(async () => {
           if (cmode !== "tucked") return;
           home ??= await currentMonitor();
@@ -305,8 +310,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         opts.voice()?.hush();
         return;
       case "hide": {
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         const gen = summonGen;
         queue(async () => {
           if (gen === summonGen) {
@@ -321,8 +325,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         return;
       }
       case "expand-palette":
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         {
           const on = activeMonitor();
           abovePalette = false;
@@ -380,8 +383,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const run = (effect: QuickVoiceEffect): void => {
     switch (effect) {
       case "show-pill":
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         opts.onCollapsed();
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         queue(async () => {
@@ -392,8 +394,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const fallback = { x: 0, y: 0, ...pillRectSize(pref.style) };
           const r = m !== null ? pillRect(m, pref) : fallback;
           placed = { x: r.x, y: r.y };
-          await win.setSize(new LogicalSize(r.width, r.height));
-          if (m !== null) await win.setPosition(new LogicalPosition(r.x, r.y));
+          await place(r, m === null ? null : r);
           await win.show();
         });
         return;
@@ -413,12 +414,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         queue(async () => {
           if (gen === summonGen) await win.hide();
           setLayout(false);
-          const m = await currentMonitor();
-          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
-          if (m !== null) {
-            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
-            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
-          }
+          await placePalette(await currentMonitor());
         });
         return;
       }
@@ -429,16 +425,11 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         }, ERROR_LINGER_MS);
         return;
       case "expand-palette":
-        if (lingerTimer !== undefined) clearTimeout(lingerTimer);
-        lingerTimer = undefined;
+        stopLinger();
         queue(async () => {
           const m = await activeMonitor();
           setLayout(false);
-          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
-          if (m !== null) {
-            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
-            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
-          }
+          await placePalette(m);
           opts.onExpanded();
         });
         return;
@@ -510,6 +501,25 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     step({ type: "palette-summoned" });
     cstep({ type: "palette-summoned" });
   };
+  const replaceOn = (where: () => Promise<Monitor | null>): void => {
+    queue(async () => {
+      if (cmode === "shown" || cmode === "closing") {
+        const m = (await where()) ?? home;
+        if (m === null) return;
+        home = m;
+        cplaced = placesOn(m, opts.pill()).out;
+        await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
+        return;
+      }
+      const m = await where();
+      if (m === null || pill.hidden) return;
+      const pref = opts.pill();
+      pill.dataset["style"] = pref.style;
+      const r = pillRect(m, pref);
+      placed = { x: r.x, y: r.y };
+      await place(r, r);
+    });
+  };
   background(listen(EV_PANEL_SHOWN, summon), "voice/quick-voice-mount");
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (mode !== "off" || cmode === "shown" || cmode === "closing")) {
@@ -555,33 +565,22 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
     open() {
       if (mode !== "pill" && cmode !== "shown") hotkey();
+      else replaceOn(activeMonitor);
     },
     summon,
+    paletteDropped(at) {
+      const on = activeMonitor();
+      const spot = serial(async () => {
+        dropped = await on.then((m) => m && { on: m, at });
+        return spotOnScreen(on);
+      });
+      if (cmode === "parked") background(opts.orb?.standIn(spot), "voice/quick-voice-mount");
+    },
     paletteHidden() {
+      dropped = null;
       cstep({ type: "palette-hidden" });
     },
-    replace() {
-      queue(async () => {
-        if (cmode === "shown" || cmode === "closing") {
-          const m = (await currentMonitor()) ?? home;
-          if (m === null) return;
-          home = m;
-          const r = companionRect(m, opts.pill(), companion.bubble);
-          cplaced = { x: r.x, y: r.y };
-          await win.setPosition(new LogicalPosition(r.x, r.y));
-          return;
-        }
-        if (pill.hidden) return;
-        const m = await currentMonitor();
-        if (m === null || pill.hidden) return;
-        const pref = opts.pill();
-        pill.dataset["style"] = pref.style;
-        const r = pillRect(m, pref);
-        placed = { x: r.x, y: r.y };
-        await win.setSize(new LogicalSize(r.width, r.height));
-        await win.setPosition(new LogicalPosition(r.x, r.y));
-      });
-    },
+    replace: () => replaceOn(currentMonitor),
     get isOut() {
       return mode !== "off" || companionOut();
     },

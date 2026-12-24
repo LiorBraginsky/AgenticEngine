@@ -166,7 +166,7 @@ test("claudeCode.folder: absent in an older file → null; absolute path ok; rel
 
 test("the mode of tasks is Auto by default, and an unknown one reads as Manual without losing the other settings", () => {
   expect(defaultSettings().tasks).toStrictEqual({ mode: "auto" });
-  for (const tasks of [{ mode: "bypass" }, { mode: 7 }, "x", null, []]) {
+  for (const tasks of [{ mode: "all" }, { mode: 7 }, "x", null, []]) {
     const r = parseSettings({ tasks, usage: "voice" });
     expect(r.ok && [r.value.usage, r.value.tasks]).toStrictEqual(["voice", { mode: "manual" }]);
   }

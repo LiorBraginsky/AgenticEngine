@@ -87,7 +87,10 @@ export type TaskStepLine = z.infer<typeof TaskStepLine>;
 export const TaskViewReply = z.object({ task: TaskRow, result: z.string().nullable(), steps: z.array(TaskStepLine), sources: z.array(z.string()).optional() });
 export type TaskViewReply = z.infer<typeof TaskViewReply>;
 
-export const TaskModeRequest = z.strictObject({ mode: z.enum(["manual", "auto"]) });
+export const TaskModeRequest = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.enum(["manual", "auto"]) }),
+  z.strictObject({ mode: z.literal("bypass"), confirm: z.literal(true) }),
+]);
 export type TaskModeRequest = z.infer<typeof TaskModeRequest>;
 export const TaskModeReply = z.object({ mode: z.enum(TASK_MODES), allowedFolders: z.number().int().nonnegative() });
 export type TaskModeReply = z.infer<typeof TaskModeReply>;

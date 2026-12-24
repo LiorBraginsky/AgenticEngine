@@ -260,6 +260,7 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
+    tasks?.modeChanged();
     const chosen = newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {
       for (const id of chosen) voiceModels.request(id);

@@ -30,6 +30,6 @@ Please report it privately through GitHub's private vulnerability reporting on t
   Tasks open only https addresses from the person's words, search results and pages they read (5 such links after private data);
   private addresses are refused, also on redirects. Open: the model's provider sees what a task reads, and changes have no copy.
 - A task's commands start only through the kernel's macOS sandbox door, which opens the allowed folder, a temporary home and system tools, and the internet
-  (port 443, any address) only after a yes for that folder. If its check at start fails, commands are refused. Known limits: ADR-0027.
+  (port 443, any address) only after a yes for that folder. A task that starts a server gets one free port of this Mac for it. If its check at start fails, commands are refused. Known limits: ADR-0027.
 - Tests cannot start `security`, so they never reach the real Keychain. The guard does not
   recognise a program name known only at run time (a shell variable, a renamed copy).

@@ -451,7 +451,10 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     e.handlers.set("plugin:window|cursor_position", () => ({ x: 700, y: 400 }));
     await main.mouse.move(from.x, from.y);
+    const read = e.callsOf("plugin:window|cursor_position").length;
     await main.mouse.down();
+    await waitFor("the pointer read at the press", () => e.callsOf("plugin:window|cursor_position").length > read || undefined);
+    await settled(main);
     e.handlers.set("plugin:window|cursor_position", () => ({ x: 700 + by.x, y: 400 + by.y }));
     await main.mouse.move(from.x + by.x, from.y + by.y, { steps: 4 });
     await main.mouse.up();

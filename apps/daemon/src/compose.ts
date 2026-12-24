@@ -186,7 +186,7 @@ export function startDaemon(
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env, ledger }));
   const hook = new ConsolidationHook(store);
-  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner);
+  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on");
   const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
 
   const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
@@ -258,6 +258,9 @@ export function startDaemon(
 
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
+  const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
+    if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
+  });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
     const chosen = newlyChosenModels(next, prev);
@@ -338,6 +341,7 @@ export function startDaemon(
     idleConsolidator.stop();
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();
+    unsubscribeFacts();
     const tasksDone = tasks?.stop();
     unsubscribeSettings();
     toolDetector?.stop();

@@ -237,6 +237,58 @@ describe("onboarding: main way (ONB-04)", () => {
   }, T);
 });
 
+describe("what Engine remembers: two switches, off until the person turns them on", () => {
+  const memoryOf = (e: Engine): { facts: string | null; summaries: string | null } | undefined =>
+    (settingsJson(e) as { memory?: { facts: string | null; summaries: string | null } }).memory;
+  const onboarded = `localStorage.setItem("engine.ui.onboarded", "1")`;
+
+  test("the onboarding step saves what was picked there; Settings shows it and changes one switch only", async () => {
+    const e = await start();
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    for (let i = 0; i < 5; i += 1) await widget.locator(".ob-next").click();
+    await widget.getByText("What should Engine remember?").waitFor();
+    expect(await widget.locator(".ds-switch:checked").count()).toBe(0);
+    await e.shot(widget, "onboarding-memory");
+    await widget.locator('input[name="memory-facts"]').check();
+    await widget.locator(".ob-next").click();
+    await widget.locator(".ob-next").click();
+    expect(await waitFor("the answers saved by main", () => (memoryOf(e)?.facts ? memoryOf(e) : undefined))).toMatchObject({ facts: "on", summaries: "off" });
+
+    const settings = await e.open("settings", "settings.html");
+    await tab(settings, "Privacy");
+    expect(await settings.locator('input[name="memory-facts"]').isChecked()).toBe(true);
+    await settings.locator('input[name="memory-summaries"]').check();
+    await e.shot(settings, "settings-memory");
+    expect(await waitFor("the second switch saved", () => (memoryOf(e)?.summaries === "on" ? memoryOf(e) : undefined))).toMatchObject({ facts: "on", summaries: "on" });
+  }, T);
+
+  test("a person who already uses Engine is asked once, and the answer opens nothing else", async () => {
+    const e = await start({ memoryQuestion: true, initScripts: [onboarded] });
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.getByText("What should Engine remember?").waitFor();
+    await e.shot(widget, "memory-asked-once");
+    await widget.locator('input[name="memory-summaries"]').check();
+    await widget.locator(".ob-next").click();
+    expect(await waitFor("the answer saved by main", () => (memoryOf(e)?.summaries ? memoryOf(e) : undefined))).toMatchObject({ facts: "off", summaries: "on" });
+    expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "onboarding-done")).toBe(false);
+  }, T);
+
+  test("Skip saves no answer, and the question is marked as asked", async () => {
+    const e = await start({ memoryQuestion: true, initScripts: [onboarded] });
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await widget.locator(".ob-skip").click();
+    await waitFor("the card gone", () => e.callsOf("plugin:window|hide").some((c) => c.from === "widget") || undefined);
+    expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "usage-chosen")).toBe(false);
+    expect(await widget.evaluate(() => (globalThis as unknown as { localStorage: Storage }).localStorage.getItem("engine.ui.memory-asked"))).toBe("1");
+    await widget.reload();
+    await settled(widget);
+    expect(await widget.locator(".onboarding-card").count()).toBe(0);
+  }, T);
+});
+
 describe("background failures", () => {
   const REFUSE_ONE_LISTEN = `(() => {
     const shell = window.__TAURI_INTERNALS__;

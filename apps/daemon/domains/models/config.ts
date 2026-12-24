@@ -2,10 +2,9 @@ import { hostEnv } from "@agentic/kernel";
 import type { ModelRef, ModelRole } from "./types.js";
 import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/index.js";
 
-export const DEFAULT_ROLE_MODELS: Readonly<Record<ModelRole, ModelRef>> = {
+export const DEFAULT_ROLE_MODELS: Readonly<Record<Exclude<ModelRole, "memory">, ModelRef>> = {
   brain: { provider: "anthropic", model: "claude-sonnet-5-5" },
   fast: { provider: "anthropic", model: "claude-haiku-5-5" },
-  memory: { provider: "anthropic", model: "claude-haiku-5-5" },
 };
 
 export const SUPPORTED_PROVIDERS = ["anthropic", "openai", "openai-compat", "google", "chatgpt"] as const;
@@ -162,13 +161,14 @@ export function _resetConfigErrorLog(): void {
   loggedConfigErrors.clear();
 }
 
-function defaultTarget(role: ModelRole): RoleTarget {
+function defaultTarget(role: ModelRole, env: Record<string, string | undefined>): RoleTarget {
+  if (role === "memory") return roleTarget("brain", env);
   return { ref: DEFAULT_ROLE_MODELS[role], secret: "ANTHROPIC_API_KEY", tools: true };
 }
 
 export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = hostEnv()): RoleTarget {
   const raw = env[ENV_VAR[role]];
-  if (raw === undefined || raw === "") return defaultTarget(role);
+  if (raw === undefined || raw === "") return defaultTarget(role, env);
   const fail = (detail: string): RoleTarget => {
     const configError = `${ENV_VAR[role]} is invalid: ${detail}`;
     const line = `[models] ${configError}; the ${role} role is off until it is fixed`;

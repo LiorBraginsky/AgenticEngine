@@ -11,7 +11,7 @@ function makeHost(): HTMLElement {
 }
 const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
 const step = (host: HTMLElement): string | null => host.querySelector(".onboarding-card")!.getAttribute("data-step");
-const ONBOARDING_STEPS = 5;
+const ONBOARDING_STEPS = 6;
 const init = { presence: DEFAULT_PRESENCE, usage: "both" as const, hotkeys: { ...DEFAULT_HOTKEYS } };
 const voice: VoiceChoice = { languages: ["en"], voices: {} };
 const ways = (host: HTMLElement): [string, string, boolean][] =>
@@ -26,11 +26,11 @@ const press = (host: HTMLElement, id: string, init: KeyboardEventInit): void => 
   host.querySelector(`.ob-key[data-hotkey="${id}"]`)!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 };
 
-test("five steps: hello, mode, language, look, think; Continue walks them and Start finishes", () => {
+test("six steps: hello, mode, language, look, memory, think; Continue walks them and Start finishes", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, init, { onDone: (r) => { done = r; } });
-  expect(host.querySelectorAll(".ob-dot").length).toBe(5);
+  expect(host.querySelectorAll(".ob-dot").length).toBe(6);
   expect(step(host)).toBe("0");
   expect(host.querySelector(".ob-back")).toBeNull();
   expect(host.querySelector(".ob-next")!.textContent).toBe("Continue");
@@ -48,9 +48,12 @@ test("five steps: hello, mode, language, look, think; Continue walks them and St
   expect(host.textContent).toContain("You can change this later in Settings.");
   click(host, ".ob-next");
   expect(step(host)).toBe("4");
+  expect(host.querySelector(".ob-title")!.textContent).toBe("What should Engine remember?");
+  click(host, ".ob-next");
+  expect(step(host)).toBe("5");
   expect(host.querySelector(".ob-next")!.textContent).toBe("Start");
   click(host, ".ob-next");
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE, voice });
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, voice, memory: { confirmed: true } });
 });
 
 test("Continue never writes a main way: only a click is a pick", () => {
@@ -62,7 +65,7 @@ test("Continue never writes a main way: only a click is a pick", () => {
   h.setSettings({ usage: "both" });
   expect(checked(host, "keyboard")).toBe("true");
   for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
-  expect(done).toEqual({ pref: DEFAULT_PRESENCE, voice });
+  expect(done).toEqual({ pref: DEFAULT_PRESENCE, voice, memory: { confirmed: true } });
 });
 
 test("Skip before or on the main-way step reports nothing", () => {
@@ -243,9 +246,8 @@ test("look step: pick a presence, preview follows, Start saves it", () => {
   click(host, '.ob-choice[data-choice="voice-only"]');
   expect(previews).toEqual([{ mode: "voice-only", character: "ember" }]);
   expect(host.querySelector('.ob-choice[data-choice="voice-only"]')!.getAttribute("aria-checked")).toBe("true");
-  click(host, ".ob-next");
-  click(host, ".ob-next");
-  expect(done).toEqual({ pref: { mode: "voice-only", character: "ember" }, voice });
+  for (let i = 3; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  expect(done).toEqual({ pref: { mode: "voice-only", character: "ember" }, voice, memory: { confirmed: true } });
 });
 
 test("voice-only presence keeps the earlier character choice for later", () => {
@@ -368,7 +370,7 @@ test("the cards keep their text whatever is picked (no note that comes and goes)
 });
 
 test("the last step says what Start opens and which shortcut brings the main way back", () => {
-  const last = (host: HTMLElement): void => { for (let i = 0; i < 4; i++) click(host, ".ob-next"); };
+  const last = (host: HTMLElement): void => { for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next"); };
   const hint = (host: HTMLElement): [string, string] => {
     const p = host.querySelector<HTMLElement>(".ob-open")!;
     return [p.dataset["usage"] ?? "", [...p.querySelectorAll(".ds-key")].map((k) => k.textContent).join("")];
@@ -383,7 +385,7 @@ test("the last step says what Start opens and which shortcut brings the main way
   renderOnboarding(talkHost, init, { onDone: () => {} });
   click(talkHost, ".ob-next");
   click(talkHost, '.ob-mode[data-usage="voice"]');
-  for (let i = 0; i < 3; i++) click(talkHost, ".ob-next");
+  for (let i = 2; i < ONBOARDING_STEPS; i++) click(talkHost, ".ob-next");
   expect(hint(talkHost)).toEqual(["voice", "⌘⇧Space"]);
   expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
 

@@ -56,9 +56,9 @@ const click = async (sel: string): Promise<void> => {
   await flush();
 };
 
-test("with the Engine's address there are six steps and the fourth asks who thinks", async () => {
+test("with the Engine's address there are seven steps and the fourth asks who thinks", async () => {
   await open(fakeEngine().api);
-  expect(host.querySelectorAll(".ob-dot").length).toBe(6);
+  expect(host.querySelectorAll(".ob-dot").length).toBe(7);
   expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("3");
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
   expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "custom"]);

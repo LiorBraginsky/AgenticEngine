@@ -101,6 +101,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .field > * { grid-area: ctl; justify-self: end; max-width: 100%; }
 .field > .field-label { grid-area: label; justify-self: start; font-weight: 400; }
 .field > .hint { grid-area: hint; justify-self: start; }
+.field:not(:has(> .hint)) > .field-label { grid-row: 1 / -1; }
 .card-body > * + *, .role > * + .field, .vm-group + .vm-group { border-top: 0.5px solid var(--ds-line); }
 .tasks-warning:empty { display: none; }
 .tasks-warning { padding: 9px 0; }

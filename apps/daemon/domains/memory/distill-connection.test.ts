@@ -129,10 +129,10 @@ test("a skipped run on the idle path logs exactly one line and keeps the waterma
   expect(store.readThreadDistillState(thread)).toEqual(before);
 });
 
-test("the memory role unset: a sign-in brain is used as is; a brain on the default memory model's vendor keeps that cheaper model", () => {
+test("the memory role unset: the main model does the work, whatever its vendor", () => {
   expect(distillConnection({ AGENTIC_MODEL_BRAIN: "chatgpt:gpt-5" }).connection).toBe("brain");
   expect(distillConnection(LOCAL_BRAIN).connection).toBe("brain");
-  expect(distillConnection({}).connection).toBe("memory");
+  expect(distillConnection({}).connection).toBe("brain");
 });
 
 test("the memory role set with a resolving credential is honoured", () => {

@@ -9,6 +9,7 @@ export const DEFAULT_PRESENCE: PresencePref = { mode: "orb", character: "ember" 
 
 export const PRESENCE_KEY = "engine.ui.presence";
 export const FIRST_RUN_KEY = "engine.ui.onboarded";
+export const MEMORY_ASKED_KEY = "engine.ui.memory-asked";
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -68,4 +69,12 @@ export function isOnboarded(store: KeyValueStore): boolean {
 
 export function markOnboarded(store: KeyValueStore): void {
   store.setItem(FIRST_RUN_KEY, "1");
+}
+
+export function wasMemoryAsked(store: KeyValueStore): boolean {
+  return store.getItem(MEMORY_ASKED_KEY) === "1";
+}
+
+export function markMemoryAsked(store: KeyValueStore): void {
+  store.setItem(MEMORY_ASKED_KEY, "1");
 }

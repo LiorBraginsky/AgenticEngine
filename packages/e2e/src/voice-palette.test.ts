@@ -40,8 +40,9 @@ afterAll(async () => {
   await model.stop(true);
 });
 
-async function talking(): Promise<{ e: Engine; main: Page }> {
+async function talking(opts: { memoryQuestion?: boolean } = {}): Promise<{ e: Engine; main: Page }> {
   engine = await Engine.start({
+    ...opts,
     llmProvider: "llm",
     initScripts: [micShim(), `localStorage.setItem("engine.ui.onboarded", "1")`],
     env: {
@@ -213,4 +214,17 @@ test("a spoken turn that already has a card keeps it: opening the palette before
     first();
     second();
   }
+}, T);
+
+test("a spoken turn answered in the pill leaves the memory question on screen", async () => {
+  const { e, main } = await talking({ memoryQuestion: true });
+  const card = e.context.pages().find((p) => p.url().endsWith("widget.html"))!;
+  await card.getByText("What should Engine remember?").waitFor();
+  const mark = e.calls.length;
+  await say(main);
+  const since = (): typeof e.calls => e.calls.slice(mark);
+  await waitFor("the turn over", () => since().some((c) => c.args["event"] === "presence-event" && (c.args["payload"] as { type?: string }).type === "content-shown") || undefined, 30_000);
+  await settled(main);
+  expect(since().filter((c) => c.cmd === "plugin:window|hide" && c.args["label"] === "widget")).toEqual([]);
+  expect(await card.locator(".onboarding-card").count()).toBe(1);
 }, T);

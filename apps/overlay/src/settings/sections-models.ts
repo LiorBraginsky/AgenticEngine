@@ -13,7 +13,7 @@ const AGENT_LABELS: Record<AgentChoice, string> = {
 
 const ROLE_LABELS: Record<Role, { title: string; hint: string }> = {
   brain: { title: "Brain", hint: "Answers you and uses tools." },
-  memory: { title: "Memory", hint: "Distills what to remember after a conversation." },
+  memory: { title: "Memory", hint: "Remembers in the background, if you turned that on. Uses the Brain unless you pick another." },
   fast: { title: "Fast", hint: "Quick small jobs. Not used yet." },
 };
 
@@ -38,7 +38,7 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
   const parts = parseRef(draft.models[role]);
   const endpoints = Object.keys(draft.endpoints);
   const providerOptions: Option[] = [
-    { value: "", label: "Engine default" },
+    { value: "", label: role === "memory" ? "Same as Brain" : "Engine default" },
     ...view.catalog.providers.map((p) => ({
       value: p.vendor,
       label: p.comingSoon ? `${p.label} (soon)` : p.label,

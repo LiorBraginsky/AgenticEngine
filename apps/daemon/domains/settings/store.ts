@@ -26,7 +26,7 @@ export class SettingsStore {
   private readonly listeners = new Set<SettingsListener>();
   readonly loadError: string | null;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, private readonly now: () => number = Date.now) {
     this.path = join(dataDir, SETTINGS_FILENAME);
     const loaded = SettingsStore.read(this.path);
     this.current = loaded.settings;
@@ -63,6 +63,9 @@ export class SettingsStore {
     }
     const r = parseSettings(input);
     if (!r.ok) return r;
+    const was = this.current.memory;
+    const starts = r.value.memory.summaries === "on" && (was.summaries !== "on" || was.since === null);
+    r.value.memory.since = starts ? this.now() : was.since;
     try {
       writeFileAtomic(this.path, `${JSON.stringify(r.value, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
     } catch (err: unknown) {

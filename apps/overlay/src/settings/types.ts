@@ -7,6 +7,7 @@ export type {
   EngineSettings,
   HotkeyId,
   KeyState,
+  MemorySwitches,
   LocalServerEntry,
   ModelState,
   Permission,

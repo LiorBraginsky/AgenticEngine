@@ -21,6 +21,7 @@ export const SECTION_TAB: Readonly<Record<string, TabId>> = {
   presence: "appearance",
   pill: "appearance",
   look: "appearance",
+  memory: "privacy",
   proactivity: "privacy",
   assistant: "advanced",
   endpoints: "advanced",

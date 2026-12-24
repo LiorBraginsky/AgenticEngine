@@ -1,0 +1,82 @@
+import { expect, test } from "bun:test";
+import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import { memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
+import type { EngineSettings } from "../settings/types.js";
+import { DEFAULT_PRESENCE } from "../presence/prefs.js";
+
+function open(only?: "memory") {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  let done: OnboardingResult | undefined;
+  const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, ...(only ? { only } : {}) }, { onDone: (r) => { done = r; } });
+  const click = (sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
+  const shown = (): boolean[] => [...host.querySelectorAll<HTMLInputElement>(".ds-switch")].map((s) => s.checked);
+  const toMemory = (): void => { for (let i = 0; i < 4; i++) click(".ob-next"); };
+  return { host, handle, click, shown, toMemory, answer: () => done?.memory, saved: (stored: EngineSettings["memory"]) => withMemoryAnswer(stored, done!.memory!) };
+}
+
+test("both switches start off, and Continue is a no to both", () => {
+  const o = open();
+  o.toMemory();
+  expect(o.shown()).toStrictEqual([false, false]);
+  o.click(".ob-next");
+  o.click(".ob-next");
+  expect(o.saved(undefined)).toStrictEqual({ facts: "off", summaries: "off", since: null });
+});
+
+test("one switch leaves the other alone, also after going back", () => {
+  const o = open();
+  o.toMemory();
+  o.click('input[name="memory-facts"]');
+  o.click(".ob-back");
+  o.click(".ob-next");
+  expect(o.shown()).toStrictEqual([true, false]);
+  o.click(".ob-skip");
+  expect(o.answer()).toStrictEqual({ facts: "on" });
+});
+
+test("Skip without touching a switch is no answer", () => {
+  const o = open();
+  o.toMemory();
+  o.click(".ob-skip");
+  expect(o.answer()).toBeUndefined();
+});
+
+test("answers the Engine already has are shown and kept by Continue", () => {
+  const o = open();
+  o.toMemory();
+  o.handle.setSettings({ memory: { facts: null, summaries: "on" } });
+  expect(o.shown()).toStrictEqual([false, true]);
+  o.click(".ob-next");
+  o.click(".ob-next");
+  expect(o.saved({ facts: null, summaries: "on", since: 7 })).toStrictEqual({ facts: "off", summaries: "on", since: 7 });
+});
+
+test("asked on its own it is one step that ends with Done", () => {
+  const o = open("memory");
+  expect(o.host.querySelector(".ob-title")!.textContent).toBe("What should Engine remember?");
+  expect(o.host.querySelectorAll(".ob-dot")).toHaveLength(0);
+  expect(o.host.querySelector(".ob-next")!.textContent).toBe("Done");
+  o.click('input[name="memory-summaries"]');
+  o.click(".ob-next");
+  expect(o.saved({ facts: null, summaries: null, since: null })).toStrictEqual({ facts: "off", summaries: "on", since: null });
+});
+
+test("an answer given in Settings while the card is open stays when the card did not touch it", () => {
+  const o = open("memory");
+  o.handle.setSettings({ memory: { facts: null, summaries: null } });
+  o.click('input[name="memory-summaries"]');
+  o.click(".ob-next");
+  expect(o.saved({ facts: "on", summaries: null, since: null })).toStrictEqual({ facts: "on", summaries: "on", since: null });
+});
+
+test("only on and off are answers", () => {
+  expect(parseMemoryAnswer({ facts: "on", summaries: "later", since: 5 })).toStrictEqual({ facts: "on" });
+  for (const bad of [undefined, null, "on", {}, { facts: true }]) expect(parseMemoryAnswer(bad)).toBeUndefined();
+});
+
+test("a person who answered either question is not asked again", () => {
+  expect(memoryUnanswered({ facts: null, summaries: null })).toBe(true);
+  expect(memoryUnanswered({ facts: "off", summaries: null })).toBe(false);
+  expect(memoryUnanswered(undefined)).toBe(false);
+});

@@ -7,6 +7,7 @@ import { TokenStore } from "@agentic/kernel";
 import type { Envelope } from "@agentic/protocol";
 import { DumbTailProvider, type SessionMessage } from "../domains/memory/index.js";
 import type { AgentProvider, ProviderSessionState } from "../domains/providers/index.js";
+import { turnFactsOn } from "../../../test-setup/facts-on.js";
 
 const ORIGIN = "tauri://localhost";
 const ENV_KEYS = ["AGENTIC_DATA_DIR", "EMBEDDING_PROVIDER"] as const;
@@ -16,6 +17,7 @@ let prevEnv: Record<string, string | undefined>;
 beforeAll(() => {
   prevEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   dataDir = mkdtempSync(join(tmpdir(), "one-conversation-"));
+  turnFactsOn(dataDir);
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.EMBEDDING_PROVIDER = "none";
 });

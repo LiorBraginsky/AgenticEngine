@@ -856,6 +856,14 @@ export class MemoryStore {
     ).run(threadId, marker, marker);
   }
 
+  startDistillingFromNow(): void {
+    this.db.run(
+      `INSERT INTO thread_distill_state (thread_id, marker, distilled_through, distilled_through_turn)
+         SELECT thread_id, 1, 1, MAX(turn_index) FROM messages WHERE true GROUP BY thread_id
+       ON CONFLICT(thread_id) DO UPDATE SET distilled_through = marker, distilled_through_turn = excluded.distilled_through_turn`,
+    );
+  }
+
   readThreadDistillState(threadId: string): ThreadDistillState {
     if (!this._hasDistilledThroughTurnColumn()) {
       const row = this.db.query("SELECT marker, distilled_through FROM thread_distill_state WHERE thread_id = ?").get(threadId) as { marker: number; distilled_through: number } | null;

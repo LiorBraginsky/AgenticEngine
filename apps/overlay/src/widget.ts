@@ -30,13 +30,17 @@ import { mountPresence } from "./presence/render.js";
 import {
   getPresencePref,
   isOnboarded,
+  markMemoryAsked,
   markOnboarded,
   parsePresencePref,
   setPresencePref,
+  wasMemoryAsked,
 } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
 import { createLevelDriver, rafClock } from "./presence/level.js";
+import { EV_IS_ONBOARDING_OPEN, EV_ONBOARDING_OPEN } from "./onboarding/open-state.js";
 import { EV_ONBOARDING_DONE, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { memoryUnanswered } from "./onboarding/memory-step.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
@@ -376,13 +380,14 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 });
 
 function completeOnboarding(): void {
+  emitTo("main", EV_ONBOARDING_OPEN, false).catch(() => {});
   presencePref = setPresencePref(localStorage, presencePref);
   markOnboarded(localStorage);
   presence.setPref(presencePref);
   background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice }).catch(() => {});
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
   }
 }
 
@@ -399,24 +404,36 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys, voice } = r.view.settings;
+    const { usage, hotkeys, voice, memory } = r.view.settings;
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
       ...(hotkeys ? { hotkeys } : {}),
+      ...(memory ? { memory } : {}),
     });
     return;
   }
 }
 
-async function showOnboarding(): Promise<void> {
+async function askAboutMemoryOnce(): Promise<void> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, backoffCeilingMs(attempt - 1, 500, 30_000)));
+    const r = await loadSettings(await connectorsDeps());
+    if (r.kind === "unreachable") continue;
+    if (r.kind !== "ok" || currentMode !== undefined || !memoryUnanswered(r.view.settings.memory)) return;
+    return showOnboarding("memory");
+  }
+}
+
+async function showOnboarding(only?: "memory"): Promise<void> {
   currentMode = "onboarding";
+  emitTo("main", EV_ONBOARDING_OPEN, true).catch(() => {});
   onboarding?.destroy();
   const voiceModels = {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels, thinking: { api: connectorsDeps } }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -425,12 +442,13 @@ async function showOnboarding(): Promise<void> {
       if (currentMode !== "onboarding") return;
       const way: MainWay = onboarding?.result().usage === "voice" ? "voice" : "keyboard";
       completeOnboarding();
+      markMemoryAsked(localStorage);
       currentMode = undefined;
       onboarding?.destroy();
       content.replaceChildren();
       background(getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200)), "widget");
       background(getCurrentWindow().hide(), "widget");
-      emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
+      if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,
     onVoice: (voice) => {
@@ -455,5 +473,10 @@ async function showOnboarding(): Promise<void> {
   await win.show();
 }
 
+background(listen(EV_IS_ONBOARDING_OPEN, () => {
+  if (currentMode === "onboarding") emitTo("main", EV_ONBOARDING_OPEN, true).catch(() => {});
+}), "widget");
+
 renderPresence();
 if (!isOnboarded(localStorage)) background(showOnboarding(), "widget");
+else if (!wasMemoryAsked(localStorage)) background(askAboutMemoryOnce(), "widget");

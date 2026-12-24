@@ -1767,3 +1767,42 @@ test("failed distills do not stop the other closed threads, and the first failur
   expect(ids.map((id) => store.readDistillationEvents(id).map((e) => e.trigger))).toEqual([["distill-failed"], ["distill"], ["distill-failed"], ["distill"]]);
   store.close();
 });
+
+for (const [what, onAgain] of [["off", false], ["off and on again", true]] as const) {
+  test(`facts turned ${what} during a model call: its answer is dropped, and words said meanwhile are never read`, async () => {
+    const { store } = freshStore();
+    const thread = store.createThread();
+    const tail = new DumbTailProvider();
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const read: string[][] = [];
+    const provider: MemoryProvider = {
+      id: "gated",
+      retrieve: (s, t) => tail.retrieve(s, t),
+      distill: async (s, t) => {
+        read.push(s.readNewTailSince(t, s.readThreadDistillState(t).distilled_through_turn).map((m) => m.content));
+        const delta = await tail.distill(s, t);
+        if (read.length > 1) return delta;
+        reached.resolve();
+        await release.promise;
+        return { ...delta, ops: [{ op: "new", fact: "Has a cat", canonical: "has a cat", topics: ["#about-user"] }] };
+      },
+    };
+    let facts = true;
+    const hook = new ConsolidationHook(store);
+    registerDistiller(hook, store, provider, new RuleBasedScanner(), () => facts);
+    store.appendMessages(thread, [{ role: "user", content: "said while on" }], "s1");
+    const run = hook.consolidate([thread]);
+    await reached.promise;
+    facts = false;
+    store.appendMessages(thread, [{ role: "user", content: "said while off" }], "s1");
+    if (onAgain) { facts = true; store.startDistillingFromNow(); }
+    release.resolve();
+    await run;
+    expect(store.fetchCandidates("has a cat")).toHaveLength(0);
+    if (!onAgain) { facts = true; store.startDistillingFromNow(); }
+    store.appendMessages(thread, [{ role: "user", content: "said after" }], "s1");
+    await hook.consolidate([thread]);
+    expect(read).toEqual([["said while on"], ["said after"]]);
+  });
+}

@@ -33,6 +33,7 @@ import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
+import { watchOnboardingOpen } from "./onboarding/open-state.js";
 import { openMainWay, parseMainWay } from "./onboarding/usage.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
 import { createSerial } from "./settings/api.js";
@@ -209,6 +210,7 @@ let lastRenderKind: Exclude<RenderMode, "confirmation"> | undefined;
 
 const widgetWindow = createWidgetWindow({ quick: () => quick, onHide: () => proactive?.drop() });
 let proactive: ProactiveHost | undefined = undefined;
+const onboardingOpen = watchOnboardingOpen(WIDGET_LABEL);
 
 function onToolCall(ctx: ToolCallContext): void {
   activeCtx = ctx;
@@ -279,7 +281,7 @@ function closeAfterReply(): void {
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {});
-    if (proactive?.showing !== true) widgetWindow.hide().catch(() => {});
+    if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
     lastRenderKind = undefined;
   });
 }
@@ -424,7 +426,7 @@ function submitText(
       } else {
         hidePanel().catch(() => {});
         if (lastRenderKind !== "cancelled") {
-          widgetWindow.hide().catch(() => {});
+          if (!onboardingOpen()) widgetWindow.hide().catch(() => {});
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }

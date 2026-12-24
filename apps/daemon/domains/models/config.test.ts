@@ -7,13 +7,15 @@ beforeEach(() => _resetConfigErrorLog());
 
 test("unset role env gives the defaults", () => {
   expect(roleTarget("brain", {}).ref).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-  expect(roleTarget("memory", {}).ref).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+  expect(roleTarget("memory", {})).toEqual(roleTarget("brain", {}));
 });
 
-test("AGENTIC_MODEL_BRAIN=provider:model overrides the brain only", () => {
-  const env = { AGENTIC_MODEL_BRAIN: "anthropic:claude-sonnet-5-5" };
-  expect(roleTarget("brain", env).ref).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-  expect(roleTarget("memory", env).ref).toEqual(DEFAULT_ROLE_MODELS.memory);
+test("AGENTIC_MODEL_BRAIN=provider:model sets the brain, and memory follows it until it is set itself", () => {
+  const env = { AGENTIC_MODEL_BRAIN: "openai:gpt-6-mini" };
+  expect(roleTarget("brain", env).ref).toEqual({ provider: "openai", model: "gpt-6-mini" });
+  expect(roleTarget("memory", env)).toEqual(roleTarget("brain", env));
+  expect(roleTarget("fast", env).ref).toEqual(DEFAULT_ROLE_MODELS.fast);
+  expect(roleTarget("memory", { ...env, AGENTIC_MODEL_MEMORY: "openai:gpt-6.2-sol" }).ref).toEqual({ provider: "openai", model: "gpt-6.2-sol" });
 });
 
 test("invalid or unsupported values turn the role off with a named error (no fallback, never throw)", () => {

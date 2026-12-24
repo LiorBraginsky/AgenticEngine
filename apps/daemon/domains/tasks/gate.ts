@@ -172,6 +172,7 @@ export class Gate {
     }
     this.deps.store.db.query("UPDATE task_steps SET status = 'done', ended_at = ? WHERE task_id = ? AND n = ?").run(now, step.taskId, step.n);
     const newTask = saved.ask.kind === "start" && saved.ask.starts === "task";
+    if (!denied) this.deps.store.db.query("UPDATE tasks SET result = NULL WHERE id = ?").run(step.taskId);
     this.setTask(step.taskId, !denied ? "working" : newTask ? "stopped" : hadResult ? "done" : "working", now);
   }
 

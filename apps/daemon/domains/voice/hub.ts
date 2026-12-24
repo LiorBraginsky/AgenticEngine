@@ -168,6 +168,11 @@ export class VoiceHub {
     return Promise.resolve(true);
   }
 
+  async inputOf(clientSessionId: string): Promise<"voice" | "text"> {
+    if (!this.stopped) await Promise.all([...this.sessions.values()].map((s) => s.gate.linked(clientSessionId)));
+    return this.spoken(clientSessionId) ? "voice" : "text";
+  }
+
   spoken(clientSessionId: string): boolean {
     return this.spokenLinks.has(clientSessionId);
   }
@@ -210,6 +215,8 @@ export class VoiceHub {
   private open(ws: VoiceSocket): VoiceSession {
     const session: VoiceSession = new VoiceSession({
       send: (msg: ServerMessage) => {
+        if (msg.type === "user_turn") session.gate.sentToApp(msg.turn_id);
+        if (msg.type === "turn_retracted") session.gate.retracted(msg.turn_id);
         ws.send(JSON.stringify(msg));
       },
       sendAudio: (pcm) => {

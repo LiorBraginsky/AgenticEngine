@@ -271,6 +271,29 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertNotIn(b"Traceback", self.w.stderr)
 
 
+class PrepareTest(unittest.TestCase):
+    """`--prepare` and `--check` run in the worker's own environment, so uv installs the libraries."""
+
+    def run_worker(self, *args: str) -> int:
+        return subprocess.run([sys.executable, str(WORKER), *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=DEADLINE_S).returncode
+
+    def test_with_no_text_data_to_get_it_just_exits(self) -> None:
+        self.assertEqual(self.run_worker("--prepare", "kokoro-en"), 0)
+        self.assertEqual(self.run_worker("--check"), 0)
+
+    def test_only_missing_text_data_is_fetched_and_check_never_fetches(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        got: list[str] = []
+        with mock.patch.dict(vw.TEXT_DATA, {"a": (lambda: True, lambda: got.append("a")), "b": (lambda: False, lambda: got.append("b"))}):
+            self.assertTrue(vw.text_data(["a"], fetch=False))
+            self.assertFalse(vw.text_data(["a", "b"], fetch=False))
+            self.assertEqual(got, [])
+            self.assertTrue(vw.text_data(["a", "b", "macos-say"], fetch=True))
+        self.assertEqual(got, ["b"])
+
+
 class SttLanguageTest(unittest.TestCase):
     """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the
     worker passes on a language only when the model itself names one."""

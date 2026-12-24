@@ -29,7 +29,7 @@ function serviceGroups(actions: readonly FeedAction[], state: "done" | "waiting"
   for (const a of actions) {
     const st = a.failed === true ? "failed" : a.waiting === true ? "waiting" : "done";
     if (!isService(a) || st !== state) continue;
-    const key = `${a.kind}\u0000${a.place ?? ""}`;
+    const key = `${a.kind}\u0000${a.place ?? ""}\u0000${a.kind === "tool" && state === "done" ? a.summary ?? "" : ""}`;
     byPlace.set(key, [...(byPlace.get(key) ?? []), a]);
   }
   return [...byPlace.values()].map((list) => {
@@ -64,6 +64,9 @@ function groups(actions: readonly FeedAction[]): Group[] {
 export function actionSummary(actions: readonly FeedAction[]): string {
   return groups(actions).map((g) => g.label).join(" · ");
 }
+
+const saysItAll = ([a, ...more]: readonly FeedAction[]): boolean =>
+  a !== undefined && more.length === 0 && a.kind === "tool" && a.link === undefined && a.failed !== true && a.waiting !== true;
 
 type UndoState = "busy" | "undone" | "error";
 
@@ -178,6 +181,11 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     head.className = "feed-acts-head";
     li.appendChild(head);
     if (g.service === true) {
+      const only = g.actions.length === 1 ? serviceItem(g.actions[0]!) : undefined;
+      if (only?.textContent === g.label) {
+        only.classList.add("feed-acts-group");
+        return only;
+      }
       head.textContent = g.label;
       const list = document.createElement("ul");
       list.className = "feed-acts-items feed-acts-services";
@@ -207,7 +215,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     drawnIds.set(key, new Set(actions.flatMap((a) => (a.kind === "remembered" && a.fact_id !== undefined ? [a.fact_id] : []))));
     const box = document.createElement("div");
     box.className = "feed-acts";
-    if (actions.every((a) => a.text === undefined && a.gone !== true && !isService(a))) {
+    if (actions.every((a) => a.text === undefined && a.gone !== true && !isService(a)) || saysItAll(actions)) {
       const plain = document.createElement("span");
       plain.className = "feed-acts-plain";
       plain.textContent = actionSummary(actions);

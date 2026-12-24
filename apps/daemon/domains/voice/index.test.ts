@@ -8,6 +8,7 @@ import * as door from "./index.js";
 import * as replyTap from "./reply-tap.js";
 import * as text from "./text.js";
 import * as voiceSession from "./voice-session.js";
+import * as workerHost from "./worker-host.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -16,6 +17,7 @@ describe("voice door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
       "ANNOUNCE_BUSY",
+      "DEFAULT_WORKER_SCRIPT",
       "EndConversationTool",
       "MAX_SPOKEN_SENTENCES",
       "ReplyTap",
@@ -36,6 +38,7 @@ describe("voice door", () => {
       replyTap,
       text,
       voiceSession,
+      workerHost,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

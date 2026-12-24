@@ -1,14 +1,15 @@
 import { mountPresence, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
+import { renderLookStep } from "./look-step.js";
 import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
+import { el, radioGroup } from "./dom.js";
 import { MAIN_WAY_LABELS, mainWayOf, withRecorded, type UsageChoice } from "./usage.js";
 
 export interface OnboardingResult extends UsageChoice {
@@ -51,59 +52,6 @@ const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: st
 
 const SHORTCUT_NAMES: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
 
-interface Choice {
-  readonly key: string;
-  readonly pref: PresencePref;
-  readonly name: string;
-}
-
-function choices(character: PresencePref["character"]): Choice[] {
-  return [
-    { key: "orb", pref: { mode: "orb", character }, name: MODE_LABELS.orb.name },
-    { key: "voice-only", pref: { mode: "voice-only", character }, name: MODE_LABELS["voice-only"].name },
-  ];
-}
-
-function keyOf(p: PresencePref): string {
-  return p.mode;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement; container?: HTMLElement }>(
-  cls: string,
-  label: string,
-  items: readonly I[],
-  current: T | undefined,
-  onPick: (item: I) => void,
-): HTMLElement {
-  const g = el("div", cls);
-  g.setAttribute("role", "radiogroup");
-  g.setAttribute("aria-label", label);
-  items.forEach((item, i) => {
-    const { node } = item;
-    const on = item.value === current;
-    node.setAttribute("role", "radio");
-    node.setAttribute("aria-checked", String(on));
-    node.tabIndex = on || (current === undefined && i === 0) ? 0 : -1;
-    node.addEventListener("click", () => onPick(item));
-    node.addEventListener("keydown", (e) => {
-      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-      if (d === 0) return;
-      e.preventDefault();
-      const next = items[(i + d + items.length) % items.length];
-      if (next !== undefined) onPick(next);
-    });
-    g.appendChild(item.container ?? node);
-  });
-  return g;
-}
-
 export interface OnboardingHandle {
   setPref(pref: PresencePref): void;
   setSettings(s: {
@@ -137,7 +85,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     ...(memory.answer() !== undefined ? { memory: memory.answer() } : {}),
   });
 
-  const live: PresenceHandle[] = [];
+  const live: Pick<PresenceHandle, "destroy">[] = [];
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
@@ -204,25 +152,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   };
 
   const look = (body: HTMLElement): void => {
-    body.append(el("h1", "ob-title", "How should I look?"), el("p", "ob-text", "You can change this later in Settings."));
-    const items = choices(pref.character).map((c) => {
-      const b = el("button", "ob-choice");
-      b.type = "button";
-      b.dataset["choice"] = c.key;
-      const preview = el("span", "ob-choice-preview");
-      if (c.pref.mode === "voice-only") preview.appendChild(icon("wave", 26));
-      else live.push(mountPresence(preview, c.pref, "sm"));
-      b.append(preview, el("span", "ob-choice-name", c.name));
-      return { value: c.key, node: b, pref: c.pref };
-    });
-    body.appendChild(
-      radioGroup("ob-choices", "How should I look?", items, keyOf(pref), (picked) => {
-        pref = picked.pref;
-        cb.onPrefChange?.(pref);
-        refocus = `.ob-choice[data-choice="${picked.value}"]`;
-        draw();
-      }),
-    );
+    live.push(renderLookStep(body, pref, (picked) => {
+      pref = picked;
+      cb.onPrefChange?.(pref);
+    }));
   };
 
   const think = (body: HTMLElement): void => {

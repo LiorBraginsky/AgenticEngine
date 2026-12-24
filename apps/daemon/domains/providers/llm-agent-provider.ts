@@ -279,6 +279,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       let keptOnce: Promise<boolean> | undefined;
       const kept = (): Promise<boolean> =>
         (keptOnce ??= hooks?.turnKept ? hooks.turnKept().catch(() => true) : Promise.resolve(true));
+      const phraseWentOn = new AbortController();
       const takenBack = (): ProviderResult => {
         connectorTurn?.abandon();
         outsideTurn?.dropped();
@@ -406,6 +407,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       };
 
       const tapText = hooks?.onReplyText;
+      if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
         for (;;) {
           modelCalls++;
@@ -419,10 +421,14 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
               maxTokens: useTools ? 1024 : 512,
             },
-            undefined,
+            phraseWentOn.signal,
             tapText ? (delta) => tapText({ type: "delta", text: delta }) : undefined,
           );
 
+          if (phraseWentOn.signal.aborted) {
+            tapText?.({ type: "done" });
+            return takenBack();
+          }
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
             if ((await settleHeld()) === "taken back") {
@@ -523,6 +529,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           if (rounds >= roundBackstop) requestTools = false;
         }
       } catch (err: unknown) {
+        if (phraseWentOn.signal.aborted) {
+          tapText?.({ type: "done" });
+          return takenBack();
+        }
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);
         tapText?.({ type: "done" });
         if ((await settleHeld()) === "taken back") return takenBack();

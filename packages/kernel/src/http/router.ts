@@ -228,7 +228,7 @@ function urlOf(req: Request): URL | undefined {
 export function createRouter<D>(bindings: Bindings<D>, verifier: TokenVerifier): Router<D> {
   for (const s of CLAIM_ORDER) {
     const binding = bindings[s];
-    if (binding || SURFACES[s].refusals.off === undefined) assertBound(s, binding?.routes ?? {});
+    if (binding || s === "socket" || SURFACES[s].refusals.off === undefined) assertBound(s, binding?.routes ?? {});
   }
   return {
     handle(req, opts) {

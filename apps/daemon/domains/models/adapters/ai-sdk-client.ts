@@ -1,5 +1,6 @@
 import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
 import { findStallError } from "./stall-watch.js";
+import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
 import type {
   ModelCapabilities,
   ModelClient,
@@ -11,6 +12,7 @@ import type {
   ModelStopReason,
   ModelToolDef,
   ModelUsage,
+  TaskPlan,
 } from "../types.js";
 
 export type ProviderOptions = Record<string, Record<string, unknown>>;
@@ -30,6 +32,9 @@ export interface AiSdkVendor {
   replayToolCallMetadata?: boolean;
   outputHeadroomTokens?: number;
   chargedUsd?(rawUsage: unknown): number | undefined;
+  search?: VendorSearch;
+  taskRefusal?: string;
+  taskPlan?: TaskPlan;
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 600_000;
@@ -135,7 +140,15 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
   return {
     ref: vendor.ref,
     capabilities: vendor.capabilities,
+    ...(vendor.search ? { webSearch: true } : {}),
+    ...(vendor.taskRefusal ? { taskRefusal: vendor.taskRefusal } : {}),
+    ...(vendor.taskPlan ? { taskPlan: vendor.taskPlan } : {}),
     async *stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent> {
+      const search = req.webSearch ? vendor.search : undefined;
+      if (req.webSearch && !search) {
+        yield { type: "error", kind: "bad_request", detail: "this model has no web search" };
+        return;
+      }
       const built = vendor.model();
       if (!built.ok) {
         yield { type: "error", kind: built.kind, detail: built.detail };
@@ -144,7 +157,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
       const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       const forcedFinal = req.toolChoice === "none";
-      const sendTools = (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
+      const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
+      const providerOptions = search?.providerOptions ?? vendor.providerOptions;
       try {
         const result = streamText({
           model: built.model,
@@ -154,22 +168,28 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
           messages: toAiMessages(req.messages, vendor.replayToolCallMetadata === true),
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
+          ...(search?.tools ? { tools: search.tools } : {}),
+          ...(search?.required ? { toolChoice: "required" as const } : {}),
           maxOutputTokens: req.maxTokens + (vendor.outputHeadroomTokens ?? 0),
           ...(vendor.reasoning ? { reasoning: vendor.reasoning } : {}),
           maxRetries: vendor.maxRetries ?? 2,
           onError: () => {},
           abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-          ...(vendor.providerOptions ? { providerOptions: vendor.providerOptions as never } : {}),
+          ...(providerOptions ? { providerOptions: providerOptions as never } : {}),
         });
         let violatedNone = false;
         let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
         let chargedUsd: number | undefined;
+        const sources = new SourceList();
+        const searchResults: unknown[] = [];
+        let searchFailure: { error: unknown } | undefined;
+        let report: SearchReport = { searches: null, usd: null };
         for await (const part of result.fullStream) {
           switch (part.type) {
             case "text-start":
-              newTextBlock = textSoFar;
+              if (!search) newTextBlock = textSoFar;
               break;
             case "text-delta":
               if (!part.text) break;
@@ -183,7 +203,21 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 ? { type: "error", kind: "unavailable", detail: TIMEOUT_DETAIL }
                 : { type: "error", kind: "unavailable", detail: "request aborted" };
               return;
+            case "source": {
+              const source = search && part.sourceType === "url" ? sources.add(part.url, part.title) : undefined;
+              if (source) yield { type: "source", ...source };
+              break;
+            }
+            case "tool-result":
+              if (part.providerExecuted) searchResults.push(part.output);
+              newTextBlock = textSoFar;
+              break;
+            case "tool-error":
+              if (part.providerExecuted) searchFailure = { error: part.error };
+              newTextBlock = textSoFar;
+              break;
             case "tool-call":
+              if (search) break;
               if (!sendTools && part.dynamic === true && part.invalid === true) break;
               toolCallSeen = true;
               yield {
@@ -198,7 +232,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               break;
             case "error":
               if (ToolChoiceViolationError.isInstance(part.error)) {
-                violatedNone = true;
+                violatedNone = !search;
                 break;
               }
               yield deadline.aborted
@@ -207,13 +241,32 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
               return;
             case "finish-step":
               chargedUsd = vendor.chargedUsd?.(part.usage.raw);
+              if (!search) break;
+              report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });
+              for (const found of report.sources ?? []) {
+                const source = sources.add(found.url, found.title);
+                if (source) yield { type: "source", ...source };
+              }
               break;
             case "finish":
+              if (searchFailure && sources.empty) {
+                const kind = search?.failureKind?.(searchFailure.error) ?? "unavailable";
+                yield { type: "error", kind, detail: "the provider could not search the web" };
+                return;
+              }
               yield {
                 type: "done",
                 stopReason:
-                  violatedNone || (toolCallSeen && part.finishReason === "stop") ? "tool_use" : toStopReason(part.finishReason),
-                usage: { ...toUsage(part.totalUsage), ...(chargedUsd !== undefined ? { chargedUsd } : {}) },
+                  search?.pausedReason !== undefined && part.rawFinishReason === search.pausedReason
+                    ? "other"
+                    : violatedNone || (toolCallSeen && part.finishReason === "stop")
+                      ? "tool_use"
+                      : toStopReason(part.finishReason),
+                usage: {
+                  ...toUsage(part.totalUsage),
+                  ...(chargedUsd !== undefined ? { chargedUsd } : {}),
+                  ...(search ? { searches: report.searches, searchUsd: report.usd } : {}),
+                },
               };
               break;
             default:

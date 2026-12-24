@@ -11,6 +11,7 @@ import type {
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
 import { composeSystemPrompt } from "./system-prompt.js";
+import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
   memDebug,
@@ -148,6 +149,7 @@ export interface LlmAgentProviderOptions {
   memoryActionPort?: MemoryActionPort;
   connectorToolPort?: ConnectorToolPort;
   engineToolPort?: EngineToolPort;
+  clock?: Clock;
 }
 
 export function withShowApp(envelopes: Envelope[], session_id: string, app: ShowAppArgs | undefined): Envelope[] {
@@ -255,7 +257,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const systemPromptText = [basePrompt, engineSection, actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderToday(opts.clock ?? systemClock), engineSection, actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);

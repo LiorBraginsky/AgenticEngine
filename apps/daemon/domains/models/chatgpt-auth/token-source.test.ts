@@ -314,6 +314,31 @@ describe("token source", () => {
     expect(await src()).toEqual({ ok: true, token: "access-b" });
   });
 
+  test("the sign-in id stays through a renewal, changes with a new registration and is gone when signed out", async () => {
+    let value: string | null = encodeRecord(rec());
+    const item: KeychainItem = {
+      read: () => (value === null ? { ok: false, reason: "missing" } : { ok: true, value }),
+      write: (v) => ((value = v), Promise.resolve({ ok: true })),
+    };
+    let t = NOW;
+    const src = createChatGPTTokenSource({ item, lockPath: lockPath(), now: () => t, refresh: () => Promise.resolve(okTokens(1)) });
+    const first = src.signInId();
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    await src();
+    expect(src.signInId()).toBe(first);
+    value = encodeRecord({ ...rec(), issuedClientId: "another-registration" });
+    t += 61_000;
+    expect(src.signInId()).toMatch(/^[0-9a-f]{64}$/);
+    expect(src.signInId()).not.toBe(first);
+    const registered = src.signInId();
+    value = encodeRecord({ ...rec(), issuedClientId: "another-registration", sub: "user-2" });
+    t += 61_000;
+    expect(src.signInId()).not.toBe(registered);
+    value = null;
+    t += 61_000;
+    expect(src.signInId()).toBeUndefined();
+  });
+
   test("record replaced by something undecodable during the refresh → not written over", async () => {
     const m = memItem(rec());
     let reads = 0;

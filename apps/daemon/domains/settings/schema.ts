@@ -185,6 +185,7 @@ export const EngineSettingsSchema = z
           .default(null),
       })
       .default({}),
+    planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
       .object({
         remember: Permission.default("armed"),

@@ -1,0 +1,13 @@
+{
+  "identifier": "tasks",
+  "description": "The small Tasks window: it shows and hides itself, keeps its size and place, and takes the keyboard only after a click",
+  "windows": ["tasks"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focusable",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size"
+  ]
+}

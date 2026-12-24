@@ -12,10 +12,12 @@ import { Gate } from "./gate.js";
 import { LocalSlot } from "./local-slot.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
+import { answerPlan } from "./plan-consent.js";
 import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
 import { taskPrompt } from "./task-prompt.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { webSearchTool } from "./web-search.js";
 
 export interface TasksDeps {
   db: Database;
@@ -25,6 +27,8 @@ export interface TasksDeps {
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
+  planConsent: () => string | undefined;
+  savePlanConsent: (signInId: string) => boolean;
   allowTool: (connectorId: string, tool: string) => Promise<void>;
   proactivity: () => ProactivityPort;
   net?: PageNet;
@@ -35,6 +39,7 @@ export interface Tasks {
   tools: EngineToolPort;
   routes: HttpSurfaceBinding<"tasks">;
   conversationTurn: () => () => void;
+  settingsChanged: () => void;
   start: () => void;
   stop: () => Promise<void>;
 }
@@ -70,21 +75,26 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const text = `“${inOneSentence(task.title)}” ${news}`;
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text }), "tasks");
   };
+  const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const runner = new TaskRunner({
     store,
     gate,
     slot,
     now,
-    tools: () => tools,
+    tools: (task) => {
+      const client = model(task);
+      return client === undefined ? tools : [...tools, webSearchTool(client)];
+    },
     system: () => taskPrompt(now()),
-    model: (task) => deps.model(task.modelRef, task.id),
+    model,
+    planConsent: deps.planConsent,
     onChange: tell,
   });
   const cost = (id: string): { usd: number | null; unknownCalls: number } => {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, mode, cost, pausedBy: (id: string) => runner.pausedBy(id) };
+  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
@@ -102,7 +112,17 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       routes: {
         "tasks.list": listRoute(view),
         "tasks.view": viewRoute(view),
-        "tasks.answer": answerRoute({ gate, row, allowTool: deps.allowTool, onAnswered: (id) => runner.wake(id), now }),
+        "tasks.answer": answerRoute({
+          gate,
+          row,
+          allowTool: deps.allowTool,
+          onAnswered: (id) => runner.wake(id),
+          plan: {
+            answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),
+            changed: () => runner.planChanged(),
+          },
+          now,
+        }),
         "tasks.stop": stopRoute(control),
         "tasks.continue": continueRoute(control),
         "tasks.message": messageRoute(control),
@@ -110,6 +130,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
     },
     conversationTurn: () => slot.conversationTurn(),
+    settingsChanged: () => runner.planChanged(),
     start: () => runner.recover(),
     stop: () => runner.close(),
   };

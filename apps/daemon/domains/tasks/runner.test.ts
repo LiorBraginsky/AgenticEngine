@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TaskMode } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
-import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import { ModelLedger, type ModelClient, type ModelEvent, type ModelRequest } from "../models/index.js";
 import type { Action } from "./decide.js";
 import { Gate } from "./gate.js";
 import { LocalSlot, TaskRunner, TaskStore, type Task, type TaskRunnerOptions, type TaskTool } from "./index.js";
@@ -412,6 +412,14 @@ test.each([
   expect(await t.settled(id)).toMatchObject({ status: "failed", reason });
   expect(t.runner.resume(id, "v:other")).toBe(true);
   expect(await t.settled(id)).toMatchObject({ status: "done", modelRef: "v:other", reason: null });
+});
+
+test("a model that tasks must not use gets no request and fails the task as model", async () => {
+  const t = setup([text("the report")], {
+    model: (task) => new ModelLedger(t.db).record({ ...t.client, taskRefusal: "tasks can't use this model" }, { activity: "task", taskId: task.id }),
+  });
+  expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "model" });
+  expect(t.requests).toStrictEqual([]);
 });
 
 test("a removed connection fails the task as connection", async () => {

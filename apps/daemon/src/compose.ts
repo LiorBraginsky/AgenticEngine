@@ -136,6 +136,8 @@ export function startDaemon(
     },
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
+    planConsent: () => settingsStore.get().planConsent,
+    savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     allowTool: () => Promise.resolve(),
     proactivity,
   });
@@ -266,6 +268,7 @@ export function startDaemon(
       toolDetector?.kick();
     }
     appliedSettings = next;
+    tasks?.settingsChanged();
     if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
   const pendingDismisses = new Set<Promise<unknown>>();
@@ -319,6 +322,7 @@ export function startDaemon(
     }),
   });
   if (server.port !== undefined) boundPort = server.port;
+  ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   tasks?.start();
   kickPrep();

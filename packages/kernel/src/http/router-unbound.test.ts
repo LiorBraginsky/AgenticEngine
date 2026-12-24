@@ -58,5 +58,6 @@ describe("a switchable HTTP surface nobody binds", () => {
     const routes = { ...part.routes, "tasks.answer": undefined } as unknown as typeof part.routes;
     expect(() => createRouter({ ...unbound, tasks: { ...part, routes } }, verifier)).toThrow("routes with no binding: tasks.answer");
     expect(() => createRouter({ ...unbound, rituals: undefined } as unknown as Bindings<string>, verifier)).toThrow("routes with no binding: rituals.view");
+    expect(() => createRouter({ ...unbound, socket: undefined } as unknown as Bindings<string>, verifier)).toThrow("routes with no binding: socket.main");
   });
 });

@@ -5,13 +5,14 @@ import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, unw
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
-import { OPENAI_BASE_URL, OPENAI_LIMITS } from "./openai.js";
+import { OPENAI_BASE_URL, OPENAI_LIMITS, OPENAI_SEARCH } from "./openai.js";
 
 export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; token: string } | { ok: false; detail: string }>;
 
 export interface ChatGPTClientOptions {
   model: string;
   accessToken: ChatGPTAccessToken;
+  signInId?: () => string | undefined;
   fetch?: typeof globalThis.fetch;
   maxRetries?: number;
   timeoutMs?: number;
@@ -155,9 +156,11 @@ export function createChatGPTModelClient(opts: ChatGPTClientOptions): ModelClien
   return createAiSdkClient({
     ref: { provider: "chatgpt", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
+    taskPlan: { name: "ChatGPT", signInId: opts.signInId ?? (() => undefined) },
     reasoning: "low",
     providerOptions: { openai: { store: false } },
     classifyError: classifyChatGPTError,
+    search: OPENAI_SEARCH,
     maxRetries: opts.maxRetries ?? 0,
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     model: () => ({ ok: true, model: provider.responses(opts.model) }),

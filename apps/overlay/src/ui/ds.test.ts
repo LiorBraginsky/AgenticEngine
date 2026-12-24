@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTheme, button, dsRoot, group, icon, keycaps, popup, row, sidebar, status, textField, toggle } from "./ds.js";
+import { applyTheme, button, dsRoot, group, icon, keycaps, popup, row, segments, sidebar, status, textField, toggle } from "./ds.js";
 
 function fire(target: EventTarget, type: string, init: Record<string, unknown> = {}): void {
   target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true }) as unknown as Event, init));
@@ -128,6 +128,19 @@ describe("components", () => {
     row({ label: "Microphone", control: sw });
     expect(sw.getAttribute("aria-label")).toBe("Mute");
     expect(sw.hasAttribute("aria-labelledby")).toBe(false);
+  });
+
+  test("segments are one named radio group that shows a value and reports a choice", () => {
+    const seen: string[] = [];
+    const s = segments("Inner panel", [{ value: "off", label: "Off" }, { value: "glass", label: "Glass" }], (v) => seen.push(v));
+    const [off, glass] = [...s.el.querySelectorAll("input")];
+    s.show("glass");
+    expect([s.el.getAttribute("role"), s.el.getAttribute("aria-label")]).toEqual(["radiogroup", "Inner panel"]);
+    expect([off?.checked, glass?.checked, off?.name === glass?.name]).toEqual([false, true, true]);
+    expect(segments("Another", [{ value: "off", label: "Off" }], () => undefined).el.querySelector("input")?.name).not.toBe(off?.name);
+    expect(seen).toEqual([]);
+    fire(off!, "change");
+    expect(seen).toEqual(["off"]);
   });
 
   test("toggle is a checkbox switch and reports changes", () => {

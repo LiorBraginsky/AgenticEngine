@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { pageAddress } from "./addresses.js";
 import { cardOf, visibleName, visibleText } from "./card.js";
+import { didRun } from "./command-tool.js";
 import { didWrite } from "./file-tools.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -74,7 +75,8 @@ function notDone(step: TaskStep): Pick<TaskStepLine, "notDone"> {
   if (step.answer === "deny") return { notDone: "denied" };
   if (step.kind !== "tool" || step.status !== "done") return {};
   const output = readStepText(step.output);
-  const failed = (step.name === "write_file" && !didWrite(output?.text ?? "")) || (step.name === "read_page" && output?.urls === undefined);
+  const failed =
+    (step.name === "write_file" && !didWrite(output?.text ?? "")) || (step.name === "run_command" && output !== undefined && !didRun(output.text)) || (step.name === "read_page" && output?.urls === undefined);
   return step.attempts === 0 || failed ? { notDone: "refused" } : {};
 }
 

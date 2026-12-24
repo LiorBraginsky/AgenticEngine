@@ -1,10 +1,11 @@
 import type { TaskMode } from "@agentic/contracts";
-import { background, realPath, type Database, type HttpSurfaceBinding } from "@agentic/kernel";
+import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { visibleText } from "./card.js";
+import { commandTool } from "./command-tool.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
@@ -12,9 +13,11 @@ import { Gate } from "./gate.js";
 import { LocalSlot } from "./local-slot.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
+import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
 import { taskPrompt } from "./task-prompt.js";
+import { TaskWork } from "./task-work.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 
 export interface TasksDeps {
@@ -27,6 +30,7 @@ export interface TasksDeps {
   spent: (taskId: string) => { usd: number | null; unknown: number };
   allowTool: (connectorId: string, tool: string) => Promise<void>;
   proactivity: () => ProactivityPort;
+  openSandbox: () => Promise<SandboxOpened>;
   net?: PageNet;
   now?: () => number;
 }
@@ -64,6 +68,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const gate = new Gate({ store, mode, around: () => ({ home, dataDir }) });
   const slot = new LocalSlot();
   const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const work = new TaskWork(dataDir.path, () => gitIdentity(home));
+  let opening: Promise<SandboxOpened> | undefined;
+  const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
+  const commands = { store, home, work, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
@@ -75,7 +83,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     gate,
     slot,
     now,
-    tools: () => tools,
+    tools: async () => [...tools, commandTool(await sandbox(), commands)],
     system: () => taskPrompt(now()),
     model: (task) => deps.model(task.modelRef, task.id),
     onChange: tell,
@@ -110,7 +118,13 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
     },
     conversationTurn: () => slot.conversationTurn(),
-    start: () => runner.recover(),
-    stop: () => runner.close(),
+    start: () => {
+      background(sandbox(), "tasks");
+      runner.recover();
+    },
+    stop: async () => {
+      await runner.close();
+      await opening;
+    },
   };
 }

@@ -87,6 +87,10 @@ function allowedFolder(place: Place, grants: readonly Grant[], given: readonly G
   return { folder: { path: folder.path, ino: folder.ino }, lasting: granted !== undefined, internet };
 }
 
+export const allowedFor = (place: Place, grants: readonly Grant[], steps: readonly TaskStep[]): Scope | undefined => allowedFolder(place, grants, permissionsOf(steps))?.folder;
+
+export const foldersGiven = (steps: readonly TaskStep[]): string[] => [...new Set(permissionsOf(steps).flatMap((g) => (g.kind === "folder" ? [g.scope.path] : [])))];
+
 const hasRun = (s: TaskStep): boolean => {
   if (s.status === "queued" || s.status === "waiting" || s.answer === "deny") return false;
   return s.kind === "user" || s.askHash !== null;

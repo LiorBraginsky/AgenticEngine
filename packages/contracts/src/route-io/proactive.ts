@@ -11,7 +11,7 @@ export const OutboxItem = z.object({
   seq: z.number().int().nonnegative(),
   createdAt: z.string(),
   text: z.string().max(400),
-  trigger: z.object({ kind: z.enum(["ritual", "reminder", "handoff"]), label: z.string().max(200) }),
+  trigger: z.object({ kind: z.enum(["ritual", "reminder", "handoff", "task"]), label: z.string().max(200) }),
   action: ProactiveAction.optional(),
   state: z.enum(["card", "waiting_cue", "speaking_soon", "spoken"]),
   canSay: z.boolean(),

@@ -194,7 +194,7 @@ test("a turn's remember, mark and connector calls are kept as records and the li
         ...CONNECTOR_LINE,
       ]);
       expect(await d.forget({ target_type: "fact", fact_id: cello })).toBe(204);
-      expect((await d.lines())[1]).toEqual([{ kind: "recalled", text: "likes oolong tea", fact_id: tea }, { kind: "remembered" }, ...CONNECTOR_LINE]);
+      expect((await d.lines())[1]).toEqual([{ kind: "recalled", text: "likes oolong tea", fact_id: tea }, { kind: "remembered", gone: true }, ...CONNECTOR_LINE]);
     });
   } finally {
     restore();
@@ -210,7 +210,7 @@ test("a fact forget leaves the records: the recall and the remember of the gone 
       const tea = factId(d.store, "likes oolong tea");
       await d.turn("please forget the tea");
       expect(records(d.store).map((r) => r.kind)).toEqual(["remembered", "recalled", "forgot"]);
-      expect(await d.lines()).toEqual([[{ kind: "remembered" }], [{ kind: "recalled" }], [{ kind: "forgot" }]]);
+      expect(await d.lines()).toEqual([[{ kind: "remembered", gone: true }], [{ kind: "recalled", gone: true }], [{ kind: "forgot" }]]);
       expect(JSON.stringify(await d.lines())).not.toContain("oolong");
       expect(records(d.store).filter((r) => r.link === tea).length).toBe(2);
     });

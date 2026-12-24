@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { createCornerOrb, ORB_LABEL } from "./palette/corner-orb.js";
+import { makePaletteDraggable, paletteRect } from "./palette/palette-window.js";
 import { orbWindowLink } from "./palette/orb-pose.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { browserSocket } from "./ws/browser-socket.js";
 import type { ToolCallContext } from "./ws/session-client.js";
@@ -105,14 +105,10 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   busy: () => inFlight,
 });
 const input = palette.input;
-const mainWindow = getCurrentWindow();
 let orbHandle: WebviewWindow | null = null;
 const orbWindow = async (): Promise<WebviewWindow | null> => (orbHandle ??= await WebviewWindow.getByLabel(ORB_LABEL));
 const cornerOrb = createCornerOrb({
-  paletteRect: async () => {
-    const [pos, size, scale] = await Promise.all([mainWindow.outerPosition(), mainWindow.outerSize(), mainWindow.scaleFactor()]);
-    return scale > 0 ? { x: pos.x / scale, y: pos.y / scale, width: size.width / scale } : null;
-  },
+  paletteRect,
   moveTo: async (x, y) => { await (await orbWindow())?.setPosition(new LogicalPosition(x, y)); },
   raise: async () => { await (await orbWindow())?.setAlwaysOnTop(true); },
   show: async () => { await (await orbWindow())?.show(); },
@@ -120,6 +116,8 @@ const cornerOrb = createCornerOrb({
   ...orbWindowLink(),
   enabled: () => presencePref.mode !== "voice-only",
 });
+
+makePaletteDraggable(palette, { open: () => paletteVisible, orb: cornerOrb, dropped: (at) => quick?.paletteDropped(at) });
 
 function applyPanelPresence(p: PresencePref): void {
   presencePref = p;
@@ -590,5 +588,5 @@ background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
+  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => { quick?.summon(); background(openPaletteForCard(), "main"); } });
 }), "main");

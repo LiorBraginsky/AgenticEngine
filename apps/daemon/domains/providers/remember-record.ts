@@ -9,12 +9,17 @@ export class RememberRecord {
     this.known = new Set(ordinalMap.values());
   }
 
+  target(tool: string, input: unknown, result: MemoryActionResult): string | undefined {
+    if (tool !== "memory_remember" || !result.ok || result.action === "search" || result.factId === undefined) return undefined;
+    const ordinal = ((input ?? {}) as Record<string, unknown>)["replaces_ordinal"];
+    return typeof ordinal === "number" && this.ordinalMap.get(ordinal) === result.factId ? result.factId : undefined;
+  }
+
   note(tool: string, input: unknown, result: MemoryActionResult): string | undefined {
     if (tool !== "memory_remember" || !result.ok || result.action === "search" || result.factId === undefined) return undefined;
     const args = (input ?? {}) as Record<string, unknown>;
-    const ordinal = args["replaces_ordinal"];
-    const target = typeof ordinal === "number" ? this.ordinalMap.get(ordinal) : undefined;
-    if (result.factId === target) {
+    const target = this.target(tool, input, result);
+    if (target !== undefined) {
       if (!this.replaced.includes(target)) this.replaced.push(target);
       return undefined;
     }

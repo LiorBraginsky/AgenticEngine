@@ -108,7 +108,7 @@
   text-align: left;
   cursor: default;
 }
-.feed-act-fact { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); }
+.feed-act-fact { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-undo { color: var(--ds-accent); font-weight: 500; }
 .feed-act-link { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text); text-decoration: underline; text-underline-offset: 2px; }
 .feed-act-fact:hover, .feed-act-link:hover, .feed-act-undo:hover { background: var(--ds-sel); }

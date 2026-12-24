@@ -1,5 +1,5 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
-import { complete, type ModelClient, type ModelEvent, type ModelToolDef } from "../models/index.js";
+import { complete, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import { planState, waitingForPlan } from "./plan-consent.js";
@@ -12,6 +12,7 @@ import type { TaskTool, ToolRun } from "./tool.js";
 const RETRY_MS = [5_000, 30_000, 120_000];
 const LAST_RETRY_MS = 600_000;
 const LONGEST_NAP_MS = 30_000;
+const MAX_WAITS_FOR_TOOL = 5;
 const MAX_ANSWER_TOKENS = 8_192;
 const MAX_KEPT_CHARS = resultLimit(REMOTE_BUDGET_CHARS);
 const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
@@ -19,10 +20,12 @@ const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
 export interface TaskRunnerOptions {
   store: TaskStore;
   gate: StepGate;
-  tools: (task: Task, signal: AbortSignal) => readonly TaskTool[] | Promise<readonly TaskTool[]>;
+  tools: (task: Task, signal: AbortSignal, onlyFor?: string) => readonly TaskTool[] | Promise<readonly TaskTool[]>;
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
   slot: LocalSlot;
+  toolAway?: (name: string) => boolean;
+  toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
   now?: () => number;
@@ -43,6 +46,7 @@ export class TaskRunner {
   private readonly pauses = new Map<string, { by: TaskPause; count: number }>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly gaveUpTool = new Set<string>();
   private closed = false;
 
   constructor(private readonly opts: TaskRunnerOptions) {
@@ -108,6 +112,7 @@ export class TaskRunner {
 
   private cancel(taskId: string): void {
     this.pauses.delete(taskId);
+    this.gaveUpTool.delete(taskId);
     this.runs.get(taskId)?.abort.abort();
   }
 
@@ -146,7 +151,7 @@ export class TaskRunner {
     const task = this.opts.store.task(taskId);
     if (task?.status !== "working") return false;
     const step = this.log.openStep(taskId);
-    const wait = step === undefined ? (task.retryAt ?? 0) - this.now() : 0;
+    const wait = step === undefined || step.kind === "tool" ? (task.retryAt ?? 0) - this.now() : 0;
     if (wait > 0) {
       await this.nap(Math.min(wait, LONGEST_NAP_MS), signal);
       return true;
@@ -166,8 +171,13 @@ export class TaskRunner {
   }
 
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
-    const tool = (await this.opts.tools(task, signal)).find((t) => t.def.name === step.name);
+    const tool = (await this.opts.tools(task, signal, step.name ?? "")).find((t) => t.def.name === step.name);
     if (signal.aborted) return false;
+    if (tool === undefined && step.status !== "started" && !this.gaveUpTool.has(task.id) && this.opts.toolAway?.(step.name ?? "") === true) {
+      if ((this.pauses.get(task.id)?.count ?? 0) < MAX_WAITS_FOR_TOOL) return this.pause(task.id, "offline");
+      this.gaveUpTool.add(task.id);
+    }
+    this.pauses.delete(task.id);
     if (this.planOf(task) !== "free") return true;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
     if (begun.do === "closed") return true;
@@ -195,7 +205,13 @@ export class TaskRunner {
     const task = this.opts.store.task(taskId)!;
     const client = this.opts.model(task);
     if (client === undefined) return this.fail(taskId, "connection");
-    if (!client.capabilities.tools) return this.fail(taskId, "model");
+    if (!client.capabilities.tools) {
+      const support = (await this.opts.toolSupport?.(task)) ?? "no";
+      if (signal.aborted) return false;
+      if (support === "unknown") return this.pause(taskId, "offline");
+      return support === "yes" || this.fail(taskId, "model");
+    }
+    const seen = this.opts.store.steps(taskId).length;
     const tools = (await this.opts.tools(task, signal)).map((t) => t.def);
     if (signal.aborted) return false;
     const release = client.ref.local ? await this.opts.slot.acquire(signal) : () => {};
@@ -203,6 +219,7 @@ export class TaskRunner {
     try {
       if (signal.aborted) return false;
       if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
+      if (this.opts.store.steps(taskId).length !== seen) return true;
       if (this.planOf(task) !== "free") return true;
       return await this.callModel(taskId, client, tools, signal);
     } finally {
@@ -224,6 +241,7 @@ export class TaskRunner {
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);
+    this.gaveUpTool.delete(taskId);
     const read = (answer.usage.inputTokens ?? 0) + (answer.usage.cacheReadTokens ?? 0) + (answer.usage.cacheWriteTokens ?? 0);
     if (client.ref.local && read > 0 && prompt.chars > read * CUT_CONTEXT_CHARS_PER_TOKEN) return this.fail(taskId, "context");
     const problem = answerProblem(answer, tools.map((t) => t.name));
@@ -248,9 +266,13 @@ export class TaskRunner {
       this.log.shrink(task.id, smaller, this.now());
       return true;
     }
-    const count = this.pauses.get(task.id)?.count ?? 0;
-    this.pauses.set(task.id, { by: kind === "rate_limit" ? "busy" : "offline", count: count + 1 });
-    this.log.pause(task.id, this.now() + (RETRY_MS[count] ?? LAST_RETRY_MS), this.now());
+    return this.pause(task.id, kind === "rate_limit" ? "busy" : "offline");
+  }
+
+  private pause(taskId: string, by: TaskPause): true {
+    const count = this.pauses.get(taskId)?.count ?? 0;
+    this.pauses.set(taskId, { by, count: count + 1 });
+    this.log.pause(taskId, this.now() + (RETRY_MS[count] ?? LAST_RETRY_MS), this.now());
     return true;
   }
 

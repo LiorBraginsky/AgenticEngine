@@ -53,7 +53,7 @@ function setup() {
     afterCrash: "repeat",
     run: () => Promise.resolve({ text: `run ${++t.toolRuns}` }),
   };
-  const gate = new Gate({ store, mode: () => "auto", around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const gate = new Gate({ store, mode: () => "auto", allowTool: () => true, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
   const runner = new TaskRunner({
     store,
     gate,
@@ -69,7 +69,6 @@ function setup() {
   const route = answerRoute({
     gate,
     row: (id) => taskRow(view, store.task(id)!),
-    allowTool: () => Promise.resolve(),
     onAnswered: (id) => runner.wake(id),
     plan: {
       answer: (id, request) => answerPlan({ store, model, save: (signInId) => { if (t.saves) t.consent = signInId; return t.saves; } }, id, request),

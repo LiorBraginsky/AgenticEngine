@@ -2,5 +2,5 @@
   "id": "tasks",
   "kind": "feature",
   "summary": "Keeps background tasks as saved steps and the folders they may work in.",
-  "uses": ["connectors", "models"]
+  "uses": ["connectors", "models", "proactivity", "providers"]
 }

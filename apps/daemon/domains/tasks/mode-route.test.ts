@@ -29,7 +29,7 @@ function setup() {
   const route = modeRoute({ save: (mode) => { if (t.saves) t.mode = mode; return t.saves; }, allowedFolders: () => allGrants(db).length });
   const send = (body: unknown): Response | Promise<Response> =>
     route(new Request("http://127.0.0.1/tasks/mode", { method: "POST", body: JSON.stringify(body) }), { params: {}, url: new URL("http://127.0.0.1/tasks/mode") });
-  const gate = new Gate({ store, mode: () => t.mode, around: () => ({ home, dataDir: placeOf(join(home, "engine"), home)! }) });
+  const gate = new Gate({ store, mode: () => t.mode, allowTool: () => true, around: () => ({ home, dataDir: placeOf(join(home, "engine"), home)! }) });
   return { t, send, gate, store, place };
 }
 

@@ -35,6 +35,10 @@ export class TurnRecord {
     this.memory.set(callId, made === undefined ? base : { ...base, factId: made });
   }
 
+  noteApproved(connector: string, tool: string, ran: boolean): void {
+    this.actions.push({ tool, outcome: ran ? "done" : "failed", label: { kind: "connector", place: connector, summary: TOOL_SUMMARY } });
+  }
+
   noteResults(results: readonly { callId: string; name: string; content: string }[]): void {
     for (const r of results) {
       const label = this.label(r.callId, r.name);

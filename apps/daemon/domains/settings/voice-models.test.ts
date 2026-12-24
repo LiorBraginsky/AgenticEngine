@@ -13,7 +13,9 @@ import {
   snapshotComplete,
   repoDir,
   uvDownloader,
+  uvLibraries,
   VoiceModelLibrary,
+  RECHECK_LIBRARIES_MS,
   type VoiceModelDownloader,
 } from "./voice-models.js";
 import { defaultSettings } from "./schema.js";
@@ -264,4 +266,130 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
   next.voice.stt = "whisper-large-v3-turbo";
   next.voice.tts.languages["ru"] = "zonos3-mini";
   expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
+});
+
+const LIBRARIES = "voice-libraries";
+
+function fakeLibraries(ready = false) {
+  const log: string[] = [];
+  const f = {
+    log,
+    isReady: ready,
+    fail: false,
+    ready(voices: readonly string[]): Promise<boolean> {
+      log.push(`check ${voices.join()}`);
+      return Promise.resolve(f.isReady);
+    },
+    prepare(voices: readonly string[]): Promise<void> {
+      log.push(`prepare ${voices.join()}`);
+      return f.fail ? Promise.reject(new Error("no network")) : Promise.resolve();
+    },
+  };
+  return f;
+}
+
+test("asking for a model also gets the voice libraries, after every queued model, for the voices on disk", async () => {
+  const libraries = fakeLibraries();
+  const lib = new VoiceModelLibrary({
+    env: { HF_HUB_CACHE: dir },
+    libraries,
+    downloader: {
+      download(source) {
+        libraries.log.push(source.repo);
+        fakeRepo(dir, source.repo);
+        return Promise.resolve();
+      },
+    },
+  });
+  lib.request("kokoro-en");
+  lib.request("silero-vad");
+  expect(lib.state(LIBRARIES).state).toBe("queued");
+  await lib.settled();
+  expect(libraries.log).toEqual(["mlx-community/Kokoro-82M-bf16", "mlx-community/silero-vad", "prepare kokoro-en"]);
+  expect(lib.state(LIBRARIES).state).toBe("installed");
+  lib.request("kokoro-en");
+  await lib.settled();
+  expect(libraries.log).toHaveLength(3);
+});
+
+test("models already on disk, libraries not: asking for the model gets the libraries; a voice that arrives later needs them again", async () => {
+  fakeRepo(dir, "mlx-community/Kokoro-82M-bf16");
+  const libraries = fakeLibraries();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, libraries, downloader: manualDownloader() });
+  lib.request("kokoro-en");
+  await lib.settled();
+  expect(libraries.log).toEqual(["prepare kokoro-en"]);
+  fakeRepo(dir, "mlx-community/ZONOS3-Mini");
+  lib.request("zonos3-mini");
+  await lib.settled();
+  expect(libraries.log.at(-1)).toBe("prepare kokoro-en,zonos3-mini");
+});
+
+test("failed libraries say why, and asking again retries", async () => {
+  const libraries = fakeLibraries();
+  libraries.fail = true;
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, libraries, downloader: manualDownloader() });
+  lib.request(LIBRARIES);
+  await lib.settled();
+  expect(lib.state(LIBRARIES)).toEqual({ state: "failed", bytes: 0, detail: "no network" });
+  libraries.fail = false;
+  lib.request(LIBRARIES);
+  await lib.settled();
+  expect(lib.state(LIBRARIES).state).toBe("installed");
+});
+
+test("libraries that arrived another way after a failure (voice was switched on) stop reading as failed", async () => {
+  const libraries = fakeLibraries();
+  libraries.fail = true;
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, libraries, downloader: manualDownloader() });
+  lib.request(LIBRARIES);
+  await lib.settled();
+  libraries.isReady = true;
+  expect(lib.state(LIBRARIES).state).toBe("failed");
+  await until(() => lib.state(LIBRARIES).state === "installed");
+});
+
+test("asking again while the libraries install does not install them twice", async () => {
+  const libraries = fakeLibraries();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, libraries, downloader: manualDownloader() });
+  lib.request(LIBRARIES);
+  expect(lib.state(LIBRARIES).state).toBe("downloading");
+  lib.request(LIBRARIES);
+  await lib.settled();
+  expect(libraries.log).toEqual(["prepare "]);
+});
+
+test("after a restart the libraries are looked up once, not fetched; a no is looked up again later", async () => {
+  let now = 1_000;
+  const libraries = fakeLibraries();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, libraries, downloader: manualDownloader(), now: () => now });
+  expect(lib.states()[LIBRARIES]?.state).toBe("queued");
+  await until(() => lib.state(LIBRARIES).state === "missing");
+  expect(libraries.log).toEqual(["check "]);
+  libraries.isReady = true;
+  now += RECHECK_LIBRARIES_MS;
+  lib.state(LIBRARIES);
+  await until(() => lib.state(LIBRARIES).state === "installed");
+  expect(libraries.log).toEqual(["check ", "check "]);
+});
+
+test("without the libraries port nothing about them is listed or accepted", () => {
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: manualDownloader() });
+  expect(lib.helpers().map((h) => h.id)).not.toContain(LIBRARIES);
+  expect(lib.states()[LIBRARIES]).toBeUndefined();
+  expect(lib.request(LIBRARIES)).toBe(false);
+});
+
+test("uvLibraries runs the worker's own script: --prepare may use the network, --check may not", async () => {
+  const env = { PATH: "/usr/bin:/bin", HOME: dir, OPENAI_API_KEY: "sk-test-not-a-key" };
+  const argv = (): string[] => readFileSync(join(dir, "argv.txt"), "utf8").trim().split("\n");
+  const ok = uvLibraries(env, "/w/voice_worker.py", fakeUv(0));
+  await ok.prepare(["holos-uk"]);
+  expect(argv()).toEqual(["run", "--quiet", "--script", "/w/voice_worker.py", "--prepare", "holos-uk"]);
+  expect(readFileSync(join(dir, "env.txt"), "utf8")).not.toContain("OPENAI_API_KEY");
+  expect(await ok.ready(["holos-uk"])).toBe(true);
+  expect(argv()).toEqual(["run", "--quiet", "--offline", "--script", "/w/voice_worker.py", "--check", "holos-uk"]);
+  const bad = uvLibraries(env, "/w/voice_worker.py", fakeUv(2));
+  expect(await bad.ready([])).toBe(false);
+  await expect(bad.prepare([])).rejects.toThrow("exit 2");
 });

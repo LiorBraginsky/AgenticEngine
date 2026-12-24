@@ -150,3 +150,13 @@ test("the daemon of today has no tasks: the window never shows", async () => {
   expect(asked.status()).toBe(404);
   expect(e.calls.some((c) => c.from === "tasks" && c.cmd === "plugin:window|show")).toBe(false);
 }, T);
+
+test("a press in the small window sends the task to the palette, and every task can be pressed", async () => {
+  const { e, page } = await tasksPage({ mode: "auto", tasks: board(QUESTION) });
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.getByRole("button", { name: /Plan the trip/ }).click();
+  await page.getByRole("button", { name: "All tasks" }).click();
+  const opened = () => e.calls.filter((c) => c.from === "tasks" && c.args.event === "tasks-open").map((c) => c.args.payload);
+  await waitFor("two requests", () => opened().length === 2 || undefined);
+  expect(opened()).toEqual([{ taskId: idOf(3) }, {}]);
+}, T);

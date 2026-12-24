@@ -1,0 +1,253 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import type { TaskRow, TaskViewReply } from "@agentic/contracts";
+import type { Page } from "playwright-core";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "./harness.js";
+
+const T = 60_000;
+let engine: Engine | undefined;
+
+afterEach(async () => {
+  const e = engine;
+  engine = undefined;
+  if (e) {
+    const errors = [...e.pageErrors.values()].flat();
+    await e.stop();
+    expect(errors).toEqual([]);
+  }
+}, CLEANUP_LIMIT_MS);
+afterAll(async () => { await closeBrowser(); });
+
+const MONITOR = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } } };
+const ID = "11111111-1111-4111-8111-000000000001";
+const OTHER = "11111111-1111-4111-8111-000000000002";
+const FAILED = "11111111-1111-4111-8111-000000000003";
+const at = Date.now() - 2 * 60_000;
+
+const row = (id: string, title: string, over: Partial<TaskRow>): TaskRow => ({ id, title, status: "working", reason: null, retryAt: null, doing: null, resultLine: null, cost: { usd: 0.14, unknownCalls: 0 }, card: null, createdAt: at, updatedAt: at, endedAt: null, ...over });
+const CARD: TaskRow["card"] = { n: 6, hash: "hash-a", answers: ["deny", "always", "once"], ask: { kind: "file", path: "/Users/dana/Documents/Note apps comparison.md", exists: false, cloud: false, content: { text: "# Note apps", truncated: false } } };
+
+const STEPS: TaskViewReply["steps"] = [
+  { n: 1, kind: "user", status: "done", tool: null, target: null, text: "Compare three note apps and save a short table to my Documents." },
+  { n: 2, kind: "tool", status: "done", tool: "web_search", target: "note apps 2026", text: null },
+  { n: 3, kind: "tool", status: "done", tool: "read_page", target: "bear.app/pricing", text: null },
+  { n: 4, kind: "tool", status: "waiting", tool: "write_file", target: "Note apps comparison.md", text: null },
+];
+
+async function palettePage() {
+  const e = (engine = await Engine.start());
+  for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: MONITOR, available_monitors: [MONITOR], current_monitor: MONITOR, scale_factor: 1, get_all_windows: ["main", "tasks"] })) {
+    e.handlers.set(`plugin:window|${cmd}`, () => answer);
+  }
+  const state = { sent: [] as { path: string; body: unknown }[], links: [] as unknown[], done: false, rows: undefined as (() => TaskRow[]) | undefined, looks: 0 };
+  const tasks = (): TaskRow[] => state.rows?.() ?? [
+    state.done ? row(ID, "Compare three note apps", { status: "done", endedAt: at }) : row(ID, "Compare three note apps", { status: "waiting", card: CARD }),
+    row(OTHER, "Plan the trip to Lviv", { doing: { tool: "read_page", target: "train times" } }),
+    row(FAILED, "Summarise my mail", { status: "failed", reason: "credit", endedAt: at }),
+  ];
+  const view = (id: string): TaskViewReply | undefined => {
+    const task = tasks().find((t) => t.id === id);
+    if (task === undefined) return undefined;
+    const steps = id === ID ? (state.done ? STEPS.map((s) => ({ ...s, status: "done" as const })) : STEPS) : STEPS.slice(0, 2);
+    return { task, result: state.done && id === ID ? "Saved the table. Bear is the cheapest of the three." : null, steps, sources: state.done && id === ID ? ["https://bear.app/pricing", "https://obsidian.md/"] : [] };
+  };
+  await e.context.route((u) => u.pathname === "/tasks" || u.pathname.startsWith("/tasks/"), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const [, , id, verb] = path.split("/");
+    if (id === undefined) state.looks += 1;
+    if (id === undefined) return route.fulfill({ json: { mode: "auto", tasks: tasks() } });
+    if (verb !== undefined) {
+      state.sent.push({ path: verb, body: route.request().postDataJSON() });
+      if (verb === "answer") state.done = true;
+      return route.fulfill({ json: { task: tasks().find((t) => t.id === id) } });
+    }
+    const reply = view(id);
+    return reply === undefined ? route.fulfill({ status: 404, json: { error: "not_found" } }) : route.fulfill({ json: reply });
+  });
+  await e.context.route((u) => u.pathname.endsWith("/open-link"), (route) => {
+    state.links.push(route.request().postDataJSON());
+    return route.fulfill({ status: 204 });
+  });
+  await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+  const page = await e.open("main", "index.html");
+  await page.setViewportSize({ width: 750, height: 480 });
+  await page.getByPlaceholder("Ask Engine anything…").waitFor();
+  return { e, page, state };
+}
+
+const deliver = (page: Page, event: string, payload: unknown): Promise<void> =>
+  page.evaluate(([ev, p]) => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver(ev, p), [event, payload] as const);
+const focusWindow = (page: Page): Promise<void> => page.evaluate("window.dispatchEvent(new Event('focus'))");
+
+test("Tasks in the palette: the list, a thread with its card, an answer, the result and its sources", async () => {
+  const { e, page, state } = await palettePage();
+  await focusWindow(page);
+  await page.getByRole("option", { name: /^Tasks/ }).click();
+  await page.getByPlaceholder("Search tasks…").waitFor();
+  await page.getByText("Plan the trip to Lviv").waitFor();
+  const marked = (): Promise<unknown> => page.evaluate(`[...document.querySelectorAll(".tk-panel .tk-row")].filter((r) => getComputedStyle(r).backgroundColor !== "rgba(0, 0, 0, 0)").map((r) => r.querySelector(".tk-name").textContent)`);
+  const told = (): Promise<unknown> => page.evaluate(`document.getElementById(document.activeElement.getAttribute("aria-activedescendant"))?.querySelector(".tk-name").textContent`);
+  await page.getByText("Plan the trip to Lviv").hover();
+  expect([await marked(), await told()]).toStrictEqual([["Plan the trip to Lviv"], "Plan the trip to Lviv"]);
+  await page.keyboard.press("ArrowUp");
+  expect([await marked(), await told()]).toStrictEqual([["Summarise my mail"], "Summarise my mail"]);
+  await page.getByText("Compare three note apps").hover();
+  await page.getByText("Plan the trip to Lviv").hover();
+  await e.shot(page, "palette-tasks");
+  await page.getByRole("button", { name: "Working · 1" }).click();
+  await page.getByText("Plan the trip to Lviv").waitFor({ state: "hidden" });
+  await e.shot(page, "palette-folded");
+  expect(await told()).toBe("Compare three note apps");
+  await page.keyboard.type("trip");
+  await page.getByText("Working · 1").click();
+  await page.keyboard.type(" to");
+  expect(await page.getByPlaceholder("Search tasks…").inputValue()).toBe("trip to");
+  await page.getByPlaceholder("Search tasks…").fill("");
+  await page.getByRole("button", { name: "Working · 1" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Plan the trip to Lviv").waitFor();
+  await page.getByPlaceholder("Search tasks…").focus();
+  await page.getByPlaceholder("Search tasks…").fill("note");
+  await page.getByText("Plan the trip to Lviv").waitFor({ state: "hidden" });
+  await page.keyboard.press("Enter");
+  await page.getByPlaceholder("Add something to this task…").waitFor();
+  await page.getByRole("heading", { name: "Save a file to Documents?" }).waitFor();
+  await e.shot(page, "palette-thread");
+
+  await page.keyboard.type("add the price");
+  await page.keyboard.press("Enter");
+  await waitFor("the message", () => state.sent.length === 1 || undefined);
+  expect(state.sent).toEqual([{ path: "message", body: { text: "add the price" } }]);
+  await waitFor("the field empty again", async () => (await page.getByPlaceholder("Add something to this task…").inputValue()) === "" || undefined);
+
+  const from = await page.evaluate(() => performance.now());
+  await waitFor("the card to accept presses", async () => (await page.evaluate(() => performance.now())) - from > 500 || undefined);
+  await page.getByRole("button", { name: "Allow once" }).click();
+  await page.keyboard.type("thanks");
+  expect(await page.getByPlaceholder("Add something to this task…").inputValue()).toBe("thanks");
+  await page.getByPlaceholder("Add something to this task…").fill("");
+  await page.getByText("Bear is the cheapest").waitFor();
+  expect(state.sent.at(-1)).toEqual({ path: "answer", body: { n: 6, hash: "hash-a", answer: "once" } });
+  await page.getByRole("button", { name: "bear.app/pricing" }).click();
+  await waitFor("the link", () => state.links.length === 1 || undefined);
+  expect(state.links).toEqual([{ url: "https://bear.app/pricing" }]);
+  await e.shot(page, "palette-result");
+  await page.getByText("Hide steps").click();
+  await page.getByText("show steps").waitFor();
+
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Search tasks…").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Ask Engine anything…").waitFor();
+}, T);
+
+test("a task pressed in the small window opens in the palette; one that failed offers to continue", async () => {
+  const { e, page, state } = await palettePage();
+  await deliver(page, "tasks-open", { taskId: FAILED });
+  await page.getByText("Your account needs credit.").waitFor();
+  await waitFor("the palette shown", () => e.callsOf("open_window").some((c) => c.args.label === "main") || undefined);
+  await e.shot(page, "palette-failed");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await waitFor("continue", () => state.sent.length === 1 || undefined);
+  expect(state.sent).toEqual([{ path: "continue", body: {} }]);
+}, T);
+
+test("without tasks the palette has no trace of them", async () => {
+  const e = (engine = await Engine.start());
+  const page = await e.open("main", "index.html");
+  await page.getByPlaceholder("Ask Engine anything…").waitFor();
+  const asked = page.waitForResponse((r) => new URL(r.url()).pathname === "/tasks");
+  await focusWindow(page);
+  expect((await asked).status()).toBe(404);
+  expect(await page.getByRole("option", { name: /^Tasks/ }).count()).toBe(0);
+}, T);
+
+const scrollOf = (page: Page): Promise<number> => page.locator(".tk-panel").evaluate((p) => p.scrollTop);
+
+test("a long card opens at its beginning and says there is more", async () => {
+  const { e, page, state } = await palettePage();
+  const long: TaskRow["card"] = { n: 6, hash: "h", answers: ["deny", "once"], ask: { kind: "command", argv: ["bash", "-lc", `first ${"echo step && ".repeat(300)}last`], folder: "/Users/dana/demo", cwd: "/Users/dana/demo", internet: true } };
+  state.rows = () => [row(ID, "Build it", { status: "waiting", card: long })];
+  await deliver(page, "tasks-open", { taskId: ID });
+  await page.getByText("Scroll to see all of it.").waitFor();
+  await e.shot(page, "palette-long-card");
+  expect(await page.evaluate(`getComputedStyle(document.querySelector(".tk-panel-more")).backgroundColor`)).toBe("rgba(0, 0, 0, 0)");
+  const inside = await page.getByRole("heading", { name: "Run a command in demo?" }).evaluate((n) => n.getBoundingClientRect().top >= (n.closest(".tk-panel")?.getBoundingClientRect().top ?? Infinity) - 1);
+  expect(inside).toBe(true);
+  await page.locator(".tk-panel").evaluate((p) => { p.scrollTop = p.scrollHeight; });
+  await page.getByText("Scroll to see all of it.").waitFor({ state: "hidden" });
+}, T);
+
+test("after a press on a task the keyboard writes to it, and Escape goes back", async () => {
+  const { page } = await palettePage();
+  await focusWindow(page);
+  await page.getByRole("option", { name: /^Tasks/ }).click();
+  await page.getByText("Plan the trip to Lviv").click();
+  const field = page.getByPlaceholder("Add something to this task…");
+  await field.waitFor();
+  await page.keyboard.type("hello");
+  expect(await field.inputValue()).toBe("hello");
+  await page.getByRole("button", { name: "Stop" }).focus();
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Search tasks…").waitFor();
+}, T);
+
+test("a look at the daemon moves neither the scroll nor the selected text", async () => {
+  const { page, state } = await palettePage();
+  let cost = 0;
+  state.rows = () => Array.from({ length: 20 }, (_, i) => row(`11111111-1111-4111-8111-0000000001${String(i).padStart(2, "0")}`, `Task ${i}`, { cost: { usd: ++cost, unknownCalls: 0 } }));
+  await deliver(page, "tasks-open", {});
+  await page.getByText("Task 19").waitFor();
+  await page.locator(".tk-panel").evaluate((p) => { p.scrollTop = 400; });
+  const from = await scrollOf(page);
+  const twoLooks = async (): Promise<void> => {
+    const seen = state.looks;
+    await waitFor("two more looks", () => state.looks >= seen + 2 || undefined);
+  };
+  await twoLooks();
+  expect(await scrollOf(page)).toBe(from);
+  await page.getByText("Task 19").click();
+  await page.locator(".tk-you").selectText();
+  const selected = await page.evaluate("String(getSelection())");
+  expect(selected).not.toBe("");
+  await twoLooks();
+  expect(await page.evaluate("String(getSelection())")).toBe(selected);
+}, T);
+
+test("a press that moves the mark still opens its task, and folding or a finished task does not move the list", async () => {
+  const { page, state } = await palettePage();
+  let done = false;
+  const many = (from: number, count: number, over: Partial<TaskRow>): TaskRow[] => Array.from({ length: count }, (_, i) => row(`11111111-1111-4111-8111-0000000002${String(from + i).padStart(2, "0")}`, `Task ${from + i}`, over));
+  state.rows = () => [...many(0, 12, { status: "failed", reason: "credit" }), ...many(12, 1, done ? { status: "done" } : {}), ...many(13, 11, {}), ...many(24, 12, { status: "done" })];
+  await deliver(page, "tasks-open", {});
+  await page.getByText("Task 35").waitFor();
+  const last = page.getByRole("button", { name: "Done · 12" });
+  await last.click();
+  await page.locator(".tk-panel").evaluate((p) => { p.scrollTop = p.scrollHeight; });
+  const target = await page.getByRole("option", { name: /Task 12/ }).boundingBox();
+  if (target === null) throw new Error("no row");
+  await page.mouse.move(target.x + 60, target.y + 10);
+  const from = await scrollOf(page);
+  expect(from).toBeGreaterThan(300);
+  done = true;
+  await page.getByRole("button", { name: "Done · 13" }).waitFor();
+  expect(await scrollOf(page)).toBeGreaterThan(from - 100);
+
+  await page.getByText("Task 20").hover();
+  const working = page.getByRole("button", { name: "Working · 11" });
+  await working.evaluate((n) => { n.scrollIntoView({ block: "center" }); });
+  await working.click();
+  await waitFor("folded", async () => (await page.getByText("Task 20").count()) === 0 || undefined);
+  const box = await working.boundingBox();
+  expect(box !== null && box.y > 56 && box.y < 440).toBe(true);
+  await working.click();
+
+  await page.getByText("Task 20").hover();
+  const at = await page.getByText("Task 20").boundingBox();
+  if (at === null) throw new Error("no row");
+  await page.mouse.move(at.x + 5, at.y + 5);
+  await page.keyboard.press("ArrowUp");
+  await page.mouse.down();
+  await page.mouse.move(at.x + 6, at.y + 5);
+  await page.mouse.up();
+  await page.getByPlaceholder("Add something to this task…").waitFor();
+}, T);

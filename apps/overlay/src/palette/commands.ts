@@ -1,4 +1,4 @@
-export type CommandId = "ask" | "claude" | "rituals" | "settings" | "memory" | "hide";
+export type CommandId = "ask" | "claude" | "rituals" | "settings" | "memory" | "tasks" | "hide";
 
 export interface Command {
   readonly id: CommandId;
@@ -11,6 +11,7 @@ export interface Command {
 export interface CommandContext {
   readonly query: string;
   readonly talkingToClaudeCode?: boolean;
+  readonly tasks?: boolean;
 }
 
 export function matchScore(text: string, query: string): number {
@@ -36,6 +37,7 @@ function baseCommands(ctx: CommandContext): Command[] {
   if (ctx.talkingToClaudeCode) {
     list.push({ id: "claude", title: "Talk to Engine again", subtitle: "Voice goes back to Engine", keywords: ["claude", "code", "voice", "engine"] });
   }
+  if (ctx.tasks) list.push({ id: "tasks", title: "Tasks", subtitle: "What Engine does in the background", keywords: ["background", "jobs"] });
   list.push(
     { id: "rituals", title: "Rituals & commitments", subtitle: "What you promised, drafts, your rituals", keywords: ["todo", "tasks", "promises", "drafts", "routine", "ritual"] },
     { id: "settings", title: "Settings", subtitle: "Models, voice, connectors", shortcut: "⌘,", keywords: ["preferences", "keys", "provider", "connectors", "mcp"] },

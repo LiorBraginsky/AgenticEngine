@@ -1,4 +1,4 @@
-import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskRow } from "@agentic/contracts";
+import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskRow, TaskStepLine } from "@agentic/contracts";
 
 const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const HIDDEN_IN_TEXT = /(?![\n\t\u200D\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
@@ -69,19 +69,36 @@ const FAILED: Readonly<Record<TaskFailure, string>> = {
 
 const MAX_TARGET = 60;
 
-function doingText(doing: TaskRow["doing"]): string {
-  if (doing === null) return "Working";
-  const target = doing.target === null ? "" : lineText(doing.target).slice(0, MAX_TARGET);
-  switch (doing.tool) {
-    case "web_search": return target ? `Searching for ${target}` : "Searching";
-    case "read_page":
-    case "read_file": return target ? `Reading ${target}` : "Reading";
-    case "list_files": return target ? `Looking in ${target}` : "Looking at files";
-    case "write_file": return target ? `Saving ${target}` : "Saving a file";
-    case "run_command": return "Running a command";
-    case "read_result": return "Working";
-    default: return `Using ${toolName(doing.tool, "")}`;
-  }
+interface ToolWords {
+  now: string;
+  past: string;
+  bare: [now: string, past: string];
+}
+
+const TOOLS: Readonly<Record<string, ToolWords>> = {
+  web_search: { now: "Searching for", past: "Searched for", bare: ["Searching", "Searched"] },
+  read_page: { now: "Reading", past: "Read", bare: ["Reading", "Read a page"] },
+  read_file: { now: "Reading", past: "Looked at", bare: ["Reading", "Looked at a file"] },
+  list_files: { now: "Looking in", past: "Looked in", bare: ["Looking at files", "Looked at files"] },
+  write_file: { now: "Saving", past: "Saved", bare: ["Saving a file", "Saved a file"] },
+};
+
+function toolText({ tool, target }: { tool: string; target: string | null }, when: "now" | "past"): string {
+  const now = when === "now";
+  if (tool === "run_command") return now ? "Running a command" : "Ran a command";
+  if (tool === "read_result") return now ? "Working" : "Looked back at its notes";
+  const words = TOOLS[tool];
+  if (words === undefined) return `${now ? "Using" : "Used"} ${toolName(tool, "")}`;
+  const shown = target === null ? "" : lineText(target).slice(0, MAX_TARGET);
+  return shown ? `${words[when]} ${shown}` : words.bare[now ? 0 : 1];
+}
+
+export function stepText(step: TaskStepLine): string {
+  const call = { tool: step.tool ?? "", target: step.target };
+  if (step.notDone === "denied") return `Not allowed: ${toolText(call, "now")}`;
+  if (step.notDone === "refused") return `Not done: ${toolText(call, "now")}`;
+  if (step.status === "done") return toolText(call, "past");
+  return step.status === "unknown" ? `Stopped partway: ${toolText(call, "now")}` : toolText(call, "now");
 }
 
 export function lineOf(task: TaskRow): string {
@@ -94,7 +111,7 @@ export function lineOf(task: TaskRow): string {
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
       if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
-      return withCost(task.retryAt === null ? doingText(task.doing) : "Paused: trying again soon", false);
+      return withCost(task.retryAt === null ? (task.doing === null ? "Working" : toolText(task.doing, "now")) : "Paused: trying again soon", false);
   }
 }
 
@@ -196,4 +213,28 @@ export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { a
     return LABELS[answer];
   };
   return ORDER.filter((a) => answers.includes(a)).map((answer) => ({ answer, label: label(answer) }));
+}
+
+const HELP: Readonly<Record<TaskFailure, string>> = {
+  key: "Your AI key was refused. Check it in Settings, then continue.",
+  credit: "Your account needs credit. Add credit with your provider, then continue.",
+  model: "This AI gave no answer Engine could use. Continue, or try another AI.",
+  context: "This task got too long for this AI. Try another AI.",
+  crashing: "The same step kept failing. Continue to try it again.",
+  connection: "This task’s AI is no longer connected. Connect it in Settings, or try another AI.",
+};
+
+export function helpText(task: TaskRow): string | undefined {
+  if (task.status === "failed") return task.reason === null ? "Something went wrong. Continue to try again." : HELP[task.reason];
+  if (task.status !== "working") return undefined;
+  if (task.pausedBy === "offline") return "No internet. It goes on by itself when you are back online.";
+  if (task.pausedBy === "busy") return "The AI is busy. The task goes on by itself.";
+  return task.retryAt === null ? undefined : "The AI did not answer. Engine tries again by itself.";
+}
+
+export function stateText(task: TaskRow, now: number): string {
+  const paused = task.retryAt !== null || (task.pausedBy ?? null) !== null;
+  const words = { waiting: "Needs you", failed: "Didn’t finish", working: paused ? "Paused" : "Working", done: "Done", stopped: "Stopped" }[task.status];
+  const ended = task.status !== "working" && task.status !== "waiting";
+  return [words, task.status === "done" ? undefined : agoText(task.endedAt ?? task.updatedAt, now), costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
 }

@@ -5,9 +5,12 @@ import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { icon, keycaps, type IconName } from "../ui/ds.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
+import type { TasksPanel } from "../tasks/panel.js";
+import { rowId } from "../tasks/panel-list.js";
+import { tasksActions } from "../tasks/palette-actions.js";
 import { background } from "../lifecycle/background.js";
 
-export type PaletteView = "root" | "chat" | "rituals" | "memory";
+export type PaletteView = "root" | "chat" | "rituals" | "memory" | "tasks";
 export type PaletteCommand = Exclude<CommandId, "ask">;
 
 export interface PaletteDeps {
@@ -20,6 +23,7 @@ export interface PaletteDeps {
   feed?: ConversationFeed;
   markers?: FeedMarkers;
   memoryActions?: ActionLineDeps;
+  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void };
   memory?: (exit: () => void) => PaletteMemory;
 }
 
@@ -37,13 +41,15 @@ interface Action {
   run(): void;
 }
 
-type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings";
+type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings" | "window";
 
 const ICONS: Record<CommandId | ActionId, IconName> = {
   ask: "chat",
   claude: "mic",
   settings: "gear",
   memory: "book",
+  tasks: "sliders",
+  window: "laptop",
   rituals: "check",
   hide: "down",
   send: "send",
@@ -95,6 +101,7 @@ export interface Palette {
   popToRoot(): void;
   openRituals(): void;
   openMemory(target?: MemoryTarget): void;
+  openTasks(taskId?: string): void;
   hidden(): void;
   asking(): boolean;
   hasConversation(): boolean;
@@ -116,7 +123,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const root = el("div", "palette ds");
   const search = el("div", "pl-search");
   const backChip = el("button", "pl-back");
-  backChip.append(icon("back", 13), document.createTextNode("Chat"));
+  const backLabel = document.createTextNode("Chat");
+  backChip.append(icon("back", 13), backLabel);
   backChip.title = "Back to commands (Esc)";
   backChip.tabIndex = -1;
   const input = el("input", "pl-input");
@@ -169,6 +177,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   };
   const syncFeed = (): void => { background(feedView.refresh(), "palette/palette"); };
   if (deps.rituals) body.appendChild(deps.rituals.element);
+  const tasks = deps.tasks?.panel;
+  if (tasks) body.appendChild(tasks.element);
   if (memory) { body.appendChild(memory.element); search.insertBefore(memory.header, input); }
 
   const footer = el("div", "pl-footer");
@@ -181,6 +191,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   actionsBtn.append(document.createTextNode("Actions"), shortcutEl("⌘K", "pl-foot-keys"));
   footRight.append(primary, actionsBtn);
   footer.append(statusSlot, footRight);
+  if (tasks) footer.insertBefore(tasks.footer, footRight);
 
   const actions = el("div", "pl-actions");
   actions.id = "pl-actions";
@@ -194,11 +205,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     visibleCommands({
       query: input.value,
       talkingToClaudeCode: deps.talkingToClaudeCode?.() ?? false,
+      tasks: tasks?.on() ?? false,
     });
 
   function runCommand(c: Command): void {
     if (c.id === "ask") askOrOpenChat();
     else if (c.id === "rituals") openRituals();
+    else if (c.id === "tasks") openTasks();
     else if (c.id === "memory" && memory) openMemory();
     else deps.onCommand(c.id);
   }
@@ -209,6 +222,33 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     setView("memory");
     memoryOnScreen = true;
     memory.open(target);
+  }
+
+  function openTasks(taskId?: string): void {
+    if (!tasks) return;
+    setView("tasks");
+    tasks.open(taskId, {
+      moved: () => { input.value = ""; closeActions(); render(); input.focus(); },
+      focusLost: () => input.focus(),
+      say: announce,
+      chose: syncAria,
+      escape: () => { handleKey({ key: "Escape" }); input.focus(); },
+      gone: () => { if (view === "tasks") setView("root"); },
+    });
+    announce("Tasks");
+  }
+
+  const writingToTask = (): boolean => view === "tasks" && input.value.trim() !== "";
+
+  function backInTasks(): void {
+    if (tasks?.back() !== true) setView("root");
+  }
+
+  function sendToTask(): void {
+    const text = input.value;
+    background(tasks?.enter(text).then((sent) => {
+      if (sent && view === "tasks" && input.value === text) input.value = "";
+    }) ?? Promise.resolve(), "palette/palette");
   }
 
   function openRituals(): void {
@@ -262,6 +302,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       acts.push({ id: "back", title: "Back to commands", shortcut: "esc", run: () => setView("root") });
       return [...acts, ...common];
     }
+    if (view === "tasks" && deps.tasks) return [...tasksActions(deps.tasks, backInTasks), ...common];
     const sel = commands()[selected];
     const acts: Action[] = [];
     if (sel !== undefined) acts.push({ id: "run", title: sel.id === "ask" ? askLabel() : `Open “${sel.title}”`, shortcut: "↵", run: () => runCommand(sel) });
@@ -362,11 +403,20 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function render(scroll: "bottom" | "keep" = "keep"): void {
     root.dataset.view = view;
-    input.placeholder = view === "chat" ? "Ask a follow-up…" : "Ask Engine anything…";
+    const inTask = tasks?.inThread() === true;
+    input.placeholder = view === "chat" ? "Ask a follow-up…" : view !== "tasks" ? "Ask Engine anything…" : inTask ? "Add something to this task…" : "Search tasks…";
+    backLabel.data = view === "tasks" ? (inTask ? "Tasks" : "Back") : "Chat";
     backChip.hidden = view === "root" || view === "memory";
     if (deps.rituals) deps.rituals.element.hidden = view !== "rituals";
     input.hidden = view === "memory";
     actionsBtn.hidden = view === "memory";
+    primary.hidden = view === "tasks";
+    statusSlot.hidden = view === "tasks";
+    if (tasks) {
+      tasks.element.hidden = view !== "tasks";
+      tasks.footer.hidden = view !== "tasks";
+      if (view !== "tasks") tasks.pause();
+    }
     if (memory) {
       memory.element.hidden = view !== "memory";
       memory.header.hidden = view !== "memory";
@@ -383,10 +433,12 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function syncAria(): void {
     const popup = actionsOpen ? actions : view === "root" ? list : undefined;
+    const taskRow = !actionsOpen && view === "tasks" && tasks?.inThread() === false ? tasks.chosen() : undefined;
     input.setAttribute("aria-expanded", String(popup !== undefined));
     if (popup === undefined) {
       input.removeAttribute("aria-controls");
-      input.removeAttribute("aria-activedescendant");
+      if (taskRow === undefined) input.removeAttribute("aria-activedescendant");
+      else input.setAttribute("aria-activedescendant", rowId(taskRow));
       return;
     }
     input.setAttribute("aria-controls", popup.id);
@@ -398,10 +450,11 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   input.addEventListener("input", () => {
     selected = 0;
     if (view === "root") renderList();
+    if (view === "tasks") tasks?.filter(input.value);
     renderFooter();
     if (actionsOpen) renderActions();
   });
-  backChip.addEventListener("click", () => { setView("root"); input.focus(); });
+  backChip.addEventListener("click", () => { if (view === "tasks") backInTasks(); else setView("root"); input.focus(); });
   primary.addEventListener("click", () => {
     if (view === "memory") { memory?.back(); return; }
     handleKey({ key: "Enter" });
@@ -424,13 +477,14 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (e.key === "Escape") { closeActions(); render(); return true; }
     }
     if (mod && e.key === ",") { deps.onCommand("settings"); return true; }
-    if (mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
+    if (view !== "tasks" && mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
       const last = lastAnswer();
       if (last !== undefined) deps.onCopy(last);
       return last !== undefined;
     }
     if (e.key === "Escape") {
-      if (view !== "root") setView("root");
+      if (view === "tasks") backInTasks();
+      else if (view !== "root") setView("root");
       else if (input.value !== "") { input.value = ""; selected = 0; render(); }
       else deps.onCommand("hide");
       return true;
@@ -442,6 +496,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (e.key === "Tab") { ask(); return true; }
       if (e.key === "Enter") { const c = cmds[selected]; if (c !== undefined) runCommand(c); return true; }
       return false;
+    }
+    if (view === "tasks") {
+      if (e.key === "Enter") { sendToTask(); return true; }
+      if (tasks?.inThread() === true || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return false;
+      tasks?.move(e.key === "ArrowDown" ? 1 : -1);
+      syncAria();
+      return true;
     }
     if (e.key === "Enter") { ask(); return true; }
     return false;
@@ -459,14 +520,18 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     handleKey,
     openRituals,
     openMemory,
+    openTasks,
     focus(): void {
       if (view === "memory") { memory?.shown(); return; }
       input.focus();
       input.select();
       background(feedView.refresh({ reread: true }), "palette/palette");
+      if (view === "tasks") tasks?.resume();
+      else if (tasks) { const before = tasks.on(); background(tasks.check().then((on) => { if (on !== before && view === "root") renderList(); }), "palette/palette"); }
     },
     hidden(): void {
       if (memoryOnScreen) memory?.pause();
+      tasks?.pause();
     },
     asking: () => memoryOnScreen && memory?.asking() === true,
     setStatus(label: string): void {
@@ -480,7 +545,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       thinking = true;
       errorText = undefined;
       noteText = undefined;
-      view = "chat";
+      if (!keepDraft || !writingToTask()) view = "chat";
       if (!keepDraft) input.value = "";
       closeActions();
       render("bottom");
@@ -500,7 +565,8 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       thinking = false;
       errorText = message;
       announce(message);
-      view = "chat";
+      if (writingToTask()) tasks?.tell(message);
+      else view = "chat";
       closeActions();
       render("bottom");
       syncFeed();

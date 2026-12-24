@@ -264,6 +264,20 @@ test("the quiet half second starts when the window is on the screen", async () =
   expect(t.answers).toHaveLength(1);
 });
 
+test("a question that went away and came back unchanged is quiet for half a second again", async () => {
+  const { t } = await opened([asking(1)]);
+  t.press('[data-do="back"]');
+  t.at += SETTLE_MS;
+  t.set([task(1, { status: "stopped" })]);
+  await t.poll();
+  t.set([asking(1)]);
+  await t.poll();
+  t.press('[data-answer="always"]');
+  expect(t.answers).toHaveLength(0);
+  await t.answer("once");
+  expect(t.answers).toHaveLength(1);
+});
+
 test("Engine out of reach: the last list stays, with a word about it", async () => {
   const { t } = await opened([asking(1)]);
   t.press('[data-do="back"]');

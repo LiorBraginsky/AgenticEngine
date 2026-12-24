@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASK_NOTE, createPalette, type PaletteCommand, type PaletteDeps } from "./palette.js";
 import { createConversationFeed } from "../conversation/feed.js";
+import type { PanelEvents, TasksPanel } from "../tasks/panel.js";
 import { fakeConversation, history } from "../conversation/fake-daemon.test-util.js";
 
 let host: HTMLElement | undefined;
@@ -458,4 +459,118 @@ test("after a failed first load, an answer to a typed question brought by the da
   await feed.loadLatest();
   p.answer("Here is a plan.");
   expect(chatTurns(p)).toEqual(["plan my day", "Here is a plan."]);
+});
+
+function tasksPanel(on: boolean) {
+  const calls: string[] = [];
+  let inThread = false;
+  let events: PanelEvents | undefined;
+  const panel: TasksPanel = {
+    element: document.createElement("section"),
+    footer: document.createElement("div"),
+    chosen: () => "1",
+    tell: (text) => { calls.push(`tell ${text}`); },
+    on: () => on,
+    check: async () => on,
+    open: (id, e) => { events = e; inThread = id !== undefined; calls.push(`open ${id ?? "list"}`); e.moved(); },
+    pause: () => {},
+    resume: () => { calls.push("resume"); },
+    refresh: async () => {},
+    inThread: () => inThread,
+    back: () => { const was = inThread; inThread = false; if (was) events?.moved(); return was; },
+    filter: (text) => { calls.push(`filter ${text}`); },
+    move: (step) => { calls.push(`move ${step}`); },
+    enter: async (text) => { calls.push(`enter ${text}`); return inThread; },
+  };
+  return { panel, calls, gone: () => events?.gone() };
+}
+
+test("Tasks is in the root only when tasks are on, and opens its section", () => {
+  expect(setup({ tasks: { panel: tasksPanel(false).panel, showSmallWindow: () => {} } }).ids()).not.toContain("tasks");
+  host?.remove();
+  const t = tasksPanel(true);
+  const { p, ids, type } = setup({ tasks: { panel: t.panel, showSmallWindow: () => {} } });
+  expect(ids()).toContain("tasks");
+  type("tasks");
+  p.handleKey({ key: "ArrowDown" });
+  p.handleKey({ key: "Enter" });
+  expect(p.view()).toBe("tasks");
+  expect(p.input.placeholder).toBe("Search tasks…");
+  type("trip");
+  p.handleKey({ key: "ArrowDown" });
+  expect(t.calls).toEqual(["open list", "filter trip", "move 1"]);
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("root");
+});
+
+test("in a task the field writes to that task, and Escape goes back one step at a time", async () => {
+  const t = tasksPanel(true);
+  const { p, asked, type } = setup({ tasks: { panel: t.panel, showSmallWindow: () => {} } });
+  p.openTasks("a-task");
+  expect(p.input.placeholder).toBe("Add something to this task…");
+  type("also the price");
+  p.handleKey({ key: "Enter" });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(t.calls.at(-1)).toBe("enter also the price");
+  expect(asked).toEqual([]);
+  expect(p.input.value).toBe("");
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("tasks");
+  p.handleKey({ key: "Escape" });
+  expect(p.view()).toBe("root");
+});
+
+test("the list of tasks can bring up the small window, and tasks switched off close the section", () => {
+  const t = tasksPanel(true);
+  let shown = 0;
+  const { p } = setup({ tasks: { panel: t.panel, showSmallWindow: () => { shown += 1; } } });
+  p.openTasks();
+  p.handleKey({ key: "k", metaKey: true });
+  p.root.querySelector<HTMLElement>('.pl-action[data-id="window"]')?.click();
+  expect(shown).toBe(1);
+  t.gone();
+  expect(p.view()).toBe("root");
+});
+
+test("words typed for a task never end up in the conversation when a question fails or voice asks one", () => {
+  const t = tasksPanel(true);
+  const { p, asked, type } = setup({ tasks: { panel: t.panel, showSmallWindow: () => {} } });
+  p.openTasks("a-task");
+  type("a note for the task");
+  p.requestStarted("spoken question", true);
+  p.failed("The model did not answer.");
+  expect(t.calls.at(-1)).toBe("tell The model did not answer.");
+  p.handleKey({ key: "Enter" });
+  expect(p.view()).toBe("tasks");
+  expect(asked).toEqual([]);
+});
+
+test("bringing the palette up rebuilds its rows only when tasks were turned on or off", async () => {
+  let known = false;
+  let real = false;
+  const panel: TasksPanel = { ...tasksPanel(false).panel, on: () => known, check: async () => (known = real) };
+  const { p, ids } = setup({ tasks: { panel, showSmallWindow: () => {} } });
+  const row = p.root.querySelector(".pl-item");
+  const focus = async (): Promise<void> => { p.focus(); for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  await focus();
+  expect(row?.isConnected).toBe(true);
+  real = true;
+  await focus();
+  expect(ids()).toContain("tasks");
+  expect(row?.isConnected).toBe(false);
+});
+
+test("the chosen row of the list is told to a screen reader", () => {
+  const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {} } });
+  p.openTasks();
+  p.handleKey({ key: "ArrowDown" });
+  expect(p.input.getAttribute("aria-activedescendant")).toBe("tk-row-1");
+});
+
+test("a question asked by voice over an empty field of Tasks is shown in the conversation", () => {
+  const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {} } });
+  p.openTasks();
+  p.requestStarted("spoken question", true);
+  expect(p.view()).toBe("chat");
 });

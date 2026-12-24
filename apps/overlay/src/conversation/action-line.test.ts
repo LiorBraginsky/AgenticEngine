@@ -30,7 +30,7 @@ const MIXED: ConversationAction[] = [
   { kind: "remembered", text: "lives in Lisbon", fact_id: CITY },
 ];
 
-async function draw(msgs: Msg[], opts: { memoryActions?: ActionLineDeps; rowActions?: Parameters<typeof attachFeedView>[0]["rowActions"] } = {}): Promise<HTMLElement> {
+async function draw(msgs: Msg[], opts: { memoryActions?: ActionLineDeps } = {}): Promise<HTMLElement> {
   const el = document.createElement("div");
   document.body.appendChild(el);
   scroller = el;

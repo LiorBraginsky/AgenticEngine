@@ -462,11 +462,8 @@ function threeTurns() {
     const pair = f.gate.appendTurn(t, [{ role: "user", content: `turn ${n} question` }, { role: "assistant", content: `turn ${n} answer` }], `s${n}`, CTX);
     for (const id of pair) f.store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(at, id);
     ids.push(...pair);
-    f.store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: `fact of turn ${n}`, actor: "agent" });
-    f.store.rawDb().query("UPDATE memory_action_events SET created_at = ? WHERE fact_text = ?").run(at - 10, `fact of turn ${n}`);
   }
-  const events = (): string[] => (f.store.rawDb().query("SELECT fact_text FROM memory_action_events ORDER BY created_at").all() as { fact_text: string }[]).map((e) => e.fact_text);
-  return { ...f, t, ids, events };
+  return { ...f, t, ids };
 }
 const forgetLines = (mirrorText: string, id: string): number => mirrorText.split("\n").filter((l) => l.includes('"event":"forget"') && l.includes(id)).length;
 

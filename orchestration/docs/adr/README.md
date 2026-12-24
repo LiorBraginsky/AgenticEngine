@@ -10,7 +10,7 @@ reused, so gaps in the sequence are expected.
 | [0012](0012-conversation-and-memory-model.md) | Memory model: threads, shared fact store, transparency | accepted, implemented |
 | [0013](0013-daemon-memory-write-http-surface-caller-auth.md) | Memory HTTP surface and token auth | accepted, implemented |
 | [0014](0014-connection-model-persistent-ws-dismiss-thread-adoption.md) | Persistent connection, close = dismiss, client-minted thread ids | accepted, implemented |
-| [0015](0015-intent-based-memory-forget.md) | Forget by explicit intent (fact / thread) | accepted, implemented |
+| [0015](0015-intent-based-memory-forget.md) | Forget by explicit intent (only a fact) | accepted, implemented |
 | [0016](0016-agent-memory-action-tools.md) | Agent memory tools and their guardrails | accepted, implemented |
 | [0017](0017-embedding-provider-plane-and-egress-posture.md) | Local-first embeddings; egress rule for personal data | accepted, implemented |
 | [0018](0018-portable-engine-core.md) | Portable Engine core with thin platform hosts | accepted, not built |

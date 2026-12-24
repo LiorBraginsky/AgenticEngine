@@ -296,6 +296,39 @@ test("the focus fallen to <body> (a click on nothing) does not strand the keys: 
   expect(p.view()).toBe("root");
 });
 
+test("a fact deleted in Memory loses its text in the chat too, on a page older than the newest", async () => {
+  const msgs = history(70, NOW);
+  const at = msgs.findIndex((m) => m.id === "m21");
+  msgs[at] = { ...msgs[at]!, actions: [{ kind: "recalled", text: "Prefers tea", fact_id: TEA }] };
+  const { p, q, esc, openMemoryRow, conv } = setup(msgs);
+  await settle();
+  p.handleKey({ key: "Enter" });
+  await settle();
+  q(".pl-chat").dispatchEvent(new window.Event("scroll") as unknown as Event);
+  await settle();
+  const toggle = ".pl-chat .feed-row[data-key='m21'] .feed-acts-toggle";
+  q(toggle).click();
+  expect(q(".pl-chat").textContent).toContain("Prefers tea");
+  p.popToRoot();
+  openMemoryRow();
+  q(".mem-section[data-section='facts']").click();
+  await settle();
+  conv.all[at] = { ...msgs[at]!, actions: [{ kind: "recalled" }] };
+  const forget = factRow(q, "Prefers tea").querySelector<HTMLButtonElement>(".act-forget")!;
+  forget.click();
+  forget.click();
+  await settle();
+  esc();
+  esc();
+  expect(p.view()).toBe("root");
+  await settle();
+  p.handleKey({ key: "Enter" });
+  await settle();
+  expect(q(".pl-chat .feed-row[data-key='m21']").textContent).toContain("Recalled 1 fact");
+  expect(q(".pl-chat").textContent).not.toContain("Prefers tea");
+  expect(q(toggle)).toBeNull();
+});
+
 test("a turn starting while Memory is shown leaves it through the one exit: the focus is in the field, the poll and keys stop, no question stays", async () => {
   const { p, q, key, openMemoryRow, timer } = setup();
   await settle();

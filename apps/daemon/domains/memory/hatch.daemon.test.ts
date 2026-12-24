@@ -154,7 +154,7 @@ test("Fix-1: WriteGate.forgetFact does NOT call tombstoneFact — never touches 
 test("Fix-1: MemoryStore.tombstoneFact still throws if provenance is a UUID-shaped message id (store-level defensive assertion survives)", () => {
   const uuid = crypto.randomUUID();
   expect(() => store.tombstoneFact(uuid, { actor: "user", authored_by: "human" })).toThrow(
-    /use forget\(\) to tombstone\+scrub a message/i,
+    /received a message id/,
   );
 });
 

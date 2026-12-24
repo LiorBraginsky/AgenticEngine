@@ -125,7 +125,7 @@ function mapWriteError(err: unknown): Response {
   if (/not found/i.test(msg)) {
     return Response.json({ error: "target_not_found" }, { status: 404 });
   }
-  if (/use forget\(\) to tombstone\+scrub a message/i.test(msg)) {
+  if (/received a message id/.test(msg)) {
     return Response.json({ error: "bad_target_shape" }, { status: 400 });
   }
   console.error("[memory-http] internal error:", err);

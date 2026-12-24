@@ -91,6 +91,7 @@ export const HTTP_ROUTES = [
   { id: "tasks.stop", surface: "tasks", method: "POST", path: "/tasks/:id/stop", params: UUID_PARAM, auth: "token" },
   { id: "tasks.continue", surface: "tasks", method: "POST", path: "/tasks/:id/continue", params: UUID_PARAM, auth: "token" },
   { id: "tasks.message", surface: "tasks", method: "POST", path: "/tasks/:id/message", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.open-file", surface: "tasks", method: "POST", path: "/tasks/:id/open-file", params: UUID_PARAM, auth: "token" },
 
   { id: "socket.main", surface: "socket", method: "GET", path: "/", auth: "socket" },
   { id: "socket.voice", surface: "socket", method: "GET", path: "/voice", auth: "socket" },

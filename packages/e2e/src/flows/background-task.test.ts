@@ -106,6 +106,7 @@ test("a task asked for in the conversation saves its file after the person's yes
   expect(requestOfTurn(model.requests, "anything new?").messages[0]!.content).toContain(`"${title}": done`);
   const view = TaskViewReply.parse((await d.api("GET", `/tasks/${done.id}`)).body);
   expect(view.steps.map((s) => s.tool ?? s.kind)).toStrictEqual(["user", "model", "write_file", "model"]);
+  expect(view.file).toStrictEqual({ name: "report.md", opens: true });
 
   expect(await say("What is the result?")).toContain("Bear is cheaper.");
   expect(requestOfTurn(model.requests, "What is the result?").messages[0]!.content).not.toContain("Open background tasks");

@@ -9,6 +9,7 @@ import { openDoor, unused, type Ran } from "./command-fixtures.js";
 import { commandTool } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { TaskStore, type TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -267,13 +268,94 @@ createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode
   });
 });
 
+describe("a server that keeps running", () => {
+  const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
+  const server = (before = ""): unknown => ({ argv: [process.execPath, "-e", `${before}${page}`], cwd: demo, keepRunning: true });
+  const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);
+  const wait = { argv: sh("touch waiting; while [ ! -e go ]; do sleep 0.05; done"), cwd: "" };
+  const answer = (port: number): Promise<string | undefined> => fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => undefined);
+  const untilWaiting = (): Promise<boolean> => until("the next command", () => existsSync(join(demo, "waiting")));
+  beforeEach(() => {
+    allow(demo);
+    wait.cwd = demo;
+  });
+
+  test("the task goes on while it answers, later commands may reach its port, and it ends with the task", async () => {
+    const id = begin(server('console.log("up");'), wait);
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(outputs(id)[0]).toBe(`Running on port ${port}.\nhttp://localhost:${port} answers.\nup\n`);
+    expect(await answer(port)).toBe("hello");
+    expect(ran.map((r) => [r.options.port, r.options.internet])).toStrictEqual([[port, false], [port, false]]);
+    writeFileSync(join(demo, "go"), "");
+    await ended(id);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(port)).toBeUndefined();
+    const { steps } = TaskViewReply.parse(await (await call("tasks.view", id)).json());
+    expect(steps.map((s) => s.notDone)).not.toContain("refused");
+  }, 15_000);
+
+  test("Stop ends it, and so does closing Engine", async () => {
+    const id = begin(server(), wait);
+    await untilWaiting();
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(portIn(outputs(id)[0]!))).toBeUndefined();
+
+    rmSync(join(demo, "waiting"));
+    const later = begin(server(), wait);
+    await untilWaiting();
+    await tasks.stop();
+    expect(await answer(portIn(outputs(later)[0]!))).toBeUndefined();
+  }, 15_000);
+
+  test("Stop before it answers ends it too", async () => {
+    const id = begin({ argv: sh("echo $$ > pid; sleep 60"), cwd: demo, keepRunning: true });
+    const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    await call("tasks.stop", id);
+    await until("the program to end", () => !alive(pid));
+  });
+
+  test("a second one takes the place of the first, and a task has no port of another task", async () => {
+    const id = begin(server(), server(), wait);
+    await untilWaiting();
+    const [first, second] = outputs(id).map(portIn) as [number, number];
+    expect([await answer(first), await answer(second)]).toStrictEqual([undefined, "hello"]);
+    const other = begin({ argv: ["/bin/echo"], cwd: demo });
+    await ended(other);
+    expect(ran.at(-1)!.options.port).toBeUndefined();
+  }, 15_000);
+
+  test("one that ends at once tells how, and leaves nothing", async () => {
+    const id = begin({ argv: sh("echo no such script; exit 4"), cwd: demo, keepRunning: true }, { argv: ["/bin/echo"], cwd: demo });
+    await ended(id);
+    expect(outputs(id)[0]).toBe("Exit code 4.\nno such script\n");
+    expect(ran[1]!.options.port).toBeUndefined();
+    expect(existsSync(join(data, "task-work", id, "3"))).toBe(false);
+  });
+
+  test("one that does not listen on the given port keeps running and says so, silent or not", async () => {
+    const servers = new TaskServers();
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("sleep 60"), cwd: demo, keepRunning: true }) }, 1)!;
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers, toolFolders: () => [], silentMs: 50, answerMs: 400 });
+    const prepared = tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
+    expect(text).toMatch(/^Running on port \d+\.\nNothing answers on this port yet\./);
+    expect(servers.portOf(id)).toBe(portIn(text));
+    await servers.stopAll();
+    expect([servers.portOf(id), existsSync(join(data, "task-work", id, String(n)))]).toStrictEqual([undefined, false]);
+  });
+});
+
 describe("the tool alone", () => {
   const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000): Promise<string> => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
     const step: TaskStep = store.step(id, n)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [], silentMs });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), toolFolders: () => [], silentMs });
     const prepared = tool.prepare(step);
     if ("refused" in prepared) return prepared.refused;
     return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
@@ -300,7 +382,7 @@ describe("the tool alone", () => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [] });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), toolFolders: () => [] });
     const prepared = tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };

@@ -3,7 +3,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import type { ReplyLang, VoiceTargetName } from "@agentic/voice-wire";
 import { MicCapture } from "./mic-capture.js";
 import { EV_PRESENCE, presenceFor } from "./presence.js";
-import { EV_VOICE_MIC, micStateFor, type MicState } from "./mic-state.js";
+import { micStateFor, type MicState } from "./mic-state.js";
 import type { CaptionEvent } from "./captions.js";
 import { SpeechPlayer } from "./player.js";
 import type { VoiceSocketFactory } from "./voice-client.js";
@@ -75,7 +75,6 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
       prevMic = mic;
       document.documentElement.dataset["voiceMic"] = mic;
       button.dataset["mic"] = mic;
-      emitTo("widget", EV_VOICE_MIC, { state: mic }).catch(() => {});
     }
     label.dataset["state"] = state;
     const text =

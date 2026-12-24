@@ -30,7 +30,6 @@ export function tauriShim(label: string): string {
       return null;
     }
     const r = await window.__e2eInvoke({ from: label, cmd, args: JSON.parse(JSON.stringify(args ?? {})) });
-    if (r && typeof r === "object" && "__e2eError" in r) throw r.__e2eError;
     return r === undefined ? null : r;
   };
   window.__TAURI_INTERNALS__ = {

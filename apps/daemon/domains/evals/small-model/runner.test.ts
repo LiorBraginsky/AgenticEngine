@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { CASES, cyrillicShare, noLeak, type EvalCase } from "./cases.js";
 import { formatReport, runCase, runEval } from "./runner.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../../models/index.js";
-import { ZERO_USAGE } from "../../models/index.js";
+import { UNKNOWN_USAGE } from "../../models/index.js";
 import { MemoryStore } from "../../memory/index.js";
 import { REMEMBERED_LABEL } from "../../providers/index.js";
 
@@ -23,10 +23,10 @@ function scripted(steps: Array<(req: ModelRequest) => ModelEvent[]>): ModelClien
   };
 }
 
-const text = (t: string): ModelEvent[] => [{ type: "text", delta: t }, { type: "done", stopReason: "end", usage: ZERO_USAGE }];
+const text = (t: string): ModelEvent[] => [{ type: "text", delta: t }, { type: "done", stopReason: "end", usage: UNKNOWN_USAGE }];
 const tool = (name: string, input: unknown): ModelEvent[] => [
   { type: "tool_call", call: { id: "c1", name, input } },
-  { type: "done", stopReason: "tool_use", usage: ZERO_USAGE },
+  { type: "done", stopReason: "tool_use", usage: UNKNOWN_USAGE },
 ];
 
 const byId = (id: string): EvalCase => CASES.find((c) => c.id === id)!;

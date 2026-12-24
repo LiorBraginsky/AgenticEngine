@@ -6,7 +6,7 @@ import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../m
 import type { ModelClient, ModelEvent, ModelToolDef } from "../models/index.js";
 import type { AutomaticFacts } from "./asked-to-save.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
-import type { ReplyTextEvent } from "./provider.js";
+import type { ReplyTextEvent, SessionMessage } from "./provider.js";
 
 const THREAD = "3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -33,12 +33,12 @@ function engine(tools = true) {
     },
   };
   const agent = createLlmAgentProvider({ id: "llm", model, automaticFacts: () => world.facts, memoryActionPort: new MemoryActionPort(store, new WriteGate(store, scanner), scanner) });
-  async function turn(text: string, save?: Record<string, unknown>, ordinals: string[] = [], trigger: "user" | "cron" = "user") {
+  async function turn(text: string, save?: Record<string, unknown>, ordinals: string[] = [], trigger: "user" | "cron" = "user", before: SessionMessage[] = []) {
     script = save === undefined ? [] : [remember(save)];
     const heard: ReplyTextEvent[] = [];
     const slice = { threadId: THREAD, ordinalMap: new Map(ordinals.map((id, i) => [i + 1, id])) };
     const r = await agent.advance(
-      { phase: "done", session_id: "s", messages: [], memoryActionSlice: slice },
+      { phase: "done", session_id: "s", messages: before, memoryActionSlice: slice },
       { type: "session_start", trigger, text, client_session_id: "c" },
       { threadId: THREAD, onReplyText: (ev) => heard.push(ev) },
     );
@@ -48,10 +48,10 @@ function engine(tools = true) {
   return { world, turn, asked, store, facts: () => store.readDistilledFacts(10).map((f) => f.fact) };
 }
 
-for (const [what, request] of [["no request", undefined], ["words the person did not say", "remember this"], ["the fact itself", "мій кіт Рудий"], ["an empty one", " "]] as const) {
+for (const [what, request] of [["no request", undefined], ["words the person did not say", "remember this"], ["the fact itself", "мій кіт Рудий"], ["the whole mention", "Мій кіт Рудий сьогодні спить"], ["an empty one", " "]] as const) {
   test(`automatic facts off, ${what} given as the request: nothing is saved, shown or kept`, async () => {
     const e = engine();
-    const { reply, heard } = await e.turn("Мій кіт Рудий сьогодні спить", { fact: "Мій кіт Рудий", ...(request === undefined ? {} : { request }) });
+    const { reply, heard } = await e.turn("Мій кіт Рудий сьогодні спить", { fact: "Її кіт Рудий, мій улюбленець, спить", ...(request === undefined ? {} : { request }) });
     expect(e.facts()).toEqual([]);
     expect(reply?.actions?.map((a) => [a.tool, a.outcome, a.label])).toStrictEqual([["memory_remember", "failed", undefined]]);
     expect(heard[0]).toEqual({ type: "round_end", toolUse: true, tools: [], unsaved: true });
@@ -59,7 +59,7 @@ for (const [what, request] of [["no request", undefined], ["words the person did
   });
 }
 
-for (const [said, request] of [["Запамʼятай: мій кіт Рудий", "запамʼятай"], ["Zapamiętaj, że mój kot to Rudy", "Zapamiętaj"], ["так", "так"]] as const) {
+for (const [said, request] of [["Запамʼятай: мій кіт Рудий", "запам'ятай"], ["Zapamiętaj, że mój kot to Rudy", "Zapamiętaj"], ["так", "так"]] as const) {
   test(`automatic facts off, the person asks or agrees with "${said}": the fact is saved`, async () => {
     const e = engine();
     const { reply } = await e.turn(said, { fact: "Has a cat called Rudy", request });
@@ -78,6 +78,23 @@ test("automatic facts off: a fact is changed only on request too, and the reply 
   const { reply } = await e.turn("change it, my bank is Privat", { ...change, request: "change it" }, [id]);
   expect(e.facts()).toEqual(["Bank: Privat"]);
   expect(reply?.actions?.[0]?.label).toEqual({ kind: "remembered", place: "Memory", summary: "Changed a fact", factId: id });
+});
+
+test("the asking word may stand in the fact, and the ask may be one message back but no further", async () => {
+  const e = engine();
+  await e.turn("Remember to call mom on Sundays", { fact: "Remember to call mom on Sundays", request: "Remember" });
+  const birthday = { fact: "Sister's birthday: May 5", request: "Remember" };
+  const ask: SessionMessage[] = [{ role: "user", content: "Remember my sister's birthday" }, { role: "assistant", content: "When is it?" }];
+  await e.turn("May 5", birthday, [], "user", [...ask, { role: "user", content: "wait" }, { role: "assistant", content: "Sure." }]);
+  expect(e.facts()).toEqual(["Remember to call mom on Sundays"]);
+  await e.turn("May 5", birthday, [], "user", ask);
+  expect(e.facts().sort()).toEqual(["Remember to call mom on Sundays", "Sister's birthday: May 5"]);
+});
+
+test("a paraphrase of what was mentioned is not saved with the mention as its request", async () => {
+  const e = engine();
+  await e.turn("my cat is Rudy", { fact: "User's cat is named Rudy", request: "my cat is Rudy" });
+  expect(e.facts()).toEqual([]);
 });
 
 test("a turn the person did not start asks for nothing", async () => {

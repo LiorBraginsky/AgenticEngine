@@ -108,7 +108,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
     const factId = a.fact_id;
     const state = factId === undefined ? undefined : undos.get(undoKey(key, factId));
     const live = factId !== undefined && !gone.has(factId) && a.failed !== true && a.kind !== "forgot";
-    const shown = state === "undone" && a.kind === "remembered" ? `${text} (undone)` : text;
+    const shown = state === "undone" && a.kind === "remembered" ? `${text} (undone)` : a.changed === "later" ? `${text} (changed later)` : text;
     if (deps.openFact !== undefined && live) {
       const b = document.createElement("button");
       b.type = "button";
@@ -126,7 +126,7 @@ export function createActionLines(deps: ActionLineDeps, redraw: (key: string, fo
       li.appendChild(s);
     }
     const firstSeen = factId === undefined || (idsAtUndo.get(key)?.has(factId) ?? true);
-    if (a.kind === "remembered" && a.changed !== true && live && firstSeen && deps.undo !== undefined) {
+    if (a.kind === "remembered" && a.changed === undefined && live && firstSeen && deps.undo !== undefined) {
       const u = document.createElement("button");
       u.type = "button";
       u.className = "feed-act-undo";

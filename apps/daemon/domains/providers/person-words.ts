@@ -4,6 +4,7 @@ const ATTACHED_BEFORE = /[^\s\p{L}\p{M}\p{N}]*$/u;
 const ATTACHED_AFTER = /^[^\s\p{L}\p{M}\p{N}]*/u;
 const TRAILING_EMOJI = /^[ \t]*(?:\p{Extended_Pictographic}|\p{RI}|\p{Emoji_Modifier}|[\u200d\ufe0f])+/u;
 const PAIRS: readonly (readonly [string, string])[] = [["(", ")"], ["[", "]"], ["{", "}"], ["«", "»"], ["“", "”"], ["„", "“"], ["‘", "’"], ['"', '"'], ["'", "'"]];
+const LETTER_APOSTROPHES = /[\u02BB\u02BC]/gu;
 const JOINERS = ",;:";
 
 const UNITS = new Intl.Segmenter(undefined, { granularity: "word" });
@@ -14,7 +15,7 @@ interface Word {
   end: number;
 }
 
-const letters = (text: string): string => (text.match(WORD) ?? []).join("").normalize("NFKC").toUpperCase();
+const letters = (text: string): string => (text.match(WORD) ?? []).join("").replace(LETTER_APOSTROPHES, "").normalize("NFKC").toUpperCase();
 
 function words(text: string): Word[] {
   return [...text.matchAll(WORD)].flatMap((run) =>
@@ -34,6 +35,12 @@ function find(said: readonly Word[], target: string): [from: number, to: number]
 
 export function saidWords(message: string, quote: string): boolean {
   return letters(quote) !== "" && find(words(message), letters(quote)) !== undefined;
+}
+
+export function sharedWords(text: string, other: string): { shared: number; total: number } {
+  const theirs = new Set(words(other).map((w) => w.key));
+  const own = words(text).filter((w) => w.key !== "");
+  return { shared: own.filter((w) => theirs.has(w.key)).length, total: own.length };
 }
 
 export function personWords(message: string, quote: string): string | undefined {

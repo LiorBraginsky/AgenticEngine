@@ -152,7 +152,7 @@ function memoryAction(store: MemoryStore, r: ActionRecordRow, status: { failed?:
   if (kind === "remembered") {
     const at = texts.indexOf(normalizeFactText(row.fact));
     if (at >= 0) texts.splice(at, 1);
-    if (at < 0 || r.summary === CHANGED_SUMMARY) return { kind, text: row.fact, fact_id: row.id, changed: true };
+    if (at < 0 || r.summary === CHANGED_SUMMARY) return { kind, text: row.fact, fact_id: row.id, changed: at < 0 ? "later" : "here" };
   }
   return { kind, text: row.fact, fact_id: row.id };
 }

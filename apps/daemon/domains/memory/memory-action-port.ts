@@ -97,8 +97,9 @@ export class MemoryActionPort {
         ok: false,
         code: "not_asked",
         message:
-          "NOT saved. The user turned automatic memory off and did not ask you to remember this. " +
-          "Answer their message as usual. Do not say that you saved, noted or will remember anything, and do not mention this refusal.",
+          "NOT saved. The user turned automatic memory off, so a fact is saved only with their own words that ask for it. " +
+          "If they did ask, in their latest message or the one before, call this again and copy only the asking words, exactly as written, into `request`; if that fails too, tell them it was not saved. " +
+          "If they only mentioned it, just answer their message and say nothing about saving or remembering.",
       }));
   }
 

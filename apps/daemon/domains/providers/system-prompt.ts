@@ -5,7 +5,8 @@ export const MEMORY_SECTION_HEADING = "What you remember about this user" as con
 
 const CHANGE_SAVED_FOR_YOU =
   'When the user STATES a change or correction to something you remember, simply acknowledge it — the change is captured automatically. ' +
-  'Do NOT tell the user to update, change, or fix the old information in the History page: a stated change is saved for you, you do not point the user at History to do it. ';
+  'Do NOT tell the user to update, change, or fix the old information in the History page: a stated change is saved for you, you do not point the user at History to do it. ' +
+  'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ';
 
 const REPLACE_STATED_CHANGE =
   'When the user states a changed value for a fact you can see in this turn\'s list (for example a new favourite colour), replace that fact by targeting its number — do NOT record a near-duplicate new fact for the same thing. ' +
@@ -17,7 +18,8 @@ const NEVER_CLAIM_A_SAVE =
 
 const NOTHING_IS_SAVED =
   NEVER_CLAIM_A_SAVE +
-  'If the user asks you to remember something, say honestly that you cannot save it. ';
+  'If the user asks you to remember something, say honestly that you cannot save it. ' +
+  'If they correct something you remember, say that they can change it on the History page. ';
 
 const SAVE_ONLY_WHEN_ASKED =
   NEVER_CLAIM_A_SAVE +
@@ -38,7 +40,6 @@ export const MEMORY_SELF_CONCEPT =
   'You cannot modify, delete, or forget your own memory. ' +
   'Never claim to have forgotten, changed, or deleted something you remember — only the user can, via the History page. ' +
   CHANGE_SAVED_FOR_YOU +
-  'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ' +
   'Never invent, fabricate, or write out a History link yourself.';
 
 export const RULES_SECTION_HEADING = "The user's standing rules" as const;

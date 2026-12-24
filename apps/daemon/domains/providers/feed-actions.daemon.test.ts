@@ -386,7 +386,7 @@ type FeedLine = { text: string; actions?: ConversationAction[] };
 function expectOwnIdsOnly(feed: readonly FeedLine[], returned: readonly string[][]): void {
   expect(feed.length).toBe(returned.length);
   feed.forEach((line, i) => {
-    for (const a of line.actions ?? []) if (a.kind === "remembered" && a.fact_id !== undefined && a.changed !== true) expect(returned[i]).toContain(a.fact_id);
+    for (const a of line.actions ?? []) if (a.kind === "remembered" && a.fact_id !== undefined && a.changed === undefined) expect(returned[i]).toContain(a.fact_id);
   });
 }
 
@@ -410,13 +410,13 @@ test("a remember onto a fact the user pinned made no fact: its line has no id an
       expect(events.map((e) => e.outcome)).toEqual(["applied", "applied", "applied"]);
       const feed = await d.feed();
       expectOwnIdsOnly(feed, d.returned);
-      expect(feed[0]!.actions).toEqual([{ kind: "remembered", text: "drinks decaf", fact_id: coffee, changed: true }]);
+      expect(feed[0]!.actions).toEqual([{ kind: "remembered", text: "drinks decaf", fact_id: coffee, changed: "later" }]);
       expect(feed[1]!.actions).toEqual([{ kind: "remembered", text: "likes oolong tea", fact_id: tea[0] }]);
       expect(feed[2]!.actions).toEqual([{ kind: "remembered" }]);
       expect(await d.forgetFact(tea[0]!)).toBe(204);
       const after = await d.feed();
       expectOwnIdsOnly(after, d.returned);
-      expect(after.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed !== true)).toBe(false);
+      expect(after.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed === undefined)).toBe(false);
       expect(d.store.readFactById(coffee)?.fact).toBe("drinks decaf");
     });
   } finally {
@@ -434,8 +434,8 @@ test("a remember that replaced a fact leads to it but is marked changed: no Undo
       expect(d.returned[1]).toEqual([berlin]);
       const feed = await d.feed();
       expect(feed[0]!.actions).toEqual([{ kind: "remembered", gone: true }]);
-      expect(feed[1]!.actions).toEqual([{ kind: "remembered", text: "lives in Munich", fact_id: berlin, changed: true }]);
-      expect(feed.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed !== true)).toBe(false);
+      expect(feed[1]!.actions).toEqual([{ kind: "remembered", text: "lives in Munich", fact_id: berlin, changed: "here" }]);
+      expect(feed.flatMap((l) => l.actions ?? []).some((a) => a.fact_id !== undefined && a.changed === undefined)).toBe(false);
       expect(d.store.readFactById(berlin)?.fact).toBe("lives in Munich");
     });
   } finally {
@@ -454,7 +454,7 @@ test("a fact a later remember replaced never gives an earlier line its Undo back
       expect(d.returned[2]).toEqual([berlin]);
       expect(d.store.readFactById(berlin)?.fact).toBe("lives in Berlin");
       const feed = await d.feed();
-      expect(feed.map((l) => l.actions)).toEqual([[{ kind: "remembered", gone: true }], [{ kind: "remembered", gone: true }], [{ kind: "remembered", text: "lives in Berlin", fact_id: berlin, changed: true }]]);
+      expect(feed.map((l) => l.actions)).toEqual([[{ kind: "remembered", gone: true }], [{ kind: "remembered", gone: true }], [{ kind: "remembered", text: "lives in Berlin", fact_id: berlin, changed: "here" }]]);
     });
   } finally {
     restore();
@@ -469,7 +469,7 @@ test("a fact the user edited after the remember is shown as it is now, marked ch
       const id = d.returned[0]![0]!;
       expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", text: "lives in Lisbon", fact_id: id }]);
       expect(await d.editFact(id, "lives in Porto")).toBe(204);
-      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", text: "lives in Porto", fact_id: id, changed: true }]);
+      expect((await d.feed())[0]!.actions).toEqual([{ kind: "remembered", text: "lives in Porto", fact_id: id, changed: "later" }]);
     });
   } finally {
     restore();

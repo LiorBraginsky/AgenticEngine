@@ -78,7 +78,7 @@ export const ConversationAction = z.object({
   kind: z.enum(["recalled", "remembered", "forgot", "connector", "tool"]),
   text: z.string().min(1).optional(),
   fact_id: MemoryId.optional(),
-  changed: z.literal(true).optional(),
+  changed: z.enum(["here", "later"]).optional(),
   gone: z.literal(true).optional(),
   failed: z.literal(true).optional(),
   waiting: z.literal(true).optional(),

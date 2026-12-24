@@ -11,7 +11,7 @@ import type {
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
-import { unaskedSave, type AutomaticFacts } from "./asked-to-save.js";
+import { latestWords, unaskedSave, type AutomaticFacts } from "./asked-to-save.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules } from "./system-prompt.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
@@ -317,6 +317,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
+      const askedIn = latestWords(engineTurn.said ?? "", conversation);
       const sawOutsideText = (): void => {
         engineTurn.untrustedSeen = true;
         outside.read();
@@ -360,7 +361,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
-          const unasked = new Set(res.toolCalls.filter((tu) => unaskedSave(tu.name, tu.input, engineTurn.said ?? "", automaticFacts())).map((tu) => tu.id));
+          const unasked = new Set(res.toolCalls.filter((tu) => unaskedSave(tu.name, tu.input, askedIn, automaticFacts())).map((tu) => tu.id));
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }
@@ -397,7 +398,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               results.push({ callId: tu.id, name: tu.name, content: refusal("unknown tool") });
               continue;
             }
-            if (unasked.has(tu.id) || unaskedSave(tu.name, tu.input, engineTurn.said ?? "", automaticFacts())) {
+            if (unasked.has(tu.id) || unaskedSave(tu.name, tu.input, askedIn, automaticFacts())) {
               const result = port.refuseUnasked(turnCtx);
               record.noteMemory(tu.id, tu.name, tu.input, result);
               results.push({ callId: tu.id, name: tu.name, content: serializeToolResult(result) });

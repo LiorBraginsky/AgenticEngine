@@ -86,15 +86,15 @@ export const MEMORY_ACTION_TOOLS_PARAM: ModelToolDef[] = buildMemoryToolsParam(f
 const REMEMBER_ONLY_WHEN_ASKED: ModelToolDef = {
   name: MEMORY_ACTION_TOOLS.memory_remember.name,
   description:
-    "The user turned automatic memory OFF. Call this ONLY when the user asks you, in their latest message, to remember or change something, or agrees to your offer to do so. " +
-    "Copy the words with which they ask or agree into `request`; the fact itself is not a request, and without a request nothing is saved. " +
+    "The user turned automatic memory OFF. Call this ONLY when the user asks you, in their latest message or the one before, to remember or change something, or agrees to your offer to do so. " +
+    "Copy only the few words with which they ask or agree into `request`; the fact itself is not a request, and without a request nothing is saved. " +
     "Never call it for something the user only mentions. " +
     MEMORY_ACTION_TOOLS.memory_remember.description,
   inputSchema: {
     ...MEMORY_ACTION_TOOLS.memory_remember.input_schema,
     properties: {
       ...MEMORY_ACTION_TOOLS.memory_remember.input_schema.properties,
-      request: { type: "string", description: "The user's exact words that ask you to remember or change it, or that agree to your offer, copied from their latest message without changes." },
+      request: { type: "string", description: "The user's exact words that ask you to remember or change it, or that agree to your offer, copied without changes and without the fact." },
     },
     required: ["fact", "request"],
   },

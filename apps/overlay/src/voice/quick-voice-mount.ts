@@ -96,7 +96,7 @@ export interface QuickVoice {
   open(): void;
   summon(): void;
   paletteDropped(at: Point): void;
-  paletteHidden(): void;
+  paletteHidden(): boolean;
 }
 
 export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
@@ -201,6 +201,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       companion.presence.paint(pose);
     }
   };
+  const showKeepingFocus = async (): Promise<void> => { if (!(await win.isVisible())) await win.show(); };
   const setLayout = (pillOn: boolean): void => background(setLayoutTo(pillOn ? "pill" : "palette"), "voice/quick-voice-mount");
 
   let cplaced = { x: 0, y: 0 };
@@ -253,13 +254,12 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const here = pressed && home !== null ? home : await activeMonitor();
           const fresh = from === "off" || home === null || (here !== null && !sameMonitor(here, home));
           if (fresh) home = here;
-          const size = companionSize(companion.bubble);
           if (fresh && home !== null) cplaced = placesOn(home, opts.pill()).out;
           const edge = !fresh && (from === "tucked" || from === "parked") ? ctucked : null;
           ctucked = null;
           companion.setTucked(null);
-          await toCompanion(size, home === null ? null : (edge ?? cplaced));
-          await win.show();
+          await toCompanion(companionSize(companion.bubble), home === null ? null : (edge ?? cplaced));
+          await showKeepingFocus();
           back();
           if (edge !== null) await glide(edge, cplaced);
         });
@@ -287,7 +287,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           ctucked = { x: r.x, y: r.y };
           companion.setTucked(r.side);
           await toCompanion(r, start);
-          await win.show();
+          await showKeepingFocus();
           back();
           await glide(start, ctucked);
         });
@@ -308,9 +308,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         setMic(!v.muted);
         return;
       }
-      case "hush":
-        opts.voice()?.hush();
-        return;
+      case "hush": opts.voice()?.hush(); return;
       case "hide": {
         stopLinger();
         const gen = summonGen;
@@ -396,7 +394,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const r = m !== null ? pillRect(m, pref) : { x: 0, y: 0, ...pillRectSize(pref.style) };
           placed = { x: r.x, y: r.y };
           await place(r, m === null ? null : r);
-          await win.show();
+          await showKeepingFocus();
         });
         return;
       case "start-voice":
@@ -581,6 +579,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     paletteHidden() {
       dropped = null;
       cstep({ type: "palette-hidden" });
+      return cmode === "tucked";
     },
     replace: () => replaceOn(currentMonitor),
     get isOut() {

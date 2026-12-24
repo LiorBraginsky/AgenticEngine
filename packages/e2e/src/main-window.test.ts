@@ -442,6 +442,97 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(await main.locator("#companion").isVisible()).toBe(true);
   }, T);
 
+  const loseKeyboard = (main: Page, event = "blur"): Promise<void> =>
+    main.evaluate((ev) => { (globalThis as unknown as { dispatchEvent(ev: Event): void }).dispatchEvent(new Event(ev)); }, event);
+  const ownWindow = (e: Engine, cmd: string): number => e.callsOf(`plugin:window|${cmd}`).filter((c) => c.args.label === "main").length;
+  const settingsAt = (e: Engine): number => e.calls.findIndex((c) => c.cmd === "open_window" && c.args.label === "settings");
+  async function paletteInTalk(): Promise<{ e: Engine; main: Page }> {
+    const { e, main } = await talkingOnRight();
+    e.handlers.set("plugin:window|is_visible", () => true);
+    e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+    await deliver(main, "panel-shown", null);
+    await waitFor("the palette's glass", () => e.calls.some((c) => c.cmd === "set_window_bare" && c.args["bare"] === false) || undefined);
+    await settled(main);
+    expect(await main.locator("#companion").isVisible()).toBe(false);
+    return { e, main };
+  }
+
+  test("a click outside the palette during a talk closes it: the talk goes on with the orb", async () => {
+    const { e, main } = await paletteInTalk();
+    const shown = ownWindow(e, "show");
+    await loseKeyboard(main);
+    await main.locator("#companion").waitFor();
+    await settled(main);
+    await listening(main);
+    expect(ownWindow(e, "show")).toBe(shown);
+  }, T);
+
+  test("a click outside the voice pill does not close it", async () => {
+    const e = await start(FAKE_VOICE);
+    e.handlers.set("plugin:window|is_visible", () => true);
+    const main = await openMain(e);
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    await deliver(main, "presence-pref", { mode: "voice-only" });
+    await settled(main);
+    await deliver(main, "voice-hotkey", null);
+    await main.locator("#voice-pill").waitFor();
+    await settled(main);
+    await loseKeyboard(main);
+    await settled(main);
+    expect(await main.locator("#voice-pill").isVisible()).toBe(true);
+    expect(e.callsOf("hide_panel")).toHaveLength(0);
+  }, T);
+
+  test("Settings opened from the palette during a talk: the palette becomes the orb and does not take the keyboard back", async () => {
+    const { e, main } = await paletteInTalk();
+    const shown = ownWindow(e, "show");
+    await main.locator("#query-input").focus();
+    await main.keyboard.press("Meta+,");
+    await main.locator("#companion").waitFor();
+    await waitFor("Settings opened", () => settingsAt(e) >= 0 || undefined);
+    await loseKeyboard(main);
+    await settled(main);
+    await listening(main);
+    expect(ownWindow(e, "show")).toBe(shown);
+  }, T);
+
+  test("a palette hidden by its hotkey during a talk does not come back as the orb out on the screen", async () => {
+    const { e, main } = await paletteInTalk();
+    e.handlers.set("plugin:window|is_visible", () => false);
+    await loseKeyboard(main);
+    await settled(main);
+    await deliver(main, "panel-hidden", null);
+    await waitFor("the orb tucked", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
+    expect(await main.locator("#companion").getAttribute("data-state")).not.toMatch(/^(listening|hearing)$/);
+  }, T);
+
+  test("Settings opened while the orb is tucked: the palette turns back into the tucked orb without taking the keyboard", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    e.handlers.set("plugin:window|is_visible", () => true);
+    await deliver(main, "panel-shown", null);
+    await waitFor("the palette's glass", () => e.calls.some((c) => c.cmd === "set_window_bare" && c.args["bare"] === false) || undefined);
+    await loseKeyboard(main, "focus");
+    await settled(main);
+    const [shown, hidden] = [ownWindow(e, "show"), e.callsOf("hide_panel").length];
+    await main.keyboard.press("Meta+,");
+    await main.locator("#companion").waitFor();
+    await waitFor("Settings opened", () => settingsAt(e) >= 0 || undefined);
+    await settled(main);
+    expect([ownWindow(e, "show"), e.callsOf("hide_panel").length]).toEqual([shown, hidden]);
+  }, T);
+
+  test("Settings opened from the palette closes it first", async () => {
+    const e = await start();
+    const main = await openMain(e);
+    await loseKeyboard(main, "focus");
+    await main.keyboard.press("Meta+,");
+    await waitFor("Settings opened", () => settingsAt(e) >= 0 || undefined);
+    const hidden = e.calls.findIndex((c) => c.cmd === "hide_panel");
+    expect(hidden).toBeGreaterThan(-1);
+    expect(hidden).toBeLessThan(settingsAt(e));
+  }, T);
+
   test("Open on the card about promises opens the palette though the orb is tucked", async () => {
     const { e, main } = await talkingOnRight();
     await tuck(e, main);

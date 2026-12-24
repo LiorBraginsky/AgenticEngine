@@ -20,6 +20,7 @@ export interface MainSide {
   palette(): Pick<Palette, "view" | "openTasks" | "hidden" | "tasksChanged">;
   visible(): boolean;
   show(): Promise<boolean>;
+  leave(): Promise<void>;
 }
 
 export interface TasksSide extends NonNullable<PaletteDeps["tasks"]> {
@@ -30,7 +31,7 @@ export interface TasksSide extends NonNullable<PaletteDeps["tasks"]> {
   seen(item: OutboxItem): boolean;
 }
 
-export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { palette, visible, show }: MainSide): TasksSide {
+export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { palette, visible, show, leave }: MainSide): TasksSide {
   const tasksApi = createTasksApi(api);
   const panel = createTasksPanel({
     api: tasksApi,
@@ -40,11 +41,11 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
       return loaded.kind === "ok" ? otherAis(loaded.view) : undefined;
     },
     openLink: (url) => background(openLink(api, url), "tasks/main-side"),
-    openSettings: () => background(invoke("open_window", { label: "settings" }), "tasks/main-side"),
+    openSettings: () => background(leave().then(() => invoke("open_window", { label: "settings" })), "tasks/main-side"),
     copy: (text) => background(navigator.clipboard.writeText(text), "tasks/main-side"),
     onAnswered: () => background(emit(EV_TASKS_CHANGED), "tasks/main-side"),
   });
-  const openWindow = (task: string): void => background(invoke("open_task_window", { task }), "tasks/main-side");
+  const openWindow = (task: string): void => background(leave().then(() => invoke("open_task_window", { task })), "tasks/main-side");
   offerTaskMenu(panel.element, taskMenu({ palette: (id) => palette().openTasks(id), window: openWindow }));
   const lastRead = new Map<string, { at: number; asked: boolean }>();
   async function open(taskId?: string): Promise<boolean> {
@@ -80,7 +81,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
   return {
     panel,
     openWindow,
-    showSmallWindow: () => background(emitTo(TASKS_LABEL, EV_SHOW_TASKS), "tasks/main-side"),
+    showSmallWindow: () => background(leave().then(() => emitTo(TASKS_LABEL, EV_SHOW_TASKS)), "tasks/main-side"),
     markers,
     open,
     read(keys) {

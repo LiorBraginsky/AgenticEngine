@@ -23,7 +23,7 @@ export interface PaletteDeps {
   feed?: ConversationFeed;
   markers?: FeedMarkers;
   memoryActions?: ActionLineDeps;
-  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void };
+  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void; openWindow?(taskId: string): void };
   memory?: (exit: () => void) => PaletteMemory;
 }
 
@@ -41,7 +41,7 @@ interface Action {
   run(): void;
 }
 
-type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings" | "window";
+type ActionId = "send" | "copy" | "back" | "run" | "ask" | "settings" | "window" | "own-window";
 
 const ICONS: Record<CommandId | ActionId, IconName> = {
   ask: "chat",
@@ -50,6 +50,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   memory: "book",
   tasks: "sliders",
   window: "laptop",
+  "own-window": "laptop",
   rituals: "check",
   hide: "down",
   send: "send",

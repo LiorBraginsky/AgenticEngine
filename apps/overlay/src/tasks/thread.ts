@@ -56,6 +56,7 @@ function stepsBox(tools: readonly TaskStepLine[], n: number, folded: FoldedGroup
   if (last === undefined) return null;
   const summary = el("summary", "tk-group", [el("span", "tk-when-open", ["Hide steps"]), el("span", "tk-when-folded", [`${stepText(last)} · show steps`])]);
   summary.dataset["do"] = `steps-${n}`;
+  summary.dataset["noDrag"] = "";
   const box = el("details", "tk-steps", [summary, el("ol", undefined, tools.map((step) => {
     const item = el("li", undefined, [stepText(step)]);
     item.dataset["status"] = step.notDone ?? step.status;
@@ -77,8 +78,14 @@ function sourcesLine(urls: readonly string[], openLink: (url: string) => void): 
   })]);
 }
 
+function selectable(look: string, text: string): HTMLElement {
+  const box = el("div", look, [blockText(text)]);
+  box.dataset["noDrag"] = "";
+  return box;
+}
+
 function engineText(text: string): HTMLElement {
-  return el("div", "tk-result", [blockText(text)]);
+  return selectable("tk-result", text);
 }
 
 export function renderThread({ reply: { task, result, steps, sources }, box, folded, openLink }: ThreadOptions): (HTMLElement | null)[] {
@@ -88,7 +95,7 @@ export function renderThread({ reply: { task, result, steps, sources }, box, fol
   return [
     el("h2", "tk-title", [lineText(task.title)]),
     ...parts.flatMap(({ said, refused, tools, answer }, i) => [
-      said === null ? null : el("div", "tk-you", [blockText(said)]),
+      said === null ? null : selectable("tk-you", said),
       refused ? el("p", "tk-note tk-not-added", ["Not added: you didn’t allow it."]) : null,
       stepsBox(tools, i, folded),
       answer === null ? null : engineText(answer),

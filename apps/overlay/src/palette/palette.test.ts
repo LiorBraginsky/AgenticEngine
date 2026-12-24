@@ -568,6 +568,15 @@ test("the chosen row of the list is told to a screen reader", () => {
   expect(p.input.getAttribute("aria-activedescendant")).toBe("tk-row-1");
 });
 
+test("⌘K on a task opens it in its own small window", () => {
+  const own: string[] = [];
+  const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {}, openWindow: (id) => own.push(id) } });
+  p.openTasks("a-task");
+  p.handleKey({ key: "k", metaKey: true });
+  p.root.querySelector<HTMLElement>('.pl-action[data-id="own-window"]')?.click();
+  expect(own).toEqual(["1"]);
+});
+
 test("a question asked by voice over an empty field of Tasks is shown in the conversation", () => {
   const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {} } });
   p.openTasks();

@@ -1,16 +1,17 @@
-import type { TasksPanel } from "./panel.js";
+import type { PaletteDeps } from "../palette/palette.js";
 
 export interface TasksAction {
-  id: "back" | "window";
-  title: string;
-  shortcut?: string;
+  readonly id: "own-window" | "back" | "window";
+  readonly title: string;
+  readonly shortcut?: string;
   run(): void;
 }
 
-export function tasksActions(tasks: { readonly panel: TasksPanel; showSmallWindow(): void }, back: () => void): TasksAction[] {
-  if (tasks.panel.inThread()) return [{ id: "back", title: "Back to Tasks", shortcut: "esc", run: back }];
-  return [
-    { id: "back", title: "Back to commands", shortcut: "esc", run: back },
-    { id: "window", title: "Open the small Tasks window", run: () => tasks.showSmallWindow() },
-  ];
+export function tasksActions({ panel, showSmallWindow, openWindow }: NonNullable<PaletteDeps["tasks"]>, back: () => void): TasksAction[] {
+  const chosen = panel.chosen();
+  const actions: TasksAction[] = [];
+  if (chosen !== undefined && openWindow !== undefined) actions.push({ id: "own-window", title: "Open in a small window", run: () => openWindow(chosen) });
+  actions.push({ id: "back", title: panel.inThread() ? "Back to Tasks" : "Back to commands", shortcut: "esc", run: back });
+  if (!panel.inThread()) actions.push({ id: "window", title: "Open the small Tasks window", run: showSmallWindow });
+  return actions;
 }

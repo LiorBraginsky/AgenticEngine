@@ -17,7 +17,8 @@ export interface TasksPanelDeps {
   folded: FoldedGroups;
   otherAis(): Promise<AiChoice[] | undefined>;
   openLink(url: string): void;
-  openSettings(): void;
+  openSettings: (() => void) | undefined;
+  footButtons?(): HTMLElement[];
   copy(text: string): void;
   onAnswered(): void;
   now?: () => number;
@@ -31,6 +32,7 @@ export interface PanelEvents {
   focusLost(): void;
   say(text: string): void;
   escape(): void;
+  painted?(task: TaskRow): void;
   chose(): void;
 }
 
@@ -162,7 +164,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
 
   const bypassTag = (): HTMLElement | null => (mode() === "bypass" ? el("span", "tk-tag", ["Bypass"]) : null);
 
-  function act(label: string, run: () => Promise<boolean>, primary = false): HTMLButtonElement {
+  function act(label: string, run: () => Promise<boolean>, primary = false): HTMLElement {
     const b = button(label, {
       disabled: busy,
       ...(primary ? { kind: "primary" as const } : {}),
@@ -171,7 +173,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     return named(b);
   }
 
-  function named(b: HTMLButtonElement): HTMLButtonElement {
+  function named(b: HTMLElement): HTMLElement {
     b.dataset["do"] = b.textContent ?? "";
     return b;
   }
@@ -207,8 +209,8 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
   }
 
   function choiceBox(id: string, list: readonly AiChoice[]): HTMLElement {
-    const settings = button("Open Settings", { kind: "plain", onClick: deps.openSettings });
-    return el("div", "tk-choices", list.length === 0 ? [settings] : list.map((ai) => act(ai.label, () => api.resume(id, ai.ref))));
+    const settings = deps.openSettings === undefined ? [] : [button("Open Settings", { kind: "plain", onClick: deps.openSettings })];
+    return el("div", "tk-choices", list.length === 0 ? settings : list.map((ai) => act(ai.label, () => api.resume(id, ai.ref))));
   }
 
   function paintThread(reply: TaskViewReply): void {
@@ -224,6 +226,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     keepEqual(article, renderThread({ reply, box, folded, openLink: deps.openLink }));
     keepEqual(extra, [note === undefined ? null : el("p", "tk-said", [note]), choices === undefined ? null : choiceBox(task.id, choices)]);
     if (opening) scroller.replaceChildren(article, extra);
+    keepEqual(footer, [el("span", "tk-note", [stateText(task, now())]), bypassTag(), el("div", "tk-buttons", [...(deps.footButtons?.().map(named) ?? []), ...threadButtons(reply)])]);
     const newCard = card !== undefined && card !== cardShown;
     if (newCard) card.settle();
     cardShown = card;
@@ -234,7 +237,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     added = nowAdded;
     cue();
     if (newCard) events.say([card.note, card.title.textContent].filter((s) => s !== undefined).join(" "));
-    keepEqual(footer, [el("span", "tk-note", [stateText(task, now())]), bypassTag(), el("div", "tk-buttons", threadButtons(reply))]);
+    events.painted?.(task);
   }
 
   const mode = (): TasksReply["mode"] => reply?.mode ?? "auto";

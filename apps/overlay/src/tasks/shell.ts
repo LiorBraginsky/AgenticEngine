@@ -7,6 +7,11 @@ import type { TasksShell } from "./window.js";
 export const TASKS_WIDTH = 384;
 const MARGIN = 12;
 
+export function keptInside(at: { x: number; y: number }, height: number, area: LogicalArea): { x: number; y: number } {
+  const within = (v: number, from: number, room: number): number => Math.round(Math.max(from, Math.min(v, from + room)));
+  return { x: within(at.x, area.left, area.width - TASKS_WIDTH), y: within(at.y, area.top, area.height - height) };
+}
+
 export interface TasksWindowHandle {
   show(): Promise<void>;
   hide(): Promise<void>;

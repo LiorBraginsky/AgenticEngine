@@ -1,8 +1,9 @@
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
-import { emitTo, listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { getAppearance } from "./appearance/prefs.js";
-import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
+import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { background } from "./lifecycle/background.js";
 import { makeWindowDraggable } from "./lifecycle/drag-window.js";
@@ -10,6 +11,8 @@ import { createTasksApi } from "./tasks/api.js";
 import { EV_OPEN_TASK, EV_SHOW_TASKS, EV_TASKS_CHANGED } from "./tasks/events.js";
 import { foldedGroups } from "./tasks/list.js";
 import { createTasksShell } from "./tasks/shell.js";
+import { offerTaskMenu, taskMenu } from "./tasks/task-menu.js";
+import { tokenWhenReady } from "./tasks/token.js";
 import { createTasksWindow } from "./tasks/window.js";
 import { applyTheme } from "./ui/ds.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
@@ -51,16 +54,8 @@ makeWindowDraggable(host, {
   },
 });
 
-const TOKEN_RETRY_MS = 5_000;
-async function tokenWhenReady(): Promise<string> {
-  for (;;) {
-    try {
-      return await readAuthToken();
-    } catch {
-      await new Promise((again) => setTimeout(again, TOKEN_RETRY_MS));
-    }
-  }
-}
+const openInPalette = (taskId: string | undefined): void => background(emitTo("main", EV_OPEN_TASK, { taskId }), "tasks");
+offerTaskMenu(host, taskMenu({ palette: openInPalette, window: (task) => background(invoke("open_task_window", { task }), "tasks") }));
 
 async function main(root: HTMLElement): Promise<void> {
   const token = await tokenWhenReady();
@@ -69,8 +64,8 @@ async function main(root: HTMLElement): Promise<void> {
     api: createTasksApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token }),
     shell,
     folded: foldedGroups(localStorage),
-    onOpen: (taskId) => background(emitTo("main", EV_OPEN_TASK, { taskId }), "tasks"),
-    onAnswered: () => background(emitTo("main", EV_TASKS_CHANGED), "tasks"),
+    onOpen: openInPalette,
+    onAnswered: () => background(emit(EV_TASKS_CHANGED), "tasks"),
   });
   await Promise.all([listen(EV_SHOW_TASKS, tasks.showList), listen(EV_TASKS_CHANGED, () => background(tasks.refresh(), "tasks"))]);
   window.addEventListener("keydown", (e) => {

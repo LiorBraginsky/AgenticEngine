@@ -360,6 +360,80 @@ describe("where the card window opens (main.ts)", () => {
   }, T);
 });
 
+describe("with two monitors, what is called comes to the pointer, and what is open stays", () => {
+  const places = (e: Engine): { x: number; y: number }[] =>
+    e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "main")
+      .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+  const onLeft = (at: { x: number } | undefined): boolean => at !== undefined && at.x < 1440 - 200;
+
+  async function talkingOnRight(): Promise<{ e: Engine; main: Page }> {
+    const e = await start({ settings: { proactivity: { speakFirst: "once" } }, ...FAKE_VOICE });
+    pointerOn(e, RIGHT);
+    const main = await openMain(e);
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    await settled(main);
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    e.handlers.set("plugin:window|current_monitor", () => RIGHT);
+    return { e, main };
+  }
+  const listening = (main: Page): Promise<unknown> =>
+    waitFor("the companion listening", async () => /^(listening|hearing)$/.test((await main.locator("#companion").getAttribute("data-state")) ?? "") || undefined);
+
+  async function tuck(e: Engine, main: Page): Promise<void> {
+    await deliver(main, "voice-hotkey", null);
+    await waitFor("the orb at the edge", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
+  }
+
+  async function cardSent(e: Engine, main: Page): Promise<void> {
+    const before = sent(e, "show-proactive").length;
+    await offer(e);
+    await waitFor("the card sent to its window", async () => {
+      await main.clock.fastForward(POLL_MS);
+      await pollAnswered(main);
+      return sent(e, "show-proactive").length > before || undefined;
+    });
+    await waitFor("the card placed", () => cardPlaces(e).length > 0 || undefined);
+  }
+
+  test("an orb tucked on the other monitor does not hold the card there, and the voice hotkey brings it to the pointer", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    pointerOn(e, LEFT);
+    await cardSent(e, main);
+    expect(cardPlaces(e)).toEqual([{ x: cardX(LEFT), y: CARD_Y }]);
+    const before = places(e).length;
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    expect(places(e).slice(before).every(onLeft)).toBe(true);
+    expect(places(e).length).toBeGreaterThan(before);
+  }, T);
+
+  test("the palette opens at the pointer though the orb is tucked on the other monitor", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    pointerOn(e, LEFT);
+    await deliver(main, "panel-shown", null);
+    await waitFor("the palette in the middle of the pointer's monitor", () => places(e).at(-1)?.x === (1440 - 750) / 2 || undefined);
+  }, T);
+});
+
+test("the card's window tells main when the person has moved it", async () => {
+  const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
+  e.handlers.set("plugin:window|outer_position", () => ({ x: 1000, y: 100 }));
+  await offer(e);
+  const widget = await e.open("widget", "widget.html");
+  await e.open("main", "index.html");
+  await widget.locator(".proactive-card").waitFor();
+  const told = (): boolean => e.calls.some((c) => c.from === "widget" && c.cmd === "plugin:event|emit_to" && c.args.event === "widget-moved");
+  expect(told()).toBe(false);
+  await widget.mouse.move(4, 4);
+  await widget.mouse.down();
+  await widget.mouse.move(60, 40, { steps: 4 });
+  await widget.mouse.up();
+  await waitFor("main told", () => told() || undefined);
+}, T);
+
 describe("a turn asked outside the palette (main.ts)", () => {
   const ANSWER = "Here is your answer.";
   const HOLD_ANSWER = `(() => {

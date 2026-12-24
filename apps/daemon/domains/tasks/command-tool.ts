@@ -5,11 +5,13 @@ import { allowedFor, foldersGiven, type Action } from "./decide.js";
 import { allGrants } from "./grants.js";
 import { placeId } from "./file-tools.js";
 import { placeOf } from "./places.js";
-import type { TaskWork } from "./task-work.js";
+import { freePort, untilAnswers, type TaskServers } from "./task-servers.js";
+import type { Job, TaskWork } from "./task-work.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { BAD_CALL, readCall, withFailuresInWords, type TaskTool } from "./tool.js";
 
 const SILENT_MS = 600_000;
+const ANSWER_MS = 30_000;
 const ARGV_CHARS_MAX = 16_000;
 const STATUS_ROOM = 300;
 const SANDBOX_CODES = [65, 71];
@@ -18,6 +20,7 @@ const CommandCall = z.strictObject({
   argv: z.array(z.string()).min(1),
   cwd: z.string().optional(),
   internet: z.boolean().optional(),
+  keepRunning: z.boolean().optional(),
 });
 type CommandCall = z.infer<typeof CommandCall>;
 
@@ -45,8 +48,10 @@ export interface CommandToolDeps {
   store: TaskStore;
   home: string;
   work: TaskWork;
+  servers: TaskServers;
   toolFolders: () => readonly string[];
   silentMs?: number;
+  answerMs?: number;
 }
 
 type Ended = { code: number; signal: string | number | null; silent: boolean };
@@ -80,7 +85,7 @@ async function runOne(
   const readings = [readInto(child.stdout, heard), readInto(child.stderr, heard)];
   let lost = false;
   const marked = onStart(child.pid).catch((err: unknown) => {
-    console.error("[tasks] a command was stopped, its number could not be saved:", err instanceof Error ? err.name : "non-Error thrown");
+    notMarked(err);
     lost = true;
     return stop();
   });
@@ -97,15 +102,65 @@ async function runOne(
   }
 }
 
+function notMarked(err: unknown): void {
+  console.error("[tasks] a command was stopped, its number could not be saved:", err instanceof Error ? err.name : "non-Error thrown");
+}
+
+interface Keeping {
+  sandbox: Sandbox;
+  argv: readonly string[];
+  options: SandboxOptions;
+  job: Job;
+  output: Output;
+  servers: TaskServers;
+  taskId: string;
+  signal: AbortSignal;
+  answerMs: number;
+}
+
+async function keepOne({ sandbox, argv, options, job, output, servers, taskId, signal, answerMs }: Keeping): Promise<Ended | { problem: string } | { port: number; answers: boolean }> {
+  await servers.stop(taskId);
+  const port = await freePort().catch(() => undefined);
+  const started = signal.aborted || port === undefined ? undefined : sandbox.runSandboxed(argv, { ...options, port, env: { PORT: String(port) } });
+  if (port === undefined || started?.ok !== true) {
+    job.remove();
+    return { problem: NOT_STARTED[started?.ok === false ? started.why : "cannot_start"] };
+  }
+  const { process: child, stop } = started.group;
+  const readings = [child.stdout, child.stderr].map((stream) => readInto(stream, (text) => output.add(text)));
+  let over = false;
+  const ended = (async (): Promise<Ended> => {
+    const code = await child.exited;
+    over = true;
+    await stop();
+    await Promise.all(readings.map((r) => r.finish()));
+    job.remove();
+    return { code, signal: child.signalCode, silent: false };
+  })();
+  servers.add(taskId, { port, stop: () => stop().then(() => ended) }, ended);
+  try {
+    await job.mark(child.pid);
+  } catch (err) {
+    notMarked(err);
+    await stop();
+    await ended;
+    return { problem: LOST };
+  }
+  const deadline = Date.now() + answerMs;
+  const answers = await untilAnswers(port, () => !over && !signal.aborted && Date.now() < deadline);
+  if (signal.aborted) await stop();
+  return over || signal.aborted ? ended : { port, answers };
+}
+
 function statusOf({ code, signal, silent }: Ended, silentMs: number): string {
   if (silent) return `Stopped: it wrote nothing for ${Math.round(silentMs / 60_000)} minutes.`;
   return signal === null ? `Exit code ${code}.` : `Ended by ${signal}.`;
 }
 
-export const didRun = (output: string): boolean => /^(Exit code \d+|Ended by \w+|Stopped: [^\n]*)\.(\n|$)/.test(output);
+export const didRun = (output: string): boolean => /^(Exit code \d+|Ended by \w+|Stopped: [^\n]*|Running on port \d+)\.(\n|$)/.test(output);
 
 export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskTool {
-  const { store, home, work, toolFolders, silentMs = SILENT_MS } = deps;
+  const { store, home, work, servers, toolFolders, silentMs = SILENT_MS, answerMs = ANSWER_MS } = deps;
 
   const prepared = (step: TaskStep): { action: Extract<Action, { kind: "command" }>; target: string } | { refused: string } => {
     const call: CommandCall | undefined = readCall(CommandCall, step);
@@ -116,7 +171,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
     if (raw === undefined) return { refused: NO_FOLDER };
     const cwd = placeOf(raw, home);
     if (cwd?.isFolder !== true) return { refused: "There is no such folder. Give the full path of a folder in cwd." };
-    return { action: { kind: "command", argv: call.argv, cwd, internet: call.internet === true }, target: placeId(cwd) };
+    return { action: { kind: "command", argv: call.argv, cwd, internet: call.internet === true, ...(call.keepRunning === true ? { keepRunning: true } : {}) }, target: placeId(cwd) };
   };
 
   return withFailuresInWords({
@@ -126,13 +181,16 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
         "Run one program in an allowed folder and wait for it to end. argv is the program and its arguments, not a line for a shell. " +
         "It reads and changes only that folder; the rest of the person's files, their keys and saved sign-ins are closed to it. " +
         "There is no internet unless internet is true; then only port 443 is open. " +
-        "Git works, but git config and git remote add do not. A program that writes nothing for 10 minutes is stopped, so do not start servers.",
+        "Git works, but git config and git remote add do not. A program that writes nothing for 10 minutes is stopped. " +
+        "For a server set keepRunning: Engine picks a free port and gives it in the variable PORT, the server must listen on it, and later commands of this task can open http://localhost:<port>. " +
+        "It runs until the task ends, Engine restarts or you start another one; what it writes later is not shown, so send that to a file if you need it.",
       inputSchema: {
         type: "object",
         properties: {
           argv: { type: "array", items: { type: "string" }, minItems: 1 },
           cwd: { type: "string", description: "The folder to run in: full path, or a path that starts with ~/" },
           internet: { type: "boolean", description: "true only when the program must download or send something." },
+          keepRunning: { type: "boolean", description: "true for a server that must go on while you do other steps." },
         },
         required: ["argv"],
       },
@@ -144,14 +202,23 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
       if (action.kind !== "command") return { text: BAD_CALL.refused };
       const now = prepared(step);
       if ("refused" in now || now.target !== target) return { text: MOVED };
-      const { argv, cwd, internet } = action;
+      const { argv, cwd, internet, keepRunning } = action;
       const folder = allowedFor(cwd, allGrants(store.db), store.steps(step.taskId));
       if (folder === undefined) return { text: "This folder is not allowed for commands." };
       const job = work.make(step.taskId, step.n);
+      const { home: jobHome, tmp } = job;
+      const port = servers.portOf(step.taskId);
+      const options: SandboxOptions = { work: folder.path, cwd: cwd.path, home: jobHome, tmp, toolFolders: toolFolders(), internet, ...(port === undefined ? {} : { port }) };
+      const output = new Output(Math.max(1, Math.floor((maxChars - STATUS_ROOM) / 2)));
+      if (keepRunning) {
+        const kept = await keepOne({ sandbox: opened.sandbox, argv, options, job, output, servers, taskId: step.taskId, signal, answerMs });
+        if ("problem" in kept) return { text: kept.problem };
+        const said = output.text() || "It wrote nothing.";
+        if (!("port" in kept)) return { text: `${statusOf(kept, silentMs)}\n${said}` };
+        const state = kept.answers ? `http://localhost:${kept.port} answers.` : "Nothing answers on this port yet. The program must listen on the port in the variable PORT.";
+        return { text: `Running on port ${kept.port}.\n${state}\n${said}` };
+      }
       try {
-        const { home: jobHome, tmp } = job;
-        const options: SandboxOptions = { work: folder.path, cwd: cwd.path, home: jobHome, tmp, toolFolders: toolFolders(), internet };
-        const output = new Output(Math.max(1, Math.floor((maxChars - STATUS_ROOM) / 2)));
         const ended = await runOne(opened.sandbox, argv, options, job.mark, (text) => output.add(text), signal, silentMs);
         if ("problem" in ended) return { text: ended.problem };
         if (ended.signal === null && SANDBOX_CODES.includes(ended.code) && !signal.aborted) {

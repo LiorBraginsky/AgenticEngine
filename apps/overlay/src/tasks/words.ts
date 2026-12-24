@@ -196,7 +196,10 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         lines: [...placeOf(ask.folder), ...(ask.cwd === ask.folder ? [] : [`Runs in ${nameText(ask.cwd)}`])],
         code: { text: nameText(commandText(ask.argv)), truncated: false },
         forTask: true,
-        notes: ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : [],
+        notes: [
+          ...(ask.keepRunning ? ["It keeps running until the task ends or you stop it."] : []),
+          ...(ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : []),
+        ],
       };
     case "plan":
       return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };

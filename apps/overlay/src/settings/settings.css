@@ -107,13 +107,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .tasks-warning:empty { display: none; }
 .tasks-warning { padding: 9px 0; }
 .tasks-warning > * + * { margin: var(--ds-space-2) 0 0; }
-.tasks-modes { display: flex; padding: 2px; border-radius: var(--ds-radius-ctl); background: var(--ds-sel); }
 .card-body > p.tasks-said:empty { padding: 0; border-top: 0; }
-.tasks-modes label { position: relative; display: block; cursor: default; }
-.tasks-modes input { position: absolute; inset: 0; margin: 0; opacity: 0; }
-.tasks-modes span { display: block; padding: 2px 12px; border-radius: calc(var(--ds-radius-ctl) - 2px); }
-.tasks-modes input:checked + span { background: var(--ds-ctl); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); font-weight: 500; }
-.tasks-modes input:focus-visible + span { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
 .hint { color: var(--ds-text-2); font-size: var(--ds-text-caption); line-height: 1.35; }
 .card-body > p.hint, .card-body > p.warn, .card-body > p.error, .card-body > p.conn { padding: 9px 0; }
 .row { display: flex; gap: var(--ds-space-2); align-items: center; }
@@ -132,7 +126,7 @@ main select {
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 1px rgba(0, 0, 0, 0.06);
   font: 400 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text);
 }
-main input:not([type="checkbox"]):not([type="radio"]), main textarea {
+main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), main textarea {
   height: var(--ds-ctl-h); padding: 0 8px; max-width: 100%;
   border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);

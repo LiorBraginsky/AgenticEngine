@@ -42,7 +42,7 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps, more: re
     input.addEventListener("change", () => picked(mode));
     return input;
   });
-  const choices = h("span", { className: "tasks-modes", attrs: { role: "radiogroup", "aria-labelledby": "tasks-mode-label", "aria-describedby": "tasks-mode-about" } },
+  const choices = h("span", { className: "ds-segments", attrs: { role: "radiogroup", "aria-labelledby": "tasks-mode-label", "aria-describedby": "tasks-mode-about" } },
     CHOICES.map(({ label }, i) => h("label", {}, [inputs[i] ?? null, h("span", { text: label })])));
   root.replaceChildren(
     h("h2", { className: "card-title", text: "Tasks" }),

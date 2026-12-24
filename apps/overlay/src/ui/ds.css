@@ -69,6 +69,13 @@
 .ds-switch:checked::after { transform: translateX(13px); }
 .ds-switch:disabled { opacity: 0.45; }
 
+.ds-segments { display: flex; padding: 2px; border-radius: var(--ds-radius-ctl); background: var(--ds-sel); }
+.ds-segments label { position: relative; display: block; cursor: default; }
+.ds-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; }
+.ds-segments span { display: block; padding: 2px 12px; border-radius: calc(var(--ds-radius-ctl) - 2px); }
+.ds-segments input:checked + span { background: var(--ds-ctl); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); font-weight: 500; }
+.ds-segments input:focus-visible + span { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+
 .ds-popup {
   appearance: none; -webkit-appearance: none; margin: 0;
   height: var(--ds-ctl-h); box-sizing: border-box; padding: 0 24px 0 10px;

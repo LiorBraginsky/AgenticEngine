@@ -136,6 +136,38 @@ export function toggle(opts: SwitchOptions): HTMLInputElement {
   return input;
 }
 
+export interface Segment<T extends string> {
+  value: T;
+  label: string;
+  lead?: HTMLElement;
+}
+
+export interface Segments<T extends string> {
+  el: HTMLElement;
+  show(value: T): void;
+}
+
+export function segments<T extends string>(label: string, options: readonly Segment<T>[], onChange: (value: T) => void): Segments<T> {
+  const name = nextId("ds-segments");
+  const inputs = options.map(({ value }) => {
+    const input = el("input");
+    input.type = "radio";
+    input.name = name;
+    input.value = value;
+    input.addEventListener("change", () => onChange(value));
+    return input;
+  });
+  const box = el("span", "ds-segments", options.map((o, i) => el("label", undefined, [inputs[i], el("span", undefined, [o.lead, o.label])])));
+  box.setAttribute("role", "radiogroup");
+  box.setAttribute("aria-label", label);
+  return {
+    el: box,
+    show(value) {
+      for (const input of inputs) input.checked = input.value === value;
+    },
+  };
+}
+
 export interface PopupOption {
   value: string;
   label: string;

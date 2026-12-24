@@ -25,6 +25,12 @@ test("the model may answer only in the person's languages, and in the alphabet o
   expect(root(["en"], "text")).toBe('root ::= ("English: ") latin');
 });
 
+test("an answer to a Cyrillic phrase cannot open with a Latin sentence", () => {
+  const rule = grammar(named(["en", "ru"]), "sound").split("\n").find((line) => line.startsWith("other ::= ")) ?? "";
+  const other = new RegExp(`^${rule.slice("other ::= ".length).replace(/([\]*]) (?=\[)/g, "$1")}$`);
+  expect(["Кроты живут под землёй.", "42 крота.", "Tell me about the moles. Кроты."].map((s) => other.test(s))).toEqual([true, true, false]);
+});
+
 test("a dash means that nothing was said", () => {
   expect(read("-")).toEqual({ heard: [""], reply: "" });
 });

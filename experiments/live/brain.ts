@@ -63,6 +63,7 @@ export function rules(languages: readonly Language[], ears: Ears): string {
 }
 
 const OTHER_LETTERS = "\\u0370-\\u1DFF\\u2E80-\\uFFFF";
+const LATIN_LETTERS = "A-Za-z\\u00C0-\\u024F";
 const isLatin = (l: Language) => new Intl.Locale(l.code).maximize().script === "Latn";
 
 export function grammar(languages: readonly Language[], ears: Ears): string {
@@ -78,7 +79,7 @@ export function grammar(languages: readonly Language[], ears: Ears): string {
   return [
     `root ::= ${forms.join(" | ")}`,
     `latin ::= [^\\n${OTHER_LETTERS}]+`,
-    `other ::= [^\\n${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n]*`,
+    `other ::= [^\\n${LATIN_LETTERS}${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n]*`,
     `latin-heard ::= [^\\n:${OTHER_LETTERS}]+`,
     `other-heard ::= [^\\n:${OTHER_LETTERS}]* [${OTHER_LETTERS}] [^\\n:]*`,
   ].join("\n");

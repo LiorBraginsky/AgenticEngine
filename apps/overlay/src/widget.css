@@ -405,6 +405,9 @@ html, body {
 }
 .ob-menuitem { justify-content: space-between; min-height: 26px; padding: 0 8px; border-radius: 5px; }
 .ob-menuitem[aria-checked="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); }
+.ob-vhead .em-badge { align-self: flex-start; }
+.ob-menuitem .ob-menu-name { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ob-menuitem[aria-checked="true"] .em-badge { background: color-mix(in srgb, var(--ds-accent-fg) 22%, transparent); color: var(--ds-accent-fg); }
 .ob-menuitem[aria-checked="true"] .ob-vnote { color: var(--ds-accent-fg); }
 .ob-menu-name { font: 400 var(--ds-text-body)/1.2 var(--ds-font); }
 .ob-browse { margin-top: 4px; border-top: 0.5px solid var(--ds-line); border-radius: 0 0 5px 5px; color: var(--ds-accent); }

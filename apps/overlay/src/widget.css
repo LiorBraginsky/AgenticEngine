@@ -23,7 +23,7 @@ html, body {
   background: var(--ds-glass);
   border-radius: var(--ds-radius-window);
   padding: var(--ds-space-3) 14px 14px;
-  box-shadow: var(--ds-shadow);
+  box-shadow: var(--ds-edge);
   -webkit-backdrop-filter: blur(30px) saturate(1.6);
   backdrop-filter: blur(30px) saturate(1.6);
   font-family: var(--ds-font);
@@ -259,7 +259,6 @@ html, body {
   border-radius: var(--ui-radius-pill);
   background: var(--ui-glass-strong);
   border: 1px solid var(--ui-border);
-  box-shadow: var(--ui-shadow-soft);
   transition: opacity var(--ui-med) var(--ui-ease);
 }
 #presence-strip[hidden] { display: none; }

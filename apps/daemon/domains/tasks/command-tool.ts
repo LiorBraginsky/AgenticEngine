@@ -128,11 +128,11 @@ interface Keeping {
 
 async function keepOne({ start, argv, options, job, output, servers, taskId, signal, answerMs }: Keeping): Promise<Ended | { problem: string } | { port: number; answers: boolean }> {
   await servers.stop(taskId);
-  const port = await freePort();
-  const started = signal.aborted ? undefined : start(argv, { ...options, port, env: { PORT: String(port) } });
-  if (started?.ok !== true) {
+  const port = await freePort().catch(() => undefined);
+  const started = signal.aborted || port === undefined ? undefined : start(argv, { ...options, port, env: { PORT: String(port) } });
+  if (port === undefined || started?.ok !== true) {
     job.remove();
-    return { problem: NOT_STARTED[started?.why ?? "cannot_start"] };
+    return { problem: NOT_STARTED[started?.ok === false ? started.why : "cannot_start"] };
   }
   const { process: child, stop } = started.group;
   const readings = [child.stdout, child.stderr].map((stream) => readInto(stream, (text) => output.add(text)));

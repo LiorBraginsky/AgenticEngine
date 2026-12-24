@@ -3,14 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
-import { openDb, type Database, type SandboxOpened } from "@agentic/kernel";
+import { openDb, serve, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, type Ran } from "./command-fixtures.js";
 import { BypassDoor } from "./bypass-door.js";
 import { commandTool, type CommandToolDeps } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
-import { TaskServers } from "./task-servers.js";
+import { freePort, TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { TaskStore, type TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -223,7 +223,7 @@ describe("a command that does not end well", () => {
     expect(readFileSync(join(demo, "runs"), "utf8")).toBe("run\n");
   });
 
-  test("Engine killed in the middle: the next start stops the left command, tells the model, and does not repeat it", async () => {
+  test.each(["auto", "bypass"])("Engine killed in the middle of a command in %s: the next start, in Auto, stops it, tells the model, and does not repeat it", async (was) => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const input = JSON.stringify({ argv: sh("echo run >> runs; echo $$ > leader; sleep 60 & wait"), cwd: demo });
@@ -237,7 +237,7 @@ describe("a command that does not end well", () => {
 import { createTasks } from ${from("feature.ts")};
 import { openDoor } from ${from("command-fixtures.ts")};
 const [home, dataDir] = process.argv.slice(-2);
-createTasks({ db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => "auto", model: () => undefined, openSandbox: async () => ({ ok: true, sandbox: openDoor() }) }).start();
+createTasks({ db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => ${JSON.stringify(was)}, model: () => undefined, openSandbox: async () => ({ ok: true, sandbox: openDoor() }) }).start();
 `,
     );
     const first = Bun.spawn([process.execPath, script, home, data], { stdout: "ignore", stderr: "inherit" });
@@ -414,15 +414,17 @@ describe("Bypass", () => {
     }
     expect([ran, existsSync(join(demo, "ran"))]).toStrictEqual([[], false]);
   });
+});
 
-  test("a command begun in Bypass and found after a crash in Auto is not repeated", async () => {
-    allow(demo);
-    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
-    const n = store.addStep(id, { kind: "tool", status: "started", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
-    tasks.start();
-    await ended(id);
-    expect([store.step(id, n)!.status, existsSync(join(demo, "ran")), ran]).toStrictEqual(["unknown", false, []]);
-  });
+test("a port where another program answers is not given to a server", async () => {
+  const other = serve({ port: 0, fetch: () => new Response("other") });
+  try {
+    const picks = [other.port!, 1];
+    expect(await freePort(() => Promise.resolve(picks.shift()!))).toBe(1);
+    expect(await freePort(() => Promise.resolve(other.port!))).toBeUndefined();
+  } finally {
+    await other.stop(true);
+  }
 });
 
 describe("the tool alone", () => {

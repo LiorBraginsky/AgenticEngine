@@ -49,6 +49,22 @@ export function createLevelDriver(show: (value: number) => void, clock: FrameClo
   };
 }
 
+export interface LevelTargets {
+  orbVisible(): boolean;
+  toOrb(level: number): void;
+  toVoice(level: number): void;
+}
+
+export function createLevelRoute(to: LevelTargets): (level: number) => void {
+  let told = 0;
+  return (level) => {
+    to.toVoice(level);
+    if (level === told || (level > 0 && !to.orbVisible())) return;
+    told = level;
+    to.toOrb(level);
+  };
+}
+
 export const rafClock: FrameClock = {
   now: () => performance.now(),
   request: (cb) => { requestAnimationFrame(cb); },

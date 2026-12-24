@@ -34,29 +34,77 @@ async function change(name: string, value: string, type: "input" | "change"): Pr
 const tools = (e: FakeEngine, server = "router"): boolean | undefined => e.view.settings.endpoints[server]?.tools;
 const allowed = [{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }];
 
-test("a new address takes the tools away, whether or not the model in use was in the list", async () => {
-  for (const list of [undefined, allowed]) {
-    const e = await open(list, true);
+test("a new address takes the tools away", async () => {
+  {
+    const e = await open(allowed, true);
     await change("endpoint-url-router", "https://other.example/v1", "input");
     expect([e.view.settings.endpoints["router"]?.baseUrl, tools(e)]).toEqual(["https://other.example/v1", false]);
-    root.remove();
+    expect(root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.checked).toBe(false);
   }
 });
 
-test("a rename keeps the tools of an older install's model", async () => {
-  const e = await open(undefined, true);
+test("a rename keeps the tools of the model in use", async () => {
+  const e = await open(allowed, true);
   await change("endpoint-name-router", "mine", "change");
   expect(e.view.settings.models.brain).toBe(A.replace("@router", "@mine"));
   expect(tools(e, "mine")).toBe(true);
 });
 
 test("Undo after another brain in Advanced brings the first model back with its tools", async () => {
-  const e = await open(undefined, true);
+  const e = await open(allowed, true);
   await change("model-brain", "maker/b", "input");
   expect([e.view.settings.models.brain, tools(e)]).toEqual([B, false]);
   controller.undo();
   await save();
   expect([e.view.settings.models.brain, tools(e)]).toEqual([A, true]);
+});
+
+test("Undo of a rename keeps the tools", async () => {
+  const e = await open(allowed, true);
+  await change("endpoint-name-router", "mine", "change");
+  controller.undo();
+  await save();
+  expect([e.view.settings.models.brain, tools(e)]).toEqual([A, true]);
+});
+
+test("tools turned off in My models stay off after Undo of an older edit and after a rejected one is fixed", async () => {
+  const e = await open(allowed, true);
+  await change("endpoint-url-ollama", "http://127.0.0.1:9999/v1", "input");
+  await allowTools(e.api, A, false);
+  await controller.load();
+  controller.undo();
+  await save();
+  expect(tools(e)).toBe(false);
+
+  await allowTools(e.api, A, true);
+  await controller.load();
+  const real = e.api.fetchFn;
+  e.api.fetchFn = (u, i) => (i?.method === "PUT" ? Promise.resolve(new Response(JSON.stringify({ issues: ["bad"] }), { status: 400 })) : real(u, i));
+  await change("endpoint-url-ollama", "nonsense", "input");
+  e.api.fetchFn = real;
+  await allowTools(e.api, A, false);
+  await controller.load();
+  await change("endpoint-url-ollama", "http://127.0.0.1:8888/v1", "input");
+  expect(tools(e)).toBe(false);
+});
+
+test("a server edited while a new brain is being saved gives that brain no tools", async () => {
+  const e = await open(allowed, true);
+  const real = e.api.fetchFn;
+  let edited = false;
+  e.api.fetchFn = async (u, i) => {
+    if (i?.method === "PUT" && !edited) {
+      edited = true;
+      const f = root.querySelector<HTMLInputElement>('[name="endpoint-url-ollama"]')!;
+      f.value = "http://127.0.0.1:7000/v1";
+      f.dispatchEvent(new window.Event("input"));
+    }
+    return real(u, i);
+  };
+  await change("model-brain", "maker/c", "input");
+  await save();
+  expect(e.view.settings.models.brain).toBe("openai-compat:maker/c@router");
+  expect(tools(e)).toBe(false);
 });
 
 test("Undo of an unrelated server edit leaves the tools of the model switched to since", async () => {
@@ -83,7 +131,7 @@ test("tools can be turned off with a full list too", async () => {
   expect(tools(e)).toBe(false);
 });
 
-test("Undo of a tools tick takes the tools back from an older install's model", async () => {
+test("Undo of a tools tick takes the tools back from a model that was not listed", async () => {
   const e = await open(undefined, false);
   root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.click();
   await save();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
-import { defaultSettings, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
+import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
 
@@ -46,7 +46,7 @@ export class SettingsStore {
     const r = parseSettings(json);
     if (!r.ok) return { settings: unreadable(), error: `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}` };
     if (r.value.memory.facts === null && neverRemembers(json)) r.value.memory.facts = "off";
-    return { settings: r.value, error: null };
+    return { settings: listAllowedModel(r.value), error: null };
   }
 
   get(): EngineSettings {

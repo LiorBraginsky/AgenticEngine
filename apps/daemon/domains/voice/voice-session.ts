@@ -4,7 +4,7 @@ import {
   SPEECH_SAMPLE_RATE,
   type ReplyLang,
   type ServerMessage,
-  type SpokenLang,
+  SpokenLang,
   type VoiceState,
   type VoiceTargetName,
 } from "@agentic/voice-wire";
@@ -17,13 +17,14 @@ import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type Voi
 
 export interface VoiceSettings {
   stt: string;
-  tts: { uk: string; en: string; ru: string };
+  tts: Readonly<Partial<Record<SpokenLang, string>>>;
+  added?: readonly SpokenLang[];
   replyLang: ReplyLang;
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: "parakeet-tdt-0.6b-v3",
-  tts: { uk: "macos-say", en: "kokoro-en", ru: "macos-say" },
+  tts: { ...(Object.fromEntries(SpokenLang.options.map((l) => [l, "macos-say"])) as Record<SpokenLang, string>), en: "kokoro-en" },
   replyLang: "auto",
 };
 
@@ -94,6 +95,7 @@ export class VoiceSession {
   private replyLang: ReplyLang = "auto";
   private ttsByLang: LoadConfig["tts"] | undefined;
   private langs: SpokenLang[] = [];
+  private added: readonly SpokenLang[] = [];
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
   private taker: TurnTaker | undefined;
@@ -292,7 +294,8 @@ export class VoiceSession {
       }
     });
     this.sendState("loading", settings.stt);
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts };
+    this.added = settings.added ?? [];
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -310,7 +313,7 @@ export class VoiceSession {
       interim: this.deps.interim ?? false,
       ...(this.deps.newId ? { newId: this.deps.newId } : {}),
       prior: () => this.sessionLang ?? (this.replyLang === "auto" ? "" : this.replyLang),
-      langOf: (text) => identifyLang(text, this.langs),
+      langOf: (text) => identifyLang(text, [...this.langs, ...this.added]),
       events: {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
@@ -541,10 +544,10 @@ export class VoiceSession {
 
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
     const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;
-    if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : this.langs);
+    if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : [...this.langs, ...this.added]);
     if (fixed) return fixed;
     const user = this.sessionLang;
-    const lang = identifyLang(sentence, [user, previous, ...this.langs]);
+    const lang = identifyLang(sentence, [user, previous, ...this.langs, ...this.added]);
     if (user !== undefined && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) {
       if (readableBy(ownScriptText(sentence), user)) this.sessionLang = lang;
       else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)];

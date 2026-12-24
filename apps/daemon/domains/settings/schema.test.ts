@@ -1,5 +1,6 @@
+import { resolveTts } from "./catalog.js";
 import { test, expect } from "bun:test";
-import { defaultSettings, parseSettings } from "./schema.js";
+import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings } from "./schema.js";
 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
@@ -193,4 +194,22 @@ test("my models: kept as saved, absent in an older file, and refused when a ref 
 
 test("my models: an entry whose server is gone does not make the file unreadable", () => {
   expect(parseSettings({ endpoints: {}, myModels: [{ ref: "openai-compat:x@gone", name: "x" }] }).ok).toBe(true);
+});
+
+test("voice.tts: any offered language round-trips with a voice that speaks it; an old one-voice default still loads and the rest get the Mac's voice", () => {
+  const ok = parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } } } });
+  if (!ok.ok) throw new Error("refused");
+  expect(ok.value.voice.tts).toEqual({ default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } });
+  expect(resolveTts(ok.value.voice.tts)).toMatchObject({ de: "qwen3-tts-ru", pl: "macos-say", uk: "zonos3-mini", fr: "macos-say" });
+  expect(parseSettings({ voice: { tts: { languages: { pl: "qwen3-tts-ru" } } } }).ok).toBe(false);
+  expect(parseSettings({ voice: { tts: { languages: { xx: "macos-say" } } } }).ok).toBe(false);
+});
+
+test("a file from before my models: the model already allowed tools on its server is listed with them, others are not", () => {
+  const file = (tools: boolean, baseUrl = "https://router.example/v1") =>
+    listAllowedModel(EngineSettingsSchema.parse({ models: { brain: "openai-compat:maker/a@router" }, endpoints: { router: { baseUrl, profile: "generic", tools } } })).myModels;
+  expect(file(true)).toEqual([{ ref: "openai-compat:maker/a@router", name: "a", tools: true }]);
+  expect(file(false)).toBeUndefined();
+  expect(file(true, "http://127.0.0.1:9/v1")).toBeUndefined();
+  expect(listAllowedModel(defaultSettings()).myModels).toBeUndefined();
 });

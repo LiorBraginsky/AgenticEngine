@@ -94,14 +94,15 @@ function voiceId(stage: "stt" | "tts", lang?: VoiceLanguage) {
   });
 }
 
-const OLD_DEFAULT_TTS: Record<VoiceLanguage, string> = { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" };
+const OLD_DEFAULT_TTS = { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } as const;
+const OLD_LANGUAGES = ["uk", "en", "ru"] as const;
 
 export function migrateTts(v: unknown): unknown {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
   const o = v as Record<string, unknown>;
-  if ("default" in o || "languages" in o || !VOICE_LANGUAGES.some((l) => l in o)) return v;
+  if ("default" in o || "languages" in o || !OLD_LANGUAGES.some((l) => l in o)) return v;
   const languages: Record<string, unknown> = {};
-  for (const l of VOICE_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
+  for (const l of OLD_LANGUAGES) languages[l] = l in o ? o[l] : OLD_DEFAULT_TTS[l];
   return { languages };
 }
 
@@ -123,7 +124,7 @@ const TtsVoices = z.preprocess(
         .superRefine((v, ctx) => {
           const m = voiceModel(v);
           if (!m || m.stage !== "tts") ctx.addIssue({ code: z.ZodIssueCode.custom, message: `unknown tts model "${v}"` });
-          else if (!VOICE_LANGUAGES.every((l) => m.languages.includes(l))) {
+          else if (!OLD_LANGUAGES.every((l) => m.languages.includes(l))) {
             ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${v}" does not speak every language; set it per language instead` });
           }
         })
@@ -254,6 +255,18 @@ export type EngineSettings = z.infer<typeof EngineSettingsSchema>;
 
 export function defaultSettings(): EngineSettings {
   return EngineSettingsSchema.parse({});
+}
+
+export function listAllowedModel(s: EngineSettings): EngineSettings {
+  const ref = s.models.brain;
+  const parsed = ref === null ? undefined : parseModelRef(ref);
+  const list = s.myModels ?? [];
+  if (ref === null || !parsed?.ok || parsed.value.endpoint === undefined || list.length >= MAX_MY_MODELS || list.some((m) => m.ref === ref)) return s;
+  const server = s.endpoints[parsed.value.endpoint];
+  const url = server === undefined ? undefined : parseBaseUrl(server.baseUrl);
+  if (server?.tools !== true || !url?.ok || url.value.loopback) return s;
+  const { model } = parsed.value;
+  return { ...s, myModels: [...list, { ref, name: model.slice(model.lastIndexOf("/") + 1) || model, tools: true }] };
 }
 
 const NeverRemember = z.object({ proactivity: z.object({ remember: z.literal("never") }) });

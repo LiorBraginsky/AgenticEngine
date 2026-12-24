@@ -3,7 +3,7 @@ import { tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_WORKER_SCRIPT, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
+import { MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_WORKER_FILES, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
 
 const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
@@ -46,7 +46,7 @@ const ortDist = dirname(fileURLToPath(import.meta.resolve("onnxruntime-web")));
 for (const f of ORT_WASM_FILES) copyFileSync(join(ortDist, f), join(out.ortDir, f));
 
 mkdirSync(out.voiceDir, { recursive: true });
-copyFileSync(resolve(daemonDir, "../../packages/voice-worker", VOICE_WORKER_SCRIPT), join(out.voiceDir, VOICE_WORKER_SCRIPT));
+for (const f of VOICE_WORKER_FILES) copyFileSync(resolve(daemonDir, "../../packages/voice-worker", f), join(out.voiceDir, f));
 
 async function pinnedArchive(what: string, url: string, sha256: string, file: string): Promise<string> {
   const archive = join(srcTauri, "target", file);
@@ -104,4 +104,4 @@ if (server !== null) {
 
 console.log(`[build-sidecar] ${out.binary}`);
 console.log(`[build-sidecar] ${out.ortDir}/ (${ORT_WASM_FILES.join(", ")})`);
-console.log(`[build-sidecar] ${out.voiceDir}/${VOICE_WORKER_SCRIPT}`);
+console.log(`[build-sidecar] ${out.voiceDir}/{${VOICE_WORKER_FILES.join(",")}}`);

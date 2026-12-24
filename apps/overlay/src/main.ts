@@ -579,7 +579,7 @@ async function openPaletteForCard(): Promise<boolean> {
   quick?.summon();
   hiddenAt = 0;
   const opened = await invoke("open_window", { label: "main" }).then(() => true, () => false);
-  if (!opened) return false;
+  if (!opened || quick?.isPill === true) return false;
   paletteVisible = true;
   cornerOrb.show();
   return true;

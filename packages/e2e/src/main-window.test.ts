@@ -451,6 +451,21 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(e.callsOf("open_window").map((c) => c.args.label)).toEqual(["main"]);
   }, T);
 
+  test("the voice hotkey pressed while a card opens the palette wins, and later cards still come", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    let opened = (): void => {};
+    e.handlers.set("open_window", () => new Promise<void>((r) => { opened = r; }));
+    await deliver(main, "proactive-action", { req: 8, action: { kind: "open_commitments" } });
+    await waitFor("the palette asked for", () => e.callsOf("open_window").length > 0 || undefined);
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    opened();
+    expect(await waitFor("the answer to the card", () => sent(e, "proactive-action-done")[0])).toEqual({ req: 8, ok: false });
+    await tuck(e, main);
+    await cardSent(e, main);
+  }, T);
+
   test("one choice of how Engine appears is passed on once, not back to the window that sent it", async () => {
     const e = await start();
     await e.open("orb", "orb.html");

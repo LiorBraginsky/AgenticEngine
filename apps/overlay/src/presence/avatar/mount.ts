@@ -18,6 +18,7 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
 
   const motion = new Motion(opts.initial ?? "idle", Math.random());
   motion.reduced = opts.reducedMotion ?? false;
+  motion.gentle = opts.gentle ?? false;
   let lightGoal = opts.theme === "light" ? 1 : 0;
   let light = lightGoal;
   let alive = true;

@@ -5,6 +5,8 @@ const TAU_HIGHLIGHT = 0.07;
 const TAU_ACTIVITY = 0.12;
 const TAU_SECONDARY = 0.19;
 const TAU_MOOD = 0.26;
+const GENTLE_SLOWER = 2.5;
+const GENTLE_START_S = 0.6;
 
 export const HISTORY = 16;
 const HISTORY_STEP = 0.022;
@@ -87,6 +89,8 @@ class Spring {
 
 export class Motion {
   reduced = false;
+  gentle = false;
+  private sinceState = Infinity;
   private activity: Activity;
   private mood: Mood = "neutral";
   private intensity = 0;
@@ -122,6 +126,8 @@ export class Motion {
   setState(next: Activity): void {
     if (next === this.activity) return;
     this.activity = next;
+    this.sinceState = 0;
+    if (this.gentle) return;
     this.breathPhase = 0;
     if (!this.reduced) this.pop.v += 5.5;
   }
@@ -182,7 +188,11 @@ export class Motion {
   }
 
   step(dt: number): Frame {
-    if (dt > 0) this.approach(ease(dt, TAU_ACTIVITY), ease(dt, TAU_HIGHLIGHT), ease(dt, TAU_SECONDARY), ease(dt, TAU_MOOD));
+    if (dt > 0) {
+      this.sinceState += dt;
+      const look = this.gentle ? (dt * smooth(this.sinceState, 0, GENTLE_START_S)) / GENTLE_SLOWER : dt;
+      this.approach(ease(look, TAU_ACTIVITY), ease(look, TAU_HIGHLIGHT), ease(look, TAU_SECONDARY), ease(dt, TAU_MOOD));
+    }
     const f = this.frame;
     const act = this.act as unknown as Omit<(typeof ACTIVITY_LOOKS)["idle"], "colors">;
     const feel = this.feel as unknown as Omit<(typeof MOOD_LOOKS)["neutral"], "tint">;

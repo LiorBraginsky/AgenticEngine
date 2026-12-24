@@ -10,7 +10,7 @@ import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } fro
 import { EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
-import { createTasks } from "../domains/tasks/index.js";
+import { createTasks, type Tasks } from "../domains/tasks/index.js";
 import { homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -79,7 +79,7 @@ export function startDaemon(
   store.setFactRanker(factRanker);
   const hatch = new Hatch(store, gate);
   const tokenStore = new TokenStore(dataDir);
-  const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker);
+  const memoryActionPort = new MemoryActionPort(store, gate, scanner, factRanker, { endedTasks: (fromMs, toMs) => endedTasks(fromMs, toMs) });
   let boundPort: number = port === 0 ? DAEMON_PORT : port;
   const connectorStore =
     opts.connectors?.store ?? new ConnectorStore({ dataDir, secrets: createKeychainConnectorSecrets() });
@@ -146,6 +146,7 @@ export function startDaemon(
     proactivity,
     openSandbox: () => openSandbox({ dataDir, enginePort: boundPort }),
   });
+  const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
@@ -339,7 +340,7 @@ export function startDaemon(
       const { summaries, since } = settingsStore.get().memory;
       return { on: summaries === "on", since };
     },
-    endedTasks: (fromMs, toMs) => tasks?.ended(fromMs, toMs) ?? [],
+    endedTasks,
     ...opts.dayRecords,
     model: () => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" }),
   });

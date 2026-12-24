@@ -105,9 +105,12 @@ async function dispatchTool(
       });
     }
     if (name === "memory_search") {
-      if (typeof i["query"] !== "string") return { ok: true, action: "search", results: [] };
+      const query = typeof i["query"] === "string" ? i["query"] : undefined;
+      const asked = i["when"] === undefined || i["when"] === null ? "" : String(i["when"]).trim();
+      const when = asked === "" ? undefined : asked;
+      if (query === undefined && when === undefined) return { ok: false, code: "nothing_to_search", message: "Give `query`, `when` or both." };
       const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
-      return await port.search(ctx, { query: i["query"], scope });
+      return await port.search(ctx, { scope, ...(query !== undefined ? { query } : {}), ...(when !== undefined ? { when } : {}) });
     }
     return { ok: false, code: "not_in_view", message: "Unknown memory tool." };
   } catch (err) {

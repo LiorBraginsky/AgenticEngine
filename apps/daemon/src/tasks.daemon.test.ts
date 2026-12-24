@@ -33,6 +33,7 @@ function reply(req: ModelRequest, first: { name: string; input: unknown }): Mode
   if (req.webSearch) return [{ type: "text", delta: "Bear costs less." }, { type: "source", url: SOURCE, title: "Bear" }, done("end", 1)];
   const answered = req.messages.at(-1)?.role === "tool";
   if (isTask(req)) return answered ? [{ type: "text", delta: "Bear is cheaper." }, done("end")] : call(first.name, first.input);
+  if (!answered && JSON.stringify(req.messages.at(-1)).includes("What was done")) return call("memory_search", { when: new Intl.DateTimeFormat("en-CA").format(Date.now()) });
   return answered || !req.tools?.some((t) => t.name === "task_start")
     ? [{ type: "text", delta: "ok" }, done("end")]
     : call("task_start", { title: "Compare", brief: "Compare two note apps." });
@@ -78,9 +79,12 @@ async function engine(set: { onPlan: boolean; first?: { name: string; input: unk
       headers: { Origin: ORIGIN, Authorization: `Bearer ${token}` },
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     });
-  const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
-  cleanups.push(() => ws.close());
-  ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "Compare them in the background", client_session_id: crypto.randomUUID() })));
+  const say = (text: string): void => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, { headers: { Origin: ORIGIN }, protocols: [token] });
+    cleanups.push(() => ws.close());
+    ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id: crypto.randomUUID() })));
+  };
+  say("Compare them in the background");
   const rowWhen = async (status: TaskRow["status"]): Promise<TaskRow> => {
     const end = Date.now() + 10_000;
     for (;;) {
@@ -90,7 +94,7 @@ async function engine(set: { onPlan: boolean; first?: { name: string; input: unk
       await Bun.sleep(20);
     }
   };
-  return { ai, settings, store, api, rowWhen };
+  return { ai, settings, store, api, rowWhen, say };
 }
 
 test("a task on a plan asks first; the yes is saved, and its web search is charged to the task", async () => {
@@ -126,4 +130,13 @@ test("removing a connector closes the task's card about it, and the task goes on
   const done = await rowWhen("done");
   const { steps } = TaskViewReply.parse(await (await api(`/tasks/${done.id}`)).json());
   expect(steps.map((s) => s.tool ?? s.kind)).toStrictEqual(["user", "model", "fixture__delete_file", "model"]);
+}, 20_000);
+
+test("a search by date finds the task that ended that day", async () => {
+  const { ai, rowWhen, say } = await engine({ onPlan: false });
+  await rowWhen("done");
+  say("What was done today?");
+  const found = (): string | undefined => ai.requests.map((r) => JSON.stringify(r.messages.at(-1))).find((m) => m.includes("background task: done"));
+  for (const end = Date.now() + 5_000; found() === undefined; await Bun.sleep(5)) if (Date.now() > end) throw new Error("the search did not find the task");
+  expect(found()).toContain("Compare");
 }, 20_000);

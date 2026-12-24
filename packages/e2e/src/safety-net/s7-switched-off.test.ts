@@ -173,7 +173,7 @@ const TOOLS_ON: Record<string, ToolShape> = {
   fixture__show_dashboard: { args: {}, required: [], enums: {}, closed: false },
   memory_forget: { args: { ordinal: "integer", expected_text: "string", reason: "string" }, required: ["ordinal", "expected_text"], enums: {}, closed: false },
   memory_remember: { args: { fact: "string", replaces_ordinal: "integer", expected_text: "string" }, required: ["fact"], enums: {}, closed: false },
-  memory_search: { args: { query: "string", scope: "string" }, required: ["query"], enums: { scope: ["facts", "archive", "all"] }, closed: false },
+  memory_search: { args: { query: "string", scope: "string", when: "string" }, required: [], enums: { scope: ["facts", "archive", "all"] }, closed: false },
   open_project: { args: { project: "string", app: "string" }, required: ["project"], enums: { app: APPS }, closed: true },
   projects_list: { args: { query: "string" }, required: [], enums: {}, closed: true },
   rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"], enums: {}, closed: false },

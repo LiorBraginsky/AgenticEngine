@@ -3,11 +3,17 @@ import type { WriteGate } from "./write-gate.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { normalizeFactText } from "./normalize-fact-text.js";
 import { applyFactOp } from "./apply-fact-op.js";
+import { parsePeriod } from "./calendar.js";
+import { searchPeriod, type DatedSources } from "./dated-search.js";
+import { capped } from "./action-records.js";
+import { localDate } from "./local-day.js";
 
 export const MEMORY_ACTIONS_MAX_PER_TURN = 3;
 
 export const MEMORY_SEARCH_MAX_PER_TURN = 3;
 const SEARCH_RESULT_CAP = 8;
+const DATED_TEXT_MAX = 500;
+const DATED_TEXT_SCANNED = 8_000;
 
 export interface MemoryActionTurnContext {
   threadId: string;
@@ -17,7 +23,8 @@ export interface MemoryActionTurnContext {
 }
 
 export interface SearchHit {
-  kind: "fact" | "archive";
+  kind: "fact" | "archive" | "summary" | "task";
+  date?: string;
   source: string;
   text: string;
   withheld?: boolean;
@@ -26,7 +33,7 @@ export interface SearchHit {
 export type MemoryActionResult =
   | { ok: true; action: "forget" | "remember" | "reassert"; factId?: string; message: string }
   | { ok: true; action: "search"; results: SearchHit[] }
-  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate"; message: string };
+  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search"; message: string };
 
 type WriteActionResult = Exclude<MemoryActionResult, { action: "search" }>;
 
@@ -42,12 +49,16 @@ export interface MemoryRememberInput {
   expected_text?: string;
 }
 
-export interface MemorySearchInput { query: string; scope?: "facts" | "archive" | "all"; }
+export interface MemorySearchInput { query?: string; scope?: "facts" | "archive" | "all"; when?: string; }
 
 export interface MemorySearchRankedHit { id: string; score: number; }
 export interface MemorySearchRanker {
   searchFacts(query: string, k: number): Promise<MemorySearchRankedHit[]>;
   searchArchive(query: string, k: number): Promise<MemorySearchRankedHit[]>;
+}
+
+export interface MemorySearchDates extends Pick<DatedSources, "endedTasks"> {
+  timeZone?: () => string;
 }
 
 export class MemoryActionPort {
@@ -56,6 +67,7 @@ export class MemoryActionPort {
     private readonly gate: WriteGate,
     private readonly scanner: MemoryScanner,
     private readonly ranker?: MemorySearchRanker,
+    private readonly dates: MemorySearchDates = {},
   ) {}
 
   get canSearch(): boolean { return this.ranker !== undefined; }
@@ -248,6 +260,8 @@ export class MemoryActionPort {
     try {
       const scope = input.scope ?? "all";
       const query = input.query ?? "";
+      const timeZone = this.dates.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (input.when !== undefined) return this.searchDates(input.when, query, timeZone);
       const factRanked = (scope === "facts" || scope === "all") ? await this.ranker.searchFacts(query, SEARCH_RESULT_CAP) : [];
       const archiveRanked = (scope === "archive" || scope === "all") ? await this.ranker.searchArchive(query, SEARCH_RESULT_CAP) : [];
 
@@ -268,7 +282,7 @@ export class MemoryActionPort {
           const row = this.store.readFactById(c.id);
           if (row === null) continue;
           if (!this.store.isFactLive(row, Date.now())) continue;
-          results.push(this.toHit("fact", "remembered fact", row.fact));
+          results.push(this.toHit({ kind: "fact", source: "remembered fact", text: row.fact }));
         } else {
           if (this.store.isMessageQuarantined(c.id)) continue;
           const row = archiveById.get(c.id);
@@ -278,7 +292,7 @@ export class MemoryActionPort {
             row.role === "user"
               ? (sameThread ? "you said earlier in this conversation" : "you said in a past conversation")
               : (sameThread ? "I said earlier in this conversation" : "I replied in a past conversation");
-          results.push(this.toHit("archive", source, row.content));
+          results.push(this.toHit({ kind: "archive", date: localDate(row.created_at, timeZone), source, text: row.content }));
         }
       }
       return { ok: true, action: "search", results };
@@ -288,10 +302,24 @@ export class MemoryActionPort {
     }
   }
 
-  private toHit(kind: "fact" | "archive", source: string, text: string): SearchHit {
-    const scan = this.scanner.scan({ content: text, scope: "cross-thread", authored_by: "machine" });
-    if (!scan.ok) return { kind, source, text: "[withheld — flagged by a safety check]", withheld: true };
-    return { kind, source, text };
+  private searchDates(when: string, query: string, timeZone: string): MemoryActionResult {
+    const period = parsePeriod(when);
+    if (period === undefined) return { ok: false, code: "bad_date", message: "`when` must be a real date in one of these forms: 2026-12-23, 2026-W52 or 2026-12." };
+    const records = this.store.periodRecords;
+    if (records === null) return { ok: true, action: "search", results: [] };
+    const { endedTasks } = this.dates;
+    return { ok: true, action: "search", results: searchPeriod(period, query, { records, timeZone, ...(endedTasks ? { endedTasks } : {}) }).map((h) => this.toDatedHit(h)) };
+  }
+
+  private toDatedHit(hit: SearchHit): SearchHit {
+    const asSaid = this.toHit({ ...hit, text: hit.text.slice(0, DATED_TEXT_SCANNED) });
+    return asSaid.withheld ? asSaid : this.toHit({ ...hit, text: capped(hit.text, DATED_TEXT_MAX) });
+  }
+
+  private toHit(hit: SearchHit): SearchHit {
+    const scan = this.scanner.scan({ content: hit.text, scope: "cross-thread", authored_by: "machine" });
+    if (!scan.ok) return { ...hit, text: "[withheld — flagged by a safety check]", withheld: true };
+    return hit;
   }
 
   private audit(

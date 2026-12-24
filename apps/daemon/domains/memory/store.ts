@@ -548,11 +548,11 @@ export class MemoryStore {
     }));
   }
 
-  readArchiveMessagesByIds(ids: string[]): { id: string; role: string; content: string; tombstoned: boolean; thread_id: string }[] {
+  readArchiveMessagesByIds(ids: string[]): { id: string; role: string; content: string; tombstoned: boolean; thread_id: string; created_at: number }[] {
     if (ids.length === 0) return [];
     const placeholders = ids.map(() => "?").join(", ");
     const rows = this.db.query(
-      `SELECT m.id AS id, m.role AS role, m.content AS content, m.thread_id AS thread_id,
+      `SELECT m.id AS id, m.role AS role, m.content AS content, m.thread_id AS thread_id, m.created_at AS created_at,
               MAX(CASE WHEN x.kind = 'tombstone' THEN 1 ELSE 0 END) AS tombstoned,
               COALESCE(
                 (SELECT replacement_content FROM mutations
@@ -566,13 +566,13 @@ export class MemoryStore {
          LEFT JOIN mutations x ON x.target_message_id = m.id
         WHERE m.id IN (${placeholders})
         GROUP BY m.id`,
-    ).all(...ids) as (TailRow & { thread_id: string })[];
+    ).all(...ids) as (TailRow & { thread_id: string; created_at: number })[];
     return rows.map((r) => ({
       id: r.id,
       role: r.role,
       content: r.tombstoned ? REDACTION_MARKER : (r.correction ?? r.content),
       tombstoned: r.tombstoned === 1,
-      thread_id: r.thread_id,
+      thread_id: r.thread_id, created_at: r.created_at,
     }));
   }
 

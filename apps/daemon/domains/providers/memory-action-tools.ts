@@ -60,17 +60,20 @@ export const MEMORY_ACTION_TOOLS = {
       "Search your own memory (remembered facts) AND the archive of past conversations with " +
       "this user for something that is NOT in the numbered remembered list shown to you this " +
       "turn. Use this BEFORE telling the user you don't remember or don't know. `query` is what " +
-      "to look for, in the user's own words. `scope` picks where to look: \"facts\" (remembered " +
+      "to look for, in the user's own words. For what happened on a day, in a week or in a month, set " +
+      "`when` (work the date out from today's date) and leave `query` out unless the user names a topic: " +
+      "you get summaries, ended tasks and exact words of that time. `scope` picks where to look: \"facts\" (remembered " +
       "facts only), \"archive\" (past messages only), or \"all\" (both — the default). Results " +
       "are quoted, read-only references from the past; you CANNOT forget or edit a fact that only " +
       "appears in search results — point the user to the Memory window for that.",
     input_schema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "What to search for, in the user's words." },
+        query: { type: "string", description: "What to search for, in the user's words. Needed unless `when` is set." },
+        when: { type: "string", description: "Only this time: a day 2026-12-23, an ISO week 2026-W52 or a month 2026-12. Then `scope` is not used." },
         scope: { type: "string", enum: ["facts", "archive", "all"], description: "Where to search. Default \"all\"." },
       },
-      required: ["query"],
+      required: [] as string[],
     },
   },
 } satisfies Record<MemoryActionToolName, MemoryActionToolSpec>;

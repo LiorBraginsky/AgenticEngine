@@ -1,3 +1,4 @@
+import { MAX_MY_MODELS } from "@agentic/contracts";
 import { z } from "zod";
 import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
 import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
@@ -61,15 +62,19 @@ const BackgroundWork = z.enum(["on", "off"]).nullable().default(null);
 
 const HHMM = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM");
 
-const ModelRefString = z
+const ModelRefText = z
   .string()
   .max(200)
-  .nullable()
   .superRefine((v, ctx) => {
-    if (v === null) return;
     const r = parseModelRef(v);
     if (!r.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: r.detail });
   });
+const ModelRefString = ModelRefText.nullable();
+
+const MyModels = z
+  .array(z.object({ ref: ModelRefText, name: z.string().min(1).max(200), tools: z.boolean().optional() }))
+  .max(MAX_MY_MODELS)
+  .refine((list) => new Set(list.map((m) => m.ref)).size === list.length, "each model once");
 
 const Endpoint = z.object({
   baseUrl: z
@@ -176,6 +181,7 @@ export const EngineSettingsSchema = z
         memory: ModelRefString.default(null),
       })
       .default({}),
+    myModels: MyModels.optional(),
     endpoints: z
       .record(EndpointName, Endpoint)
       .refine((r) => Object.keys(r).length <= 16, "at most 16 endpoints")
@@ -285,6 +291,18 @@ export type EngineSettings = z.infer<typeof EngineSettingsSchema>;
 
 export function defaultSettings(): EngineSettings {
   return EngineSettingsSchema.parse({});
+}
+
+export function listAllowedModel(s: EngineSettings): EngineSettings {
+  const ref = s.models.brain;
+  const parsed = ref === null ? undefined : parseModelRef(ref);
+  const list = s.myModels ?? [];
+  if (ref === null || !parsed?.ok || parsed.value.endpoint === undefined || list.length >= MAX_MY_MODELS || list.some((m) => m.ref === ref)) return s;
+  const server = s.endpoints[parsed.value.endpoint];
+  const url = server === undefined ? undefined : parseBaseUrl(server.baseUrl);
+  if (server?.tools !== true || !url?.ok || url.value.loopback) return s;
+  const { model } = parsed.value;
+  return { ...s, myModels: [...list, { ref, name: model.slice(model.lastIndexOf("/") + 1) || model, tools: true }] };
 }
 
 const NeverRemember = z.object({ proactivity: z.object({ remember: z.literal("never") }) });

@@ -72,3 +72,7 @@ test("the default brain is its provider's first suggestion, so picking that one 
 test("every suggested model a key provider offers has a name to show", () => {
   for (const p of PROVIDERS.filter((e) => e.connection === "api-key")) expect(Object.keys(p.modelNames ?? {}).sort()).toEqual([...p.suggestedModels].sort());
 });
+
+test("the first key provider without a server of its own is the default brain's, as the list of my models assumes", () => {
+  expect(PROVIDERS.find((p) => p.connection === "api-key" && p.endpoint === undefined)?.vendor).toBe(DEFAULT_ROLE_MODELS.brain.provider);
+});

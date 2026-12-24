@@ -1,5 +1,6 @@
 import { field, h, section, select, textInput, type Option } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
+import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
 import type { AgentChoice, EndpointProfile, EngineSettings, KeyState, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
@@ -99,6 +100,7 @@ function renameEndpoint(d: EngineSettings, from: string, to: string): void {
   const next: EngineSettings["endpoints"] = {};
   for (const [k, v] of Object.entries(d.endpoints)) next[k === from ? to : k] = v;
   d.endpoints = next;
+  renameServer(d, from, to);
   for (const role of ROLES) {
     const p = parseRef(d.models[role]);
     if (p && needsEndpoint(p.vendor) && p.endpoint === from) d.models[role] = buildRef({ ...p, endpoint: to });
@@ -111,7 +113,7 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
     nameInput.value = name;
     nameInput.addEventListener("change", () => cb.edit((d) => renameEndpoint(d, name, nameInput.value.trim())));
     const url = textInput(`endpoint-url-${name}`, ep.baseUrl, (v) =>
-      cb.edit((d) => { const e = d.endpoints[name]; if (e) e.baseUrl = v; }, false),
+      cb.edit((d) => { const e = d.endpoints[name]; if (e) e.baseUrl = v; forgetTools(d, name); }, false),
     );
     const profile = select(
       `endpoint-profile-${name}`,
@@ -121,11 +123,13 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
     );
     const tools = h("input", { attrs: { type: "checkbox", name: `endpoint-tools-${name}` } });
     tools.checked = ep.tools === true;
-    tools.addEventListener("change", () => cb.edit((d) => { const e = d.endpoints[name]; if (e) e.tools = tools.checked; }));
-    const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "Models on this server can use tools" })]);
+    tools.disabled = toolsLocked(draft, name);
+    if (tools.disabled) tools.title = "Pick a model on this server first.";
+    tools.addEventListener("change", () => cb.edit((d) => setTools(d, name, tools.checked)));
+    const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "The model in use on this server can use tools" })]);
     const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;
     const remove = h("button", { className: "secondary", text: "Remove", attrs: { type: "button" } });
-    remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; }));
+    remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; forgetTools(d, name); }));
     return h("div", { className: "endpoint", attrs: { "data-endpoint": name } }, [
       field("Name", nameInput), field("Base URL", url), field("Server type", profile), toolsRow, warning, remove,
     ]);

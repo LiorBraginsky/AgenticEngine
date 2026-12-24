@@ -1,6 +1,6 @@
 import type { TaskReply, TaskRow } from "@agentic/contracts";
 import { hostPlatform, runProcess, type Handler } from "@agentic/kernel";
-import { extname } from "node:path";
+import { extname, normalize } from "node:path";
 import { z } from "zod";
 import { refusal } from "./control-routes.js";
 import { placeOf, type Place } from "./places.js";
@@ -32,8 +32,7 @@ function changedBy(step: TaskStep, home: string): { path: string; deleted: boole
   const [, did, path] = /^(Saved|Deleted) (\/.*)$/s.exec(output) ?? [];
   if (path !== undefined) return { path, deleted: did === "Deleted" };
   const call = output === DONE_BEFORE_CRASH ? readCall(Call, step) : undefined;
-  const place = call === undefined ? undefined : placeNow(call.path, home);
-  return place === undefined ? undefined : { path: place.path, deleted: call?.delete === true };
+  return call === undefined ? undefined : { path: normalize(call.path.replace(/^~(?=\/)/, () => home)), deleted: call.delete === true };
 }
 
 export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFile | undefined {

@@ -99,6 +99,18 @@ test("a write that was finished just before a crash counts too", async () => {
   expect((await file())?.name).toBe("first.txt");
 });
 
+test("a write finished before a crash is not followed through a link that came later", async () => {
+  for (const folder of ["out", "private"]) {
+    mkdirSync(join(home, folder));
+    writeFileSync(join(home, folder, "a.md"), "words");
+  }
+  step("write_file", "Done.", { path: "~/out/a.md", content: "words" });
+  expect((await file())?.name).toBe("a.md");
+  rmSync(join(home, "out"), { recursive: true });
+  symlinkSync(join(home, "private"), join(home, "out"));
+  expect(await file()).toBeUndefined();
+});
+
 test("only what write_file saved counts: not a refusal, a folder or the words of another tool", async () => {
   mkdirSync(join(home, "folder"));
   const path = join(home, "secret.txt");

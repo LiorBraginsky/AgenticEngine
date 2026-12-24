@@ -37,6 +37,22 @@ describe("Motion", () => {
     }
   });
 
+  it("goes on from another orb's snapshot frame for frame, even in the middle of a change", () => {
+    const from = new Motion("idle", 0.2);
+    run(from, 3);
+    from.setLevel(0.6);
+    from.setState("speaking");
+    run(from, 0.1);
+    const to = new Motion("idle", 0.9);
+    to.setState("speaking");
+    expect(to.restore(JSON.parse(JSON.stringify(from.snapshot())) as number[])).toBe(true);
+    for (let i = 0; i < 30; i++) {
+      const [a, b] = [structuredClone(from.step(DT)), structuredClone(to.step(DT))];
+      expect(b).toEqual(a);
+    }
+    expect(to.restore([1, 2, 3])).toBe(false);
+  });
+
   it("settles an activity in about 300 ms and a mood more slowly", () => {
     const m = new Motion("idle");
     m.setState("speaking");

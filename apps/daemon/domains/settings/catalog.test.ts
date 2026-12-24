@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
+import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
 import { localServerLabel, PROVIDERS } from "./catalog.js";
 
@@ -62,4 +62,13 @@ test("Engine's own models are pinned files with a size, a SHA-256 and a licence"
 
 test("a local server is named as in Settings; Engine's own has no name of its own", () => {
   expect(["ollama", "lmstudio", "my-server", "engine"].map(localServerLabel)).toStrictEqual(["Ollama", "LM Studio", "my-server", undefined]);
+});
+
+test("the default brain is its provider's first suggestion, so picking that one keeps the default", () => {
+  const { provider, model } = DEFAULT_ROLE_MODELS.brain;
+  expect(PROVIDERS.find((p) => p.vendor === provider)?.suggestedModels[0]).toBe(model);
+});
+
+test("every suggested model a key provider offers has a name to show", () => {
+  for (const p of PROVIDERS.filter((e) => e.connection === "api-key")) expect(Object.keys(p.modelNames ?? {}).sort()).toEqual([...p.suggestedModels].sort());
 });

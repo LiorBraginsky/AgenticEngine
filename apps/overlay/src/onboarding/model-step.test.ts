@@ -9,7 +9,8 @@ interface Req { method: string; path: string; body: unknown }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-function fakeEngine(start: SettingsView = sampleView()) {
+function fakeEngine(start: SettingsView = sampleView(), remote: unknown = { reachable: false, reason: "unreachable" }) {
+  const refuse = { put: false };
   const reqs: Req[] = [];
   let view = start;
   const fetchFn: SettingsApiDeps["fetchFn"] = (url, init) => {
@@ -18,12 +19,19 @@ function fakeEngine(start: SettingsView = sampleView()) {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
     reqs.push({ method, path: u.pathname, body });
     if (u.pathname === "/settings/local-models") return Promise.resolve(json(200, { reachable: true, models: ["small:3b", "big:8b"] }));
-    if (u.pathname === "/settings/key") return Promise.resolve(json(200, view));
+    if (u.pathname === "/settings/remote-models") return Promise.resolve(json(200, remote));
+    if (u.pathname === "/settings/key") {
+      const { provider } = body as { provider: string };
+      const known = view.status.keys.filter((k) => k.provider !== provider);
+      view = { ...view, status: { ...view.status, keys: [...known, { name: provider, label: provider, provider, setCommand: "", state: "present" }] } };
+      return Promise.resolve(json(200, view));
+    }
+    if (method === "PUT" && refuse.put) return Promise.resolve(json(400, { error: "invalid", issues: ["models.brain: bad"] }));
     if (method === "PUT") view = { ...view, settings: body as EngineSettings };
     return Promise.resolve(json(200, view));
   };
   const api: SettingsApiDeps = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 };
-  return { reqs, api, puts: () => reqs.filter((r) => r.method === "PUT").map((r) => r.body as EngineSettings) };
+  return { reqs, api, refuse, puts: () => reqs.filter((r) => r.method === "PUT").map((r) => r.body as EngineSettings) };
 }
 
 async function flush(): Promise<void> {
@@ -56,6 +64,20 @@ const click = async (sel: string): Promise<void> => {
   await flush();
 };
 
+const title = (): string | null => host.querySelector(".ob-title")!.textContent;
+const next = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>(".ob-next")!;
+const rows = (): string[] => [...host.querySelectorAll<HTMLElement>(".ml-row")].map((r) => r.dataset["model"] ?? "");
+const picked = (): string | undefined => host.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')?.dataset["model"];
+const LOOK = "How should I look?";
+async function connect(choice: string): Promise<void> {
+  await click(`.ob-prov[data-choice="${choice}"]`);
+  await click(".ob-next");
+}
+async function typeKey(value: string): Promise<void> {
+  host.querySelector<HTMLInputElement>('.ob-flow input[name="setup-key"]')!.value = value;
+  await click(".ob-next");
+}
+
 test("with the Engine's address there are seven steps and the fourth asks who thinks", async () => {
   await open(fakeEngine().api);
   expect(host.querySelectorAll(".ob-dot").length).toBe(7);
@@ -63,7 +85,7 @@ test("with the Engine's address there are seven steps and the fourth asks who th
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
   expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "custom"]);
   expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false", "false"]);
-  expect(host.querySelector(".ob-flow")!.childElementCount).toBe(0);
+  expect(host.querySelector(".ob-flow")).toBeNull();
   await click(".ob-next");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
 });
@@ -77,46 +99,61 @@ test("a sign-in the Engine marks as coming soon is shown but cannot be picked", 
   expect(tile("chatgpt").getAttribute("aria-checked")).toBe("false");
 });
 
-test("picking a key provider opens its key field; saving stores the key, points every role at it and marks the tile in use", async () => {
+test("a key provider: its tile, then its key, then its models, each on a screen of its own; Continue saves and goes on", async () => {
   const start = sampleView();
   start.status.keys = start.status.keys.map((k) => ({ ...k, state: "missing" as const }));
   start.settings.models = { brain: "openai-compat:x@ollama", fast: "openai-compat:x@ollama", memory: "openai-compat:x@ollama" };
   const e = fakeEngine(start);
   await open(e.api);
-  expect(note("local")).toBe("In use");
+  expect(note("local")).toBe("Using x");
+  expect(tile("local").querySelector(".ob-inuse")).not.toBeNull();
   await click('.ob-prov[data-choice="anthropic"]');
   expect(tile("anthropic").getAttribute("aria-checked")).toBe("true");
-  const input = host.querySelector<HTMLInputElement>('.ob-flow input[name="setup-key"]')!;
-  expect([...host.querySelectorAll(".ob-flow button")].map((b) => b.getAttribute("data-action"))).toEqual(["save-key"]);
-  input.value = "sk-test-1";
-  await click('.ob-flow [data-action="save-key"]');
+  expect(host.querySelector(".ob-flow")).toBeNull();
+  await click(".ob-next");
+  expect(title()).toBe("Connect Claude");
+  expect(tiles()).toEqual([]);
+  expect(host.querySelectorAll(".ob-flow button").length).toBe(0);
+  expect(document.activeElement?.getAttribute("name")).toBe("setup-key");
+  await typeKey("sk-test-1");
   expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "anthropic", value: "sk-test-1" });
+  expect(e.puts()).toEqual([]);
+  expect(title()).toBe("Pick a model");
+  expect(rows()).toEqual(["claude-sonnet-4-6"]);
+  expect(host.querySelector('input[type="search"]')).toBeNull();
+  await click(".ob-next");
   expect(e.puts().at(-1)?.models).toEqual({ brain: null, fast: null, memory: null });
-  expect(host.querySelector(".ob-flow")!.getAttribute("data-screen")).toBe("done");
-  expect(note("anthropic")).toBe("In use");
+  expect(title()).toBe(LOOK);
+  await click(".ob-back");
+  expect(title()).toBe("I think with claude-sonnet-4-6");
+  await click('[data-action="change-service"]');
+  expect(note("anthropic")).toBe("Using claude-sonnet-4-6");
   expect(note("local")).toBe("Free · private");
 });
 
 test("picking this Mac lists its models and uses the chosen one", async () => {
   const e = fakeEngine();
   await open(e.api);
-  await click('.ob-prov[data-choice="local"]');
-  const pick = host.querySelector<HTMLSelectElement>('.ob-flow select[name="local-model"]')!;
-  expect([...pick.options].map((o) => o.value)).toEqual(["small:3b", "big:8b"]);
-  pick.value = "big:8b";
-  await click('.ob-flow [data-action="use-local"]');
+  await connect("local");
+  expect(title()).toBe("Pick a model for this Mac");
+  expect(rows()).toEqual(["small:3b@ollama", "big:8b@ollama"]);
+  await click('.ml-row[data-model="big:8b@ollama"]');
+  await click(".ob-next");
   expect(e.puts().at(-1)?.models.brain).toBe("openai-compat:big:8b@ollama");
-  expect(note("local")).toBe("In use");
+  expect(title()).toBe(LOOK);
+  await click(".ob-back");
+  expect(title()).toBe("I think with big:8b");
 });
 
 test("a typed key survives the card's redraws", async () => {
   await open(fakeEngine().api);
-  await click('.ob-prov[data-choice="openai"]');
+  await connect("openai");
   host.querySelector<HTMLInputElement>(".ob-flow input")!.value = "typed";
-  await click(".ob-next");
-  await click(".ob-back");
+  const before = host.querySelector(".onboarding-card");
+  handle!.setPref(DEFAULT_PRESENCE);
+  expect(host.querySelector(".onboarding-card")).not.toBe(before);
   expect(host.querySelector<HTMLInputElement>(".ob-flow input")!.value).toBe("typed");
-  expect(tile("openai").getAttribute("aria-checked")).toBe("true");
+  expect(title()).toBe("Connect OpenAI");
 });
 
 test("arrow keys move the pick over the tiles that can be picked, with one tab stop", async () => {
@@ -158,11 +195,11 @@ test("a key provider the Engine's catalogue adds gets a tile with its short name
   await open(e.api);
   expect(tiles().map((t) => t.dataset["choice"])).toEqual(["local", "chatgpt", "anthropic", "openai", "google", "custom"]);
   expect(tile("google").querySelector(".ob-tile-name")!.textContent).toBe("Gemini");
-  await click('.ob-prov[data-choice="google"]');
-  host.querySelector<HTMLInputElement>(".ob-flow input")!.value = "k-1";
-  await click('.ob-flow [data-action="save-key"]');
+  await connect("google");
+  expect(title()).toBe("Connect Gemini");
+  await typeKey("k-1");
+  await click(".ob-next");
   expect(e.puts().at(-1)?.models.brain).toBe("google:gem-1");
-  expect(note("google")).toBe("In use");
 });
 
 test("a tile shows the provider's mark from the catalogue; this Mac has its own; odd path data is not drawn", async () => {
@@ -179,18 +216,21 @@ test("a tile shows the provider's mark from the catalogue; this Mac has its own;
   expect(paths("openai")).toEqual([]);
 });
 
-test("Other…: a server typed in the step becomes the thinking model and its tile reads in use", async () => {
+test("Other…: a server typed in the step becomes the thinking model", async () => {
   const e = fakeEngine();
   await open(e.api);
-  await click('.ob-prov[data-choice="custom"]');
+  await connect("custom");
+  expect(title()).toBe("Connect your server");
   const set = (name: string, v: string): void => { host.querySelector<HTMLInputElement>(`.ob-flow input[name="${name}"]`)!.value = v; };
   set("custom-url", "http://127.0.0.1:1234/v1");
   set("custom-model", "local-7b");
-  await click('.ob-flow [data-action="use-custom"]');
+  await click(".ob-next");
   await flush();
   expect(e.puts().at(-1)?.models.brain).toBe("openai-compat:local-7b@custom");
   expect(e.puts().at(-1)?.endpoints["custom"]?.tools).toBe(false);
-  expect(note("custom")).toBe("In use");
+  expect(title()).toBe(LOOK);
+  await click(".ob-back");
+  expect(title()).toBe("I think with local-7b");
 });
 
 test("a provider's mark is drawn up to 8000 characters of path data; endless data is not drawn", async () => {
@@ -205,4 +245,87 @@ test("a provider's mark is drawn up to 8000 characters of path data; endless dat
   expect(drawn("anthropic")).toEqual([8000]);
   expect(tile("chatgpt").querySelector("svg.ob-logo")).not.toBeNull();
   expect(drawn("chatgpt")).toEqual([]);
+});
+
+function routed(keyed = true): SettingsView {
+  const v = sampleView();
+  v.catalog.providers.push({
+    vendor: "openai-compat", label: "Router", name: "Router", connection: "api-key", keyProvider: "compat:router",
+    endpoint: { name: "router", baseUrl: "https://router.example/api/v1", profile: "generic" },
+    suggestedModels: ["lab/m1", "lab/m2"], modelNames: { "lab/m1": "Model one" },
+  });
+  if (keyed) v.status.keys.push({ name: "ROUTER", label: "Router", provider: "compat:router", setCommand: "", state: "present" });
+  return v;
+}
+const many = { reachable: true, models: Array.from({ length: 20 }, (_, i) => ({ id: `lab/m${i}`, name: `Lab ${i}`, free: false, maker: "Lab" })) };
+
+test("a service with many models: a saved key is not asked for again, and the searched and picked model is what Continue saves", async () => {
+  const e = fakeEngine(routed(), many);
+  await open(e.api);
+  await connect("compat:router");
+  expect(title()).toBe("Pick a model");
+  expect(host.querySelector('[name="setup-key"]')).toBeNull();
+  expect(picked()).toBe("lab/m1");
+  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  expect(document.activeElement).toBe(search);
+  search.value = "lab 17";
+  search.dispatchEvent(new window.Event("input") as unknown as Event);
+  expect(rows()).toEqual(["lab/m17"]);
+  await click('.ml-row[data-model="lab/m17"]');
+  await click(".ob-next");
+  expect(e.puts().at(-1)?.models.brain).toBe("openai-compat:lab/m17@router");
+  expect(title()).toBe(LOOK);
+  await click(".ob-back");
+  expect(title()).toBe("I think with Lab 17");
+  await click('[data-action="change-model"]');
+  expect(picked()).toBe("lab/m17");
+});
+
+test("when the full list can't be had, the suggested models are offered and nothing is saved unseen", async () => {
+  const e = fakeEngine(routed(false));
+  await open(e.api);
+  await connect("compat:router");
+  await typeKey("k-9");
+  expect(title()).toBe("Pick a model");
+  expect(rows()).toEqual(["lab/m1", "lab/m2"]);
+  expect(host.querySelector(".ml-name")!.textContent).toBe("Model one");
+  expect(host.querySelector(".ob-flow")!.textContent).toContain("didn't load");
+  expect(e.puts().every((p) => p.models.brain === null)).toBe(true);
+});
+
+test("a save the Engine refuses keeps the screen, the pick and the reason; Back leaves without a pick, so Continue moves on", async () => {
+  const e = fakeEngine(routed(), many);
+  await open(e.api);
+  await connect("compat:router");
+  await click('.ml-row[data-model="lab/m5"]');
+  e.refuse.put = true;
+  await click(".ob-next");
+  expect(title()).toBe("Pick a model");
+  expect(host.querySelector('[data-note="failed"]')!.textContent).toBe("models.brain: bad");
+  expect(picked()).toBe("lab/m5");
+  await click(".ob-back");
+  expect(title()).toBe("Who should do my thinking?");
+  expect(tiles().every((t) => t.getAttribute("aria-checked") === "false")).toBe(true);
+  await click(".ob-next");
+  expect(title()).toBe(LOOK);
+});
+
+test("Continue waits while there is nothing to save: no model on this Mac yet", async () => {
+  const e = fakeEngine();
+  const base = e.api.fetchFn;
+  e.api.fetchFn = (url, init) => (new URL(url).pathname === "/settings/local-models" ? Promise.resolve(json(200, { reachable: false, reason: "unreachable" })) : base(url, init));
+  await open(e.api);
+  await connect("local");
+  expect(next().disabled).toBe(true);
+  expect(host.querySelector('[data-action="recheck"]')).not.toBeNull();
+  await click(".ob-back");
+  expect(next().disabled).toBe(false);
+});
+
+test("another key can be given from the model screen", async () => {
+  await open(fakeEngine(routed(), many).api);
+  await connect("compat:router");
+  await click('.ob-flow [data-action="replace-key"]');
+  expect(title()).toBe("Connect Router");
+  expect(host.querySelector('[name="setup-key"]')).not.toBeNull();
 });

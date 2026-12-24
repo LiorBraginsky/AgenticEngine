@@ -1,0 +1,185 @@
+import { h, select } from "./dom.js";
+
+export interface ListModel {
+  id: string;
+  name: string;
+  note?: string;
+  free?: boolean;
+  maker?: string;
+  contextTokens?: number;
+  inPrice?: number;
+  outPrice?: number;
+  images?: boolean;
+  created?: number;
+}
+
+export type ModelSort = "new" | "price" | "name";
+export interface ModelFilter {
+  text: string;
+  free: boolean;
+  cheap: boolean;
+  images: boolean;
+  maker: string;
+  sort: ModelSort;
+}
+
+export const NO_FILTER: ModelFilter = { text: "", free: false, cheap: false, images: false, maker: "", sort: "new" };
+const CHEAP_IN = 1;
+const SEARCH_FROM = 9;
+
+const total = (m: ListModel): number => (m.inPrice === undefined || m.outPrice === undefined ? Infinity : m.inPrice + m.outPrice);
+const ORDER: Record<ModelSort, (a: ListModel, b: ListModel) => number> = {
+  new: (a, b) => (b.created ?? 0) - (a.created ?? 0),
+  price: (a, b) => (total(a) === total(b) ? 0 : total(a) - total(b)),
+  name: (a, b) => a.name.localeCompare(b.name),
+};
+
+export function filterModels(models: readonly ListModel[], f: ModelFilter): ListModel[] {
+  const words = f.text.toLowerCase().split(/\s+/).filter((w) => w !== "");
+  return models
+    .filter((m) => {
+      const text = `${m.name} ${m.maker ?? ""} ${m.id}`.toLowerCase();
+      return (
+        words.every((w) => text.includes(w)) &&
+        (!f.free || m.free === true) &&
+        (!f.cheap || (m.inPrice !== undefined && m.inPrice <= CHEAP_IN)) &&
+        (!f.images || m.images === true) &&
+        (f.maker === "" || m.maker === f.maker)
+      );
+    })
+    .sort(ORDER[f.sort]);
+}
+
+const usd = (n: number): string => `$${Number(n.toFixed(n >= 1 ? 2 : 3))}`;
+const size = (n: number): string => (n >= 1e6 ? `${Math.round(n / 1e5) / 10}M` : `${Math.round(n / 1000)}K`);
+
+export function modelFacts(m: ListModel): string {
+  if (m.note !== undefined) return m.note;
+  return [m.maker, m.contextTokens !== undefined ? `${size(m.contextTokens)} context` : undefined, m.images === true ? "sees images" : undefined].filter((f) => f !== undefined).join(" · ");
+}
+
+export function modelPrice(m: ListModel): string {
+  if (m.free === true) return "Free";
+  return m.inPrice === undefined || m.outPrice === undefined ? "" : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
+}
+
+export interface ModelList {
+  nodes: Node[];
+  value(): string;
+}
+
+export interface ModelListOptions {
+  models: readonly ListModel[];
+  suggested?: readonly string[];
+  selected?: string;
+  onChange?: (id: string) => void;
+  onResize?: () => void;
+}
+
+export function modelList(o: ModelListOptions): ModelList {
+  const suggested = (o.suggested ?? []).filter((id) => o.models.some((m) => m.id === id));
+  const known = (id: string | undefined): boolean => o.models.some((m) => m.id === id);
+  let picked = (known(o.selected) ? o.selected : (suggested[0] ?? o.models[0]?.id)) ?? "";
+  const split = suggested.length > 0 && o.models.some((m) => !suggested.includes(m.id));
+  const now = split && known(o.selected) && !suggested.includes(picked) ? picked : undefined;
+  let filter: ModelFilter = NO_FILTER;
+  const box = h("div", { className: "ml-list", attrs: { role: "radiogroup", "aria-label": "Models" } });
+  const hiddenPick = h("p", { className: "hint", attrs: { "data-note": "hidden-pick" } });
+
+  const rows = (): HTMLButtonElement[] => [...box.querySelectorAll<HTMLButtonElement>(".ml-row")];
+  const mark = (): void => {
+    const all = rows();
+    const at = all.find((r) => r.dataset["model"] === picked);
+    for (const r of all) {
+      r.setAttribute("aria-checked", String(r === at));
+      r.tabIndex = r === (at ?? all[0]) ? 0 : -1;
+    }
+    hiddenPick.hidden = at !== undefined || picked === "";
+    hiddenPick.textContent = `Still picked: ${o.models.find((m) => m.id === picked)?.name ?? picked}`;
+  };
+  const pick = (id: string): void => {
+    picked = id;
+    mark();
+    o.onChange?.(id);
+    o.onResize?.();
+  };
+
+  const row = (m: ListModel): HTMLElement => {
+    const facts = modelFacts(m);
+    const price = modelPrice(m);
+    const b = h("button", { className: "ml-row", attrs: { type: "button", role: "radio", "data-model": m.id } }, [
+      h("span", { className: "ml-mark" }),
+      h("span", { className: "ml-text" }, [h("span", { className: "ml-name", text: m.name }), facts !== "" ? h("span", { className: "ml-facts", text: facts }) : null]),
+      price !== "" ? h("span", { className: "ml-price", text: price }) : null,
+    ]);
+    b.addEventListener("click", () => pick(m.id));
+    return b;
+  };
+
+  const draw = (): void => {
+    const hits = filterModels(o.models, filter);
+    const ours = suggested.flatMap((id) => hits.filter((m) => m.id === id));
+    const rest = hits.filter((m) => !suggested.includes(m.id) && m.id !== now);
+    const group = (title: string, list: readonly ListModel[]): Node[] => (list.length === 0 ? [] : [...(title !== "" ? [h("p", { className: "ml-group", text: title })] : []), ...list.map(row)]);
+    box.replaceChildren(
+      ...group("In use now", hits.filter((m) => m.id === now)),
+      ...group(split ? "Suggested" : "", ours),
+      ...group(split ? `All models · ${rest.length}` : "", rest),
+      ...(hits.length === 0 ? [h("p", { className: "ml-none", text: "No model fits. Clear a filter or try another word." })] : []),
+    );
+    mark();
+    o.onResize?.();
+  };
+
+  box.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    const all = rows();
+    const at = all.findIndex((r) => r === document.activeElement);
+    if (step === 0 || at < 0) return;
+    e.preventDefault();
+    const next = all[(at + step + all.length) % all.length];
+    if (next?.dataset["model"] === undefined) return;
+    pick(next.dataset["model"]);
+    next.focus();
+  });
+
+  const set = (change: Partial<ModelFilter>): void => {
+    filter = { ...filter, ...change };
+    draw();
+    box.scrollTop = 0;
+  };
+  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, set);
+  draw();
+  return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked };
+}
+
+function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilter>) => void): Node[] {
+  const search = h("input", { attrs: { type: "search", name: "model-search", placeholder: `Search ${models.length} models`, "aria-label": "Search models", autocomplete: "off", spellcheck: "false" } });
+  search.addEventListener("input", () => set({ text: search.value }));
+  const chip = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement => {
+    const b = h("button", { className: "ml-chip", text, title, attrs: { type: "button", "aria-pressed": "false", "data-filter": key } });
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", String(on));
+      set({ [key]: on });
+    });
+    return b;
+  };
+  const count = new Map<string, number>();
+  for (const m of models) if (m.maker !== undefined) count.set(m.maker, (count.get(m.maker) ?? 0) + 1);
+  const makers = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const maker = select("model-maker", [{ value: "", label: "All makers" }, ...makers.map(([m, n]) => ({ value: m, label: `${m} (${n})` }))], "", (v) => set({ maker: v }));
+  maker.setAttribute("aria-label", "Maker");
+  const sort = select("model-sort", [{ value: "new", label: "Newest" }, { value: "price", label: "Cheapest" }, { value: "name", label: "Name" }], "new", (v) => set({ sort: v as ModelSort }));
+  sort.setAttribute("aria-label", "Sort");
+  return [
+    search,
+    h("div", { className: "ml-filters" }, [
+      chip("free", "Free", "Models that cost nothing"),
+      chip("cheap", "Up to $1", "At most $1 per million tokens you send"),
+      chip("images", "Sees images", "Models that can look at a picture"),
+      makers.length > 1 ? maker : null,
+      sort,
+    ]),
+  ];
+}

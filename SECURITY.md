@@ -12,7 +12,7 @@ Please report it privately through GitHub's private vulnerability reporting on t
   voice WebSockets need it and an Origin on the allowlist (a request with no Origin is refused).
   With voice off in Settings, `/voice` refuses every socket and an open one is closed.
 - Every route is in the route table (`packages/contracts/src/http-routes.ts`) with an auth level,
-  applied by the kernel router. The settings, connectors, memory, rituals and proactive HTTP
+  applied by the kernel router. The settings, connectors, memory, rituals, proactive and tasks
   routes check the Host header and the token; they accept a request that sends no Origin header and refuse one whose Origin is not
   on the allowlist. Their CORS headers answer only allowlisted origins. The connector OAuth
   callback is checked by its sign-in state instead of the token.
@@ -24,5 +24,10 @@ Please report it privately through GitHub's private vulnerability reporting on t
 - External agents (Claude Code bridge and workers) are off unless the daemon starts with
   `AGENTIC_EXTERNAL_AGENTS=1`. Off, they register nothing. On, their `/bridge` socket needs the
   token and refuses any Origin.
+- Background tasks: code decides about every step right before it runs (`domains/tasks/decide.ts`), by the mode in Settings. In Auto (default) a task changes any file in an allowed folder and uses remote connectors without asking, even when a text it read led it there. Manual asks for each change, unless the person allowed changes for this task, and for each connector action. Connector tools marked read-only and not destructive do not ask; in both modes actions marked destructive and connectors that are local programs ask, and the person's own choice for a tool wins.
+  A file or folder not yet allowed waits for a card; the answer needs the token and covers that call, that file until the task ends, or, if the person says so, its folder. Engine's data, system, home and hidden folders are closed.
+  A task asked for in or right after a turn that read outside text runs nothing before its card is answered; a message to a task that exists does not wait for one.
+  Tasks open only https addresses from the person's words, search results and pages they read (5 such links after private data);
+  private addresses are refused, also on redirects. Open: the model's provider sees what a task reads, and changes have no copy.
 - Tests cannot start `security`, so they never reach the real Keychain. The guard does not
   recognise a program name known only at run time (a shell variable, a renamed copy).

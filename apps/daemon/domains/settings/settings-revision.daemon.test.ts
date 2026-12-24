@@ -2,7 +2,8 @@ import { test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedSettingKeys, parseIfMatch } from "./http-routes.js";
+import { TokenStore } from "@agentic/kernel";
+import { changedSettingKeys, handleSettingsHttp, parseIfMatch } from "./http-routes.js";
 import type { EngineSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
 
@@ -180,4 +181,36 @@ test("changedSettingKeys names what changed and never a value or a name the user
   const names = changedSettingKeys(settings, next);
   expect(names).toEqual(["endpoints", "hotkeys.voice"]);
   expect(names.join(" ")).not.toContain("my-private-box");
+});
+
+test("a settings save can neither give nor drop the consent to use a plan, and a damaged one reads as none", async () => {
+  const consent = "a".repeat(64);
+  const { settings } = await get();
+  expect((await put({ ...settings, planConsent: consent })).status).toBe(200);
+  expect(onDisk()).not.toContain("planConsent");
+
+  const dir = mkdtempSync(join(tmpdir(), "settings-plan-"));
+  try {
+    const store = new SettingsStore(dir);
+    expect(store.save({ ...store.get(), planConsent: consent }).ok).toBe(true);
+    expect(new SettingsStore(dir).get().planConsent).toBe(consent);
+    const tokenStore = new TokenStore(dir);
+    const headers = { host: "127.0.0.1:7777", authorization: `Bearer ${tokenStore.token()}` };
+    const save = new Request("http://127.0.0.1:7777/settings", { method: "PUT", headers, body: JSON.stringify({ ...store.get(), planConsent: undefined, usage: "keyboard" }) });
+    const deps = { settings: store, tokenStore, keyStatus: () => "missing" as const, bootLayer: { applied: [], overriddenByEnv: [] }, appliedSettings: () => store.get(), env: {} };
+    expect((await handleSettingsHttp(save, 7777, deps)).status).toBe(200);
+    expect([store.get().planConsent, store.get().usage]).toStrictEqual([consent, "keyboard"]);
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...store.get(), planConsent: 5, usage: "voice" }));
+    const damaged = new SettingsStore(dir);
+    expect([damaged.loadError, damaged.get().planConsent, damaged.get().usage]).toStrictEqual([null, undefined, "voice"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a general save does not change how tasks work", async () => {
+  const { settings } = await get();
+  const saved = await put({ ...settings, tasks: { mode: "manual" } });
+  expect(saved.status).toBe(200);
+  expect(new SettingsStore(dataDir).get().tasks.mode).toBe("auto");
 });

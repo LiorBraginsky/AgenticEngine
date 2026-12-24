@@ -108,7 +108,6 @@ test("DoD#2: a machine distill/edit+forget does NOT overwrite a human entry — 
 
   const gate = new WriteGate(store, new RuleBasedScanner());
   gate.edit(messageId, "deploy is robot.sh", { actor: "agent", authored_by: "machine" }, "machine distill");
-  gate.forget(messageId, { actor: "agent", authored_by: "machine" }, "machine distill");
 
   const after = (store.rawDb()
     .query("SELECT content FROM messages WHERE id = ?")

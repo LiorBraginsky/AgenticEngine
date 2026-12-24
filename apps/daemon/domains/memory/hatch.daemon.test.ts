@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryStore } from "./store.js";
 import { WriteGate } from "./write-gate.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 import { seedForgottenHusk } from "./forgotten-husk.fixture.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { ConsolidationHook } from "./consolidation-hook.js";
@@ -51,7 +52,7 @@ test("T1.1: view returns messages (roles/content) from real archive including to
   const [mid1] = store.appendMessages(threadId, [{ role: "user", content: "hello from user" }], "s1");
   store.appendMessages(threadId, [{ role: "assistant", content: "hello from assistant" }], "s1");
 
-  gate.forget(mid1!, { actor: "user", authored_by: "human" }, "test forget");
+  seedErasedMessage(store, mid1!);
 
   await hook.dismiss([threadId]);
 
@@ -120,25 +121,6 @@ test("T1.2(a) LOAD-BEARING: forgetFact(thread-level provenance) — durable dele
   expect(store.readForgottenFacts().length).toBe(0);
 });
 
-test("WriteGate.forget(messageId) tombstones + scrubs but does NOT sweep facts (Ruling 2)", async () => {
-  const hook = new ConsolidationHook(store);
-  const dumbTail = new DumbTailProvider();
-  registerDistiller(hook, store, dumbTail, new RuleBasedScanner());
-
-  const threadId = store.createThread();
-  const [mid] = store.appendMessages(threadId, [{ role: "user", content: "to be forgotten" }], "s1");
-  await hook.dismiss([threadId]);
-
-  expect(store.readDistilledFacts(50).some((f) => f.fact === "to be forgotten")).toBe(true);
-
-  gate.forget(mid!, { actor: "user", authored_by: "human" });
-
-  expect(store.readDistilledFacts(50).some((f) => f.fact === "to be forgotten")).toBe(true);
-  const db = store.rawDb();
-  const row = db.query("SELECT content FROM messages WHERE id = ?").get(mid!) as { content: string };
-  expect(row.content).toBe(REDACTION_MARKER);
-});
-
 test("edit (WriteGate.edit) → distill → retrieve in new thread B reflects corrected content, not original", async () => {
   const hook = new ConsolidationHook(store);
   const dumbTail = new DumbTailProvider();
@@ -172,7 +154,7 @@ test("Fix-1: WriteGate.forgetFact does NOT call tombstoneFact — never touches 
 test("Fix-1: MemoryStore.tombstoneFact still throws if provenance is a UUID-shaped message id (store-level defensive assertion survives)", () => {
   const uuid = crypto.randomUUID();
   expect(() => store.tombstoneFact(uuid, { actor: "user", authored_by: "human" })).toThrow(
-    /use forget\(\) to tombstone\+scrub a message/i,
+    /received a message id/,
   );
 });
 
@@ -184,7 +166,7 @@ test("T1.3: view().distillationEvents has a row with facts_produced===0 for a fu
 
   const threadId = store.createThread();
   const [mid] = store.appendMessages(threadId, [{ role: "user", content: "will be forgotten" }], "s1");
-  gate.forget(mid!, { actor: "user", authored_by: "human" });
+  seedErasedMessage(store, mid!);
 
   await hook.dismiss([threadId]);
 

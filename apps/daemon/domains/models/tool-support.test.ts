@@ -239,4 +239,29 @@ describe("BrainToolDetector", () => {
     expect(rebuilt).toBe(0);
     expect(detectedToolSupport(OLLAMA, "gemma4:e4b")).toBeUndefined();
   });
+
+  test("asked about one model: another model does not rebuild the brain, the brain's own does", async () => {
+    let rebuilt = 0;
+    const d = new BrainToolDetector({ env: ENV, fetchFn: fakeShow(() => caps(["tools"])).fetchFn, onSupported: () => rebuilt++, log: quiet });
+    const other = { ...ENV, AGENTIC_MODEL_BRAIN: "openai-compat:qwen3:8b@ollama" };
+    expect(await d.supportOf(other)).toBe("yes");
+    expect([roleTarget("brain", other).tools, rebuilt]).toStrictEqual([true, 0]);
+    expect(await d.supportOf(ENV)).toBe("yes");
+    expect(rebuilt).toBe(1);
+  });
+
+  test("asked about one model: no connection is unknown, an answer without tools is no", async () => {
+    const ask = (reply: () => Response | Promise<Response>): Promise<string> =>
+      new BrainToolDetector({ env: ENV, fetchFn: fakeShow(reply).fetchFn, onSupported: quiet, log: quiet }).supportOf(ENV);
+    expect(await ask(() => Promise.reject(new TypeError("refused")))).toBe("unknown");
+    expect(await ask(() => new Response(null, { status: 503 }))).toBe("unknown");
+    expect(await ask(() => new Response(null, { status: 429 }))).toBe("unknown");
+    const cut = new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode("{")); c.error(new Error("cut")); } });
+    expect(await ask(() => new Response(cut))).toBe("unknown");
+    expect(await ask(() => Response.json({ license: "x" }))).toBe("no");
+    expect(await ask(() => new Response(null, { status: 408 }))).toBe("unknown");
+    for (const status of [400, 401, 403, 404, 405]) expect(await ask(() => new Response(null, { status }))).toBe("no");
+    expect(await ask(() => caps(["completion"]))).toBe("no");
+    expect(await ask(() => caps(["tools"]))).toBe("no");
+  });
 });

@@ -13,7 +13,6 @@ export interface FeedViewOptions {
   locale?: string | readonly string[];
   canDraw?: () => boolean;
   markers?: FeedMarkers;
-  rowActions?: (m: FeedMessage) => HTMLElement | undefined;
   maxMessages?: number;
   memoryActions?: ActionLineDeps;
 }
@@ -50,7 +49,7 @@ function div(cls: string, text?: string): HTMLDivElement {
 
 export const OLDER_FAILED = "Couldn't load earlier messages.";
 
-export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[], actions?: HTMLElement, line?: HTMLElement): HTMLElement {
+export function messageRow(m: FeedMessage, now: number, locale?: string | readonly string[], line?: HTMLElement): HTMLElement {
   const row = div(`feed-row feed-${m.role}`);
   row.dataset.key = m.key;
   const who = document.createElement("span");
@@ -61,13 +60,12 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   else row.appendChild(div(`turn turn-${m.role}`, m.text));
   if (line !== undefined && !m.forgotten) {
     row.appendChild(line);
-    oneTabStop(row, line, actions);
+    oneTabStop(row, line);
   }
   const time = div("feed-time", formatWhen(m.at, now, locale));
   time.title = new Date(m.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
   if (m.role === "user" && m.input === "voice" && !m.forgotten) time.prepend(spokenMark());
-  if (actions === undefined) row.appendChild(time);
-  else row.appendChild(div("feed-meta")).append(time, actions);
+  row.appendChild(time);
   return row;
 }
 
@@ -81,14 +79,12 @@ function spokenMark(): HTMLElement {
   return mark;
 }
 
-function oneTabStop(row: HTMLElement, line: HTMLElement, actions: HTMLElement | undefined): void {
+function oneTabStop(row: HTMLElement, line: HTMLElement): void {
   if (line.querySelector(".feed-acts-toggle") === null) return;
-  const forget = actions === undefined ? [] : [...actions.querySelectorAll<HTMLElement>(".msg-forget, .msg-forget-day")];
-  for (const f of forget) f.tabIndex = -1;
   row.addEventListener("keydown", (e) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
-    const stops = [...line.querySelectorAll<HTMLElement>(".feed-acts-toggle, .feed-act-fact, .feed-act-link, .feed-act-undo"), ...forget]
+    const stops = [...line.querySelectorAll<HTMLElement>(".feed-acts-toggle, .feed-act-fact, .feed-act-link, .feed-act-undo")]
       .filter((b) => !b.hasAttribute("disabled"));
     const at = stops.indexOf(e.target as HTMLElement);
     if (at < 0 || stops.length < 2) return;
@@ -102,7 +98,6 @@ function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: stri
   const first = run[0]!;
   const row = div("feed-row feed-forgotten-run");
   row.dataset.key = first.key;
-  row.dataset.keys = run.map((m) => m.key).join(" ");
   row.appendChild(div("feed-forgotten", `${run.length} forgotten messages`));
   const time = div("feed-time", formatWhen(first.at, now, locale));
   time.title = new Date(first.at).toLocaleString(locale === undefined ? undefined : [...(typeof locale === "string" ? [locale] : locale)]);
@@ -160,7 +155,7 @@ export function attachFeedView(opts: FeedViewOptions): FeedView {
       for (let n = items[i + run.length]; m.forgotten && n !== undefined && !("marker" in n) && n.message.forgotten; n = items[i + run.length]) run.push(n.message);
       if (run.length > 1) { nodes.push(forgottenRunRow(run, t, opts.locale)); i += run.length - 1; continue; }
       const line = m.live || m.forgotten || m.role !== "engine" ? undefined : lines.build(m.key, m.actions);
-      nodes.push(messageRow(m, t, opts.locale, opts.rowActions?.(m), line));
+      nodes.push(messageRow(m, t, opts.locale, line));
     }
     nodes.push(...(opts.tail?.() ?? []));
     scroller.replaceChildren(...nodes);

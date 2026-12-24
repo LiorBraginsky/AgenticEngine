@@ -23,14 +23,6 @@ export function forgetFact(deps: MemoryApiDeps, factId: string): Promise<WriteRe
   return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "fact", fact_id: factId, reason: "hatch-forget" } }, o));
 }
 
-export function forgetMessage(deps: MemoryApiDeps, messageId: string): Promise<WriteResult> {
-  return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "message", message_id: messageId } }, o));
-}
-
-export function forgetDay(deps: MemoryApiDeps, from: number, to: number): Promise<WriteResult> {
-  return post(deps, (c, o) => c.send("memory.forget", { body: { target_type: "day", from, to } }, o));
-}
-
 export function editFact(deps: MemoryApiDeps, factId: string, replacement: string): Promise<WriteResult> {
   return post(deps, (c, o) => c.send("memory.edit", { body: { target_type: "fact", fact_id: factId, replacement, reason: "hatch-fact-edit" } }, o));
 }

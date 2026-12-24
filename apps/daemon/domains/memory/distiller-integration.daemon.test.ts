@@ -88,7 +88,6 @@ test("swap-proof (delta+stability): daemon-driven dismiss produces DistillDelta;
 test("forget-survives (Ruling 2): source-message forget leaves the derived fact live + still injectable", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mf02-5b-"));
   const store = new MemoryStore({ dataDir: dir });
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const hook = new ConsolidationHook(store);
   const dumbTail = new DumbTailProvider();
   registerDistiller(hook, store, dumbTail, new RuleBasedScanner());
@@ -100,35 +99,13 @@ test("forget-survives (Ruling 2): source-message forget leaves the derived fact 
   const beforeForget = store.readDistilledFacts(50);
   expect(beforeForget.some((f) => f.fact === "secret fact")).toBe(true);
 
-  gate.forget(mid!, { actor: "user", authored_by: "human" }, "test");
+  seedErasedMessage(store, mid!);
   expect(store.readDistilledFacts(50).some((f) => f.fact === "secret fact")).toBe(true);
 
   expect(store.readDistilledFacts(50).some((f) => f.fact === "secret fact")).toBe(true);
 
   const slice = await dumbTail.retrieve(store, store.createThread());
   expect(slice.messages.some((m) => m.content.includes("secret fact"))).toBe(true);
-
-  store.close();
-});
-
-test("forget-survives-live-slice (Ruling 2): distilled_facts row remains after forget", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mf02-5c-"));
-  const store = new MemoryStore({ dataDir: dir });
-  const gate = new WriteGate(store, new RuleBasedScanner());
-  const hook = new ConsolidationHook(store);
-  const dumbTail = new DumbTailProvider();
-  registerDistiller(hook, store, dumbTail, new RuleBasedScanner());
-
-  const threadId = store.createThread();
-  const [mid] = store.appendMessages(threadId, [{ role: "user", content: "live secret" }], "s1");
-
-  await hook.dismiss([threadId]);
-  expect(store.readDistilledFacts(10).length).toBeGreaterThan(0);
-  expect(store.readDistilledFacts(10).some((f) => f.fact === "live secret")).toBe(true);
-
-  gate.forget(mid!, { actor: "user", authored_by: "human" }, "S2 test");
-
-  expect(store.readDistilledFacts(10).length).toBe(1);
 
   store.close();
 });
@@ -360,7 +337,6 @@ test("smart quarantine-survives-summarization: quarantined source never appears 
 test("smart forget-survives (Ruling 2): source-forget keeps the fact across a re-dismiss", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mq03-smart-forget-"));
   const store = new MemoryStore({ dataDir: dir });
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const hook = new ConsolidationHook(store);
   const smart = new SmartDistillerProvider(fakeAnthropicOpts(makeEchoStub()));
   registerDistiller(hook, store, smart, new RuleBasedScanner());
@@ -372,7 +348,7 @@ test("smart forget-survives (Ruling 2): source-forget keeps the fact across a re
   await hook.dismiss([t]);
   expect(store.readDistilledFacts(50).some((f) => f.fact.includes("secret smart fact"))).toBe(true);
 
-  gate.forget(mid!, { actor: "user", authored_by: "human" }, "test-D12");
+  seedErasedMessage(store, mid!);
 
   expect(store.readDistilledFacts(50).some((f) => f.fact.includes("secret smart fact"))).toBe(true);
 
@@ -429,6 +405,7 @@ test("smart failure-keeps-projection: throwing stub => prior facts INTACT, disti
 
 import { Hatch } from "./hatch.js";
 import { normalizeFactText } from "./providers/smart-distiller-provider.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 
 test("M1.1: DumbTail — forgotten fact stays GONE from both injection slice and hatch view (source byte-intact)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mq04-major1-dumb-"));

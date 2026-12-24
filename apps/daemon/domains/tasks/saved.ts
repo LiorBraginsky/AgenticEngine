@@ -40,7 +40,7 @@ export const isAllowed = (answer: TaskAnswer | null): boolean => answer === "onc
 
 export function ownPermission(saved: SavedAsk, answer: TaskAnswer | null): Given[] {
   const { ask, scope } = saved;
-  if (scope === null || !isAllowed(answer) || ask.kind === "start" || ask.kind === "connector") return [];
+  if (scope === null || !isAllowed(answer) || ask.kind === "start" || ask.kind === "connector" || ask.kind === "plan") return [];
   if (ask.kind !== "file" && answer !== "task") return [];
   return [{ kind: ask.kind, scope }];
 }

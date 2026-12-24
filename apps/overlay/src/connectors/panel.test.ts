@@ -135,6 +135,20 @@ test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () =>
   expect(d.reqs.find((r) => r.method === "PATCH")!.body).toEqual({ tools: { set_alert: "off" } });
 });
 
+test("a tool nobody chose a permission for shows Default, a chosen one shows the choice, and Default can be chosen again", async () => {
+  const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: { ...weather, default_tools: ["forecast", "set_alert"] } }) });
+  d.state.connectors = [{ ...weather, default_tools: ["forecast"] }];
+  const el = mount(d);
+  const select = (tool: string) => q<HTMLSelectElement>(el, `.cx-tool[data-tool="${tool}"] .cx-policy`);
+  await waitFor(() => el.querySelector('.cx-tool[data-tool="set_alert"]') !== null);
+  expect([select("forecast").selectedOptions[0]!.textContent, select("set_alert").selectedOptions[0]!.textContent]).toEqual(["Default", "Ask first"]);
+  select("set_alert").value = "default";
+  change(select("set_alert"));
+  await waitFor(() => d.reqs.some((r) => r.method === "PATCH"));
+  expect(d.reqs.find((r) => r.method === "PATCH")!.body).toEqual({ default_tools: ["set_alert"] });
+  await waitFor(() => select("set_alert").value === "default");
+});
+
 test("a failed PATCH reports the daemon's message", async () => {
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(400, { error: "bad_body", message: "unknown tool" }) });
   const el = mount(d);

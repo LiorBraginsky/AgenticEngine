@@ -1,11 +1,6 @@
 import type { Database } from "@agentic/kernel";
 import { ACTION_PLACE_MAX, ACTION_SUMMARY_MAX } from "@agentic/contracts";
 import type { TurnAction, TurnActionOutcome } from "./memory-provider.js";
-import type { TurnSlot } from "./turn-actions.js";
-import type { MemoryStore } from "./store.js";
-
-export const ACTION_RECORD_RETENTION_DAYS = 90;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ActionRecordKind = "recalled" | "remembered" | "forgot" | "connector" | "tool";
 export type MessageInput = "voice" | "text";
@@ -106,6 +101,11 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
+export function repliesWithTools(db: Database, replyIds: readonly string[]): Set<string> {
+  const records = [...readActionRecords(db, replyIds)];
+  return new Set(records.flatMap(([id, rows]) => (rows.some((r) => r.kind === "connector" || r.kind === "tool") ? [id] : [])));
+}
+
 export function rememberedFactIds(db: Database, replyIds: readonly string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [replyId, records] of readActionRecords(db, replyIds)) {
@@ -113,49 +113,4 @@ export function rememberedFactIds(db: Database, replyIds: readonly string[]): Ma
     if (ids.length > 0) out.set(replyId, ids);
   }
   return out;
-}
-
-export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: number): number {
-  return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORD_RETENTION_DAYS * DAY_MS).changes;
-}
-
-export const ACTION_RECORD_PRUNE_EVERY_MS = DAY_MS;
-
-export interface ActionRecordRetentionOptions {
-  store: Pick<MemoryStore, "rawDb">;
-  now: () => number;
-  every?: (fn: () => void, ms: number) => () => void;
-}
-
-function unrefInterval(fn: () => void, ms: number): () => void {
-  const t = setInterval(fn, ms);
-  (t as { unref?: () => void }).unref?.();
-  return () => clearInterval(t);
-}
-
-export function startActionRecordRetention(opts: ActionRecordRetentionOptions): () => void {
-  const run = (): void => {
-    try {
-      pruneActionRecords(opts.store, opts.now());
-    } catch (err) {
-      console.error("[memory] action-record prune failed:", err instanceof Error ? err.name : "non-Error thrown");
-    }
-  };
-  run();
-  return (opts.every ?? unrefInterval)(run, ACTION_RECORD_PRUNE_EVERY_MS);
-}
-
-export function deleteTurnRecords(db: Database, slots: readonly (TurnSlot & { id: string })[], messageIds: readonly string[]): void {
-  const del = db.query("DELETE FROM action_records WHERE message_id = ?");
-  const indexOf = new Map(slots.map((s, i) => [s.id, i]));
-  for (const id of messageIds) {
-    const i = indexOf.get(id);
-    if (i === undefined) continue;
-    const s = slots[i]!;
-    if (s.role === "assistant") del.run(s.id);
-    if (s.role !== "user") continue;
-    let j = i + 1;
-    while (slots[j]?.role === "user" && slots[j]!.sessionId === s.sessionId) j++;
-    for (; slots[j]?.role === "assistant" && slots[j]!.sessionId === s.sessionId; j++) del.run(slots[j]!.id);
-  }
 }

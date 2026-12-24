@@ -1,0 +1,350 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode } from "@agentic/contracts";
+import { openDb, type Database, type SandboxOpened } from "@agentic/kernel";
+import type { ModelClient } from "../models/index.js";
+import { openDoor, unused, type Ran } from "./command-fixtures.js";
+import { commandTool } from "./command-tool.js";
+import { createTasks, type Tasks } from "./feature.js";
+import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { TaskWork } from "./task-work.js";
+import { TaskStore, type TaskStep } from "./store.js";
+import { readStepText } from "./texts.js";
+
+let home: string;
+let data: string;
+let demo: string;
+let db: Database;
+let store: TaskStore;
+let mode: TaskMode;
+let tasks: Tasks;
+let ran: Ran[];
+let door: SandboxOpened;
+let calls: unknown[];
+const children: Bun.Subprocess[] = [];
+
+const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const client: ModelClient = {
+  ref: { provider: "fake", model: "m" },
+  capabilities: { tools: true, streaming: true, promptCaching: false },
+  async *stream() {
+    const input = calls.shift();
+    if (input === undefined) yield { type: "text", delta: "the result" };
+    else yield { type: "tool_call", call: { id: crypto.randomUUID(), name: "run_command", input } };
+    yield { type: "done", stopReason: input === undefined ? "end" : "tool_use", usage };
+  },
+};
+
+function engine(): Tasks {
+  return createTasks({
+    db,
+    home,
+    dataDir: data,
+    mode: () => mode,
+    model: () => client,
+    knowsModel: () => false,
+    spent: () => ({ usd: 0, unknown: 0 }),
+    ...unused,
+    openSandbox: () => Promise.resolve(door),
+    proactivity: () => ({ offer: () => Promise.resolve({ accepted: false }) }) as never,
+  })!;
+}
+
+beforeEach(() => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), "task-commands-")));
+  data = join(home, ".engine");
+  demo = join(home, "demo");
+  for (const folder of [data, join(demo, "sub")]) mkdirSync(folder, { recursive: true });
+  db = openDb(join(home, "tasks.sqlite"));
+  mode = "auto";
+  ran = [];
+  calls = [];
+  door = { ok: true, sandbox: openDoor(ran) };
+  tasks = engine();
+  store = TaskStore.open(db)!;
+});
+afterEach(async () => {
+  await tasks.stop();
+  for (const c of children.splice(0)) {
+    c.kill("SIGKILL");
+    await c.exited;
+  }
+  db.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+async function until<T>(what: string, look: () => T | undefined | false): Promise<T> {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    const found = look();
+    if (found !== undefined && found !== false) return found;
+    if (Date.now() > end) throw new Error(`waited too long for ${what}`);
+    await Bun.sleep(5);
+  }
+}
+
+const allow = (folder: string, internet = false): unknown =>
+  db.query("INSERT INTO grants (id, path, ino, internet, created_at) VALUES (?, ?, ?, ?, 0)").run(folder, folder, statSync(folder).ino, internet ? 1 : 0);
+
+function begin(...inputs: unknown[]): string {
+  calls = inputs;
+  const { id } = store.create({ threadId: "th", title: "T" }, { text: "work in demo" }, 1);
+  tasks.start();
+  return id;
+}
+
+const ended = (id: string) => until("the task to end", () => ["done", "failed"].includes(store.task(id)!.status) && store.task(id)!);
+const outputs = (id: string): string[] => store.steps(id).flatMap((s) => (s.kind === "tool" ? [readStepText(s.output)?.text ?? s.status] : []));
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function cardOf(id: string): Promise<TaskCard> {
+  await until("a card", () => store.task(id)!.status === "waiting");
+  return TaskViewReply.parse(await (await call("tasks.view", id)).json()).task.card!;
+}
+const call = async (route: "tasks.view" | "tasks.answer" | "tasks.stop" | "tasks.continue", id: string, body: unknown = {}): Promise<Response> => {
+  const handle = tasks.routes.routes[route];
+  if (typeof handle !== "function") throw new Error("not a plain handler");
+  const request = new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) });
+  return handle(request, { params: { id }, url: new URL("http://127.0.0.1/") });
+};
+async function press(id: string, answer: TaskAnswer): Promise<TaskCard["ask"]> {
+  const { n, hash, ask } = await cardOf(id);
+  TaskReply.parse(await (await call("tasks.answer", id, { n, hash, answer })).json());
+  return ask;
+}
+
+const sh = (script: string): string[] => ["/bin/sh", "-c", script];
+
+describe("a command in an allowed folder", () => {
+  test("runs with its arguments as they are, changes the folder, and its end and words reach the model", async () => {
+    allow(demo);
+    const id = begin({ argv: ["/bin/echo", "a b", "$(id)", ";"], cwd: "~/demo" }, { argv: sh("echo made > made; echo wrong >&2; exit 3"), cwd: join(demo, "sub") });
+    expect((await ended(id)).status).toBe("done");
+    expect(outputs(id)).toStrictEqual(["Exit code 0.\na b $(id) ;\n", "Exit code 3.\nwrong\n"]);
+    expect(readFileSync(join(demo, "sub", "made"), "utf8")).toBe("made\n");
+    expect(ran.map((r) => [r.options.work, r.options.cwd, r.options.internet])).toStrictEqual([[demo, demo, false], [demo, join(demo, "sub"), false]]);
+  });
+
+  test("has a home and a temporary folder of its own in Engine's folder, gone after it, with the person's name for git and nothing else", async () => {
+    allow(demo);
+    writeFileSync(join(home, ".gitconfig"), '[user]\n\tname = Someone # me\n\temail = "s@example.com"\n[credential]\n\thelper = store\n');
+    const id = begin({ argv: sh('cat "$HOME/.gitconfig"; echo x > "$TMPDIR/x"; ls -ld "$HOME" | cut -c1-10'), cwd: demo });
+    await ended(id);
+    expect(outputs(id)).toStrictEqual(['Exit code 0.\n[user]\n\tname = "Someone"\n\temail = "s@example.com"\ndrwx------\n']);
+    expect([ran[0]!.options.home, ran[0]!.options.tmp]).toStrictEqual(["home", "tmp"].map((name) => join(data, "task-work", id, "3", name)));
+    expect(existsSync(join(data, "task-work", id, "3"))).toBe(false);
+  });
+
+  test("a folder that is not allowed asks for the folder first, and nothing runs after a no", async () => {
+    const id = begin({ argv: ["/bin/echo", "x"], cwd: demo });
+    expect(await press(id, "deny")).toStrictEqual({ kind: "folder", path: demo, cloud: false });
+    await ended(id);
+    expect(ran).toStrictEqual([]);
+  });
+
+  test("without cwd it runs in the one folder this task was given", async () => {
+    const id = begin({ argv: ["/bin/pwd"] }, { argv: ["/bin/pwd"], cwd: demo }, { argv: ["/bin/pwd"] });
+    expect((await press(id, "task")).kind).toBe("folder");
+    await ended(id);
+    expect(outputs(id)).toStrictEqual(["Say in cwd which folder to work in, with its full path.", `Exit code 0.\n${demo}\n`, `Exit code 0.\n${demo}\n`]);
+  });
+
+  test("the internet opens only for a command that asks for it, after one question per folder", async () => {
+    allow(demo);
+    const one = { argv: ["/bin/echo"], cwd: demo };
+    const id = begin(one, { ...one, internet: true }, { ...one, internet: true }, one);
+    expect(await press(id, "always")).toStrictEqual({ kind: "internet", folder: demo, lasting: true });
+    await ended(id);
+    expect(ran.map((r) => r.options.internet)).toStrictEqual([false, true, true, false]);
+  });
+
+  test("a no to the internet runs nothing", async () => {
+    allow(demo);
+    const id = begin({ argv: ["/bin/echo"], cwd: demo, internet: true });
+    await press(id, "deny");
+    await ended(id);
+    expect(ran).toStrictEqual([]);
+  });
+
+  test("in Manual every command shows itself first", async () => {
+    allow(demo);
+    mode = "manual";
+    const id = begin({ argv: ["/bin/echo", "hi"], cwd: demo, internet: true });
+    expect(await press(id, "once")).toStrictEqual({ kind: "command", argv: ["/bin/echo", "hi"], folder: demo, cwd: demo, internet: true });
+    await ended(id);
+    expect(ran.map((r) => r.options.internet)).toStrictEqual([true]);
+  });
+});
+
+describe("a command that does not end well", () => {
+  test("a sandbox that did not pass its test refuses every command with the reason, asks nothing and runs nothing", async () => {
+    door = { ok: false, problem: "reaches_engine" };
+    const id = begin({ argv: ["/bin/echo"], cwd: demo });
+    await ended(id);
+    expect(outputs(id)).toStrictEqual([expect.stringContaining("Commands are off: the sandbox let a test command reach Engine.")]);
+  });
+
+  test("a sandbox that broke later is told apart from a command that failed with the same code", async () => {
+    allow(demo);
+    const id = begin({ argv: sh("exit 71"), cwd: demo });
+    await ended(id);
+    expect(outputs(id)).toStrictEqual(["Exit code 71.\nIt wrote nothing."]);
+    door = { ok: true, sandbox: openDoor(ran, () => sh("exit 65")) };
+    await tasks.stop();
+    tasks = engine();
+    const later = begin({ argv: ["/bin/echo", "x"], cwd: demo });
+    await ended(later);
+    expect(outputs(later)).toStrictEqual([expect.stringContaining("The sandbox does not work now")]);
+  });
+
+  test("Stop ends the command with its children, and Continue does not repeat it", async () => {
+    allow(demo);
+    const id = begin({ argv: sh("echo run >> runs; sleep 60 & echo $! > child; wait"), cwd: demo });
+    const child = await until("the command's child", () => existsSync(join(demo, "child")) && Number(readFileSync(join(demo, "child"), "utf8")));
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("the child to end", () => !alive(child));
+    expect((await call("tasks.continue", id)).status).toBe(200);
+    await ended(id);
+    expect(store.step(id, 3)!.status).toBe("unknown");
+    expect(readFileSync(join(demo, "runs"), "utf8")).toBe("run\n");
+  });
+
+  test("Engine killed in the middle: the next start stops the left command, tells the model, and does not repeat it", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const input = JSON.stringify({ argv: sh("echo run >> runs; echo $$ > leader; sleep 60 & wait"), cwd: demo });
+    store.addStep(id, { kind: "model", status: "done", output: "" }, 1);
+    store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input }, 1);
+    const script = join(home, "child.ts");
+    const from = (file: string): string => JSON.stringify(join(import.meta.dir, file));
+    writeFileSync(
+      script,
+      `import { openDb } from ${JSON.stringify(Bun.resolveSync("@agentic/kernel", import.meta.dir))};
+import { createTasks } from ${from("feature.ts")};
+import { openDoor, unused } from ${from("command-fixtures.ts")};
+const [home, dataDir] = process.argv.slice(-2);
+createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => "auto", model: () => undefined, openSandbox: async () => ({ ok: true, sandbox: openDoor() }) }).start();
+`,
+    );
+    const first = Bun.spawn([process.execPath, script, home, data], { stdout: "ignore", stderr: "inherit" });
+    children.push(first);
+    const mark = join(data, "task-work", id, "3", "run.json");
+    await until("the command's number on disk", () => existsSync(mark) && existsSync(join(demo, "leader")));
+    const leader = Number(readFileSync(join(demo, "leader"), "utf8"));
+    expect(JSON.parse(readFileSync(mark, "utf8"))).toStrictEqual({ leader, startedAt: expect.any(String) });
+    expect(statSync(mark).mode & 0o777).toBe(0o600);
+    first.kill("SIGKILL");
+    await first.exited;
+    expect(alive(leader)).toBe(true);
+
+    tasks.start();
+    await ended(id);
+    expect(alive(leader)).toBe(false);
+    expect(existsSync(join(data, "task-work"))).toBe(false);
+    expect([store.step(id, 3)!.status, ran]).toStrictEqual(["unknown", []]);
+    expect(readFileSync(join(demo, "runs"), "utf8")).toBe("run\n");
+  }, 30_000);
+
+  test("a saved number that cannot be read does not keep the folder or stop the start", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mkdirSync(join(data, "task-work", "t", "1"), { recursive: true });
+      writeFileSync(join(data, "task-work", "t", "1", "run.json"), '{"leader":"1"}');
+      await new TaskWork(data, () => "").clean();
+      expect(existsSync(join(data, "task-work"))).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("the tool alone", () => {
+  const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000): Promise<string> => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
+    const step: TaskStep = store.step(id, n)!;
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [], silentMs });
+    const prepared = tool.prepare(step);
+    if ("refused" in prepared) return prepared.refused;
+    return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
+  };
+
+  test("a silent command is stopped; one that keeps writing is not", async () => {
+    expect(await use(sh("echo first; sleep 60"), 300)).toMatch(/^Stopped: it wrote nothing for \d+ minutes\.\nfirst\n$/);
+    db.exec("DELETE FROM grants");
+    expect(await use(sh("for i in 1 2 3 4 5; do echo $i; sleep 0.4; done"), 1_500)).toBe("Exit code 0.\n1\n2\n3\n4\n5\n");
+  }, 15_000);
+
+  test("a command whose number cannot be saved is stopped and says so", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      door = { ok: true, sandbox: openDoor(ran, (argv) => (mkdirSync(join(ran.at(-1)!.options.home, "..", "run.json", "in the way"), { recursive: true }), argv)) };
+      expect(await use(sh("sleep 60"))).toStartWith("Engine could not keep track of this command and stopped it");
+      expect(existsSync(join(data, "task-work"))).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("a folder put in the place of the checked one gets no command", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [] });
+    const prepared = tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };
+    db.exec("DELETE FROM grants");
+    expect((await tool.run(store.step(id, n)!, how)).text).toBe("This folder is not allowed for commands.");
+    renameSync(demo, join(home, "old"));
+    mkdirSync(demo);
+    expect((await tool.run(store.step(id, n)!, how)).text).toStartWith("The folder changed after this step was prepared");
+    expect(ran).toStrictEqual([]);
+  });
+
+  test("of a long output the beginning and the end stay", async () => {
+    const said = await use(sh("i=0; while [ $i -lt 5000 ]; do echo line $i; i=$((i+1)); done"), 60_000, 1_300);
+    expect(said.length).toBeLessThanOrEqual(1_300);
+    expect(said).toStartWith("Exit code 0.\nline 0\nline 1\n");
+    expect(said).toEndWith("line 4999\n");
+    expect(said).toContain("characters in the middle were not kept");
+  });
+
+  test.if(Bun.which("setsid") !== null)("a child that left the group and holds the output does not hold the task", async () => {
+    const pid = join(demo, "pid");
+    try {
+      expect(await use(sh(`setsid /bin/sh -c 'echo $$ > ${pid}; sleep 30' & while [ ! -s ${pid} ]; do sleep 0.01; done`))).toStartWith("Exit code 0.");
+    } finally {
+      process.kill(-Number(readFileSync(pid, "utf8")), "SIGKILL");
+    }
+  }, 15_000);
+
+  test.each([[[]], [[""]], [["/bin/echo", "a\0b"]]])("a call that is no command is refused: %j", async (argv) => {
+    expect(await use(argv)).toContain("does not fit this tool");
+    expect(ran).toStrictEqual([]);
+  });
+});
+
+test("tool folders are the bin folders in the person's home, never Engine's own, a link, or home itself", () => {
+  for (const folder of [".tool/bin", ".engine/bin", "own/bin", "elsewhere"]) mkdirSync(join(home, folder), { recursive: true });
+  mkdirSync(join(home, ".linked"));
+  symlinkSync(join(home, "elsewhere"), join(home, ".linked", "bin"));
+  const path = [join(home, "own/bin"), home, "relative/bin", "/usr/bin", join(home, "missing")].join(":");
+  expect(toolFoldersOf(home, data, path)).toStrictEqual([join(home, "own/bin"), join(home, ".tool/bin")]);
+});
+
+test("the name for git comes from the person's settings, and a strange value is left out", () => {
+  expect(gitIdentity(home)).toBe("");
+  writeFileSync(join(home, ".gitconfig"), '[user "x"]\nname = Other\n[USER]\n  Name = Ann Example\n  email = "a\\"b"\n');
+  expect(gitIdentity(home)).toBe('[user]\n\tname = "Ann Example"\n');
+});

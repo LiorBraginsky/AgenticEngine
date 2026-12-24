@@ -59,6 +59,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
+    openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
       list: (_signal, forCall) => {
         lists.push(forCall);

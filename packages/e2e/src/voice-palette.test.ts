@@ -218,6 +218,9 @@ test("text typed in the palette stays there: a spoken answer comes as a card, an
     answer();
   }
   await waitFor("the answer on a card", () => e.calls.some((c) => c.args["event"] === "show-text") || undefined, 30_000);
+  await settled(main);
+  expect(await input.isVisible()).toBe(true);
+  expect(await main.locator("#companion").isVisible()).toBe(false);
   expect(await input.inputValue()).toBe("my draft");
   await waitFor("listening again", async () => (await main.locator("#voice-state").getAttribute("data-state")) === "listening" || undefined, 30_000);
   const before = asked;
@@ -304,6 +307,40 @@ test("a phrase asked with the palette open, then a click outside: the orb answer
   await settled(main);
   expect(await main.locator(".pl-error").count()).toBe(0);
   expect(e.calls.filter((c) => c.args["event"] === "show-text")).toEqual([]);
+}, T);
+
+test("a click outside while the palette is still opening during a spoken turn closes it", async () => {
+  const { e, main } = await talking();
+  e.handlers.set("plugin:window|is_visible", () => true);
+  const clickOutside = (): Promise<unknown> => main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("blur")); });
+  await openPalette(main);
+  await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
+  await settled(main);
+  await clickOutside();
+  await main.locator("#companion").waitFor();
+  await settled(main);
+  let answer = (): void => {};
+  gate = new Promise((r) => { answer = r; });
+  try {
+    const before = asked;
+    await say(main);
+    await waitFor("the phrase at the model", () => asked > before || undefined, 30_000);
+    let opened = (): void => {};
+    const opening = new Promise<void>((r) => { opened = r; });
+    e.handlers.set("plugin:window|set_size", async () => { await opening; return null; });
+    const mark = e.callsOf("plugin:window|set_size").length;
+    await deliver(main, "panel-shown");
+    await waitFor("the palette opening", () => e.callsOf("plugin:window|set_size").length > mark || undefined);
+    await clickOutside();
+    await settled(main);
+    opened();
+    await waitFor("the orb back", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === true || undefined);
+    await main.locator("#companion").waitFor();
+    await settled(main);
+    expect(await main.locator("#query-input").isVisible()).toBe(false);
+  } finally {
+    answer();
+  }
 }, T);
 
 test("a spoken turn answered in the pill leaves the memory question on screen", async () => {

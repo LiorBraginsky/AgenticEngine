@@ -225,25 +225,25 @@ let proactive: ProactiveHost | undefined = undefined;
 const onboardingOpen = watchOnboardingOpen(WIDGET_LABEL);
 const ruleNotes = mountRuleNotes({ api: settingsApi, palette: palette.root, paletteOpen: () => paletteVisible, widget: widgetWindow, widgetInUse: () => (lastRenderKind !== undefined && lastRenderKind !== "cancelled") || proactive?.showing === true });
 
-function onToolCall(ctx: ToolCallContext): void {
+function onToolCall(ctx: ToolCallContext, fromPalette: boolean): void {
   activeCtx = ctx;
   pickerSettled = false;
   lastRenderKind = "picker";
-  background(leavePalette(), "main");
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW, { picker: ctx.picker }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
-function onShowText(content: string): void {
+function onShowText(content: string, fromPalette: boolean): void {
   if (lastRenderKind !== "app") lastRenderKind = "text";
-  background(leavePalette(), "main");
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_TEXT, { content }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
-function onShowApp(app: AppPayload): void {
+function onShowApp(app: AppPayload, fromPalette: boolean): void {
   lastRenderKind = "app";
-  background(leavePalette(), "main");
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_APP, { app }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
@@ -351,7 +351,7 @@ function submitText(
   return connection.runSession(text, {
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
-      onToolCall(ctx);
+      onToolCall(ctx, viaPalette);
     },
     onShowText: (content) => {
       shown = content;
@@ -368,11 +368,11 @@ function submitText(
         if (inChat) { viaPalette = answeredInline = true; return; }
       }
       if (inPill()) { answeredInline ||= viaPalette; return; }
-      onShowText(content);
+      onShowText(content, viaPalette);
     },
     onShowApp: (app) => {
       if (viaPalette) palette.handedOff();
-      onShowApp(app);
+      onShowApp(app, viaPalette);
     },
     onSessionStart: (clientSessionId) => {
       onSent?.(clientSessionId);
@@ -494,8 +494,8 @@ window.addEventListener("focus", () => {
 });
 
 window.addEventListener("blur", () => {
-  if (inFlight && !paletteVisible) return;
   if (voiceRef.current?.active === true) return background(getCurrentWindow().isVisible().then((on) => (on ? leavePalette() : undefined)), "main");
+  if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {});
 });
 

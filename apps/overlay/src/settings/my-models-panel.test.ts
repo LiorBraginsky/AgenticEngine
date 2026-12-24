@@ -122,3 +122,38 @@ test("nothing connected: no list, one way forward", async () => {
   await click('[data-action="connect"]');
   expect(calls).toEqual(["connect"]);
 });
+
+test("Done before the saves finish: the list still shows them, and a save that failed is said", async () => {
+  const e = fakeEngine(two());
+  await mount(e);
+  await click('[data-action="add"]');
+  q(row(B)).click();
+  await click('[data-action="done"]');
+  expect(host.querySelector(row(B))).not.toBeNull();
+  await click('[data-action="add"]');
+  e.down = true;
+  q(row(DEFAULT)).click();
+  await click('[data-action="done"]');
+  expect(q('[data-note="failed"]').textContent).toContain("unreachable");
+});
+
+test("keyboard focus stays on the tools switch, and moves on after Remove", async () => {
+  await mount(fakeEngine(two()));
+  q('[name="my-model-tools"]').focus();
+  await click('[name="my-model-tools"]');
+  expect((document.activeElement as HTMLElement).getAttribute("name")).toBe("my-model-tools");
+  q('[data-action="remove"]').focus();
+  await click('[data-action="remove"]');
+  expect((document.activeElement as HTMLElement).dataset["action"]).toBe("add");
+});
+
+test("Add a model: a listed model of a person's own server is there too, with the way to add more", async () => {
+  const own = "openai-compat:big@custom";
+  const v = two();
+  v.settings.endpoints["custom"] = { baseUrl: "https://own.example/v1", profile: "generic" };
+  v.settings.myModels?.push({ ref: own, name: "big" });
+  await mount(fakeEngine(v));
+  await click('[data-action="add"]');
+  expect(q(row(own)).getAttribute("aria-checked")).toBe("true");
+  expect(host.textContent).toContain("To add a model from your own server");
+});

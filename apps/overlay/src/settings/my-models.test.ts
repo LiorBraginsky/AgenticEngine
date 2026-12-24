@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { chooseMemoryModel, forgetTools, listModel, myModels, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
+import { mergeEdits } from "./merge.js";
+import { allowTools, chooseMemoryModel, forgetTools, listModel, myModels, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
 import { connectedServices, modelRows } from "./model-service.js";
 import { A, B, DEFAULT, LOCAL, OURS, ROUTER, fakeEngine, routerView } from "./my-models.test-util.js";
-import type { SettingsView } from "./types.js";
+import type { EngineSettings, SettingsView } from "./types.js";
 
 const brain = (ref: string | null) => ({ models: { brain: ref, fast: ref, memory: null } });
 const refs = (v: SettingsView): string[] => myModels(v).map((m) => m.ref);
@@ -89,13 +90,66 @@ test("a service set up again lists its model by the name the person saw", () => 
   expect(next.myModels).toEqual([{ ref: DEFAULT, name: "claude-sonnet-4-6" }, { ref: A, name: "Model A" }]);
 });
 
-test("a full list still takes the model just set up and stays within the limit", () => {
+test("a full list refuses the model just set up and says so, instead of dropping one", () => {
   const full = Array.from({ length: 50 }, (_, i) => ({ ref: `openai-compat:m${i}@router`, name: `m${i}` }));
   const before = routerView({ ...brain("openai-compat:m0@router"), myModels: full });
   const next = structuredClone(before.settings);
-  useModels(next, { brain: A, fast: A, memory: null }, before, new Map());
-  expect(next.myModels).toHaveLength(50);
-  expect(next.myModels?.at(-1)?.ref).toBe(A);
+  expect(useModels(next, { brain: A, fast: A, memory: null }, before, new Map())).toContain("up to 50");
+  expect(next.myModels).toEqual(full);
+});
+
+test("a full list and a model in use outside it: switching and tools say the list is full, nothing is lost", async () => {
+  const full = Array.from({ length: 50 }, (_, i) => ({ ref: `openai-compat:m${i}@router`, name: `m${i}` }));
+  const e = fakeEngine(routerView({ ...brain(A), myModels: full }));
+  expect(failed(await allowTools(e.api, A, true))).toContain("up to 50");
+  expect(failed(await switchModel(e.api, "openai-compat:m1@router"))).toContain("up to 50");
+  expect(e.puts).toEqual([]);
+});
+
+const withTools = (list: EngineSettings["myModels"], tools: boolean, ref = A): EngineSettings => {
+  const s = routerView({ ...brain(ref), ...(list ? { myModels: list } : {}) }).settings;
+  s.endpoints["router"] = { baseUrl: ROUTER, profile: "generic", tools };
+  return s;
+};
+
+test("changing the brain in Advanced leaves the tools behind, listed model or not", () => {
+  for (const list of [undefined, [{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }]]) {
+    const base = withTools(list, true);
+    const draft = { ...structuredClone(base), ...brain(B) };
+    const out = mergeEdits(base, draft, base);
+    expect([out.models.brain, out.endpoints["router"]?.tools]).toEqual([B, false]);
+  }
+});
+
+test("undoing an older edit gives no tools to the model in use now, and keeps models added since", () => {
+  const before = withTools([{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }], true);
+  const after = withTools([{ ref: A, name: "A" }, { ref: B, name: "B" }], false);
+  const now = withTools([{ ref: A, name: "A" }, { ref: B, name: "B" }, { ref: OURS, name: "O" }], false, B);
+  const out = mergeEdits(after, before, now);
+  expect(out.endpoints["router"]?.tools).toBe(false);
+  expect(out.myModels).toEqual([{ ref: A, name: "A", tools: true }, { ref: B, name: "B" }, { ref: OURS, name: "O" }]);
+  expect(mergeEdits(after, before, { ...now, ...brain(A) }).endpoints["router"]?.tools).toBe(true);
+});
+
+test("a removed model stays removed when another window added one meanwhile", () => {
+  const base = withTools([{ ref: A, name: "A" }, { ref: B, name: "B" }], false);
+  const draft = withTools([{ ref: A, name: "A" }], false);
+  const latest = withTools([{ ref: A, name: "A" }, { ref: B, name: "B" }, { ref: OURS, name: "O" }], false);
+  expect(mergeEdits(base, draft, latest).myModels?.map((m) => m.ref)).toEqual([A, OURS]);
+});
+
+test("a server set up again gives the model still in use nothing new", () => {
+  const before = routerView(brain(A));
+  const next = structuredClone(before.settings);
+  setServer(next, before, "router", { baseUrl: ROUTER, profile: "generic", tools: true });
+  expect(next.endpoints["router"]?.tools).toBe(false);
+});
+
+test("a server renamed to a removed one's name: each model once, and no old tools", () => {
+  const other = B.replace("@router", "@mine");
+  const s = withTools([{ ref: A, name: "old A", tools: true }, { ref: OURS, name: "O", tools: true }, { ref: A.replace("@router", "@mine"), name: "A" }, { ref: other, name: "B" }], false);
+  renameServer(s, "mine", "router");
+  expect(s.myModels).toEqual([{ ref: OURS, name: "O" }, { ref: A, name: "A" }, { ref: B, name: "B" }]);
 });
 
 test("another address under the same server name takes the tools away from its models", () => {

@@ -95,3 +95,16 @@ test("nothing connected: no chip, and the command opens Settings", async () => {
   expect(opened).toBe(1);
   expect(menu().hidden).toBe(true);
 });
+
+test("a mouse pick returns the keyboard to the input even when the click took the focus away", async () => {
+  await mount(fakeEngine(two()));
+  chip().click();
+  (document.activeElement as HTMLElement).blur();
+  item(OURS).click();
+  await flush();
+  expect(document.activeElement?.id).toBe("query-input");
+  chip().click();
+  (document.activeElement as HTMLElement).blur();
+  chip().click();
+  expect(document.activeElement?.id).toBe("query-input");
+});

@@ -24,9 +24,13 @@ export function providerOf(view: SettingsView, ref: string): ProviderEntry | und
   return view.catalog.providers.find((p) => p.connection !== "local" && p.vendor === r?.vendor && (p.endpoint?.name ?? "") === r.endpoint);
 }
 
-export function modelName(view: SettingsView, ref: string): string {
+function tail(ref: string): string {
   const id = parseRef(ref)?.model ?? ref;
-  return providerOf(view, ref)?.modelNames?.[id] ?? (id.slice(id.lastIndexOf("/") + 1) || ref);
+  return (id.slice(id.lastIndexOf("/") + 1) || ref).slice(0, 200);
+}
+
+export function modelName(view: SettingsView, ref: string): string {
+  return providerOf(view, ref)?.modelNames?.[parseRef(ref)?.model ?? ref] ?? tail(ref);
 }
 
 const serverName = (ref: string): string => parseRef(ref)?.endpoint ?? "";
@@ -55,16 +59,22 @@ export function myModels(view: SettingsView): MyModel[] {
   return [entryFor(view.settings, now, modelName(view, now)), ...stored];
 }
 
-export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): void {
+export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
   next.models = models;
   const ref = talkingRef(before, next);
   const list = myModels(before);
-  if (ref === null) return;
+  if (ref === null) return undefined;
   const entry = entryFor(next, ref, names.get(parseRef(ref)?.model ?? "") ?? modelName(before, ref));
   const at = list.findIndex((m) => m.ref === ref);
   if (at >= 0) list[at] = entry;
   else list.push(entry);
-  next.myModels = list.slice(-MAX_MY_MODELS);
+  return keep(next, list);
+}
+
+function keep(next: EngineSettings, list: MyModel[]): string | undefined {
+  if (list.length > MAX_MY_MODELS) return LIST_FULL;
+  next.myModels = list;
+  return undefined;
 }
 
 export function forgetTools(s: EngineSettings, server: string): void {
@@ -73,9 +83,12 @@ export function forgetTools(s: EngineSettings, server: string): void {
 }
 
 export function setServer(next: EngineSettings, before: SettingsView, name: string, server: EngineSettings["endpoints"][string]): void {
-  const moved = next.endpoints[name]?.baseUrl !== server.baseUrl;
-  next.myModels = myModels(before).slice(0, MAX_MY_MODELS);
-  next.endpoints[name] = server;
+  const had = next.endpoints[name];
+  const moved = had?.baseUrl !== server.baseUrl;
+  const talking = talkingRef(before);
+  const inUse = talking !== null && serverName(talking) === name;
+  keep(next, myModels(before));
+  next.endpoints[name] = inUse ? { ...server, tools: !moved && had?.tools === true } : server;
   if (moved) forgetTools(next, name);
 }
 
@@ -83,13 +96,33 @@ export function setTools(s: EngineSettings, server: string, on: boolean): void {
   const ep = s.endpoints[server];
   if (ep === undefined) return;
   ep.tools = on;
-  if (!on) forgetTools(s, server);
-  else if (s.myModels !== undefined) s.myModels = s.myModels.map((m) => (m.ref === s.models.brain && serverName(m.ref) === server ? { ...m, tools: true } : m));
+  if (!on) return forgetTools(s, server);
+  const ref = s.models.brain;
+  if (ref === null || serverName(ref) !== server) return;
+  const list = s.myModels ?? [];
+  if (list.some((m) => m.ref === ref)) s.myModels = list.map((m) => (m.ref === ref ? { ...m, tools: true } : m));
+  else keep(s, [...list, { ref, name: tail(ref), tools: true }]);
 }
 
 export function renameServer(s: EngineSettings, from: string, to: string): void {
   if (s.myModels === undefined) return;
-  s.myModels = s.myModels.map((m) => (serverName(m.ref) === from ? { ...m, ref: `${m.ref.slice(0, m.ref.lastIndexOf("@"))}@${to}` } : m));
+  forgetTools(s, to);
+  const renamed = s.myModels.map((m) => (serverName(m.ref) === from ? { ...m, ref: `${m.ref.slice(0, m.ref.lastIndexOf("@"))}@${to}` } : m));
+  const moved = new Set(s.myModels.filter((m) => serverName(m.ref) === from).map((m) => m.ref.slice(0, m.ref.lastIndexOf("@"))));
+  s.myModels = renamed.filter((_, at) => {
+    const was = s.myModels?.[at]?.ref ?? "";
+    return serverName(was) !== to || !moved.has(was.slice(0, was.lastIndexOf("@")));
+  });
+}
+
+export function limitTools(s: EngineSettings, before: EngineSettings): void {
+  const ref = s.models.brain;
+  const server = ref === null ? undefined : remoteServer(s, ref);
+  if (ref === null || server === undefined) return;
+  const entry = s.myModels?.find((m) => m.ref === ref);
+  const changed = ref !== before.models.brain;
+  if (server.tools === true && (entry !== undefined || changed)) server.tools = entry?.tools === true;
+  else if (changed && entry?.tools === true) server.tools = true;
 }
 
 export function asksForTools(view: SettingsView): { server: string; on: boolean } | undefined {
@@ -137,8 +170,7 @@ export function switchModel(api: SettingsApiDeps, ref: string): Promise<ListChan
     const brain = ref === defaultRef(latest) ? null : ref;
     next.agent = "llm";
     next.models = { brain, fast: brain, memory: next.models.memory };
-    next.myModels = list.slice(0, MAX_MY_MODELS);
-    return undefined;
+    return keep(next, list);
   });
 }
 
@@ -164,9 +196,9 @@ export function chooseMemoryModel(api: SettingsApiDeps, ref: string | null): Pro
 export function allowTools(api: SettingsApiDeps, ref: string, on: boolean): Promise<ListChange> {
   return change(api, (next, latest) => {
     if (talkingRef(latest) !== ref) return "The model in use has changed. Look again.";
-    next.myModels = myModels(latest);
-    setTools(next, serverName(ref), on);
-    return undefined;
+    const full = keep(next, myModels(latest));
+    if (full === undefined) setTools(next, serverName(ref), on);
+    return full;
   });
 }
 

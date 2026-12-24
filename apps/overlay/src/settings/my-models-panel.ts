@@ -33,12 +33,20 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     deps.onSaved();
   }
 
+  const focused = (): string | undefined => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && el.contains(active) ? active.dataset["focus"] : undefined;
+  };
+
   function run(task: Promise<ListChange>): void {
+    const from = focused();
     busy = true;
     draw();
     background(task.then(take).finally(() => {
       busy = false;
+      const lost = document.activeElement === document.body || document.activeElement === null;
       draw();
+      if (from !== undefined && lost) focusOn(from);
     }), "settings/my-models");
   }
 
@@ -63,7 +71,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     pick.tabIndex = tabbable ? 0 : -1;
     if (m.problem !== undefined && !m.inUse) pick.setAttribute("aria-disabled", "true");
     else if (!m.inUse) pick.addEventListener("click", guard(() => switchModel(deps.api, m.ref)));
-    const drop = h("button", { className: "link", text: "Remove", attrs: { type: "button", "aria-label": `Remove ${m.name}`, "data-action": "remove" } });
+    const drop = h("button", { className: "link", text: "Remove", attrs: { type: "button", "aria-label": `Remove ${m.name}`, "data-action": "remove", "data-focus": `remove ${m.ref}` } });
     drop.addEventListener("click", guard(() => listModel(deps.api, m, false)));
     return h("div", { className: "mm-row" }, [pick, m.inUse ? null : drop]);
   }
@@ -122,7 +130,11 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const screen = createAddScreen({
       api: deps.api,
       view: () => view ?? start,
-      onChange: (r) => { take(r); failed = undefined; },
+      onChange: (r) => {
+        take(r);
+        if (adding === screen) failed = undefined;
+        draw();
+      },
       onClose: () => {
         adding = undefined;
         draw();
@@ -135,14 +147,17 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     screen.el.querySelector<HTMLElement>("button")?.focus();
   }
 
+  function focusOn(key: string): void {
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? el.querySelector<HTMLElement>('[data-action="add"]'))?.focus();
+  }
+
   function draw(): void {
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
       return;
     }
     if (view === undefined) return;
-    const active = document.activeElement;
-    const focus = active instanceof HTMLElement && el.contains(active) ? active.dataset["focus"] : undefined;
+    const focus = focused();
     const rows = modelRows(view);
     const note = failed ?? (rows.length > 0 ? switchNote(view) : undefined);
     el.replaceChildren(
@@ -157,7 +172,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       ...(rows.length > 0 ? [memoryCard(view, rows)] : []),
       servicesCard(view),
     );
-    if (focus !== undefined) [...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === focus)?.focus();
+    if (focus !== undefined) focusOn(focus);
   }
 
   return {

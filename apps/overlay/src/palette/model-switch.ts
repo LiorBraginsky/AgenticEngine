@@ -69,7 +69,7 @@ export function mountModelSwitch(deps: ModelSwitchDeps): ModelSwitch {
       more,
     );
     menu.setAttribute("aria-busy", String(busy));
-    if (at >= 0) items()[at]?.focus();
+    (items()[at] ?? menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? items()[0])?.focus();
   }
 
   function take(v: SettingsView): void {
@@ -94,13 +94,12 @@ export function mountModelSwitch(deps: ModelSwitchDeps): ModelSwitch {
     }).finally(() => { busy = false; }), "palette/model-switch");
   }
 
-  function close(): void {
+  function close(refocus = true): void {
     if (menu.hidden) return;
-    const inside = menu.contains(document.activeElement);
     menu.hidden = true;
     note = undefined;
     chip.setAttribute("aria-expanded", "false");
-    if (inside) input.focus();
+    if (refocus) input.focus();
   }
 
   function show(): void {
@@ -108,7 +107,6 @@ export function mountModelSwitch(deps: ModelSwitchDeps): ModelSwitch {
     menu.hidden = false;
     chip.setAttribute("aria-expanded", "true");
     drawMenu();
-    (menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? items()[0])?.focus();
   }
 
   async function refresh(): Promise<void> {
@@ -132,9 +130,9 @@ export function mountModelSwitch(deps: ModelSwitchDeps): ModelSwitch {
     e.stopPropagation();
   });
   document.addEventListener("pointerdown", (e) => {
-    if (e.target instanceof Node && !menu.contains(e.target) && !chip.contains(e.target)) close();
+    if (e.target instanceof Node && !menu.contains(e.target) && !chip.contains(e.target)) close(false);
   });
-  window.addEventListener("blur", close);
+  window.addEventListener("blur", () => close(false));
   window.addEventListener("focus", () => background(refresh(), "palette/model-switch"));
   background(refresh(), "palette/model-switch");
 

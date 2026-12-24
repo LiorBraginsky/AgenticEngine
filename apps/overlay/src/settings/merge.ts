@@ -1,3 +1,5 @@
+import type { MyModel } from "@agentic/contracts";
+import { limitTools } from "./my-models.js";
 import type { EngineSettings } from "./types.js";
 
 const ATOMIC = new Set(["endpoints"]);
@@ -24,6 +26,20 @@ function mergeValue(base: Json, draft: Json, latest: Json, key: string | null): 
   return same(draft, base) ? latest : draft;
 }
 
+function mergeModels(base: readonly MyModel[] = [], draft: readonly MyModel[] = [], latest: readonly MyModel[] = []): MyModel[] {
+  const find = (list: readonly MyModel[], ref: string): MyModel | undefined => list.find((m) => m.ref === ref);
+  const kept = latest.flatMap((m) => {
+    const was = find(base, m.ref);
+    const now = find(draft, m.ref);
+    if (was !== undefined && now === undefined) return [];
+    return now !== undefined && !same(was, now) ? [now] : [m];
+  });
+  return [...kept, ...draft.filter((m) => find(base, m.ref) === undefined && find(latest, m.ref) === undefined)];
+}
+
 export function mergeEdits(base: EngineSettings, draft: EngineSettings, latest: EngineSettings): EngineSettings {
-  return mergeValue(base, draft, latest, null) as EngineSettings;
+  const out = structuredClone(mergeValue(base, draft, latest, null)) as EngineSettings;
+  if (!same(base.myModels, draft.myModels)) out.myModels = mergeModels(base.myModels, draft.myModels, latest.myModels);
+  limitTools(out, latest);
+  return out;
 }

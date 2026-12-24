@@ -7,6 +7,7 @@ import { serviceMark, serviceOf } from "./model-service.js";
 import { listModel, modelName, myModels, talkingRef, type ListChange } from "./my-models.js";
 import { buildRef } from "./refs.js";
 import { fetchRemoteModels } from "./remote-models.js";
+import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import type { ProviderEntry, SettingsView } from "./types.js";
 
 const MAX_REF = 200;
@@ -35,8 +36,8 @@ export async function findOffers(api: SettingsApiDeps, view: SettingsView): Prom
   const here = locals.flatMap((f) =>
     f.result.reachable && compat !== undefined ? f.result.models.map((m) => ({ id: buildRef({ vendor: compat, model: m, endpoint: f.server.name }), name: m, service: f.server.label })) : [],
   );
-  const signedIn = myModels(view).filter((m) => view.catalog.providers.some((p) => p.connection === "sign-in" && m.ref.startsWith(`${p.vendor}:`)));
-  const found = [...here, ...signedIn.map((m) => ({ id: m.ref, name: m.name, service: serviceOf(view, m.ref).name })), ...remote.flatMap((o) => o.models)];
+  const mine = myModels(view).map((m) => ({ id: m.ref, name: m.name, service: serviceOf(view, m.ref).name }));
+  const found = [...here, ...remote.flatMap((o) => o.models), ...mine];
   const seen = new Set<string>();
   const models = found.filter((m) => m.id.length <= MAX_REF && !seen.has(m.id) && seen.add(m.id));
   return { models, suggested: [...here.map((m) => m.id), ...remote.flatMap((o) => o.suggested)], silent: remote.flatMap((o) => o.silent) };
@@ -106,8 +107,9 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
         },
       });
       const silent = offer.silent.length > 0 ? h("p", { className: "hint", text: `The full list from ${offer.silent.join(" and ")} didn't load, so here are the suggested ones.` }) : null;
+      const own = Object.hasOwn(view.settings.endpoints, CUSTOM_ENDPOINT) ? h("p", { className: "hint", text: "To add a model from your own server, use Connect another service, then Another server." }) : null;
       const none = h("p", { className: "hint", text: "No connected service has a model to add. Connect one first." });
-      body.replaceChildren(...(offer.models.length === 0 ? [none] : list.nodes), ...(silent !== null ? [silent] : []));
+      body.replaceChildren(...(offer.models.length === 0 ? [none] : list.nodes), ...(silent !== null ? [silent] : []), ...(own !== null ? [own] : []));
     },
   };
 }

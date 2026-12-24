@@ -206,7 +206,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       go({ kind: "working", text: "Saving…" });
       let models: EngineSettings["models"] | undefined;
       let noModel = false;
-      let taken = false;
+      let refused: string | undefined;
       const saved = await updateSettings(deps.api, (latest) => {
         if (mine === run) setView(latest);
         models = rolesFor(choice, latest.catalog.providers, localModel, localServer);
@@ -215,16 +215,16 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         const next: EngineSettings = structuredClone(latest.settings);
         const local = choice === "local" && localServer !== undefined && !Object.hasOwn(next.endpoints, localServer) ? localServersOf(latest).find((l) => l.name === localServer) : undefined;
         const server = serverOf(choice, latest) ?? local;
-        taken = !addServer(next, server);
-        if (taken) return null;
-        const ep = server !== undefined ? next.endpoints[server.name] : undefined;
+        refused = addServer(next, server) ? undefined : SERVER_TAKEN;
+        if (refused !== undefined) return null;
+        const ep = next.endpoints[server?.name ?? (choice === CUSTOM_ENDPOINT ? CUSTOM_ENDPOINT : "")];
         if (ep !== undefined && tools !== undefined) ep.tools = tools;
         next.agent = "llm";
-        useModels(next, deps.embedded === true ? models : { ...models, memory: next.models.memory }, latest, names);
-        return next;
+        refused = useModels(next, deps.embedded === true ? models : { ...models, memory: next.models.memory }, latest, names);
+        return refused === undefined ? next : null;
       });
       if (mine !== run) return;
-      if (taken) return fail(SERVER_TAKEN);
+      if (refused !== undefined) return fail(refused);
       if (noModel) return fail("The engine offers no model for this choice. Pick one in Advanced → Model per role.");
       if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return fail(saved.issues.join("; "));
@@ -355,7 +355,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     } finally {
       idle(mine);
     }
-    await apply(CUSTOM_ENDPOINT, form.model);
+    await apply(CUSTOM_ENDPOINT, form.model, undefined, form.tools);
   }
 
   function chooseScreen(): Node[] {

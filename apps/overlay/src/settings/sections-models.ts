@@ -124,10 +124,10 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
     const tools = h("input", { attrs: { type: "checkbox", name: `endpoint-tools-${name}` } });
     tools.checked = ep.tools === true;
     tools.addEventListener("change", () => cb.edit((d) => setTools(d, name, tools.checked)));
-    const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "Models on this server can use tools" })]);
+    const toolsRow = h("label", { className: "check" }, [tools, h("span", { text: "The model in use on this server can use tools" })]);
     const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;
     const remove = h("button", { className: "secondary", text: "Remove", attrs: { type: "button" } });
-    remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; }));
+    remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; forgetTools(d, name); }));
     return h("div", { className: "endpoint", attrs: { "data-endpoint": name } }, [
       field("Name", nameInput), field("Base URL", url), field("Server type", profile), toolsRow, warning, remove,
     ]);

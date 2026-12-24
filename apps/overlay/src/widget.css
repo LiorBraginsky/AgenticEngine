@@ -555,6 +555,16 @@ html, body {
 .proactive-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .proactive-kind { font: 500 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); }
 .proactive-text { margin: 0; font: 500 var(--ds-text-body)/1.4 var(--ds-font); color: var(--ds-text); }
+.proactive-state, .proactive-tools { display: flex; align-items: center; gap: 8px; }
+.proactive-more { font-weight: 700; color: var(--ds-text-2); }
+.proactive-tools .card-close { position: static; }
+.proactive-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-text-3); }
+.proactive-card[data-status="done"] .proactive-dot { background: var(--ds-ok); }
+.proactive-card[data-status="failed"] .proactive-dot { background: var(--ds-bad); }
+.proactive-title { margin: 0; font: 600 15px/1.3 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
+.proactive-title + .proactive-text { font-weight: 400; overflow-wrap: anywhere; }
+.proactive-text[hidden], .proactive-links[hidden], .proactive-actions[hidden] { display: none; }
+.proactive-title ~ .proactive-actions { justify-content: flex-end; }
 .proactive-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .proactive-links { display: flex; gap: 12px; }
 .proactive-link {

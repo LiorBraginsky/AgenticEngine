@@ -83,6 +83,13 @@ const FAILURE_WORDS: Record<TaskFailure, string> = {
   connection: "no AI is connected",
 };
 
+const TRIED: Record<string, string> = {
+  [START]: "Tried to start a task",
+  [MESSAGE]: "Tried to write to a task",
+  [STOP]: "Tried to stop a task",
+  [READ]: "Tried to look at a task",
+};
+
 export interface ConversationToolsDeps {
   store: TaskStore;
   runner: TaskRunner;
@@ -92,7 +99,7 @@ export interface ConversationToolsDeps {
 }
 
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
-const reply = (body: Record<string, unknown>): EngineToolResult => ({ content: JSON.stringify(body) });
+const reply = (body: Record<string, unknown>, summary?: string): EngineToolResult => ({ content: JSON.stringify(body), ...(summary === undefined ? {} : { summary }) });
 const fail = (error: string): EngineToolResult => reply({ ok: false, error });
 const afterOutsideText = (turn: EngineToolTurn): boolean => turn.untrustedSeen || turn.onlyOwnWords !== true;
 
@@ -120,10 +127,10 @@ export class ConversationTools implements EngineToolPort {
         : name === READ ? this.read(input)
         : fail("unknown tool");
       turn.used.add(name);
-      return Promise.resolve(result);
+      return Promise.resolve({ summary: TRIED[name], ...result });
     } catch (err) {
       console.error("[tasks] a conversation tool failed:", err instanceof Error ? err.name : "non-Error thrown");
-      return Promise.resolve(fail("internal error"));
+      return Promise.resolve({ summary: TRIED[name], ...fail("internal error") });
     }
   }
 
@@ -153,7 +160,7 @@ export class ConversationTools implements EngineToolPort {
       urls: addressesIn(turn.said ?? ""),
       outsideText: afterOutsideText(turn),
     });
-    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status], ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) });
+    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status], ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");
   }
 
   private message(input: unknown, turn: EngineToolTurn): EngineToolResult {
@@ -165,13 +172,13 @@ export class ConversationTools implements EngineToolPort {
     const needsCard = this.deps.mode() === "bypass" && afterOutsideText(turn);
     if (needsCard && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     this.deps.runner.message(task.id, { text: asked.data.text, urls: addressesIn(turn.said ?? "") }, needsCard);
-    return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) });
+    return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }
 
   private stop(input: unknown): EngineToolResult {
     const task = this.named(input);
     if (task === undefined) return this.unknown();
-    return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }) : fail(`This task is not running: ${STATE_WORDS[task.status]}.`);
+    return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }, "Stopped a task") : fail(`This task is not running: ${STATE_WORDS[task.status]}.`);
   }
 
   private read(input: unknown): EngineToolResult {
@@ -189,7 +196,7 @@ export class ConversationTools implements EngineToolPort {
         ...(reason === null ? {} : { why: FAILURE_WORDS[reason] }),
         ...(result === null ? {} : { result: cut ? result.slice(0, RESULT_CHARS_MAX).toWellFormed() : result }),
         ...(cut ? { note: "Only the beginning; the whole result is in the Tasks window." } : {}),
-      }),
+      }, "Looked at a task"),
     };
   }
 

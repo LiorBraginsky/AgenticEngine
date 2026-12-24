@@ -13,7 +13,7 @@ export interface CardHandlers {
 const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task" };
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
-  host.replaceChildren();
+  const { note, links, why, actions } = cardParts(item, h);
   const card = el("div", "color-picker-widget proactive-card");
   card.setAttribute("role", "status");
   card.dataset["proactiveId"] = item.id;
@@ -27,6 +27,18 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   card.append(head);
   card.append(el("p", "proactive-text", [item.text]));
 
+  card.append(actions, links, why, note);
+  host.replaceChildren(card);
+}
+
+export interface CardParts {
+  note: HTMLElement;
+  links: HTMLElement;
+  why: HTMLElement;
+  actions: HTMLElement;
+}
+
+export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why?", never: "Never for this" }): CardParts {
   const note = el("p", "proactive-note");
   note.hidden = true;
   const say = (text: string): void => {
@@ -73,7 +85,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
     act.dataset["proactive"] = "action";
     actions.append(act);
   }
-  if (actions.childElementCount > 0) card.append(actions);
+  actions.hidden = actions.childElementCount === 0;
 
   const why = el("p", "proactive-why", [item.why]);
   why.hidden = true;
@@ -87,14 +99,13 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   const closeOr = (ev: CardEvent, failure: string) => () =>
     background(h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure))), "proactive/card");
   links.append(
-    link("Why?", "why", () => {
+    link(words.why, "why", () => {
       why.hidden = !why.hidden;
       if (!why.hidden) background(h.event("why"), "proactive/card");
       h.onLayoutChange?.();
     }),
     link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Privacy.")),
-    link("Never for this", "never", closeOr("never", "Couldn't save that. Try Settings → Privacy.")),
+    link(words.never, "never", closeOr("never", "Couldn't save that. Try Settings → Privacy.")),
   );
-  card.append(links, why, note);
-  host.append(card);
+  return { note, links, why, actions };
 }

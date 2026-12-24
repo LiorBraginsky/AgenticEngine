@@ -18,6 +18,7 @@ export interface TaskCardOptions {
   card: TaskCard;
   mode: TaskMode;
   note?: string;
+  onOpen?(): void;
   now(): number;
   onAnswer(answer: TaskAnswer): void;
 }
@@ -28,7 +29,7 @@ function exactText({ text, truncated }: { text: string; truncated: boolean }): N
   return [el("pre", "tk-code", [text]), ...(truncated ? [el("p", "tk-note", [TRUNCATED])] : [])];
 }
 
-export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCardOptions): TaskCardView {
+export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }: TaskCardOptions): TaskCardView {
   const words = cardWords(card.ask, card.answers, mode);
   let shownAt = now();
   let sent = false;
@@ -50,6 +51,12 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
     return b;
   });
 
+  const open = onOpen ? button("Open task", { kind: "plain", onClick: onOpen }) : null;
+  if (open) {
+    open.classList.add("tk-open");
+    open.dataset["do"] = "open";
+  }
+
   function setSent(value: boolean): void {
     sent = value;
     if (value && buttons.some((b) => b === document.activeElement)) title.focus();
@@ -62,11 +69,12 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
   title.id = "tk-card-title";
   title.tabIndex = -1;
   const root = el("section", "tk-ask", [
+    ...(open ? [el("div", "tk-state", ["Needs your answer", open]), el("p", "tk-name tk-task-name", [lineText(task.title)])] : []),
     title,
     ...words.lines.map((line) => el("p", "tk-line", [line])),
     ...(words.code ? exactText(words.code) : []),
     words.folded ? el("details", "tk-folded", [fold, ...exactText(words.folded)]) : null,
-    words.forTask ? el("p", "tk-note tk-for", [`For: ${lineText(task.title)}`]) : null,
+    words.forTask && !open ? el("p", "tk-note tk-for", [`For: ${lineText(task.title)}`]) : null,
     ...words.notes.map((line) => el("p", "tk-note", [line])),
   ]);
   const foot = el("div", "tk-answer", [said, el("div", "tk-buttons", buttons)]);

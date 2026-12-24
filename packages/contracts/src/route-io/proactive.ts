@@ -3,7 +3,7 @@ import { z } from "zod";
 export const ProactiveAction = z.union([
   z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("open_commitments") }),
-  z.object({ kind: z.literal("open_task"), taskId: z.uuid() }),
+  z.object({ kind: z.literal("open_task"), taskId: z.uuid(), asks: z.literal(true).optional() }),
 ]);
 export type ProactiveAction = z.infer<typeof ProactiveAction>;
 

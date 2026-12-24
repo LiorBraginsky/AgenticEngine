@@ -236,6 +236,7 @@ test("in Bypass a message after outside text waits for a card and does not wake 
   await ended(id);
   expect(store.task(id)!.status).toBe("waiting");
   expect(offers.at(-1)).toBe("task/Background tasks: “Compare apps” needs your answer");
+  expect(actions.at(-1)).toStrictEqual({ kind: "open_task", taskId: id, asks: true });
 });
 
 test("task_stop stops only what runs", async () => {
@@ -285,6 +286,16 @@ test("the prompt tells the conversation which tasks ended in the last day, witho
   expect(section).toContain("task_read");
   expect(tasks.tools.promptSection!("th", false)).not.toContain("task_read");
   for (const absent of ["Long ago", "Dropped", "secret of the page", "# Open background tasks"]) expect(section).not.toContain(absent);
+});
+
+test("what was done with a task is named for the conversation; what did not work is not named as done", async () => {
+  const summary = async (name: string, input: unknown): Promise<string | undefined> => (await tasks.tools.call(name, input, own())).summary;
+  expect(await summary("task_start", { title: "Compare apps", brief: "Compare two note apps." })).toBe("Started a task");
+  expect(await summary("task_message", { task: "Compare apps", text: "Also prices." })).toBe("Wrote to a task");
+  expect(await summary("task_read", { task: "Compare apps" })).toBe("Looked at a task");
+  expect(await summary("task_stop", { task: "Compare apps" })).toBe("Stopped a task");
+  expect(await summary("task_stop", { task: "Compare apps" })).toBe("Tried to stop a task");
+  expect(await summary("task_read", { task: "Nothing like it" })).toBe("Tried to look at a task");
 });
 
 test("the notice about a task leads to that task", async () => {

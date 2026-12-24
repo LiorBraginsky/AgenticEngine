@@ -157,15 +157,19 @@ describe("tasks and steps", () => {
     expect(store.tasks([], 10)).toEqual([]);
   });
 
-  test("tasks that ended in a period, the end not included, in the order they ended; an open one is not among them", () => {
+  test("tasks that ended in a period, the end not included, in the order they ended; an open one and one the person refused are not among them", () => {
     const store = open();
-    const end = (title: string, status: string, at: number | null): unknown =>
-      db.query("UPDATE tasks SET status = ?, ended_at = ? WHERE id = ?").run(status, at, store.create({ threadId: "th", title }, { text: "brief" }, NOW).id);
+    const end = (title: string, status: string, at: number | null): string => {
+      const { id } = store.create({ threadId: "th", title }, { text: "brief" }, NOW);
+      db.query("UPDATE tasks SET status = ?, ended_at = ? WHERE id = ?").run(status, at, id);
+      return id;
+    };
     end("late", "failed", NOW + 9);
     end("first", "done", NOW);
     end("after", "done", NOW + 10);
     end("before", "stopped", NOW - 1);
     end("open", "working", null);
+    db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND n = 1").run(end("refused", "stopped", NOW + 1));
     expect(store.endedBetween(NOW, NOW + 10)).toStrictEqual([
       { title: "first", state: "done", endedAt: NOW },
       { title: "late", state: "failed", endedAt: NOW + 9 },

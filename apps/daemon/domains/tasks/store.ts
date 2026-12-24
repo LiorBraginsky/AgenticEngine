@@ -95,7 +95,12 @@ export class TaskStore {
 
   endedBetween(fromMs: number, toMs: number): EndedTask[] {
     return this.db
-      .query("SELECT title, status AS state, ended_at AS endedAt FROM tasks WHERE status IN ('done','failed','stopped') AND ended_at >= ? AND ended_at < ? ORDER BY ended_at, id")
+      .query(
+        `SELECT title, status AS state, ended_at AS endedAt FROM tasks
+         WHERE status IN ('done','failed','stopped') AND ended_at >= ? AND ended_at < ?
+           AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_id = tasks.id AND n = 1 AND answer = 'deny')
+         ORDER BY ended_at, id`,
+      )
       .all(fromMs, toMs) as EndedTask[];
   }
 

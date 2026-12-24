@@ -43,12 +43,15 @@ export type ProviderResult =
     }
   | { ok: false; error: ProviderError; nextState: ProviderSessionState; outbound: Envelope[]; modelCalls?: number };
 
+export type TurnInput = "voice" | "text";
+
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
   onReplyText?: (ev: ReplyTextEvent) => void;
   threadId?: string;
   clientSessionId?: string;
   turnKept?: () => Promise<boolean>;
+  input?: () => Promise<TurnInput>;
 }
 
 export interface AgentProvider {

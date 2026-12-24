@@ -10,5 +10,5 @@ export { RuleBook } from "./rules.js";
 export type { RuleResult } from "./rules.js";
 export { SettingsStore } from "./store.js";
 export type { SaveResult } from "./store.js";
-export { newlyChosenModels, uvDownloader, VoiceModelLibrary } from "./voice-models.js";
+export { newlyChosenModels, uvDownloader, uvLibraries, VoiceModelLibrary } from "./voice-models.js";
 export { EngineModelLibrary } from "./engine-models.js";

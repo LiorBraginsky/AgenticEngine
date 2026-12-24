@@ -47,6 +47,8 @@ import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
+import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/task-card.js";
+import { createTasksApi } from "./tasks/api.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
 import { RuleNotice } from "@agentic/contracts";
@@ -352,7 +354,11 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
     return;
   }
   render("proactive", () => {
-    renderProactiveCard(content, item, {
+    const handlers: TaskCardHandlers = {
+      task: async (id) => {
+        const loaded = await createTasksApi(await connectorsDeps()).view(id);
+        return loaded.kind === "ok" ? loaded.reply.task : undefined;
+      },
       event: (ev) => cardEvent(item.id, ev),
       action: async (a) => {
         actionRunning = true;
@@ -364,7 +370,9 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
       },
       close: closeProactive,
       onLayoutChange: resizeToContent,
-    });
+    };
+    if (isTaskItem(item)) renderTaskNews(content, item, handlers);
+    else renderProactiveCard(content, item, handlers);
     proactiveOnScreen = { token, id: item.id };
     presenceEvent({ type: "attention" });
     background(emitTo("main", EV_PROACTIVE_SHOWN, { token }), "widget");
@@ -413,7 +421,7 @@ function completeOnboarding(): void {
   background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
   if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, voiceOff: r.voiceOff, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
   }
 }
 
@@ -434,6 +442,7 @@ async function loadOnboardingSettings(): Promise<void> {
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
+      voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),
     });
@@ -466,7 +475,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     },
     onDone: () => {
       if (currentMode !== "onboarding") return;
-      const way: MainWay = onboarding?.result().usage === "voice" ? "voice" : "keyboard";
+      const way: MainWay = onboarding?.opens() ?? "keyboard";
       completeOnboarding();
       markMemoryAsked(localStorage);
       currentMode = undefined;
@@ -477,8 +486,8 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,
-    onVoice: (voice) => {
-      emitTo("main", EV_USAGE_CHOSEN, { voice }).catch(() => {});
+    onVoice: (voice, way) => {
+      emitTo("main", EV_USAGE_CHOSEN, { ...way, voice }).catch(() => {});
     },
   });
   background(loadOnboardingSettings(), "widget");

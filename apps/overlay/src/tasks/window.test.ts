@@ -26,6 +26,7 @@ async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
     answers: [] as [string, TaskAnswerRequest][],
     result: { kind: "gone" } as AnswerResult,
     stops: [] as string[],
+    opened: [] as (string | undefined)[],
     stopWorks: true,
     shell: [] as string[],
     showWorks: true,
@@ -53,6 +54,7 @@ async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
       show: async () => { t.shell.push("show"); if (!t.showWorks) throw new Error("no window"); await t.showing; },
       hide: async () => { t.shell.push("hide"); },
     },
+    onOpen: (id) => t.opened.push(id),
     folded: foldedGroups({ getItem: () => null, setItem: () => {} }),
     now: () => t.at,
     setTimer: (fn, ms) => { t.waits.push(ms); t.tick = fn; return 0; },
@@ -327,4 +329,12 @@ test("Not now on the plan question sends nothing, hides it for every task and le
   t.set([planAsking(1), planAsking(2), asking(3)]);
   await t.poll();
   expect(t.text()).toContain("Save a file to Documents?");
+});
+
+test("the question names its task, and Open task leads there", async () => {
+  const { t } = await opened([asking(1)]);
+  expect(t.root.querySelector(".tk-task-name")?.textContent).toBe("Compare three note apps");
+  expect(t.text()).not.toContain("For: ");
+  t.press('[data-do="open"]');
+  expect(t.opened).toEqual([idOf(1)]);
 });

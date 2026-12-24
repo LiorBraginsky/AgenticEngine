@@ -2,7 +2,7 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import type { UsageReply } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -172,7 +172,7 @@ function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
     canDownload: lib.canDownload,
     inUse: voiceModelsInUse(s),
     models: VOICE_MODELS,
-    helpers: VOICE_HELPERS,
+    helpers: lib.helpers(),
     states: lib.states(),
   };
 }

@@ -51,10 +51,10 @@ export interface TaskListOptions {
   tasks: readonly TaskRow[];
   now: number;
   folded: FoldedGroups;
-  onCard(task: AskingTask): void;
+  onOpen(task: AskingTask): void;
 }
 
-function taskRow(task: TaskRow, { now, onCard }: TaskListOptions): HTMLElement {
+function taskRow(task: TaskRow, { now, onOpen }: TaskListOptions): HTMLElement {
   const parts = [
     el("span", "tk-mark", [MARKS[task.status]]),
     el("span", "tk-name", [lineText(task.title)]),
@@ -67,7 +67,7 @@ function taskRow(task: TaskRow, { now, onCard }: TaskListOptions): HTMLElement {
   else {
     const opener = el("button", "tk-row", parts);
     opener.type = "button";
-    opener.addEventListener("click", () => onCard(task));
+    opener.addEventListener("click", () => onOpen(task));
     row = opener;
   }
   row.dataset["task"] = task.id;

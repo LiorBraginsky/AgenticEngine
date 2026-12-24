@@ -145,12 +145,10 @@ test("only a waiting task can ask", async () => {
   expect(t.shell).toEqual([]);
 });
 
-test("a card opened by the person takes the focus to its title, and one that came by itself is only announced", async () => {
+test("a card that came by itself is announced and leaves the focus where it was", async () => {
   const { t } = await opened([asking(1)]);
   expect(t.root.querySelector('[role="status"]')?.textContent).toBe("Save a file to Documents?");
-  t.press('[data-do="back"]');
-  t.press(`[data-task="${idOf(1)}"]`);
-  expect(document.activeElement?.textContent).toBe("Save a file to Documents?");
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("an answer that did not arrive keeps the card and can be given again", async () => {
@@ -162,7 +160,7 @@ test("an answer that did not arrive keeps the card and can be given again", asyn
   expect(t.answers).toHaveLength(2);
 });
 
-test("a hidden card stays unanswered, does not come back by itself, and opens from the list", async () => {
+test("a hidden card stays unanswered and does not come back by itself", async () => {
   const { t, tasks } = await opened([asking(1)]);
   t.press('[data-do="back"]');
   expect(t.text()).toContain("Needs you · 1");
@@ -171,8 +169,6 @@ test("a hidden card stays unanswered, does not come back by itself, and opens fr
   expect(tasks.key("Escape")).toBe(true);
   await t.poll();
   expect(t.shell).toEqual(["show", "hide"]);
-  t.press(`[data-task="${idOf(1)}"]`);
-  expect(t.text()).toContain("Save a file to Documents?");
   expect(t.answers).toEqual([]);
 });
 

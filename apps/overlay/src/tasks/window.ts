@@ -106,7 +106,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
 
   function paintList(): void {
     const tasks = reply?.tasks ?? [];
-    const list = renderTaskList({ tasks, now: now(), folded, onCard: openCard });
+    const list = renderTaskList({ tasks, now: now(), folded, onOpen: openCard });
     const left = tasks.filter((t) => isActive(t) && notStopped.includes(t.id)).length;
     const note = !reached ? NOT_REACHED : left > 0 ? `Couldn’t stop ${tasksCount(left)}. Try again.` : undefined;
     const body = el("div", undefined, [note === undefined ? null : el("p", "tk-said", [note]), list]);

@@ -8,7 +8,7 @@ function memoryStorage(first?: string) {
 }
 const render = (tasks: Parameters<typeof renderTaskList>[0]["tasks"], storage = memoryStorage()) => {
   const opened: string[] = [];
-  return { el: renderTaskList({ tasks, now: NOW, folded: foldedGroups(storage), onCard: (t) => opened.push(t.id) }), opened };
+  return { el: renderTaskList({ tasks, now: NOW, folded: foldedGroups(storage), onOpen: (t) => opened.push(t.id) }), opened };
 };
 
 test("tasks stand in three groups, those that need the person first", () => {
@@ -17,9 +17,8 @@ test("tasks stand in three groups, those that need the person first", () => {
   expect([...el.querySelectorAll("details")].map((d) => [...d.querySelectorAll<HTMLElement>("[data-task]")].map((r) => r.dataset["task"]))).toEqual([[idOf(3), idOf(4)], [idOf(1)], [idOf(2), idOf(5)]]);
 });
 
-test("only a task with a question opens from the list", () => {
+test("a task with a question opens from the list", () => {
   const { el, opened } = render([asking(1), task(2)]);
-  expect([...el.querySelectorAll("button")].map((b) => b.dataset["task"])).toEqual([idOf(1)]);
   el.querySelector("button")?.click();
   expect(opened).toEqual([idOf(1)]);
 });

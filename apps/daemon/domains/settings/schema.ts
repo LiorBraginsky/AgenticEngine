@@ -1,4 +1,4 @@
-import { MAX_MY_MODELS } from "@agentic/contracts";
+import { DEFAULT_STT, MAX_MY_MODELS } from "@agentic/contracts";
 import { z } from "zod";
 import { parseBaseUrl, parseModelRef, ENDPOINT_PROFILES } from "../models/index.js";
 import { COMPAT_ENDPOINT_NAME } from "../secrets/index.js";
@@ -15,7 +15,6 @@ import {
   VOICE_LANGUAGES,
   WINDOW_KINDS,
   defaultColor,
-  defaultStt,
   defaultTts,
   defaultTtsLanguages,
   voiceModel,
@@ -189,7 +188,7 @@ export const EngineSettingsSchema = z
     voice: z
       .object({
         enabled: z.boolean().default(false),
-        stt: voiceId("stt").default(defaultStt()),
+        stt: voiceId("stt").default(DEFAULT_STT),
         tts: TtsVoices,
         replyLanguage: z.enum(REPLY_LANGUAGES).default("auto"),
       })

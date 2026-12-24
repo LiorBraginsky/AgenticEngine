@@ -263,9 +263,9 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
   expect(newlyChosenModels(same, prev)).toEqual([]);
 
   const next = structuredClone(prev);
-  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.stt = "parakeet-tdt-0.6b-v3";
   next.voice.tts.languages["ru"] = "zonos3-mini";
-  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
+  expect(newlyChosenModels(next, prev)).toEqual(["parakeet-tdt-0.6b-v3", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
 const LIBRARIES = "voice-libraries";

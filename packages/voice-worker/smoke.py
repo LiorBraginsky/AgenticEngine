@@ -47,7 +47,7 @@ IN_RATE = 16000
 OUT_RATE = 24000
 FRAME = 512
 
-DEFAULT_STT = "parakeet-tdt-0.6b-v3"
+DEFAULT_STT = "whisper-large-v3-turbo"
 DEFAULT_TTS = {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"}
 
 PHRASES: list[tuple[str, str]] = [

@@ -32,7 +32,7 @@ export interface SandboxOptions {
   env?: Readonly<Record<string, string>>;
 }
 
-export type SandboxStart = { ok: true; group: ProcessGroup<"ignore", "pipe", "pipe"> } | { ok: false; why: "bad_path" | "bad_port" | "bad_command" };
+export type SandboxStart = { ok: true; group: ProcessGroup<"ignore", "pipe", "pipe"> } | { ok: false; why: "bad_path" | "bad_port" | "bad_command" | "cannot_start" };
 
 export interface Sandbox {
   runSandboxed(argv: readonly string[], options: SandboxOptions): SandboxStart;
@@ -89,7 +89,7 @@ interface Host {
   home: string;
 }
 
-export interface SandboxHost extends Partial<Host> {
+interface EngineFacts {
   dataDir: string;
   enginePort: number;
 }
@@ -109,12 +109,12 @@ function realPath(path: string): string | undefined {
 
 const isRealFolder = (path: string): boolean => isAbsolute(path) && realPath(path) === path && isDirectory(path);
 
-function command(argv: readonly string[], options: SandboxOptions, host: Host & SandboxHost): { argv: string[]; cwd: string; env: Record<string, string> } | SandboxStart {
+function command(argv: readonly string[], options: SandboxOptions, host: Host & EngineFacts): { argv: string[]; cwd: string; env: Record<string, string> } | SandboxStart {
   const { work, scratch, toolFolders, internet, port } = options;
   const cwd = options.cwd ?? work;
   const home = realPath(host.home);
   const data = realPath(host.dataDir);
-  if (home === undefined || data === undefined) return { ok: false, why: "bad_path" };
+  if (home === undefined || data === undefined) return { ok: false, why: "cannot_start" };
   if (toolFolders.some((folder) => folder.includes(":"))) return { ok: false, why: "bad_path" };
   if (![work, scratch, cwd, ...toolFolders].every(isRealFolder) || !within(work, cwd)) return { ok: false, why: "bad_path" };
   if ([work, scratch, ...toolFolders].some((folder) => within(folder, home) || within(data, folder))) return { ok: false, why: "bad_path" };
@@ -135,18 +135,24 @@ function command(argv: readonly string[], options: SandboxOptions, host: Host & 
   };
 }
 
-function sandboxOn(host: Host & SandboxHost): Sandbox {
+function sandboxOn(host: Host & EngineFacts): Sandbox {
   return {
     runSandboxed(argv, options) {
       const ready = command(argv, options, host);
       if ("ok" in ready) return ready;
       const { argv: full, cwd, env } = ready;
-      return { ok: true, group: startProcessGroup(full, { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" }) };
+      try {
+        return { ok: true, group: startProcessGroup(full, { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" }) };
+      } catch {
+        return { ok: false, why: "cannot_start" };
+      }
     },
   };
 }
 
-export async function openSandbox(given: SandboxHost): Promise<SandboxOpened> {
+export const openSandbox = ({ dataDir, enginePort }: EngineFacts): Promise<SandboxOpened> => openSandboxOn({ dataDir, enginePort });
+
+export async function openSandboxOn(given: Partial<Host> & EngineFacts): Promise<SandboxOpened> {
   const host = { platform: process.platform, sandboxExec: SANDBOX_EXEC, home: homedir(), ...given };
   if (host.platform !== "darwin") return { ok: false, problem: "not_macos" };
   const sandbox = sandboxOn(host);

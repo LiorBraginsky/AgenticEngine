@@ -52,7 +52,6 @@ export { runProcess, startProcess, startProcessGroup, which, type ChildProcess, 
 export {
   openSandbox,
   type Sandbox,
-  type SandboxHost,
   type SandboxOpened,
   type SandboxOptions,
   type SandboxProblem,

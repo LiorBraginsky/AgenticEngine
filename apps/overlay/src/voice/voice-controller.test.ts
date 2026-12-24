@@ -562,3 +562,17 @@ test("the mic level is told while Engine listens, is zero while it answers, and 
   mic.onFrame!(loud);
   expect(t.levels).toEqual([]);
 });
+
+test("the room noise learned before a mute is still known after it", () => {
+  const t = setup();
+  const fan = Int16Array.from({ length: 640 }, (_, i) => (i % 2 === 0 ? 410 : -410));
+  t.ctl.start("auto");
+  t.server({ type: "voice_state", state: "listening" });
+  for (let i = 0; i < 250; i++) t.captures[0]!.onFrame!(fan);
+  expect(t.levels[0]).toBeGreaterThan(0);
+  t.ctl.setMuted(true);
+  t.ctl.setMuted(false);
+  t.levels.length = 0;
+  t.captures[1]!.onFrame!(fan);
+  expect(t.levels).toEqual([0]);
+});

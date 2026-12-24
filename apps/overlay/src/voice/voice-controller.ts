@@ -79,6 +79,7 @@ export class VoiceController {
   private muted = false;
   private gen = 0;
   private target: VoiceTargetName = "engine";
+  private readonly levelOf = createMicLevel();
 
   constructor(private readonly deps: VoiceControllerDeps) {}
 
@@ -174,11 +175,10 @@ export class VoiceController {
   private openMic(s: Session): void {
     const cap = this.deps.createCapture();
     s.capture = cap;
-    const levelOf = createMicLevel();
     cap.start((frame) => {
       if (!this.isLive(s) || s.capture !== cap) return;
       s.client.sendAudio(frame);
-      this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? levelOf(frame) : 0);
+      this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? this.levelOf(frame) : 0);
     }).then(
       () => {
         if (!this.isLive(s) || s.capture !== cap) cap.stop();

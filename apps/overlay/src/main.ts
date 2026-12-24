@@ -154,7 +154,7 @@ const pushPaletteLevel = createLevelDriver(createLevelRoute({
 background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
-}), "main");
+}, { target: "main" }), "main");
 
 let paletteVisible = false;
 let hiddenAt = 0;

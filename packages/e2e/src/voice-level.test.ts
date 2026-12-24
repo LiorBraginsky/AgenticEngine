@@ -83,3 +83,24 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
   expect(quiet).toBeGreaterThan(0.2);
   expect(loud).toBeGreaterThan(quiet + 0.2);
 }, T);
+
+test("a level sent to the orb window cannot come back to the window that sent it", async () => {
+  const record = `(() => {
+    const shell = window.__TAURI_INTERNALS__;
+    const invoke = shell.invoke;
+    window.__levelTargets = [];
+    shell.invoke = (cmd, args) => {
+      if (cmd === "plugin:event|listen" && args.event === "presence-level") window.__levelTargets.push(args.target);
+      return invoke(cmd, args);
+    };
+  })();`;
+  engine = await Engine.start({ initScripts: [record] });
+  for (const [label, file] of [["main", "index.html"], ["widget", "widget.html"]] as const) {
+    const page = await engine.open(label, file);
+    const targets = await waitFor(`${label} listening for a level`, async () => {
+      const seen = await page.evaluate(() => (globalThis as unknown as { __levelTargets: unknown[] }).__levelTargets);
+      return seen.length > 0 ? seen : undefined;
+    });
+    expect(targets).toEqual([{ kind: "AnyLabel", label }]);
+  }
+}, T);

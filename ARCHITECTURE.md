@@ -22,7 +22,7 @@ flowchart TD
   bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
   proactivity --> settings & voice & kernel & contracts
   projects --> models & providers & bridge & kernel
-  tasks --> models & providers & proactivity & kernel & contracts
+  tasks --> models & connectors & providers & proactivity & kernel & contracts
   rituals --> models & providers & proactivity & kernel & contracts
   evals --> models & memory & providers
   kernel --> contracts
@@ -43,7 +43,7 @@ flowchart TD
 | 8 | bridge | secrets … voice | models, connectors, providers, voice |
 | 9 | proactivity | secrets … bridge | settings, voice |
 | 10 | projects | secrets … proactivity | models, providers, bridge |
-| 11 | tasks | secrets … projects | models, providers, proactivity |
+| 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
 ## Routes (`packages/contracts/src/http-routes.ts`, 55 routes; auth level per route)

@@ -13,7 +13,7 @@ import {
   SecretRef,
   type AddConnectorBody,
   type ConnectorRecord,
-  type PatchConnectorBody,
+  type ConnectorChange,
 } from "./types.js";
 
 export const CONNECTORS_FILENAME = "connectors.json";
@@ -192,12 +192,13 @@ export class ConnectorStore {
     return { ok: true, record: structuredClone(record) };
   }
 
-  update(id: string, patch: PatchConnectorBody): ConnectorRecord | undefined {
+  update(id: string, patch: ConnectorChange): ConnectorRecord | undefined {
     const c = this.connectors.find((x) => x.id === id);
     if (!c) return undefined;
     const before = { enabled: c.enabled, tools: c.tools };
     if (patch.enabled !== undefined) c.enabled = patch.enabled;
     if (patch.tools) c.tools = { ...c.tools, ...patch.tools };
+    if (patch.default_tools) c.tools = Object.fromEntries(Object.entries(c.tools).filter(([name]) => !patch.default_tools!.includes(name)));
     try {
       this.save();
     } catch (err: unknown) {

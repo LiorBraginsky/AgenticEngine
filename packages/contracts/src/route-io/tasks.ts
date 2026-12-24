@@ -36,7 +36,7 @@ export const TaskAsk = z.discriminatedUnion("kind", [
     why: z.enum(["destructive", "local", "chosen", "manual"]),
   }),
   z.object({ kind: z.literal("change"), path: z.string(), folder: z.string(), action: z.enum(["create", "change", "delete"]), diff: ExactText }),
-  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean() }),
+  z.object({ kind: z.literal("command"), argv: z.array(z.string()).min(1), folder: z.string(), cwd: z.string(), internet: z.boolean(), keepRunning: z.literal(true).optional() }),
   z.object({ kind: z.literal("plan"), plan: z.string() }),
 ]);
 export type TaskAsk = z.infer<typeof TaskAsk>;

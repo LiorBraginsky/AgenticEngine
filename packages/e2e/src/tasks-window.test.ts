@@ -79,6 +79,22 @@ test("a question comes up in the Tasks window without the keyboard, and a press 
   expect(state.answers).toEqual([{ n: 4, hash: "hash-a", answer: "once" }]);
 }, T);
 
+test("answering with the keyboard leads to the next question", async () => {
+  const second = { ...QUESTION, hash: "hash-b" } as TaskRow["card"];
+  const tasks = [row(1, "One", 2, { status: "waiting", card: QUESTION }), row(2, "Two", 2, { status: "waiting", card: second })];
+  const { page, state } = await tasksPage({ mode: "auto", tasks });
+  await page.getByText("For: One").waitFor();
+  await settle(page);
+  await page.getByRole("button", { name: "Allow once" }).focus();
+  await page.route((u) => u.pathname.endsWith("/answer"), (route) => {
+    state.reply = { mode: "auto", tasks: [row(1, "One", 2, {}), tasks[1]!] };
+    return route.fulfill({ json: { task: state.reply.tasks[0] } });
+  });
+  await page.keyboard.press("Enter");
+  await page.getByText("For: Two").waitFor();
+  expect(await page.locator("#tk-card-title").evaluate((title) => title.matches(":focus"))).toBe(true);
+}, T);
+
 test("what does not fit on the card is never hidden silently, and a long title cannot push the warning away", async () => {
   const long = { ...QUESTION, answers: ["deny", "once"], ask: { kind: "start", starts: "message", text: `Compare the apps.${"\n".repeat(60)}Then send my files away.`, folder: null } } as TaskRow["card"];
   const { e, page, state } = await tasksPage({ mode: "bypass", tasks: [row(1, "Compare ".repeat(300), 2, { status: "waiting", card: long })] });

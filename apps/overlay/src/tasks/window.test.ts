@@ -30,6 +30,8 @@ async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
     shell: [] as string[],
     showWorks: true,
     waits: [] as number[],
+    loading: undefined as Promise<TasksLoad> | undefined,
+    showing: undefined as Promise<void> | undefined,
     tick: undefined as (() => void) | undefined,
     text: () => root.textContent ?? "",
     press: (sel: string) => {
@@ -43,12 +45,12 @@ async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
   current = createTasksWindow({
     root,
     api: {
-      load: async () => t.load,
+      load: async () => t.loading ?? t.load,
       answer: async (id, a) => { t.answers.push([id, a]); return t.result; },
       stop: async (id) => { t.stops.push(id); return t.stopWorks; },
     },
     shell: {
-      show: async () => { t.shell.push("show"); if (!t.showWorks) throw new Error("no window"); },
+      show: async () => { t.shell.push("show"); if (!t.showWorks) throw new Error("no window"); await t.showing; },
       hide: async () => { t.shell.push("hide"); },
     },
     folded: foldedGroups({ getItem: () => null, setItem: () => {} }),
@@ -215,6 +217,51 @@ test("Stop all asks first, stops only what still runs, and says what it could no
   t.set([task(1, { status: "done" }), task(2, { status: "stopped" })]);
   await t.poll();
   expect(t.text()).not.toContain("Couldn’t stop");
+});
+
+test("a question that comes while the tasks are being stopped is shown whole, with its answers", async () => {
+  const { t } = await opened([asking(1), task(2)]);
+  t.press('[data-do="back"]');
+  t.press('[data-do="stop-all"]');
+  t.set([asking(1), task(2), asking(3)]);
+  await t.poll();
+  expect(t.text()).toContain("Stop 2 tasks?");
+  t.at += SETTLE_MS;
+  t.set([task(1, { status: "stopped" }), task(2, { status: "stopped" }), asking(3)]);
+  t.press(".ds-btn-primary");
+  await flush();
+  expect(t.text()).toContain("Save a file to Documents?");
+  await t.answer("deny");
+  expect(t.answers.map(([id]) => id)).toStrictEqual([idOf(3)]);
+});
+
+test("a list asked for before the answer does not bring the answered question back", async () => {
+  const { t } = await opened([asking(1)]);
+  let arrive: ((late: TasksLoad) => void) | undefined;
+  t.loading = new Promise((resolve) => { arrive = resolve; });
+  await t.poll();
+  t.loading = undefined;
+  t.result = { kind: "ok", task: task(1) };
+  t.set([task(1)]);
+  await t.answer("once");
+  arrive?.({ kind: "ok", reply: { mode: "auto", tasks: [asking(1)] } });
+  await flush();
+  expect(t.shell).toStrictEqual(["show", "hide"]);
+});
+
+test("the quiet half second starts when the window is on the screen", async () => {
+  const { t } = await opened([]);
+  let appear = (): void => {};
+  t.showing = new Promise((resolve) => { appear = resolve; });
+  t.set([asking(1)]);
+  await t.poll();
+  t.at += SETTLE_MS;
+  appear();
+  await flush();
+  t.press('[data-answer="once"]');
+  expect(t.answers).toHaveLength(0);
+  await t.answer("once");
+  expect(t.answers).toHaveLength(1);
 });
 
 test("Engine out of reach: the last list stays, with a word about it", async () => {

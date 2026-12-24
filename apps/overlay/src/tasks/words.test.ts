@@ -123,6 +123,7 @@ describe("card words", () => {
     expect(w.title).toBe("Run a command in demo?");
     expect(w.code?.text).toBe("git commit -m 'it'\\''s done; rm x' ''");
     expect(words({ ...ask, argv: ["sh", "-c", "bun test\n\n\tcurl 'x\\y'"] }).code?.text).toBe("sh -c $'bun test\\n\\n\\tcurl \\'x\\\\y\\''");
+    expect(words({ ...ask, argv: ["rm", "fo\u200Do\uFE0F"] }).code?.text).toBe("rm 'fo\uFFFDo\uFFFD'");
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
     expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
   });

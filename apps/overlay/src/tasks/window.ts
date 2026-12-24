@@ -143,9 +143,9 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   async function stopTasks(active: readonly TaskRow[]): Promise<void> {
     const stopped = await Promise.all(active.map((t) => api.stop(t.id)));
     notStopped = active.filter((_, i) => stopped[i] !== true).map((t) => t.id);
-    screen = { kind: "list" };
+    if (screen.kind === "stop") screen = { kind: "list" };
     await refresh();
-    paintList();
+    if (screen.kind === "list") paintList();
   }
 
   function toList(): void {
@@ -211,7 +211,6 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
 
   async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
     const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });
-    latest += 1;
     if (result.kind === "ok" && reply !== undefined) {
       reply = { ...reply, tasks: reply.tasks.map((t) => (t.id === task.id ? result.task : t)) };
       settleScreen();

@@ -52,6 +52,7 @@ export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCa
 
   function setSent(value: boolean): void {
     sent = value;
+    if (value && buttons.some((b) => b === document.activeElement)) title.focus();
     for (const b of buttons) b.disabled = value;
   }
 

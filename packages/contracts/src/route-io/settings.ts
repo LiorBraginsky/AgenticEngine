@@ -110,6 +110,7 @@ export interface ProviderEntry {
   logo?: string;
   endpoint?: { name: string; baseUrl: string; profile: string };
   suggestedModels: string[];
+  modelNames?: Record<string, string>;
   comingSoon?: boolean;
 }
 
@@ -181,8 +182,20 @@ export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
 export interface LocalModelsQuery { endpoint: string }
 
+export interface RemoteModelEntry {
+  id: string;
+  name: string;
+  free: boolean;
+  maker?: string;
+  contextTokens?: number;
+  inPrice?: number;
+  outPrice?: number;
+  images?: boolean;
+  created?: number;
+}
+
 export type RemoteModelsReply =
-  | { reachable: true; models: { id: string; name: string; free: boolean }[] }
+  | { reachable: true; models: RemoteModelEntry[] }
   | { reachable: false; reason: string };
 
 const objectish = z.union([z.null(), z.array(z.unknown()), z.looseObject({})]);

@@ -1,8 +1,16 @@
-import { test, expect } from "bun:test";
-import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import { afterEach, test, expect, jest, spyOn } from "bun:test";
+import { renderOnboarding as render, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
 import type { VoiceChoice } from "./language.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
+
+const opened: OnboardingHandle[] = [];
+afterEach(() => { for (const h of opened.splice(0)) h.destroy(); });
+const renderOnboarding: typeof render = (...args) => {
+  const h = render(...args);
+  opened.push(h);
+  return h;
+};
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");
@@ -100,13 +108,13 @@ test("main-way step (ONB-04): Talk and Type, each with its own shortcut; the pic
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "voice" });
 });
 
-test("with the defaults, picking Talk keeps PageUp for talk and ⌘⇧Space for the window", () => {
+test("with the defaults, picking Talk keeps ⌘⌃O for talk and ⌘⇧Space for the window", () => {
   const host = makeHost();
   let done: OnboardingResult | undefined;
   renderOnboarding(host, { ...init, usage: "keyboard" }, { onDone: (r) => { done = r; } });
   click(host, ".ob-next");
   click(host, '.ob-mode[data-usage="voice"]');
-  expect(ways(host)).toEqual([["voice", "PgUp"], ["keyboard", "⌘⇧Space"]]);
+  expect(ways(host)).toEqual([["voice", "⌘⌃O"], ["keyboard", "⌘⇧Space"]]);
   click(host, ".ob-skip");
   expect(done).toEqual({ pref: DEFAULT_PRESENCE, usage: "voice" });
 });
@@ -176,7 +184,7 @@ test("a shortcut recorded on a card stays on it when the pick changes, and so do
   click(plain, ".ob-next");
   click(plain, '.ob-mode[data-usage="voice"]');
   click(plain, '.ob-mode[data-usage="keyboard"]');
-  expect(ways(plain)).toEqual([["voice", "PgUp"], ["keyboard", "⌘⇧Space"]]);
+  expect(ways(plain)).toEqual([["voice", "⌘⌃O"], ["keyboard", "⌘⇧Space"]]);
 });
 
 test("review: a recorded shortcut that matches an old default never puts both on one key", () => {
@@ -385,7 +393,7 @@ test("the last step says what Start opens and which shortcut brings the main way
   click(talkHost, ".ob-next");
   click(talkHost, '.ob-mode[data-usage="voice"]');
   for (let i = 2; i < ONBOARDING_STEPS; i++) click(talkHost, ".ob-next");
-  expect(hint(talkHost)).toEqual(["voice", "PgUp"]);
+  expect(hint(talkHost)).toEqual(["voice", "⌘⌃O"]);
   expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
 
   const again = makeHost();
@@ -424,3 +432,45 @@ test("after destroy (onboarding closed early) a late settings or look change dra
   expect(host.innerHTML).toBe(before);
 });
 
+
+test("the orb on the first page goes idle, listening, working, two seconds each, round and round; leaving the page stops it", () => {
+  jest.useFakeTimers();
+  try {
+    const host = makeHost();
+    const h = renderOnboarding(host, init, { onDone: () => {} });
+    const orb = host.querySelector<HTMLElement>(".ob-hero .presence")!;
+    const seen = [orb.dataset["state"]];
+    for (let i = 0; i < 6; i++) {
+      jest.advanceTimersByTime(1_999);
+      expect(orb.dataset["state"]).toBe(seen.at(-1));
+      jest.advanceTimersByTime(1);
+      seen.push(orb.dataset["state"]);
+    }
+    expect(seen).toEqual(["idle", "listening", "working", "idle", "listening", "working", "idle"]);
+    click(host, ".ob-next");
+    expect(jest.getTimerCount()).toBe(0);
+    click(host, ".ob-back");
+    expect(host.querySelector<HTMLElement>(".ob-hero .presence")!.dataset["state"]).toBe("idle");
+    h.setPref({ mode: "voice-only", character: "bit" });
+    expect(jest.getTimerCount()).toBe(1);
+    h.destroy();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("with reduced motion the orb on the first page stays idle", () => {
+  jest.useFakeTimers();
+  const media = spyOn(window, "matchMedia").mockImplementation((query: string) => Object.assign(new window.EventTarget(), { matches: query.includes("reduced-motion"), media: query }) as unknown as MediaQueryList);
+  try {
+    const host = makeHost();
+    const h = renderOnboarding(host, init, { onDone: () => {} });
+    jest.advanceTimersByTime(10_000);
+    expect(host.querySelector<HTMLElement>(".ob-hero .presence")!.dataset["state"]).toBe("idle");
+    h.destroy();
+  } finally {
+    media.mockRestore();
+    jest.useRealTimers();
+  }
+});

@@ -3,16 +3,53 @@ import { withoutMemoryMarks } from "../providers/index.js";
 
 const LANGS = SpokenLang.options;
 
-const ALPHABET: Record<SpokenLang, string> = {
-  uk: "абвгґдеєжзиіїйклмнопрстуфхцчшщьюяʼ",
-  en: "abcdefghijklmnopqrstuvwxyz",
-  ru: "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+const ALPHABET: Record<SpokenLang, RegExp> = {
+  uk: /[абвгґдеєжзиіїйклмнопрстуфхцчшщьюяʼ]/u,
+  en: /[a-z]/u,
+  ru: /[абвгдеёжзийклмнопрстуфхцчшщъыьэюя]/u,
+  ar: /[\p{Script=Arabic}]/u,
+  bg: /[абвгдежзийклмнопрстуфхцчшщъьюя]/u,
+  bn: /[\p{Script=Bengali}]/u,
+  ca: /[a-zàçèéíïòóúü]/u,
+  cs: /[a-záčďéěíňóřšťúůýž]/u,
+  da: /[a-zæøåé]/u,
+  de: /[a-zäöüß]/u,
+  el: /[\p{Script=Greek}]/u,
+  es: /[a-záéíñóúü]/u,
+  fi: /[a-zäåö]/u,
+  fr: /[a-zàâæçèéêëîïôœùûüÿ]/u,
+  he: /[\p{Script=Hebrew}]/u,
+  hi: /[\p{Script=Devanagari}]/u,
+  hr: /[a-zčćđšž]/u,
+  hu: /[a-záéíóöőúüű]/u,
+  id: /[a-z]/u,
+  it: /[a-zàèéìîòóù]/u,
+  ja: /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]/u,
+  kk: /[аәбвгғдеёжзийкқлмнңоөпрстуұүфхһцчшщъыіьэюя]/u,
+  kn: /[\p{Script=Kannada}]/u,
+  ko: /[\p{Script=Hangul}]/u,
+  lt: /[a-ząčęėįšųūž]/u,
+  ms: /[a-z]/u,
+  nl: /[a-zéëïóöüèáíú]/u,
+  no: /[a-zæøåéòóô]/u,
+  pl: /[a-ząćęłńóśźż]/u,
+  pt: /[a-záâãàçéêíóôõúü]/u,
+  ro: /[a-zăâîșțşţ]/u,
+  sk: /[a-záäčďéíĺľňóôŕšťúýž]/u,
+  sl: /[a-zčšž]/u,
+  sv: /[a-zåäöé]/u,
+  ta: /[\p{Script=Tamil}]/u,
+  te: /[\p{Script=Telugu}]/u,
+  th: /[\p{Script=Thai}]/u,
+  tr: /[a-zçğıöşü]/u,
+  vi: /[a-zàáâãèéêìíòóôõùúýăđĩũơưạ-ỹ]/u,
+  zh: /[\p{Script=Han}]/u,
 };
 
-const letters = (text: string): string[] => text.toLowerCase().match(/\p{L}/gu) ?? [];
+const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export function readableBy(text: string, lang: SpokenLang): boolean {
-  return letters(text).some((c) => ALPHABET[lang].includes(c));
+  return letters(text).some((c) => ALPHABET[lang].test(c));
 }
 
 export function ownScriptText(sentence: string): string {
@@ -22,29 +59,70 @@ export function ownScriptText(sentence: string): string {
 
 type Scores = (text: string, opts: { only: string[] }) => { lang: string; accuracy: number }[];
 let scoresOf: Scores | undefined;
+let scored: ReadonlySet<string> = new Set();
 
 export async function loadLangStats(): Promise<void> {
   try {
-    scoresOf ??= (await import("tinyld")).detectAll;
+    if (scoresOf) return;
+    const stats = await import("tinyld");
+    scored = new Set(stats.supportedLanguages.map((l) => stats.toISO2(l)));
+    scoresOf = stats.detectAll;
   } catch (err) {
     console.warn(`[voice] language statistics did not load, going by alphabets alone: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 const CLEAR_LEAD = 0.5;
+const MAX_BORROWED = 1 / 3;
+const LONG_ENOUGH_WORDS = 12;
+const NEARLY_AS_LIKELY = 0.8;
 
 export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
   const part = ownScriptText(text);
   const own = letters(part);
   const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
-  const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].includes(c)));
-  const pool = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].includes(c)));
-  const settled = kept.find((l) => pool.includes(l)) ?? pool[0] ?? kept[0] ?? "en";
-  if (pool.length < 2 || !scoresOf) return settled;
-  const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
-  const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
-  const [best, next] = ranked;
-  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : settled;
+  const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].test(c)));
+  const base = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].test(c)));
+  const pool = LANGS.filter((l) => base.includes(l) || (kept.includes(l) && borrows(own, l)));
+  const fits = kept.filter((l) => pool.includes(l));
+  const ranked = rank(part, pool);
+  const scoreOf = (l: SpokenLang): number => ranked.find((r) => r.l === l)?.score ?? 0;
+  const plain = fits.find((l) => base.includes(l));
+  const first = fits[0];
+  const settled = (plain !== undefined && first !== undefined && scoreOf(plain) >= scoreOf(first) ? plain : first) ?? base[0] ?? kept[0] ?? "en";
+  const winner = clearWinner(ranked);
+  if (winner === undefined || fits.includes(winner)) return winner ?? settled;
+  if (restsOnOneWord(part, pool, winner, settled)) return settled;
+  return fits.find((l) => !scored.has(l) && base.includes(l)) ?? winner;
+}
+
+interface Ranked {
+  l: SpokenLang;
+  score: number;
+}
+
+function rank(text: string, pool: readonly SpokenLang[]): Ranked[] {
+  const scores = new Map(pool.length > 1 ? scoresOf?.(text, { only: [...pool] }).map((s) => [s.lang, s.accuracy]) : []);
+  return pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
+}
+
+function clearWinner([best, next]: readonly Ranked[]): SpokenLang | undefined {
+  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : undefined;
+}
+
+function borrows(own: readonly string[], lang: SpokenLang): boolean {
+  const foreign = own.filter((c) => !ALPHABET[lang].test(c));
+  return foreign.length <= own.length * MAX_BORROWED && ALPHABET[lang].test("a") && own.every((c) => /\p{Script=Latin}/u.test(c));
+}
+
+function restsOnOneWord(text: string, pool: readonly SpokenLang[], winner: SpokenLang, rival: SpokenLang): boolean {
+  const words = text.split(/\s+/u).filter((w) => letters(w).length > 0);
+  if (words.length > LONG_ENOUGH_WORDS) return false;
+  return words.some((_, i) => {
+    const left = rank(words.filter((_w, j) => j !== i).join(" "), pool);
+    const scoreOf = (l: SpokenLang): number => left.find((r) => r.l === l)?.score ?? 0;
+    return scoreOf(winner) < scoreOf(rival) * NEARLY_AS_LIKELY;
+  });
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;
@@ -68,7 +146,7 @@ export function speakableText(raw: string): string {
 
 export function splitSentences(text: string): string[] {
   return text
-    .split(/(?<=[.!?…])\s+/u)
+    .split(/(?<=[.!?…؟।])\s+|(?<=[。！？])\s*/u)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }

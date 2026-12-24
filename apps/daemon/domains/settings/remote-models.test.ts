@@ -16,7 +16,7 @@ test("only a server the catalogue names over https is asked, for its tool-callin
       ],
     });
   });
-  expect(r).toEqual({ reachable: true, models: [{ id: "a/one", name: "One", free: true }, { id: "b/two", name: "b/two", free: false }] });
+  expect(r).toEqual({ reachable: true, models: [{ id: "a/one", name: "One", free: true, inPrice: 0, outPrice: 0 }, { id: "b/two", name: "b/two", free: false, inPrice: 1, outPrice: 2 }] });
   expect(seen[0]!.url).toBe("https://openrouter.ai/api/v1/models?supported_parameters=tools");
   expect(new Headers(seen[0]!.init?.headers).get("authorization")).toBeNull();
   expect(seen[0]!.init?.redirect).toBe("error");
@@ -34,4 +34,25 @@ test("any other name is refused without a request; a broken reply is reported", 
   expect(asked).toBe(0);
   expect(await listRemoteModels("openrouter", async () => json({ data: "x" }))).toEqual({ reachable: false, reason: "bad_reply" });
   expect(await listRemoteModels("openrouter", async () => json({}, 500))).toEqual({ reachable: false, reason: "unreachable" });
+});
+
+test("what the list needs to be searched and filtered comes along; a model that can't chat live is left out", async () => {
+  const r = await listRemoteModels("openrouter", async () =>
+    json({
+      data: [
+        { id: "a/big", name: "Lab A: Big: the second", pricing: { prompt: "0.000002", completion: "0.00001" }, context_length: 1_000_000, created: 1_790_000_000, architecture: { input_modalities: ["text", "image"] }, endpoints: ["/api/v1/chat/completions", "/api/v1/responses"] },
+        { id: "a/big:batch", name: "Lab A: Big (batch)", endpoints: ["/api/v1/batches"] },
+        { id: "a/auto", name: "Auto", pricing: { prompt: "-1", completion: "-1" }, context_length: null, architecture: { input_modalities: ["text"] }, endpoints: [] },
+        { id: "a/odd", name: "Odd", context_length: "many", created: "today", architecture: 7, endpoints: "none" },
+      ],
+    }),
+  );
+  expect(r).toEqual({
+    reachable: true,
+    models: [
+      { id: "a/big", name: "Big: the second", maker: "Lab A", free: false, inPrice: 2, outPrice: 10, contextTokens: 1_000_000, created: 1_790_000_000, images: true },
+      { id: "a/auto", name: "Auto", free: false },
+      { id: "a/odd", name: "Odd", free: false },
+    ],
+  });
 });

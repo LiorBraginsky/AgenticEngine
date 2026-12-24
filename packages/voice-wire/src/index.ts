@@ -10,9 +10,15 @@ export const MIC_SAMPLE_RATE = 16_000;
 export const SPEECH_SAMPLE_RATE = 24_000;
 export const VOICE_WS_PATH = "/voice";
 
-export const ReplyLang = z.enum(["auto", "uk", "en", "ru"]);
+const SPOKEN_LANGS = [
+  "uk", "en", "ru", "ar", "bg", "bn", "ca", "cs", "da", "de",
+  "el", "es", "fi", "fr", "he", "hi", "hr", "hu", "id", "it",
+  "ja", "kk", "kn", "ko", "lt", "ms", "nl", "no", "pl", "pt",
+  "ro", "sk", "sl", "sv", "ta", "te", "th", "tr", "vi", "zh",
+] as const;
+export const ReplyLang = z.enum(["auto", ...SPOKEN_LANGS]);
 export type ReplyLang = z.infer<typeof ReplyLang>;
-export const SpokenLang = z.enum(["uk", "en", "ru"]);
+export const SpokenLang = z.enum(SPOKEN_LANGS);
 export type SpokenLang = z.infer<typeof SpokenLang>;
 
 export const VoiceState = z.enum([

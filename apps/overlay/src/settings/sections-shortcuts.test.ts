@@ -89,14 +89,14 @@ test("a changed shortcut offers a reset to its default", () => {
   const m = mount(s);
   expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
   m.host.querySelector<HTMLButtonElement>("[data-hotkey-reset=voice]")!.click();
-  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("PageUp");
+  expect(m.edits.at(-1)?.hotkeys?.voice).toBe("CommandOrControl+Control+O");
 });
 
 test("an older engine without hotkeys shows the defaults; the app's note is shown", () => {
   const s = sampleView().settings;
   delete s.hotkeys;
   const m = mount(s, { voice: "Another app uses ⌥⇧Space." });
-  expect(m.button("voice").textContent).toBe("PgUp");
+  expect(m.button("voice").textContent).toBe("⌘⌃O");
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
 
@@ -115,7 +115,7 @@ test("review: with shortcuts swapped by an older version, no reset puts both sho
   expect(m.host.querySelector("[data-hotkey-reset=voice]")).not.toBeNull();
 });
 
-test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {
+test("with voice off, the voice shortcut says it is off (the shell does not take its keys from other apps)", () => {
   const draft = { ...sampleView().settings, usage: "both" as const };
   draft.voice = { ...draft.voice, enabled: false };
   const m = mount(draft);

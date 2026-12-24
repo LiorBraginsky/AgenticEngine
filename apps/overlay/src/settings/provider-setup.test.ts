@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
-import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, currentChoice, mountProviderSetup, rolesFor, type ProviderSetup, type SetupResult } from "./provider-setup.js";
+import { CHATGPT_SIGN_IN, LOCAL_SUGGESTED_PULL, currentChoice, mountProviderSetup, rolesFor, setupOptions, type ProviderSetup, type SetupResult } from "./provider-setup.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 interface Req { method: string; path: string; body: unknown; auth: string | null }
@@ -54,6 +54,9 @@ const click = async (sel: string) => {
   await flush();
 };
 
+const rows = (): string[] => [...host.querySelectorAll<HTMLElement>(".ml-row")].map((r) => r.dataset["model"] ?? "");
+const pickRow = (id: string): Promise<void> => click(`.ml-row[data-model="${id}"]`);
+
 test("first screen offers local, Claude, OpenAI, another server; ChatGPT sign-in is disabled while the engine marks it coming soon", async () => {
   const e = fakeEngine();
   mount(e.api);
@@ -96,9 +99,8 @@ test("local: lists pulled models; using one points every role at it and turns th
   const done = mount(e.api);
   await click('[data-choice="local"]');
   expect(e.reqs.some((r) => r.path === "/settings/local-models?endpoint=ollama" && r.auth === "Bearer TOK")).toBe(true);
-  const pick = host.querySelector<HTMLSelectElement>('[name="local-model"]')!;
-  expect([...pick.options].map((o) => o.value)).toEqual(["llama3.2:3b", "qwen3:8b"]);
-  pick.value = "qwen3:8b";
+  expect(rows()).toEqual(["llama3.2:3b@ollama", "qwen3:8b@ollama"]);
+  await pickRow("qwen3:8b@ollama");
   await click('[data-action="use-local"]');
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
   expect(put.agent).toBe("llm");
@@ -114,7 +116,7 @@ test("local: if the engine reports the change is not in use yet, the card says h
   const e = fakeEngine({ restartRequired: true });
   mount(e.api);
   await click('[data-choice="local"]');
-  host.querySelector<HTMLSelectElement>('[name="local-model"]')!.value = "qwen3:8b";
+  await pickRow("qwen3:8b@ollama");
   await click('[data-action="use-local"]');
   expect(host.querySelector('[data-note="live"]')).toBeNull();
   expect(host.textContent).toContain("quit it from the menu bar icon and open it again");
@@ -225,7 +227,7 @@ test("model ids that cannot form a ref are not offered", async () => {
   const e = fakeEngine({ local: () => json(200, { reachable: true, models: ["ok:1b", "bad@x", "has space"] }) });
   mount(e.api);
   await click('[data-choice="local"]');
-  expect([...host.querySelectorAll<HTMLOptionElement>('[name="local-model"] option')].map((o) => o.value)).toEqual(["ok:1b"]);
+  expect(rows()).toEqual(["ok:1b@ollama"]);
 });
 
 test("when every local model name is unusable, the card says so instead of suggesting a pull", async () => {
@@ -572,7 +574,7 @@ test("local: asks every server on this Mac; a model from LM Studio saves its ser
     "/settings/local-models?endpoint=ollama",
   ]);
   expect(host.querySelector(".hint")?.textContent).toBe("LM Studio is running. Pick a model; Engine uses it for everything.");
-  expect(host.querySelector("optgroup")).toBeNull();
+  expect(host.querySelector(".ml-facts")).toBeNull();
   await click('[data-action="use-local"]');
   const s = e.current().settings;
   expect(s.endpoints["lmstudio"]).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" });
@@ -582,15 +584,14 @@ test("local: asks every server on this Mac; a model from LM Studio saves its ser
   expect(currentChoice(s, [], twoServers().catalog.localServers)).toBe("local");
 });
 
-test("local: models on two servers are grouped by server, and the pick keeps its server", async () => {
+test("local: models on two servers name their server, and the pick keeps its server", async () => {
   const e = perServer(twoServers(), { ollama: { reachable: true, models: ["gemma:4b"] }, lmstudio: { reachable: true, models: ["qwen-7b"] } });
   mount(e.api);
   await flush();
   await click('[data-choice="local"]');
-  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Ollama", "LM Studio"]);
+  expect([...host.querySelectorAll(".ml-row")].map((r) => [r.querySelector(".ml-name")?.textContent, r.querySelector(".ml-facts")?.textContent])).toEqual([["gemma:4b", "Ollama"], ["qwen-7b", "LM Studio"]]);
   expect(host.querySelector(".hint")?.textContent).toBe("Ollama and LM Studio are running. Pick a model; Engine uses it for everything.");
-  const pick = host.querySelector<HTMLSelectElement>('[name="local-model"]')!;
-  pick.value = "qwen-7b";
+  await pickRow("qwen-7b@lmstudio");
   await click('[data-action="use-local"]');
   expect(e.current().settings.models.brain).toBe("openai-compat:qwen-7b@lmstudio");
 });
@@ -696,8 +697,8 @@ test("remote server: after the key, its tool models are offered, suggested first
   const e = remoteEngine(remoteList);
   await keyFor(e);
   expect(e.reqs.some((r) => r.path === "/settings/remote-models?endpoint=router")).toBe(true);
-  expect([...host.querySelectorAll("optgroup")].map((g) => g.getAttribute("label"))).toEqual(["Suggested", "All with tools"]);
-  expect([...host.querySelectorAll<HTMLOptionElement>('[name="remote-model"] option')].map((o) => o.value)).toEqual(["lab/big", "lab/small", "other/free-one"]);
+  expect([...host.querySelectorAll(".ml-group")].map((g) => g.textContent)).toEqual(["Suggested", "All models · 1"]);
+  expect(rows()).toEqual(["lab/big", "lab/small", "other/free-one"]);
   expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(true);
   await click('[data-action="use-remote"]');
   await flush();
@@ -709,9 +710,7 @@ test("remote server: after the key, its tool models are offered, suggested first
 test("remote server: another model gets tools only with the switch on, after the warning; a free one says it may keep data", async () => {
   const e = remoteEngine(remoteList);
   await keyFor(e);
-  const pick = host.querySelector<HTMLSelectElement>('[name="remote-model"]')!;
-  pick.value = "other/free-one";
-  pick.dispatchEvent(new window.Event("change") as unknown as Event);
+  await pickRow("other/free-one");
   expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(false);
   expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(true);
   expect(host.querySelector<HTMLElement>('[data-note="free"]')!.hidden).toBe(false);
@@ -729,9 +728,7 @@ test("remote server: another model gets tools only with the switch on, after the
 test("remote server: another model gets no tools while the switch is off", async () => {
   const e = remoteEngine(remoteList);
   await keyFor(e);
-  const pick = host.querySelector<HTMLSelectElement>('[name="remote-model"]')!;
-  pick.value = "other/free-one";
-  pick.dispatchEvent(new window.Event("change") as unknown as Event);
+  await pickRow("other/free-one");
   expect(host.querySelector<HTMLInputElement>('[name="remote-tools"]')!.checked).toBe(false);
   await click('[data-action="use-remote"]');
   await flush();
@@ -744,4 +741,42 @@ test("remote server: when its list can't be had, the first suggestion is used", 
   const e = remoteEngine({ reachable: false, reason: "unreachable" });
   await keyFor(e);
   expect(e.current().settings.models.brain).toBe("openai-compat:lab/big@router");
+});
+
+test("remote server: a model that could not be saved stays picked in the list, with the reason under it", async () => {
+  const e = remoteEngine(remoteList);
+  await keyFor(e);
+  const base = e.api.fetchFn;
+  e.api.fetchFn = (url, init) => (init?.method === "PUT" ? Promise.resolve(json(400, { error: "invalid", issues: ["models.brain: bad"] })) : base(url, init));
+  setup!.destroy();
+  setup = mountProviderSetup(host, { api: e.api, embedded: true });
+  await flush();
+  const v = e.current();
+  v.status.keys = [...v.status.keys, { name: "ROUTER_KEY", label: "Router", provider: "compat:router", setCommand: "", state: "present" }];
+  setup.refresh();
+  await flush();
+  setup.open("compat:router");
+  await flush();
+  await pickRow("other/free-one");
+  expect(setup.submit()).toBe(true);
+  await flush();
+  expect(host.querySelector('[data-note="failed"]')?.textContent).toBe("models.brain: bad");
+  expect(host.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')?.dataset["model"]).toBe("other/free-one");
+  expect(setup.canSubmit()).toBe(true);
+});
+
+test("a provider whose key was never given is not in use, though the settings start out naming it", async () => {
+  const v = sampleView();
+  v.settings.models = { brain: null, fast: null, memory: null };
+  v.status.keys = v.status.keys.map((k) => ({ ...k, state: "missing" as const }));
+  expect(setupOptions(v).filter((o) => o.inUse)).toEqual([]);
+  mount(fakeEngine({ view: v }).api);
+  await flush();
+  expect(host.querySelector('[aria-current="true"]')).toBeNull();
+});
+
+test("rolesFor: a model picked for Claude is saved by name; its first suggestion stays the default", () => {
+  const providers = sampleView().catalog.providers.map((p) => (p.vendor === "anthropic" ? { ...p, suggestedModels: ["c-1", "c-2"] } : p));
+  expect(rolesFor("anthropic", providers, "c-2")).toEqual({ brain: "anthropic:c-2", fast: "anthropic:c-2", memory: null });
+  expect(rolesFor("anthropic", providers, "c-1")).toEqual({ brain: null, fast: null, memory: null });
 });

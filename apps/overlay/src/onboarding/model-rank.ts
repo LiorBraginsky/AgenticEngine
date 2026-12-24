@@ -8,7 +8,10 @@ export function tunedCount(m: VoiceModel, languages: readonly VoiceLanguage[]): 
 
 export const isForOthers = (m: VoiceModel, languages: readonly VoiceLanguage[]): boolean => m.fineTune === true && tunedCount(m, languages) === 0;
 
-export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean => m.languages.length === 1 && m.languages[0] === lang;
+export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
+  (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
+
+export const unheard = (m: VoiceModel, languages: readonly VoiceLanguage[]): VoiceLanguage[] => languages.filter((l) => !m.languages.includes(l));
 
 function byScores(models: readonly VoiceModel[], scores: (m: VoiceModel) => number[]): VoiceModel[] {
   return models
@@ -26,9 +29,9 @@ function byScores(models: readonly VoiceModel[], scores: (m: VoiceModel) => numb
 export function rankFor(models: readonly VoiceModel[], key: RowKey, languages: readonly VoiceLanguage[]): VoiceModel[] {
   if (key === "stt") {
     return byScores(models.filter((m) => m.stage === "stt"), (m) => [
+      -unheard(m, languages).length,
       tunedCount(m, languages),
       isForOthers(m, languages) ? 0 : 1,
-      languages.every((l) => m.languages.includes(l)) ? 1 : 0,
       m.isDefault ? 1 : 0,
     ]);
   }
@@ -50,5 +53,7 @@ export function betterListening(models: readonly VoiceModel[], languages: readon
   const best = rankFor(models, "stt", languages)[0];
   if (best === undefined || best.id === current) return undefined;
   const used = models.find((m) => m.id === current);
-  return tunedCount(best, languages) > (used === undefined ? 0 : tunedCount(used, languages)) ? best : undefined;
+  if (used === undefined) return tunedCount(best, languages) > 0 ? best : undefined;
+  const hearsMore = unheard(used, languages).length - unheard(best, languages).length;
+  return hearsMore > 0 || (hearsMore === 0 && tunedCount(best, languages) > tunedCount(used, languages)) ? best : undefined;
 }

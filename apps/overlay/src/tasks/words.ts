@@ -1,0 +1,199 @@
+import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskRow } from "@agentic/contracts";
+
+const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const HIDDEN_IN_TEXT = /(?![\n\t\u200D\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const VISIBLE = "\uFFFD";
+
+export const nameText = (s: string): string => s.replace(HIDDEN_IN_NAME, VISIBLE);
+export const blockText = (s: string): string => s.replace(HIDDEN_IN_TEXT, VISIBLE);
+export const lineText = (s: string): string => blockText(s.replace(/\s+/gu, " ").trim());
+
+export function agoText(at: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+export function costText({ usd, unknownCalls }: TaskRow["cost"], ended: boolean): string | undefined {
+  if (usd === null) return "cost unknown";
+  if (usd === 0) return unknownCalls > 0 ? "cost unknown" : undefined;
+  const known = `${usd < 0.01 ? "less than $0.01" : `about $${usd.toFixed(2)}`}${ended ? "" : " so far"}`;
+  return unknownCalls > 0 ? `${known}, plus ${unknownCalls} with unknown cost` : known;
+}
+
+const baseName = (path: string): string => nameText(path.replace(/\/+$/, "").split("/").at(-1) || path);
+const parentOf = (path: string): string => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/";
+const inHome = (folder: string): boolean => /^\/Users\/(?!Shared\/)[^/]+\/[^/]+\/?$/.test(folder);
+const placeOf = (folder: string): string[] => (inHome(folder) ? [] : [`In ${nameText(parentOf(folder))}`]);
+
+function toolName(tool: string, connector: string): string {
+  const words = nameText(tool).replace(/[_-]+/g, " ").trim();
+  const prefix = `${connector.toLowerCase()} `;
+  const own = words.toLowerCase().startsWith(prefix) ? words.slice(prefix.length) : words;
+  return own.charAt(0).toUpperCase() + own.slice(1);
+}
+
+const CHANGES = { create: "Create", change: "Change", delete: "Delete" } as const;
+
+const SAFE_WORD = /^[\w@%+=:,./-]+$/;
+const ESCAPES: Readonly<Record<string, string>> = { "\n": "\\n", "\t": "\\t", "'": "\\'", "\\": "\\\\" };
+
+function wordText(word: string): string {
+  if (SAFE_WORD.test(word)) return word;
+  return /[\n\t]/.test(word) ? `$'${word.replace(/[\n\t'\\]/g, (c) => ESCAPES[c] ?? c)}'` : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+const commandText = (argv: readonly string[]): string => argv.map(wordText).join(" ");
+
+function wants(ask: TaskAsk): string {
+  switch (ask.kind) {
+    case "start": return ask.starts === "task" ? "Wants to start" : "Wants to pass on a message";
+    case "file": return "Wants to save a file";
+    case "folder": return `Wants to work in ${baseName(ask.path)}`;
+    case "internet": return "Wants to use the internet";
+    case "connector": return `Wants to use ${nameText(ask.connector)}`;
+    case "change": return `Wants to ${CHANGES[ask.action].toLowerCase()} a file`;
+    case "command": return "Wants to run a command";
+  }
+}
+
+const FAILED: Readonly<Record<TaskFailure, string>> = {
+  key: "your AI key was refused",
+  credit: "your account needs credit",
+  model: "this AI gave no answer Engine could use",
+  context: "it got too long for this AI",
+  crashing: "the same step kept failing",
+  connection: "its AI is no longer connected",
+};
+
+const MAX_TARGET = 60;
+
+function doingText(doing: TaskRow["doing"]): string {
+  if (doing === null) return "Working";
+  const target = doing.target === null ? "" : lineText(doing.target).slice(0, MAX_TARGET);
+  switch (doing.tool) {
+    case "web_search": return target ? `Searching for ${target}` : "Searching";
+    case "read_page":
+    case "read_file": return target ? `Reading ${target}` : "Reading";
+    case "list_files": return target ? `Looking in ${target}` : "Looking at files";
+    case "write_file": return target ? `Saving ${target}` : "Saving a file";
+    case "run_command": return "Running a command";
+    case "read_result": return "Working";
+    default: return `Using ${toolName(doing.tool, "")}`;
+  }
+}
+
+export function lineOf(task: TaskRow): string {
+  const withCost = (words: string, ended: boolean): string => [words, costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
+  switch (task.status) {
+    case "waiting": return withCost(task.card === null ? "Waiting for you" : wants(task.card.ask), false);
+    case "failed": return `Didn't finish: ${task.reason === null ? "something went wrong" : FAILED[task.reason]}`;
+    case "done": return withCost("Ready", true);
+    case "stopped": return withCost("Stopped", true);
+    case "working":
+      if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
+      if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
+      return withCost(task.retryAt === null ? doingText(task.doing) : "Paused: trying again soon", false);
+  }
+}
+
+interface ShownText {
+  text: string;
+  truncated: boolean;
+}
+
+export interface CardWords {
+  title: string;
+  lines: string[];
+  code?: ShownText;
+  folded?: ShownText;
+  forTask: boolean;
+  notes: string[];
+}
+
+const OTHERS_SEE = "Others may see files saved here.";
+
+export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
+  const always = answers.includes("always");
+  switch (ask.kind) {
+    case "start":
+      return {
+        title: ask.starts === "task" ? "Do this in the background?" : "Add this to the task?",
+        lines: ask.folder === null ? [] : [`In ${nameText(ask.folder)}`],
+        code: { text: blockText(ask.text), truncated: false },
+        forTask: ask.starts === "message",
+        notes: ["This came up after Engine read a web page or mail, so please check it."],
+      };
+    case "file": {
+      const folder = parentOf(ask.path);
+      return {
+        title: `Save a file to ${baseName(folder)}?`,
+        lines: [baseName(ask.path), ...placeOf(folder), ...(ask.exists ? ["This file is already there. Its text will be replaced."] : [])],
+        folded: { text: blockText(ask.content.text), truncated: ask.content.truncated },
+        forTask: true,
+        notes: [
+          ...(ask.cloud ? [OTHERS_SEE] : []),
+          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there, without asking.`] : []),
+        ],
+      };
+    }
+    case "folder":
+      return {
+        title: `Let this task work in ${baseName(ask.path)}?`,
+        lines: placeOf(ask.path),
+        forTask: true,
+        notes: [
+          "It can read, change and delete anything there and run commands. Engine keeps no copy.",
+          ...(mode === "manual" ? ["In Manual, each change and command still asks."] : []),
+          ...(ask.cloud ? [OTHERS_SEE] : []),
+        ],
+      };
+    case "internet":
+      return {
+        title: `Let commands in ${baseName(ask.folder)} use the internet?`,
+        lines: placeOf(ask.folder),
+        forTask: true,
+        notes: ["They could send this folder’s contents anywhere.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
+      };
+    case "connector":
+      return {
+        title: `${toolName(ask.tool, ask.connector)} in ${nameText(ask.connector)}?`,
+        lines: [],
+        code: { text: blockText(ask.input.text), truncated: ask.input.truncated },
+        forTask: true,
+        notes: always ? ["“Always allow” lets tasks use this tool without asking."] : [],
+      };
+    case "change":
+      return {
+        title: `${CHANGES[ask.action]} a file in ${baseName(ask.folder)}?`,
+        lines: [nameText(ask.path.startsWith(`${ask.folder}/`) ? ask.path.slice(ask.folder.length + 1) : ask.path), ...placeOf(ask.folder)],
+        code: { text: blockText(ask.diff.text), truncated: ask.diff.truncated },
+        forTask: true,
+        notes: [],
+      };
+    case "command":
+      return {
+        title: `Run a command in ${baseName(ask.folder)}?`,
+        lines: [...placeOf(ask.folder), ...(ask.cwd === ask.folder ? [] : [`Runs in ${nameText(ask.cwd)}`])],
+        code: { text: blockText(commandText(ask.argv)), truncated: false },
+        forTask: true,
+        notes: ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : [],
+      };
+  }
+}
+
+const ORDER: readonly TaskAnswer[] = ["deny", "always", "task", "once"];
+const LABELS: Readonly<Record<TaskAnswer, string>> = { deny: "Deny", always: "Always allow", task: "Allow for this task", once: "Allow once" };
+
+export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { answer: TaskAnswer; label: string }[] {
+  const label = (answer: TaskAnswer): string => {
+    if (ask.kind === "start") {
+      const verb = ask.starts === "task" ? "start" : "add";
+      return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
+    }
+    if (ask.kind === "internet" && answer !== "deny") return "Allow";
+    return LABELS[answer];
+  };
+  return ORDER.filter((a) => answers.includes(a)).map((answer) => ({ answer, label: label(answer) }));
+}

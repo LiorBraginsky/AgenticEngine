@@ -1,0 +1,88 @@
+import type { TaskAnswer, TaskCard, TaskMode, TaskRow } from "@agentic/contracts";
+import { button, el } from "../ui/ds.js";
+import { answerButtons, cardWords, lineText } from "./words.js";
+
+export const SETTLE_MS = 500;
+
+export interface TaskCardView {
+  el: HTMLElement;
+  foot: HTMLElement;
+  title: HTMLElement;
+  settle(): void;
+  say(text: string): void;
+  release(): void;
+}
+
+export interface TaskCardOptions {
+  task: TaskRow;
+  card: TaskCard;
+  mode: TaskMode;
+  note?: string;
+  now(): number;
+  onAnswer(answer: TaskAnswer): void;
+}
+
+const TRUNCATED = "Only the beginning is shown.";
+
+function exactText({ text, truncated }: { text: string; truncated: boolean }): Node[] {
+  return [el("pre", "tk-code", [text]), ...(truncated ? [el("p", "tk-note", [TRUNCATED])] : [])];
+}
+
+export function renderTaskCard({ task, card, mode, note, now, onAnswer }: TaskCardOptions): TaskCardView {
+  const words = cardWords(card.ask, card.answers, mode);
+  let shownAt = now();
+  let sent = false;
+
+  const said = el("p", "tk-said", [note ?? ""]);
+  said.setAttribute("role", "status");
+  said.hidden = note === undefined;
+
+  const buttons = answerButtons(card.ask, card.answers).map(({ answer, label }, i, all) => {
+    const b = button(label, {
+      ...(i === all.length - 1 && answer !== "deny" ? { kind: "primary" as const } : {}),
+      onClick: () => {
+        if (sent || now() - shownAt < SETTLE_MS) return;
+        setSent(true);
+        onAnswer(answer);
+      },
+    });
+    b.dataset["answer"] = answer;
+    return b;
+  });
+
+  function setSent(value: boolean): void {
+    sent = value;
+    for (const b of buttons) b.disabled = value;
+  }
+
+  const fold = el("summary", undefined, ["Show the text"]);
+  fold.dataset["noDrag"] = "";
+  const title = el("h2", "tk-title", [words.title]);
+  title.id = "tk-card-title";
+  title.tabIndex = -1;
+  const root = el("section", "tk-ask", [
+    title,
+    ...words.lines.map((line) => el("p", "tk-line", [line])),
+    ...(words.code ? exactText(words.code) : []),
+    words.folded ? el("details", "tk-folded", [fold, ...exactText(words.folded)]) : null,
+    words.forTask ? el("p", "tk-note tk-for", [`For: ${lineText(task.title)}`]) : null,
+    ...words.notes.map((line) => el("p", "tk-note", [line])),
+  ]);
+  const foot = el("div", "tk-answer", [said, el("div", "tk-buttons", buttons)]);
+  root.setAttribute("aria-labelledby", title.id);
+
+  return {
+    el: root,
+    foot,
+    title,
+    settle: () => { shownAt = now(); },
+    say: (text) => {
+      said.textContent = text;
+      said.hidden = false;
+    },
+    release: () => {
+      setSent(false);
+      shownAt = now();
+    },
+  };
+}

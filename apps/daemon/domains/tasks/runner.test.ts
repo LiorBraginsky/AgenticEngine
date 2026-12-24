@@ -152,6 +152,7 @@ test.each([
   ["a call written after some words", text('I will read it now.\n```json\n{"name":"read","arguments":{}}\n```\n'), "as text"],
   ["a tagged call", text('Let me look.\n<tool_call>\n{"name":"read"}\n</tool_call>'), "as text"],
   ["a tagged call inside a sentence", text('I will read it. <tool_call>{"name":"read"}</tool_call>'), "as text"],
+  ["an answer that is only a tagged call of a tool that is not there", text('<tool_call>\n{"name":"made_up"}\n</tool_call>'), "as text"],
   ["a call written as text", text('```json\n{"name":"read","arguments":{}}\n```'), "as text"],
   ["a cut off tool call", [...call("read").slice(0, 1), { type: "done", stopReason: "max_tokens", usage }] as ModelEvent[], "cut off"],
 ])("an answer that is %s does not end the task; the model hears why and three in a row fail it", async (_name, bad, note) => {
@@ -548,6 +549,39 @@ test("a denied message neither replaces the final answer nor hides what the pers
   goOn.open();
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "two" });
   expect(t.requests[1]!.messages.at(-1)).toEqual({ role: "user", content: "more" });
+});
+
+test("a message does not start a task whose start the person denied", () => {
+  const t = setup([]);
+  const { id } = t.store.create({ threadId: "th", title: "T" }, { text: "b" }, t.clock());
+  t.db.query("UPDATE task_steps SET answer = 'deny' WHERE n = 1").run();
+  t.runner.stop(id);
+  expect(t.runner.message(id, { text: "do it" })).toBe(false);
+  expect(t.store.task(id)!.status).toBe("stopped");
+});
+
+test("a new message to a stopped task cancels an action that was allowed but had not begun", async () => {
+  const connecting = gate();
+  let sent = 0;
+  let slow = false;
+  const send = asking(() => Promise.resolve({ text: `${++sent}` }));
+  const tools = (_task: Task, signal: AbortSignal): readonly TaskTool[] | Promise<readonly TaskTool[]> => {
+    if (!slow) return [send];
+    slow = false;
+    connecting.open();
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve([]), { once: true }));
+  };
+  const t = setup([call("read"), text("ok")], { tools });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("waiting");
+  slow = true;
+  t.answer(id, 3, "once");
+  await connecting.opened;
+  t.runner.stop(id);
+  t.runner.message(id, { text: "do not send it" });
+  expect((await t.settled(id)).status).toBe("done");
+  expect(sent).toBe(0);
+  expect(t.output(id, 3)).toStartWith("Not run");
 });
 
 test("a new message to a stopped task cancels the actions that had not begun; Continue alone runs them", async () => {

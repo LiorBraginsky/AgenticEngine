@@ -572,12 +572,10 @@ proactive.start();
 
 async function openPaletteForCard(): Promise<boolean> {
   if (quick?.isPill === true) return false;
+  quick?.summon();
   hiddenAt = 0;
-  try {
-    await invoke("open_window", { label: "main" });
-  } catch {
-    return false;
-  }
+  const opened = await invoke("open_window", { label: "main" }).then(() => true, () => false);
+  if (!opened) return false;
   paletteVisible = true;
   cornerOrb.show();
   return true;

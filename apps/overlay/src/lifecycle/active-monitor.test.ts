@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { activeMonitor, monitorAtCursor } from "./active-monitor.js";
+import { activeMonitor, monitorAtCursor, pointerYReader } from "./active-monitor.js";
 
 type Internals = { invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> };
 const g = (globalThis as unknown as { window: { __TAURI_INTERNALS__?: Internals } }).window;
@@ -38,4 +38,11 @@ test("no pointer monitor: the window's own monitor; nothing at all: null", async
   expect((await activeMonitor())?.name).toBe("mac");
   shell({ "plugin:window|cursor_position": { x: 1, y: 1 }, "plugin:window|available_monitors": [], "plugin:window|current_monitor": new Error("no") });
   expect(await activeMonitor()).toBeNull();
+});
+
+test("the pointer's height is in points on every monitor; no shell: null", async () => {
+  shell({ "plugin:window|cursor_position": { x: 5000, y: 1200 }, "plugin:window|primary_monitor": MAC });
+  expect(await pointerYReader()()).toBe(600);
+  shell({ "plugin:window|cursor_position": new Error("no"), "plugin:window|primary_monitor": MAC });
+  expect(await pointerYReader()()).toBeNull();
 });

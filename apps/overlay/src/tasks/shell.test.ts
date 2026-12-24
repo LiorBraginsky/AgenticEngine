@@ -73,3 +73,27 @@ test("the window may only show, hide, size and place itself", () => {
     "core:window:allow-show",
   ]);
 });
+
+test("an open window that grows stays on its monitor when the pointer is on another one", async () => {
+  const at: string[] = [];
+  let content = 200;
+  let pointerLeft = 0;
+  const windowLeft = 0;
+  const done = async (): Promise<void> => {};
+  const s = createTasksShell({
+    show: done, hide: done, setFocusable: done, setSize: done,
+    setPosition: async (x, y) => { at.push(`${x} ${y}`); },
+    position: async () => ({ x: 0, y: 0 }),
+    measure: () => ({ content, screen: 900 }),
+    area: async (of) => ({ left: of === "pointer" ? pointerLeft : windowLeft, top: 25, width: 1440, height: 875 }),
+  });
+  await s.show();
+  at.length = 0;
+  pointerLeft = 1440;
+  content = 300;
+  s.fit();
+  await s.hide();
+  expect(at).toEqual(["1044 588"]);
+  await s.show();
+  expect(at.at(-1)).toBe("2484 588");
+});

@@ -34,8 +34,8 @@ export function createTasksShell(win: TasksWindowHandle): FittedShell {
   let movedByHand = false;
   let bottomEdge: number | undefined;
 
-  async function toCorner(): Promise<void> {
-    const area = await win.area("pointer");
+  async function toCorner(of: "pointer" | "window"): Promise<void> {
+    const area = await win.area(of);
     if (area === null) return;
     await win.setPosition(Math.round(area.left + area.width - TASKS_WIDTH - MARGIN), Math.round(area.top + area.height - height - MARGIN));
   }
@@ -55,7 +55,7 @@ export function createTasksShell(win: TasksWindowHandle): FittedShell {
     if (movedByHand) await growFromBottomEdge(next);
     else await win.setSize(TASKS_WIDTH, next);
     height = next;
-    if (!movedByHand) await toCorner();
+    if (!movedByHand) await toCorner("window");
   }
 
   return {
@@ -63,7 +63,7 @@ export function createTasksShell(win: TasksWindowHandle): FittedShell {
       movedByHand = false;
       await win.setFocusable(false);
       await resize();
-      await toCorner();
+      await toCorner("pointer");
       await win.show();
       await win.setFocusable(true);
     }),

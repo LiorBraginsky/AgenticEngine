@@ -33,6 +33,7 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
     }
     let label = label_for(&task).ok_or("unknown task")?;
     if let Some(win) = app.get_webview_window(&label) {
+        crate::center_on_pointer_monitor(&win, true);
         let _ = win.show();
         let _ = win.set_focus();
         return Ok(());

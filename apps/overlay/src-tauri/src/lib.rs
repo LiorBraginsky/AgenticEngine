@@ -174,7 +174,7 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
 
 fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
-        if !win.is_visible().unwrap_or(true) && !win.is_minimized().unwrap_or(false) {
+        if !win.is_minimized().unwrap_or(false) {
             center_on_pointer_monitor(&win, true);
         }
         let _ = win.show();
@@ -342,8 +342,9 @@ pub fn run() {
                                         let _ = win.hide();
                                         let _ = win.emit("panel-hidden", ());
                                     } else {
-                                        if !win.is_visible().unwrap_or(false) {
-                                            center_on_pointer_monitor(&win, false);
+                                        let visible = win.is_visible().unwrap_or(false);
+                                        if !(pill && visible) {
+                                            center_on_pointer_monitor(&win, visible);
                                         }
                                         sidecar::log_line(if pill { "hotkey fired: palette (pill to window)" } else { "hotkey fired: palette (show)" });
                                         let _ = win.show();

@@ -14,6 +14,7 @@ import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { Gate } from "./gate.js";
 import { allGrants } from "./grants.js";
+import { KeepAwake, type KeepAwakeDeps } from "./keep-awake.js";
 import { LocalSlot } from "./local-slot.js";
 import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
@@ -45,6 +46,7 @@ export interface TasksDeps {
   toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
   openSandbox: () => Promise<SandboxOpened>;
+  keepAwake: KeepAwakeDeps;
   net?: PageNet;
   now?: () => number;
 }
@@ -102,6 +104,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const hidden = new Map<string, string[]>();
+  const awake = new KeepAwake(deps.keepAwake);
   const runner = new TaskRunner({
     store,
     gate,
@@ -128,6 +131,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     planConsent: deps.planConsent,
     onChange: tell,
     onEnd: (id) => background(servers.stop(id), "tasks"),
+    onWork: (working) => awake.tasksWork(working),
   });
   const cost = (id: string): { usd: number | null; unknownCalls: number } => {
     const { usd, unknown } = deps.spent(id);
@@ -170,7 +174,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     modeChanged: () => background(bypass.modeChanged(), "tasks"),
     conversationTurn: () => slot.conversationTurn(),
-    settingsChanged: () => runner.planChanged(),
+    settingsChanged: () => {
+      runner.planChanged();
+      awake.settingsChanged();
+    },
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },

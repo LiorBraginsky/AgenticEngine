@@ -137,7 +137,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   const used = host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] [aria-checked="true"]')!;
   expect(used.dataset["model"]).toBe("parakeet-tdt-0.6b-v3");
   expect(document.activeElement).toBe(used);
-  expect([...items("stt")].sort()).toEqual(lib.view.models.filter((m) => m.stage === "stt").map((m) => m.id).sort());
+  expect(items("stt")).toEqual(["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
   expect(items("stt")[0]).toBe("parakeet-tdt-0.6b-v3");
   click(host, '.ob-menu[data-pick="stt"] .ob-menuitem[data-model="whisper-large-v3-turbo"]');
   expect(host.querySelector(".ob-menu")).toBeNull();
@@ -349,6 +349,35 @@ test("adding a language offers the listening model tuned for it, first in the me
   click(other, ".ob-nudge-use");
   expect(other.querySelector(".ob-nudge")).toBeNull();
   expect(h2.result().voice).toEqual({ languages: ["en", "uk"], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } });
+});
+
+const recommended = (host: HTMLElement, sel: string): string[] =>
+  [...host.querySelectorAll<HTMLElement>(sel)].filter((x) => x.querySelector(".em-badge")?.textContent === "Recommended").map((x) => x.dataset["model"] ?? "");
+
+test("a model tuned for one language is offered and recommended only once that language is added; the badge follows the languages", async () => {
+  const host = makeHost();
+  const lib = library();
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  const item = '.ob-menu[data-pick="stt"] .ob-menuitem[data-model]';
+  const badge = (row: string): string | null | undefined => host.querySelector(`.ob-vrow[data-row="${row}"] .ob-vhead .em-badge`)?.textContent;
+  expect([badge("stt"), badge("en")]).toEqual(["Recommended", "Recommended"]);
+  click(host, '.ob-vrow[data-row="stt"] .ob-change');
+  expect(host.querySelector(`${item}[data-model="parakeet-tdt-0.6b-v3-uk"]`)).toBeNull();
+  expect(recommended(host, item)).toEqual(["parakeet-tdt-0.6b-v3"]);
+  click(host, ".ob-browse");
+  expect(host.querySelector(".ob-cathead")!.textContent).toBe("Best for English");
+  expect([...host.querySelectorAll<HTMLElement>(".ob-catrow")].at(-1)!.dataset["model"]).toBe("parakeet-tdt-0.6b-v3-uk");
+  expect(recommended(host, ".ob-catrow")).toEqual(["parakeet-tdt-0.6b-v3"]);
+  click(host, ".ob-catback");
+
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  expect(badge("stt")).toBeUndefined();
+  expect(badge("uk")).toBe("Recommended");
+  click(host, '.ob-vrow[data-row="stt"] .ob-change');
+  expect(recommended(host, item)).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
 });
 
 test("Browse all models opens the row's whole catalogue: best fits for the user's languages first, searchable; a pick returns to the step", async () => {

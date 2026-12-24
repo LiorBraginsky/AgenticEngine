@@ -270,7 +270,7 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .hotkey {
   min-width: 96px;
   background: var(--ds-key) !important;
-  color: var(--ds-text-2) !important;
+  color: var(--ds-key-text, var(--ds-text-2)) !important;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;

@@ -3,7 +3,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 import { createMemoryController } from "./memory/controller.js";
 import { renderBanner } from "./memory/banner.js";
-import { applyTheme } from "./ui/ds.js";
+import { followAppearance, showAppearance } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
@@ -25,7 +25,7 @@ function el(id: string): HTMLElement {
 }
 
 async function main(): Promise<void> {
-  applyTheme(getAppearance(localStorage).theme);
+  followAppearance();
   let token: string;
   try { token = await readAuthToken(); }
   catch { banner("no-token"); return; }
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
     intervalMs: 3000, isHidden: () => document.hidden,
   });
   liveness.start();
-  const shown = (): void => { applyTheme(getAppearance(localStorage).theme); liveness.checkNow(); controller.onShown(); };
+  const shown = (): void => { showAppearance(getAppearance(localStorage)); liveness.checkNow(); controller.onShown(); };
   window.addEventListener("focus", shown);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) shown(); });
 }

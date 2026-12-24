@@ -1,3 +1,4 @@
+import type { WindowKind } from "@agentic/contracts";
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
@@ -122,6 +123,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let noteText: string | undefined;
 
   const root = el("div", "palette ds");
+  root.dataset.window = "palette" satisfies WindowKind;
   const search = el("div", "pl-search");
   const backChip = el("button", "pl-back");
   const backLabel = document.createTextNode("Chat");
@@ -337,6 +339,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     const cmds = commands();
     if (selected >= cmds.length) selected = Math.max(0, cmds.length - 1);
     list.replaceChildren();
+    list.style.setProperty("--pl-at", String(selected));
     cmds.forEach((c, i) => {
       const item = el("div", "pl-item");
       item.dataset.id = c.id;

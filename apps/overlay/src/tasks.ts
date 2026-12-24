@@ -2,7 +2,7 @@ import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
-import { getAppearance } from "./appearance/prefs.js";
+import { followAppearance } from "./appearance/look.js";
 import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { background } from "./lifecycle/background.js";
@@ -14,15 +14,12 @@ import { createTasksShell } from "./tasks/shell.js";
 import { offerTaskMenu, taskMenu } from "./tasks/task-menu.js";
 import { tokenWhenReady } from "./tasks/token.js";
 import { createTasksWindow } from "./tasks/window.js";
-import { applyTheme } from "./ui/ds.js";
 import { logicalWorkArea } from "./voice/quick-voice.js";
 
 const host = document.getElementById("tasks-host");
 if (host === null) throw new Error("tasks.html has no #tasks-host");
 const win = getCurrentWindow();
-const theme = (): void => applyTheme(getAppearance(localStorage).theme);
-theme();
-window.addEventListener("storage", theme);
+followAppearance();
 
 const screenHeight = window.screen.availHeight || 800;
 async function position(): Promise<{ x: number; y: number }> {

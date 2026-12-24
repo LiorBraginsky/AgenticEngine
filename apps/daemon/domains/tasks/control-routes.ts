@@ -14,7 +14,7 @@ export interface ControlRoutesDeps {
 }
 
 type Refused = TaskRefusal["error"];
-const STATUS: Partial<Record<Refused, number>> = { not_found: 404, too_large: 413, wrong_status: 409 };
+const STATUS: Partial<Record<Refused, number>> = { not_found: 404, no_file: 404, not_opened: 500, too_large: 413, wrong_status: 409 };
 export const refusal = (error: Refused): Response => Response.json({ error } satisfies TaskRefusal, { status: STATUS[error] ?? 400 });
 
 function change<T>(deps: ControlRoutesDeps, schema: { safeParse: (value: unknown) => { data?: T | undefined } }, act: (taskId: string, body: T) => Refused | undefined): Handler {

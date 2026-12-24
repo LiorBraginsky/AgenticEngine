@@ -1,4 +1,4 @@
-import type { TaskRow } from "@agentic/contracts";
+import type { TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
@@ -7,14 +7,15 @@ import type { OutboxItem, ProactiveAction } from "./api.js";
 import { cardParts, type CardHandlers } from "./card.js";
 
 export interface TaskCardHandlers extends CardHandlers {
-  task(taskId: string): Promise<TaskRow | undefined>;
+  task(taskId: string): Promise<TaskViewReply | undefined>;
+  openFile(taskId: string): Promise<boolean>;
 }
 
 export type TaskItem = OutboxItem & { action: Extract<ProactiveAction, { kind: "open_task" }> };
 export const isTaskItem = (item: OutboxItem): item is TaskItem => item.action?.kind === "open_task";
 
 export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHandlers): void {
-  const { note, links, why, actions } = cardParts(item, h, { why: "Why this card?", never: "Never speak first for tasks" });
+  const { say, note, links, why, actions } = cardParts(item, h, { why: "Why this card?", never: "Never speak first for tasks" });
   const dot = el("span", "proactive-dot");
   dot.setAttribute("aria-hidden", "true");
   const state = el("span", "proactive-kind", ["Task"]);
@@ -42,13 +43,33 @@ export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHan
   card.dataset["proactiveId"] = item.id;
   host.replaceChildren(card);
 
-  background(h.task(item.action.taskId).then((task) => {
+  background(h.task(item.action.taskId).then((reply) => {
+    const task = reply?.task;
     if (task === undefined || (task.status !== "done" && task.status !== "failed")) return;
     card.dataset["status"] = task.status;
     state.textContent = task.status === "done" ? "Ready" : "Didn’t finish";
     title.textContent = lineText(task.title);
     line.textContent = task.status === "failed" ? helpText(task) ?? "" : lineText(task.resultLine ?? "");
     line.hidden = line.textContent === "";
+    if (task.status === "done" && reply?.file !== undefined) actions.prepend(fileButton(item.action.taskId, reply.file, h, say));
     h.onLayoutChange?.();
   }), "proactive/task-card");
+}
+
+function fileButton(taskId: string, { name, opens }: NonNullable<TaskViewReply["file"]>, h: TaskCardHandlers, say: (text: string) => void): HTMLButtonElement {
+  const open = button(opens ? "Open file" : "Show in Finder", { onClick: () => {
+    open.disabled = true;
+    background(h.openFile(taskId).then((ok) => {
+      if (ok) {
+        background(h.event("opened"), "proactive/task-card");
+        h.close();
+        return;
+      }
+      open.disabled = false;
+      say("Couldn't open the file.");
+    }), "proactive/task-card");
+  } });
+  open.dataset["proactive"] = "file";
+  open.title = name;
+  return open;
 }

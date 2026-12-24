@@ -46,7 +46,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
   });
   const openWindow = (task: string): void => background(invoke("open_task_window", { task }), "tasks/main-side");
   offerTaskMenu(panel.element, taskMenu({ palette: (id) => palette().openTasks(id), window: openWindow }));
-  const readAt = new Map<string, number>();
+  const lastRead = new Map<string, { at: number; asked: boolean }>();
   async function open(taskId?: string): Promise<boolean> {
     palette().openTasks(taskId);
     const shown = await show();
@@ -83,12 +83,19 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
     showSmallWindow: () => background(emitTo(TASKS_LABEL, EV_SHOW_TASKS), "tasks/main-side"),
     markers,
     open,
-    read(markers) {
-      if (visible()) for (const key of markers) readAt.set(key, Date.now());
+    read(keys) {
+      if (!visible()) return;
+      for (const { key, task } of rows.list()) if (keys.includes(key)) lastRead.set(key, { at: Date.now(), asked: task?.status === "waiting" });
     },
     arrived(item) {
       if (item.action?.kind === "open_task" && visible()) palette().tasksChanged();
     },
-    seen: (item) => item.action?.kind === "open_task" && ((item.action.asks === true && item.state === "card") || (readAt.get(markerKey(item.action.taskId)) ?? 0) >= Date.parse(item.createdAt)),
+    seen(item) {
+      if (item.action?.kind !== "open_task") return false;
+      const asks = item.action.asks === true;
+      if (asks && item.state === "card") return true;
+      const read = lastRead.get(markerKey(item.action.taskId));
+      return read !== undefined && read.asked === asks && read.at >= Date.parse(item.createdAt);
+    },
   };
 }

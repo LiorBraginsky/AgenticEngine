@@ -161,6 +161,7 @@ export interface RouteTypes {
   "tasks.stop": { request: EmptyRequest; reply: TaskReply };
   "tasks.continue": { request: TaskContinueRequest; reply: TaskReply };
   "tasks.message": { request: TaskMessageRequest; reply: TaskReply };
+  "tasks.open-file": { request: EmptyRequest; reply: TaskReply };
 }
 
 export type RequestOf<Id extends HttpRouteId> = RouteTypes[Id]["request"];
@@ -241,6 +242,7 @@ export const ROUTE_IO = Object.freeze({
   "tasks.stop": tasks({ 200: TaskReply }),
   "tasks.continue": tasks({ 200: TaskReply }),
   "tasks.message": tasks({ 200: TaskReply }),
+  "tasks.open-file": tasks({ 200: TaskReply }),
 } as const satisfies Record<HttpRouteId, RouteIo>);
 
 export function replySchema(io: RouteIo, status: number): z.ZodType | null | undefined {

@@ -32,6 +32,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
 }
 
 export interface CardParts {
+  say: (text: string) => void;
   note: HTMLElement;
   links: HTMLElement;
   why: HTMLElement;
@@ -107,5 +108,5 @@ export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why
     link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Privacy.")),
     link(words.never, "never", closeOr("never", "Couldn't save that. Try Settings → Privacy.")),
   );
-  return { note, links, why, actions };
+  return { say, note, links, why, actions };
 }

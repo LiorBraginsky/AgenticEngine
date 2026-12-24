@@ -14,6 +14,7 @@ export interface TasksApi {
   stop(taskId: string): Promise<boolean>;
   view(taskId: string): Promise<TaskLoad>;
   message(taskId: string, text: string): Promise<boolean>;
+  openFile(taskId: string): Promise<boolean>;
   resume(taskId: string, model?: string): Promise<boolean>;
 }
 
@@ -60,6 +61,9 @@ export function createTasksApi(deps: TasksApiDeps): TasksApi {
     },
     async message(taskId, text) {
       return reached(await client.send("tasks.message", { params: { id: taskId }, body: { text } }, timeoutOf(deps)))?.ok === true;
+    },
+    async openFile(taskId) {
+      return reached(await client.send("tasks.open-file", { params: { id: taskId }, body: {} }, timeoutOf(deps)))?.ok === true;
     },
     async resume(taskId, model) {
       return reached(await client.send("tasks.continue", { params: { id: taskId }, body: model === undefined ? {} : { model } }, timeoutOf(deps)))?.ok === true;

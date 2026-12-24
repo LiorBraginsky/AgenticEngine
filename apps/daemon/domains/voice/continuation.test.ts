@@ -115,3 +115,40 @@ test("a link that never arrives holds the brain for the link wait only, then it 
   await settle();
   expect(answer).toBe(true);
 });
+
+test("how a turn came in: only words sent to the app and not linked yet are waited for, and never longer than the link wait", async () => {
+  jest.useFakeTimers();
+  const t = setup();
+  expect(t.gate.linked("typed")).toBeUndefined();
+  t.gate.sentToApp("spoken");
+  let known = 0;
+  void t.gate.linked("typed")!.then(() => known++);
+  jest.advanceTimersByTime(LINK_WAIT_MS - 1);
+  await settle();
+  expect(known).toBe(0);
+  jest.advanceTimersByTime(1);
+  await settle();
+  expect(known).toBe(1);
+  expect(t.gate.linked("a later one")).toBeUndefined();
+  t.gate.sentToApp("taken back");
+  t.gate.retracted("taken back");
+  expect(t.gate.linked("typed after it")).toBeUndefined();
+  t.gate.sentToApp("spoken");
+  void t.gate.linked("cid")!.then(() => known++);
+  t.gate.link("spoken", "cid");
+  await settle();
+  expect(known).toBe(2);
+  expect(t.gate.linked("cid")).toBeUndefined();
+  expect(t.gate.linked("typed again")).toBeUndefined();
+});
+
+test("giving up on one spoken turn does not give up on the next one, sent while waiting", async () => {
+  jest.useFakeTimers();
+  const t = setup();
+  t.gate.sentToApp("first");
+  void t.gate.linked("typed");
+  t.gate.sentToApp("second");
+  jest.advanceTimersByTime(LINK_WAIT_MS);
+  await settle();
+  expect(t.gate.linked("cid")).toBeDefined();
+});

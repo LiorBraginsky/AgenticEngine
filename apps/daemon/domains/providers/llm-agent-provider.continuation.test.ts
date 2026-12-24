@@ -121,3 +121,35 @@ test("no gate (a typed turn): acts at once, as before", async () => {
   expect(calls).toHaveLength(1);
   expect(r.ok && r.finalText).toBe("Done.");
 });
+
+test("the person goes on while the model is still answering: that call is stopped at once, so the whole phrase does not wait for it", async () => {
+  for (const ending of ["error event", "throw"] as const) {
+    let stopped = false;
+    const model: ModelClient = {
+      ref: { provider: "fake", model: "m" },
+      capabilities: { tools: true, streaming: true, promptCaching: false },
+      async *stream(_req, signal) {
+        yield TEXT("Half an");
+        await new Promise<void>((r) => signal?.addEventListener("abort", () => r(), { once: true }));
+        stopped = true;
+        if (ending === "throw") throw new Error("aborted");
+        yield { type: "error", kind: "unavailable", detail: "request aborted" };
+      },
+    };
+    const g = gate();
+    const events: string[] = [];
+    const done = createLlmAgentProvider({ id: "llm", model }).advance({ phase: "done", session_id: "old", messages: PRIOR }, START, {
+      turnKept: g.turnKept,
+      onReplyText: (ev) => events.push(ev.type),
+    });
+    await settle();
+    expect(stopped).toBe(false);
+    g.decide(false);
+    const r = await done;
+    expect(stopped).toBe(true);
+    expect(r.ok).toBe(true);
+    expect(r.nextState.messages).toEqual(PRIOR);
+    expect(r.outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
+    expect(events.at(-1)).toBe("done");
+  }
+});

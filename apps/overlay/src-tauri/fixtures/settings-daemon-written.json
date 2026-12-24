@@ -14,7 +14,7 @@
   },
   "voice": {
     "enabled": true,
-    "stt": "parakeet-tdt-0.6b-v3",
+    "stt": "whisper-large-v3-turbo",
     "tts": {
       "default": "macos-say",
       "languages": {

@@ -30,7 +30,7 @@ test("withVoiceChoice sets only the picked models; with no pick the settings are
 test("one recommended STT whatever the languages, each language's own voice; English is the only default language", () => {
   for (const l of VOICE_LANGUAGES) expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
   expect(DEFAULT_LANGUAGE).toBe("en");
-  expect(RECOMMENDED_STT).toBe("parakeet-tdt-0.6b-v3");
+  expect(RECOMMENDED_STT).toBe("whisper-large-v3-turbo");
   expect([LANGUAGE_PACKS.en.tts, LANGUAGE_PACKS.ru.tts, LANGUAGE_PACKS.uk.tts]).toEqual(["kokoro-en", "qwen3-tts-ru", "holos-uk"]);
 });
 

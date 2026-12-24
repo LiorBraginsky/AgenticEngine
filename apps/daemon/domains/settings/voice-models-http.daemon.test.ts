@@ -81,7 +81,7 @@ test("GET lists every model and helper with its state and the ids in use", async
   expect(res.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
   const v = (await res.json()) as View;
   expect(v.canDownload).toBe(true);
-  expect(v.inUse).toContain("parakeet-tdt-0.6b-v3");
+  expect(v.inUse).toContain("whisper-large-v3-turbo");
   expect(v.inUse).not.toContain("parakeet-tdt-0.6b-v3-uk");
   expect(v.inUse).not.toContain("holos-uk");
   expect(v.inUse).not.toContain("qwen3-tts-ru");
@@ -116,14 +116,14 @@ test("POST download queues it: 202, the state turns downloading, the downloader 
 test("remove: needs the token, refuses a model in use, a helper and an unknown id, deletes only that model's folder", async () => {
   const remove = (model: unknown, headers: Record<string, string> = { ...auth(), origin: "tauri://localhost" }) =>
     fetch(`${base()}/remove`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model }) });
-  expect((await remove("whisper-large-v3-turbo", {})).status).toBe(401);
-  expect((await remove("whisper-large-v3-turbo", { ...auth(), origin: "http://evil.example" })).status).toBe(403);
+  expect((await remove("parakeet-tdt-0.6b-v3", {})).status).toBe(401);
+  expect((await remove("parakeet-tdt-0.6b-v3", { ...auth(), origin: "http://evil.example" })).status).toBe(403);
 
-  const whisper = repoDir(cache, "mlx-community/whisper-large-v3-turbo");
+  const unused = repoDir(cache, "nvidia/parakeet-tdt-0.6b-v3");
   const other = repoDir(cache, "someone/else");
-  mkdirSync(join(whisper, "blobs"), { recursive: true });
+  mkdirSync(join(unused, "blobs"), { recursive: true });
   mkdirSync(join(other, "blobs"), { recursive: true });
-  writeFileSync(join(whisper, "blobs", "w"), "weights");
+  writeFileSync(join(unused, "blobs", "w"), "weights");
 
   const view = (await (await fetch(base(), { headers: auth() })).json()) as View;
   const sttInUse = view.inUse[0]!;
@@ -134,10 +134,10 @@ test("remove: needs the token, refuses a model in use, a helper and an unknown i
   expect((await remove("macos-say")).status).toBe(409);
   expect((await remove("../../etc")).status).toBe(400);
 
-  const ok = await remove("whisper-large-v3-turbo");
+  const ok = await remove("parakeet-tdt-0.6b-v3");
   expect(ok.status).toBe(200);
   const { existsSync } = await import("node:fs");
-  expect(existsSync(whisper)).toBe(false);
+  expect(existsSync(unused)).toBe(false);
   expect(existsSync(other)).toBe(true);
 });
 
@@ -161,7 +161,7 @@ test("saving settings that choose a missing model queues its download, even with
   };
   const next = structuredClone(got.settings);
   next.voice.enabled = false;
-  next.voice.stt = "whisper-large-v3-turbo";
+  next.voice.stt = "parakeet-tdt-0.6b-v3";
   next.voice.tts.languages["en"] = "macos-say";
   const put = await fetch(settingsUrl, {
     method: "PUT",
@@ -170,7 +170,7 @@ test("saving settings that choose a missing model queues its download, even with
   });
   expect(put.status).toBe(200);
   const v = (await (await fetch(base(), { headers: auth() })).json()) as View;
-  expect(["queued", "downloading"]).toContain(v.states["whisper-large-v3-turbo"]?.state ?? "none");
+  expect(["queued", "downloading"]).toContain(v.states["parakeet-tdt-0.6b-v3"]?.state ?? "none");
   expect(v.states["macos-say"]?.state).toBe("builtin");
 });
 

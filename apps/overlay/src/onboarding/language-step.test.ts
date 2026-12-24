@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
-import type { VoiceChoice } from "./language.js";
+import { RECOMMENDED_STT, type VoiceChoice } from "./language.js";
 import type { VoiceModelsApi } from "./language-step.js";
 import { DEFAULT_PRESENCE } from "../presence/prefs.js";
 import type { VoiceModelsResult } from "../settings/api.js";
@@ -81,16 +81,16 @@ test("English is the only language at first, and the only tile; each model row n
   expect(host.querySelector(".ob-dlall")).toBeNull();
   await settle();
   const en = lib.view.models.find((m) => m.id === "kokoro-en")!;
-  const stt = lib.view.models.find((m) => m.id === "parakeet-tdt-0.6b-v3")!;
+  const stt = lib.view.models.find((m) => m.id === RECOMMENDED_STT)!;
   expect(modelText(host, "en")).toBe(en.label);
   expect(modelText(host, "stt")).toBe(stt.label);
   expect(host.querySelector('.ob-vrow[data-row="en"] .ob-vkind')!.textContent).toContain(`${en.sizeMb} MB`);
-  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent).toContain("2.5 GB");
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent).toContain("all languages · 1.6 GB");
   expect(stateOf(host, "en").dataset["state"]).toBe("missing");
   expect(stateOf(host, "en").textContent).toBe("Download");
   expect(box(host).dataset["state"]).toBe("missing");
   expect(box(host).textContent).toContain("My voice for English");
-  expect(box(host).textContent).toContain("2.9 GB");
+  expect(box(host).textContent).toContain("2.0 GB");
   expect(box(host).querySelector(".ob-dlall")!.textContent).toBe("Download now");
   expect(host.querySelector<HTMLButtonElement>('.ob-vrow[data-row="stt"] .ob-change')!.disabled).toBe(false);
   click(host, ".ob-choose");
@@ -117,7 +117,7 @@ test("Add language lists the other languages in alphabetical order and adds a ti
   expect(tilesOf(host)).toEqual(["en", "uk"]);
   expect(rows(host)).toEqual(["stt", "en", "uk"]);
   expect(host.querySelector('.ob-vrow[data-row="uk"] .ob-vmodel')!.getAttribute("data-model")).toBe("holos-uk");
-  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe(RECOMMENDED_STT);
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="ru"]');
   expect(tilesOf(host)).toEqual(["en", "uk", "ru"]);
@@ -140,13 +140,13 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
   expect(host.querySelector<HTMLElement>(".ob-vrows")!.hidden).toBe(false);
   const used = host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] [aria-checked="true"]')!;
-  expect(used.dataset["model"]).toBe("parakeet-tdt-0.6b-v3");
+  expect(used.dataset["model"]).toBe("whisper-large-v3-turbo");
   expect(document.activeElement).toBe(used);
-  expect(items("stt")).toEqual(["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
-  expect(items("stt")[0]).toBe("parakeet-tdt-0.6b-v3");
-  click(host, '.ob-menu[data-pick="stt"] .ob-menuitem[data-model="whisper-large-v3-turbo"]');
+  expect(items("stt")).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3"]);
+  expect(items("stt")[0]).toBe("whisper-large-v3-turbo");
+  click(host, '.ob-menu[data-pick="stt"] .ob-menuitem[data-model="parakeet-tdt-0.6b-v3"]');
   expect(host.querySelector(".ob-menu")).toBeNull();
-  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("whisper-large-v3-turbo");
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
 
   click(host, '.ob-vrow[data-row="en"] .ob-change');
   expect(items("en")).toEqual(["kokoro-en", "macos-say", "qwen3-tts-ru"]);
@@ -155,7 +155,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   expect(stateOf(host, "en").textContent).toBe("Built in");
 
   click(host, ".ob-next");
-  const voice: VoiceChoice = { languages: ["en"], stt: "whisper-large-v3-turbo", voices: { en: "macos-say" } };
+  const voice: VoiceChoice = { languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: { en: "macos-say" } };
   expect(early).toEqual([voice]);
   for (let i = 0; i < 3; i++) click(host, ".ob-next");
   expect(done?.voice).toEqual(voice);
@@ -193,28 +193,28 @@ test("Download now asks the Engine for every missing model of the listed languag
   expect(cell().textContent).toBe("Starting…");
   expect(box(host).dataset["state"]).toBe("busy");
   await settle();
-  expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en"]);
+  expect(lib.asked).toEqual(["whisper-large-v3-turbo", "kokoro-en"]);
   expect(cell().dataset["state"]).toBe("downloading");
   expect(lib.timers.length).toBe(1);
   const rowBefore = host.querySelector('.ob-vrow[data-row="stt"]');
   const boxBefore = box(host);
-  lib.view.states["parakeet-tdt-0.6b-v3"] = { state: "downloading", bytes: 1040 * MB };
+  lib.view.states["whisper-large-v3-turbo"] = { state: "downloading", bytes: 1040 * MB };
   lib.view.states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
   await lib.tick();
   const bar = box(host).querySelector<HTMLProgressElement>("progress")!;
-  expect([bar.value, bar.max]).toEqual([1419, 2889]);
-  expect(box(host).querySelector(".ob-vnote")!.textContent).toBe("1.4 GB of 2.9 GB");
-  expect(cell().textContent).toBe("1.0 GB of 2.5 GB");
+  expect([bar.value, bar.max]).toEqual([1419, 1994]);
+  expect(box(host).querySelector(".ob-vnote")!.textContent).toBe("1.4 GB of 2.0 GB");
+  expect(cell().textContent).toBe("1.0 GB of 1.6 GB");
   expect(stateOf(host, "en").textContent).toBe("✓ On this Mac");
   expect(host.querySelector('.ob-vrow[data-row="stt"]')).toBe(rowBefore);
   expect(box(host)).toBe(boxBefore);
-  lib.view.states["parakeet-tdt-0.6b-v3"] = { state: "installed", bytes: 2510 * MB };
+  lib.view.states["whisper-large-v3-turbo"] = { state: "installed", bytes: 1615 * MB };
   await lib.tick();
   expect(cell().textContent).toBe("✓ On this Mac");
   expect(box(host).dataset["state"]).toBe("ready");
   expect(lib.timers.length).toBe(0);
   click(host, ".ob-skip");
-  expect(done?.voice).toEqual({ languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: { en: "kokoro-en" } });
+  expect(done?.voice).toEqual({ languages: ["en"], stt: "whisper-large-v3-turbo", voices: { en: "kokoro-en" } });
 });
 
 test("the first download also fetches the helpers every conversation needs, when they are missing", async () => {
@@ -225,13 +225,13 @@ test("the first download also fetches the helpers every conversation needs, when
   await settle();
   click(host, ".ob-dlall");
   await settle();
-  expect(lib.asked).toEqual(["parakeet-tdt-0.6b-v3", "kokoro-en", "silero-vad", "smart-turn-v3"]);
+  expect(lib.asked).toEqual(["whisper-large-v3-turbo", "kokoro-en", "silero-vad", "smart-turn-v3"]);
 });
 
 test("the voice is ready only when its libraries are here too: they are asked for, counted, and hold back the ready line", async () => {
   const host = makeHost();
   const lib = library({
-    "parakeet-tdt-0.6b-v3": { state: "installed", bytes: 2510 * MB },
+    "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB },
     "kokoro-en": { state: "installed", bytes: 345 * MB },
     "voice-libraries": { state: "missing", bytes: 0 },
   });
@@ -332,7 +332,7 @@ test("a model that is downloading stays the row's model when the rows change; a 
   click(host, '.ob-addlang[data-language="ru"]');
   click(host, '.ob-tile[data-language="en"] .ob-remove');
   expect(rows(host)).toEqual(["stt", "ru"]);
-  expect(h.result().voice?.stt).toBe("parakeet-tdt-0.6b-v3");
+  expect(h.result().voice?.stt).toBe("whisper-large-v3-turbo");
 
   const note = (): HTMLElement => host.querySelector<HTMLElement>('.ob-problem[role="status"]')!;
   expect(note().hidden).toBe(true);
@@ -345,39 +345,19 @@ test("a model that is downloading stays the row's model when the rows change; a 
   expect(note().hidden).toBe(true);
 });
 
-test("adding a language offers the listening model tuned for it, first in the menu; nothing switches by itself", async () => {
+test("adding a language keeps the default listening model, recommended and first in the menu; the one tuned for it is only offered there", async () => {
   const host = makeHost();
-  const lib = library();
-  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
-  expect(host.querySelector(".ob-nudge")).toBeNull();
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="uk"]');
-  const tuned = lib.view.models.find((m) => m.id === "parakeet-tdt-0.6b-v3-uk")!;
-  expect(host.querySelector(".ob-nudge-text")!.textContent).toContain(tuned.label);
-  expect(host.querySelector(".ob-nudge-text")!.textContent).toContain("Українська");
-  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe("parakeet-tdt-0.6b-v3");
+  expect(host.querySelector(".ob-nudge")).toBeNull();
+  expect(host.querySelector('.ob-vrow[data-row="stt"] .ob-vmodel')!.getAttribute("data-model")).toBe(RECOMMENDED_STT);
   expect(h.result().voice?.stt).toBeUndefined();
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
-  expect(host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] .ob-menuitem')!.dataset["model"]).toBe("parakeet-tdt-0.6b-v3-uk");
-
-  click(host, ".ob-nudge-keep");
-  expect(host.querySelector(".ob-nudge")).toBeNull();
-  click(host, ".ob-back");
-  click(host, ".ob-next");
-  expect(host.querySelector(".ob-nudge")).toBeNull();
-  expect(h.result().voice?.stt).toBeUndefined();
-
-  const other = makeHost();
-  const h2 = renderOnboarding(other, { ...init, voiceModels: library().api }, { onDone: () => {} });
-  toLanguages(other);
-  await settle();
-  click(other, ".ob-add");
-  click(other, '.ob-addlang[data-language="uk"]');
-  click(other, ".ob-nudge-use");
-  expect(other.querySelector(".ob-nudge")).toBeNull();
-  expect(h2.result().voice).toEqual({ languages: ["en", "uk"], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } });
+  const items = [...host.querySelectorAll<HTMLElement>('.ob-menu[data-pick="stt"] .ob-menuitem[data-model]')].map((i) => i.dataset["model"]);
+  expect(items).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3"]);
 });
 
 test("Add language is searchable by the English name and the language's own; Polish gets the Mac's voice, German a downloaded one", async () => {
@@ -413,13 +393,14 @@ test("a language the listening model does not hear: the row says so and one that
   const h = renderOnboarding(host, { ...init, voiceModels: library().api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
+  pickModel(host, "stt", "parakeet-tdt-0.6b-v3");
   const kind = (): string => host.querySelector('.ob-vrow[data-row="stt"] .ob-vkind')!.textContent ?? "";
   expect(kind()).toContain("all languages");
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="ja"]');
   expect(kind()).toContain("not 日本語");
   expect(host.querySelector(".ob-nudge-text")!.textContent).toContain("does not hear 日本語");
-  expect(h.result().voice?.stt).toBeUndefined();
+  expect(h.result().voice?.stt).toBe("parakeet-tdt-0.6b-v3");
   click(host, ".ob-nudge-use");
   expect(h.result().voice?.stt).toBe("whisper-large-v3-turbo");
   expect(kind()).toContain("all languages");
@@ -429,7 +410,7 @@ test("a language the listening model does not hear: the row says so and one that
 const recommended = (host: HTMLElement, sel: string): string[] =>
   [...host.querySelectorAll<HTMLElement>(sel)].filter((x) => x.querySelector(".em-badge")?.textContent === "Recommended").map((x) => x.dataset["model"] ?? "");
 
-test("a model tuned for one language is offered and recommended only once that language is added; the badge follows the languages", async () => {
+test("a model tuned for one language is offered only once that language is added; the default stays the recommended one", async () => {
   const host = makeHost();
   const lib = library();
   renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
@@ -440,24 +421,25 @@ test("a model tuned for one language is offered and recommended only once that l
   expect([badge("stt"), badge("en")]).toEqual(["Recommended", "Recommended"]);
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
   expect(host.querySelector(`${item}[data-model="parakeet-tdt-0.6b-v3-uk"]`)).toBeNull();
-  expect(recommended(host, item)).toEqual(["parakeet-tdt-0.6b-v3"]);
+  expect(recommended(host, item)).toEqual(["whisper-large-v3-turbo"]);
   click(host, ".ob-browse");
   expect(host.querySelector(".ob-cathead")!.textContent).toBe("Best for English");
   expect([...host.querySelectorAll<HTMLElement>(".ob-catrow")].at(-1)!.dataset["model"]).toBe("parakeet-tdt-0.6b-v3-uk");
-  expect(recommended(host, ".ob-catrow")).toEqual(["parakeet-tdt-0.6b-v3"]);
+  expect(recommended(host, ".ob-catrow")).toEqual(["whisper-large-v3-turbo"]);
   click(host, ".ob-catback");
 
   click(host, ".ob-add");
   click(host, '.ob-addlang[data-language="uk"]');
-  expect(badge("stt")).toBeUndefined();
+  expect(badge("stt")).toBe("Recommended");
   expect(badge("uk")).toBe("Recommended");
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
-  expect(recommended(host, item)).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
+  expect(host.querySelector(`${item}[data-model="parakeet-tdt-0.6b-v3-uk"]`)).not.toBeNull();
+  expect(recommended(host, item)).toEqual(["whisper-large-v3-turbo"]);
 });
 
 test("Browse all models opens the row's whole catalogue: best fits for the user's languages first, searchable; a pick returns to the step", async () => {
   const host = makeHost();
-  const lib = library({ "parakeet-tdt-0.6b-v3": { state: "installed", bytes: 2510 * MB } });
+  const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB } });
   const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
   toLanguages(host);
   await settle();
@@ -468,10 +450,10 @@ test("Browse all models opens the row's whole catalogue: best fits for the user'
   expect(host.querySelector(".ob-title")!.textContent).toBe("Listening model");
   expect(host.querySelector(".ob-cathead")!.textContent).toBe("Best for English + Українська");
   const shown = (): string[] => [...host.querySelectorAll<HTMLElement>(".ob-catrow")].map((r) => r.dataset["model"] ?? "");
-  expect(shown()).toEqual(["parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
+  expect(shown()).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3"]);
   expect(host.querySelector('.ob-catrow[data-model="parakeet-tdt-0.6b-v3-uk"]')!.textContent).toContain("Tuned for Українська");
   const used = host.querySelector<HTMLElement>('.ob-catrow[aria-checked="true"]')!;
-  expect(used.dataset["model"]).toBe("parakeet-tdt-0.6b-v3");
+  expect(used.dataset["model"]).toBe("whisper-large-v3-turbo");
   expect(used.textContent).toContain("on this Mac · in use now");
   const search = host.querySelector<HTMLInputElement>(".ob-search")!;
   search.value = "whisper";
@@ -522,7 +504,7 @@ const toLanguagesWith = (host: HTMLElement, way: "voice" | "keyboard"): void => 
 };
 const next = (host: HTMLElement): HTMLButtonElement => host.querySelector<HTMLButtonElement>(".ob-next")!;
 const dl = (host: HTMLElement, row: string): HTMLButtonElement | null => stateOf(host, row).querySelector<HTMLButtonElement>(".ob-dl");
-const EN_STT = "parakeet-tdt-0.6b-v3";
+const EN_STT = "whisper-large-v3-turbo";
 const HAVE: ModelState = { state: "installed", bytes: 1 };
 const ALL = { [EN_STT]: HAVE, "kokoro-en": HAVE };
 
@@ -595,8 +577,8 @@ test("Talk is no trap: a failure can be retried, another model picked, or Type c
   await lib.tick();
   expect(dl(host, "stt")!.textContent).toBe("Retry");
 
-  lib.view.states["whisper-large-v3-turbo"] = HAVE;
-  pickModel(host, "stt", "whisper-large-v3-turbo");
+  lib.view.states["parakeet-tdt-0.6b-v3"] = HAVE;
+  pickModel(host, "stt", "parakeet-tdt-0.6b-v3");
   expect(next(host).disabled).toBe(false);
   pickModel(host, "stt", EN_STT);
   expect(next(host).disabled).toBe(true);

@@ -8,12 +8,6 @@ export function voiceModel(id: string): VoiceModel | undefined {
   return VOICE_MODELS.find((m) => m.id === id);
 }
 
-export function defaultStt(): string {
-  const m = VOICE_MODELS.find((v) => v.stage === "stt" && v.isDefault);
-  if (!m) throw new Error("catalog has no default STT model");
-  return m.id;
-}
-
 export function defaultTts(): string {
   const m = VOICE_MODELS.find((v) => v.stage === "tts" && v.isDefault && VOICE_LANGUAGES.every((l) => v.languages.includes(l)));
   if (!m) throw new Error("catalog has no default multilingual TTS voice");

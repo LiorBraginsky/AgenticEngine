@@ -1,0 +1,11 @@
+{
+  "name": "@agentic/live-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "bun main.ts" },
+  "dependencies": {
+    "@agentic/kernel": "workspace:*",
+    "@agentic/voice-wire": "workspace:*",
+    "zod": "^3.23.0"
+  }
+}

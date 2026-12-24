@@ -1,0 +1,36 @@
+:root {
+  color-scheme: dark;
+  --ground: #101418;
+  --text: #e9edf0;
+  --soft: #97a3ad;
+  --line: #26303a;
+  --hear: #5fd0b0;
+  --think: #e3b45c;
+  --speak: #7fb2ff;
+  --glow: var(--soft);
+  --level: 0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 17px/1.5 system-ui, sans-serif; }
+main { max-width: 680px; margin: 0 auto; padding: 48px 20px 80px; display: grid; gap: 24px; justify-items: center; }
+#orb {
+  width: 148px; height: 148px; border-radius: 50%; border: 2px solid var(--glow); background: transparent; color: var(--text);
+  font: inherit; font-weight: 600; cursor: pointer; transform: scale(calc(1 + var(--level) * 0.18));
+  box-shadow: 0 0 calc(12px + var(--level) * 70px) -4px var(--glow); transition: transform 80ms linear, border-color 200ms;
+}
+#orb:focus-visible { outline: 3px solid var(--text); outline-offset: 6px; }
+#orb[data-state="hearing"] { --glow: var(--hear); }
+#orb[data-state="thinking"] { --glow: var(--think); }
+#orb[data-state="speaking"] { --glow: var(--speak); }
+#status { margin: 0; color: var(--soft); text-align: center; min-height: 1.5em; }
+#ears { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+#ears legend { width: 100%; text-align: center; color: var(--soft); font-size: 14px; margin-bottom: 6px; }
+#ears label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+#ears input { accent-color: var(--hear); }
+#talk { list-style: none; margin: 0; padding: 0; width: 100%; }
+#talk li { padding: 18px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+#talk p { margin: 0; overflow-wrap: anywhere; }
+.you { font-weight: 600; }
+.engine { color: var(--speak); }
+.facts { color: var(--soft); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { #orb { transform: none; transition: none; } }

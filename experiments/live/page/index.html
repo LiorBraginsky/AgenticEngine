@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Engine live, experiment</title>
+    <link rel="stylesheet" href="./page.css" />
+  </head>
+  <body>
+    <main>
+      <button id="orb" type="button" data-state="off" aria-describedby="status"><span>Start</span></button>
+      <p id="status" role="status">Press Start and just talk. Nothing leaves this Mac and nothing is saved.</p>
+      <fieldset id="ears">
+        <legend>Who listens</legend>
+        <label><input type="radio" name="ears" value="sound" checked /> Gemma, to your voice</label>
+        <label><input type="radio" name="ears" value="text" /> Parakeet, Gemma reads its text</label>
+        <label><input type="radio" name="ears" value="both" /> Both together</label>
+      </fieldset>
+      <ol id="talk" aria-live="polite"></ol>
+    </main>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>

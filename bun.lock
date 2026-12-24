@@ -57,6 +57,14 @@
         "vite": "^8.4.4",
       },
     },
+    "experiments/live": {
+      "name": "@agentic/live-experiment",
+      "dependencies": {
+        "@agentic/kernel": "workspace:*",
+        "@agentic/voice-wire": "workspace:*",
+        "zod": "^3.23.0",
+      },
+    },
     "packages/contracts": {
       "name": "@agentic/contracts",
       "version": "0.0.0",
@@ -118,6 +126,8 @@
     "@agentic/e2e": ["@agentic/e2e@workspace:packages/e2e"],
 
     "@agentic/kernel": ["@agentic/kernel@workspace:packages/kernel"],
+
+    "@agentic/live-experiment": ["@agentic/live-experiment@workspace:experiments/live"],
 
     "@agentic/overlay": ["@agentic/overlay@workspace:apps/overlay"],
 
@@ -610,6 +620,8 @@
     "@agentic/daemon/zod": ["zod@3.25.76", "", {}, "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="],
 
     "@agentic/e2e/zod": ["zod@3.25.76", "", {}, "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="],
+
+    "@agentic/live-experiment/zod": ["zod@3.25.76", "", {}, "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 

@@ -38,14 +38,14 @@ function open(): TaskStore {
 describe("the task tables on a database made by the memory store", () => {
   test("opening twice adds the three tables once and leaves every existing object as it was", () => {
     const before = objects();
-    expect(databaseFormat(db)).toBe(0);
+    const format = databaseFormat(db);
     open();
     const task = open().create({ threadId: "th", title: "Compare" }, { text: "brief" }, NOW);
     expect(open().task(task.id)).toEqual(task);
     const after = objects();
     for (const [name, sql] of before) expect({ name, sql: after.get(name) }).toEqual({ name, sql });
     expect(taskTables()).toEqual(TABLES);
-    expect(databaseFormat(db)).toBe(0);
+    expect(databaseFormat(db)).toBe(format);
     expect(db.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
   });
 

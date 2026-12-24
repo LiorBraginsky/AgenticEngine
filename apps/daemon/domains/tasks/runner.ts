@@ -28,6 +28,7 @@ export interface TaskRunnerOptions {
   toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
+  onEnd?: (taskId: string) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -80,7 +81,10 @@ export class TaskRunner {
 
   stop(taskId: string): boolean {
     const stopped = this.log.stop(taskId, this.now());
-    if (stopped) this.cancel(taskId);
+    if (stopped) {
+      this.cancel(taskId);
+      this.opts.onEnd?.(taskId);
+    }
     return stopped;
   }
 
@@ -290,6 +294,7 @@ export class TaskRunner {
 
   private tell(taskId: string): void {
     const task = this.opts.store.task(taskId);
+    if (task?.status === "done" || task?.status === "failed") this.opts.onEnd?.(taskId);
     if (task !== undefined && task.status !== "working" && task.status !== "stopped") this.opts.onChange?.(task);
   }
 }

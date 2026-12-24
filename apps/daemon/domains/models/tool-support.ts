@@ -109,7 +109,7 @@ export class BrainToolDetector {
     const noting: FetchFn = async (url, init) => {
       const res = await fetchFn(url, init);
       if (!res.ok) {
-        answered = res.status === 404;
+        answered = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
         return res;
       }
       const body = await readCapped(res, MAX_REPLY_BYTES);

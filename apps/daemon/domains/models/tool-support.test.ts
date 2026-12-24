@@ -259,7 +259,8 @@ describe("BrainToolDetector", () => {
     const cut = new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode("{")); c.error(new Error("cut")); } });
     expect(await ask(() => new Response(cut))).toBe("unknown");
     expect(await ask(() => Response.json({ license: "x" }))).toBe("no");
-    expect(await ask(() => new Response(null, { status: 404 }))).toBe("no");
+    expect(await ask(() => new Response(null, { status: 408 }))).toBe("unknown");
+    for (const status of [400, 401, 403, 404, 405]) expect(await ask(() => new Response(null, { status }))).toBe("no");
     expect(await ask(() => caps(["completion"]))).toBe("no");
     expect(await ask(() => caps(["tools"]))).toBe("no");
   });

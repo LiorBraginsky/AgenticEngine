@@ -45,6 +45,7 @@ import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
 import type { ProactiveAction } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
+import { tasksInPalette } from "./tasks/main-side.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
 import { openLink } from "./connectors/connectors-api.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -75,6 +76,7 @@ const ritualsPanel = createRitualsPanel({
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
+  tasks: tasksInPalette(memoryApi, { palette: () => palette, show: () => { quick?.summon(); return openPaletteForCard(); } }),
   feed: createDaemonFeed(memoryApi),
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: ritualMarkers(() => ritualsApi.view()),
@@ -98,18 +100,16 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
 });
 const input = palette.input;
 const mainWindow = getCurrentWindow();
-const orbWindow = (): Promise<WebviewWindow | null> => WebviewWindow.getByLabel(ORB_LABEL);
+let orbHandle: WebviewWindow | null = null;
+const orbWindow = async (): Promise<WebviewWindow | null> => (orbHandle ??= await WebviewWindow.getByLabel(ORB_LABEL));
 const cornerOrb = createCornerOrb({
   paletteRect: async () => {
     const [pos, size, scale] = await Promise.all([mainWindow.outerPosition(), mainWindow.outerSize(), mainWindow.scaleFactor()]);
     return scale > 0 ? { x: pos.x / scale, y: pos.y / scale, width: size.width / scale } : null;
   },
   moveTo: async (x, y) => { await (await orbWindow())?.setPosition(new LogicalPosition(x, y)); },
-  show: async () => {
-    const w = await orbWindow();
-    await w?.setAlwaysOnTop(true);
-    await w?.show();
-  },
+  raise: async () => { await (await orbWindow())?.setAlwaysOnTop(true); },
+  show: async () => { await (await orbWindow())?.show(); },
   hide: async () => { await (await orbWindow())?.hide(); },
   send: (state, place) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place }).catch(() => {}); },
   enabled: () => presencePref.mode !== "voice-only",

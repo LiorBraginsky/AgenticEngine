@@ -17,7 +17,7 @@ import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
-import type { ConnectorErrorKind, ConnectorRecord, ConnectorStatus, ConnectorToolView, ConnectorView, Policy } from "./types.js";
+import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView, type Policy } from "./types.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
@@ -32,6 +32,7 @@ export interface ConnectorTool {
   description?: string;
   inputSchema: Record<string, unknown>;
   readOnly: boolean;
+  destructive?: true;
   appUri?: string;
   modelVisible: boolean;
 }
@@ -42,7 +43,7 @@ const RawTool = z
     title: z.string().max(200).optional(),
     description: z.string().max(8192).optional(),
     inputSchema: z.record(z.unknown()).optional(),
-    annotations: z.object({ readOnlyHint: z.boolean().optional(), title: z.string().max(200).optional() }).passthrough().optional(),
+    annotations: z.object({ readOnlyHint: z.boolean().optional(), destructiveHint: z.unknown(), title: z.string().max(200).optional() }).passthrough().optional(),
     _meta: z.record(z.unknown()).optional(),
   })
   .passthrough();
@@ -79,6 +80,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       ...(t.data.description !== undefined ? { description: t.data.description } : {}),
       inputSchema: schema,
       readOnly: t.data.annotations?.readOnlyHint === true,
+      ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
       ...(appUri ? { appUri } : {}),
       modelVisible: visibility === undefined || visibility.includes("model"),
     });
@@ -87,15 +89,12 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
 }
 
 export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
-  if (Object.hasOwn(record.tools, tool.name)) {
-    const p = record.tools[tool.name];
-    if (p !== undefined) return p;
-  }
-  return tool.readOnly ? "auto" : "ask";
+  return chosenPolicy(record, tool.name) ?? (tool.readOnly ? "auto" : "ask");
 }
 
 export interface ConnectorCallOpts {
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export type CheckedCall =
@@ -335,6 +334,7 @@ export class ConnectorManager implements ConnectorToolPort {
       ...this.health(rec.id),
       transport: t.type === "stdio" ? { type: "stdio", command: t.command, args: t.args } : { type: "http", url: t.url },
       tools,
+      default_tools: tools.filter((t) => chosenPolicy(rec, t.name) === undefined).map((t) => t.name),
     };
   }
 
@@ -574,14 +574,18 @@ export class ConnectorManager implements ConnectorToolPort {
   allowAlways(a: PendingApproval): boolean {
     const rec = this.store.get(a.connectorId);
     if (!rec || a.connectorInstance === undefined || this.store.instanceOf(rec.id) !== a.connectorInstance) return false;
-    if (Object.hasOwn(rec.tools, a.toolName) && rec.tools[a.toolName] === "off") return false;
+    return this.allowTool(rec, a.toolName);
+  }
+
+  allowTool(rec: ConnectorRecord, toolName: string): boolean {
+    if (chosenPolicy(rec, toolName) === "off") return false;
     try {
-      this.store.update(rec.id, { tools: { [a.toolName]: "auto" } });
+      this.store.update(rec.id, { tools: { [toolName]: "auto" } });
     } catch (err: unknown) {
       console.error("[connectors] could not save Always allow:", err instanceof Error ? err.message : String(err));
       return false;
     }
-    console.log(`[connectors] always allowed on the card: ${rec.id}/${a.toolName}`);
+    console.log(`[connectors] always allowed on the card: ${rec.id}/${toolName}`);
     return true;
   }
 
@@ -625,7 +629,7 @@ export class ConnectorManager implements ConnectorToolPort {
 
   async callTool(id: string, name: string, args: Record<string, unknown>, opts: ConnectorCallOpts = {}): Promise<unknown> {
     const { client, timeout } = await this.readyClient(id, opts);
-    return client.callTool({ name, arguments: args }, { timeout });
+    return client.callTool({ name, arguments: args }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
   }
 
   async readResource(id: string, uri: string, opts: ConnectorCallOpts = {}): Promise<unknown> {

@@ -60,6 +60,4 @@ test("every memory route the overlay calls answers what ROUTE_IO declares", asyn
 
   await call("memory.edit", "/memory/edit", { target_type: "fact", fact_id: factId, replacement: "likes green tea", reason: "hatch-fact-edit" });
   await call("memory.forget", "/memory/forget", { target_type: "fact", fact_id: factId, reason: "hatch-forget" });
-  const messageId = hatch.messages[0]!.id;
-  expect(await call("memory.forget", "/memory/forget", { target_type: "message", message_id: messageId })).toEqual({ erased: 1 });
 });

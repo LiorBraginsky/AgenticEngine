@@ -12,6 +12,7 @@ import { ANCHOR, SAME_CANONICAL, DIFFERENT_CANONICAL_RESIDUAL, NEGATIVE_CONTROLS
 import { encodeVector } from "./embedding/vector-codec.js";
 import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import type { EmbeddingProvider } from "./embedding/embedding-provider.js";
+import { seedErasedMessage } from "../../../../test-setup/erased-message.js";
 
 function freshStore() {
   const dir = mkdtempSync(join(tmpdir(), "mf01-"));
@@ -124,11 +125,10 @@ test("readDistillationEvents includes created_at as a non-null integer timestamp
 
 test("readNewTailSince returns ids and redacts tombstoned content", () => {
   const { store } = freshStore();
-  const gate = new WriteGate(store, new RuleBasedScanner());
   const t = store.createThread();
   const [aliveId] = store.appendMessages(t, [{ role: "user", content: "alive message" }], "s1");
   const [deadId] = store.appendMessages(t, [{ role: "user", content: "secret to forget" }], "s2");
-  gate.forget(deadId!, { actor: "user", authored_by: "human" });
+  seedErasedMessage(store, deadId!);
   const rows = store.readNewTailSince(t, -1);
   expect(rows.length).toBe(2);
   const alive = rows.find((r) => r.id === aliveId);
@@ -944,17 +944,6 @@ test("v2-02 write-gate integration: edit bumps the thread marker", () => {
   store.close();
 });
 
-test("v2-02 write-gate integration: forget bumps the thread marker", () => {
-  const { store } = freshStore();
-  const gate = new WriteGate(store, new RuleBasedScanner());
-  const t = store.createThread();
-  const [mid] = store.appendMessages(t, [{ role: "user", content: "to forget" }], "s1");
-  const markerAfterAppend = store.readThreadMarker(t);
-  gate.forget(mid!, { actor: "user", authored_by: "human" });
-  expect(store.readThreadMarker(t)).toBe(markerAfterAppend + 1);
-  store.close();
-});
-
 test("v2-05: rebuildDerivedForHumanFacts indexes a human fact that has no derived rows", () => {
   const { store } = freshStore();
   const db = store.rawDb();
@@ -1161,7 +1150,7 @@ test("hybrid-05: readArchiveMessagesByIds honors the correction COALESCE + tombs
   store.rawDb().query(
     "INSERT INTO mutations (id, target_message_id, kind, actor, replacement_content, authored_by, created_at) VALUES (?, ?, 'correction', 'user', ?, 'human', ?)",
   ).run(crypto.randomUUID(), b!, "corrected B", 1);
-  new WriteGate(store, new RuleBasedScanner()).forget(a!, { actor: "user", authored_by: "human" });
+  seedErasedMessage(store, a!);
   const after = store.readArchiveMessagesByIds([a!, b!]);
   expect(after.find((r) => r.id === a)).toMatchObject({ content: REDACTION_MARKER, tombstoned: true });
   expect(after.find((r) => r.id === b)).toMatchObject({ content: "corrected B", tombstoned: false });

@@ -6,7 +6,6 @@ import { createConversationFeed } from "./feed.js";
 import { attachFeedView, type FeedView } from "./feed-view.js";
 import { actionSummary, type ActionLineDeps } from "./action-line.js";
 import { fakeConversation, type Msg } from "./fake-daemon.test-util.js";
-import { buildMessageActions } from "../memory/message-actions.js";
 import { renderConversation } from "../widgets/conversation.js";
 import { createCardFeed } from "../widgets/card-feed.js";
 
@@ -31,7 +30,7 @@ const MIXED: ConversationAction[] = [
   { kind: "remembered", text: "lives in Lisbon", fact_id: CITY },
 ];
 
-async function draw(msgs: Msg[], opts: { memoryActions?: ActionLineDeps; rowActions?: Parameters<typeof attachFeedView>[0]["rowActions"] } = {}): Promise<HTMLElement> {
+async function draw(msgs: Msg[], opts: { memoryActions?: ActionLineDeps } = {}): Promise<HTMLElement> {
   const el = document.createElement("div");
   document.body.appendChild(el);
   scroller = el;
@@ -92,15 +91,10 @@ test("a click opens the facts grouped under their verb and a second click closes
 });
 
 test("a failed action is visible in words, with no internals and no text; with no fact named there is nothing to open", async () => {
-  const el = await draw(turn([{ kind: "remembered", failed: true }, { kind: "forgot" }]), {
-    rowActions: (m) => (m.role === "engine"
-      ? buildMessageActions({ message: m, now: NOW, clock: () => NOW, onAsk: () => undefined, onCancel: () => undefined, onConfirm: () => undefined })
-      : undefined),
-  });
+  const el = await draw(turn([{ kind: "remembered", failed: true }, { kind: "forgot" }]));
   expect(el.querySelector(".feed-acts-plain")?.textContent).toBe("Forgot 1 fact · Could not remember 1 fact");
   expect(el.querySelector(".feed-acts-toggle")).toBeNull();
   expect(el.querySelector(".feed-act-undo")).toBeNull();
-  expect(el.querySelector<HTMLElement>(".msg-forget")!.tabIndex).toBe(0);
 });
 
 test("remembered facts the daemon does not name are counted, with no claim about why", async () => {
@@ -252,26 +246,7 @@ test("with openFact a recalled or remembered fact is a control that opens it", a
   expect(opened).toEqual([CITY]);
 });
 
-test("in History the line and the Forget controls are one tab stop; the arrow keys move along them", async () => {
-  const el = await draw(turn(MIXED), {
-    rowActions: (m) => (m.role === "engine"
-      ? buildMessageActions({ message: m, now: NOW, clock: () => NOW, onAsk: () => undefined, onCancel: () => undefined, onConfirm: () => undefined })
-      : undefined),
-  });
-  const row = el.querySelector<HTMLElement>('.feed-row[data-key="e1"]')!;
-  const tabbable = [...row.querySelectorAll<HTMLElement>("button")].filter((b) => b.tabIndex >= 0);
-  expect(tabbable).toEqual([toggle(el)]);
-  toggle(el).focus();
-  const right = (): void => { document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }) as unknown as Event); };
-  right();
-  expect(document.activeElement).toBe(row.querySelector(".msg-forget"));
-  right();
-  expect(document.activeElement).toBe(row.querySelector(".msg-forget-day"));
-  right();
-  expect(document.activeElement).toBe(toggle(el));
-});
-
-test("an open list adds no tab stops: its facts and Undo join the line's arrow keys, with the row's Forget controls", async () => {
+test("an open list adds no tab stops: its facts and Undo join the line's arrow keys", async () => {
   const deps: ActionLineDeps = { undo: async () => true, openFact: () => undefined };
   const keys = (row: HTMLElement, key: string, n: number): string[] => {
     const seen: string[] = [];
@@ -294,19 +269,6 @@ test("an open list adds no tab stops: its facts and Undo join the line's arrow k
     `feed-acts-toggle:${toggle(el).textContent}`,
   ]);
   expect(keys(row, "ArrowLeft", 1)).toEqual(["feed-act-undo:Undo"]);
-  view?.dispose();
-  scroller?.remove();
-  const hist = await draw(turn([MIXED[2]!]), {
-    memoryActions: deps,
-    rowActions: (m) => (m.role === "engine"
-      ? buildMessageActions({ message: m, now: NOW, clock: () => NOW, onAsk: () => undefined, onCancel: () => undefined, onConfirm: () => undefined })
-      : undefined),
-  });
-  toggle(hist).click();
-  const hrow = hist.querySelector<HTMLElement>('.feed-row[data-key="e1"]')!;
-  expect([...hrow.querySelectorAll<HTMLElement>("button")].filter((b) => b.tabIndex >= 0)).toEqual([toggle(hist)]);
-  toggle(hist).focus();
-  expect(keys(hrow, "ArrowRight", 5).map((s) => s.split(":")[0]!.split(" ").pop())).toEqual(["feed-act-fact", "feed-act-undo", "msg-forget", "msg-forget-day", "feed-acts-toggle"]);
 });
 
 test("actions that arrive with a later read of a loaded reply are drawn", async () => {

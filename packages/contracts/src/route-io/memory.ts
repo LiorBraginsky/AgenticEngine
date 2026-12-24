@@ -46,19 +46,13 @@ export interface HatchView {
 export interface ThreadsReply { threads: ThreadSummary[] }
 
 const MemoryId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-const EpochMs = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-export const FORGET_DAY_MAX_SPAN_MS = 36 * 60 * 60 * 1000;
 
-export const ForgetRequest = z.discriminatedUnion("target_type", [
-  z.object({ target_type: z.literal("fact"), fact_id: MemoryId, reason: z.unknown().optional().transform((r) => (typeof r === "string" ? r : undefined)) }),
-  z.object({ target_type: z.literal("message"), message_id: MemoryId }),
-  z
-    .object({ target_type: z.literal("day"), from: EpochMs, to: EpochMs })
-    .refine((d) => d.from < d.to && d.to - d.from <= FORGET_DAY_MAX_SPAN_MS, { path: ["to"], message: "bad range" }),
-]);
+export const ForgetRequest = z.object({
+  target_type: z.literal("fact"),
+  fact_id: MemoryId,
+  reason: z.unknown().optional().transform((r) => (typeof r === "string" ? r : undefined)),
+});
 export type ForgetRequest = z.input<typeof ForgetRequest>;
-export const ForgetReply = z.object({ erased: z.number().int().nonnegative() });
-export type ForgetReply = z.infer<typeof ForgetReply>;
 export interface EditRequest { target_type: "fact"; fact_id: string; replacement: string; reason: string }
 
 export const CONVERSATION_DEFAULT_LIMIT = 30;

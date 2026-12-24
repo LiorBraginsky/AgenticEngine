@@ -64,6 +64,21 @@
         "shadow": false
       },
       {
+        "label": "tasks",
+        "url": "tasks.html",
+        "width": 384,
+        "height": 200,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "focusable": false,
+        "visible": false,
+        "shadow": false
+      },
+      {
         "label": "memory",
         "url": "memory.html",
         "title": "AgenticEngine \u2014 Memory",

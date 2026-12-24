@@ -416,8 +416,8 @@ export class MemoryStore {
   tombstoneFact(provenance: string, ctx: { actor: string; authored_by: "human" | "machine" }, reason?: string): boolean {
     if (isMessageId(provenance)) {
       throw new Error(
-        `[MemoryStore] tombstoneFact received a UUID-shaped provenance ("${provenance}"). ` +
-        `Use forget() to tombstone+scrub a message; forgetFact is for distilled-fact provenances only (e.g. "thread:<uuid>").`,
+        `[MemoryStore] tombstoneFact received a message id ("${provenance}"). ` +
+        `Only a distilled-fact provenance is accepted (e.g. "thread:<uuid>").`,
       );
     }
     if (ctx.authored_by === "machine") {

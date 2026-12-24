@@ -2,7 +2,7 @@ import { MEMORY_FACTS_CAP, type FactsReply } from "@agentic/contracts";
 
 export const HATCH_VIEW_FACT_CAP = MEMORY_FACTS_CAP;
 import type { MemoryStore, DistilledFactRow, DistillationEventRow, MemoryActionEventRow } from "./store.js";
-import type { WriteGate, WriteContext, ForgetMessagesResult } from "./write-gate.js";
+import type { WriteGate, WriteContext } from "./write-gate.js";
 
 export interface HatchViewResult {
   messages: { id: string; role: string; content: string }[];
@@ -41,14 +41,6 @@ export class Hatch {
 
   forgetFactById(factId: string, ctx: WriteContext, reason?: string): void {
     this.gate.forgetFactById(factId, ctx, reason);
-  }
-
-  forgetMessage(messageId: string, ctx: WriteContext): ForgetMessagesResult {
-    return this.gate.forgetMessage(messageId, ctx);
-  }
-
-  forgetDay(from: number, to: number, ctx: WriteContext): ForgetMessagesResult {
-    return this.gate.forgetRange(from, to, ctx);
   }
 }
 

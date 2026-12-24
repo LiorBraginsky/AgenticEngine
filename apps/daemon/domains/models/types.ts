@@ -69,11 +69,17 @@ export type ModelEvent =
   | { type: "done"; stopReason: ModelStopReason; usage: ModelUsage }
   | { type: "error"; kind: ModelErrorKind; detail: string };
 
+export interface TaskPlan {
+  readonly name: string;
+  signInId(): string | undefined;
+}
+
 export interface ModelClient {
   readonly ref: ModelRef;
   readonly capabilities: ModelCapabilities;
   readonly webSearch?: true;
   readonly taskRefusal?: string;
+  readonly taskPlan?: TaskPlan;
   stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent>;
 }
 

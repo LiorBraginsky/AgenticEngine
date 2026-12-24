@@ -47,3 +47,9 @@ test("no window may register or drop a global hotkey: only the shell does", () =
   expect(files).toEqual(expect.arrayContaining(["capabilities/default.json", "tauri.conf.json"]));
   expect(files.filter((f) => readFileSync(join(shell, f), "utf8").includes("global-shortcut:"))).toEqual([]);
 });
+
+test("a window of one task may only show, close, focus, place and size itself", () => {
+  const rights = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/capabilities/task.json"), "utf8")) as { windows: string[]; permissions: string[] };
+  expect(rights.windows).toEqual(["task-*"]);
+  expect(rights.permissions.toSorted()).toEqual(["core:default", ...["close", "set-focus", "set-position", "set-size", "show"].map((p) => `core:window:allow-${p}`)]);
+});

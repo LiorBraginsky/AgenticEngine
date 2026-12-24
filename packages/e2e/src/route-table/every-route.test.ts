@@ -8,6 +8,7 @@ type HttpRouteId = Exclude<RouteId, RouteIdOf<"socket">>;
 interface Made {
   ritualId: string;
   commitmentId: string;
+  taskId: string;
 }
 
 interface Sample {
@@ -67,23 +68,16 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.restore": { path: "/proactive/restore", body: {} },
   "proactive.offer": { path: "/proactive/offer", body: {} },
   "tasks.list": { path: "/tasks" },
-  "tasks.view": { path: () => `/tasks/${someId()}` },
-  "tasks.answer": { path: () => `/tasks/${someId()}/answer`, body: {} },
-  "tasks.stop": { path: () => `/tasks/${someId()}/stop`, body: {} },
-  "tasks.continue": { path: () => `/tasks/${someId()}/continue`, body: {} },
-  "tasks.message": { path: () => `/tasks/${someId()}/message`, body: {} },
+  "tasks.mode": { path: "/tasks/mode", body: {} },
+  "tasks.view": { path: (m) => `/tasks/${m.taskId}` },
+  "tasks.answer": { path: (m) => `/tasks/${m.taskId}/answer`, body: {} },
+  "tasks.stop": { path: (m) => `/tasks/${m.taskId}/stop`, body: {} },
+  "tasks.continue": { path: (m) => `/tasks/${m.taskId}/continue`, body: {} },
+  "tasks.message": { path: (m) => `/tasks/${m.taskId}/message`, body: {} },
 };
-
-const TASKS_OFF = "no build binds the tasks surface yet, so every tasks route answers the surface's off refusal";
 
 const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
   "rituals.run-skip": "skip looks the run up first; runs are made only by the scheduler, at a ritual's time on the real clock",
-  "tasks.list": TASKS_OFF,
-  "tasks.view": TASKS_OFF,
-  "tasks.answer": TASKS_OFF,
-  "tasks.stop": TASKS_OFF,
-  "tasks.continue": TASKS_OFF,
-  "tasks.message": TASKS_OFF,
   ...(process.platform === "darwin"
     ? {}
     : { "settings.key": "the key setter exists on macOS only; elsewhere the route and its other methods both answer 404 first" }),
@@ -131,11 +125,15 @@ async function refusedUpgrade(d: Daemon, path: string, token: string | null, ori
 }
 
 const COMMITMENT_ASK = "Routes: I promise to water the plants.";
+const TASK_ASK = "Routes: compare two apps in the background.";
 
 function brain(req: SeenRequest): ModelReply {
   const save = req.tools.find((t) => t.name === "commitments_save");
   if (req.stream && save && lastUserText(req) === COMMITMENT_ASK && !hasToolResult(req)) {
     return { toolCalls: [{ name: save.name, arguments: { items: [{ text: "water the plants" }] } }] };
+  }
+  if (req.tools.some((t) => t.name === "task_start") && lastUserText(req) === TASK_ASK && !hasToolResult(req)) {
+    return { toolCalls: [{ name: "task_start", arguments: { title: "Compare", brief: "Compare two apps." } }] };
   }
   return { text: "ok" };
 }
@@ -164,14 +162,18 @@ beforeAll(async () => {
   d = await inst.start();
   const main = await d.openMain();
   try {
-    await main.turn(COMMITMENT_ASK, { threadId: crypto.randomUUID() });
+    const threadId = crypto.randomUUID();
+    await main.turn(COMMITMENT_ASK, { threadId });
+    await main.turn(TASK_ASK, { threadId });
   } finally {
     await main.close();
   }
   const view = await d.api<{ commitments: Array<{ id: string }> }>("GET", "/rituals");
+  const { body: list } = await d.api<{ tasks: Array<{ id: string }> }>("GET", "/tasks");
+  if (list.tasks.length !== 1) throw new Error("could not start the task");
   const ritual = await d.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Routes", times: ["03:00"], enabled: false });
   if (view.status !== 200 || view.body.commitments.length !== 1 || ritual.status !== 200) throw new Error("could not make the ritual and the commitment");
-  made = { ritualId: ritual.body.ritual.id, commitmentId: view.body.commitments[0]!.id };
+  made = { ritualId: ritual.body.ritual.id, commitmentId: view.body.commitments[0]!.id, taskId: list.tasks[0]!.id };
 }, 60_000);
 
 afterAll(async () => {

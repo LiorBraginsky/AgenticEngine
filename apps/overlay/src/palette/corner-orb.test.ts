@@ -37,6 +37,7 @@ function setup(over: Partial<CornerOrbDeps> = {}) {
   const deps: CornerOrbDeps = {
     paletteRect: () => Promise.resolve({ x: 100, y: 200, width: 750 }),
     moveTo: (x, y) => { log.push(`move ${x},${y}`); return Promise.resolve(); },
+    raise: () => Promise.resolve(),
     show: () => { log.push("show"); return Promise.resolve(); },
     hide: () => { log.push("hide"); return Promise.resolve(); },
     send: (s, place) => { log.push(`send ${s} ${place}`); },
@@ -45,7 +46,7 @@ function setup(over: Partial<CornerOrbDeps> = {}) {
   };
   const orb = createCornerOrb(deps);
   const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  return { orb, log, settle, setLook: (on: boolean) => { look = on; } };
+  return { orb, deps, log, settle, setLook: (on: boolean) => { look = on; } };
 }
 
 test("palette shown: the orb is placed above it, told its state, then shown", async () => {
@@ -198,4 +199,27 @@ test("the look changes after the palette closed: no orb comes up", async () => {
   t.orb.refresh();
   await t.settle();
   expect(t.log).toEqual([]);
+});
+
+test("the palette closed while a later show is under way: the orb on screen is not shown again before it leaves", async () => {
+  for (const slowStep of ["move", "raise"]) {
+    let closing = false;
+    const slow = Promise.withResolvers<void>();
+    const t = setup();
+    const wait = (step: string) => (closing && step === slowStep ? slow.promise : Promise.resolve());
+    const orb = createCornerOrb({ ...t.deps, moveTo: () => wait("move"), raise: () => wait("raise") });
+    await orb.standIn(Promise.resolve(SPOT));
+    expect(t.log.filter((x) => x === "show")).toHaveLength(1);
+    closing = true;
+    orb.show();
+    await t.settle();
+    orb.hide();
+    slow.resolve();
+    await t.settle();
+    expect(orb.visible).toBe(true);
+    expect(t.log.filter((x) => x === "show")).toHaveLength(1);
+    orb.standDown();
+    await t.settle();
+    expect(t.log.at(-1)).toBe("hide");
+  }
 });

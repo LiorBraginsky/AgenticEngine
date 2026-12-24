@@ -15,7 +15,7 @@ export { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPo
 export type { MemoryActionResult, MemoryActionTurnContext, MemorySearchRanker } from "./memory-action-port.js";
 export { REMEMBERED_LABEL } from "./memory-provider.js";
 export type { FactOp, MemoryProvider, RememberedFact, SessionMessage, TurnAction, TurnActionLabel, TurnActionOutcome } from "./memory-provider.js";
-export { ENGINE_PLACE, MEMORY_PLACE, startActionRecordRetention } from "./action-records.js";
+export { ENGINE_PLACE, MEMORY_PLACE } from "./action-records.js";
 export type { MessageInput } from "./action-records.js";
 export { buildMemoryProvider } from "./memory-provider-selector.js";
 export { normalizeFactText } from "./normalize-fact-text.js";

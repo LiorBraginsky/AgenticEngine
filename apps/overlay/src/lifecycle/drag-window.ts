@@ -1,3 +1,4 @@
+import { pointerYReader } from "./active-monitor.js";
 import { background } from "./background.js";
 
 export const DRAG_SLOP = 4;
@@ -15,11 +16,16 @@ interface Drag {
   id: number;
   sx: number;
   sy: number;
+  readY: () => Promise<number | null>;
+  startY: Promise<number | null>;
   origin?: Promise<{ x: number; y: number } | null>;
+  asked: number;
+  placed: number;
+  last?: Promise<void>;
   at?: { x: number; y: number };
 }
 
-export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () => void {
+export function makeWindowDraggable(root: HTMLElement, mover: WindowMover, pointerY = pointerYReader): () => void {
   let drag: Drag | null = null;
   let frame = 0;
   const ac = new AbortController();
@@ -28,7 +34,8 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
   root.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     if ((e.target as Element | null)?.closest(NO_DRAG_SELECTOR)) return;
-    drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY };
+    const readY = pointerY();
+    drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, readY, startY: readY(), asked: 0, placed: 0 };
     try { root.setPointerCapture(e.pointerId); } catch {}
   }, on);
   root.addEventListener("pointermove", (e) => {
@@ -43,15 +50,18 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     if (d.origin === undefined && Math.hypot(dx, dy) < DRAG_SLOP) return;
     e.preventDefault();
     d.origin ??= mover.position().catch(() => null);
-    background(d.origin.then((p) => {
-      if (p === null) return;
-      d.at = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
+    const nth = ++d.asked;
+    d.last = Promise.all([d.origin, d.startY, d.readY()]).then(([p, from, to]) => {
+      if (p === null || nth < d.placed) return;
+      d.placed = nth;
+      d.at = { x: Math.round(p.x + dx), y: Math.round(p.y + (from !== null && to !== null ? to - from : dy)) };
       if (drag !== d || frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (drag === d && d.at !== undefined) mover.moveTo(d.at.x, d.at.y);
       });
-    }), "lifecycle/drag-window");
+    });
+    background(d.last, "lifecycle/drag-window");
   }, on);
   const end = (e: PointerEvent): void => {
     const d = drag;
@@ -59,7 +69,7 @@ export function makeWindowDraggable(root: HTMLElement, mover: WindowMover): () =
     drag = null;
     if (frame !== 0) cancelAnimationFrame(frame);
     frame = 0;
-    background(d.origin?.then(() => {
+    background(d.last?.then(() => {
       if (d.at === undefined) return;
       mover.moveTo(d.at.x, d.at.y);
       mover.moved?.(d.at.x, d.at.y);

@@ -26,6 +26,15 @@ fn place(win: &tauri::WebviewWindow) -> Option<(f64, f64)> {
     Some((at.x, at.y))
 }
 
+fn cascade(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let others = |label: &str| label.starts_with(PREFIX) && label != win.label();
+    let taken: Vec<_> = app.webview_windows().iter().filter(|(l, _)| others(l)).filter_map(|(_, w)| place(w)).map(|(left, _)| left).collect();
+    if let Some((left, top)) = place(win) {
+        let by = free_step(left, &taken);
+        let _ = win.set_position(tauri::LogicalPosition::new(left + by, top + by));
+    }
+}
+
 #[tauri::command]
 pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task: String) -> Result<(), String> {
     if window.label() != "main" && window.label() != "tasks" {
@@ -33,11 +42,13 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
     }
     let label = label_for(&task).ok_or("unknown task")?;
     if let Some(win) = app.get_webview_window(&label) {
+        if win.is_visible().unwrap_or(false) && crate::center_on_pointer_monitor(&win, true) {
+            cascade(&app, &win);
+        }
         let _ = win.show();
         let _ = win.set_focus();
         return Ok(());
     }
-    let taken: Vec<_> = app.webview_windows().iter().filter(|(l, _)| l.starts_with(PREFIX)).filter_map(|(_, w)| place(w)).map(|(left, _)| left).collect();
     let win = tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App("task.html".into()))
         .inner_size(WIDTH, HEIGHT)
         .transparent(true)
@@ -50,10 +61,7 @@ pub async fn open_task_window(app: tauri::AppHandle, window: tauri::Window, task
         .build()
         .map_err(|e| e.to_string())?;
     crate::center_on_pointer_monitor(&win, false);
-    if let Some((left, top)) = place(&win) {
-        let by = free_step(left, &taken);
-        let _ = win.set_position(tauri::LogicalPosition::new(left + by, top + by));
-    }
+    cascade(&app, &win);
     Ok(())
 }
 

@@ -174,7 +174,10 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
 
 fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
-        if !win.is_visible().unwrap_or(true) && !win.is_minimized().unwrap_or(false) {
+        let on_screen_as_orb = label == "main"
+            && app.state::<PillMode>().0.load(std::sync::atomic::Ordering::SeqCst)
+            && win.is_visible().unwrap_or(false);
+        if !on_screen_as_orb && !win.is_minimized().unwrap_or(false) {
             center_on_pointer_monitor(&win, true);
         }
         let _ = win.show();
@@ -226,7 +229,10 @@ fn centered_in(area: Rect, w: f64, h: f64) -> (f64, f64) {
     (area.x + ((area.w - w) / 2.0).max(0.0), area.y + ((area.h - h) / 2.0).max(0.0))
 }
 
-fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: bool) {
+fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: bool) -> bool {
+    if win.is_fullscreen().unwrap_or(false) {
+        return false;
+    }
     let monitor = (|| {
         let cursor = win.cursor_position().ok()?;
         let ps = win.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
@@ -242,13 +248,15 @@ fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: b
         all.into_iter().nth(i)
     })();
     let (Some(m), Ok(size), Ok(own_scale)) = (monitor, win.outer_size(), win.scale_factor()) else {
-        let _ = win.center();
-        return;
+        if keep_on_same_monitor && win.is_visible().unwrap_or(false) {
+            return false;
+        }
+        return win.center().is_ok();
     };
     if keep_on_same_monitor {
         let here = win.current_monitor().ok().flatten();
         if here.is_some_and(|c| c.position() == m.position() && c.size() == m.size()) {
-            return;
+            return false;
         }
     }
     let a = m.work_area();
@@ -261,7 +269,7 @@ fn center_on_pointer_monitor(win: &tauri::WebviewWindow, keep_on_same_monitor: b
     );
     let own = if own_scale > 0.0 { own_scale } else { 1.0 };
     let (x, y) = centered_in(area, size.width as f64 / own, size.height as f64 / own);
-    let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    win.set_position(tauri::LogicalPosition::new(x, y)).is_ok()
 }
 
 #[tauri::command]
@@ -342,8 +350,9 @@ pub fn run() {
                                         let _ = win.hide();
                                         let _ = win.emit("panel-hidden", ());
                                     } else {
-                                        if !win.is_visible().unwrap_or(false) {
-                                            center_on_pointer_monitor(&win, false);
+                                        let visible = win.is_visible().unwrap_or(false);
+                                        if !(pill && visible) {
+                                            center_on_pointer_monitor(&win, visible);
                                         }
                                         sidecar::log_line(if pill { "hotkey fired: palette (pill to window)" } else { "hotkey fired: palette (show)" });
                                         let _ = win.show();

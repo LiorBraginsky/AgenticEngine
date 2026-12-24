@@ -19,6 +19,7 @@ export interface RuleNotesDeps {
 export interface RuleNotes {
   readonly element: HTMLElement;
   add(notices: readonly RuleNotice[]): void;
+  addCard(key: string, build: (leave: () => void) => Promise<HTMLElement | null>): Promise<boolean>;
   readonly empty: boolean;
 }
 
@@ -114,6 +115,19 @@ export function createRuleNotes(deps: RuleNotesDeps): RuleNotes {
       if (notices.length === 0) return;
       element.append(...notices.map(note));
       changed();
+    },
+    async addCard(key, build) {
+      const card = await build(() => {
+        if (card === null || card.parentElement === null) return;
+        card.remove();
+        changed();
+      });
+      if (card === null) return false;
+      if ([...element.children].some((c) => (c as HTMLElement).dataset["key"] === key)) return true;
+      card.dataset["key"] = key;
+      element.append(card);
+      changed();
+      return true;
     },
   };
 }

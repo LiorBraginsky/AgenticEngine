@@ -90,6 +90,8 @@ export const BridgeStatus = z.object({
   connected: z.boolean(),
 });
 
+export const VoiceFallback = z.object({ type: z.literal("voice_fallback"), model: z.string().check(maxUnits(100)) });
+
 export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.literal("user_asked") });
 
 export const ServerMessage = z.discriminatedUnion("type", [
@@ -106,6 +108,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   UserPartial,
   SpeakText,
   Activity,
+  VoiceFallback,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 

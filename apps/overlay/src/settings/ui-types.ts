@@ -20,6 +20,7 @@ export interface Callbacks {
   copy(text: string): void;
   storeKey(name: string, provider: string, value: string): void;
   proactive?: ProactiveSettingsCallbacks;
+  voiceFallback?(lang: string): HTMLElement;
 }
 
 export interface ProactiveSettingsApi {

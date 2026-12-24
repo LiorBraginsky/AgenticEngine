@@ -232,6 +232,8 @@ export function startDaemon(
     recentTurns: () => trace.recent(),
     usage: (from: number) => ledger.usage(from),
     voiceEnabled: () => voiceHub.enabled,
+    voiceHealth: () => voiceHub.voiceHealth(),
+    retryVoice: (model: string) => voiceHub.retryFallback(model, voiceModels.settled()),
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
     bootLayer,

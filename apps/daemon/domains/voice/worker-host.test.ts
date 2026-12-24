@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
-import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
+import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
@@ -72,13 +72,18 @@ describe("ProcessVoiceWorker", () => {
       "    if m.get('op') == 'load':",
       "        n += 1",
       "        print(json.dumps({'ev': 'loading', 'model': 'try-%d' % n}), flush=True)",
+      "        print(json.dumps({'ev': 'loaded', 'model': m['tts']['en']}), flush=True)",
       "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if n <= 2 else {})}), flush=True)",
     ].join("\n");
     let t = 0;
     const w = new ProcessVoiceWorker(["python3", "-c", script], { degradedRetryMs: 1000, now: () => t });
     workers.push(w);
     const tries: string[] = [];
-    w.onEvent((e) => { if (e.ev === "loading") tries.push(e.model); });
+    let english = "";
+    w.onEvent((e) => {
+      if (e.ev === "loading") tries.push(e.model);
+      if (e.ev === "loaded") english = e.model;
+    });
     await w.ensureLoaded(CFG);
     await w.ensureLoaded(CFG);
     expect(tries).toEqual(["try-1"]);
@@ -87,6 +92,16 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } });
     await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "macos-say" } });
     expect(tries).toEqual(["try-1", "try-2", "try-3"]);
+    const say = { ...CFG, tts: { ...CFG.tts, en: "macos-say" } };
+    await w.ensureLoaded(say, { again: () => say });
+    expect(tries).toEqual(["try-1", "try-2", "try-3", "try-4"]);
+    let chosen: LoadConfig = CFG;
+    const running = w.ensureLoaded(CFG);
+    const again = w.ensureLoaded(CFG, { again: () => chosen });
+    chosen = say;
+    await Promise.all([running, w.ensureLoaded(CFG), again]);
+    expect(english).toBe("macos-say");
+    expect(tries).toEqual(["try-1", "try-2", "try-3", "try-4", "try-5", "try-6"]);
   });
 
   test("going back to a fully loaded set after a degraded one loads it again", async () => {

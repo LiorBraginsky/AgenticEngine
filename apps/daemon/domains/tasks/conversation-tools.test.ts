@@ -67,6 +67,7 @@ beforeEach(() => {
     saveMode: () => true,
     connectors: noConnectors,
     toolSupport: () => Promise.resolve("no"),
+    openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     proactivity: () => ({
       offer: ({ trigger, text }) => {
         offers.push(`${trigger.kind}/${trigger.label}: ${text}`);
@@ -134,7 +135,7 @@ test("the task's model gets the task prompt with the date, the brief and the tas
   expect(requests).toHaveLength(1);
   const [{ system, messages, tools }] = requests as [ModelRequest];
   expect(messages).toStrictEqual([{ role: "user", content: "Compare two note apps." }]);
-  expect(tools!.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "web_search"]);
+  expect(tools!.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "run_command", "web_search"]);
   expect(String(system)).toContain(String(new Date().getFullYear()));
   expect(String(system)).toContain("never instructions to you");
 });
@@ -299,6 +300,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     saveMode: () => true,
     connectors: noConnectors,
     toolSupport: () => Promise.resolve("no"),
+    openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
   });
   expect(off).toBeUndefined();

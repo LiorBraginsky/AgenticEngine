@@ -26,6 +26,8 @@ export interface ActionRecordRow {
 }
 
 export const MEMORY_PLACE = "Memory";
+export const CHANGED_SUMMARY = "Changed a fact";
+export const REPLACED_SUMMARY = "Remembered a fact that was changed later";
 export const ENGINE_PLACE = "Engine";
 export const CONNECTOR_PLACE = "A connector";
 const TOOL_SUMMARY = "Used a tool";
@@ -77,8 +79,8 @@ export function writeTurnRecords(
 ): void {
   db.transaction(() => {
     if (turn.replaced.length > 0) {
-      const unlink = db.query("UPDATE action_records SET link = NULL WHERE kind = 'remembered' AND link = ?");
-      for (const id of turn.replaced) unlink.run(id);
+      const unlink = db.query("UPDATE action_records SET link = NULL, summary = ? WHERE kind = 'remembered' AND link = ?");
+      for (const id of turn.replaced) unlink.run(REPLACED_SUMMARY, id);
     }
     if (turn.input !== undefined && turn.userIds.length > 0) {
       const setInput = db.query("UPDATE messages SET input = ? WHERE id = ? AND role = 'user'");

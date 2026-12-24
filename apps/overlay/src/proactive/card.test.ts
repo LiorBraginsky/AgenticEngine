@@ -113,3 +113,13 @@ test("the trigger's action: Start runs it and closes; a failure keeps the card",
   expect(bad.closed()).toBe(0);
   expect(btn(bad.host, "action")?.disabled).toBe(false);
 });
+
+test("a card about a task opens that task", async () => {
+  const t = harness();
+  const action = { kind: "open_task" as const, taskId: "11111111-1111-4111-8111-000000000001" };
+  renderProactiveCard(t.host, item({ trigger: { kind: "task", label: "Background tasks" }, action }), t.h);
+  expect(btn(t.host, "action")?.textContent).toBe("Open task");
+  btn(t.host, "action")?.click();
+  await until(() => t.closed() === 1, "closed");
+  expect([t.actions, t.events]).toEqual([[action], ["opened"]]);
+});

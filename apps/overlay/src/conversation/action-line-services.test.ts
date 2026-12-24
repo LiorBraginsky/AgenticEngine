@@ -51,7 +51,7 @@ test("collapsed: the new kinds join the line in the same style, counted with ×N
 test("expanded: each place under its words, each record its summary; a line of services alone still opens", async () => {
   const el = await draw(turn(ALL.slice(1)));
   toggle(el).click();
-  expect(heads(el)).toEqual(["Used Tracker ×3", "Searched memory", "Waiting for approval: Notes", "Could not use Mail"]);
+  expect(heads(el)).toEqual(["Used Tracker ×3", "Waiting for approval: Notes", "Could not use Mail"]);
   expect(items(el)).toEqual(["Used a read-only tool ×2", "Used a tool", "Searched memory", "Used a tool", "Used a tool"]);
   expect(el.querySelector(".feed-act-failed")!.textContent).toBe("Used a tool");
   expect(el.querySelector(".feed-act-waiting")!.textContent).toBe("Used a tool");
@@ -74,6 +74,22 @@ test("an http(s) link opens through openLink; javascript:, file: and data: links
   expect(opened).toEqual(["https://tracker.example/item/7"]);
   expect(el.querySelector(".feed-acts-list")!.innerHTML).not.toContain("javascript:");
   for (const i of [0, 1, 2, 3]) expect(items(el)).toContain(`S${i}`);
+});
+
+test("two different actions of Engine are both named", () => {
+  const did = (summary: string): ConversationAction => ({ kind: "tool", place: "Engine", summary });
+  expect(actionSummary([did("Looked at a task"), did("Stopped a task"), did("Looked at a task")])).toBe("Looked at a task ×2 · Stopped a task");
+});
+
+test("one action of Engine says it once and has nothing to unfold; a failed one still opens", async () => {
+  const started: ConversationAction = { kind: "tool", place: "Engine", summary: "Started a task" };
+  const el = await draw(turn([started]));
+  expect(el.querySelector(".feed-acts")!.textContent).toBe("Started a task");
+  expect(el.querySelector(".feed-acts-toggle")).toBeNull();
+  view?.dispose();
+  scroller?.remove();
+  const failed = await draw(turn([{ ...started, failed: true }]));
+  expect(toggle(failed).textContent).toBe("Could not use Engine");
 });
 
 test("without openLink a link is plain text", async () => {

@@ -1,5 +1,5 @@
 import type { SettingsApiDeps } from "../settings/api.js";
-import { CUSTOM_ENDPOINT, mountProviderSetup, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
+import { CUSTOM_ENDPOINT, mountProviderSetup, optionFor, setupOptions, type ProviderSetup, type SetupChoice, type SetupOption } from "../settings/provider-setup.js";
 import { button, icon } from "../ui/ds.js";
 import type { SettingsView } from "../settings/types.js";
 import { background } from "../lifecycle/background.js";
@@ -71,6 +71,8 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
         return ".ob-flow input";
       case "remote":
         return flow.querySelector('input[type="search"]') !== null ? '.ob-flow input[type="search"]' : ".ob-next";
+      case "ways":
+        return ".ob-flow .qs-choice:not(:disabled)";
       case "working":
       case "local-checking":
         return undefined;
@@ -123,12 +125,13 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
     deps.redraw(`.ob-prov[data-choice="${choice}"]`);
   };
 
-  const optionOf = (choice: SetupChoice | undefined): SetupOption | undefined => setupOptions(view).find((o) => o.choice === choice);
+  const optionOf = (choice: SetupChoice | undefined): SetupOption | undefined => optionFor(view, choice);
   const inUse = (): SetupOption | undefined => setupOptions(view).find((o) => o.inUse);
 
   const setupTitle = (): string => {
     const name = optionOf(picked)?.name ?? "";
     switch (setup?.screen()) {
+      case "ways":
       case "key":
       case "sign-in":
         return `Connect ${name}`;
@@ -155,13 +158,15 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
     body.append(el("h1", "ob-title", `I think with ${model !== "" ? model : used.name}`), el("p", "ob-text", "You can switch any time, here or in Settings."));
     const card = el("div", "ob-used");
     const text = el("span", "ob-tile-text");
-    const how = used.choice === "local" ? "Runs on this Mac" : keySaved(used.choice) ? "Key in your macOS Keychain" : used.note;
+    const way = used.ways?.find((w) => w.inUse);
+    const service = way?.choice ?? used.choice;
+    const how = used.choice === "local" ? "Runs on this Mac" : keySaved(service) ? "Key in your macOS Keychain" : (way?.name ?? used.note);
     text.append(el("span", "ob-tile-name", used.name), el("span", "ob-vkind", how));
     card.append(mark(used), text);
     if (restart) body.append(el("p", "ob-text ob-problem", "Engine could not switch yet: quit it from the menu bar icon and open it again."));
     const actions = el("div", "ob-usedacts");
     actions.append(
-      link("Change model", "change-model", () => start(used.choice)),
+      link("Change model", "change-model", () => start(service)),
       link("Use another service", "change-service", () => {
         stage = "tiles";
         deps.redraw();
@@ -253,6 +258,7 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
     },
     back(): boolean {
       if (stage === "setup") {
+        if (setup?.back() === true) return true;
         if (setup?.busy() !== true) {
           leaveSetup(saved ? "summary" : "tiles");
           deps.redraw(".ob-next");

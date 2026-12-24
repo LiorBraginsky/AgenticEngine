@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ORB_WINDOW } from "../palette/corner-orb.js";
 
-interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean }
+interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean }
 const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
@@ -65,5 +65,21 @@ test("Settings and Memory start with the standard title bar and a title", () => 
   for (const label of ["settings", "memory"]) {
     const { title, decorations, titleBarStyle, hiddenTitle } = byLabel(label) ?? {};
     expect({ named: title !== undefined && title !== "", decorations, titleBarStyle, hiddenTitle }).toStrictEqual({ named: true, decorations: true, titleBarStyle: undefined, hiddenTitle: undefined });
+  }
+});
+
+test("a window that floats asks to be on all Spaces: Mission Control does not show it, so nobody could carry it to another one", () => {
+  const floating = conf.app.windows.filter((w) => w.alwaysOnTop === true);
+  expect(floating.map((w) => w.label)).toEqual(["main", "widget", "orb", "tasks"]);
+  expect(floating.filter((w) => w.visibleOnAllWorkspaces !== true)).toEqual([]);
+  const taskWindow = readFileSync(join(import.meta.dir, "../../src-tauri/src/task_window.rs"), "utf8");
+  expect(taskWindow.match(/\.always_on_top\(true\)/g)).toHaveLength(1);
+  expect(taskWindow.match(/\.visible_on_all_workspaces\(true\)/g)).toHaveLength(1);
+});
+
+test("Settings and Memory are ordinary windows: they stay on their Space and are moved in Mission Control", () => {
+  for (const label of ["settings", "memory"]) {
+    expect(byLabel(label)?.alwaysOnTop).toBe(false);
+    expect(byLabel(label)?.visibleOnAllWorkspaces).toBeUndefined();
   }
 });

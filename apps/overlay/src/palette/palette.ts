@@ -3,12 +3,13 @@ import { createConversationFeed, type ConversationFeed } from "../conversation/f
 import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
-import { icon, keycaps, type IconName } from "../ui/ds.js";
+import { icon, type IconName } from "../ui/ds.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
 import { tasksActions } from "../tasks/palette-actions.js";
 import { background } from "../lifecycle/background.js";
+import { shortcutEl } from "./shortcut-keys.js";
 
 export type PaletteView = "root" | "chat" | "rituals" | "memory" | "tasks";
 export type PaletteCommand = Exclude<CommandId, "ask">;
@@ -23,7 +24,7 @@ export interface PaletteDeps {
   feed?: ConversationFeed;
   markers?: FeedMarkers;
   memoryActions?: ActionLineDeps;
-  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void; openWindow?(taskId: string): void };
+  tasks?: { readonly panel: TasksPanel; showSmallWindow(): void; openWindow?(taskId: string): void; read?(markers: readonly string[]): void };
   memory?: (exit: () => void) => PaletteMemory;
 }
 
@@ -60,22 +61,10 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   run: "send",
 };
 
-export function shortcutKeys(shortcut: string): string[] {
-  const mods = /^[⌘⇧⌥⌃]*/.exec(shortcut)?.[0] ?? "";
-  const rest = shortcut.slice(mods.length);
-  return rest === "" ? [...mods] : [...mods, rest];
-}
-
 function lead(id: CommandId | ActionId): HTMLElement {
   const box = el("span", "pl-icon");
   box.appendChild(icon(ICONS[id]));
   return box;
-}
-
-function shortcutEl(shortcut: string, cls = "pl-item-key"): HTMLElement {
-  const k = keycaps(shortcutKeys(shortcut), true);
-  k.classList.add(cls);
-  return k;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
@@ -108,6 +97,7 @@ export interface Palette {
   asking(): boolean;
   hasConversation(): boolean;
   refresh(): void;
+  tasksChanged(): void;
 }
 
 export const ASK_NOTE = "Type a question and press ↵.";
@@ -256,7 +246,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function openRituals(): void {
     if (!deps.rituals) return;
-    setView("rituals");
+    setView("rituals", false);
     background(Promise.resolve(deps.rituals.refresh()), "palette/palette");
   }
 
@@ -283,7 +273,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     deps.onAsk(text);
   }
 
-  function setView(v: PaletteView): void {
+  const noteRead = (): void => { if (view === "chat") deps.tasks?.read?.(feedView.markersInView()); };
+
+  function setView(v: PaletteView, wasOnScreen = true): void {
+    if (wasOnScreen) noteRead();
     const opening = v === "chat" && view !== "chat";
     view = v;
     input.value = "";
@@ -339,25 +332,27 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     const cmds = commands();
     if (selected >= cmds.length) selected = Math.max(0, cmds.length - 1);
     list.replaceChildren();
-    list.style.setProperty("--pl-at", String(selected));
     cmds.forEach((c, i) => {
       const item = el("div", "pl-item");
       item.dataset.id = c.id;
       item.id = `pl-opt-${c.id}`;
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(i === selected));
       const text = el("span", "pl-item-text");
       text.appendChild(el("span", "pl-item-title", c.title));
       if (c.subtitle !== undefined) text.appendChild(el("span", "pl-item-sub", c.subtitle));
       item.append(lead(c.id), text);
       if (c.shortcut !== undefined) item.appendChild(shortcutEl(c.shortcut));
-      item.addEventListener("mousemove", () => {
-        if (selected !== i) { selected = i; renderList(); renderFooter(); }
-      });
+      item.addEventListener("mousemove", () => { if (selected !== i) { selected = i; markSelected(); renderFooter(); } });
       item.addEventListener("click", () => { selected = i; runCommand(c); });
       list.appendChild(item);
     });
+    markSelected();
     list.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function markSelected(): void {
+    list.style.setProperty("--pl-at", String(selected));
+    [...list.children].forEach((item, i) => item.setAttribute("aria-selected", String(i === selected)));
     syncAria();
   }
 
@@ -534,6 +529,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       else if (tasks) { const before = tasks.on(); background(tasks.check().then((on) => { if (on !== before && view === "root") renderList(); }), "palette/palette"); }
     },
     hidden(): void {
+      noteRead();
       if (memoryOnScreen) memory?.pause();
       tasks?.pause();
     },
@@ -544,6 +540,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       if (t !== null) t.textContent = statusLabel.textContent;
     },
     requestStarted(prompt: string, keepDraft = false): void {
+      noteRead();
       noteStored();
       feed.appendLive("user", prompt);
       thinking = true;
@@ -592,9 +589,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       return open && view === "chat";
     },
     popToRoot(): void {
-      if (view !== "root") setView("root");
+      if (view !== "root") setView("root", false);
     },
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),
+    tasksChanged: () => feedView.refreshMarkers(),
   };
 }

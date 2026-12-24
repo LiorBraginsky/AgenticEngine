@@ -14,6 +14,7 @@ export interface CardDeskDeps {
   now(): number;
   onAnswered(task: TaskRow | undefined): void;
   onLater(): void;
+  onOpen?(taskId: string): void;
   refresh(): Promise<void>;
 }
 
@@ -24,7 +25,7 @@ export interface CardDesk {
   clear(): void;
 }
 
-export function createCardDesk({ api, now, onAnswered, onLater, refresh }: CardDeskDeps): CardDesk {
+export function createCardDesk({ api, now, onAnswered, onLater, onOpen, refresh }: CardDeskDeps): CardDesk {
   let current: { key: string; mode: TaskMode; view: DeskCard } | undefined;
   const shownHash = new Map<string, string>();
   const changed = new Set<string>();
@@ -57,7 +58,7 @@ export function createCardDesk({ api, now, onAnswered, onLater, refresh }: CardD
       if (before !== undefined && before !== task.card.hash) changed.add(key);
       shownHash.set(step, task.card.hash);
       const note = changed.has(key) ? CHANGED : undefined;
-      const card = renderTaskCard({ task, card: task.card, mode, ...(note === undefined ? {} : { note }), now, onAnswer: (answer) => background(send(task, view, answer), "tasks/card-desk") });
+      const card = renderTaskCard({ task, card: task.card, mode, ...(note === undefined ? {} : { note }), ...(onOpen ? { onOpen: () => onOpen(task.id) } : {}), now, onAnswer: (answer) => background(send(task, view, answer), "tasks/card-desk") });
       const view = { ...card, note };
       current = { key, mode, view };
       return view;

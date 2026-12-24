@@ -22,6 +22,24 @@ test("interleave: a marker older than the loaded span shows only once the start 
   expect(interleave([], [mark("x", 1)], true)).toEqual([]);
 });
 
+test("interleave: news of a task stands after the turn that started it and never between a question and its reply", () => {
+  const reply = (key: string, at: number): FeedMessage => ({ ...msg(key, at), role: "engine" });
+  const news = (at: number, startedAt: number): FeedMarker => ({ ...mark("news", at), startedAt });
+  const stored = [msg("start it", 100), reply("started", 100), msg("weather?", 200), reply("sunny", 220)];
+  expect(shape(interleave(stored, [news(95, 90)], true))).toEqual(["start it", "started", "[news]", "weather?", "sunny"]);
+  expect(shape(interleave(stored, [news(210, 90)], true))).toEqual(["start it", "started", "weather?", "sunny", "[news]"]);
+  expect(shape(interleave(stored, [news(150, 90)], true))).toEqual(["start it", "started", "[news]", "weather?", "sunny"]);
+  expect(shape(interleave(stored, [news(300, 90)], true)).at(-1)).toBe("[news]");
+});
+
+test("interleave: two pieces of news that share a place keep the order they came in", () => {
+  const reply = (key: string, at: number): FeedMessage => ({ ...msg(key, at), role: "engine" });
+  const news = (key: string, at: number): FeedMarker => ({ ...mark(key, at), startedAt: 90 });
+  const stored = [msg("start both", 100), reply("started", 100), msg("weather?", 200), reply("sunny", 220)];
+  expect(shape(interleave(stored, [news("second", 97), news("first", 95)], true)).slice(0, 4)).toEqual(["start both", "started", "[first]", "[second]"]);
+  expect(shape(interleave(stored, [news("second", 215), news("first", 210)], true)).slice(-3)).toEqual(["sunny", "[first]", "[second]"]);
+});
+
 let scroller: HTMLElement | undefined;
 let view: FeedView | undefined;
 afterEach(() => { view?.dispose(); scroller?.remove(); view = undefined; scroller = undefined; });
@@ -98,4 +116,45 @@ test("a slow markers read never holds up the messages; the label comes when it a
   conv.all.push({ id: "new", role: "user", content: "a new message", created_at: NOW + 2 });
   expect((await view.refresh()).kind).toBe("ok");
   expect(rows().at(-1)).toBe("a new message");
+});
+
+test("a longer line of a task keeps the end of the conversation in view", async () => {
+  scroller = document.createElement("div");
+  document.body.appendChild(scroller);
+  const row = (line: string): FeedMarker => ({ key: "task-1", at: NOW, text: "Notes", startedAt: 1, task: { status: "working", line, open: () => {} } });
+  const marks = source([row("Working")]);
+  Object.defineProperty(scroller, "clientHeight", { value: 100 });
+  Object.defineProperty(scroller, "scrollHeight", { get: () => (scroller!.textContent.includes("Reading reviews") ? 400 : 300) });
+  view = attachFeedView({ scroller, feed: createConversationFeed({ loadPage: fakeConversation(history(2)).loadPage }), markers: marks, now: () => NOW });
+  await view.refresh();
+  await settle();
+  scroller.scrollTop = 200;
+  marks.set([row("Reading reviews")]);
+  view.refreshMarkers();
+  await settle();
+  expect(scroller.scrollTop).toBe(400);
+});
+
+test("a task's row changes its words in place, so selected text in the conversation survives", async () => {
+  scroller = document.createElement("div");
+  document.body.appendChild(scroller);
+  const row = (line: string, status: "working" | "done" = "working"): FeedMarker => ({ key: "task-1", at: NOW, text: "Notes", startedAt: 1, task: { status, line, open: () => {} } });
+  const marks = source([row("Working")]);
+  view = attachFeedView({ scroller, feed: createConversationFeed({ loadPage: fakeConversation(history(2)).loadPage }), markers: marks, now: () => NOW });
+  await view.refresh();
+  await settle();
+  const before = scroller.querySelector(".feed-task");
+  marks.set([row("Reading reviews")]);
+  view.refreshMarkers();
+  await settle();
+  expect(scroller.querySelector(".feed-task")).toBe(before);
+  expect(before?.querySelector(".feed-task-line")?.textContent).toBe("Reading reviews");
+  expect(view.markersInView()).toEqual([]);
+  marks.set([row("Ready", "done")]);
+  view.refreshMarkers();
+  await settle();
+  expect(scroller.querySelector<HTMLElement>(".feed-task")?.dataset["status"]).toBe("done");
+  expect(scroller.querySelectorAll(".feed-news")).toHaveLength(1);
+  expect(scroller.querySelector(".feed-task button")?.getAttribute("aria-label")).toBe("Open task: Notes");
+  expect(scroller.querySelectorAll(".feed-task .feed-time")).toHaveLength(1);
 });

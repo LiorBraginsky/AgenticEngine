@@ -4,7 +4,7 @@ import type { AgentProvider } from "./provider.js";
 
 export function buildInjector(
   env: Record<string, string | undefined>,
-  deps?: Pick<BrainProviderOptions, "memoryActionPort" | "connectorToolPort" | "engineToolPort" | "rules" | "outsideText" | "ledger">,
+  deps?: Pick<BrainProviderOptions, "memoryActionPort" | "connectorToolPort" | "engineToolPort" | "rules" | "automaticFacts" | "outsideText" | "ledger">,
 ): AgentProvider {
   const anthropic =
     deps?.memoryActionPort || deps?.connectorToolPort || deps?.engineToolPort || deps?.ledger

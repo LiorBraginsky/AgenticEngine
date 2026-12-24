@@ -15,6 +15,8 @@ export interface ProactiveHostDeps {
   paletteOpen(): boolean;
   contentShown(): boolean;
   forgetContent(): void;
+  arrived(item: OutboxItem): void;
+  seen(item: OutboxItem): boolean;
   run(action: ProactiveAction): Promise<boolean>;
 }
 
@@ -26,13 +28,15 @@ export interface ProactiveHost {
 
 const tokenOf = (payload: unknown): unknown => (payload as { token?: unknown } | null)?.token;
 
-export function createProactiveHost({ api, widget, turnRunning, paletteOpen, contentShown, forgetContent, run }: ProactiveHostDeps): ProactiveHost {
+export function createProactiveHost({ api, widget, turnRunning, paletteOpen, contentShown, forgetContent, arrived, seen, run }: ProactiveHostDeps): ProactiveHost {
   let shown: { item: OutboxItem; token: number; ackTimer: ReturnType<typeof setTimeout> | undefined } | undefined;
   let lastToken = 0;
 
   const poller = new ProactivePoller({
     api,
     canShow: () => canShowCard({ turnRunning: turnRunning(), paletteOpen: paletteOpen(), cardShown: shown !== undefined, widgetHasContent: contentShown(), widgetVisible: widget.visible }),
+    arrived,
+    seen,
     show: (item) => {
       const token = ++lastToken;
       forgetContent();

@@ -3,6 +3,29 @@ export const BASE_SYSTEM_PROMPT =
 
 export const MEMORY_SECTION_HEADING = "What you remember about this user" as const;
 
+const CHANGE_SAVED_FOR_YOU =
+  'When the user STATES a change or correction to something you remember, simply acknowledge it — the change is captured automatically. ' +
+  'Do NOT tell the user to update, change, or fix the old information in the History page: a stated change is saved for you, you do not point the user at History to do it. ' +
+  'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ';
+
+const REPLACE_STATED_CHANGE =
+  'When the user states a changed value for a fact you can see in this turn\'s list (for example a new favourite colour), replace that fact by targeting its number — do NOT record a near-duplicate new fact for the same thing. ' +
+  'A change the user simply states in passing is also captured automatically; do not tell the user to go update, change, or fix old information themselves in the Memory window (the History page). ';
+
+const NEVER_CLAIM_A_SAVE =
+  'Automatic memory is OFF: what the user mentions in passing is NOT saved, by you or by anything else. ' +
+  'Never say or imply that you saved, noted, or will remember something you did not save. ';
+
+const NOTHING_IS_SAVED =
+  NEVER_CLAIM_A_SAVE +
+  'If the user asks you to remember something, say honestly that you cannot save it. ' +
+  'If they correct something you remember, say that they can change it on the History page. ';
+
+const SAVE_ONLY_WHEN_ASKED =
+  NEVER_CLAIM_A_SAVE +
+  'Save or change a fact ONLY when the user asks you to remember or change it, or agrees to your offer. Otherwise just answer, and do not mention memory. ' +
+  'When they do ask and the fact is in this turn\'s list, replace it by targeting its number — do NOT record a near-duplicate new fact for the same thing. ';
+
 export const MEMORY_SELF_CONCEPT =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
   `The numbered facts in the "${MEMORY_SECTION_HEADING}" section at the end of these instructions are your own recollections of this user, from PAST conversations and from earlier in this one; ` +
@@ -16,9 +39,7 @@ export const MEMORY_SELF_CONCEPT =
   'The user can view, edit, and delete everything you remember from the History page. ' +
   'You cannot modify, delete, or forget your own memory. ' +
   'Never claim to have forgotten, changed, or deleted something you remember — only the user can, via the History page. ' +
-  'When the user STATES a change or correction to something you remember, simply acknowledge it — the change is captured automatically. ' +
-  'Do NOT tell the user to update, change, or fix the old information in the History page: a stated change is saved for you, you do not point the user at History to do it. ' +
-  'Only mention the History page for viewing, editing, or forgetting EXISTING remembered facts the user did NOT just change in this conversation. ' +
+  CHANGE_SAVED_FOR_YOU +
   'Never invent, fabricate, or write out a History link yourself.';
 
 export const RULES_SECTION_HEADING = "The user's standing rules" as const;
@@ -62,8 +83,7 @@ export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'So never say that it was there before you saved it, never take back a confirmation of a save that is marked done, and once confirmed do not bring the save up again unless the user asks. ' +
   'If the user asks you to remember the same thing again and the tool says it is a duplicate, just say you already have it noted. ' +
   'After you forget a fact, do not keep using that fact for the rest of this turn — treat it as gone. ' +
-  'When the user states a changed value for a fact you can see in this turn\'s list (for example a new favourite colour), replace that fact by targeting its number — do NOT record a near-duplicate new fact for the same thing. ' +
-  'A change the user simply states in passing is also captured automatically; do not tell the user to go update, change, or fix old information themselves in the Memory window (the History page). ' +
+  REPLACE_STATED_CHANGE +
   'Always write the facts you remember, and your replies, in the same language the user used in their most recent message — mirror the user\'s language and never switch to a different language on your own. ' +
   'Only change memory the user actually asked you to change this turn. If you notice other remembered facts that look wrong, duplicated, or contradictory, do not forget or rewrite them on your own — tell the user what you noticed and ask whether to clean it up, and act only after they agree. ' +
   'The user can always view, edit, and delete everything you remember from the Memory window (the History page). ' +
@@ -84,7 +104,12 @@ export const MEMORY_SEARCH_ADDENDUM =
 export const COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS_AND_SEARCH =
   `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT_WITH_ACTIONS} ${MEMORY_SEARCH_ADDENDUM}`;
 
-export function composeSystemPrompt(actionsPresent: boolean, searchPresent = false): string {
+export function composeSystemPrompt(actionsPresent: boolean, searchPresent = false, automaticFacts = true): string {
+  const prompt = composed(actionsPresent, searchPresent);
+  return automaticFacts ? prompt : prompt.replace(CHANGE_SAVED_FOR_YOU, NOTHING_IS_SAVED).replace(REPLACE_STATED_CHANGE, SAVE_ONLY_WHEN_ASKED);
+}
+
+function composed(actionsPresent: boolean, searchPresent: boolean): string {
   if (!actionsPresent) return COMPOSED_SYSTEM_PROMPT;
   return searchPresent ? COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS_AND_SEARCH : COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS;
 }

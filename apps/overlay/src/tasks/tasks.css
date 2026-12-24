@@ -21,7 +21,7 @@ html, body {
   padding: 14px 0;
   border-radius: var(--ds-radius-window);
   background: var(--ds-glass);
-  box-shadow: var(--ds-shadow);
+  box-shadow: var(--ds-edge);
   -webkit-backdrop-filter: blur(30px) saturate(1.6);
   backdrop-filter: blur(30px) saturate(1.6);
   font-size: var(--ds-text-body);

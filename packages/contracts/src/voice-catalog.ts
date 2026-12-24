@@ -5,6 +5,7 @@ export const VOICE_LANGUAGES = [
   "ro", "sk", "sl", "sv", "ta", "te", "th", "tr", "vi", "zh",
 ] as const;
 export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
+export const DEFAULT_VOICE_LANGUAGE: VoiceLanguage = "en";
 export const REPLY_LANGUAGES = ["auto", ...VOICE_LANGUAGES] as const;
 export type ReplyLanguage = (typeof REPLY_LANGUAGES)[number];
 

@@ -95,3 +95,14 @@ test("Listens with: the Ukrainian fine-tune appears, first and recommended, only
   expect(texts(added.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
   expect(added.sel("stt")?.value).toBe("parakeet-tdt-0.6b-v3");
 });
+
+test("Listens with: an added language the listening model does not hear is named", () => {
+  const s = sampleView().settings;
+  s.voice.stt = "parakeet-tdt-0.6b-v3";
+  s.voice.tts = { default: "macos-say", languages: { en: "kokoro-en", de: "macos-say" } };
+  const note = (m: { host: HTMLElement }) => m.host.querySelector('[data-note="unheard"]')?.textContent;
+  const m = mount(s, VOICE_MODELS);
+  expect(note(m)).toBeUndefined();
+  m.choose("tts-add", "ja");
+  expect(note(mount(m.edits.at(-1)!, VOICE_MODELS))).toBe("This model does not hear Japanese.");
+});

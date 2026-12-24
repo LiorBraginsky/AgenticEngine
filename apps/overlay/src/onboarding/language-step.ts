@@ -394,7 +394,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function show(hadView: boolean): void {
     if (!onScreen) return;
-    if (!hadView && view !== null) deps.redraw();
+    if (!hadView && view !== null) deps.redraw(document.activeElement?.matches(".ob-langsearch") ? ".ob-langsearch" : undefined);
     else paint();
     schedule();
   }

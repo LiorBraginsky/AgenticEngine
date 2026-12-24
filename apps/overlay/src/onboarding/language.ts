@@ -1,4 +1,4 @@
-import { VOICE_MODELS } from "@agentic/contracts";
+import { DEFAULT_VOICE_LANGUAGE, VOICE_MODELS } from "@agentic/contracts";
 import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
 import { madeFor } from "./model-rank.js";
 
@@ -64,7 +64,7 @@ export function byEnglishName(languages: readonly VoiceLanguage[]): VoiceLanguag
 
 export const RECOMMENDED_STT = "parakeet-tdt-0.6b-v3";
 
-export const DEFAULT_LANGUAGE: VoiceLanguage = "en";
+export const DEFAULT_LANGUAGE: VoiceLanguage = DEFAULT_VOICE_LANGUAGE;
 
 export function parseVoiceLanguage(x: unknown): VoiceLanguage | undefined {
   return VOICE_LANGUAGES.find((l) => l === x);

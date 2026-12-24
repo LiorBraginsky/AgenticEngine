@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { DAEMON_PORT, parseDaemonPort, VOICE_LANGUAGES } from "@agentic/contracts";
+import { DAEMON_PORT, DEFAULT_VOICE_LANGUAGE, parseDaemonPort, VOICE_LANGUAGES } from "@agentic/contracts";
 
 import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -252,7 +252,7 @@ export function startDaemon(
     trace,
     settings: () => {
       const v = settingsStore.get().voice;
-      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
+      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
     },
   });
   const external = claudeCodeBridge

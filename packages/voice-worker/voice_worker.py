@@ -88,6 +88,7 @@ QWEN_LANGS = {
     "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
 }
 UNADDED_LANG_MIN_PROB = 0.5
+UNADDED_LANG_LEAD = 3.0
 
 FAKE_TTS_SAMPLES_PER_CHAR = OUT_RATE // 50
 FAKE_TTS_CHUNK = OUT_RATE // 10
@@ -174,10 +175,12 @@ def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -
     """The language of one utterance. The prior (the conversation's language) nudges a close call x6,
     because Ukrainian with Russian words was often heard as Russian, and short Russian phrases as
     English (the owner's runs, 2026-12-09). A language the user did not add is still heard, but only
-    when the model is sure: with this many languages a short phrase has many near misses."""
+    when the model is sure, or far surer than of any added one: with this many languages a short
+    phrase has many near misses."""
     likely = {*added, prior} & set(LANGS) or {"en"}
     p = {c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0) for c in LANGS}
-    return max((c for c in LANGS if c in likely or probs.get(c, 0.0) >= UNADDED_LANG_MIN_PROB), key=lambda c: p[c])
+    enough = min(UNADDED_LANG_MIN_PROB, UNADDED_LANG_LEAD * max(p[c] for c in likely))
+    return max((c for c in LANGS if c in likely or p[c] > 0 and probs.get(c, 0.0) >= enough), key=lambda c: p[c])
 
 
 def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
@@ -403,12 +406,14 @@ STT_MODELS: dict[str, Callable[[], Any]] = {
 
 
 def say_voices(listing: str) -> dict[str, str]:
-    """The voice for each language, from what `say -v ?` prints (name, locale, # sample)."""
+    """The voice for each language, from what `say -v ?` prints (name, locale, # sample). A language
+    this Mac has no voice for is left out. An empty listing says nothing, so the usual names stand."""
     found = re.findall(r"^(.+?)\s+([a-z]{2,3})_\w+\s+#", listing, re.MULTILINE)
     out: dict[str, str] = {}
     for lang, name in SAY_VOICES.items():
         names = [n for n, code in found if code == SAY_LOCALES.get(lang, lang)]
-        out[lang] = name if name in names or not names else names[0]
+        if names or not found:
+            out[lang] = name if name in names or not names else names[0]
     return out
 
 
@@ -416,19 +421,26 @@ class MacSay:
     """Fallback voice: one macOS system voice per language. Zero download.
 
     `say` speaks with another voice, and still succeeds, when it does not know the name it was given.
-    So the names are read from this Mac: a missing one is replaced by any voice of that language."""
+    So the names are read from this Mac: a missing one is replaced by any voice of that language, and with none
+    the language is refused rather than read by an English voice."""
 
     rate = OUT_RATE
 
     def __init__(self) -> None:
         if shutil.which("say") is None:
             raise RuntimeError("macOS `say` is not available")
-        listed = subprocess.run(["say", "-v", "?"], check=True, capture_output=True, timeout=10)
-        self.voices = say_voices(listed.stdout.decode("utf-8", "replace"))
+        try:
+            listing = subprocess.run(["say", "-v", "?"], check=True, capture_output=True, timeout=10).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            log.warning("cannot list the system voices (%s); using the usual names", type(e).__name__)
+            listing = ""
+        self.voices = say_voices(listing)
 
     def stream(self, text: str, lang: str) -> Iterator[np.ndarray]:
         import numpy as np
 
+        if lang not in self.voices:
+            raise RuntimeError(f"this Mac has no system voice for {lang}")
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         try:
@@ -841,14 +853,14 @@ class Worker:
             raw = decode_pcm(msg.get("pcm"))
             prior = msg.get("prior", "")
             if prior not in (*LANGS, ""):
-                raise BadRequest("prior must be uk, en, ru or empty")
+                raise BadRequest(f"prior must be empty or one of {list(LANGS)}")
             self.spawn(rid, op, self.run_stt(rid, raw, prior))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
-                raise BadRequest("lang must be uk, en or ru")
+                raise BadRequest(f"lang must be one of {list(LANGS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()

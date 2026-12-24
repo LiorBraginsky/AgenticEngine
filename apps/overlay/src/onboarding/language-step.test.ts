@@ -471,3 +471,21 @@ test("Browse all models opens the row's whole catalogue: best fits for the user'
   expect(host.querySelector(".ob-title")!.textContent).toBe("Which languages do we speak?");
   expect(h.result().voice?.voices).toEqual({ uk: "holos-uk" });
 });
+
+test("the language search keeps the focus when the Engine's first answer arrives", async () => {
+  const host = makeHost();
+  const lib = library();
+  lib.setAnswer(() => ({ kind: "refused", detail: "not up yet" }));
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-add");
+  const typed = host.querySelector<HTMLInputElement>(".ob-langsearch")!;
+  typed.value = "ger";
+  typed.dispatchEvent(new window.Event("input", { bubbles: true }));
+  lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
+  await lib.tick();
+  const now = host.querySelector<HTMLInputElement>(".ob-langsearch")!;
+  expect(now.value).toBe("ger");
+  expect(document.activeElement).toBe(now);
+});

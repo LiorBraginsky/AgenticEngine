@@ -274,6 +274,24 @@ describe("identifyLang", () => {
       }
     });
 
+    test("a borrowed name or an accent does not take a sentence away from the language of the conversation", () => {
+      for (const text of ["Meeting with José at ten.", "Pokémon is a game series.", "My fiancé called.", "Björk released a new album.", "Søren replied to your email.", "São Paulo is large.", "I sent it to André.", "The café opens at nine.", "José."]) {
+        expect([text, identifyLang(text, ["en"])]).toEqual([text, "en"]);
+      }
+      expect(identifyLang("Meeting with José at ten.", ["en", "fr"])).toBe("en");
+      expect(identifyLang("My fiancé called.", ["en", "fr"])).toBe("en");
+      expect(identifyLang("Je suis allé à la plage hier.", ["en"])).toBe("fr");
+      expect(identifyLang("Ich möchte später essen.", ["en"])).toBe("de");
+    });
+
+    test("one odd word does not hand a sentence to a language nobody added", () => {
+      for (const text of ["Білд зелений.", "Білд упав.", "Запусти білд", "що по білдам?", "що з білдом?"]) {
+        expect([text, identifyLang(text, ["uk", "en"])]).toEqual([text, "uk"]);
+      }
+      expect(identifyLang("Кездесу ертең сағат онда.", ["uk", "en"])).toBe("kk");
+      expect(identifyLang("Менің атым Асан.", ["uk", "kk"])).toBe("kk");
+    });
+
     test("a text that could be either keeps the conversation's language", () => {
       for (const text of ["Готово.", "Давай.", "Секунду.", "Так.", "Стоп.", "Окей.", "Не знаю.", "Прекрасно.", "Ок.", "Ок", "день", "Файл.", "Так, ок.", "Ок, так.", "Ось файл.", "Ок, де?", "Й так.", "Десь день.", "Привет, как дела?"]) {
         for (const lang of ["uk", "ru"] as const) expect([text, identifyLang(text, [lang])]).toEqual([text, lang]);

@@ -514,7 +514,7 @@ class SayVoicesTest(unittest.TestCase):
             {k: voices[k] for k in ("en", "ar", "de", "no", "uk")},
             {"en": "Samantha", "ar": "Majed", "de": "Eddy (German (Germany))", "no": "Nora", "uk": "Lesya"},
         )
-        self.assertEqual(set(voices), set(vw.LANGS))
+        self.assertNotIn("kn", voices)
         self.assertEqual(set(vw.say_voices("")), set(vw.LANGS))
 
 
@@ -529,7 +529,8 @@ class PickLanguageTest(unittest.TestCase):
         self.assertEqual(pick(near, "uk", ("en", "uk", "ru")), "uk")
         self.assertEqual(pick({"ja": 0.9, "en": 0.05}, "en", ("en",)), "ja")
         self.assertEqual(pick({"ja": 0.4, "en": 0.05}, "en", ("en",)), "en")
-        self.assertIn(pick({}, "", ()), ("en",))
+        self.assertEqual(pick({}, "", ("en",)), "en")
+        self.assertEqual(pick({"uk": 0.45, "ru": 0.35, "en": 0.01}, "", ("en",)), "uk")
 
 
 class MacSayTest(unittest.TestCase):
@@ -573,6 +574,18 @@ class MacSayTest(unittest.TestCase):
             drain(self.vw.MacSay().stream(text, "en"))
         self.assertEqual(len(seen), 1)
         return seen[0]
+
+    def test_a_failed_voice_listing_leaves_the_usual_names(self) -> None:
+        for error in (subprocess.TimeoutExpired("say", 10), subprocess.CalledProcessError(1, "say"), OSError("gone")):
+            with mock.patch.object(self.vw.subprocess, "run", side_effect=error):
+                self.assertEqual(set(self.vw.MacSay().voices), set(self.vw.LANGS))
+
+    def test_a_language_without_a_system_voice_is_refused_not_read_in_english(self) -> None:
+        listed = subprocess.CompletedProcess(["say"], 0, stdout=SAY_LISTING.encode())
+        with mock.patch.object(self.vw.subprocess, "run", return_value=listed) as run:
+            with self.assertRaisesRegex(RuntimeError, "no system voice for kn"):
+                list(self.vw.MacSay().stream("Hello.", "kn"))
+        self.assertEqual(run.call_count, 1)
 
     def test_a_reply_that_starts_with_a_dash_is_text_and_never_an_option(self) -> None:
         for text in ("-f/etc/hosts", "--output-file=/x", "- first point"):

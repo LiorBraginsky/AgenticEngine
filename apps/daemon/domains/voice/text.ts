@@ -73,21 +73,57 @@ export async function loadLangStats(): Promise<void> {
 }
 
 const CLEAR_LEAD = 0.5;
+const MAX_BORROWED = 1 / 3;
+const LONG_ENOUGH_WORDS = 12;
+const NEARLY_AS_LIKELY = 0.8;
 
 export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
   const part = ownScriptText(text);
   const own = letters(part);
   const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
   const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].test(c)));
-  const pool = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].test(c)));
-  const settled = kept.find((l) => pool.includes(l)) ?? pool[0] ?? kept[0] ?? "en";
-  if (pool.length < 2 || !scoresOf) return settled;
-  const scores = new Map(scoresOf(part, { only: pool }).map((s) => [s.lang, s.accuracy]));
-  const ranked = pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
-  const [best, next] = ranked;
-  if (!best || !next || best.score - next.score < CLEAR_LEAD) return settled;
-  const unscored = kept.find((l) => pool.includes(l) && !scored.has(l));
-  return kept.includes(best.l) || unscored === undefined ? best.l : unscored;
+  const base = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].test(c)));
+  const pool = LANGS.filter((l) => base.includes(l) || (kept.includes(l) && borrows(own, l)));
+  const fits = kept.filter((l) => pool.includes(l));
+  const ranked = rank(part, pool);
+  const scoreOf = (l: SpokenLang): number => ranked.find((r) => r.l === l)?.score ?? 0;
+  const plain = fits.find((l) => base.includes(l));
+  const first = fits[0];
+  const settled = (plain !== undefined && first !== undefined && scoreOf(plain) >= scoreOf(first) ? plain : first) ?? base[0] ?? kept[0] ?? "en";
+  const winner = clearWinner(ranked);
+  if (winner === undefined || fits.includes(winner)) return winner ?? settled;
+  const unscored = fits.find((l) => !scored.has(l));
+  if (unscored !== undefined) return unscored;
+  return restsOnOneWord(part, pool, winner, settled) ? settled : winner;
+}
+
+interface Ranked {
+  l: SpokenLang;
+  score: number;
+}
+
+function rank(text: string, pool: readonly SpokenLang[]): Ranked[] {
+  const scores = new Map(pool.length > 1 ? scoresOf?.(text, { only: [...pool] }).map((s) => [s.lang, s.accuracy]) : []);
+  return pool.map((l) => ({ l, score: scores.get(l) ?? 0 })).sort((a, b) => b.score - a.score);
+}
+
+function clearWinner([best, next]: readonly Ranked[]): SpokenLang | undefined {
+  return best && next && best.score - next.score >= CLEAR_LEAD ? best.l : undefined;
+}
+
+function borrows(own: readonly string[], lang: SpokenLang): boolean {
+  const foreign = own.filter((c) => !ALPHABET[lang].test(c));
+  return foreign.length <= own.length * MAX_BORROWED && ALPHABET[lang].test("a") && own.every((c) => /\p{Script=Latin}/u.test(c));
+}
+
+function restsOnOneWord(text: string, pool: readonly SpokenLang[], winner: SpokenLang, rival: SpokenLang): boolean {
+  const words = text.split(/\s+/u).filter((w) => letters(w).length > 0);
+  if (words.length > LONG_ENOUGH_WORDS) return false;
+  return words.some((_, i) => {
+    const left = rank(words.filter((_w, j) => j !== i).join(" "), pool);
+    const scoreOf = (l: SpokenLang): number => left.find((r) => r.l === l)?.score ?? 0;
+    return scoreOf(winner) < scoreOf(rival) * NEARLY_AS_LIKELY;
+  });
 }
 
 export const MAX_SPOKEN_SENTENCES = 3;

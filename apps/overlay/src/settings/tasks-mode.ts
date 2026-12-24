@@ -10,7 +10,7 @@ type Choice = TaskModeRequest["mode"];
 
 const CHOICES: readonly { mode: Choice; label: string }[] = [{ mode: "manual", label: "Manual" }, { mode: "auto", label: "Auto" }, { mode: "bypass", label: "Bypass" }];
 const ABOUT = "Auto works alone in folders you allowed, including changing and deleting files. Manual asks before every change and command. Bypass never asks.";
-const WARNING = "Tasks will run commands as you, without a sandbox and without asking. They can read your keys, change any file and send data anywhere.";
+const WARNING = "Tasks will run commands as you, without a sandbox and without asking. They can read your keys, change any file and send data anywhere. A program started in Bypass can keep running after you switch back, and could turn Bypass on again.";
 const NOT_SAVED = "Not saved. Try again.";
 
 export interface TasksModePanel {

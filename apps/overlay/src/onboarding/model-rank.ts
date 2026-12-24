@@ -6,6 +6,8 @@ export function tunedCount(m: VoiceModel, languages: readonly VoiceLanguage[]): 
   return (m.tunedFor ?? []).filter((l) => languages.includes(l)).length;
 }
 
+export const isForOthers = (m: VoiceModel, languages: readonly VoiceLanguage[]): boolean => m.fineTune === true && tunedCount(m, languages) === 0;
+
 export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean => m.languages.length === 1 && m.languages[0] === lang;
 
 function byScores(models: readonly VoiceModel[], scores: (m: VoiceModel) => number[]): VoiceModel[] {
@@ -25,11 +27,16 @@ export function rankFor(models: readonly VoiceModel[], key: RowKey, languages: r
   if (key === "stt") {
     return byScores(models.filter((m) => m.stage === "stt"), (m) => [
       tunedCount(m, languages),
+      isForOthers(m, languages) ? 0 : 1,
       languages.every((l) => m.languages.includes(l)) ? 1 : 0,
       m.isDefault ? 1 : 0,
     ]);
   }
   return byScores(models.filter((m) => m.stage === "tts" && m.languages.includes(key)), (m) => [madeFor(m, key) ? 1 : 0, m.isDefault ? 1 : 0]);
+}
+
+export function offered(ranked: readonly VoiceModel[], languages: readonly VoiceLanguage[], current: string): VoiceModel[] {
+  return ranked.filter((m) => m.id === current || !isForOthers(m, languages));
 }
 
 export function suggestions(ranked: readonly VoiceModel[], current: string, n = 3): VoiceModel[] {

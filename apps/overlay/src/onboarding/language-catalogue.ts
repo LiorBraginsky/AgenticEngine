@@ -1,13 +1,14 @@
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 import { button, icon } from "../ui/ds.js";
 import { LANGUAGE_PACKS } from "./language.js";
-import { madeFor, tunedCount, type RowKey } from "./model-rank.js";
+import { isForOthers, madeFor, tunedCount, type RowKey } from "./model-rank.js";
 
 export interface CatalogueOptions {
   key: RowKey;
   languages: readonly VoiceLanguage[];
   options: readonly VoiceModel[];
   current: string;
+  recommended: string | undefined;
   sizeOf(m: VoiceModel): string;
   stateText(id: string): string;
   onPick(id: string): void;
@@ -35,7 +36,7 @@ export function catalogueSections(o: Pick<CatalogueOptions, "key" | "languages" 
       { title, models: options.filter(fits) },
       { title: restTitle, models: options.filter((m) => !fits(m)) },
     ].filter((s) => s.models.length > 0);
-  if (key === "stt") return split(`Best for ${names(languages)}`, (m) => languages.every((l) => m.languages.includes(l)), "Other models");
+  if (key === "stt") return split(`Best for ${names(languages)}`, (m) => languages.every((l) => m.languages.includes(l)) && !isForOthers(m, languages), "Other models");
   return split(`Made for ${LANGUAGE_PACKS[key].name}`, (m) => madeFor(m, key), "Speak any language");
 }
 
@@ -70,7 +71,9 @@ export function renderCatalogue(body: HTMLElement, o: CatalogueOptions): void {
         const mark = el("span", "ob-catmark");
         if (m.id === o.current) mark.appendChild(icon("check", 11));
         const text = el("span", "ob-tile-text");
-        text.append(el("span", "ob-mode-name", m.label), el("span", "ob-mode-blurb", meta(m, o)));
+        const name = el("span", "ob-mode-name", m.label);
+        if (m.id === o.recommended) name.append(" ", el("span", "em-badge", "Recommended"));
+        text.append(name, el("span", "ob-mode-blurb", meta(m, o)));
         item.append(mark, text);
         item.addEventListener("click", () => o.onPick(m.id));
         group.appendChild(item);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { betterListening, rankFor, suggestions } from "./model-rank.js";
+import { betterListening, offered, rankFor, suggestions } from "./model-rank.js";
 import type { VoiceModel } from "../settings/types.js";
 
 const m = (id: string, stage: "stt" | "tts", languages: VoiceModel["languages"], extra: Partial<VoiceModel> = {}): VoiceModel => ({
@@ -22,6 +22,15 @@ test("listening: with English alone the default is first; an added language brin
   expect(ids(rankFor(models, "stt", ["en"]))).toEqual(["base", "tuned-ru", "tuned-uk", "en-only"]);
   expect(ids(rankFor(models, "stt", ["en", "uk"]))).toEqual(["tuned-uk", "base", "tuned-ru", "en-only"]);
   expect(ids(rankFor(models, "stt", ["en", "uk", "ru"]))).toEqual(["tuned-ru", "tuned-uk", "base", "en-only"]);
+});
+
+test("a fine-tune for a language nobody added is last and not offered, unless it is the model in use", () => {
+  const own = [m("fine-uk", "stt", [...ALL], { tunedFor: ["uk"], fineTune: true }), ...models];
+  const english = rankFor(own, "stt", ["en"]);
+  expect(ids(english)).toEqual(["base", "tuned-ru", "tuned-uk", "en-only", "fine-uk"]);
+  expect(ids(offered(english, ["en"], "base"))).not.toContain("fine-uk");
+  expect(ids(offered(english, ["en"], "fine-uk"))).toContain("fine-uk");
+  expect(ids(offered(rankFor(own, "stt", ["en", "uk"]), ["en", "uk"], "base"))[0]).toBe("fine-uk");
 });
 
 test("a voice: only the ones that speak the language; made for it first, then the default", () => {

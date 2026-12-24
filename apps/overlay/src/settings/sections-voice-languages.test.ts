@@ -1,14 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
 import { AUTO_VOICE_NOTE, voiceSection } from "./sections-voice.js";
 import { sampleView } from "./fixtures.test-util.js";
-import type { EngineSettings } from "./types.js";
+import type { EngineSettings, VoiceModel } from "./types.js";
+import { VOICE_MODELS } from "@agentic/contracts";
 import type { Callbacks } from "./ui-types.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => { host?.remove(); host = null; });
 
-function mount(draft: EngineSettings) {
+function mount(draft: EngineSettings, voiceModels?: readonly VoiceModel[]) {
   const view = sampleView();
+  if (voiceModels) view.catalog.voiceModels = [...voiceModels];
   const edits: EngineSettings[] = [];
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
@@ -73,4 +75,19 @@ test("a row lists only voices that speak its language, and picking one sets that
   expect(values(m.sel("tts-uk"))).toEqual(["holos-uk", "zonos3-mini", "macos-say"]);
   m.choose("tts-en", "macos-say");
   expect(m.edits.at(-1)?.voice.tts).toEqual({ default: "zonos3-mini", languages: { uk: "holos-uk", en: "macos-say" } });
+});
+
+test("Listens with: the Ukrainian fine-tune appears, first and recommended, only once Ukrainian is added", () => {
+  const s = sampleView().settings;
+  s.voice.stt = "parakeet-tdt-0.6b-v3";
+  s.voice.tts = { default: "macos-say", languages: { en: "kokoro-en" } };
+  const texts = (x: HTMLSelectElement | null) => [...(x?.options ?? [])].filter((o) => o.text.includes("(recommended)")).map((o) => o.value);
+  const m = mount(s, VOICE_MODELS);
+  expect(values(m.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo"]);
+  expect(texts(m.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3"]);
+  m.choose("tts-add", "uk");
+  const added = mount(m.edits.at(-1)!, VOICE_MODELS);
+  expect(values(added.sel("stt"))[0]).toBe("parakeet-tdt-0.6b-v3-uk");
+  expect(texts(added.sel("stt"))).toEqual(["parakeet-tdt-0.6b-v3-uk"]);
+  expect(added.sel("stt")?.value).toBe("parakeet-tdt-0.6b-v3");
 });

@@ -4,7 +4,7 @@ import { isBusy } from "../settings/voice-models-panel.js";
 import { button, icon } from "../ui/ds.js";
 import { DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, VOICE_HELPER_IDS, type VoiceChoice } from "./language.js";
 import { renderCatalogue } from "./language-catalogue.js";
-import { betterListening, rankFor, suggestions, type RowKey } from "./model-rank.js";
+import { betterListening, offered, rankFor, suggestions, type RowKey } from "./model-rank.js";
 import { background } from "../lifecycle/background.js";
 
 export interface VoiceModelsApi {
@@ -84,6 +84,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   const shownIds = (): string[] => [...new Set([modelOf("stt"), ...languages.map((l) => modelOf(l))])];
   const known = (id: string): VoiceModel | undefined => view?.models.find((m) => m.id === id);
   const optionsFor = (key: RowKey): VoiceModel[] => rankFor(view?.models ?? [], key, languages);
+  const recommendedFor = (key: RowKey): string | undefined => optionsFor(key)[0]?.id;
   const sizeOf = (m: VoiceModel): string => (m.source === undefined || m.sizeMb <= 0 ? "no download" : formatSize(m.sizeMb));
   const stateOf = (id: string): ModelState["state"] | "queued" | "unknown" => {
     const s = view?.states[id]?.state;
@@ -287,6 +288,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       n.lang = key;
       head.append(n, el("span", "ob-vkind", `voice${size}`));
     }
+    if (id === recommendedFor(key)) head.append(el("span", "em-badge", "Recommended"));
     const change = el("button", "ob-change");
     change.type = "button";
     change.setAttribute("aria-label", `${rowLabel(key)}: ${m?.label ?? id}. Change`);
@@ -311,7 +313,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function menu(key: RowKey, current: string): HTMLElement {
     const all = optionsFor(key);
-    const short = suggestions(all, current);
+    const short = suggestions(offered(all, languages, current), current);
     const list = el("div", "ob-menu");
     list.dataset["pick"] = key;
     list.setAttribute("role", "menu");
@@ -322,7 +324,9 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       item.dataset["model"] = o.id;
       item.setAttribute("role", "menuitemradio");
       item.setAttribute("aria-checked", String(o.id === current));
-      item.append(el("span", "ob-menu-name", o.label), el("span", "ob-vnote", sizeOf(o)));
+      const name = el("span", "ob-menu-name", o.label);
+      if (o.id === recommendedFor(key)) name.append(" ", el("span", "em-badge", "Recommended"));
+      item.append(name, el("span", "ob-vnote", sizeOf(o)));
       item.addEventListener("click", () => pick(key, o.id));
       list.appendChild(item);
     }
@@ -408,6 +412,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
           languages,
           options: optionsFor(key),
           current: modelOf(key),
+          recommended: recommendedFor(key),
           sizeOf,
           stateText: (id) => {
             const state = stateOf(id);

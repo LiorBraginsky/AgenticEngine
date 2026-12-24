@@ -121,10 +121,10 @@ const HERO_STATE_MS = 2_000;
 
 function mountHero(host: HTMLElement, pref: PresencePref): PresenceHandle {
   const orb = mountPresence(host, pref, "lg", HERO_STATES[0]);
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return orb;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   let turn = 0;
   const timer = setInterval(() => {
-    turn = (turn + 1) % HERO_STATES.length;
+    turn = still.matches ? 0 : (turn + 1) % HERO_STATES.length;
     orb.update({ state: HERO_STATES[turn] ?? HERO_STATES[0], label: "", elapsedMs: 0 });
   }, HERO_STATE_MS);
   return {

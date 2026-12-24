@@ -443,6 +443,8 @@ test("the orb on the first page goes idle, listening, working, two seconds each,
     expect(jest.getTimerCount()).toBe(0);
     click(host, ".ob-back");
     expect(host.querySelector<HTMLElement>(".ob-hero .presence")!.dataset["state"]).toBe("idle");
+    h.setPref({ mode: "voice-only", character: "bit" });
+    expect(jest.getTimerCount()).toBe(1);
     h.destroy();
     expect(jest.getTimerCount()).toBe(0);
   } finally {

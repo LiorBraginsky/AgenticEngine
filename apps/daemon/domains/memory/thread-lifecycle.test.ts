@@ -300,7 +300,7 @@ test("a turn that replaced a fact takes that fact's Undo from the earlier reply,
   store.close();
 });
 
-test("after a restart a reply that used tools is still known to have used them, without their names", async () => {
+test("after a restart a reply that used tools is still known to have used them, without their names, and one whose records are gone counts as such", async () => {
   const { store, lifecycle } = fresh();
   const t = store.createThread();
   const say = (session: string, actions?: SessionMessage["actions"]): void =>
@@ -314,5 +314,11 @@ test("after a restart a reply that used tools is still known to have used them, 
   expect(await marks(lifecycle)).toStrictEqual([undefined, undefined, undefined, undefined]);
   const restarted = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
   expect(await marks(restarted)).toStrictEqual([undefined, true, true, undefined]);
+  const [asked, reply] = store.readThreadTailMeta(t, 2);
+  store.rawDb().query("UPDATE messages SET content = ? WHERE id = ?").run(REDACTION_MARKER, asked!.id);
+  expect(await marks(restarted)).toStrictEqual([undefined, true, true, true]);
+  store.rawDb().query("UPDATE messages SET content = 'hi' WHERE id = ?").run(asked!.id);
+  store.rawDb().query("UPDATE messages SET created_at = ? WHERE id = ?").run(Date.now() - 91 * 24 * 60 * 60 * 1000, reply!.id);
+  expect(await marks(restarted)).toStrictEqual([undefined, true, true, true]);
   store.close();
 });

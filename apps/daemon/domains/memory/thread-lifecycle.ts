@@ -6,9 +6,10 @@ import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
+import { REDACTION_MARKER } from "./schema.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
-import { rememberedFactIds, repliesWithTools, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
+import { ACTION_RECORDS_KEPT_MS, rememberedFactIds, repliesWithTools, turnRecords, writeTurnRecords, type MessageInput } from "./action-records.js";
 
 type SessionStart = Extract<Envelope, { type: "session_start" }>;
 
@@ -139,8 +140,14 @@ export class ThreadLifecycle {
     const replyIds = entries.filter((e) => e.message.role === "assistant").map((e) => e.id);
     const saved = rememberedFactIds(this.store.rawDb(), replyIds);
     const logged = this.replyActions.forThread(threadId);
-    const forgotten = repliesWithTools(this.store.rawDb(), replyIds.filter((id) => !logged?.has(id)));
-    return withReplyActions(entries, logged, audited, saved).map((m, i) => (forgotten.has(entries[i]!.id) ? { ...m, usedUnknownTools: true } : m));
+    const withTools = repliesWithTools(this.store.rawDb(), replyIds);
+    const recordsGone = (i: number): boolean =>
+      entries[i]!.createdAt < Date.now() - ACTION_RECORDS_KEPT_MS || entries[i - 1]?.message.content === REDACTION_MARKER;
+    return withReplyActions(entries, logged, audited, saved).map((m, i) => {
+      const { id } = entries[i]!;
+      const unknown = m.role === "assistant" && !logged?.has(id) && (withTools.has(id) || recordsGone(i));
+      return unknown ? { ...m, usedUnknownTools: true } : m;
+    });
   }
 
   recalledFacts(messageId: string): readonly string[] | undefined {

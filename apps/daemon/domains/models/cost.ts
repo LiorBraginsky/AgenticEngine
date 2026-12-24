@@ -45,6 +45,7 @@ export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.
   if (billing === "local") return 0;
   if (billing === "plan") return null;
   if (usage.chargedUsd !== undefined) return usage.chargedUsd;
+  if (usage.searchUsd === null) return null;
   const price = priceAt(`${ref.provider}:${ref.model}`, at);
   if (!price) return null;
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usage;
@@ -54,7 +55,8 @@ export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.
       outputTokens * price.output +
       cacheReadTokens * price.cacheRead +
       cacheWriteTokens * price.cacheWrite) /
-    1_000_000;
+      1_000_000 +
+    (usage.searchUsd ?? 0);
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
@@ -89,6 +91,8 @@ export function withCostRecording(
   return {
     ref: client.ref,
     capabilities: client.capabilities,
+    ...(client.webSearch ? { webSearch: true } : {}),
+    ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
     async *stream(req, signal) {
       const started = now();
       let usage: ModelUsage = UNKNOWN_USAGE;

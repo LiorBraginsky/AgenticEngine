@@ -57,6 +57,17 @@ function start(db: Database): boolean {
   return false;
 }
 
+function refusing(client: ModelClient, detail: string): ModelClient {
+  return {
+    ref: client.ref,
+    capabilities: client.capabilities,
+    taskRefusal: detail,
+    async *stream() {
+      yield { type: "error", kind: "bad_request", detail };
+    },
+  };
+}
+
 export class ModelLedger {
   private readonly on: boolean;
 
@@ -77,6 +88,7 @@ export class ModelLedger {
   }
 
   record(client: ModelClient, caller: ModelCaller): ModelClient {
+    if (caller.activity === "task" && client.taskRefusal) return refusing(client, client.taskRefusal);
     if (!this.on) return client;
     const now = this.now;
     const open = (startedAt: number): number | undefined => this.open(client.ref, caller, startedAt);
@@ -84,6 +96,8 @@ export class ModelLedger {
     return {
       ref: client.ref,
       capabilities: client.capabilities,
+      ...(client.webSearch ? { webSearch: true } : {}),
+      ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
       async *stream(req, signal) {
         const startedAt = now();
         const id = open(startedAt);
@@ -122,9 +136,9 @@ export class ModelLedger {
       }
       this.db
         .query(
-          "UPDATE model_calls SET state = 'done', ended_at = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, searches = 0, est_usd = ? WHERE id = ?",
+          "UPDATE model_calls SET state = 'done', ended_at = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, searches = ?, est_usd = ? WHERE id = ?",
         )
-        .run(this.now(), usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens, estimateUsd(ref, usage, startedAt), id);
+        .run(this.now(), usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens, usage.searches === undefined ? 0 : usage.searches, estimateUsd(ref, usage, startedAt), id);
     } catch (err) {
       console.error("[model-ledger] the end of a call was not saved:", err instanceof Error ? err.message : "non-Error thrown");
     }

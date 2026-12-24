@@ -157,7 +157,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   click(host, ".ob-next");
   const voice: VoiceChoice = { languages: ["en"], stt: "whisper-large-v3-turbo", voices: { en: "macos-say" } };
   expect(early).toEqual([voice]);
-  for (let i = 0; i < 3; i++) click(host, ".ob-next");
+  for (let i = 0; i < 4; i++) click(host, ".ob-next");
   expect(done?.voice).toEqual(voice);
 });
 

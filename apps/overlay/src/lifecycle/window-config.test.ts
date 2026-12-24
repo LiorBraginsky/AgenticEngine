@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ORB_WINDOW } from "../palette/corner-orb.js";
 
-interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean }
+interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean }
 const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
@@ -52,6 +52,20 @@ test("a window of one task may only show, close, focus, place and size itself", 
   const rights = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/capabilities/task.json"), "utf8")) as { windows: string[]; permissions: string[] };
   expect(rights.windows).toEqual(["task-*"]);
   expect(rights.permissions.toSorted()).toEqual(["core:default", ...["close", "set-focus", "set-position", "set-size", "show"].map((p) => `core:window:allow-${p}`)]);
+});
+
+test("only Settings and Memory may be dragged by the shell, and they get nothing else for it", () => {
+  const folder = join(import.meta.dir, "../../src-tauri/capabilities");
+  const rights = [...new Bun.Glob("**/*").scanSync({ cwd: folder, dot: true })].map((file) => JSON.parse(readFileSync(join(folder, file), "utf8")) as { windows: string[]; permissions: string[] });
+  const dragging = rights.filter(({ permissions }) => permissions.some((p) => p.includes("dragging")));
+  expect(dragging.map(({ windows, permissions }) => ({ windows, permissions }))).toEqual([{ windows: ["settings", "memory"], permissions: ["core:window:allow-start-dragging"] }]);
+});
+
+test("Settings and Memory start with the standard title bar and a title", () => {
+  for (const label of ["settings", "memory"]) {
+    const { title, decorations, titleBarStyle, hiddenTitle } = byLabel(label) ?? {};
+    expect({ named: title !== undefined && title !== "", decorations, titleBarStyle, hiddenTitle }).toStrictEqual({ named: true, decorations: true, titleBarStyle: undefined, hiddenTitle: undefined });
+  }
 });
 
 test("a window that floats asks to be on all Spaces: Mission Control does not show it, so nobody could carry it to another one", () => {

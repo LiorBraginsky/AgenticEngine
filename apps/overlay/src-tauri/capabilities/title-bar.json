@@ -1,0 +1,11 @@
+{
+  "identifier": "title-bar",
+  "description": "Settings and Memory in a chosen colour: the page lies under the title bar and its top strip drags the window",
+  "windows": [
+    "settings",
+    "memory"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging"
+  ]
+}

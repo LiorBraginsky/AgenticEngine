@@ -11,7 +11,7 @@ function open(only?: "memory") {
   const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, ...(only ? { only } : {}) }, { onDone: (r) => { done = r; } });
   const click = (sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
   const shown = (): boolean[] => [...host.querySelectorAll<HTMLInputElement>(".ds-switch")].map((s) => s.checked);
-  const toMemory = (): void => { for (let i = 0; i < 4; i++) click(".ob-next"); };
+  const toMemory = (): void => { for (let i = 0; i < 5; i++) click(".ob-next"); };
   return { host, handle, click, shown, toMemory, answer: () => done?.memory, saved: (stored: EngineSettings["memory"]) => withMemoryAnswer(stored, done!.memory!) };
 }
 

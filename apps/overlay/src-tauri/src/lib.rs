@@ -8,6 +8,7 @@ mod login_item;
 mod reset;
 mod sidecar;
 mod task_window;
+mod title_bar;
 
 #[derive(Default)]
 struct VoiceMute(std::sync::atomic::AtomicBool);
@@ -313,7 +314,7 @@ pub fn run() {
         .manage(hotkeys::Hotkeys::default())
         .manage(sidecar::Sidecar::default())
         .on_window_event(|window, event| {
-            if window.label() == "memory" || window.label() == "settings" {
+            if title_bar::has_title_bar(window.label()) {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
@@ -469,6 +470,7 @@ pub fn run() {
             set_pill_mode,
             set_window_bare,
             sidecar::note_event,
+            title_bar::set_page_under_title_bar,
             voice_muted
         ])
         .build(tauri::generate_context!())

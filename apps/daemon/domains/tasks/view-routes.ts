@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { pageAddress } from "./addresses.js";
 import { cardOf, visibleName, visibleText } from "./card.js";
+import { didWrite } from "./file-tools.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
 import { readCall } from "./tool.js";
@@ -71,7 +72,10 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
 
 function notDone(step: TaskStep): Pick<TaskStepLine, "notDone"> {
   if (step.answer === "deny") return { notDone: "denied" };
-  return step.kind === "tool" && step.status === "done" && step.attempts === 0 ? { notDone: "refused" } : {};
+  if (step.kind !== "tool" || step.status !== "done") return {};
+  const output = readStepText(step.output);
+  const failed = (step.name === "write_file" && !didWrite(output?.text ?? "")) || (step.name === "read_page" && output?.urls === undefined);
+  return step.attempts === 0 || failed ? { notDone: "refused" } : {};
 }
 
 function stepLine(step: TaskStep): TaskStepLine {

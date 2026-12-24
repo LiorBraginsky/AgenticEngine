@@ -726,3 +726,18 @@ test("Talk also waits for the default voice after its language is removed, becau
   await settle();
   expect(lib.asked).toEqual(["kokoro-en"]);
 });
+
+test("a stored default voice that arrives late is checked too, though its language was removed", async () => {
+  const host = makeHost();
+  const h = renderOnboarding(host, { ...init, voiceModels: library({ ...ALL, "holos-uk": HAVE }).api }, { onDone: () => {} });
+  toLanguagesWith(host, "voice");
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, '.ob-tile[data-language="en"] .ob-remove');
+  expect(next(host).disabled).toBe(false);
+  h.setSettings({ voice: { stt: EN_STT, voices: { en: "qwen3-tts-ru" } } });
+  expect(next(host).disabled).toBe(true);
+  h.setSettings({ voice: { stt: EN_STT, voices: { en: "kokoro-en" } } });
+  expect(next(host).disabled).toBe(false);
+});

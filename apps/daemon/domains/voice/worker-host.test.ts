@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
-import { ProcessVoiceWorker, VoiceWorkerError, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
+import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
@@ -226,4 +226,41 @@ describe("a worker that dies while a request is still in the pipe", () => {
     expect(err).not.toContain("NBI");
     expect(err).not.toContain("syscall");
   }, 20_000);
+});
+
+describe("a worker whose libraries could not be installed", () => {
+  const REPAIRED = ["python3", FAKE_WORKER, "--fake"];
+
+  test("uv is asked to check its cached libraries again; other commands have no repair", () => {
+    expect(repairCommandFor(["uv", "run", "--script", "w.py"])).toEqual(["uv", "run", "--refresh", "--script", "w.py"]);
+    expect(repairCommandFor(["python3", "w.py"])).toBeUndefined();
+  });
+
+  test("starts once more with the repair command, and the first load still succeeds", async () => {
+    const w = new ProcessVoiceWorker(["sh", "-c", "read line; exit 2"], { repairCommand: REPAIRED });
+    workers.push(w);
+    const events: string[] = [];
+    w.onEvent((e) => events.push(e.ev));
+    await w.ensureLoaded(CFG);
+    expect(await w.vad(new Int16Array(512))).toEqual([0.05]);
+    expect(events).toContain("ready");
+    expect(events).not.toContain("exited");
+  });
+
+  test("gives up when the repair fails too", async () => {
+    const w = new ProcessVoiceWorker(["sh", "-c", "read line; exit 2"], { repairCommand: ["sh", "-c", "read line; exit 3"] });
+    workers.push(w);
+    await expect(w.ensureLoaded(CFG)).rejects.toThrow("voice worker exited (code 3)");
+    expect(w.exited).toBe(true);
+  });
+
+  test("is not started again after it was ready, or after it was stopped", async () => {
+    const ready = new ProcessVoiceWorker(["sh", "-c", `echo '{"ev":"ready"}'; read line; exit 2`], { repairCommand: REPAIRED });
+    const stopped = new ProcessVoiceWorker(["sh", "-c", "read line; exit 2"], { repairCommand: REPAIRED });
+    workers.push(ready, stopped);
+    await new Promise<void>((done) => void ready.onEvent((e) => e.ev === "ready" && done()));
+    await expect(ready.ensureLoaded(CFG)).rejects.toThrow("voice worker exited (code 2)");
+    await stopped.dispose();
+    expect(stopped.exited).toBe(true);
+  });
 });

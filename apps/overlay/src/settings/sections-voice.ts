@@ -4,6 +4,7 @@ import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsV
 import { VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
+import { offered, rankFor } from "../onboarding/model-rank.js";
 import { background } from "../lifecycle/background.js";
 
 const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
@@ -15,9 +16,9 @@ const LANGUAGE_LABELS: Record<ReplyLanguage, string> = {
 
 export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this only sets the language of replies.";
 
-function modelLabel(m: VoiceModel): string {
+function modelLabel(m: VoiceModel, recommended: boolean): string {
   const size = m.sizeMb > 0 ? ` · ${m.sizeMb} MB` : "";
-  return `${m.label}${m.isDefault ? " (default)" : ""}${size}`;
+  return `${m.label}${recommended ? " (recommended)" : ""}${size}`;
 }
 
 export const VOICE_ENABLED_NOTE = "Applies at once.";
@@ -27,11 +28,11 @@ export const DOWNLOADS_NOTE = "A model you pick here downloads right away. See o
 export const AUTO_VOICE_NOTE =
   "Engine hears which language you speak, even when you switch mid-conversation. It answers aloud in English and in the languages you add here, each in its own voice.";
 
-function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
+function modelDetails(m: VoiceModel | undefined, recommended: boolean): HTMLElement | null {
   if (!m) return null;
   const bits = [m.sizeMb > 0 ? `${m.sizeMb} MB` : "no download", `licence ${m.license}`];
   return h("div", { className: "model-details" }, [
-    m.isDefault ? h("span", { className: "badge", text: "Default" }) : null,
+    recommended ? h("span", { className: "badge", text: "Recommended" }) : null,
     h("span", { className: "hint", text: bits.join(" · ") }),
     m.note ? h("p", { className: "hint", text: m.note }) : null,
   ]);
@@ -39,8 +40,12 @@ function modelDetails(m: VoiceModel | undefined): HTMLElement | null {
 
 export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const models = view.catalog.voiceModels;
-  const stt = models.filter((m) => m.stage === "stt");
-  const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m) })), draft.voice.stt, (v) =>
+  const shown = VOICE_LANGUAGES.filter((l) => l === "en" || draft.voice.tts.languages[l] !== undefined)
+    .sort((x, y) => Number(y === "en") - Number(x === "en"));
+  const sttRanked = rankFor(models, "stt", shown);
+  const sttBest = sttRanked[0]?.id;
+  const stt = offered(sttRanked, shown, draft.voice.stt);
+  const sttSelect = select("stt", stt.map((m) => ({ value: m.id, label: modelLabel(m, m.id === sttBest) })), draft.voice.stt, (v) =>
     cb.edit((d) => { d.voice.stt = v; }),
   );
   const reply = select(
@@ -55,12 +60,10 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     draft.voice.enabled ? "on" : "off",
     (v) => cb.edit((d) => { d.voice.enabled = v === "on"; }),
   );
-  const shown = VOICE_LANGUAGES.filter((l) => l === "en" || draft.voice.tts.languages[l] !== undefined)
-    .sort((x, y) => Number(y === "en") - Number(x === "en"));
   const voiceRows = shown.map((lang) => {
-    const options = models.filter((m) => m.stage === "tts" && m.languages.includes(lang));
+    const options = rankFor(models, lang, shown);
     const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
-    const pick = select(`tts-${lang}`, options.map((m) => ({ value: m.id, label: modelLabel(m) })), current, (v) =>
+    const pick = select(`tts-${lang}`, options.map((m, i) => ({ value: m.id, label: modelLabel(m, i === 0) })), current, (v) =>
       cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
     );
     if (lang === "en") return field(LANGUAGE_LABELS[lang], pick);
@@ -85,7 +88,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     field("Reply language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
     field("Listens with", sttSelect),
-    modelDetails(models.find((m) => m.id === draft.voice.stt)),
+    modelDetails(models.find((m) => m.id === draft.voice.stt), draft.voice.stt === sttBest),
     h("h3", { className: "subhead", text: "Speaks with" }),
     h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
     ...voiceRows,

@@ -9,6 +9,7 @@ export interface VoiceModel {
   label: string;
   languages: readonly VoiceLanguage[];
   tunedFor?: readonly VoiceLanguage[];
+  fineTune?: boolean;
   sizeMb: number;
   license: string;
   isDefault: boolean;
@@ -31,6 +32,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "CC-BY-4.0",
     isDefault: false,
     tunedFor: ["uk"],
+    fineTune: true,
     note: "Tuned for Ukrainian: also hears English and English words inside Ukrainian.",
     source: {
       repo: "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk",

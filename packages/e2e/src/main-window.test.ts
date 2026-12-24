@@ -382,7 +382,8 @@ describe("with two monitors, what is called comes to the pointer, and what is op
 
   async function tuck(e: Engine, main: Page): Promise<void> {
     await deliver(main, "voice-hotkey", null);
-    await waitFor("the orb at the edge", () => places(e).at(-1)?.x === 2880 - 120 || undefined);
+    await waitFor("the orb still at the edge", () => places(e).slice(-2).every((at) => at.x === 2880 - 120) || undefined);
+    await settled(main);
   }
 
   async function cardSent(e: Engine, main: Page): Promise<void> {
@@ -408,6 +409,26 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(places(e).slice(before).every(onLeft)).toBe(true);
     expect(places(e).length).toBeGreaterThan(before);
   }, T);
+
+  for (const hidden of [true, false]) {
+    test(`${hidden ? "a tucked" : "an"} orb on the other monitor comes to the palette at once, and stays on its monitor after`, async () => {
+      const { e, main } = await talkingOnRight();
+      e.handlers.set("plugin:window|get_all_windows", () => [...WINDOWS, "orb"]);
+      if (hidden) await tuck(e, main);
+      pointerOn(e, LEFT);
+      const before = places(e).length;
+      await deliver(main, "panel-shown", null);
+      await waitFor("the palette in the middle of the pointer's monitor", () => places(e).at(-1)?.x === (1440 - 750) / 2 || undefined);
+      const orbs = e.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args.label === "orb")
+        .map((c) => (c.args.value as { Logical: { x: number; y: number } }).Logical);
+      const palette = places(e).at(-1)!;
+      expect(orbs.length).toBeGreaterThan(0);
+      expect(orbs.every((o) => o.x === palette.x + 375 - 112 && Math.abs(o.y - (palette.y - 58 - 112)) <= 1)).toBe(true);
+      await deliver(main, "panel-hidden", null);
+      await waitFor("the orb at the edge of the pointer's monitor", () => places(e).at(-1)?.x === 1440 - 120 || undefined);
+      expect(places(e).slice(before).map((at) => at.x).filter((x) => x >= 1440)).toEqual([]);
+    }, T);
+  }
 
   test("the palette opens at the pointer though the orb is tucked on the other monitor", async () => {
     const { e, main } = await talkingOnRight();

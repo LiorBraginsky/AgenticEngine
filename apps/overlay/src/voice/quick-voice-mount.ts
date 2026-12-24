@@ -24,7 +24,7 @@ import {
   type CompanionMenuId,
   type CompanionMode,
 } from "./companion.js";
-import type { CornerOrb, OrbSpot } from "../palette/corner-orb.js";
+import { orbAbovePalette, type CornerOrb, type OrbSpot } from "../palette/corner-orb.js";
 import { activeMonitor, sameMonitor } from "../lifecycle/active-monitor.js";
 import { makeWindowDraggable } from "../lifecycle/drag-window.js";
 import {
@@ -163,6 +163,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let cplaced = { x: 0, y: 0 };
   let ctucked: { x: number; y: number } | null = null;
   let home: Awaited<ReturnType<typeof currentMonitor>> = null;
+  let abovePalette = false;
   const back = (): void => {
     if (cmode !== "parked") opts.orb?.standDown();
   };
@@ -170,6 +171,17 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     const m = await on;
     if (m === null || cmode !== "parked") return null;
     const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
+    if (home !== null && !sameMonitor(m, home)) {
+      home = m;
+      abovePalette = true;
+      const r = companionRect(m, opts.pill(), false);
+      cplaced = { x: r.x, y: r.y };
+      if (ctucked !== null) {
+        const t = tuckedRect(m, r.x, r.y);
+        ctucked = { x: t.x, y: t.y };
+      }
+    }
+    if (abovePalette) return orbAbovePalette({ ...p, width: PALETTE_WIDTH });
     return parkedSpot(ctucked ?? cplaced, ctucked !== null, { ...p, width: PALETTE_WIDTH, height: PALETTE_HEIGHT });
   };
   const expandPalette = async (on: Promise<Monitor | null>): Promise<void> => {
@@ -296,6 +308,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         lingerTimer = undefined;
         {
           const on = activeMonitor();
+          abovePalette = false;
           const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
           queue(async () => { await standing; });
           queue(() => expandPalette(on));
@@ -467,7 +480,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     },
   });
 
-  const companionOut = (): boolean => cmode === "shown" || cmode === "closing" || (cmode === "parked" && ctucked === null);
+  const companionOut = (): boolean => cmode === "shown" || cmode === "closing" || (cmode === "parked" && ctucked === null && !abovePalette);
 
   setLayout(false);
   background(listen(EV_VOICE_HOTKEY, hotkey), "voice/quick-voice-mount");

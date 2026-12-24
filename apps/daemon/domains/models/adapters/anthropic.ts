@@ -3,6 +3,7 @@ import { forgetResolved, resolveAnthropicKey, type ResolveOpts } from "../../sec
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export interface AnthropicClientOptions {
@@ -17,7 +18,19 @@ export interface AnthropicClientOptions {
 
 const EMPTY_KEY_DETAIL = "ANTHROPIC_API_KEY not set (tried: none — key was empty string)";
 
+// https://platform.claude.com/docs/en/api/errors
+// https://platform.claude.com/docs/en/api/rate-limits
+const LIMITS: LimitRules = {
+  tooLong: { codes: ["request_too_large"], message: /^prompt is too long|exceed context limit/i },
+  noCredit: {
+    codes: ["billing_error", "enforced_spend_limit_reached"],
+    message: /credit balance is too low|^you have reached your specified (workspace )?api usage limits/i,
+  },
+};
+
 export function classifyAnthropicError(err: unknown): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const kind = kindForStatus(errorStatus(err) ?? statusOf(err));
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };
   if (err instanceof Error && err.name === "AI_LoadAPIKeyError") return { kind: "auth", detail: "invalid/missing API key" };

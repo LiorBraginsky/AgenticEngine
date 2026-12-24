@@ -3,8 +3,9 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
-import { OPENAI_BASE_URL } from "./openai.js";
+import { OPENAI_BASE_URL, OPENAI_LIMITS } from "./openai.js";
 
 export type ChatGPTAccessToken = (signal?: AbortSignal) => Promise<{ ok: true; token: string } | { ok: false; detail: string }>;
 
@@ -134,6 +135,8 @@ export function classifyChatGPTError(err: unknown): { kind: ModelErrorKind; deta
   if (e instanceof ChatGPTRequestShapeError) return { kind: "bad_request", detail: e.message };
   const code = errorCode(err);
   if (code !== undefined && CODE_KIND[code]) return CODE_KIND[code];
+  const limit = limitError(err, OPENAI_LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   if (status === 401) return { kind: "auth", detail: SIGN_IN_AGAIN };
   if (status === 403) return { kind: "auth", detail: NOT_ALLOWED };

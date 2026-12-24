@@ -75,6 +75,12 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
       reply = { ...reply, tasks: reply.tasks.map((t) => (t.id === task.id ? task : t)) };
       settleScreen();
     },
+    onLater: () => {
+      for (const task of waiting()) if (task.card.ask.kind === "plan") offered.add(cardKey(task));
+      if (openedItself) hide();
+      else toList();
+      settleScreen();
+    },
     refresh: () => refresh(),
   });
   const waiting = (): AskingTask[] => (reply?.tasks ?? []).filter(asks);

@@ -38,6 +38,7 @@ const BUILDERS: Readonly<Record<SupportedProvider, (target: RoleTarget, transpor
     createChatGPTModelClient({
       model: t.ref.model,
       accessToken: transport.chatgptToken ?? sharedChatGPTTokenSource(),
+      ...(transport.chatgptToken ? {} : { signInId: sharedChatGPTTokenSource().signInId }),
       ...(transport.fetch ? { fetch: transport.fetch } : {}),
       ...(transport.maxRetries !== undefined ? { maxRetries: transport.maxRetries } : {}),
       ...(transport.timeoutMs !== undefined ? { timeoutMs: transport.timeoutMs } : {}),

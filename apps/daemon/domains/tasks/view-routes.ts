@@ -4,7 +4,9 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { pageAddress } from "./addresses.js";
 import { cardOf, visibleName, visibleText } from "./card.js";
+import type { ModelClient } from "../models/index.js";
 import { didWrite } from "./file-tools.js";
+import { planCard } from "./plan-consent.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
 import { readCall } from "./tool.js";
@@ -20,6 +22,7 @@ export interface ViewRoutesDeps {
   mode: () => TaskMode;
   pausedBy: (taskId: string) => TaskPause | null;
   cost: (taskId: string) => TaskRow["cost"];
+  model?: (task: Task) => Pick<ModelClient, "taskPlan"> | undefined;
 }
 
 const Targets = z.object({
@@ -63,7 +66,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     doing: doingOf(task, open),
     resultLine: lineOf(task.result),
     cost: deps.cost(id),
-    card: status === "waiting" ? cardOf(open) : null,
+    card: status === "waiting" ? cardOf(open) ?? planCard(deps.store, task, deps.model?.(task)) : null,
     createdAt,
     updatedAt,
     endedAt,

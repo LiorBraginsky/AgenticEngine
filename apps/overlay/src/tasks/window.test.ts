@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { TaskAnswerRequest, TaskMode, TaskRow } from "@agentic/contracts";
 import type { AnswerResult, TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
-import { asking, idOf, NOW, task } from "./fixtures.test-util.js";
+import { asking, card, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups } from "./list.js";
 import { createTasksWindow, HIDDEN_POLL_MS, OFF_POLL_MS, OPEN_POLL_MS, type TasksWindow } from "./window.js";
 
@@ -311,4 +311,20 @@ test("scrolling the list with the keyboard goes on when a row changes", async ()
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
   }
+});
+
+const planAsking = (n: number): TaskRow => task(n, { status: "waiting", card: card({ kind: "plan", plan: "Some AI" }, ["deny", "always"], { n: 1, hash: `plan-${n}` }) });
+
+test("Not now on the plan question sends nothing, hides it for every task and leaves the tasks waiting", async () => {
+  const { t, tasks } = await opened([planAsking(1), planAsking(2)]);
+  expect(t.text()).toContain("Let tasks use your Some AI plan in the background?");
+  await t.answer("deny");
+  await t.poll();
+  expect([t.answers, t.shell]).toStrictEqual([[], ["show", "hide"]]);
+  tasks.showList();
+  await flush();
+  expect(t.text()).toContain("Wants to use your Some AI plan");
+  t.set([planAsking(1), planAsking(2), asking(3)]);
+  await t.poll();
+  expect(t.text()).toContain("Save a file to Documents?");
 });

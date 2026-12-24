@@ -165,3 +165,15 @@ test("a press in the small window sends the task to the palette, and every task 
   await waitFor("two requests", () => opened().length === 2 || undefined);
   expect(opened()).toEqual([{ taskId: idOf(3) }, {}]);
 }, T);
+
+test("the question about a plan has Allow and Not now; Not now sends nothing and the task stays in the list", async () => {
+  const plan: TaskRow["card"] = { n: 1, hash: "hash-p", answers: ["deny", "always"], ask: { kind: "plan", plan: "ChatGPT" } };
+  const { e, page, state, windowCalls } = await tasksPage({ mode: "auto", tasks: board(plan) });
+  await page.getByRole("heading", { name: "Let tasks use your ChatGPT plan in the background?" }).waitFor();
+  await settle(page);
+  await e.shot(page, "tasks-plan");
+  await page.getByRole("button", { name: "Not now" }).click();
+  await waitFor("the window gone", () => windowCalls().includes("hide") || undefined);
+  expect(state.answers).toStrictEqual([]);
+  await page.getByText("Wants to use your ChatGPT plan · about $0.14 so far", { exact: true }).waitFor();
+}, T);

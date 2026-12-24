@@ -55,6 +55,7 @@ function wants(ask: TaskAsk): string {
     case "connector": return `Wants to use ${nameText(ask.connector)}`;
     case "change": return `Wants to ${CHANGES[ask.action].toLowerCase()} a file`;
     case "command": return "Wants to run a command";
+    case "plan": return `Wants to use your ${nameText(ask.plan)} plan`;
   }
 }
 
@@ -197,6 +198,8 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : [],
       };
+    case "plan":
+      return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };
   }
 }
 
@@ -209,6 +212,7 @@ export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { a
       const verb = ask.starts === "task" ? "start" : "add";
       return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
     }
+    if (ask.kind === "plan") return answer === "deny" ? "Not now" : "Allow";
     if (ask.kind === "internet" && answer !== "deny") return "Allow";
     return LABELS[answer];
   };

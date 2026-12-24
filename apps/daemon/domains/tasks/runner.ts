@@ -2,6 +2,7 @@ import type { TaskFailure, TaskPause } from "@agentic/contracts";
 import { complete, type ModelClient, type ModelEvent, type ModelToolDef } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
+import { planState, waitingForPlan } from "./plan-consent.js";
 import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
 import { couldNot, RunLog, type NewTask, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
@@ -22,6 +23,7 @@ export interface TaskRunnerOptions {
   system: (task: Task) => string;
   model: (task: Task) => ModelClient | undefined;
   slot: LocalSlot;
+  planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -50,6 +52,7 @@ export class TaskRunner {
   }
 
   recover(): void {
+    this.planChanged();
     for (const id of this.log.workingIds()) this.wake(id);
   }
 
@@ -57,6 +60,12 @@ export class TaskRunner {
     const created = this.log.create(task, this.now());
     if (created.status === "working") this.wake(created.id);
     return created;
+  }
+
+  planChanged(): void {
+    for (const task of waitingForPlan(this.opts.store)) {
+      if (this.planOf(task) !== "ask" && this.log.planSettled(task.id, this.now())) this.wake(task.id);
+    }
   }
 
   wake(taskId: string): void {
@@ -137,18 +146,29 @@ export class TaskRunner {
     const task = this.opts.store.task(taskId);
     if (task?.status !== "working") return false;
     const step = this.log.openStep(taskId);
-    if (step !== undefined) return this.useTool(task, step, signal);
-    const wait = (task.retryAt ?? 0) - this.now();
+    const wait = step === undefined ? (task.retryAt ?? 0) - this.now() : 0;
     if (wait > 0) {
       await this.nap(Math.min(wait, LONGEST_NAP_MS), signal);
       return true;
     }
-    return this.askModel(taskId, signal);
+    const plan = this.planOf(task);
+    if (plan === "signed_out") return this.fail(taskId, "connection");
+    if (plan === "ask") {
+      this.log.waitForPlan(taskId, this.now());
+      this.tell(taskId);
+      return false;
+    }
+    return step === undefined ? this.askModel(taskId, signal) : this.useTool(task, step, signal);
+  }
+
+  private planOf(task: Task): ReturnType<typeof planState> {
+    return planState(this.opts.model(task), this.opts.planConsent?.());
   }
 
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
     const tool = (await this.opts.tools(task, signal)).find((t) => t.def.name === step.name);
     if (signal.aborted) return false;
+    if (this.planOf(task) !== "free") return true;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {
@@ -183,6 +203,7 @@ export class TaskRunner {
     try {
       if (signal.aborted) return false;
       if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
+      if (this.planOf(task) !== "free") return true;
       return await this.callModel(taskId, client, tools, signal);
     } finally {
       release();

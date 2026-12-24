@@ -116,6 +116,16 @@ export class RunLog {
     this.whileWorking(taskId, undefined, () => this.end(taskId, "failed", reason, now));
   }
 
+  waitForPlan(taskId: string, now: number): void {
+    this.whileWorking(taskId, undefined, () =>
+      this.db.query("UPDATE tasks SET status = 'waiting', retry_at = NULL, updated_at = ? WHERE id = ?").run(now, taskId),
+    );
+  }
+
+  planSettled(taskId: string, now: number): boolean {
+    return this.db.query("UPDATE tasks SET status = 'working', updated_at = ? WHERE id = ? AND status = 'waiting'").run(now, taskId).changes > 0;
+  }
+
   pause(taskId: string, retryAt: number, now: number): void {
     this.whileWorking(taskId, undefined, () => this.db.query("UPDATE tasks SET retry_at = ?, updated_at = ? WHERE id = ?").run(retryAt, now, taskId));
   }

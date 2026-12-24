@@ -130,6 +130,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
       latest += 1;
       deps.onAnswered();
     },
+    onLater: () => back(),
     refresh: () => refresh(),
   });
 
@@ -292,6 +293,13 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     background(refresh(), "tasks/panel");
   }
 
+  function back(): boolean {
+    if (taskId === undefined) return false;
+    selected = taskId;
+    openThread(undefined);
+    return true;
+  }
+
   async function refresh(): Promise<void> {
     const mine = ++latest;
     const id = taskId;
@@ -346,12 +354,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     },
     refresh,
     inThread: () => taskId !== undefined,
-    back() {
-      if (taskId === undefined) return false;
-      selected = taskId;
-      openThread(undefined);
-      return true;
-    },
+    back,
     filter(text) {
       query = text;
       revealed = undefined;

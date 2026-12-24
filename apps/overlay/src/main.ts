@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { createCornerOrb, EV_ORB_STATE, ORB_LABEL } from "./palette/corner-orb.js";
+import { createCornerOrb, ORB_LABEL } from "./palette/corner-orb.js";
+import { orbWindowLink } from "./palette/orb-pose.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -27,7 +28,7 @@ import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
-import { createLevelDriver, rafClock } from "./presence/level.js";
+import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
@@ -114,7 +115,7 @@ const cornerOrb = createCornerOrb({
   raise: async () => { await (await orbWindow())?.setAlwaysOnTop(true); },
   show: async () => { await (await orbWindow())?.show(); },
   hide: async () => { await (await orbWindow())?.hide(); },
-  send: (state, place) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place }).catch(() => {}); },
+  ...orbWindowLink(),
   enabled: () => presencePref.mode !== "voice-only",
 });
 
@@ -131,7 +132,6 @@ let palettePresence = initialPresence(Date.now());
 let paletteTick: ReturnType<typeof setInterval> | undefined;
 function paintPalettePresence(): void {
   const view = presenceView(palettePresence, Date.now());
-  cornerOrb.setState(view.state);
   quick?.presence(view);
   palette.setStatus(view.label);
 }
@@ -147,14 +147,14 @@ background(listen<unknown>(EV_PRESENCE, (event) => {
   const e = parsePresenceEvent(event.payload);
   if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
 }), "main");
-const pushPaletteLevel = createLevelDriver((v) => {
-  if (cornerOrb.visible) emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level: v }).catch(() => {});
-  quick?.setLevel(v);
-}, rafClock);
+const pushPaletteLevel = createLevelDriver(createLevelRoute({
+  orbVisible: () => cornerOrb.visible, toVoice: (level) => quick?.setLevel(level),
+  toOrb: (level) => { emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level }).catch(() => {}); },
+}), rafClock);
 background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
-}), "main");
+}, { target: "main" }), "main");
 
 let paletteVisible = false;
 let hiddenAt = 0;
@@ -516,7 +516,7 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  voiceOn: () => engineVoiceOn(settingsApi),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;

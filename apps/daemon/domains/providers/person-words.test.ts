@@ -48,3 +48,8 @@ test.each([
 ])("%j does not vouch for %j", (message, quote) => {
   expect(personWords(message, quote)).toBeUndefined();
 });
+
+test("a free-standing modifier apostrophe is not a word", () => {
+  expect(personWords("\u02BC ok", "ok")).toBeUndefined();
+  expect(personWords("памʼятай про імʼя", "пам'ятай про ім'я")).toBe("памʼятай про імʼя");
+});

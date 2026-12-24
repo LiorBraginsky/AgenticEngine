@@ -91,9 +91,29 @@ test("the asking word may stand in the fact, and the ask may be one message back
   expect(e.facts().sort()).toEqual(["Remember to call mom on Sundays", "Sister's birthday: May 5"]);
 });
 
-test("a paraphrase of what was mentioned is not saved with the mention as its request", async () => {
+for (const [said, request] of [["Запам'ятай подзвонити мамі", "Запам'ятай"], ["Запам’ятай подзвонити мамі", "Запам’ятай"], ["覚えて、母に電話する", "覚えて"]] as const) {
+  test(`one asking word is enough though it stands in the fact: ${said}`, async () => {
+    const e = engine();
+    await e.turn(said, { fact: said, request });
+    expect(e.facts()).toEqual([said]);
+  });
+}
+
+for (const [said, fact] of [["my cat is Rudy", "User's cat is named Rudy"], ["I live in Kyiv now", "Lives in Kyiv"], ["I'm vegetarian", "User is vegetarian"], ["Я живу в Києві", "Живе в Києві"]] as const) {
+  test(`a mention given as its own request is not an ask: ${said}`, async () => {
+    const e = engine();
+    await e.turn(said, { fact, request: said });
+    expect(e.facts()).toEqual([]);
+  });
+}
+
+test("an ask that was already served does not allow the next save", async () => {
   const e = engine();
-  await e.turn("my cat is Rudy", { fact: "User's cat is named Rudy", request: "my cat is Rudy" });
+  const served: SessionMessage[] = [
+    { role: "user", content: "remember my bank is Mono" },
+    { role: "assistant", content: "Done.", actions: [{ tool: "memory_remember", outcome: "done" }] },
+  ];
+  await e.turn("my cat is Rudy", { fact: "Cat: Rudy", request: "remember" }, [], "user", served);
   expect(e.facts()).toEqual([]);
 });
 

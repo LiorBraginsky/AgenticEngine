@@ -8,6 +8,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { createOpenAICompatModelClient } from "../models/index.js";
 import type { EndpointConfig } from "../models/index.js";
 import { fakeOpenAIFetch } from "../../../../test-setup/model-fakes/fake-openai-fetch.js";
+import { turnFactsOn } from "../../../../test-setup/facts-on.js";
 
 const ORIGIN = "tauri://localhost";
 const OLLAMA: EndpointConfig = { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1", loopback: true, profile: "ollama" };
@@ -55,6 +56,7 @@ async function withDaemon(
   body: (ctx: { port: number; token: string; store: MemoryStore; systemPrompts: () => string[] }) => Promise<void>,
 ): Promise<void> {
   const dataDir = mkdtempSync(join(tmpdir(), "idle-consolidate-"));
+  turnFactsOn(dataDir);
   const keys = ["AGENTIC_DATA_DIR", "EMBEDDING_PROVIDER", ...Object.keys(env)];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   process.env.AGENTIC_DATA_DIR = dataDir;

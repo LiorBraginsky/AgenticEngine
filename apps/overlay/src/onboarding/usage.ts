@@ -2,6 +2,7 @@ import { HOTKEY_IDS } from "../hotkeys/notes.js";
 import { backoffCeilingMs } from "../ws/backoff.js";
 import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { parseMemoryAnswer, withMemoryAnswer, type MemoryAnswer } from "./memory-step.js";
 import { parseVoiceChoice, withVoiceChoice, type VoiceChoice } from "./language.js";
 
 export const EV_USAGE_CHOSEN = "usage-chosen";
@@ -62,16 +63,19 @@ export interface UsageChoice {
   usage?: MainWay;
   hotkeys?: Partial<Record<HotkeyId, string>>;
   voice?: VoiceChoice;
+  memory?: MemoryAnswer;
 }
 
 export function choiceFromPayload(p: unknown): UsageChoice | undefined {
   if (typeof p !== "object" || p === null) return undefined;
-  const raw = p as { usage?: unknown; hotkeys?: unknown; voice?: unknown };
+  const raw = p as { usage?: unknown; hotkeys?: unknown; voice?: unknown; memory?: unknown };
   const out: UsageChoice = {};
   const usage = parseMainWay(raw.usage);
   if (usage !== undefined) out.usage = usage;
   const voice = parseVoiceChoice(raw.voice);
   if (voice !== undefined) out.voice = voice;
+  const memory = parseMemoryAnswer(raw.memory);
+  if (memory !== undefined) out.memory = memory;
   if (typeof raw.hotkeys === "object" && raw.hotkeys !== null) {
     const hk: Partial<Record<HotkeyId, string>> = {};
     for (const id of HOTKEY_IDS) {
@@ -92,6 +96,7 @@ export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
   return {
     ...s,
     ...(c.usage !== undefined ? { usage: c.usage } : {}),
+    ...(c.memory !== undefined ? { memory: withMemoryAnswer(s.memory, c.memory) } : {}),
     ...(changesKeys ? { hotkeys: shortcutsFor(stored, from, to, c.hotkeys) } : {}),
     voice: { ...s.voice, enabled: s.voice.enabled || c.usage === "voice" },
   };
@@ -103,7 +108,7 @@ export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const saved = await updateSettings(api, ({ settings: cur }) => {
     const next = withChoice(cur, choice);
-    return next.usage === cur.usage && same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys) ? null : next;
+    return next.usage === cur.usage && same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys) && same(next.memory, cur.memory) ? null : next;
   });
   if (saved.kind === "ok" || saved.kind === "unchanged") return "ok";
   return saved.kind === "unreachable" || saved.kind === "conflict" ? "unreachable" : "refused";

@@ -26,21 +26,12 @@ export function distillConnection(
   env: Record<string, string | undefined> = hostEnv(),
   resolveKey: () => RoleCredential = () => resolveMemoryRoleKey(env),
 ): DistillConnection {
-  const memory = roleTarget("memory", env);
-  const onMemory = (): DistillConnection => {
-    const cred = resolveKey();
-    return { connection: "memory", ...(cred.ok && cred.apiKey ? { apiKey: cred.apiKey } : {}) };
-  };
-  if (roleIsSet("memory", env)) {
-    if (memory.configError !== undefined) return { connection: "memory" };
-    const cred = resolveKey();
-    if (cred.ok) return { connection: "memory", ...(cred.apiKey ? { apiKey: cred.apiKey } : {}) };
-    console.error(`[memory] the memory model's credential is missing; distilling on the brain's connection. ${cred.fixHint}`);
-    return { connection: "brain" };
-  }
-  const brain = roleTarget("brain", env);
-  const sameVendor = brain.configError === undefined && brain.endpoint === undefined && brain.ref.provider === memory.ref.provider;
-  return sameVendor ? onMemory() : { connection: "brain" };
+  if (!roleIsSet("memory", env)) return { connection: "brain" };
+  if (roleTarget("memory", env).configError !== undefined) return { connection: "memory" };
+  const cred = resolveKey();
+  if (cred.ok) return { connection: "memory", ...(cred.apiKey ? { apiKey: cred.apiKey } : {}) };
+  console.error(`[memory] the memory model's credential is missing; distilling on the brain's connection. ${cred.fixHint}`);
+  return { connection: "brain" };
 }
 
 export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvider {

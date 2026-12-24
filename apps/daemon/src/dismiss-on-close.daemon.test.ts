@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { startTestDaemon, type TestDaemon } from "./test-daemon.test-util.js";
+import { turnFactsOn } from "../../../test-setup/facts-on.js";
 
 let dataDir: string;
 let server: TestDaemon["server"];
@@ -13,6 +14,7 @@ const ORIGIN = "tauri://localhost";
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "cm03-dismiss-"));
+  turnFactsOn(dataDir);
   ({ server, port: PORT, token } = await startTestDaemon(dataDir, { LLM_PROVIDER: "mock", MEMORY_PROVIDER: "dumb-tail" }));
 });
 afterAll(() => server.stop(true));

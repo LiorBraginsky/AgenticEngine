@@ -86,7 +86,7 @@ test("ChatGPT sign-in, when the engine offers it: shows the Terminal command, th
   expect(host.querySelector("code")?.textContent).toBe(CHATGPT_SIGN_IN);
   await click('[data-action="use-chatgpt"]');
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
-  expect(put.models).toEqual({ brain: "chatgpt:gpt-x", fast: "chatgpt:gpt-x", memory: "chatgpt:gpt-x" });
+  expect(put.models).toEqual({ brain: "chatgpt:gpt-x", fast: "chatgpt:gpt-x", memory: null });
   expect(done[0]?.choice).toBe("chatgpt");
   expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with ChatGPT (your plan).");
 });
@@ -102,7 +102,7 @@ test("local: lists pulled models; using one points every role at it and turns th
   await click('[data-action="use-local"]');
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
   expect(put.agent).toBe("llm");
-  expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: "openai-compat:qwen3:8b@ollama" });
+  expect(put.models).toEqual({ brain: "openai-compat:qwen3:8b@ollama", fast: "openai-compat:qwen3:8b@ollama", memory: null });
   expect(put.voice).toEqual(sampleView().settings.voice);
   expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with On this Mac: qwen3:8b.");
   expect(host.querySelector('[data-note="live"]')?.textContent).toBe("In use now, no restart needed.");
@@ -196,7 +196,7 @@ test("the engine's validation error is shown", async () => {
 
 test("rolesFor: OpenAI uses its first suggested model; unknown vendor list gives null", () => {
   const providers = [{ vendor: "openai", label: "OpenAI", connection: "api-key" as const, suggestedModels: ["gpt-a", "gpt-b"] }];
-  expect(rolesFor("openai", providers)).toEqual({ brain: "openai:gpt-a", fast: "openai:gpt-a", memory: "openai:gpt-a" });
+  expect(rolesFor("openai", providers)).toEqual({ brain: "openai:gpt-a", fast: "openai:gpt-a", memory: null });
   expect(rolesFor("openai", [])).toEqual({ brain: null, fast: null, memory: null });
 });
 
@@ -260,7 +260,7 @@ test("reset while saving is ignored, so a second write cannot start", async () =
 });
 
 test("currentChoice maps the settings to the way of thinking in use (mirrors rolesFor)", () => {
-  const llm = (brain: string | null) => ({ agent: "llm" as const, models: { brain, fast: brain, memory: brain } });
+  const llm = (brain: string | null) => ({ agent: "llm" as const, models: { brain, fast: brain, memory: null } });
   expect(currentChoice(llm(null))).toBe("anthropic");
   expect(currentChoice({ ...llm(null), models: rolesFor("anthropic", []) })).toBe("anthropic");
   expect(currentChoice(llm("openai-compat:qwen3:8b@ollama"))).toBe("local");
@@ -359,7 +359,7 @@ test("a key provider the catalogue lists beyond the fixed two gets its own row, 
   await click('[data-action="save-key"]');
   expect(e.reqs.find((r) => r.path === "/settings/key")?.body).toEqual({ provider: "google", value: "k-1" });
   const put = e.reqs.find((r) => r.method === "PUT")!.body as EngineSettings;
-  expect(put.models).toEqual({ brain: "google:gem-1", fast: "google:gem-1", memory: "google:gem-1" });
+  expect(put.models).toEqual({ brain: "google:gem-1", fast: "google:gem-1", memory: null });
   expect(done).toEqual([{ choice: "google", brain: "google:gem-1", restartRequired: false }]);
   expect(host.textContent).toContain("Gemini");
   expect(currentChoice(e.current().settings, e.current().catalog.providers)).toBe("google");
@@ -400,7 +400,7 @@ test("a key provider reached through a server: the server is added first, then t
   expect(first.models).toEqual(sampleView().settings.models);
   expect(writes[1]!.body).toEqual({ provider: "compat:router", value: "k-2" });
   const ref = "openai-compat:maker/model-1@router";
-  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
+  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: null });
   expect(done).toEqual([{ choice: "compat:router", brain: ref, restartRequired: false }]);
   expect(currentChoice(e.current().settings, e.current().catalog.providers)).toBe("compat:router");
 });
@@ -447,7 +447,7 @@ test("Other: a server online with a key and tools on; the warning shows only whi
   expect((writes[0]!.body as EngineSettings).endpoints["custom"]).toEqual({ baseUrl: "https://llm.example.net/v1", profile: "generic", tools: true });
   expect(writes[1]!.body).toEqual({ provider: "compat:custom", value: "sk-other-1" });
   const ref = "openai-compat:big-model-7b@custom";
-  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: ref });
+  expect((writes[2]!.body as EngineSettings).models).toEqual({ brain: ref, fast: ref, memory: null });
   expect((writes[2]!.body as EngineSettings).agent).toBe("llm");
   expect(done.at(-1)).toMatchObject({ choice: "custom", brain: ref });
   expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with big-model-7b on your server.");

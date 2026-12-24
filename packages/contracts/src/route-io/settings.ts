@@ -13,6 +13,13 @@ export type HotkeyId = "palette" | "voice";
 export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 
+export type BackgroundWork = "on" | "off" | null;
+
+export interface MemorySwitches {
+  facts: BackgroundWork;
+  summaries: BackgroundWork;
+}
+
 export interface EndpointSettings {
   baseUrl: string;
   profile: EndpointProfile;
@@ -35,6 +42,7 @@ export interface EngineSettings {
   hotkeys?: Record<HotkeyId, string>;
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
+  memory?: MemorySwitches & { since: number | null };
   proactivity: {
     remember: Permission;
     prepare: Permission;

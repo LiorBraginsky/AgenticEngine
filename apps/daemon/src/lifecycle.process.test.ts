@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { seedTestToken } from "./test-token.js";
+import { turnFactsOn } from "../../../test-setup/facts-on.js";
 
 const ENTRY = join(import.meta.dir, "index.ts");
 const procs: Bun.Subprocess[] = [];
@@ -147,6 +148,7 @@ test("quitting stops the connector processes", async () => {
 
 test("a distill that fails when the window closes does not take the daemon down", async () => {
   const dataDir = newDataDir();
+  turnFactsOn(dataDir);
   const token = seedTestToken(dataDir);
   const d = spawnDaemon({ LLM_PROVIDER: "mock", MEMORY_PROVIDER: "dumb-tail" }, undefined, dataDir);
   const port = await d.port();

@@ -101,6 +101,7 @@ export interface EngineOptions {
   env?: Record<string, string>;
   onFrame?: FrameTap;
   initScripts?: string[];
+  memoryQuestion?: boolean;
 }
 
 export const STOP_GRACE_MS = 10_000;
@@ -241,6 +242,7 @@ export class Engine {
     this.pageErrors.set(label, []);
     page.on("pageerror", (err) => this.pageErrors.get(label)?.push(String(err)));
     await page.addInitScript(tauriShim(label));
+    if (this.opts.memoryQuestion !== true) await page.addInitScript(`localStorage.setItem("engine.ui.memory-asked", "1")`);
     for (const script of this.opts.initScripts ?? []) await page.addInitScript(script);
     await page.goto(`${PAGE_ORIGIN}/${html}`);
     return page;

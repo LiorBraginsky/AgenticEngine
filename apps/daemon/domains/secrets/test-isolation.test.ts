@@ -262,7 +262,7 @@ describe("every child process a test starts gets the guard, the fake and the tem
     const dataDir = mkdtempSync(join(tmpdir(), "child-isolation-daemon-"));
     dirs.push(dataDir);
     const proc = Bun.spawn(["bun", join(REPO_ROOT, "apps/daemon/src/index.ts")], {
-      env: { ...ownEnv(), AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: "0", EMBEDDING_PROVIDER: "none" },
+      env: { ...ownEnv(), AGENTIC_DATA_DIR: dataDir, AGENTIC_DAEMON_PORT: "0", EMBEDDING_PROVIDER: "none", AGENTIC_MODEL_MEMORY: "anthropic:claude-haiku-5-5" },
       stdout: "pipe",
       stderr: "pipe",
     });

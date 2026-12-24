@@ -1,6 +1,7 @@
 import { h, section } from "./dom.js";
 import { assistantSection, endpointsSection, keysSection, modelsSection } from "./sections-models.js";
 import { presenceSection, proactivitySection, voiceSection } from "./sections-voice.js";
+import { memorySection } from "./sections-memory.js";
 import { shortcutsSection } from "./sections-shortcuts.js";
 import { lookSection, pillSection } from "./sections-appearance.js";
 import type { EngineSettings, SettingsView } from "./types.js";
@@ -80,6 +81,7 @@ export function render(root: HTMLElement, view: SettingsView | null, draft: Engi
     presenceSection(view, draft, cb),
     pillSection(view, draft, cb),
     lookSection(view, draft, cb),
+    memorySection(draft, cb),
     proactivitySection(view, draft, cb),
     modelsSection(view, draft, cb),
     endpointsSection(draft, cb),

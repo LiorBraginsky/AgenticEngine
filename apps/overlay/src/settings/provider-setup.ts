@@ -123,13 +123,13 @@ type Screen =
 export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[], localModel?: string, localServer = LOCAL_ENDPOINT): EngineSettings["models"] {
   if (choice === "local" || choice === CUSTOM_ENDPOINT) {
     const ref = `openai-compat:${localModel ?? ""}@${choice === "local" ? localServer : CUSTOM_ENDPOINT}`;
-    return { brain: ref, fast: ref, memory: ref };
+    return { brain: ref, fast: ref, memory: null };
   }
   if (choice === "anthropic") return { brain: null, fast: null, memory: null };
   const provider = providers.find((p) => (p.keyProvider ?? p.vendor) === choice);
   const first = provider?.endpoint !== undefined && localModel !== undefined ? localModel : provider?.suggestedModels[0];
   const ref = provider && first ? `${provider.vendor}:${first}${provider.endpoint ? `@${provider.endpoint.name}` : ""}` : null;
-  return { brain: ref, fast: ref, memory: ref };
+  return { brain: ref, fast: ref, memory: null };
 }
 
 const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");

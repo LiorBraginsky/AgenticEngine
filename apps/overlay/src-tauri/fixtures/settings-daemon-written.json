@@ -43,6 +43,11 @@
   "claudeCode": {
     "folder": null
   },
+  "memory": {
+    "facts": null,
+    "summaries": null,
+    "since": null
+  },
   "proactivity": {
     "remember": "armed",
     "prepare": "armed",

@@ -12,6 +12,7 @@ async function distillOneThread(
   provider: MemoryProvider,
   scanner: MemoryScanner,
   threadId: string,
+  enabled: () => boolean,
 ): Promise<void> {
   const providerId = provider.id;
   const state = store.readThreadDistillState(threadId);
@@ -45,6 +46,11 @@ async function distillOneThread(
         : "distill-failed";
     recordDistillFailure(err, "provider.distill", trigger);
     throw err;
+  }
+
+  if (!enabled() || store.readThreadDistillState(threadId).distilled_through_turn !== state.distilled_through_turn) {
+    store.insertDistillationEvent(threadId, "distill-skipped", 0, providerId);
+    return;
   }
 
   memDebug("distill", {
@@ -138,11 +144,13 @@ async function doOneRun(
   provider: MemoryProvider,
   scanner: MemoryScanner,
   dismissedThreadIds: string[],
+  enabled: () => boolean,
 ): Promise<void> {
   let firstErr: unknown;
   for (const id of dismissedThreadIds) {
+    if (!enabled()) break;
     try {
-      await distillOneThread(store, provider, scanner, id);
+      await distillOneThread(store, provider, scanner, id, enabled);
     } catch (e) {
       if (!firstErr) firstErr = e;
     }
@@ -159,6 +167,7 @@ export function registerDistiller(
   store: MemoryStore,
   provider: MemoryProvider,
   scanner: MemoryScanner,
+  enabled: () => boolean = () => true,
 ): DistillerHook {
   let lastRun: Promise<void> = Promise.resolve();
 
@@ -166,7 +175,7 @@ export function registerDistiller(
     const thisRun = lastRun
       .catch(() => {
       })
-      .then(() => doOneRun(store, provider, scanner, dismissedThreadIds));
+      .then(() => doOneRun(store, provider, scanner, dismissedThreadIds, enabled));
     lastRun = thisRun;
     return thisRun;
   });

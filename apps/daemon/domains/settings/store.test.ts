@@ -73,6 +73,30 @@ test("subscribers get next and prev on save; a throwing listener does not break 
   expect(seen).toEqual(["auto->uk"]);
 });
 
+test("the two memory switches start unanswered, and saving one never changes the other", () => {
+  const s = new SettingsStore(dir(), () => 100);
+  expect(s.get().memory).toEqual({ facts: null, summaries: null, since: null });
+  expect(s.save({ ...s.get(), memory: { ...s.get().memory, facts: "on" } }).ok).toBe(true);
+  expect(s.get().memory).toEqual({ facts: "on", summaries: null, since: null });
+  expect(s.save({ ...s.get(), memory: { ...s.get().memory, summaries: "off" } }).ok).toBe(true);
+  expect(s.get().memory).toEqual({ facts: "on", summaries: "off", since: null });
+});
+
+test("memory.since is the time summaries were last turned on, whatever the client sends", () => {
+  let now = 100;
+  const s = new SettingsStore(dir(), () => now);
+  const set = (memory: object): number | null => {
+    expect(s.save({ ...s.get(), memory: { ...s.get().memory, ...memory } }).ok).toBe(true);
+    return s.get().memory.since;
+  };
+  expect(set({ facts: "on", since: 7 })).toBeNull();
+  expect(set({ summaries: "on", since: 7 })).toBe(100);
+  now = 200;
+  expect(set({ facts: "off", since: null })).toBe(100);
+  expect(set({ summaries: "off" })).toBe(100);
+  expect(set({ summaries: "on" })).toBe(200);
+});
+
 test("get() returns a copy: mutating it does not change the store", () => {
   const s = new SettingsStore(dir());
   const g = s.get();

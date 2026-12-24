@@ -3,9 +3,10 @@ import type { PresencePref } from "../presence/prefs.js";
 import { MODE_LABELS } from "../presence/presets.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
-import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./language.js";
 import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
+import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
 import { MAIN_WAY_LABELS, mainWayOf, shortcutsFor, type UsageChoice } from "./usage.js";
@@ -15,6 +16,7 @@ export interface OnboardingResult extends UsageChoice {
   usage?: MainWay;
   hotkeys?: Partial<Record<HotkeyId, string>>;
   voice?: VoiceChoice;
+  memory?: MemoryAnswer;
 }
 
 export interface OnboardingInit {
@@ -23,6 +25,7 @@ export interface OnboardingInit {
   hotkeys?: Readonly<Record<HotkeyId, string>>;
   voiceModels?: VoiceModelsApi;
   thinking?: Pick<ModelStepDeps, "api">;
+  only?: "memory";
 }
 
 export interface OnboardingCallbacks {
@@ -34,7 +37,7 @@ export interface OnboardingCallbacks {
 
 export const EV_ONBOARDING_DONE = "onboarding-done";
 
-type StepName = "hello" | "way" | "language" | "model" | "look" | "thinking";
+type StepName = "hello" | "way" | "language" | "model" | "look" | "memory" | "thinking";
 
 interface Step {
   readonly name: StepName;
@@ -107,6 +110,7 @@ export interface OnboardingHandle {
     usage?: UsageMode;
     hotkeys?: Readonly<Record<HotkeyId, string>>;
     voice?: StoredVoices;
+    memory?: MemorySwitches;
   }): void;
   result(): OnboardingResult;
   destroy(): void;
@@ -130,6 +134,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     ...(way !== undefined ? { usage: way } : {}),
     ...(Object.keys(edits).length > 0 ? { hotkeys: { ...edits } } : {}),
     ...(voiceConfirmed || languages.touched() ? { voice: languages.choice() } : {}),
+    ...(memory.answer() !== undefined ? { memory: memory.answer() } : {}),
   });
 
   const live: PresenceHandle[] = [];
@@ -257,12 +262,15 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
           },
           onResize: () => cb.onRender?.(),
         });
-  const steps: readonly Step[] = [
+  const memory = createMemoryStep();
+  const askMemory: Step = { name: "memory", render: (b) => memory.render(b) };
+  const steps: readonly Step[] = init.only === "memory" ? [askMemory] : [
     { name: "hello", render: hello },
     { name: "way", render: mode },
     { name: "language", render: (b) => languages.render(b) },
     ...(model !== undefined ? [{ name: "model" as const, render: (b: HTMLElement) => model.render(b) }] : []),
     { name: "look", render: look },
+    askMemory,
     { name: "thinking", render: think },
   ];
   const at = (name: StepName): boolean => steps[step]?.name === name;
@@ -286,20 +294,21 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     const dots = el("span", "ob-dots");
     dots.setAttribute("aria-label", `Step ${step + 1} of ${steps.length}`);
     for (let i = 0; i < steps.length; i++) dots.appendChild(el("span", i === step ? "ob-dot ob-dot-on" : "ob-dot"));
-    nav.append(dots, el("span", "ob-spacer"));
+    nav.append(...(steps.length > 1 ? [dots] : []), el("span", "ob-spacer"));
     if (step > 0) {
       const back = button("Back", { onClick: () => { step -= 1; draw(); } });
       back.classList.add("ob-back");
       nav.appendChild(back);
     }
     const last = step === steps.length - 1;
-    const next = button(last ? "Start" : "Continue", {
+    const next = button(init.only !== undefined ? "Done" : last ? "Start" : "Continue", {
       kind: "primary",
       onClick: () => {
         if (at("language")) {
           voiceConfirmed = true;
           cb.onVoice?.(languages.choice());
         }
+        if (at("memory")) memory.confirm();
         if (last) cb.onDone(result());
         else { step += 1; draw(); }
       },
@@ -332,6 +341,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
+      if (s.memory !== undefined) {
+        memory.setStored(s.memory);
+        if (at("memory")) draw();
+      }
       if (host.querySelector(".ob-key.recording") !== null) return;
       if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");

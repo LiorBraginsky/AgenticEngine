@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
 import type { MemoryProvider } from "../domains/memory/index.js";
+import { turnFactsOn } from "../../../test-setup/facts-on.js";
 
 let dataDir: string;
 
 beforeAll(() => {
   dataDir = mkdtempSync(join(tmpdir(), "stop-waits-dismiss-"));
+  turnFactsOn(dataDir);
   process.env.AGENTIC_DATA_DIR = dataDir;
   process.env.LLM_PROVIDER = "mock";
   process.env.MEMORY_PROVIDER = "dumb-tail";

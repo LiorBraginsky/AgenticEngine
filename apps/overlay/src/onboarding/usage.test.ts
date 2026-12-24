@@ -60,6 +60,13 @@ test("choiceFromPayload keeps a voice choice; withChoice applies only the models
   expect(withChoice(base, { usage: "voice", voice: { languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: {} } })).toMatchObject({ usage: "voice", voice: { enabled: true, stt: "parakeet-tdt-0.6b-v3" } });
 });
 
+test("a memory answer changes only the switches it names", () => {
+  expect(choiceFromPayload({ memory: { facts: "on", summaries: 1 } })).toStrictEqual({ memory: { facts: "on" } });
+  const stored: EngineSettings = { ...base, memory: { facts: null, summaries: "on", since: 7 } };
+  expect(withChoice(stored, { memory: { facts: "on" } })).toStrictEqual({ ...stored, memory: { facts: "on", summaries: "on", since: 7 } });
+  expect(withChoice(stored, { usage: "keyboard" }).memory).toStrictEqual(stored.memory);
+});
+
 test("withChoice: Talk swaps on the Engine's own keys and turns voice on; recorded keys go on their card", () => {
   expect(withChoice(base, { usage: "voice" })).toMatchObject({ usage: "voice", voice: { enabled: true }, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } });
   expect(withChoice(base, { usage: "keyboard" })).toMatchObject({ usage: "keyboard", voice: { enabled: false }, hotkeys: DEFAULT_HOTKEYS });

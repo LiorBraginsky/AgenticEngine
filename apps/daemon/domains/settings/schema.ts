@@ -51,6 +51,8 @@ const VoiceHotkey = hotkey(true).refine((v) => v !== RESERVED_HOTKEY, MUTE_MSG);
 export const USAGE_MODES = ["keyboard", "voice", "both"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 
+const BackgroundWork = z.enum(["on", "off"]).nullable().default(null);
+
 const HHMM = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM");
 
 const ModelRefString = z
@@ -183,6 +185,13 @@ export const EngineSettingsSchema = z
           .refine((p) => p.startsWith("/") && !p.split("/").includes(".."), "an absolute path without ..")
           .nullable()
           .default(null),
+      })
+      .default({}),
+    memory: z
+      .object({
+        facts: BackgroundWork,
+        summaries: BackgroundWork,
+        since: z.number().int().nonnegative().nullable().default(null),
       })
       .default({}),
     proactivity: z

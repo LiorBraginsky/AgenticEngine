@@ -614,13 +614,13 @@ describe("S1b: memory role on ModelClient", () => {
     return { store, threadId };
   }
 
-  test("default request on the wire: memory-role model, max_tokens cap, uncached system prompt", async () => {
+  test("default request on the wire: the main model, max_tokens cap, uncached system prompt", async () => {
     const { store, threadId } = storeWithTail();
     try {
       const cap = capturingClient("[]");
       await new SmartDistillerProvider(fakeAnthropicOpts(cap.client)).distill(store, threadId);
       const body = cap.getCalls()[0]!;
-      expect(body["model"]).toBe(DEFAULT_ROLE_MODELS.memory.model);
+      expect(body["model"]).toBe(DEFAULT_ROLE_MODELS.brain.model);
       expect(body["max_tokens"]).toBe(SMART_MAX_TOKENS);
       expect(body["system"]).toEqual([{ type: "text", text: SMART_DELTA_SYSTEM_PROMPT }]);
     } finally {

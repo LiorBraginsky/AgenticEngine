@@ -163,7 +163,7 @@ export class DayRecords {
 
   private async build(due: Due, since: number): Promise<boolean> {
     const { records, scanner } = this.opts;
-    const { kind, label } = due.record;
+    const { kind, label, fromMs } = due.record;
     const items = due.items();
     if (kind !== "day" && items.length <= due.max) {
       records.save({ ...due.record, model: "none", lines: due.asIs() }, this.now(), due.replaces);
@@ -177,11 +177,11 @@ export class DayRecords {
       if (this.stopping.signal.aborted || !setting.on || setting.since !== since) return false;
       if (JSON.stringify(due.items()) !== JSON.stringify(items)) return false;
       if (!answer.ok) {
-        if (answer.kind === "bad_request" && this.refused(`${kind} ${label}`) >= REFUSALS_MAX) break;
+        if (answer.kind === "bad_request" && this.refused(`${kind} ${label} ${fromMs}`) >= REFUSALS_MAX) break;
         console.error(`[memory] the record of a ${kind} waits for the next try: ${answer.kind}`);
         return false;
       }
-      lines = parseSummary(answer.text, { sources, max: due.max, cut: answer.stopReason === "max_tokens", scanner }).map((l) => ({ text: l.text, day: items[l.source - 1]!.day }));
+      lines = parseSummary(answer.text, { sources, max: due.max, cut: answer.stopReason === "max_tokens", scanner, dayOf: (source) => items[source - 1]!.day });
     }
     if (lines.length === 0) {
       console.error(`[memory] no usable record of a ${kind} came; keeping its first lines as they are`);

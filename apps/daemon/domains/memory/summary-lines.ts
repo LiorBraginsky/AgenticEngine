@@ -28,7 +28,7 @@ export function numbered(items: readonly NumberedItem[], budget: number): { text
 }
 
 export interface SummaryLine {
-  source: number;
+  day: string;
   text: string;
 }
 
@@ -37,7 +37,7 @@ export function safeLine(text: string, scanner: MemoryScanner): string | undefin
   return line !== "" && scanner.scan({ content: line, scope: "cross-thread", authored_by: "machine" }).ok ? line : undefined;
 }
 
-export function parseSummary(answer: string, opts: { sources: ReadonlySet<number>; max: number; cut: boolean; scanner: MemoryScanner }): SummaryLine[] {
+export function parseSummary(answer: string, opts: { sources: ReadonlySet<number>; max: number; cut: boolean; scanner: MemoryScanner; dayOf: (source: number) => string }): SummaryLine[] {
   const rows = answer.split("\n");
   if (opts.cut) rows.pop();
   const out: SummaryLine[] = [];
@@ -47,8 +47,8 @@ export function parseSummary(answer: string, opts: { sources: ReadonlySet<number
     const source = Number(m[1]);
     if (!opts.sources.has(source)) continue;
     const text = safeLine(m[2]!, opts.scanner);
-    if (text === undefined || out.some((l) => l.text === text)) continue;
-    out.push({ source, text });
+    if (text === undefined || out.some((l) => l.text === text && l.day === opts.dayOf(source))) continue;
+    out.push({ day: opts.dayOf(source), text });
     if (out.length === opts.max) break;
   }
   return out;

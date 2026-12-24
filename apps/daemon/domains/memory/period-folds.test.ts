@@ -41,10 +41,15 @@ function setup(reply: (content: string, call: number, system: string) => string 
     const fromMs = at(`${day}T00:00:00Z`);
     records.save({ kind, label, fromMs, toMs: fromMs + (kind === "week" ? 7 : 1) * DAY, tz: "UTC", model: "m", lines: lines.map((text) => ({ text, day })) }, 1);
   };
+  const thread = store.createThread();
+  let turn = 0;
+  const say = (iso: string, content: string): void => {
+    store.rawDb().query("INSERT INTO messages (id, session_id, thread_id, role, content, turn_index, created_at) VALUES (?,'s',?,'user',?,?,?)").run(crypto.randomUUID(), thread, content, turn++, at(iso));
+  };
   const eight = (day: string): string[] => Array.from({ length: 8 }, (_, i) => `${day} line ${i + 1}`);
   const run = async (now: string): Promise<void> => { world.now = at(now); await worker.kick(); };
   const kept = (kind: PeriodKind): [string, string[]][] => records.allOf(kind).map((r) => [r.label, records.linesIn(r.id).map((l) => `${l.day} ${l.text}`)]);
-  return { store, records, world, asked, put, eight, run, kept };
+  return { store, records, world, asked, put, say, eight, run, kept };
 }
 
 test("every day belongs to the week and the month its Thursday is in, the same way a search reads them", () => {
@@ -146,9 +151,38 @@ test("a week the model keeps refusing does not hold up the next one for ever", a
   }
 });
 
-test("new messages after a folded week still start their day where the last one ended", async () => {
-  const w = setup();
-  w.put("day", "2026-12-20", ["Sunday"]);
+test("the same thing done on two days stays on both", async () => {
+  const w = setup(() => "1| Went to the gym\n2| Went to the gym\n9| Went to the gym");
+  for (const day of ["2026-12-14", "2026-12-16"]) w.put("day", day, w.eight(day));
   await w.run("2026-12-22T00:00:00Z");
-  expect(w.records.builtThrough(at("2026-12-22T00:00:00Z"))).toBe(at("2026-12-21T00:00:00Z"));
+  expect(w.kept("week")).toEqual([["2026-W51", ["2026-12-14 Went to the gym", "2026-12-16 Went to the gym"]]]);
+});
+
+test("the days of a folded week are not told again", async () => {
+  const w = setup();
+  w.say("2026-12-01T10:00:00Z", "first");
+  w.say("2026-12-03T10:00:00Z", "second");
+  await w.run("2026-12-08T00:00:00Z");
+  await w.run("2026-12-08T01:00:00Z");
+  expect(w.asked).toEqual(["1| 10:00 person: first", "1| 10:00 person: second"]);
+  expect(w.kept("week")).toHaveLength(1);
+});
+
+test("a clock corrected back into a folded week: what was told is not told again, what comes after is", async () => {
+  const w = setup();
+  w.say("2026-12-01T10:00:00Z", "told");
+  w.say("2026-12-05T10:00:00Z", "said ahead of time");
+  await w.run("2026-12-08T00:00:00Z");
+  await w.run("2026-12-03T08:00:00Z");
+  w.say("2026-12-03T09:00:00Z", "after the correction");
+  await w.run("2026-12-04T00:00:00Z");
+  expect(w.asked.map((q) => q.split(": ")[1])).toEqual(["told", "said ahead of time", "after the correction"]);
+});
+
+test("days still waiting are told before their week is made", async () => {
+  const w = setup();
+  w.put("day", "2026-12-14", ["Monday"]);
+  w.say("2026-12-16T10:00:00Z", "Wednesday");
+  await w.run("2026-12-22T00:00:00Z");
+  expect(w.kept("week")).toEqual([["2026-W51", ["2026-12-14 Monday", "2026-12-16 short"]]]);
 });

@@ -25,7 +25,7 @@ import { paintWindows } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
-import { approvalCardArgs, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
+import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
 const params = new URLSearchParams(location.search);
@@ -291,7 +291,7 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
     states[m.id] = builtin ? { state: "builtin" } : dl === "done" ? installed : { state: "missing", bytes: 0 };
   }
   if (dl === "mixed") {
-    states["parakeet-tdt-0.6b-v3"] = { state: "downloading", bytes: 1040 * MB };
+    states[DEFAULT_STT] = { state: "downloading", bytes: 1040 * MB };
     states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
   }
   const view: VoiceModelsView = {

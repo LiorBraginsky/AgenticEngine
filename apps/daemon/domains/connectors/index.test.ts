@@ -13,6 +13,7 @@ import * as naming from "./naming.js";
 import * as oauth from "./oauth.js";
 import * as secrets from "./secrets.js";
 import * as store from "./store.js";
+import * as taskConnectors from "./task-connectors.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -31,6 +32,7 @@ describe("connectors door", () => {
       "ENGINE_CONNECTOR_ID",
       "ENGINE_EXAMPLES_FLAG",
       "PendingApprovals",
+      "TaskConnectors",
       "approvalCardApp",
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
@@ -57,6 +59,7 @@ describe("connectors door", () => {
       oauth,
       secrets,
       store,
+      taskConnectors,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

@@ -9,7 +9,6 @@ const STATUS: Record<AnswerRefusal | "not_saved", number> = { not_saved: 500, no
 export interface AnswerRouteDeps {
   gate: Gate;
   row: (taskId: string) => TaskRow;
-  allowTool: (connectorId: string, tool: string) => Promise<void>;
   onAnswered: (taskId: string) => void;
   plan?: { answer: (taskId: string, request: TaskAnswerRequest) => PlanAnswered | undefined; changed: () => void };
   now?: () => number;
@@ -32,7 +31,6 @@ export function answerRoute(deps: AnswerRouteDeps): Handler {
     const answered = deps.gate.answer(id, body.data, (deps.now ?? Date.now)());
     if (answered.ok || answered.error === "changed") deps.onAnswered(id);
     if (!answered.ok) return refuse(answered.error, STATUS[answered.error]);
-    if (answered.allowTool !== undefined) await deps.allowTool(answered.allowTool.connectorId, answered.allowTool.tool);
     return Response.json({ task: deps.row(id) } satisfies TaskReply);
   };
 }

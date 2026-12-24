@@ -33,6 +33,7 @@ export const ConnectorView = z.object({
   checked_at: z.number().optional(),
   transport: TransportView,
   tools: z.array(ConnectorToolView),
+  default_tools: z.array(z.string()).optional(),
 });
 export type ConnectorView = z.infer<typeof ConnectorView>;
 
@@ -77,7 +78,7 @@ export const ConnectorErrorBody = z.object({ error: z.string(), message: z.strin
 export type NewConnector =
   | { name: string; transport: { type: "stdio"; command: string; args?: string[] } }
   | { name: string; transport: { type: "http"; url: string } };
-export interface ConnectorPatch { enabled?: boolean; tools?: Record<string, Policy> }
+export interface ConnectorPatch { enabled?: boolean; tools?: Record<string, Policy>; default_tools?: string[] }
 export interface AppCallRequest { connector_id: string; tool_name: string; arguments: Record<string, unknown> }
 export interface CatalogAddRequest { params?: Record<string, string>; secrets?: Record<string, string> }
 export type ImportRequest = { confirm: false } | { confirm: true; names: string[] };

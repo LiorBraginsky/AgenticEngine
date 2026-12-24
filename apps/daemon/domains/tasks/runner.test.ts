@@ -83,7 +83,7 @@ function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: bo
   const changes: string[] = [];
   let clock = 1_800_000_000_000;
   const { local, ...options } = over;
-  const gateIn = (mode: TaskMode): Gate => new Gate({ store, mode: () => mode, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const gateIn = (mode: TaskMode): Gate => new Gate({ store, mode: () => mode, allowTool: () => true, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
   const gate = gateIn("auto");
   const client: ModelClient = {
     ref: { provider: "fake", model: "m", ...(local ? { local: true } : {}) },
@@ -641,7 +641,7 @@ test.each([
   const db = openDb(join(dir, "memory.sqlite"));
   closers.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
   const store = TaskStore.open(db)!;
-  const cards = new Gate({ store, mode: () => mode, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
+  const cards = new Gate({ store, mode: () => mode, allowTool: () => true, around: () => ({ home: dir, dataDir: placeOf(join(dir, "engine"), dir)! }) });
   const running = gate();
   const finish = gate();
   const slow = tool("read", async () => {
@@ -715,5 +715,109 @@ test("a tool that throws or does not exist gives the model an answer, not a brok
   const t = setup([call("read"), call("made_up"), text("the report")], { tools: () => [broken] });
   const id = t.start();
   expect((await t.settled(id)).status).toBe("done");
-  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", "There is no tool named made_up."]);
+  expect([3, 5].map((n) => t.output(id, n))).toEqual(["This did not work: no such file", expect.stringContaining("There is no tool named made_up now.")]);
+});
+
+test("a step whose tool is away waits with the person's answer kept, and runs when the tool is back", async () => {
+  let back = 3;
+  const done = asking(says("sent"));
+  const t = setup([call("read"), text("the report")], { tools: () => (t.naps.length < back ? [] : [done]), toolAway: () => true });
+  back = 0;
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("waiting");
+  back = 3;
+  t.answer(id, 3, "once");
+  expect((await t.settled(id)).status).toBe("done");
+  expect(t.output(id, 3)).toBe("sent");
+  expect(t.naps.slice(0, 2)).toStrictEqual([5_000, 30_000]);
+});
+
+test("a tool that stays away is given up, and the model hears it", async () => {
+  const t = setup([call("read"), text("the report")], { tools: () => [], toolAway: () => true });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("done");
+  expect(t.output(id, 3)).toStartWith("There is no tool named read now.");
+  expect(t.naps.reduce((a, b) => a + b, 0)).toBe(5_000 + 30_000 + 120_000 + 600_000 + 600_000);
+});
+
+test("after giving up on a tool its next queued call does not wait again, and a running tool shows no pause", async () => {
+  const both: ModelEvent[] = [...call("gone").slice(0, 1), ...call("gone")];
+  const t = setup([both, text("the report")], { tools: () => [], toolAway: () => true });
+  const id = t.start();
+  await t.settled(id);
+  expect(t.naps.reduce((a, b) => a + b, 0)).toBe(1_355_000);
+
+  const seen: unknown[] = [];
+  const back = tool("read", () => {
+    seen.push(late.store.task(lateId)!.retryAt, late.runner.pausedBy(lateId), late.runner.resume(lateId));
+    return Promise.resolve({ text: "ok" });
+  });
+  const late = setup([call("read"), text("the report")], { tools: () => (late.naps.length === 0 ? [] : [back]), toolAway: () => true });
+  const lateId = late.start();
+  expect((await late.settled(lateId)).status).toBe("done");
+  expect(seen).toStrictEqual([null, null, false]);
+});
+
+test("a model not yet asked about tools is asked: no answer pauses the task, only a no fails it", async () => {
+  const answers = ["unknown", "unknown", "yes"] as const;
+  let asked = 0;
+  const t = setup([text("the report")]);
+  const run = (toolSupport: NonNullable<TaskRunnerOptions["toolSupport"]>, can: () => boolean): ReturnType<typeof setup> =>
+    setup([text("the report")], { toolSupport, model: () => ({ ...t.client, capabilities: { ...t.client.capabilities, tools: can() } }) });
+  const late = run(() => Promise.resolve(answers[asked++]!), () => asked === answers.length);
+  expect((await late.settled(late.start())).status).toBe("done");
+  expect(late.naps).toStrictEqual([5_000, 30_000]);
+  const never = run(() => Promise.resolve("no"), () => false);
+  expect(await never.settled(never.start())).toMatchObject({ status: "failed", reason: "model" });
+});
+
+test("a message that comes while the tools are loading is counted when they are chosen", async () => {
+  const seen: number[] = [];
+  const t = setup([text("the report")], {
+    tools: (task) => {
+      seen.push(t.store.steps(task.id).length);
+      if (seen.length === 1) t.runner.message(task.id, { text: "use mail" });
+      return [];
+    },
+  });
+  expect((await t.settled(t.start())).status).toBe("done");
+  expect(seen).toStrictEqual([1, 2]);
+  expect(t.requests).toHaveLength(1);
+});
+
+test("a step cut off by a restart does not wait for its tool that is away", async () => {
+  let running = false;
+  const cut = tool("read", untilAborted("late", () => { running = true; }));
+  const t = setup([call("read"), text("the report")], { tools: () => [cut] });
+  const id = t.start();
+  await until(() => running);
+  await t.runner.close();
+  const next = new TaskRunner({ ...t.options, tools: () => [], toolAway: () => true });
+  closers.push(() => next.close());
+  next.recover();
+  expect((await t.settled(id)).status).toBe("done");
+  expect([t.store.step(id, 3)!.status, t.naps]).toStrictEqual(["unknown", []]);
+});
+
+test("a tool given up is waited for again after a new answer of the model, and after the person continues the task", async () => {
+  const waited = 1_355_000;
+  const total = (naps: number[]): number => naps.reduce((a, b) => a + b, 0);
+  const again = setup([call("gone"), call("gone"), text("the report")], { tools: () => [], toolAway: () => true });
+  await again.settled(again.start());
+  expect(total(again.naps)).toBe(2 * waited);
+
+  let stopped = false;
+  const both: ModelEvent[] = [...call("gone").slice(0, 1), ...call("gone")];
+  const t = setup([both, text("the report")], {
+    tools: (task) => {
+      if (!stopped && t.store.step(task.id, 3)?.status === "done") stopped = t.runner.stop(task.id);
+      return [];
+    },
+    toolAway: () => true,
+  });
+  const id = t.start();
+  expect((await t.settled(id)).status).toBe("stopped");
+  expect(t.runner.resume(id)).toBe(true);
+  expect((await t.settled(id)).status).toBe("done");
+  expect(total(t.naps)).toBe(2 * waited);
 });

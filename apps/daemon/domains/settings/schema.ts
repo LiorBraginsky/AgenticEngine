@@ -186,7 +186,7 @@ export const EngineSettingsSchema = z
       })
       .default({}),
     tasks: z
-      .object({ mode: z.enum(["manual", "auto"]).catch("manual").default("auto") })
+      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto") })
       .catch({ mode: "manual" })
       .default({}),
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),

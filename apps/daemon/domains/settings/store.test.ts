@@ -74,6 +74,21 @@ test("subscribers get next and prev on save; a throwing listener does not break 
   expect(seen).toEqual(["auto->uk"]);
 });
 
+test("a file from before the switches: Remember set to Never means facts are off, any other value is no answer, and an answer wins", () => {
+  const read = (file: object): unknown => {
+    const d = dir();
+    writeFileSync(join(d, SETTINGS_FILENAME), JSON.stringify(file));
+    const s = new SettingsStore(d);
+    expect(s.loadError).toBeNull();
+    expect(s.save(s.get()).ok).toBe(true);
+    expect(readFileSync(join(d, SETTINGS_FILENAME), "utf8")).not.toContain("remember");
+    return new SettingsStore(d).get().memory;
+  };
+  expect(read({ proactivity: { remember: "never" } })).toStrictEqual({ facts: "off", summaries: null, since: null });
+  expect(read({ proactivity: { remember: "armed" } })).toStrictEqual({ facts: null, summaries: null, since: null });
+  expect(read({ proactivity: { remember: "never" }, memory: { facts: "on" } })).toStrictEqual({ facts: "on", summaries: null, since: null });
+});
+
 test("the two memory switches start unanswered, and saving one never changes the other", () => {
   const s = new SettingsStore(dir(), () => 100);
   expect(s.get().memory).toEqual({ facts: null, summaries: null, since: null });

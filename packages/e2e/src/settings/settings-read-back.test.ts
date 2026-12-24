@@ -65,10 +65,13 @@ test("an empty file reads as the defaults with a load error; an empty object as 
   expect(read["empty object"]).toEqual({ settings: read["no file"].settings, loadError: null });
 });
 
-test("a complete file from an older install is kept, its voices in today's shape", () => {
-  expect(read["older install"]).toEqual({
+test("a complete file from an older install is kept, its voices in today's shape, without the old Remember row", () => {
+  const { remember, ...proactivity } = OLDER_INSTALL.proactivity;
+  expect(remember).toBe("armed");
+  expect(read["older install"]).toStrictEqual({
     settings: {
       ...OLDER_INSTALL,
+      proactivity,
       memory: { facts: null, summaries: null, since: null },
       tasks: { mode: "auto", keepAwake: false },
       voice: { ...OLDER_INSTALL.voice, tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },

@@ -45,7 +45,6 @@ export interface EngineSettings {
   memory?: MemorySwitches & { since: number | null };
   tasks?: { mode: "manual" | "auto"; keepAwake?: boolean };
   proactivity: {
-    remember: Permission;
     prepare: Permission;
     speakFirst: Permission;
     quietHours: { start: string; end: string };

@@ -93,3 +93,9 @@ test("a failed Unmute says so instead of looking done", async () => {
   await until(() => unmuteCalls() === 2, "the second unmute");
   await until(() => host!.querySelectorAll("[data-proactive-error]").length === 1, "one note");
 });
+
+test("the section has no row about remembering: Memory has the switches", () => {
+  mount(null, false);
+  const labels = [...host!.querySelectorAll("select")].map((s) => s.name);
+  expect(labels).toStrictEqual(["prepare", "speakFirst", "private-place"]);
+});

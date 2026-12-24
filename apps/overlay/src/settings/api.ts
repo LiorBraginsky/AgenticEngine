@@ -1,5 +1,5 @@
-import type { TurnEntry, TurnsView } from "@agentic/contracts";
-import { createDaemonClient, type DaemonClient, type Sent } from "@agentic/daemon-client";
+import type { TurnEntry, TurnsView, UsageReply } from "@agentic/contracts";
+import { createDaemonClient, parseReply, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import type { CatalogEntry, EngineModelsView, EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 
 export type { TurnEntry, TurnsView } from "@agentic/contracts";
@@ -293,6 +293,17 @@ export async function loadTurns(deps: SettingsApiDeps): Promise<TurnsResult> {
   } catch {
     return { kind: "unreachable" };
   }
+}
+
+export type UsageResult = { kind: "ok"; usage: UsageReply } | { kind: "off" } | { kind: "unreachable" };
+
+export async function loadUsage(deps: SettingsApiDeps, from?: number): Promise<UsageResult> {
+  const query = from === undefined ? {} : { from: String(from) };
+  const res = reached(await clientOf(deps).send("settings.usage", { query }, { timeoutMs: 15_000, ...timeoutOf(deps) }));
+  if (res?.status === 503) return { kind: "off" };
+  if (!res?.ok) return { kind: "unreachable" };
+  const read = parseReply("settings.usage", res.status, await refusalBody(res));
+  return read.ok ? { kind: "ok", usage: read.data as UsageReply } : { kind: "unreachable" };
 }
 
 export function createSerial(): <T>(task: () => Promise<T>) => Promise<T> {

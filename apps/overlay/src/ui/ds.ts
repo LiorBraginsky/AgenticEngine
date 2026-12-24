@@ -33,6 +33,7 @@ const ICONS = {
   eye: [p("M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"), ["circle", { cx: "12", cy: "12", r: "3" }]],
   plug: [p("M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4")],
   lock: [["rect", { x: "5", y: "11", width: "14", height: "10", rx: "2" }], p("M8 11V7a4 4 0 0 1 8 0v4")],
+  chart: [p("M4 20h16M7 20v-7M12 20V5M17 20v-10")],
   sliders: [p("M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"), ["circle", { cx: "16", cy: "6", r: "2" }], ["circle", { cx: "10", cy: "12", r: "2" }], ["circle", { cx: "18", cy: "18", r: "2" }]],
   info: [["circle", { cx: "12", cy: "12", r: "9" }], p("M12 11v6M12 7.5v.5")],
   keyboard: [["rect", { x: "2", y: "6", width: "20", height: "12", rx: "2" }], p("M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10")],

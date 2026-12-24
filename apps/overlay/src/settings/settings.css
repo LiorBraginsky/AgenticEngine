@@ -43,6 +43,7 @@ main[data-tab="voice"] [data-tab]:not([data-tab="voice"]),
 main[data-tab="appearance"] [data-tab]:not([data-tab="appearance"]),
 main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
 main[data-tab="privacy"] [data-tab]:not([data-tab="privacy"]),
+main[data-tab="usage"] [data-tab]:not([data-tab="usage"]),
 main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
 main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
 
@@ -298,3 +299,30 @@ code { font: 12px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .rules-row:first-child { border-top: 0; }
 .rules-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rules-row .ds-field { flex: 1; min-width: 0; max-width: none; }
+
+.st-head { display: flex; justify-content: space-between; align-items: center; gap: var(--ds-space-3); min-height: var(--ds-ctl-h); }
+.us-panel { display: flex; flex-direction: column; gap: var(--ds-space-5); font-variant-numeric: tabular-nums; }
+.us-panel small { display: block; font-size: var(--ds-text-caption); color: var(--ds-text-2); }
+.us-total { padding: 14px 12px 12px; }
+.us-total strong { display: block; font: 700 28px/1.15 var(--ds-font-display); }
+.us-total span { color: var(--ds-text-2); }
+.us-kinds { margin: 0; padding: 0 12px; list-style: none; }
+.us-kind { display: grid; grid-template-columns: 96px minmax(40px, 1fr) minmax(0, auto); gap: 12px; align-items: center; position: relative; padding: 9px 0; }
+.us-kind + .us-kind { border-top: 0.5px solid var(--ds-line); }
+.us-track { height: 10px; }
+.us-fill { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--ds-accent); }
+.us-cost { text-align: right; }
+.us-tip {
+  display: none; position: absolute; left: 108px; bottom: calc(100% - 4px); z-index: 3;
+  padding: 6px 10px; border-radius: 8px; background: var(--ds-group); box-shadow: var(--ds-shadow);
+  font-size: var(--ds-text-small); white-space: nowrap;
+}
+.us-kind:hover .us-tip, .us-kind:focus-visible .us-tip { display: block; }
+.us-scroll { overflow-x: auto; padding: 4px 12px; }
+.us-models { width: 100%; border-collapse: collapse; font-size: var(--ds-text-small); }
+.us-models th, .us-models td { padding: 4px 0 4px 12px; text-align: right; font-weight: 400; }
+.us-models thead th { color: var(--ds-text-2); vertical-align: bottom; }
+.us-models th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; min-width: 120px; }
+.us-models th:last-child, .us-models td:last-child { min-width: 104px; }
+.us-foot { margin: 0 2px; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
+.us-note { padding: 22px 12px; text-align: center; color: var(--ds-text-2); background: var(--ds-group); border-radius: var(--ds-radius-group); box-shadow: 0 0 0 0.5px var(--ds-line); }

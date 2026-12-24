@@ -1,3 +1,4 @@
+import type { ModelBilling } from "@agentic/contracts";
 import type { ModelClient, ModelRef, ModelRole, ModelUsage } from "./types.js";
 import { UNKNOWN_USAGE } from "./types.js";
 
@@ -33,7 +34,7 @@ function priceAt(key: string, at: number): ModelPrice | undefined {
 
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
-export type ModelBilling = "metered" | "plan" | "local";
+export type { ModelBilling } from "@agentic/contracts";
 
 export function billingOf(ref: ModelRef): ModelBilling {
   if (ref.local) return "local";

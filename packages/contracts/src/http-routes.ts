@@ -71,6 +71,7 @@ export const HTTP_ROUTES = [
   { id: "settings.engine-models-remove", surface: "settings", method: "POST", path: "/settings/engine-models/remove", auth: "token" },
   { id: "settings.engine-models-add", surface: "settings", method: "POST", path: "/settings/engine-models/add", auth: "token" },
   { id: "settings.model-catalog", surface: "settings", method: "GET", path: "/settings/model-catalog", auth: "token" },
+  { id: "settings.usage", surface: "settings", method: "GET", path: "/settings/usage", auth: "token" },
   { id: "settings.turns", surface: "settings", method: "GET", path: "/settings/turns", auth: "token" },
   { id: "settings.rules", surface: "settings", method: "GET", path: "/settings/rules", auth: "token" },
   { id: "settings.rules-answer", surface: "settings", method: "POST", path: "/settings/rules/answer", auth: "token" },

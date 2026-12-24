@@ -1,8 +1,9 @@
+import type { ModelActivity, UsageReply, UsageRow } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { billingOf, estimateUsd } from "./cost.js";
 import type { ModelClient, ModelRef, ModelUsage } from "./types.js";
 
-export type ModelActivity = "conversation" | "task" | "memory" | "ritual";
+export type { ModelActivity } from "@agentic/contracts";
 
 export interface ModelCaller {
   activity: ModelActivity;
@@ -34,6 +35,40 @@ CREATE TABLE IF NOT EXISTS model_calls (
 CREATE INDEX IF NOT EXISTS idx_model_calls_time ON model_calls(started_at);
 CREATE INDEX IF NOT EXISTS idx_model_calls_task ON model_calls(task_id) WHERE task_id IS NOT NULL;
 `;
+
+const USAGE_SQL = `
+SELECT provider, model, endpoint, activity, billing,
+  count(*) AS calls,
+  sum(input_tokens) AS input,
+  sum(output_tokens) AS output,
+  sum(cache_read_tokens) AS cacheRead,
+  sum(cache_write_tokens) AS cacheWrite,
+  sum(input_tokens IS NULL OR output_tokens IS NULL OR cache_read_tokens IS NULL OR cache_write_tokens IS NULL) AS unknownTokens,
+  sum(est_usd) AS usd,
+  sum(est_usd IS NULL AND billing = 'metered') AS unknownCost
+FROM model_calls
+WHERE started_at >= ?
+GROUP BY provider, model, endpoint, activity, billing
+ORDER BY provider, model, endpoint, activity, billing
+`;
+
+type UsageSums = Pick<UsageRow, "provider" | "model" | "endpoint" | "activity" | "billing" | "calls"> & {
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  unknownTokens: number;
+  usd: number | null;
+  unknownCost: number;
+};
+
+function usageRow({ input, output, cacheRead, cacheWrite, unknownTokens, usd, unknownCost, ...of }: UsageSums): UsageRow {
+  return {
+    ...of,
+    tokens: { input, output, cacheRead, cacheWrite, unknownCalls: unknownTokens },
+    cost: { usd, unknownCalls: unknownCost },
+  };
+}
 
 function prepare(db: Database): boolean {
   return db
@@ -85,6 +120,13 @@ export class ModelLedger {
         "SELECT sum(est_usd) AS usd, coalesce(sum(est_usd IS NULL AND billing = 'metered'), 0) AS unknown FROM model_calls WHERE task_id = ?",
       )
       .get(taskId) as { usd: number | null; unknown: number };
+  }
+
+  usage(from: number): UsageReply | undefined {
+    if (!this.on) return undefined;
+    const { since } = this.db.query("SELECT min(started_at) AS since FROM model_calls").get() as { since: number | null };
+    const rows = this.db.query(USAGE_SQL).all(from) as UsageSums[];
+    return { since, rows: rows.map(usageRow) };
   }
 
   record(client: ModelClient, caller: ModelCaller): ModelClient {

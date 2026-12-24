@@ -12,7 +12,7 @@ flowchart TD
   overlay --> contracts & protocol & voice_wire & daemon_client
   daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol
   secrets --> kernel
-  models --> secrets & kernel
+  models --> secrets & kernel & contracts
   memory --> secrets & models & kernel & contracts & protocol
   connectors --> secrets & models & kernel & contracts & protocol
   settings --> secrets & models & kernel & contracts

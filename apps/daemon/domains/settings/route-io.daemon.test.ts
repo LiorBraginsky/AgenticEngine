@@ -75,4 +75,17 @@ test("every settings route the overlay calls answers what ROUTE_IO declares", as
   const turns = (await call("settings.turns", "/settings/turns")) as { voice: { stt: unknown }; recentTurns: unknown };
   expect(typeof turns.voice.stt).toBe("string");
   expect(Array.isArray(turns.recentTurns)).toBe(true);
+  expect(await call("settings.usage", "/settings/usage")).toStrictEqual({ since: null, rows: [] });
+});
+
+test("the time asked for is a plain number of milliseconds, and without a ledger there are no sums", async () => {
+  const headers = { authorization: `Bearer ${token}`, origin: "tauri://localhost" };
+  for (const from of ["", "-1", "1e3", "yesterday", "1".repeat(16)]) {
+    const res = await fetch(`http://127.0.0.1:${server.port}/settings/usage?from=${from}`, { headers });
+    expect([res.status, await res.json()]).toStrictEqual([400, { error: "bad_from" }]);
+  }
+  const { handleSettingsHttp } = await import("./index.js");
+  const deps = { tokenStore: new TokenStore(dataDir) } as unknown as Parameters<typeof handleSettingsHttp>[2];
+  const off = await handleSettingsHttp(new Request("http://127.0.0.1:7777/settings/usage", { headers: { ...headers, host: "127.0.0.1:7777" } }), 7777, deps);
+  expect([off.status, await off.json()]).toStrictEqual([503, { error: "unavailable" }]);
 });

@@ -74,6 +74,7 @@ import {
   type TaskModeRequest,
 } from "./tasks.js";
 import { RulesReply, type RuleAnswerRequest, type RuleEditRequest } from "./rules.js";
+import { UsageReply, type UsageQuery } from "./usage.js";
 
 export * from "./appearance.js";
 export * from "./connectors.js";
@@ -83,6 +84,7 @@ export * from "./rituals.js";
 export * from "./settings.js";
 export * from "./tasks.js";
 export * from "./rules.js";
+export * from "./usage.js";
 
 export type HttpRouteId = RouteIdOf<HttpSurfaceId>;
 
@@ -139,6 +141,7 @@ export interface RouteTypes {
   "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.engine-models-add": { request: ModelCatalogAddRequest; reply: EngineModelsView };
   "settings.model-catalog": { request: ModelCatalogQuery; reply: ModelCatalogView };
+  "settings.usage": { request: UsageQuery; reply: UsageReply };
   "settings.turns": { request: undefined; reply: TurnsView };
   "settings.rules": { request: undefined; reply: RulesReply };
   "settings.rules-answer": { request: RuleAnswerRequest; reply: RulesReply };
@@ -218,6 +221,7 @@ export const ROUTE_IO = Object.freeze({
   "settings.engine-models-remove": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.engine-models-add": settings({ "2xx": EngineModelsReply }, "json"),
   "settings.model-catalog": settings({ "2xx": ModelCatalogReply }, "query"),
+  "settings.usage": settings({ 200: UsageReply }, "query"),
   "settings.turns": settings({ "2xx": unchecked }),
   "settings.rules": settings({ 200: RulesReply }),
   "settings.rules-answer": settings({ 200: RulesReply }, "json"),

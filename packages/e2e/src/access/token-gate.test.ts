@@ -5,7 +5,7 @@ import { ALLOWED_ORIGIN, Installation, localModelSettings, type Daemon } from ".
 import { ScriptedModel } from "../safety-net/scripted-model.js";
 
 const PUBLIC_ROUTES: readonly RouteId[] = ["connectors.oauth-callback"];
-const TOKEN_ROUTE_COUNT = 55;
+const TOKEN_ROUTE_COUNT = 56;
 
 const TOKEN_REFUSAL: Record<string, string> = {
   connectors: '{"error":"unauthorized"}',

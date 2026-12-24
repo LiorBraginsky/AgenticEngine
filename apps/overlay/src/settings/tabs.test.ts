@@ -33,13 +33,13 @@ function key(target: EventTarget, init: Record<string, unknown>): void {
 
 const item = (side: HTMLElement, id: string) => side.querySelector<HTMLButtonElement>(`.ds-side-item[data-id="${id}"]`)!;
 
-test("the sidebar lists the eight sections of the audit (SET-09) as a vertical nav", () => {
+test("the sidebar lists the nine sections of the audit (SET-09) as a vertical nav", () => {
   const { main, side, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const nav = side.querySelector("nav.ds-sidebar");
   expect(nav).not.toBeNull();
   expect([...side.querySelectorAll(".ds-side-item")].map((b) => b.textContent)).toEqual([
-    "General", "Model", "Voice", "Appearance", "Connectors", "Privacy", "Advanced", "About",
+    "General", "Model", "Voice", "Appearance", "Connectors", "Privacy", "Usage", "Advanced", "About",
   ]);
   expect(side.querySelector(".st-side-status")).not.toBeNull();
 });
@@ -81,7 +81,7 @@ test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is
   key(keys, { key: "2", metaKey: true });
   expect(tabs.current()).toBe("model");
   expect(main.dataset["tab"]).toBe("model");
-  key(keys, { key: "8", metaKey: true });
+  key(keys, { key: "9", metaKey: true });
   expect(tabs.current()).toBe("about");
   key(keys, { key: "3" });
   expect(tabs.current()).toBe("about");

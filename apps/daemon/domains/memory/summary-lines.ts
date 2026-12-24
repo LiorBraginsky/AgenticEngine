@@ -14,7 +14,7 @@ export function safeLine(text: string, scanner: MemoryScanner): string | undefin
   return line !== "" && scanner.scan({ content: line, scope: "cross-thread", authored_by: "machine" }).ok ? line : undefined;
 }
 
-export function parseSummary(answer: string, opts: { inputs: number; max: number; cut: boolean; scanner: MemoryScanner }): SummaryLine[] {
+export function parseSummary(answer: string, opts: { sources: ReadonlySet<number>; max: number; cut: boolean; scanner: MemoryScanner }): SummaryLine[] {
   const rows = answer.split("\n");
   if (opts.cut) rows.pop();
   const out: SummaryLine[] = [];
@@ -22,7 +22,7 @@ export function parseSummary(answer: string, opts: { inputs: number; max: number
     const m = ANSWER_LINE.exec(row);
     if (m === null) continue;
     const source = Number(m[1]);
-    if (source < 1 || source > opts.inputs) continue;
+    if (!opts.sources.has(source)) continue;
     const text = safeLine(m[2]!, opts.scanner);
     if (text === undefined || out.some((l) => l.text === text)) continue;
     out.push({ source, text });

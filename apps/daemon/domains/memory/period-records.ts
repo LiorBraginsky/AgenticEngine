@@ -100,6 +100,10 @@ export class PeriodRecords {
       .all(day) as FoundPeriodLine[];
   }
 
+  endDayAt(now: number): void {
+    this.db.query("UPDATE period_records SET to_ms = ? WHERE kind = 'day' AND from_ms <= ? AND to_ms > ?").run(now, now, now);
+  }
+
   builtThrough(now: number): number | undefined {
     const row = this.db.query("SELECT MAX(to_ms) AS at FROM period_records WHERE to_ms <= ?").get(now) as { at: number | null };
     return row.at ?? undefined;

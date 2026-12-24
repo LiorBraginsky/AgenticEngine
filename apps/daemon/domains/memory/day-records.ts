@@ -9,6 +9,7 @@ const TICK_MS = 10 * 60_000;
 export const QUIET_MS = 3 * 60_000;
 export const DAY_LINES_MAX = 8;
 const ANSWERS_TRIED = 2;
+export const REFUSALS_MAX = 6;
 const ANSWER_MAX_TOKENS = 4096;
 const INPUT_BUDGETS = [48_000, 16_000, 5_000] as const;
 const MESSAGE_MAX_CHARS = 1_200;
@@ -67,6 +68,7 @@ export class DayRecords {
   private running: Promise<void> | undefined;
   private readonly stopping = new AbortController();
   private cancelTicks: (() => void) | undefined;
+  private readonly refusals = new Map<number, number>();
   private readonly now: () => number;
 
   constructor(private readonly opts: DayRecordsOptions) {
@@ -104,6 +106,7 @@ export class DayRecords {
     const now = this.now();
     const last = records.lastMessageAt();
     if (last !== undefined && last <= now && now - last < QUIET_MS) return undefined;
+    records.endDayAt(now);
     const start = Math.max(since, records.builtThrough(now) ?? since);
     const firsts = [records.firstMessageAt(start), ...this.tasks(start, now).map((t) => t.endedAt)].filter((t) => t !== undefined);
     if (firsts.length === 0) return undefined;
@@ -128,17 +131,19 @@ export class DayRecords {
     const model = this.opts.model();
     let lines: string[] = [];
     for (let tried = 0; tried < ANSWERS_TRIED && lines.length === 0; tried++) {
-      const answer = await this.ask(model, input, day.timeZone);
+      const { answer, sources } = await this.ask(model, input, day.timeZone);
       const setting = this.opts.setting();
       if (this.stopping.signal.aborted || !setting.on || setting.since !== since) return false;
+      if (JSON.stringify(this.inputOf(day)) !== JSON.stringify(input)) return false;
       if (!answer.ok) {
+        if (answer.kind === "bad_request" && this.refused(day) >= REFUSALS_MAX) break;
         console.error(`[memory] the record of a day waits for the next try: ${answer.kind}`);
         return false;
       }
-      lines = parseSummary(answer.text, { inputs: input.length, max: DAY_LINES_MAX, cut: answer.stopReason === "max_tokens", scanner }).map((l) => l.text);
+      lines = parseSummary(answer.text, { sources, max: DAY_LINES_MAX, cut: answer.stopReason === "max_tokens", scanner }).map((l) => l.text);
     }
     if (lines.length === 0) {
-      console.error("[memory] the model gave no usable record of a day; keeping its first lines as they were said");
+      console.error("[memory] no usable record of a day came; keeping its first lines as they were said");
       lines = input.filter((i) => i.who !== "assistant").map((i) => safeLine(i.text, scanner)).filter((l) => l !== undefined).slice(0, DAY_LINES_MAX);
     }
     records.save(
@@ -148,26 +153,33 @@ export class DayRecords {
     return true;
   }
 
-  private async ask(model: ModelClient, input: readonly DayInput[], timeZone: string): Promise<ModelResult> {
-    let answer: ModelResult | undefined;
+  private refused(day: DueDay): number {
+    const times = (this.refusals.get(day.fromMs) ?? 0) + 1;
+    this.refusals.set(day.fromMs, times);
+    return times;
+  }
+
+  private async ask(model: ModelClient, input: readonly DayInput[], timeZone: string): Promise<{ answer: ModelResult; sources: ReadonlySet<number> }> {
     for (const budget of INPUT_BUDGETS) {
-      const content = renderDay(input, timeZone, budget);
-      answer = await complete(model, { system: DAY_SYSTEM_PROMPT, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, this.stopping.signal);
-      if (answer.ok || answer.kind !== "bad_request" || content.length <= INPUT_BUDGETS[INPUT_BUDGETS.length - 1]!) break;
+      const { text: content, sources } = renderDay(input, timeZone, budget);
+      const answer = await complete(model, { system: DAY_SYSTEM_PROMPT, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, this.stopping.signal);
+      if (answer.ok || answer.kind !== "bad_request" || budget === INPUT_BUDGETS.at(-1) || content.length <= INPUT_BUDGETS.at(-1)!) return { answer, sources };
     }
-    return answer!;
+    throw new Error("unreachable: the last budget always answers");
   }
 }
 
-export function renderDay(input: readonly DayInput[], timeZone: string, budget: number): string {
+export function renderDay(input: readonly DayInput[], timeZone: string, budget: number): { text: string; sources: ReadonlySet<number> } {
   const each = Math.min(MESSAGE_MAX_CHARS, Math.max(MESSAGE_MIN_CHARS, Math.floor(budget / input.length)));
   const step = Math.max(1, (input.length * each) / budget);
   const rows: string[] = [];
+  const sources = new Set<number>();
   for (let i = 0; Math.floor(i) < input.length; i += step) {
     const n = Math.floor(i);
     const { at, who, text } = input[n]!;
+    sources.add(n + 1);
     const flat = text.replace(/\s+/gu, " ").trim();
     rows.push(`${n + 1}| ${localTime(at, timeZone)} ${who}: ${flat.length > each ? `${flat.slice(0, each)}…` : flat}`);
   }
-  return rows.join("\n");
+  return { text: rows.join("\n").toWellFormed(), sources };
 }

@@ -46,6 +46,7 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
   zh: /[\p{Script=Han}]/u,
 };
 
+const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export function readableBy(text: string, lang: SpokenLang): boolean {
@@ -76,6 +77,7 @@ const CLEAR_LEAD = 0.5;
 const MAX_BORROWED = 1 / 3;
 const LONG_ENOUGH_WORDS = 12;
 const NEARLY_AS_LIKELY = 0.8;
+const MAX_NAME_WORDS = 3;
 
 export function identifyLang(text: string, prefer: readonly (SpokenLang | undefined)[] = []): SpokenLang {
   const part = ownScriptText(text);
@@ -94,6 +96,30 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   if (winner === undefined || fits.includes(winner)) return winner ?? settled;
   if (restsOnOneWord(part, pool, winner, settled)) return settled;
   return fits.find((l) => !scored.has(l) && base.includes(l)) ?? winner;
+}
+
+export function openingLang(opening: string, next: readonly string[], known: readonly SpokenLang[]): SpokenLang | undefined {
+  const possible = possibleLangs(opening, known);
+  if (possible.length < 2) return identifyLang(opening, known);
+  return next.map((text) => toldLang(text, known)).find((l) => l !== undefined && possible.includes(l));
+}
+
+export function awaitsLang(opening: string, next: string, known: readonly SpokenLang[]): boolean {
+  const possible = possibleLangs(opening, known);
+  if (possible.length < 2) return false;
+  const told = toldLang(next, known);
+  if (told === undefined) return true;
+  return !possible.includes(told) && wordsOf(next).length <= MAX_NAME_WORDS;
+}
+
+function toldLang(text: string, known: readonly SpokenLang[]): SpokenLang | undefined {
+  const possible = letters(text).length > 0 ? possibleLangs(text, known) : [];
+  return possible.length === 1 ? possible[0] : undefined;
+}
+
+function possibleLangs(text: string, known: readonly SpokenLang[]): SpokenLang[] {
+  const langs = [...new Set(known)];
+  return [...new Set(langs.map((l) => identifyLang(text, [l, ...langs])))];
 }
 
 interface Ranked {
@@ -116,7 +142,7 @@ function borrows(own: readonly string[], lang: SpokenLang): boolean {
 }
 
 function restsOnOneWord(text: string, pool: readonly SpokenLang[], winner: SpokenLang, rival: SpokenLang): boolean {
-  const words = text.split(/\s+/u).filter((w) => letters(w).length > 0);
+  const words = wordsOf(text);
   if (words.length > LONG_ENOUGH_WORDS) return false;
   return words.some((_, i) => {
     const left = rank(words.filter((_w, j) => j !== i).join(" "), pool);
@@ -182,11 +208,20 @@ function speechPieces(sentence: string): string[] {
 export class SentenceStream {
   private round = "";
   private emittedInRound = 0;
+  private opened = false;
+
+  constructor(private readonly unclear: (opening: string, next: string) => boolean = () => false) {}
+
+  get ahead(): string {
+    const wholeWords = this.round.replace(/\S+$/u, "");
+    return splitSentences(speakableText(wholeWords))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
+  }
 
   push(delta: string): string[] {
     this.round += delta;
     const sents = splitSentences(speakableText(this.round));
     const finished = sents.length - 1;
+    if (!this.opened && finished === 1 && this.unclear(sents[0]!, this.ahead)) return [];
     return this.take(sents, finished);
   }
 
@@ -205,6 +240,7 @@ export class SentenceStream {
 
   private take(sents: string[], finished: number): string[] {
     const out: string[] = [];
+    this.opened ||= finished > 0;
     while (this.emittedInRound < finished) out.push(...speechPieces(sents[this.emittedInRound++]!));
     return out;
   }

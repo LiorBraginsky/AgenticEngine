@@ -85,7 +85,13 @@ export const TaskStepLine = z.object({
 });
 export type TaskStepLine = z.infer<typeof TaskStepLine>;
 
-export const TaskViewReply = z.object({ task: TaskRow, result: z.string().nullable(), steps: z.array(TaskStepLine), sources: z.array(z.string()).optional() });
+export const TaskViewReply = z.object({
+  task: TaskRow,
+  result: z.string().nullable(),
+  steps: z.array(TaskStepLine),
+  sources: z.array(z.string()).optional(),
+  file: z.object({ name: z.string(), opens: z.boolean() }).optional(),
+});
 export type TaskViewReply = z.infer<typeof TaskViewReply>;
 
 export const TaskModeRequest = z.discriminatedUnion("mode", [
@@ -108,7 +114,7 @@ export type TaskContinueRequest = z.infer<typeof TaskContinueRequest>;
 export const TaskMessageRequest = z.strictObject({ text: z.string().trim().min(1).max(TASK_MESSAGE_MAX_CHARS) });
 export type TaskMessageRequest = z.infer<typeof TaskMessageRequest>;
 
-export const TASK_REFUSALS = ["bad_body", "too_large", "not_found", "changed", "not_waiting", "not_offered", "wrong_status", "unknown_model", "not_saved"] as const;
+export const TASK_REFUSALS = ["bad_body", "too_large", "not_found", "changed", "not_waiting", "not_offered", "wrong_status", "unknown_model", "not_saved", "no_file", "not_opened"] as const;
 export const TaskRefusal = z.object({ error: z.enum(TASK_REFUSALS) });
 export type TaskRefusal = z.infer<typeof TaskRefusal>;
 

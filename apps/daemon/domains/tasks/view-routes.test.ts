@@ -29,7 +29,7 @@ afterEach(() => {
 const ctx = (id = "") => ({ params: { id }, url: new URL("http://127.0.0.1/") });
 const request = new Request("http://127.0.0.1/");
 const list = async () => TasksReply.parse(await (await listRoute(deps)(request, ctx())).json());
-const view = async (id: string) => TaskViewReply.parse(await (await viewRoute(deps)(request, ctx(id))).json());
+const view = async (id: string) => TaskViewReply.parse(await (await viewRoute({ ...deps, home: dir })(request, ctx(id))).json());
 const create = (title: string, now = 1): string => store.create({ threadId: "th", title }, { text: "the brief" }, now).id;
 const tool = (name: string, call: unknown, status: NewStep["status"] = "done") => ({ kind: "tool" as const, status, name, input: JSON.stringify(call) });
 const end = (id: string, status: string, result: string | null, at: number): unknown =>
@@ -128,7 +128,7 @@ test("a failed task says why, and one with a broken card does not hide the other
 });
 
 test("a task that is not there is not found", async () => {
-  const res = await viewRoute(deps)(request, ctx(crypto.randomUUID()));
+  const res = await viewRoute({ ...deps, home: dir })(request, ctx(crypto.randomUUID()));
   expect([res.status, TaskRefusal.parse(await res.json())]).toStrictEqual([404, { error: "not_found" }]);
 });
 

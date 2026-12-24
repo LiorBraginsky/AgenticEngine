@@ -189,12 +189,11 @@ export class Engine {
     await ctx.exposeBinding("__e2eEmit", async (_src, e: { from: string; cmd: string; args: { event: string; payload: unknown; target?: { label?: string } } }) => {
       this.calls.push({ from: e.from, cmd: e.cmd, args: e.args as unknown as Record<string, unknown> });
       const only = e.cmd === "plugin:event|emit_to" ? e.args.target?.label : undefined;
-      for (const [label, page] of this.pages) {
-        if (only !== undefined && label !== only) continue;
+      for (const page of this.pages.values()) {
         if (page.isClosed()) continue;
-        await page.evaluate(([ev, p]) => {
-          (globalThis as unknown as { __e2eDeliver(e: unknown, p: unknown): void }).__e2eDeliver(ev, p);
-        }, [e.args.event, e.args.payload] as const).catch(() => {});
+        await page.evaluate(([ev, p, to]) => {
+          (globalThis as unknown as { __e2eDeliver(e: unknown, p: unknown, only?: string): void }).__e2eDeliver(ev, p, to);
+        }, [e.args.event, e.args.payload, only] as const).catch(() => {});
       }
     });
     await ctx.route((u) => u.origin === PAGE_ORIGIN, async (route) => {

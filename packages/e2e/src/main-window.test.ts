@@ -432,6 +432,54 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     }, T);
   }
 
+  test("a tucked orb stays when its window loses the keyboard", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    const before = e.callsOf("hide_panel").length;
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(ev: Event): void }).dispatchEvent(new Event("blur")); });
+    await settled(main);
+    expect(e.callsOf("hide_panel")).toHaveLength(before);
+    expect(await main.locator("#companion").isVisible()).toBe(true);
+  }, T);
+
+  test("Open on the card about promises opens the palette though the orb is tucked", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    await deliver(main, "proactive-action", { req: 7, action: { kind: "open_commitments" } });
+    const done = await waitFor("the answer to the card", () => sent(e, "proactive-action-done")[0]);
+    expect(done).toEqual({ req: 7, ok: true });
+    expect(e.callsOf("open_window").map((c) => c.args.label)).toEqual(["main"]);
+  }, T);
+
+  test("the voice hotkey pressed while a card opens the palette wins, and later cards still come", async () => {
+    const { e, main } = await talkingOnRight();
+    await tuck(e, main);
+    let opened = (): void => {};
+    e.handlers.set("open_window", () => new Promise<void>((r) => { opened = r; }));
+    await deliver(main, "proactive-action", { req: 8, action: { kind: "open_commitments" } });
+    await waitFor("the palette asked for", () => e.callsOf("open_window").length > 0 || undefined);
+    await deliver(main, "voice-hotkey", null);
+    await listening(main);
+    opened();
+    expect(await waitFor("the answer to the card", () => sent(e, "proactive-action-done")[0])).toEqual({ req: 8, ok: false });
+    await tuck(e, main);
+    await cardSent(e, main);
+  }, T);
+
+  test("one choice of how Engine appears is passed on once, not back to the window that sent it", async () => {
+    const e = await start();
+    await e.open("orb", "orb.html");
+    const main = await openMain(e);
+    await settled(main);
+    const passed = (): number => sent(e, "presence-pref").length;
+    const before = passed();
+    await deliver(main, "presence-pref", { mode: "voice-only", character: "ember" });
+    await waitFor("the choice at the orb", () => passed() > before || undefined);
+    await settled(main);
+    await settled(main);
+    expect(passed()).toBe(before + 1);
+  }, T);
+
   test("the palette appears only once its window is on the pointer's monitor, not first on the orb's", async () => {
     const { e, main } = await talkingOnRight();
     pointerOn(e, LEFT);

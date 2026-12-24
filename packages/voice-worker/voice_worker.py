@@ -2,10 +2,17 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5", "torch",
-#   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
-#   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
+#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "mlx<0.33", # 0.33 has no build for macOS 14
+#   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
+#   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+#   "ukrainian-word-stress @ https://github.com/patriotyk/ukrainian-word-stress/archive/d5b37ea0abe9711930d9c3b0b13edec5a0675512.tar.gz",
+#   "ipa-uk @ https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz",
 # ]
+#
+# [tool.uv]
+# # Archives, not git: a Mac without Apple's developer tools has no git. ukrainian-word-stress asks for this one through git.
+# override-dependencies = ["ukrainian-accentor @ https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz"]
 # ///
 """Local voice worker: ears and mouth for the AgenticEngine daemon. No brain, no turn-taking.
 
@@ -17,7 +24,8 @@ model calls: Silero VAD, Smart Turn v3, speech-to-text and text-to-speech.
 The dependency block above is the voice spike's (spikes/voice/local/pipeline.py on
 spike/voice-stack) minus `websockets` and `httpx`, which only the spike's brain and server used.
 Keeping the rest identical lets uv reuse the packages already cached on the Mac. `parakeet-mlx` is
-unused here but stays so the resolver picks the same `mlx` as the spike did.
+unused here but stays so the resolver picks the same `mlx` as the spike did. The versions are fixed
+in `voice_worker.py.lock`, which uv reads by itself; README.md says how to update them.
 
 `--fake` is stdlib only (no numpy/MLX/torch import at all) and deterministic, so the daemon's tests
 and CI run without models. Every real-model import is lazy, inside the class that needs it.
@@ -603,6 +611,11 @@ class Locked:
         return self.pool.submit(fn, *args).result()
 
 
+class ModelLoadExit(Exception):
+    """A model library called sys.exit while it loaded. Only that model fails: letting the exit through
+    leaves the worker hanging on its threads."""
+
+
 class RealModels:
     """The spike's models behind the worker protocol."""
 
@@ -622,7 +635,10 @@ class RealModels:
     async def _load_one(self, model: str, ctor: Callable[[], Any], out: Out) -> Any:
         out.event("loading", model=model)
         t0 = time.monotonic()
-        obj = await asyncio.to_thread(ctor)
+        try:
+            obj = await asyncio.to_thread(ctor)
+        except SystemExit as e:
+            raise ModelLoadExit(f"loading {model} called sys.exit") from e
         log.info("loaded %s in %.1f s", model, time.monotonic() - t0)
         out.event("loaded", model=model)
         return obj

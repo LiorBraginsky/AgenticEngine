@@ -63,6 +63,14 @@ export {
   type StartOptions,
   type Stdio,
 } from "./platform/process.js";
+export {
+  openSandbox,
+  type Sandbox,
+  type SandboxOpened,
+  type SandboxOptions,
+  type SandboxProblem,
+  type SandboxStart,
+} from "./platform/sandbox.js";
 export { lineSplitter, serveStdioLines, writeStdout, type LineSplitOptions } from "./platform/stdio.js";
 export {
   connectUnix,

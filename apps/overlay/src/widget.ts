@@ -9,7 +9,7 @@ import { mountApp, type MountedApp } from "./apps/app-host.js";
 import { apiFromDeps } from "./apps/bridge-routing.js";
 import { cardColors } from "./apps/card-colors.js";
 import { followAppearance, paintWindows } from "./appearance/look.js";
-import { getAppearance } from "./appearance/prefs.js";
+import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, withWindowsFill, type AppearancePref } from "./appearance/prefs.js";
 import type { ConnectorsApiDeps } from "./connectors/connectors-api.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
@@ -55,7 +55,7 @@ import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/t
 import { createTasksApi } from "./tasks/api.js";
 import { createEventQueue, teardownEffects } from "./proactive/order.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./proactive/events.js";
-import { RuleNotice, type WindowKind } from "@agentic/contracts";
+import { RuleNotice, type WindowFill, type WindowKind } from "@agentic/contracts";
 import { answerRule } from "./rules/api.js";
 import { createRuleNotes } from "./rules/notes.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -152,12 +152,18 @@ function presenceEvent(event: PresenceEvent): void {
   if (before !== presenceModel.state) resizeToContent();
 }
 
-let { color } = getAppearance(localStorage);
-followAppearance((appearance) => {
-  color = appearance.color;
-  paintWindows(color);
+let appearance = getAppearance(localStorage);
+let pickedFill: WindowFill | undefined;
+function paint(): void {
+  paintWindows((pickedFill === undefined ? appearance : withWindowsFill(appearance, pickedFill)).color);
   activeApp?.refreshLook();
-});
+}
+function wear(stored: AppearancePref): void {
+  appearance = stored;
+  onboarding?.setSettings({ fill: stored.color.fills.windows });
+  paint();
+}
+followAppearance(wear);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => activeApp?.refreshLook());
 
 const conversation = daemonCardFeed(connectorsDeps);
@@ -165,6 +171,7 @@ const drawConversation = (turns: readonly Turn[]): void => renderConversation(co
 
 const WIDGET_WIDTH_LOGICAL = 360;
 const ONBOARDING_WIDTH_LOGICAL = 520;
+const ONBOARDING_TOP = 0.18;
 const widgetWidth = (): number => (currentMode === "onboarding" ? ONBOARDING_WIDTH_LOGICAL : WIDGET_WIDTH_LOGICAL);
 
 function resizeToContent(): void {
@@ -173,6 +180,7 @@ function resizeToContent(): void {
     const HOST_SHELL_PX = 24;
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
+    const stepEl = content.querySelector<HTMLElement>(".ob-body");
     const stripPx = (strip.hidden ? 0 : Math.ceil(strip.getBoundingClientRect().height) + 8) + Math.ceil(requireEl("rule-notes-root").getBoundingClientRect().height);
 
     let fullContent: number;
@@ -180,16 +188,24 @@ function resizeToContent(): void {
       contentEl.style.maxHeight = "";
       fullContent = contentEl.scrollHeight + TEXT_CARD_CHROME_PX + HOST_SHELL_PX + stripPx;
     } else {
-      fullContent = host.scrollHeight + HOST_SHELL_PX;
+      const scrolledAway = stepEl?.classList.contains("ob-scrolls") === true ? stepEl.scrollHeight - stepEl.clientHeight : 0;
+      fullContent = host.scrollHeight + HOST_SHELL_PX + scrolledAway;
     }
 
     const screenH = window.screen.availHeight || window.innerHeight || 800;
-    const h = clampWidgetHeight(fullContent, screenH);
+    const h = clampWidgetHeight(fullContent, screenH, currentMode === "onboarding" ? 1 - ONBOARDING_TOP : undefined);
     background(getCurrentWindow().setSize(new LogicalSize(widgetWidth(), h)), "widget");
 
     if (contentEl !== null && fullContent > h) {
       const scrollArea = h - TEXT_CARD_CHROME_PX - HOST_SHELL_PX - stripPx;
       contentEl.style.maxHeight = `${Math.max(scrollArea, 0)}px`;
+    }
+    if (stepEl !== null) {
+      stepEl.style.maxHeight = fullContent > h ? `${stepEl.scrollHeight - (fullContent - h)}px` : "";
+      const scrolled = stepEl.classList.contains("ob-scrolls");
+      stepEl.classList.toggle("ob-scrolls", fullContent > h);
+      const { activeElement } = document;
+      if (!scrolled && fullContent > h && activeElement !== null && stepEl.contains(activeElement)) activeElement.scrollIntoView({ block: "nearest" });
     }
   });
 }
@@ -317,7 +333,7 @@ background(listen<unknown>(EV_SHOW_APP, (event) => {
       onLayoutChange: resizeToContent,
       screenHeight: () => window.screen.availHeight || window.innerHeight || 800,
       prefersDark: () => isDarkTheme(),
-      cardColors: () => cardColors(color, isDarkTheme()),
+      cardColors: () => cardColors(appearance.color, isDarkTheme()),
     });
     activeApp = app;
     presenceEvent({ type: "content-shown" });
@@ -454,8 +470,13 @@ function completeOnboarding(): void {
   presence.setPref(presencePref);
   background(emit(EV_PRESENCE_PREF, presencePref), "widget");
   const r = onboarding?.result();
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, voiceOff: r.voiceOff, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory }).catch(() => {});
+  if (r?.fill !== undefined) {
+    pickedFill = undefined;
+    wear(setAppearance(localStorage, withWindowsFill(appearance, r.fill)));
+    background(emit(EV_APPEARANCE_PREF, appearance), "widget");
+  }
+  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined || r.fill !== undefined)) {
+    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, voiceOff: r.voiceOff, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory, fill: r.fill }).catch(() => {});
   }
 }
 
@@ -472,7 +493,8 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys, voice, memory } = r.view.settings;
+    const { usage, hotkeys, voice, memory, appearance: stored } = r.view.settings;
+    if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
@@ -503,10 +525,15 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
+    },
+    onFill: (fill) => {
+      if (currentMode !== "onboarding") return;
+      pickedFill = fill;
+      paint();
     },
     onDone: () => {
       if (currentMode !== "onboarding") return;
@@ -533,7 +560,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     if (monitor !== null) {
       const sf = monitor.scaleFactor;
       const x = monitor.workArea.position.x / sf + (monitor.workArea.size.width / sf - ONBOARDING_WIDTH_LOGICAL) / 2;
-      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * 0.18;
+      const y = monitor.workArea.position.y / sf + (monitor.workArea.size.height / sf) * ONBOARDING_TOP;
       await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
     }
   } catch {

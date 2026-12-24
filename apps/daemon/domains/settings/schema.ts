@@ -185,6 +185,10 @@ export const EngineSettingsSchema = z
           .default(null),
       })
       .default({}),
+    tasks: z
+      .object({ mode: z.enum(["manual", "auto"]).catch("manual").default("auto") })
+      .catch({ mode: "manual" })
+      .default({}),
     proactivity: z
       .object({
         remember: Permission.default("armed"),

@@ -10,6 +10,8 @@ import { continueRoute, messageRoute, refusal, stopRoute } from "./control-route
 import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { Gate } from "./gate.js";
+import { allGrants } from "./grants.js";
+import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { LocalSlot } from "./local-slot.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
@@ -26,6 +28,7 @@ export interface TasksDeps {
   home: string;
   dataDir: string;
   mode: () => TaskMode;
+  saveMode: ModeRouteDeps["save"];
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
@@ -112,6 +115,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     routes: {
       routes: {
         "tasks.list": listRoute(view),
+        "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
         "tasks.view": viewRoute(view),
         "tasks.answer": answerRoute({ gate, row, allowTool: deps.allowTool, onAnswered: (id) => runner.wake(id), now }),
         "tasks.stop": stopRoute(control),

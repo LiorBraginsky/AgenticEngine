@@ -44,6 +44,7 @@ function engine(): Tasks {
     home,
     dataDir: data,
     mode: () => mode,
+    saveMode: (next) => ((mode = next), true),
     model: () => client,
     knowsModel: () => false,
     spent: () => ({ usd: 0, unknown: 0 }),

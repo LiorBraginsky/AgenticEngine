@@ -124,7 +124,8 @@ export function startDaemon(
     db: store.rawDb(),
     home: homeDir(),
     dataDir,
-    mode: () => "auto",
+    mode: () => settingsStore.get().tasks.mode,
+    saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { mode } }).ok,
     model: (modelRef, taskId) => {
       try {
         const client = opts.brainModel ?? createRoleModelClient("brain", { env: envWithBrain(env, modelRef) });

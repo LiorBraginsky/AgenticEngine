@@ -48,6 +48,7 @@ beforeEach(() => {
     home: join(dir, "home"),
     dataDir: join(dir, "home/.engine"),
     mode: () => mode,
+    saveMode: () => true,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
       return problem === "connection" ? undefined : client(problem !== "model");
@@ -280,6 +281,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     home: dir,
     dataDir: dir,
     mode: () => mode,
+    saveMode: () => true,
     model: () => undefined,
     knowsModel: () => false,
     spent: () => ({ usd: null, unknown: 0 }),

@@ -181,3 +181,10 @@ test("changedSettingKeys names what changed and never a value or a name the user
   expect(names).toEqual(["endpoints", "hotkeys.voice"]);
   expect(names.join(" ")).not.toContain("my-private-box");
 });
+
+test("a general save does not change how tasks work", async () => {
+  const { settings } = await get();
+  const saved = await put({ ...settings, tasks: { mode: "manual" } });
+  expect(saved.status).toBe(200);
+  expect(new SettingsStore(dataDir).get().tasks.mode).toBe("auto");
+});

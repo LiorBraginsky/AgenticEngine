@@ -43,6 +43,9 @@
   "claudeCode": {
     "folder": null
   },
+  "tasks": {
+    "mode": "auto"
+  },
   "proactivity": {
     "remember": "armed",
     "prepare": "armed",

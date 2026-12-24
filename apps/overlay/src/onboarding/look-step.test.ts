@@ -34,7 +34,7 @@ test("both onboarding orbs change state gently, and the voice fades in and back 
     const levels: number[] = [];
     made.push({ opts, levels });
     return {
-      setState: () => {}, setMood: () => {}, setTheme: () => {}, setReducedMotion: () => {}, wake: () => {}, destroy: () => {},
+      setState: () => {}, setMood: () => {}, setTheme: () => {}, setReducedMotion: () => {}, wake: () => {}, pose: () => ({ at: 0, values: [] }), paint: () => {}, destroy: () => {},
       setLevel: (level) => { levels.push(level); },
     };
   };

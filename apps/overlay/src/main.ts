@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { createCornerOrb, EV_ORB_STATE, ORB_LABEL } from "./palette/corner-orb.js";
+import { createCornerOrb, ORB_LABEL } from "./palette/corner-orb.js";
+import { orbWindowLink } from "./palette/orb-pose.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -114,7 +115,7 @@ const cornerOrb = createCornerOrb({
   raise: async () => { await (await orbWindow())?.setAlwaysOnTop(true); },
   show: async () => { await (await orbWindow())?.show(); },
   hide: async () => { await (await orbWindow())?.hide(); },
-  send: (state, place) => { emitTo(ORB_LABEL, EV_ORB_STATE, { state, place }).catch(() => {}); },
+  ...orbWindowLink(),
   enabled: () => presencePref.mode !== "voice-only",
 });
 
@@ -131,7 +132,6 @@ let palettePresence = initialPresence(Date.now());
 let paletteTick: ReturnType<typeof setInterval> | undefined;
 function paintPalettePresence(): void {
   const view = presenceView(palettePresence, Date.now());
-  cornerOrb.setState(view.state);
   quick?.presence(view);
   palette.setStatus(view.label);
 }

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { defaultColor, type ColorPref, type WindowFill } from "@agentic/contracts";
 import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
-import { PRESETS } from "../appearance/color.js";
+import { PRESETS, swatch } from "../appearance/color.js";
 import { DEFAULT_APPEARANCE, parseAppearance } from "../appearance/prefs.js";
 import { mountColorPicker } from "./color-picker.js";
 import { createSettingsController } from "./controller.js";
@@ -108,6 +108,19 @@ test("a key held on a slider is saved once, when it is let go", () => {
   expect(m.commits.map((c) => c.fills.windows.intensity)).toEqual([0.77]);
 });
 
+test("a slider left with a key still down saves what it shows, and the pointer moves it as before", () => {
+  const m = mount(everywhereIn("Coral"));
+  const intensity = m.slider("Intensity");
+  fire(intensity, "keydown");
+  m.slide("Intensity", 79);
+  m.letGo("Intensity");
+  fire(intensity, "blur");
+  expect(m.commits.map((c) => c.fills.windows.intensity)).toEqual([0.79]);
+  m.slide("Intensity", 40);
+  m.letGo("Intensity");
+  expect(m.commits.map((c) => c.fills.windows.intensity)).toEqual([0.79, 0.4]);
+});
+
 test("a slider brought back to where it was leaves nothing to save", () => {
   const m = mount(everywhereIn("Coral"));
   m.slide("Intensity", 60);
@@ -141,6 +154,17 @@ test("a colour of its own per kind: the first time every kind starts with the on
   expect(m.commits).toHaveLength(1);
   m.preset("Amber").click();
   expect(m.commits[1]!.fills).toEqual({ windows: reef, palette: reef, pill: reef, cards: filled("Amber") });
+});
+
+test("every kind shows its own colour beside its name", () => {
+  const m = mount(CHOSEN_COLOR);
+  const beside = (name: string): string => m.radio("Which windows", name).closest("label")!.querySelector("i")!.style.getPropertyValue("--wc-fill");
+  const { windows, palette, pill, cards } = CHOSEN_COLOR.fills;
+  const names = ["Windows", "Palette", "Voice pill", "Cards"];
+  expect(names.map(beside)).toEqual([windows, palette, pill, cards].map(({ dots }) => swatch(dots)));
+  m.pick(m.radio("Which windows", "Cards"));
+  m.preset("Amber").click();
+  expect(names.map(beside)).toEqual([windows, palette, pill, filled("Amber")].map(({ dots }) => swatch(dots)));
 });
 
 test("the switch changes nothing but itself once a kind has a colour of its own", () => {

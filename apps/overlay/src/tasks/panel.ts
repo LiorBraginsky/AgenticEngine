@@ -226,6 +226,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     keepEqual(article, renderThread({ reply, box, folded, openLink: deps.openLink }));
     keepEqual(extra, [note === undefined ? null : el("p", "tk-said", [note]), choices === undefined ? null : choiceBox(task.id, choices)]);
     if (opening) scroller.replaceChildren(article, extra);
+    keepEqual(footer, [el("span", "tk-note", [stateText(task, now())]), bypassTag(), el("div", "tk-buttons", [...(deps.footButtons?.().map(named) ?? []), ...threadButtons(reply)])]);
     const newCard = card !== undefined && card !== cardShown;
     if (newCard) card.settle();
     cardShown = card;
@@ -236,7 +237,6 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     added = nowAdded;
     cue();
     if (newCard) events.say([card.note, card.title.textContent].filter((s) => s !== undefined).join(" "));
-    keepEqual(footer, [el("span", "tk-note", [stateText(task, now())]), bypassTag(), el("div", "tk-buttons", [...(deps.footButtons?.().map(named) ?? []), ...threadButtons(reply)])]);
     events.painted?.(task);
   }
 

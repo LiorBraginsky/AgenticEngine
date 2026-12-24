@@ -132,3 +132,31 @@ test("when neither the save nor the mode can be confirmed the row claims no mode
   await m.pick("auto");
   expect([m.t.mode, m.chosen(), m.said()]).toStrictEqual(["auto", ["auto"], "Tasks now work without asking in 2 folders you allowed."]);
 });
+
+const buttons = (root: HTMLElement): string[] => [...root.querySelectorAll("button")].map((b) => b.textContent ?? "");
+const push = async (root: HTMLElement, label: string): Promise<void> => {
+  [...root.querySelectorAll("button")].find((b) => b.textContent === label)!.click();
+  await flush();
+};
+
+test("Bypass is saved only after the warning, with a confirmation", async () => {
+  const m = await mounted({ mode: "auto" });
+  await m.pick("bypass");
+  expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[], ["auto"], ["Keep Auto", "Turn on Bypass"]]);
+  expect(m.root.textContent).toContain("without a sandbox and without asking. They can read your keys, change any file and send data anywhere. A program started in Bypass can keep running after you switch back, and could turn Bypass on again.");
+  expect(document.activeElement?.textContent).toBe("Keep Auto");
+  await push(m.root, "Turn on Bypass");
+  expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[["/tasks/mode", { mode: "bypass", confirm: true }]], ["bypass"], []]);
+  await m.pick("auto");
+  expect([m.t.mode, m.chosen()]).toStrictEqual(["auto", ["auto"]]);
+});
+
+test("a no to Bypass, or another choice, takes the warning away and saves no Bypass", async () => {
+  const m = await mounted({ mode: "manual" });
+  await m.pick("bypass");
+  await push(m.root, "Keep Manual");
+  expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[], ["manual"], []]);
+  await m.pick("bypass");
+  await m.pick("auto");
+  expect([m.t.sent, m.chosen(), buttons(m.root)]).toStrictEqual([[["/tasks/mode", { mode: "auto" }]], ["auto"], []]);
+});

@@ -5,6 +5,7 @@ import type { ModelClient, ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
+import { BypassDoor } from "./bypass-door.js";
 import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
@@ -24,6 +25,7 @@ import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
 import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
+import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
@@ -54,6 +56,7 @@ export interface Tasks {
   conversationTurn: () => () => void;
   settingsChanged: () => void;
   connectorRemoved: (id: string) => void;
+  modeChanged: () => void;
   start: () => void;
   stop: () => Promise<void>;
 }
@@ -88,7 +91,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const work = new TaskWork(dataDir.path, () => gitIdentity(home));
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
-  const commands = { store, home, work, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
+  const servers = new TaskServers();
+  const toolFolders = (): string[] => toolFoldersOf(realPath(home) ?? home, dataDir.path);
+  const bypass = new BypassDoor({ mode, home, toolFolders });
+  const commands = { store, home, work, servers, mode, bypass, toolFolders };
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
@@ -123,6 +129,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     model,
     planConsent: deps.planConsent,
     onChange: tell,
+    onEnd: (id) => background(servers.stop(id), "tasks"),
   });
   const cost = (id: string): { usd: number | null; unknownCalls: number } => {
     const { usd, unknown } = deps.spent(id);
@@ -163,6 +170,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       },
       fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
     },
+    modeChanged: () => background(bypass.modeChanged(), "tasks"),
     conversationTurn: () => slot.conversationTurn(),
     settingsChanged: () => runner.planChanged(),
     connectorRemoved: (id) => {
@@ -174,6 +182,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     stop: async () => {
       await runner.close();
+      await servers.stopAll();
       await opening;
     },
   };

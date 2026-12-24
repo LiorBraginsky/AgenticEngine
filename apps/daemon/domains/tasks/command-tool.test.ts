@@ -6,9 +6,11 @@ import { TaskReply, TaskViewReply, type TaskAnswer, type TaskCard, type TaskMode
 import { openDb, openSandbox, serve, type Database, type SandboxOpened } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import { openDoor, unused, type Ran } from "./command-fixtures.js";
-import { commandTool } from "./command-tool.js";
+import { BypassDoor } from "./bypass-door.js";
+import { commandTool, type CommandToolDeps } from "./command-tool.js";
 import { createTasks, type Tasks } from "./feature.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { freePort, TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { TaskStore, type TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -39,14 +41,15 @@ const client: ModelClient = {
 
 function engine(): Tasks {
   return createTasks({
+    ...unused,
     db,
     home,
     dataDir: data,
     mode: () => mode,
+    saveMode: (next) => ((mode = next), true),
     model: () => client,
     knowsModel: () => false,
     spent: () => ({ usd: 0, unknown: 0 }),
-    ...unused,
     openSandbox: () => Promise.resolve(door),
     proactivity: () => ({ offer: () => Promise.resolve({ accepted: false }) }) as never,
   })!;
@@ -122,7 +125,13 @@ async function press(id: string, answer: TaskAnswer): Promise<TaskCard["ask"]> {
   return ask;
 }
 
+const byMode = (): Pick<CommandToolDeps, "mode" | "bypass"> => ({ mode: () => mode, bypass: new BypassDoor({ mode: () => mode, home, toolFolders: () => [] }) });
+
 const sh = (script: string): string[] => ["/bin/sh", "-c", script];
+const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);
+const wait = { argv: sh("touch waiting; while [ ! -e go ]; do sleep 0.05; done"), cwd: "~/demo" };
+const answer = (port: number): Promise<string | undefined> => fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => undefined);
+const untilWaiting = (): Promise<boolean> => until("the next command", () => existsSync(join(demo, "waiting")));
 
 describe("a command in an allowed folder", () => {
   test("runs with its arguments as they are, changes the folder, and its end and words reach the model", async () => {
@@ -218,7 +227,7 @@ describe("a command that does not end well", () => {
     expect(readFileSync(join(demo, "runs"), "utf8")).toBe("run\n");
   });
 
-  test("Engine killed in the middle: the next start stops the left command, tells the model, and does not repeat it", async () => {
+  test.each(["auto", "bypass"])("Engine killed in the middle of a command in %s: the next start, in Auto, stops it, tells the model, and does not repeat it", async (was) => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const input = JSON.stringify({ argv: sh("echo run >> runs; echo $$ > leader; sleep 60 & wait"), cwd: demo });
@@ -232,7 +241,7 @@ describe("a command that does not end well", () => {
 import { createTasks } from ${from("feature.ts")};
 import { openDoor, unused } from ${from("command-fixtures.ts")};
 const [home, dataDir] = process.argv.slice(-2);
-createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => "auto", model: () => undefined, openSandbox: async () => ({ ok: true, sandbox: openDoor() }) }).start();
+createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => ${JSON.stringify(was)}, model: () => undefined, openSandbox: async () => ({ ok: true, sandbox: openDoor() }) }).start();
 `,
     );
     const first = Bun.spawn([process.execPath, script, home, data], { stdout: "ignore", stderr: "inherit" });
@@ -267,13 +276,196 @@ createTasks({ ...unused, db: openDb(home + "/tasks.sqlite"), home, dataDir, mode
   });
 });
 
+describe("a server that keeps running", () => {
+  test("in Manual its card says that it keeps running, and one yes does not cover the same command shown without it", async () => {
+    mode = "manual";
+    const id = begin({ argv: ["/bin/echo", "hi"], cwd: demo, keepRunning: true }, { argv: ["/bin/echo", "hi"], cwd: demo });
+    expect(await press(id, "once")).toStrictEqual({ kind: "command", argv: ["/bin/echo", "hi"], folder: demo, cwd: demo, internet: false, keepRunning: true });
+    await until("the second card", () => store.steps(id).filter((s) => s.kind === "tool").length === 2 && store.task(id)!.status === "waiting");
+    expect(await press(id, "once")).toStrictEqual({ kind: "command", argv: ["/bin/echo", "hi"], folder: demo, cwd: demo, internet: false });
+    await ended(id);
+    expect(ran.length).toBe(2);
+  });
+
+  const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
+  const server = (before = ""): unknown => ({ argv: [process.execPath, "-e", `${before}${page}`], cwd: demo, keepRunning: true });
+  beforeEach(() => {
+    allow(demo);
+  });
+
+  test("the task goes on while it answers, later commands may reach its port, and it ends with the task", async () => {
+    const id = begin(server('console.log("up");'), wait);
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(outputs(id)[0]).toBe(`Running on port ${port}.\nhttp://localhost:${port} answers.\nup\n`);
+    expect(await answer(port)).toBe("hello");
+    expect(ran.map((r) => [r.options.port, r.options.internet])).toStrictEqual([[port, false], [port, false]]);
+    writeFileSync(join(demo, "go"), "");
+    await ended(id);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(port)).toBeUndefined();
+    const { steps } = TaskViewReply.parse(await (await call("tasks.view", id)).json());
+    expect(steps.map((s) => s.notDone)).not.toContain("refused");
+  }, 15_000);
+
+  test("Stop ends it, and so does closing Engine", async () => {
+    const id = begin(server(), wait);
+    await untilWaiting();
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(portIn(outputs(id)[0]!))).toBeUndefined();
+
+    rmSync(join(demo, "waiting"));
+    const later = begin(server(), wait);
+    await untilWaiting();
+    await tasks.stop();
+    expect(await answer(portIn(outputs(later)[0]!))).toBeUndefined();
+  }, 15_000);
+
+  test("Stop before it answers ends it too", async () => {
+    const id = begin({ argv: sh("echo $$ > pid; sleep 60"), cwd: demo, keepRunning: true });
+    const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    await call("tasks.stop", id);
+    await until("the program to end", () => !alive(pid));
+  });
+
+  test("a second one takes the place of the first, and a task has no port of another task", async () => {
+    const id = begin(server(), server(), wait);
+    await untilWaiting();
+    const [first, second] = outputs(id).map(portIn) as [number, number];
+    expect([await answer(first), await answer(second)]).toStrictEqual([undefined, "hello"]);
+    const other = begin({ argv: ["/bin/echo"], cwd: demo });
+    await ended(other);
+    expect(ran.at(-1)!.options.port).toBeUndefined();
+  }, 15_000);
+
+  test("one that ends at once tells how, and leaves nothing", async () => {
+    const id = begin({ argv: sh("echo no such script; exit 4"), cwd: demo, keepRunning: true }, { argv: ["/bin/echo"], cwd: demo });
+    await ended(id);
+    expect(outputs(id)[0]).toBe("Exit code 4.\nno such script\n");
+    expect(ran[1]!.options.port).toBeUndefined();
+    expect(existsSync(join(data, "task-work", id, "3"))).toBe(false);
+  });
+
+  test("one that does not listen on the given port keeps running and says so, silent or not", async () => {
+    const servers = new TaskServers();
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("sleep 60"), cwd: demo, keepRunning: true }) }, 1)!;
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers, ...byMode(), toolFolders: () => [], silentMs: 50, answerMs: 400 });
+    const prepared = tool.prepare(store.step(id, n)!);
+    if ("refused" in prepared) throw new Error(prepared.refused);
+    const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
+    expect(text).toMatch(/^Running on port \d+\.\nNothing answers on this port yet\./);
+    expect(servers.portOf(id)).toBe(portIn(text));
+    await servers.stopAll();
+    expect([servers.portOf(id), existsSync(join(data, "task-work", id, String(n)))]).toStrictEqual([undefined, false]);
+  });
+});
+
+describe("Bypass", () => {
+  test("a command runs as the person, without the sandbox and without a card, and gets no secret of Engine", async () => {
+    process.env["AGENTIC_TEST_SECRET"] = "not for tasks";
+    try {
+      mode = "bypass";
+      door = { ok: false, problem: "not_macos" };
+      const id = begin({ argv: ["/usr/bin/env"], cwd: demo, internet: true });
+      await ended(id);
+      const names = outputs(id)[0]!.split("\n").slice(1, -1).map((line) => line.split("=")[0]);
+      expect(names).toContain("HOME");
+      expect(names.filter((name) => !["USER", "LOGNAME", "SHELL", "TMPDIR", "SSH_AUTH_SOCK", "LANG", "HOME", "PATH", "BUN_OPTIONS"].includes(name!))).toStrictEqual([]);
+      expect(outputs(id)[0]).toContain(`\nHOME=${home}\n`);
+      expect(ran).toStrictEqual([]);
+    } finally {
+      delete process.env["AGENTIC_TEST_SECRET"];
+    }
+  });
+
+  test.each(["manual", "auto"] as const)("in %s a command goes through the sandbox only", async (now) => {
+    mode = now;
+    allow(demo);
+    const id = begin({ argv: ["/bin/echo"], cwd: demo });
+    if (now === "manual") await press(id, "once");
+    await ended(id);
+    expect(ran.length).toBe(1);
+    expect(new BypassDoor({ mode: () => now, home, toolFolders: () => [] }).start(["/bin/echo"], demo)).toStrictEqual({ ok: false, why: "bypass_off" });
+  });
+
+  test("leaving it stops the command and the server that run without the sandbox, and the next command is asked about", async () => {
+    mode = "bypass";
+    const page = 'require("node:http").createServer((_, r) => r.end()).listen(process.env.PORT, "127.0.0.1")';
+    const id = begin(
+      { argv: [process.execPath, "-e", page], cwd: demo, keepRunning: true },
+      { argv: sh("echo $$ > pid; sleep 60 & wait"), cwd: demo },
+      { argv: ["/bin/echo"], cwd: demo },
+    );
+    const pid = await until("the command", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
+    expect(readdirSync(join(data, "task-work", id)).sort()).toStrictEqual(["3", "5"]);
+    mode = "auto";
+    tasks.modeChanged();
+    expect((await cardOf(id)).ask).toStrictEqual({ kind: "folder", path: demo, cloud: false });
+    expect(alive(pid)).toBe(false);
+    await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
+    expect(ran).toStrictEqual([]);
+  }, 15_000);
+
+  test("a no to a later message does not end the work of the message allowed before it, and the server ends with that work", async () => {
+    mode = "bypass";
+    const id = begin();
+    await ended(id);
+    const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
+    calls = [{ argv: [process.execPath, "-e", page], cwd: demo, keepRunning: true }, wait];
+    const turn = { model: client, untrustedSeen: true, onlyOwnWords: false, said: "", used: new Set<string>(), threadId: "th" };
+    const say = (text: string): unknown => tasks.tools.call("task_message", { task: id, text }, turn);
+    await say("from a page");
+    await press(id, "once");
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(await answer(port)).toBe("hello");
+    await say("from another page");
+    writeFileSync(join(demo, "go"), "");
+    calls = [{ argv: ["/bin/echo", "still at work"], cwd: demo }];
+    await press(id, "deny");
+    await ended(id);
+    expect(outputs(id).at(-1)).toBe("Exit code 0.\nstill at work\n");
+    await until("the server to end", () => readdirSync(join(data, "task-work", id)).length === 0);
+    expect(await answer(port)).toBeUndefined();
+  }, 15_000);
+
+  test("a change between the decision and the start runs nothing, in either direction", async () => {
+    allow(demo);
+    const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
+    for (const [from, to] of [["bypass", "auto"], ["auto", "bypass"]] as const) {
+      const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: from, input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
+      const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
+      mode = from;
+      const prepared = tool.prepare(store.step(id, n)!);
+      if ("refused" in prepared) throw new Error(prepared.refused);
+      mode = to;
+      const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
+      expect(text).toStartWith("The person changed how tasks work just now");
+    }
+    expect([ran, existsSync(join(demo, "ran"))]).toStrictEqual([[], false]);
+  });
+});
+
+test("a server gets a port where nothing answers, and still gets one when a proxy answers for every port", async () => {
+  const other = serve({ port: 0, fetch: () => new Response("other") });
+  try {
+    const picks = [other.port!, 1];
+    expect(await freePort(() => Promise.resolve(picks.shift()!))).toBe(1);
+    expect(await freePort(() => Promise.resolve(other.port!))).toBe(other.port!);
+  } finally {
+    await other.stop(true);
+  }
+});
+
 describe("the tool alone", () => {
   const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000): Promise<string> => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
     const step: TaskStep = store.step(id, n)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [], silentMs });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [], silentMs });
     const prepared = tool.prepare(step);
     if ("refused" in prepared) return prepared.refused;
     return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
@@ -300,7 +492,7 @@ describe("the tool alone", () => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), toolFolders: () => [] });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
     const prepared = tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };
@@ -386,5 +578,18 @@ describe.if(process.platform === "darwin")("under the real sandbox of this Mac",
     const pid = await until("the program", () => existsSync(join(demo, "pid")) && Number(readFileSync(join(demo, "pid"), "utf8")));
     expect((await call("tasks.stop", id)).status).toBe(200);
     await until("the program to end", () => !alive(pid));
+  }, 30_000);
+
+  test("a server that keeps running answers on its port, and Stop ends it", async () => {
+    const page = `$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ENV{PORT}, Listen => 5, ReuseAddr => 1) or die "closed";
+while ($c = $s->accept) { <$c>; print $c "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nConnection: close\\r\\n\\r\\nhello"; close $c }`;
+    const id = begin({ argv: ["/usr/bin/perl", "-MIO::Socket::INET", "-e", page], cwd: demo, keepRunning: true }, wait);
+    await untilWaiting();
+    const port = portIn(outputs(id)[0]!);
+    expect(outputs(id)[0]).toContain(`http://localhost:${port} answers.`);
+    expect(await answer(port)).toBe("hello");
+    expect((await call("tasks.stop", id)).status).toBe(200);
+    await until("its folder to go", () => !existsSync(join(data, "task-work", id, "3")));
+    expect(await answer(port)).toBeUndefined();
   }, 30_000);
 });

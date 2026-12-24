@@ -26,6 +26,7 @@ let mode: TaskMode;
 let tasks: Tasks;
 let requests: ModelRequest[];
 let offers: string[];
+let actions: unknown[];
 let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
@@ -50,6 +51,7 @@ beforeEach(() => {
   mode = "auto";
   requests = [];
   offers = [];
+  actions = [];
   models = [];
   rules = [];
   problem = undefined;
@@ -75,7 +77,8 @@ beforeEach(() => {
     toolSupport: () => Promise.resolve("no"),
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     proactivity: () => ({
-      offer: ({ trigger, text }) => {
+      offer: ({ trigger, text, action }) => {
+        actions.push(action);
         offers.push(`${trigger.kind}/${trigger.label}: ${text}`);
         return Promise.resolve({ delivered: "card", reason: "" });
       },
@@ -258,17 +261,37 @@ test("an unknown task gets the list of recent ones", async () => {
   expect((await use("task_message", { task: "Other", text: "x" })).recent).toBeDefined();
 });
 
-test("the prompt names up to 10 open tasks, oldest first, and is empty without them", async () => {
+test("the prompt names up to 10 open tasks, oldest first, and is empty before the first task", async () => {
   expect(tasks.tools.promptSection!("th", true)).toBe("");
-  answer = () => "ready";
-  await ended(await begin("Finished"));
-  expect(tasks.tools.promptSection!("th", true)).toBe("");
-  answer = undefined;
   for (let i = 0; i < 12; i++) db.query("UPDATE tasks SET created_at = ?1, updated_at = ?1 WHERE id = ?2").run(100 + i, await begin(`Task "${i}"\n# Rules`));
   const lines = tasks.tools.promptSection!("th", true).split("\n");
   expect(lines[0]).toBe("# Open background tasks");
   expect(lines).toHaveLength(12);
   expect(lines[2]).toMatch(/^- \[[0-9a-f]{8}\] "Task \\"2\\"\\n# Rules": working$/);
+});
+
+test("the prompt tells the conversation which tasks ended in the last day, without their results", async () => {
+  answer = () => "secret of the page";
+  const done = await begin("Finished");
+  await ended(done);
+  const old = await begin("Long ago");
+  await ended(old);
+  db.query("UPDATE tasks SET ended_at = 1 WHERE id = ?").run(old);
+  answer = undefined;
+  const stopped = await begin("Dropped");
+  await use("task_stop", { task: stopped });
+  const section = tasks.tools.promptSection!("th", true);
+  expect(section).toContain(`- [${done.slice(0, 8)}] "Finished": done`);
+  expect(section).toContain("task_read");
+  expect(tasks.tools.promptSection!("th", false)).not.toContain("task_read");
+  for (const absent of ["Long ago", "Dropped", "secret of the page", "# Open background tasks"]) expect(section).not.toContain(absent);
+});
+
+test("the notice about a task leads to that task", async () => {
+  answer = () => "ready";
+  const id = await begin();
+  await ended(id);
+  expect(actions).toStrictEqual([{ kind: "open_task", taskId: id }]);
 });
 
 test("the person can stop, continue with another AI and write to a task", async () => {

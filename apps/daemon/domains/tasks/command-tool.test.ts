@@ -359,12 +359,12 @@ describe("a server that keeps running", () => {
   });
 });
 
-test("a port where another program answers is not given to a server", async () => {
+test("a server gets a port where nothing answers, and still gets one when a proxy answers for every port", async () => {
   const other = serve({ port: 0, fetch: () => new Response("other") });
   try {
     const picks = [other.port!, 1];
     expect(await freePort(() => Promise.resolve(picks.shift()!))).toBe(1);
-    expect(await freePort(() => Promise.resolve(other.port!))).toBeUndefined();
+    expect(await freePort(() => Promise.resolve(other.port!))).toBe(other.port!);
   } finally {
     await other.stop(true);
   }

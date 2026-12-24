@@ -18,7 +18,7 @@ const contentOf = (req: ModelRequest): string => {
   return m.role === "user" ? m.content : "";
 };
 
-type Reply = string | { text: string; stop: "max_tokens" } | { error: "unavailable" | "bad_request" };
+type Reply = string | { text: string; stop: "max_tokens" } | { error: "unavailable" | "bad_request" | "too_long" };
 
 function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortSignal) => Reply | Promise<Reply>; since?: number; endedTasks?: DayRecordsOptions["endedTasks"] } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "day-records-"));
@@ -272,7 +272,7 @@ describe("what the model answers", () => {
   });
 
   test("a request the model refuses is sent again shorter", async () => {
-    const w = setup({ reply: (req) => (contentOf(req).length > 6_000 ? { error: "bad_request" } : "1| fits") });
+    const w = setup({ reply: (req) => (contentOf(req).length > 6_000 ? { error: "too_long" } : "1| fits") });
     for (let i = 0; i < 40; i++) w.say(`2026-12-02T09:${String(i).padStart(2, "0")}:00Z`, "long ".repeat(400));
     w.world.now = at("2026-12-03T09:00:00Z");
     await w.worker.kick();

@@ -1,7 +1,7 @@
 export const AUTH_LEVELS = ["token", "oauth-state", "socket", "socket-local"] as const;
 export type AuthLevel = (typeof AUTH_LEVELS)[number];
 
-export const SURFACE_IDS = ["connectors", "memory", "rituals", "settings", "proactive", "socket"] as const;
+export const SURFACE_IDS = ["connectors", "memory", "rituals", "settings", "proactive", "tasks", "socket"] as const;
 export type SurfaceId = (typeof SURFACE_IDS)[number];
 export type HttpSurfaceId = Exclude<SurfaceId, "socket">;
 
@@ -16,6 +16,8 @@ interface RouteSpecBase {
   readonly path: string;
   readonly params?: Readonly<Record<string, string>>;
 }
+
+const UUID_PARAM = { id: "[0-9a-f-]{36}" } as const;
 
 export const OAUTH_STATE_ROUTE_ID = "connectors.oauth-callback";
 
@@ -78,6 +80,13 @@ export const HTTP_ROUTES = [
   { id: "proactive.restore", surface: "proactive", method: "POST", path: "/proactive/restore", auth: "token" },
   { id: "proactive.offer", surface: "proactive", method: "POST", path: "/proactive/offer", auth: "token" },
 
+  { id: "tasks.list", surface: "tasks", method: "GET", path: "/tasks", auth: "token" },
+  { id: "tasks.view", surface: "tasks", method: "GET", path: "/tasks/:id", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.answer", surface: "tasks", method: "POST", path: "/tasks/:id/answer", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.stop", surface: "tasks", method: "POST", path: "/tasks/:id/stop", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.continue", surface: "tasks", method: "POST", path: "/tasks/:id/continue", params: UUID_PARAM, auth: "token" },
+  { id: "tasks.message", surface: "tasks", method: "POST", path: "/tasks/:id/message", params: UUID_PARAM, auth: "token" },
+
   { id: "socket.main", surface: "socket", method: "GET", path: "/", auth: "socket" },
   { id: "socket.voice", surface: "socket", method: "GET", path: "/voice", auth: "socket" },
   { id: "socket.bridge", surface: "socket", method: "GET", path: "/bridge", auth: "socket-local", feature: "external-agents" },
@@ -104,7 +113,7 @@ export interface SurfacePolicy {
   readonly claims?: { readonly exact: readonly string[]; readonly prefixes: readonly string[] };
   readonly cors: boolean;
   readonly preflight: { readonly methods: string; readonly headers: string } | null;
-  readonly refusals: { readonly host: Refusal; readonly origin: Refusal; readonly token: Refusal };
+  readonly refusals: { readonly host: Refusal; readonly origin: Refusal; readonly token: Refusal; readonly off?: Refusal };
   readonly refusalLog?: { readonly line: string; readonly detail: "path" | "origin"; readonly routes?: readonly RouteId[] };
   readonly quirks: SurfaceQuirks;
 }
@@ -157,6 +166,13 @@ const SURFACE_POLICIES = {
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
     quirks: {},
   },
+  tasks: {
+    claims: { exact: ["/tasks"], prefixes: ["/tasks/"] },
+    cors: true,
+    preflight: { methods: "GET, POST, OPTIONS", headers: CORS_HEADERS },
+    refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED, off: { status: 404, json: { error: "not_found" } } },
+    quirks: {},
+  },
   socket: {
     claims: { exact: [], prefixes: ["/"] },
     cors: false,
@@ -169,7 +185,11 @@ const SURFACE_POLICIES = {
 
 export const SURFACES: SurfacePolicies = SURFACE_POLICIES;
 
-export const CLAIM_ORDER: readonly SurfaceId[] = ["connectors", "memory", "rituals", "settings", "proactive", "socket"];
+export type SwitchableSurfaceId = {
+  [S in HttpSurfaceId]: (typeof SURFACE_POLICIES)[S]["refusals"] extends { readonly off: Refusal } ? S : never;
+}[HttpSurfaceId];
+
+export const CLAIM_ORDER: readonly SurfaceId[] = ["connectors", "memory", "rituals", "settings", "proactive", "tasks", "socket"];
 
 function deepFreeze(value: unknown): void {
   if (typeof value !== "object" || value === null) return;

@@ -33,9 +33,19 @@ function priceAt(key: string, at: number): ModelPrice | undefined {
 
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
+export type ModelBilling = "metered" | "plan" | "local";
+
+export function billingOf(ref: ModelRef): ModelBilling {
+  if (ref.local) return "local";
+  return PLAN_BILLED.has(ref.provider) ? "plan" : "metered";
+}
+
 export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.now()): number | null {
-  if (ref.local) return 0;
-  if (PLAN_BILLED.has(ref.provider)) return null;
+  const billing = billingOf(ref);
+  if (billing === "local") return 0;
+  if (billing === "plan") return null;
+  if (usage.chargedUsd !== undefined) return usage.chargedUsd;
+  if (usage.searchUsd === null) return null;
   const price = priceAt(`${ref.provider}:${ref.model}`, at);
   if (!price) return null;
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usage;
@@ -45,7 +55,8 @@ export function estimateUsd(ref: ModelRef, usage: ModelUsage, at: number = Date.
       outputTokens * price.output +
       cacheReadTokens * price.cacheRead +
       cacheWriteTokens * price.cacheWrite) /
-    1_000_000;
+      1_000_000 +
+    (usage.searchUsd ?? 0);
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
@@ -80,6 +91,8 @@ export function withCostRecording(
   return {
     ref: client.ref,
     capabilities: client.capabilities,
+    ...(client.webSearch ? { webSearch: true } : {}),
+    ...(client.taskRefusal ? { taskRefusal: client.taskRefusal } : {}),
     async *stream(req, signal) {
       const started = now();
       let usage: ModelUsage = UNKNOWN_USAGE;
@@ -101,7 +114,7 @@ export function withCostRecording(
           ...(client.ref.endpoint ? { endpoint: client.ref.endpoint } : {}),
           ...usage,
           estUsd: estimateUsd(client.ref, usage, started),
-          ...(PLAN_BILLED.has(client.ref.provider) ? { billing: "plan" as const } : {}),
+          ...(billingOf(client.ref) === "plan" ? { billing: "plan" as const } : {}),
           latencyMs: now() - started,
           ok,
         });

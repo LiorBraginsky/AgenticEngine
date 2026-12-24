@@ -66,10 +66,24 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.unmute": { path: "/proactive/unmute", body: {} },
   "proactive.restore": { path: "/proactive/restore", body: {} },
   "proactive.offer": { path: "/proactive/offer", body: {} },
+  "tasks.list": { path: "/tasks" },
+  "tasks.view": { path: () => `/tasks/${someId()}` },
+  "tasks.answer": { path: () => `/tasks/${someId()}/answer`, body: {} },
+  "tasks.stop": { path: () => `/tasks/${someId()}/stop`, body: {} },
+  "tasks.continue": { path: () => `/tasks/${someId()}/continue`, body: {} },
+  "tasks.message": { path: () => `/tasks/${someId()}/message`, body: {} },
 };
+
+const TASKS_OFF = "no build binds the tasks surface yet, so every tasks route answers the surface's off refusal";
 
 const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
   "rituals.run-skip": "skip looks the run up first; runs are made only by the scheduler, at a ritual's time on the real clock",
+  "tasks.list": TASKS_OFF,
+  "tasks.view": TASKS_OFF,
+  "tasks.answer": TASKS_OFF,
+  "tasks.stop": TASKS_OFF,
+  "tasks.continue": TASKS_OFF,
+  "tasks.message": TASKS_OFF,
   ...(process.platform === "darwin"
     ? {}
     : { "settings.key": "the key setter exists on macOS only; elsewhere the route and its other methods both answer 404 first" }),
@@ -80,6 +94,7 @@ const UNKNOWN_PATH: Partial<Record<Route["surface"], string>> = {
   memory: "/memory/no-such-path",
   rituals: "/rituals/no/such/path",
   proactive: "/proactive/no-such-path",
+  tasks: "/tasks/no-such-path",
 };
 
 const METHODS: HttpMethod[] = ["PUT", "DELETE", "PATCH", "GET", "POST"];

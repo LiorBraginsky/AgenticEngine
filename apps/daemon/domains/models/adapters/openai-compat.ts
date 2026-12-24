@@ -1,11 +1,14 @@
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createOpenAICompatible, type MetadataExtractor } from "@ai-sdk/openai-compatible";
+import { z } from "zod";
 import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
 import type { ModelClient, ModelErrorKind, ModelRef } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, type AiSdkVendor } from "./ai-sdk-client.js";
 import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
+import { limitError, type LimitRules } from "./limit-errors.js";
 import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import type { VendorSearch } from "./web-search.js";
 
 export interface OpenAICompatClientOptions {
   stall?: StallWatchOptions;
@@ -31,7 +34,86 @@ const PROFILES: Readonly<Record<EndpointProfile, Profile>> = {
   generic: { forcedFinal: "tool_choice", stripTaggedBlocks: false },
 };
 
+// https://openrouter.ai/docs/api/reference/errors-and-debugging
+// https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp
+const LIMITS: LimitRules = {
+  tooLong: {
+    codes: ["context_length_exceeded", "token_limit_exceeded", "exceed_context_size_error"],
+    message: /maximum context length|context size has been exceeded/i,
+  },
+  noCredit: {
+    codes: ["insufficient_quota", "payment_required", "openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"],
+  },
+  temporary: ["openrouter_in_flight_budget"],
+};
+
+const ChargedUsage = z.object({
+  cost: z.number().nonnegative(),
+  is_byok: z.boolean().optional(),
+  cost_details: z.object({ upstream_inference_cost: z.number().nonnegative().nullish() }).nullish(),
+});
+
+// https://openrouter.ai/docs/cookbook/administration/usage-accounting
+function chargedByOpenRouter(rawUsage: unknown): number | undefined {
+  const parsed = ChargedUsage.safeParse(rawUsage);
+  if (!parsed.success) return undefined;
+  const { cost, is_byok: ownKey, cost_details: details } = parsed.data;
+  if (!ownKey) return cost;
+  const upstream = details?.upstream_inference_cost;
+  return typeof upstream === "number" ? cost + upstream : undefined;
+}
+
+const CitationChunk = z.object({ choices: z.array(z.object({ delta: z.object({ annotations: z.array(z.unknown()) }) })) });
+const UrlCitation = z.object({ type: z.literal("url_citation"), url_citation: z.object({ url: z.string(), title: z.string().nullish() }) });
+const SearchUsage = z.object({ server_tool_use_details: z.object({ web_search_requests: z.number().int().nonnegative() }) });
+const FoundSources = z.object({ webSearch: z.object({ sources: z.array(z.object({ url: z.string(), title: z.string().optional() })) }) });
+
+const openRouterSources: MetadataExtractor = {
+  extractMetadata: async () => undefined,
+  createStreamExtractor() {
+    const sources: Array<{ url: string; title?: string }> = [];
+    return {
+      processChunk(chunk) {
+        const parsed = CitationChunk.safeParse(chunk);
+        for (const annotation of parsed.success ? parsed.data.choices.flatMap((c) => c.delta.annotations) : []) {
+          const citation = UrlCitation.safeParse(annotation);
+          if (!citation.success) continue;
+          const { url, title } = citation.data.url_citation;
+          sources.push({ url, ...(title ? { title } : {}) });
+        }
+      },
+      buildMetadata: () => (sources.length > 0 ? { webSearch: { sources } } : undefined),
+    };
+  },
+};
+
+// https://openrouter.ai/terms (5.1: the terms of the model's own provider apply)
+const SEARCH_TERMS_ALLOW = /^(anthropic|openai)\//;
+
+const OPENROUTER_HOST = /(^|\.)openrouter\.ai\.?$/;
+const ALWAYS_SEARCHES = /:online(:|$)/i;
+const ONLINE_REFUSED =
+  "tasks can't use a model with \":online\": it searches the web in every request and may use another company's search. Choose the model without \":online\".";
+
+// https://openrouter.ai/docs/guides/features/plugins/web-search
+function openRouterSearch(optionsKey: string): VendorSearch {
+  return {
+    providerOptions: { [optionsKey]: { plugins: [{ id: "web", engine: "native" }] } },
+    report({ usage, metadata }) {
+      const counted = SearchUsage.safeParse(usage);
+      const found = FoundSources.safeParse(metadata);
+      return {
+        searches: counted.success ? counted.data.server_tool_use_details.web_search_requests : null,
+        usd: null,
+        ...(found.success ? { sources: found.data.webSearch.sources } : {}),
+      };
+    },
+  };
+}
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
+  const limit = limitError(err, LIMITS);
+  if (limit) return limit;
   const status = errorStatus(err);
   const kind = kindForStatus(status);
   if (kind === "auth") return { kind, detail: `invalid/missing API key for endpoint "${endpoint.name}"` };
@@ -56,6 +138,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
   const profile = PROFILES[endpoint.profile];
   const providerName = `compat-${endpoint.name}`;
   const optionsKey = providerName.replace(/[_-]([a-z])/g, (_m, c: string) => c.toUpperCase());
+  const openRouter = OPENROUTER_HOST.test(new URL(endpoint.baseUrl).hostname);
   let cached: { key: string | undefined; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
 
   function resolveKey(): { ok: true; key: string | undefined } | { ok: false; detail: string } {
@@ -71,6 +154,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
+    ...(openRouter ? { chargedUsd: chargedByOpenRouter } : {}),
+    ...(openRouter && SEARCH_TERMS_ALLOW.test(opts.ref.model) ? { search: openRouterSearch(optionsKey) } : {}),
+    ...(openRouter && ALWAYS_SEARCHES.test(opts.ref.model) ? { taskRefusal: ONLINE_REFUSED } : {}),
     onKeyRefused: () => {
       if (opts.secret !== null) forgetResolved(opts.secret, opts.resolverOpts);
     },
@@ -89,6 +175,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             name: providerName,
             baseURL: endpoint.baseUrl,
             includeUsage: true,
+            ...(openRouter ? { metadataExtractor: openRouterSources } : {}),
             ...(key.key ? { apiKey: key.key } : {}),
             fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall))),
           }),
@@ -98,5 +185,5 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     },
   });
   if (!profile.stripTaggedBlocks) return inner;
-  return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
+  return { ...inner, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

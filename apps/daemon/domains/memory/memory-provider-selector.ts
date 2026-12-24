@@ -3,7 +3,7 @@ import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import type { ResolveOpts } from "../secrets/index.js";
-import { createRoleBaseClient, roleCredential, roleIsSet, roleTarget, withCostRecording, type ModelClient, type ModelRole, type RoleCredential } from "../models/index.js";
+import { createRoleBaseClient, roleCredential, roleIsSet, roleTarget, type ModelClient, type ModelLedger, type ModelRole, type RoleCredential, withCostRecording } from "../models/index.js";
 
 const REGISTRY = new Map<string, MemoryProvider>([["dumb-tail", new DumbTailProvider()]]);
 
@@ -11,6 +11,7 @@ export interface BuildMemoryProviderOpts {
   resolveKey?: () => RoleCredential;
   env?: Record<string, string | undefined>;
   fetch?: typeof globalThis.fetch;
+  ledger?: ModelLedger;
 }
 
 export function resolveMemoryRoleKey(env?: Record<string, string | undefined>, opts?: ResolveOpts): RoleCredential {
@@ -41,7 +42,7 @@ export function buildMemoryProvider(opts?: BuildMemoryProviderOpts): MemoryProvi
   if (id !== "smart") console.error(`[memory] Unknown MEMORY_PROVIDER="${id}"; using the smart distiller`);
   const env = opts?.env;
   const picked = distillConnection(env ?? hostEnv(), opts?.resolveKey ?? (() => resolveMemoryRoleKey(env)));
-  return new SmartDistillerProvider({ ...picked, ...(env ? { env } : {}), ...(opts?.fetch ? { fetch: opts.fetch } : {}) });
+  return new SmartDistillerProvider({ ...picked, ...(env ? { env } : {}), ...(opts?.fetch ? { fetch: opts.fetch } : {}), ...(opts?.ledger ? { ledger: opts.ledger } : {}) });
 }
 
 export function createSummaryModel(env: Record<string, string | undefined>): ModelClient {

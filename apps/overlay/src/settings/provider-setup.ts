@@ -36,29 +36,37 @@ export interface SetupOption {
   disabled: boolean;
   inUse: boolean;
   logo?: string;
+  ways?: readonly SetupWay[];
 }
+
+export type SetupWay = Omit<SetupOption, "logo" | "ways">;
 
 const OPTION_TEXT: Record<string, { name: string; note: string }> = {
   local: { name: "On this Mac", note: "Free · private" },
-  chatgpt: { name: "ChatGPT", note: "Your subscription" },
+  chatgpt: { name: "ChatGPT", note: "Subscription or API key" },
   anthropic: { name: "Claude", note: "API key" },
-  openai: { name: "OpenAI", note: "API key" },
   custom: { name: "Other…", note: "Any OpenAI-compatible server" },
 };
 
 export function setupOptions(view: SettingsView | null): SetupOption[] {
   const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
+  const keyed = (choice: SetupChoice): ProviderEntry | undefined => view?.catalog.providers.find((p) => p.keyProvider === choice);
   const current = usedChoice(view);
-  const fixed = FIXED_CHOICES.map((choice) => {
-    const soon = choice === "chatgpt" && (!signIn || signIn.comingSoon === true);
-    const text = OPTION_TEXT[choice];
-    const logo = (choice === "chatgpt" ? signIn : view?.catalog.providers.find((p) => p.keyProvider === choice))?.logo;
-    return { choice, name: text?.name ?? choice, note: soon ? "Soon" : (text?.note ?? ""), disabled: soon, inUse: current === choice, ...(logo !== undefined ? { logo } : {}) };
+  const soon = !signIn || signIn.comingSoon === true;
+  const ways: SetupWay[] = [
+    { choice: "chatgpt", name: "Subscription", note: soon ? "Soon" : "Sign in with your ChatGPT plan", disabled: soon, inUse: current === "chatgpt" },
+    { choice: "openai", name: "API key", note: "Pay per use with a key from OpenAI", disabled: false, inUse: current === "openai" },
+  ];
+  const fixed = (choice: SetupChoice, logo?: string, inside?: readonly SetupWay[]): SetupOption => ({
+    choice, name: OPTION_TEXT[choice]?.name ?? choice, note: OPTION_TEXT[choice]?.note ?? "", disabled: false,
+    inUse: inside?.some((w) => w.inUse) ?? current === choice, ...(logo !== undefined ? { logo } : {}), ...(inside !== undefined ? { ways: inside } : {}),
   });
   const more = otherKeyProviders(view).map((p) => ({ choice: p.keyProvider, name: p.name ?? p.label, note: "API key", disabled: false, inUse: current === p.keyProvider, ...(p.logo !== undefined ? { logo: p.logo } : {}) }));
-  const other = OPTION_TEXT[CUSTOM_ENDPOINT];
-  const custom = { choice: CUSTOM_ENDPOINT, name: other?.name ?? CUSTOM_ENDPOINT, note: other?.note ?? "", disabled: false, inUse: current === CUSTOM_ENDPOINT };
-  return [...fixed, ...more, custom];
+  return [fixed("anthropic", keyed("anthropic")?.logo), fixed("chatgpt", signIn?.logo ?? keyed("openai")?.logo, ways), ...more, fixed("local"), fixed(CUSTOM_ENDPOINT)];
+}
+
+export function optionFor(view: SettingsView | null, choice: SetupChoice | null | undefined): SetupOption | undefined {
+  return setupOptions(view).find((o) => o.choice === choice || o.ways?.some((w) => w.choice === choice) === true);
 }
 
 function usedChoice(view: SettingsView | null): SetupChoice | null {
@@ -67,17 +75,18 @@ function usedChoice(view: SettingsView | null): SetupChoice | null {
   return view.status.keys.some((k) => k.provider === current && k.state === "missing") ? null : current;
 }
 
-const FIXED_CHOICES = ["local", "chatgpt", "anthropic", "openai"] as const;
+const FIXED_CHOICES: readonly string[] = ["local", "chatgpt", "anthropic", "openai"];
 
 function otherKeyProviders(view: SettingsView | null): (ProviderEntry & { keyProvider: string })[] {
   return (view?.catalog.providers ?? []).filter(
     (p): p is ProviderEntry & { keyProvider: string } =>
-      p.connection === "api-key" && p.keyProvider !== undefined && p.comingSoon !== true && !(FIXED_CHOICES as readonly string[]).includes(p.keyProvider),
+      p.connection === "api-key" && p.keyProvider !== undefined && p.comingSoon !== true && !FIXED_CHOICES.includes(p.keyProvider),
   );
 }
 
 export interface ProviderSetup {
   reset(): void;
+  back(): boolean;
   open(choice: SetupChoice): boolean;
   screen(): ScreenKind;
   submit(): boolean;
@@ -117,12 +126,9 @@ function chevron(on: boolean): SVGSVGElement {
   return i;
 }
 
-function choiceKey(c: SetupChoice | null): string | null {
-  return c === "chatgpt" ? "sign-in" : c;
-}
-
 type Screen =
   | { kind: "choose" }
+  | { kind: "ways"; choice: SetupChoice }
   | { kind: "local-checking" }
   | { kind: "local"; found: LocalFound[]; error?: string; selected?: string }
   | { kind: "key"; vendor: string; error?: string; replace?: boolean }
@@ -147,7 +153,7 @@ export function rolesFor(choice: SetupChoice, providers: readonly ProviderEntry[
 }
 
 const modelOn = (ref: string | null | undefined, server: string): string => (ref?.startsWith("openai-compat:") === true && ref.endsWith(`@${server}`) ? ref.slice(14, ref.lastIndexOf("@")) : "");
-const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "OpenAI", chatgpt: "ChatGPT (your plan)", custom: "your server" };
+const VENDOR_LABEL: Record<string, string> = { anthropic: "Claude (Anthropic)", openai: "ChatGPT", chatgpt: "ChatGPT (your plan)", custom: "your server" };
 const KEY_HINT: Record<string, string> = {
   anthropic: "Create a key at console.anthropic.com → API keys. It is stored in your macOS Keychain, never in a file.",
   openai: "Create a key at platform.openai.com → API keys. It is stored in your macOS Keychain, never in a file.",
@@ -161,6 +167,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   let busy = false;
   let engineModels: EngineModelsPanel | null = null;
   let main: (() => void) | null = null;
+  let inside: SetupChoice | null = null;
   const names = new Map<string, string>();
   const setView = (v: SettingsView): void => {
     view = v;
@@ -169,6 +176,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   const go = (s: Screen): void => {
     if (destroyed) return;
+    if (s.kind === "choose" || s.kind === "done") inside = null;
+    else if (s.kind === "ways") inside = s.choice;
     screen = s;
     draw();
   };
@@ -189,7 +198,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     busy = false;
     deps.onScreen?.();
   };
-  const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go({ kind: "choose" }), "secondary"));
+  const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go(inside !== null && screen.kind !== "ways" ? { kind: "ways", choice: inside } : { kind: "choose" }), "secondary"));
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
   async function apply(choice: SetupChoice, localModel?: string, localServer?: string, tools?: boolean): Promise<void> {
@@ -358,42 +367,37 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     await apply(CUSTOM_ENDPOINT, form.model, undefined, form.tools);
   }
 
-  function chooseScreen(): Node[] {
-    const signIn = view?.catalog.providers.find((p) => p.connection === "sign-in");
-    const current = usedChoice(view);
-    const opt = (key: string, title: string, blurb: string, onClick: () => void, disabled = false): HTMLElement => {
-      const on = choiceKey(current) === key;
-      const b = h("button", { className: "qs-choice", attrs: { type: "button", "data-choice": key } }, [
+  function choices(list: readonly SetupWay[]): HTMLElement {
+    return h("div", { className: "qs-choices" }, list.map((o) => {
+      const b = h("button", { className: "qs-choice", attrs: { type: "button", "data-choice": o.choice } }, [
         h("span", { className: "qs-choice-text" }, [
-          h("span", { className: "qs-choice-title", text: title }),
-          h("span", { className: "hint", text: blurb }),
+          h("span", { className: "qs-choice-title", text: o.name }),
+          h("span", { className: "hint", text: o.note }),
         ]),
-        on ? h("span", { className: "qs-choice-now", text: "In use" }) : null,
-        chevron(on),
+        o.inUse ? h("span", { className: "qs-choice-now", text: "In use" }) : null,
+        chevron(o.inUse),
       ]);
-      if (on) b.setAttribute("aria-current", "true");
-      b.disabled = disabled;
-      b.addEventListener("click", onClick);
+      if (o.inUse) b.setAttribute("aria-current", "true");
+      b.disabled = o.disabled;
+      b.addEventListener("click", () => enter(o.choice, screen.kind === "ways"));
       return b;
-    };
-    return [
-      h("div", { className: "qs-choices" }, [
-        opt("local", "On this Mac", "Free and private. Uses the models of a model app on this Mac.", () => background(checkLocal(), "settings/provider-setup")),
-        opt("anthropic", "Claude (API key)", "Best answers. Pay per use with your Anthropic key.", () => go({ kind: "key", vendor: "anthropic" })),
-        opt("openai", "OpenAI (API key)", "Pay per use with your OpenAI key.", () => go({ kind: "key", vendor: "openai" })),
-        ...otherKeyProviders(view).map((p) =>
-          opt(p.keyProvider, `${p.name ?? p.label} (API key)`, "Pay per use with your own key.", () => go({ kind: "key", vendor: p.keyProvider })),
-        ),
-        opt(
-          "sign-in",
-          signIn?.label ?? "Sign in with ChatGPT (your plan)",
-          signIn && !signIn.comingSoon ? "Uses your ChatGPT subscription; no API key." : "Coming soon.",
-          () => go({ kind: "sign-in" }),
-          !signIn || signIn.comingSoon === true,
-        ),
-        opt(CUSTOM_ENDPOINT, "Another server", "Any OpenAI-compatible server, on this Mac or online.", () => go({ kind: "custom" })),
-      ]),
-    ];
+    }));
+  }
+
+  function enter(choice: SetupChoice, way: boolean): boolean {
+    const option = optionFor(view, choice);
+    const found = way ? option?.ways?.find((w) => w.choice === choice) : option;
+    if (busy || destroyed || found === undefined || found.disabled) return false;
+    if (choice === "local") background(checkLocal(), "settings/provider-setup");
+    else {
+      run++;
+      if (choice === CUSTOM_ENDPOINT) go({ kind: "custom" });
+      else if (!way && option?.ways !== undefined && choice === option.choice) go({ kind: "ways", choice });
+      else if (choice === "chatgpt") go({ kind: "sign-in" });
+      else if (deps.embedded === true && saved(choice)) background(useVendor(choice), "settings/provider-setup");
+      else go({ kind: "key", vendor: choice });
+    }
+    return true;
   }
 
   function localScreen(all: LocalFound[], error?: string, selected?: string): Node[] {
@@ -497,7 +501,10 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     main = null;
     switch (screen.kind) {
       case "choose":
-        body = deps.embedded === true ? [] : chooseScreen();
+        body = deps.embedded === true ? [] : [choices(setupOptions(view))];
+        break;
+      case "ways":
+        body = present([choices(optionFor(view, screen.choice)?.ways ?? []), row([backButton()])]);
         break;
       case "local-checking":
         body = [h("p", { className: "hint", text: "Looking for Ollama on this Mac…" })];
@@ -533,7 +540,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       el.replaceChildren(...body);
     } else {
       const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in Advanced." });
-      el.replaceChildren(h("h2", { className: "card-title", text: "How Engine thinks" }), h("div", { className: "card-body" }, body));
+      el.replaceChildren(h("h2", { className: "card-title", text: screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks" }), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }
     el.dataset["screen"] = screen.kind;
@@ -547,31 +554,14 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (r.kind !== "ok" || destroyed) return;
       const late = view === null && screen.kind === "key" && el.querySelector("input")?.value === "" ? screen.vendor : undefined;
       setView(r.view);
-      if (screen.kind === "choose") draw();
+      if (screen.kind === "choose" || screen.kind === "ways") draw();
       else if (late !== undefined && deps.embedded === true && saved(late)) background(useVendor(late), "settings/provider-setup");
     }), "settings/provider-setup");
   };
   refresh();
   return {
     refresh,
-    open(choice) {
-      if (busy || destroyed) return false;
-      if (choice === "local") background(checkLocal(), "settings/provider-setup");
-      else if (choice === CUSTOM_ENDPOINT) {
-        run++;
-        go({ kind: "custom" });
-      } else if (choice === "chatgpt") {
-        if (setupOptions(view).find((o) => o.choice === "chatgpt")?.disabled !== false) return false;
-        run++;
-        go({ kind: "sign-in" });
-      } else {
-        if (setupOptions(view).every((o) => o.choice !== choice)) return false;
-        run++;
-        if (deps.embedded === true && saved(choice)) background(useVendor(choice), "settings/provider-setup");
-        else go({ kind: "key", vendor: choice });
-      }
-      return true;
-    },
+    open: (choice) => enter(choice, false),
     screen: () => screen.kind,
     submit() {
       if (main === null || busy || destroyed) return false;
@@ -581,6 +571,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     canSubmit: () => main !== null && !busy,
     busy: () => busy,
     modelName: () => nameInUse(view, usedChoice(view), names),
+    back() {
+      if (busy || inside === null || screen.kind === "ways") return false;
+      run++;
+      go({ kind: "ways", choice: inside });
+      return true;
+    },
     reset: () => {
       if (busy) return;
       run++;

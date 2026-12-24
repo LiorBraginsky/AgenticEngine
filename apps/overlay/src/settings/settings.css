@@ -45,7 +45,7 @@ main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
 main[data-tab="privacy"] [data-tab]:not([data-tab="privacy"]),
 main[data-tab="usage"] [data-tab]:not([data-tab="usage"]),
 main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
-main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none; }
+main[data-tab="about"] [data-tab]:not([data-tab="about"]) { display: none !important; }
 
 .card { background: none; border: 0; padding: 0; margin: 0; }
 .card-title, .card > h2 {

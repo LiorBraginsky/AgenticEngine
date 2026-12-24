@@ -50,10 +50,9 @@ export function textInput(name: string, value: string, onInput: (v: string) => v
 let rows = 0;
 
 function nameControl(control: HTMLElement, name: string, help: string | undefined): void {
-  const target = control.matches("input, select, textarea, [role=radiogroup]") ? control : control.querySelector("input, select, textarea");
-  if (target === null) return;
-  if (!target.hasAttribute("aria-label")) target.setAttribute("aria-labelledby", name);
-  if (help !== undefined) target.setAttribute("aria-describedby", help);
+  const targets = control.matches("input, select, textarea, [role=radiogroup]") ? [control] : [...control.querySelectorAll("input, select, textarea")];
+  if (targets[0]?.hasAttribute("aria-label") === false) targets[0].setAttribute("aria-labelledby", name);
+  if (help !== undefined) for (const t of targets) t.setAttribute("aria-describedby", help);
 }
 
 export function field(label: string, control: HTMLElement, hint?: string, wide = false): HTMLElement {

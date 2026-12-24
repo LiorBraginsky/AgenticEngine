@@ -119,7 +119,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .st-shell .ds-btn { gap: 6px; padding: 0 14px; }
 .st-shell .ds-popup, .st-shell .ds-field, .st-shell .ds-btn { font-size: var(--ds-text-ctl); }
 .st-shell .ds-popup { padding: 0 32px 0 14px; background-position: right 16px top 14px, right 11px top 14px; }
-main .field > .row > select { max-width: min(270px, 100%); }
+main .field > .row > select { max-width: 270px; }
 .tasks-warning:empty { display: none; }
 .tasks-warning { padding: 14px 0; border-top: 1px solid var(--ds-line); }
 .tasks-warning > * + * { margin: var(--ds-space-2) 0 0; }
@@ -291,7 +291,9 @@ code { font: 13px var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6
 .em-panel { display: flex; flex-direction: column; gap: var(--ds-space-2); margin-top: 0; }
 .em-panel:empty { display: none; }
 .em-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 11px 0; border-top: 1px solid var(--ds-line); }
-.em-row .hint, .em-row .row { flex-basis: 100%; }
+.em-row .hint { flex: 1 1 calc(100% - 260px); min-width: 0; }
+.em-row .row { flex: none; margin-left: auto; }
+.em-row .row:has(progress) { flex: 1 1 100%; margin-left: 0; }
 .em-row progress { flex: 1; min-width: 120px; accent-color: var(--ds-accent); }
 .em-badge { padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--ds-accent) 14%, transparent); color: var(--ds-accent); font-size: 13px; }
 .em-panel button.link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ds-accent); font-size: var(--ds-text-ctl); cursor: pointer; }

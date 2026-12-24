@@ -4,6 +4,8 @@ import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstat
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
+import { ErasedText } from "./erased-text.js";
+import { PeriodRecords } from "./period-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
 import type { DistilledFact } from "./memory-provider.js";
 import { normalizeFactText, dedupConnectorKey } from "./normalize-fact-text.js";
@@ -135,6 +137,8 @@ export function toFtsOrQuery(raw: string): string {
 
 export class MemoryStore {
   private readonly db: Database;
+  readonly periodRecords: PeriodRecords | null;
+  private readonly erasedText: ErasedText;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
   private factRanker: FactCandidateRanker | null = null;
@@ -145,9 +149,12 @@ export class MemoryStore {
     this.threadsDir = join(opts.dataDir, "threads");
     mkdirSync(this.threadsDir, { recursive: true });
     this.db = openDb(join(opts.dataDir, "memory.sqlite"));
+    this.erasedText = new ErasedText(this.db);
     this.db.exec(SCHEMA_DDL);
     this.ensureForgottenFactsCanonicalColumn();
     ensureMessageInputColumn(this.db);
+    this.erasedText.cleanOldFile();
+    this.periodRecords = PeriodRecords.open(this.db);
   }
 
   setWriteObserver(fn: () => void): void {
@@ -611,6 +618,7 @@ export class MemoryStore {
   }
 
   close(): void {
+    this.erasedText.stop();
     this.db.close();
   }
 
@@ -756,8 +764,9 @@ export class MemoryStore {
   }
 
   deleteFactById(id: string): boolean {
-    const result = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id);
-    return result.length > 0;
+    const deleted = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id).length > 0;
+    if (deleted) this.erasedText.purgeSoon();
+    return deleted;
   }
 
   fetchCandidates(query: string): FactCandidate[] {

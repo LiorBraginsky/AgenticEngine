@@ -39,6 +39,7 @@ export interface VoiceControllerDeps {
   onLevel?(level: number): void;
   timers?: CaptionTimers;
   onBridgeStatus?(status: { target: VoiceTargetName; connected: boolean }): void;
+  onFallback?(model: string): void;
   url?: string;
 }
 
@@ -266,6 +267,9 @@ export class VoiceController {
         s.dropAudio = false;
         return;
       case "speak_done":
+        return;
+      case "voice_fallback":
+        this.deps.onFallback?.(msg.model);
         return;
       case "voice_end":
         this.endAfterPlayback(s);

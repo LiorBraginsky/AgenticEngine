@@ -1,5 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { UsageReply } from "@agentic/contracts";
+import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -29,6 +29,8 @@ export interface SettingsHttpDeps {
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
   voiceEnabled?: () => boolean;
+  voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
+  retryVoice?: (model: string) => boolean;
   usage?: (from: number) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
@@ -53,7 +55,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.view": () => viewResponse(deps),
       "settings.save": (req) => saveRoute(req, deps),
       "settings.key": (req) => keyRoute(req, deps),
-      "settings.voice-models": () => (deps.voiceModels ? Response.json(voiceModelsView(deps.voiceModels, deps.settings.get())) : notFound()),
+      "settings.voice-models": () => (deps.voiceModels ? Response.json(voiceModelsView(deps.voiceModels, deps)) : notFound()),
       "settings.voice-models-download": (req) => downloadRoute(req, deps),
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
@@ -127,13 +129,12 @@ async function removeRoute(req: Request, deps: SettingsHttpDeps): Promise<Respon
     const status = r.error === "unknown_model" ? 400 : 409;
     return Response.json({ error: r.error, detail: REMOVE_REFUSED[r.error] }, { status });
   }
-  return Response.json(voiceModelsView(lib, deps.settings.get()));
+  return Response.json(voiceModelsView(lib, deps));
 }
 
 async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
   const lib = deps.voiceModels;
   if (!lib) return notFound();
-  if (!lib.canDownload) return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
   const read = await readJson(req);
   if (!read.ok) return read.res;
   const b = read.body;
@@ -141,8 +142,11 @@ async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Resp
   if (typeof model !== "string" || !lib.knows(model)) {
     return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
   }
-  lib.request(model);
-  return Response.json(voiceModelsView(lib, deps.settings.get()), { status: 202 });
+  const asked = lib.request(model);
+  if (deps.retryVoice?.(model) !== true && !asked) {
+    return Response.json({ error: "downloads_off", detail: "downloads are not available on this platform" }, { status: 409 });
+  }
+  return Response.json(voiceModelsView(lib, deps), { status: 202 });
 }
 
 const REMOVE_REFUSED = {
@@ -167,13 +171,16 @@ function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
-function voiceModelsView(lib: VoiceModelLibrary, s: EngineSettings) {
+function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "voiceHealth">) {
+  const health = deps.voiceHealth?.() ?? { fallbacks: [], loaded: [] };
   return {
     canDownload: lib.canDownload,
-    inUse: voiceModelsInUse(s),
+    inUse: voiceModelsInUse(deps.settings.get()),
     models: VOICE_MODELS,
     helpers: lib.helpers(),
     states: lib.states(),
+    fallbacks: health.fallbacks,
+    loadedVoices: health.loaded,
   };
 }
 

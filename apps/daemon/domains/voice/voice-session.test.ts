@@ -1402,6 +1402,7 @@ describe("turn trace — who heard and who spoke", () => {
       expect(trace).toContainEqual({ kind: "spoke", tts: "zonos3-mini", lang: "en", fallback: "macos-say" });
       worker.chunk(2400);
       expect(trace.filter((e) => e.kind === "spoke").length).toBe(1);
+      expect(sent.filter((m) => m.type === "voice_fallback")).toEqual([{ type: "voice_fallback", model: "zonos3-mini" }]);
 
       worker.emit({ ev: "loaded", model: "zonos3-mini" });
       expect(hub.fallbackFor("en", "zonos3-mini")).toBeUndefined();
@@ -1730,4 +1731,107 @@ test("what the user says and what Engine answers never reach the log, with Engin
   expect(lines.some((l) => l.startsWith("[voice] session started"))).toBe(true);
   expect(lines.some((l) => l.startsWith("[voice] tts failed:"))).toBe(true);
   expect(lines.filter((l) => /secret/.test(l))).toEqual([]);
+});
+
+describe("VoiceHub — a voice that fell back", () => {
+  const failed = { ev: "warning", message: "kokoro-en failed to load (OSError); using macos-say for en", model: "kokoro-en", lang: "en", fallback: "macos-say", why: "OSError", during: "loading" } as const;
+  const entry = { lang: "en", model: "kokoro-en", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
+  async function loaded(): Promise<{ hub: VoiceHub; worker: FakeWorker; settings: { tts: Record<string, string> } }> {
+    const worker = new FakeWorker();
+    const settings = { ...DEFAULT_VOICE_SETTINGS, tts: { ...DEFAULT_VOICE_SETTINGS.tts, en: "kokoro-en" } };
+    const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings });
+    await hub.prewarm();
+    worker.emit(failed);
+    return { hub, worker, settings };
+  }
+  const tick = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+
+  test("is listed with its reason while it is the chosen voice, and trying again waits for its files, then clears it", async () => {
+    const { hub, worker, settings } = await loaded();
+    try {
+      expect(hub.voiceHealth().fallbacks).toEqual([entry]);
+      settings.tts["en"] = "macos-say";
+      expect(hub.voiceHealth().fallbacks).toEqual([]);
+      settings.tts["en"] = "kokoro-en";
+      expect(hub.retryFallback("holos-uk", Promise.resolve())).toBe(false);
+      const files = Promise.withResolvers<void>();
+      expect(hub.retryFallback("kokoro-en", files.promise)).toBe(true);
+      expect(hub.retryFallback("kokoro-en", files.promise)).toBe(true);
+      await tick();
+      expect(hub.voiceHealth().fallbacks).toEqual([{ ...entry, trying: true }]);
+      expect(worker.loads).toHaveLength(1);
+      worker.emit({ ...failed, why: "MemoryError" });
+      expect(hub.voiceHealth().fallbacks).toEqual([{ ...entry, why: "MemoryError", trying: true }]);
+      const load = worker.ensureLoaded.bind(worker);
+      worker.ensureLoaded = async (cfg) => { await load(cfg); worker.emit({ ev: "loaded", model: "kokoro-en" }); };
+      files.resolve();
+      await tick();
+      expect(worker.loads).toHaveLength(2);
+      expect(hub.voiceHealth().loaded).toEqual(["kokoro-en"]);
+      expect(hub.voiceHealth().fallbacks).toEqual([]);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("that fails again stays listed with the new reason; a load that throws leaves it ready for another try", async () => {
+    const { hub, worker } = await loaded();
+    try {
+      const load = worker.ensureLoaded.bind(worker);
+      worker.ensureLoaded = async (cfg) => { await load(cfg); worker.emit({ ...failed, why: "MemoryError" }); };
+      hub.retryFallback("kokoro-en", Promise.resolve());
+      await tick();
+      expect(hub.voiceHealth().fallbacks).toEqual([{ ...entry, why: "MemoryError" }]);
+      worker.ensureLoaded = () => Promise.reject(new Error("worker gone"));
+      const quiet = console.error;
+      console.error = () => {};
+      try {
+        hub.retryFallback("kokoro-en", Promise.resolve());
+        await tick();
+      } finally {
+        console.error = quiet;
+      }
+      expect(hub.voiceHealth().fallbacks).toEqual([{ ...entry, why: "MemoryError" }]);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("a load that says nothing about the voice, or a worker that dies meanwhile, does not count as the voice being back", async () => {
+    const { hub, worker } = await loaded();
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      hub.retryFallback("kokoro-en", Promise.resolve());
+      await tick();
+      expect(hub.voiceHealth()).toEqual({ fallbacks: [entry], loaded: [] });
+      worker.ensureLoaded = () => { worker.emit({ ev: "exited" }); return Promise.reject(new Error("worker gone")); };
+      hub.retryFallback("kokoro-en", Promise.resolve());
+      await tick();
+      expect(hub.voiceHealth()).toEqual({ fallbacks: [entry], loaded: [] });
+    } finally {
+      console.error = quiet;
+      hub.stop();
+    }
+  });
+
+  test("turning voice off drops the failure, and a retry still waiting for files loads nothing", async () => {
+    const worker = new FakeWorker();
+    let made = 0;
+    const settings = { ...DEFAULT_VOICE_SETTINGS, tts: { ...DEFAULT_VOICE_SETTINGS.tts, en: "kokoro-en" } };
+    const hub = new VoiceHub({ createWorker: () => { made += 1; return worker; }, settings: () => settings });
+    try {
+      await hub.prewarm();
+      worker.emit(failed);
+      const files = Promise.withResolvers<void>();
+      hub.retryFallback("kokoro-en", files.promise);
+      hub.setEnabled(false);
+      expect(hub.voiceHealth().fallbacks).toEqual([]);
+      files.resolve();
+      await tick();
+      expect([made, worker.loads.length]).toEqual([1, 1]);
+    } finally {
+      hub.stop();
+    }
+  });
 });

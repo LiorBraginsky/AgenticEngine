@@ -6,6 +6,7 @@ import type { MemoryStore } from "./store.js";
 
 export const ACTION_RECORD_RETENTION_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const ACTION_RECORDS_KEPT_MS = ACTION_RECORD_RETENTION_DAYS * DAY_MS;
 
 export type ActionRecordKind = "recalled" | "remembered" | "forgot" | "connector" | "tool";
 export type MessageInput = "voice" | "text";
@@ -106,6 +107,11 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
+export function repliesWithTools(db: Database, replyIds: readonly string[]): Set<string> {
+  const records = [...readActionRecords(db, replyIds)];
+  return new Set(records.flatMap(([id, rows]) => (rows.some((r) => r.kind === "connector" || r.kind === "tool") ? [id] : [])));
+}
+
 export function rememberedFactIds(db: Database, replyIds: readonly string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [replyId, records] of readActionRecords(db, replyIds)) {
@@ -116,7 +122,7 @@ export function rememberedFactIds(db: Database, replyIds: readonly string[]): Ma
 }
 
 export function pruneActionRecords(store: Pick<MemoryStore, "rawDb">, now: number): number {
-  return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORD_RETENTION_DAYS * DAY_MS).changes;
+  return store.rawDb().query("DELETE FROM action_records WHERE created_at < ?").run(now - ACTION_RECORDS_KEPT_MS).changes;
 }
 
 export const ACTION_RECORD_PRUNE_EVERY_MS = DAY_MS;

@@ -8,6 +8,7 @@ type HttpRouteId = Exclude<RouteId, RouteIdOf<"socket">>;
 interface Made {
   ritualId: string;
   commitmentId: string;
+  taskId: string;
 }
 
 interface Sample {
@@ -66,6 +67,13 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.unmute": { path: "/proactive/unmute", body: {} },
   "proactive.restore": { path: "/proactive/restore", body: {} },
   "proactive.offer": { path: "/proactive/offer", body: {} },
+  "tasks.list": { path: "/tasks" },
+  "tasks.mode": { path: "/tasks/mode", body: {} },
+  "tasks.view": { path: (m) => `/tasks/${m.taskId}` },
+  "tasks.answer": { path: (m) => `/tasks/${m.taskId}/answer`, body: {} },
+  "tasks.stop": { path: (m) => `/tasks/${m.taskId}/stop`, body: {} },
+  "tasks.continue": { path: (m) => `/tasks/${m.taskId}/continue`, body: {} },
+  "tasks.message": { path: (m) => `/tasks/${m.taskId}/message`, body: {} },
 };
 
 const NOT_PROVABLE: Partial<Record<HttpRouteId, string>> = {
@@ -80,6 +88,7 @@ const UNKNOWN_PATH: Partial<Record<Route["surface"], string>> = {
   memory: "/memory/no-such-path",
   rituals: "/rituals/no/such/path",
   proactive: "/proactive/no-such-path",
+  tasks: "/tasks/no-such-path",
 };
 
 const METHODS: HttpMethod[] = ["PUT", "DELETE", "PATCH", "GET", "POST"];
@@ -116,11 +125,15 @@ async function refusedUpgrade(d: Daemon, path: string, token: string | null, ori
 }
 
 const COMMITMENT_ASK = "Routes: I promise to water the plants.";
+const TASK_ASK = "Routes: compare two apps in the background.";
 
 function brain(req: SeenRequest): ModelReply {
   const save = req.tools.find((t) => t.name === "commitments_save");
   if (req.stream && save && lastUserText(req) === COMMITMENT_ASK && !hasToolResult(req)) {
     return { toolCalls: [{ name: save.name, arguments: { items: [{ text: "water the plants" }] } }] };
+  }
+  if (req.tools.some((t) => t.name === "task_start") && lastUserText(req) === TASK_ASK && !hasToolResult(req)) {
+    return { toolCalls: [{ name: "task_start", arguments: { title: "Compare", brief: "Compare two apps." } }] };
   }
   return { text: "ok" };
 }
@@ -149,14 +162,18 @@ beforeAll(async () => {
   d = await inst.start();
   const main = await d.openMain();
   try {
-    await main.turn(COMMITMENT_ASK, { threadId: crypto.randomUUID() });
+    const threadId = crypto.randomUUID();
+    await main.turn(COMMITMENT_ASK, { threadId });
+    await main.turn(TASK_ASK, { threadId });
   } finally {
     await main.close();
   }
   const view = await d.api<{ commitments: Array<{ id: string }> }>("GET", "/rituals");
+  const { body: list } = await d.api<{ tasks: Array<{ id: string }> }>("GET", "/tasks");
+  if (list.tasks.length !== 1) throw new Error("could not start the task");
   const ritual = await d.api<{ ritual: { id: string } }>("POST", "/rituals", { name: "Routes", times: ["03:00"], enabled: false });
   if (view.status !== 200 || view.body.commitments.length !== 1 || ritual.status !== 200) throw new Error("could not make the ritual and the commitment");
-  made = { ritualId: ritual.body.ritual.id, commitmentId: view.body.commitments[0]!.id };
+  made = { ritualId: ritual.body.ritual.id, commitmentId: view.body.commitments[0]!.id, taskId: list.tasks[0]!.id };
 }, 60_000);
 
 afterAll(async () => {

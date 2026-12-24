@@ -91,6 +91,7 @@ export interface QuickVoice {
   widgetTop(): Promise<number | undefined>;
   replace(): void;
   open(): void;
+  summon(): void;
   paletteHidden(): void;
 }
 
@@ -463,11 +464,12 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
 
   setLayout(false);
   background(listen(EV_VOICE_HOTKEY, hotkey), "voice/quick-voice-mount");
-  background(listen(EV_PANEL_SHOWN, () => {
+  const summon = (): void => {
     summonGen += 1;
     step({ type: "palette-summoned" });
     cstep({ type: "palette-summoned" });
-  }), "voice/quick-voice-mount");
+  };
+  background(listen(EV_PANEL_SHOWN, summon), "voice/quick-voice-mount");
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && (mode !== "off" || cmode === "shown" || cmode === "closing")) {
       e.preventDefault();
@@ -513,6 +515,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     open() {
       if (mode !== "pill" && cmode !== "shown") hotkey();
     },
+    summon,
     paletteHidden() {
       cstep({ type: "palette-hidden" });
     },

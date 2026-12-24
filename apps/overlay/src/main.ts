@@ -44,6 +44,7 @@ import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
 import type { ProactiveAction } from "./proactive/api.js";
 import { createRitualsApi } from "./rituals/api.js";
 import { createRitualsPanel } from "./rituals/panel.js";
+import { tasksInPalette } from "./tasks/main-side.js";
 import { createPaletteMemory } from "./palette/memory-view.js";
 import { openLink } from "./connectors/connectors-api.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
@@ -74,6 +75,7 @@ const ritualsPanel = createRitualsPanel({
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
+  tasks: tasksInPalette(memoryApi, { palette: () => palette, show: () => { quick?.summon(); return openPaletteForCard(); } }),
   feed: createDaemonFeed(memoryApi),
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: ritualMarkers(() => ritualsApi.view()),

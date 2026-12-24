@@ -40,6 +40,12 @@ export interface ModelRequest {
   tools?: ModelToolDef[];
   toolChoice?: "auto" | "none";
   maxTokens: number;
+  webSearch?: true;
+}
+
+export interface ModelSource {
+  url: string;
+  title?: string;
 }
 
 export interface ModelUsage {
@@ -47,26 +53,38 @@ export interface ModelUsage {
   outputTokens: number | null;
   cacheReadTokens: number | null;
   cacheWriteTokens: number | null;
+  chargedUsd?: number;
+  searches?: number | null;
+  searchUsd?: number | null;
 }
 
 export type ModelStopReason = "end" | "tool_use" | "max_tokens" | "other";
 
-export type ModelErrorKind = "auth" | "rate_limit" | "unavailable" | "bad_request";
+export type ModelErrorKind = "auth" | "rate_limit" | "unavailable" | "bad_request" | "too_long" | "no_credit";
 
 export type ModelEvent =
   | { type: "text"; delta: string }
   | { type: "tool_call"; call: ModelToolCall }
+  | ({ type: "source" } & ModelSource)
   | { type: "done"; stopReason: ModelStopReason; usage: ModelUsage }
   | { type: "error"; kind: ModelErrorKind; detail: string };
+
+export interface TaskPlan {
+  readonly name: string;
+  signInId(): string | undefined;
+}
 
 export interface ModelClient {
   readonly ref: ModelRef;
   readonly capabilities: ModelCapabilities;
+  readonly webSearch?: true;
+  readonly taskRefusal?: string;
+  readonly taskPlan?: TaskPlan;
   stream(req: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelEvent>;
 }
 
 export type ModelResult =
-  | { ok: true; text: string; toolCalls: ModelToolCall[]; stopReason: ModelStopReason; usage: ModelUsage }
+  | { ok: true; text: string; toolCalls: ModelToolCall[]; stopReason: ModelStopReason; usage: ModelUsage; sources?: ModelSource[] }
   | { ok: false; kind: ModelErrorKind; detail: string };
 
 export const UNKNOWN_USAGE: ModelUsage = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };

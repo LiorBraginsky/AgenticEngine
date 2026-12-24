@@ -617,7 +617,7 @@ describe("R11 domain order", () => {
   });
 
   test("the real layout orders every domain, lowest first", () => {
-    expect(layout.domainOrder).toEqual(["secrets", "models", "memory", "connectors", "settings", "providers", "voice", "bridge", "proactivity", "projects", "rituals", "evals"]);
+    expect(layout.domainOrder).toEqual(["secrets", "models", "memory", "connectors", "settings", "providers", "voice", "bridge", "proactivity", "projects", "tasks", "rituals", "evals"]);
     expect([...(layout.domainOrder ?? [])].sort()).toEqual([...layout.domains].sort());
   });
 });

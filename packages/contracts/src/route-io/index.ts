@@ -62,6 +62,17 @@ import {
   type ModelCatalogView,
   type VoiceModelsView,
 } from "./settings.js";
+import {
+  TaskReply,
+  TasksReply,
+  TASKS_TIMEOUT_MS,
+  TaskViewReply,
+  type TaskAnswerRequest,
+  type TaskContinueRequest,
+  type TaskMessageRequest,
+  TaskModeReply,
+  type TaskModeRequest,
+} from "./tasks.js";
 
 export * from "./appearance.js";
 export * from "./connectors.js";
@@ -69,6 +80,7 @@ export * from "./memory.js";
 export * from "./proactive.js";
 export * from "./rituals.js";
 export * from "./settings.js";
+export * from "./tasks.js";
 
 export type HttpRouteId = RouteIdOf<HttpSurfaceId>;
 
@@ -133,6 +145,14 @@ export interface RouteTypes {
   "proactive.unmute": { request: EmptyRequest; reply: unknown };
   "proactive.restore": { request: RestoreRequest; reply: unknown };
   "proactive.offer": { request: unknown; reply: unknown };
+
+  "tasks.list": { request: undefined; reply: TasksReply };
+  "tasks.mode": { request: TaskModeRequest; reply: TaskModeReply };
+  "tasks.view": { request: undefined; reply: TaskViewReply };
+  "tasks.answer": { request: TaskAnswerRequest; reply: TaskReply };
+  "tasks.stop": { request: EmptyRequest; reply: TaskReply };
+  "tasks.continue": { request: TaskContinueRequest; reply: TaskReply };
+  "tasks.message": { request: TaskMessageRequest; reply: TaskReply };
 }
 
 export type RequestOf<Id extends HttpRouteId> = RouteTypes[Id]["request"];
@@ -148,6 +168,7 @@ const settings = <R extends Kind = "none">(reply: RouteIo["reply"], request: R =
 const memory = <R extends Kind = "none">(reply: RouteIo["reply"], request: R = "none" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: MEMORY_TIMEOUT_MS });
 const rituals = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: null });
 const proactive = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: PROACTIVE_TIMEOUT_MS });
+const tasks = <R extends Kind = "json">(reply: RouteIo["reply"], request: R = "json" as R): Io<NoInfer<R>> => ({ request, reply, timeoutMs: TASKS_TIMEOUT_MS });
 
 export const ROUTE_IO = Object.freeze({
   "connectors.oauth-callback": { request: "query", reply: { 200: null }, timeoutMs: null, client: false },
@@ -200,6 +221,14 @@ export const ROUTE_IO = Object.freeze({
   "proactive.unmute": proactive({ "2xx": unchecked }),
   "proactive.restore": proactive({ "2xx": unchecked }),
   "proactive.offer": { request: "json", reply: { 202: unchecked }, timeoutMs: null, client: false },
+
+  "tasks.list": tasks({ 200: TasksReply }, "none"),
+  "tasks.mode": tasks({ 200: TaskModeReply }),
+  "tasks.view": tasks({ 200: TaskViewReply }, "none"),
+  "tasks.answer": tasks({ 200: TaskReply }),
+  "tasks.stop": tasks({ 200: TaskReply }),
+  "tasks.continue": tasks({ 200: TaskReply }),
+  "tasks.message": tasks({ 200: TaskReply }),
 } as const satisfies Record<HttpRouteId, RouteIo>);
 
 export function replySchema(io: RouteIo, status: number): z.ZodType | null | undefined {

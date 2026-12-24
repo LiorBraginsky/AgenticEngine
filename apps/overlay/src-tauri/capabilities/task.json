@@ -1,0 +1,13 @@
+{
+  "identifier": "task",
+  "description": "A window of one task: it shows and closes itself and keeps its size and place",
+  "windows": ["task-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size"
+  ]
+}

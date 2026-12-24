@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureDir, isDirectory, moveFile, pathExists, readText, writeFileAtomic } from "./files.js";
+import { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic } from "./files.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -106,4 +106,37 @@ test("moveFile renames and throws when the source is missing", () => {
   moveFile(join(d, "a"), join(d, "a.bad-1"));
   expect(readdirSync(d)).toEqual(["a.bad-1"]);
   expect(() => moveFile(join(d, "a"), join(d, "b"))).toThrow();
+});
+
+test("pathEntry names what stands at the path itself and does not follow a link; realPath does", () => {
+  const d = realPath(tempDir())!;
+  mkdirSync(join(d, "folder"));
+  writeFileSync(join(d, "file"), "x");
+  symlinkSync(join(d, "folder"), join(d, "link"));
+  symlinkSync(join(d, "gone"), join(d, "dangling"));
+  expect(["folder", "file", "link", "dangling"].map((n) => pathEntry(join(d, n))?.kind)).toEqual(["folder", "file", "link", "link"]);
+  expect(pathEntry(join(d, "folder"))?.ino).toBe(statSync(join(d, "folder")).ino);
+  expect([pathEntry(join(d, "none")), pathEntry(join(d, "file", "below"))]).toStrictEqual([undefined, undefined]);
+  expect(realPath(join(d, "link"))).toBe(join(d, "folder"));
+  expect([realPath(join(d, "dangling")), realPath(join(d, "none"))]).toStrictEqual([undefined, undefined]);
+});
+
+test("removing a folder takes what is in it, does not follow links, and a missing one is no error", () => {
+  const root = tempDir();
+  mkdirSync(join(root, "gone", "deep"), { recursive: true });
+  mkdirSync(join(root, "kept"));
+  writeFileSync(join(root, "kept", "file"), "kept");
+  symlinkSync(join(root, "kept"), join(root, "gone", "link"));
+  removeFolder(join(root, "gone"));
+  removeFolder(join(root, "gone"));
+  expect(existsSync(join(root, "gone"))).toBe(false);
+  expect(readFileSync(join(root, "kept", "file"), "utf8")).toBe("kept");
+});
+
+test.if(process.getuid?.() !== 0)("removing a folder also takes folders that were closed to everyone", () => {
+  const root = tempDir();
+  mkdirSync(join(root, "gone", "closed", "deep"), { recursive: true });
+  chmodSync(join(root, "gone", "closed"), 0);
+  removeFolder(join(root, "gone"));
+  expect(readdirSync(root)).toEqual([]);
 });

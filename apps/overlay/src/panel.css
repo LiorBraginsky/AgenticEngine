@@ -5,6 +5,7 @@
 @import "./conversation/feed.css";
 @import "./memory/memory-view.css";
 @import "./palette/memory-view.css";
+@import "./tasks/parts.css";
 
 html,
 body {

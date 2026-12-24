@@ -68,7 +68,7 @@ export function pageAddress(raw: string): URL | undefined {
 
 const ADDRESSES_MAX = 50;
 const ADDRESS_IN_WORDS = /(?<![\p{L}\p{N}@._-])(?:https?:\/\/)?(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]+(?::\d+)?(?![\p{L}\p{N}@-])(?:[/?#][^\s<>"]*)?/giu;
-const TEXT_BEFORE = /^[^\x21-\x7E]+-?(?=[a-z0-9])/iu;
+const TEXT_BEFORE = /^(?:(?!\p{Script=Latin})[^\x21-\x7E])+-?(?=[a-z])/iu;
 const TEXT_AFTER = /-?[^\x21-\x7E].*$/u;
 
 function withoutEndMarks(address: string): string {

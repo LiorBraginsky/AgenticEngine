@@ -138,6 +138,7 @@ test.each([
   ["请看https://a.example/b的内容", ["https://a.example/b%E7%9A%84%E5%86%85%E5%AE%B9", "https://a.example/b"]],
   ["请看example.com的内容", ["https://xn--example-qg2rl02m.xn--com-rz1em08b192b/", "https://example.com/"]],
   ["ב-example.com וגם בbun.example", ["https://example.com/", "https://bun.example/"]],
+  ["über.de і яндекс1.ru", ["https://xn--ber-goa.de/", "https://xn--1-gtbdum1a7g.ru/"]],
   ["на example.com-у", ["https://example.xn--com--y6d/", "https://example.com/"]],
   ["write to me@mail.example or to @some.name", []],
   ["version 1.2.3, at 10.30, e.g. now... ok", []],

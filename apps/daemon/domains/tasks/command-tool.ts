@@ -124,7 +124,7 @@ async function keepOne({ sandbox, argv, options, job, output, servers, taskId, s
   const started = signal.aborted || port === undefined ? undefined : sandbox.runSandboxed(argv, { ...options, port, env: { PORT: String(port) } });
   if (port === undefined || started?.ok !== true) {
     job.remove();
-    return { problem: NOT_STARTED[started?.why ?? "cannot_start"] };
+    return { problem: NOT_STARTED[started?.ok === false ? started.why : "cannot_start"] };
   }
   const { process: child, stop } = started.group;
   const readings = [child.stdout, child.stderr].map((stream) => readInto(stream, (text) => output.add(text)));

@@ -61,6 +61,8 @@ export interface MemorySearchDates extends Pick<DatedSources, "endedTasks"> {
   timeZone?: () => string;
 }
 
+class RolledBack extends Error {}
+
 export class MemoryActionPort {
   constructor(
     private readonly store: MemoryStore,
@@ -101,6 +103,19 @@ export class MemoryActionPort {
           "If they did ask, in their latest message or the one before, call this again and copy only the asking words, exactly as written, into `request`; if that fails too, tell them it was not saved. " +
           "If they only mentioned it, just answer their message and say nothing about saving or remembering.",
       }));
+  }
+
+  rehearse<T>(act: () => T): T {
+    const seen: T[] = [];
+    try {
+      this.store.rawDb().transaction(() => {
+        seen.push(act());
+        throw new RolledBack();
+      })();
+    } catch (err) {
+      if (!(err instanceof RolledBack)) throw err;
+    }
+    return seen[0]!;
   }
 
   private allOrNothing(codeOnError: "stale_target" | "rejected_by_scan", act: () => MemoryActionResult): MemoryActionResult {

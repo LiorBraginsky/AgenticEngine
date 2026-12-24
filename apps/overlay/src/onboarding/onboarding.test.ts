@@ -1,8 +1,16 @@
-import { test, expect, jest, spyOn } from "bun:test";
-import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import { afterEach, test, expect, jest, spyOn } from "bun:test";
+import { renderOnboarding as render, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
 import type { VoiceChoice } from "./language.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
+
+const opened: OnboardingHandle[] = [];
+afterEach(() => { for (const h of opened.splice(0)) h.destroy(); });
+const renderOnboarding: typeof render = (...args) => {
+  const h = render(...args);
+  opened.push(h);
+  return h;
+};
 
 function makeHost(): HTMLElement {
   const host = document.createElement("div");

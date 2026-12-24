@@ -1,12 +1,12 @@
 # First run
 
 On first launch, onboarding asks how the user mainly wants to use Engine, which languages they
-speak, and how it should look. It saves those choices and turns on nothing the user did not pick.
+speak, how it should look and which colour its windows wear. It saves those choices and turns on nothing the user did not pick.
 A model key typed into Settings is stored in the Keychain and never written to disk.
 
 ## Sub-features
 
-- `F2.onboarding`: welcome, main way, languages (`en` plus an added one), thinking model, look.
+- `F2.onboarding`: welcome, main way, languages (`en` plus an added one), thinking model, look, colour.
 - `F2.languages`: the languages picked are saved in `settings.json`.
 - `F2.nothing-implied`: choosing the keyboard as the main way leaves voice off, and the thinking step picks no model for the user.
 - `F2.key`: a key for a custom https model server is stored, and its state reads `present`. On disk it exists only in the Keychain (the fake one here).
@@ -27,9 +27,9 @@ Steps:
 
 - **Onboarding (`F2.onboarding`, `F2.languages`, `F2.nothing-implied`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F2`.
-  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-choose`, `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step.
+  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-choose`, `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step and leaves the colour step without a pick.
   - Observe: `settings.json` has the languages `uk` and `en`, and voice is not enabled. Zero models are picked.
-  - Evidence: `F2/1-welcome.png` … `F2/5-look.png`, `F2/settings-after-onboarding.json`.
+  - Evidence: `F2/1-welcome.png` … `F2/6-colour.png`, `F2/settings-after-onboarding.json`.
 - **A key (`F2.key`).**
   - The flow saves an extra server `https://models.invalid/v1` with `PUT /settings`, then reads `GET /settings`.
   - Observe: its key `compat:remote` is `missing`.

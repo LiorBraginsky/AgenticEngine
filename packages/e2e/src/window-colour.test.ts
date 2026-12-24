@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { approvalCardArgs, defaultColor, type ColorPref } from "@agentic/contracts";
 import type { Locator, Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor, type EngineOptions } from "./harness.js";
 
 const T = 60_000;
 const ONBOARDED = `if (self === top) for (const key of ["engine.ui.onboarded", "engine.ui.memory-asked"]) localStorage.setItem(key, "1")`;
@@ -32,8 +32,8 @@ const CORAL_LIGHT = "oklch(0.896 0.068 35)";
 const background = (at: Locator): Promise<string> =>
   at.first().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor);
 
-async function openEngine(): Promise<Engine> {
-  const e = (engine = await Engine.start({ memoryQuestion: true, initScripts: [ONBOARDED] }));
+async function openEngine(options: EngineOptions = { memoryQuestion: true, initScripts: [ONBOARDED] }): Promise<Engine> {
+  const e = (engine = await Engine.start(options));
   for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: monitor, available_monitors: [monitor], outer_position: { x: 500, y: 100 }, current_monitor: monitor, scale_factor: 1 })) e.handlers.set(`plugin:window|${cmd}`, () => answer);
   return e;
 }
@@ -256,6 +256,138 @@ test("a slow save of one colour does not show it again over the next one", async
   answer();
   await becomes(palette, CORAL_LIGHT);
   expect(await settings.evaluate("[...shown]")).toEqual([CORAL_LIGHT]);
+}, T);
+
+const stored = (e: Engine): { appearance?: { color?: ColorPref }; memory?: { facts?: string } } => JSON.parse(e.readData("settings.json") ?? "{}") as ReturnType<typeof stored>;
+const inCoral = (color: ColorPref): ColorPref => ({ ...color, fills: { ...color.fills, windows: CORAL.fills.windows } });
+
+async function toTheColourStep(settings: Record<string, unknown> = {}): Promise<{ e: Engine; palette: Locator; widget: Page; next: Locator; card: Locator }> {
+  const e = await openEngine({ settings: { version: 1, ...settings } });
+  const main = await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  const next = widget.locator(".ob-next");
+  for (let i = 0; i < 5; i += 1) await next.click();
+  await widget.getByText("Pick your colour").waitFor();
+  return { e, palette: main.locator(".palette"), widget, next, card: widget.locator(".onboarding-card") };
+}
+
+test("first run, with the keyboard: the stored colour is chosen, a picked one is worn at once and by every window at the end, and colours per kind stay", async () => {
+  const own = { dots: [{ h: 240, s: 0.75 }], intensity: 0.8, grain: 0.2 };
+  const before: ColorPref = { ...defaultColor(), same: false, fills: { ...defaultColor().fills, windows: own, palette: own } };
+  const { e, widget, next, card } = await toTheColourStep({ appearance: look(before) });
+  const settings = await e.open("settings", "settings.html");
+  const page = settings.locator("body");
+  await becomes(card, "oklch(0.896 0.06 240)");
+  await becomes(page, "oklch(0.896 0.06 240)");
+  const circle = (name: string): Locator => widget.getByRole("button", { name, exact: true });
+  expect(await circle("Sky").getAttribute("aria-pressed")).toBe("true");
+  await tabTo(widget, "Coral");
+  await widget.keyboard.press("Space");
+  await becomes(card, CORAL_LIGHT);
+  await widget.locator(".ob-back").click();
+  await next.click();
+  expect([await circle("Coral").getAttribute("aria-pressed"), await background(card)]).toEqual(["true", CORAL_LIGHT]);
+  expect([stored(e).appearance?.color, await background(page)]).toEqual([before, "oklch(0.896 0.06 240)"]);
+
+  for (let i = 0; i < 3; i += 1) await next.click();
+  await becomes(page, CORAL_LIGHT);
+  const saved = await waitFor("the colour saved by main", () => (Bun.deepEquals(stored(e).appearance?.color, before) ? undefined : stored(e).appearance));
+  expect(saved).toEqual(look(inCoral(before)));
+}, T);
+
+test("first run: Skip keeps a colour that was picked, and the palette wears it", async () => {
+  const { e, palette, widget } = await toTheColourStep();
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await widget.locator(".ob-skip").click();
+  await becomes(palette, CORAL_LIGHT);
+  await waitFor("the colour saved by main", () => Bun.deepEquals(stored(e).appearance?.color, inCoral(defaultColor())) || undefined);
+}, T);
+
+test("first run: Continue without a pick stores no colour and repaints nothing", async () => {
+  const { e, next } = await toTheColourStep();
+  for (let i = 0; i < 3; i += 1) await next.click();
+  await waitFor("the other answers saved by main", () => stored(e).memory?.facts === "off" || undefined);
+  expect(stored(e).appearance?.color ?? defaultColor()).toEqual(defaultColor());
+  expect(e.callsOf("plugin:event|emit").map((call) => call.args["event"])).not.toContain("appearance-pref");
+}, T);
+
+test("first run: Mix my own fits the window on every screen, and a drag on the field mixes without moving the window", async () => {
+  const { e, widget, next, card } = await toTheColourStep();
+  const height = (): number => {
+    const { value } = e.callsOf("plugin:window|set_size").findLast((call) => call.from === "widget")!.args as { value: { Logical: { height: number } } };
+    return value.Logical.height;
+  };
+  const field = widget.locator(".wc-field");
+  const grain = widget.getByRole("slider", { name: "Grain" });
+  const inWindow = (at: Locator): Promise<boolean> =>
+    at.evaluate((el, windowHeight) => {
+      interface Node { contains(other: unknown): boolean; getBoundingClientRect(): { x: number; width: number; bottom: number } }
+      const node = el as unknown as Node;
+      const { x, width, bottom } = node.getBoundingClientRect();
+      const { document } = globalThis as unknown as { document: { elementFromPoint(x: number, y: number): unknown } };
+      return bottom <= windowHeight && node.contains(document.elementFromPoint(x + width / 2, bottom - 2));
+    }, height());
+
+  await widget.setViewportSize({ width: 520, height: 875 });
+  await widget.getByRole("button", { name: "Mix my own" }).click();
+  await settled(widget);
+  await waitFor("the window as high as the card", async () => (await Promise.all([widget.locator(".ob-skip"), field, grain, next].map(inWindow))).every(Boolean) || undefined);
+
+  const box = (await field.boundingBox())!;
+  await widget.mouse.move(box.x + 60, box.y + 60);
+  await widget.mouse.down();
+  await widget.mouse.move(box.x + 60, box.y + 20, { steps: 4 });
+  const seen = await background(card);
+  await widget.mouse.move(box.x + 380, box.y + 20, { steps: 4 });
+  await widget.mouse.up();
+  await settled(widget);
+  expect(await background(card)).not.toBe(seen);
+  const dot = (await widget.getByRole("slider", { name: "Colour 1, use arrow keys" }).boundingBox())!;
+  const now = (await field.boundingBox())!;
+  expect(dot.x + dot.width / 2 - now.x).toBeGreaterThan(300);
+  expect(e.callsOf("plugin:window|outer_position").filter((call) => call.from === "widget")).toEqual([]);
+
+  await widget.setViewportSize({ width: 520, height: 560 });
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await waitFor("Continue in the smaller window", async () => (height() <= 560 && (await inWindow(next))) || undefined);
+  expect(await inWindow(grain)).toBe(false);
+  await grain.scrollIntoViewIfNeeded();
+  await grain.press("ArrowRight");
+  await settled(widget);
+  expect([await inWindow(grain), await inWindow(next)]).toEqual([true, true]);
+}, T);
+
+test("first run: a card that comes while a dot is moved by a held key leaves no unsaved colour behind", async () => {
+  const { widget, palette } = await toTheColourStep();
+  const main = palette.page();
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await widget.getByRole("button", { name: "Mix my own" }).click();
+  await widget.getByRole("slider", { name: "Colour 1, use arrow keys" }).focus();
+  await widget.keyboard.down("ArrowRight");
+  await send(main, "show-text", { content: "Hello from Engine" });
+  await widget.getByText("Hello from Engine").waitFor();
+  await widget.keyboard.up("ArrowRight");
+  await send(main, "appearance-pref", look(defaultColor()));
+  await settled(widget);
+  expect(await widget.evaluate("document.getElementById('window-look').textContent")).toBe("");
+}, T);
+
+test("first run on a small screen: the voice menu of a language opens where it can be seen", async () => {
+  const e = await openEngine({ settings: { version: 1 } });
+  await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  await widget.setViewportSize({ width: 520, height: 680 });
+  const next = widget.locator(".ob-next");
+  for (let i = 0; i < 2; i += 1) await next.click();
+  await widget.locator(".ob-choose").click();
+  await widget.locator(".ob-add").click();
+  await widget.locator('.ob-addlang[data-language="uk"]').click();
+  await settled(widget);
+  await widget.locator('.ob-vrow[data-row="uk"] .ob-change').click();
+  await settled(widget);
+  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
+  const list = (await widget.locator(".ob-scrolls").boundingBox())!;
+  expect([item.y >= list.y, item.y + item.height <= list.y + list.height]).toEqual([true, true]);
 }, T);
 
 interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }

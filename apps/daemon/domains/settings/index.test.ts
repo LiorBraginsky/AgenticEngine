@@ -26,6 +26,7 @@ describe("settings door", () => {
       "defaultSettings",
       "envBeforeSettings",
       "handleSettingsHttp",
+      "localServerLabel",
       "newlyChosenModels",
       "parseSettings",
       "readJson",

@@ -1,4 +1,4 @@
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createOpenAICompatible, type MetadataExtractor } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 import { forgetResolved, resolveSecret, type ApiKeyName, type ResolveOpts } from "../../secrets/index.js";
 import type { EndpointConfig, EndpointProfile } from "../config.js";
@@ -8,6 +8,7 @@ import { stripTaggedBlocks } from "./strip-tagged-blocks.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
 import { LOCAL_STALL, withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import type { VendorSearch } from "./web-search.js";
 
 export interface OpenAICompatClientOptions {
   stall?: StallWatchOptions;
@@ -62,6 +63,54 @@ function chargedByOpenRouter(rawUsage: unknown): number | undefined {
   return typeof upstream === "number" ? cost + upstream : undefined;
 }
 
+const CitationChunk = z.object({ choices: z.array(z.object({ delta: z.object({ annotations: z.array(z.unknown()) }) })) });
+const UrlCitation = z.object({ type: z.literal("url_citation"), url_citation: z.object({ url: z.string(), title: z.string().nullish() }) });
+const SearchUsage = z.object({ server_tool_use_details: z.object({ web_search_requests: z.number().int().nonnegative() }) });
+const FoundSources = z.object({ webSearch: z.object({ sources: z.array(z.object({ url: z.string(), title: z.string().optional() })) }) });
+
+const openRouterSources: MetadataExtractor = {
+  extractMetadata: async () => undefined,
+  createStreamExtractor() {
+    const sources: Array<{ url: string; title?: string }> = [];
+    return {
+      processChunk(chunk) {
+        const parsed = CitationChunk.safeParse(chunk);
+        for (const annotation of parsed.success ? parsed.data.choices.flatMap((c) => c.delta.annotations) : []) {
+          const citation = UrlCitation.safeParse(annotation);
+          if (!citation.success) continue;
+          const { url, title } = citation.data.url_citation;
+          sources.push({ url, ...(title ? { title } : {}) });
+        }
+      },
+      buildMetadata: () => (sources.length > 0 ? { webSearch: { sources } } : undefined),
+    };
+  },
+};
+
+// https://openrouter.ai/terms (5.1: the terms of the model's own provider apply)
+const SEARCH_TERMS_ALLOW = /^(anthropic|openai)\//;
+
+const OPENROUTER_HOST = /(^|\.)openrouter\.ai\.?$/;
+const ALWAYS_SEARCHES = /:online(:|$)/i;
+const ONLINE_REFUSED =
+  "tasks can't use a model with \":online\": it searches the web in every request and may use another company's search. Choose the model without \":online\".";
+
+// https://openrouter.ai/docs/guides/features/plugins/web-search
+function openRouterSearch(optionsKey: string): VendorSearch {
+  return {
+    providerOptions: { [optionsKey]: { plugins: [{ id: "web", engine: "native" }] } },
+    report({ usage, metadata }) {
+      const counted = SearchUsage.safeParse(usage);
+      const found = FoundSources.safeParse(metadata);
+      return {
+        searches: counted.success ? counted.data.server_tool_use_details.web_search_requests : null,
+        usd: null,
+        ...(found.success ? { sources: found.data.webSearch.sources } : {}),
+      };
+    },
+  };
+}
+
 export function classifyOpenAICompatError(err: unknown, endpoint: EndpointConfig): { kind: ModelErrorKind; detail: string } {
   const limit = limitError(err, LIMITS);
   if (limit) return limit;
@@ -89,6 +138,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
   const profile = PROFILES[endpoint.profile];
   const providerName = `compat-${endpoint.name}`;
   const optionsKey = providerName.replace(/[_-]([a-z])/g, (_m, c: string) => c.toUpperCase());
+  const openRouter = OPENROUTER_HOST.test(new URL(endpoint.baseUrl).hostname);
   let cached: { key: string | undefined; provider: ReturnType<typeof createOpenAICompatible> } | null = null;
 
   function resolveKey(): { ok: true; key: string | undefined } | { ok: false; detail: string } {
@@ -104,7 +154,9 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     forcedFinal: profile.forcedFinal,
     ...(profile.reasoningEffort ? { providerOptions: { [optionsKey]: { reasoningEffort: profile.reasoningEffort } } } : {}),
     classifyError: (err) => classifyOpenAICompatError(err, endpoint),
-    ...(new URL(endpoint.baseUrl).hostname === "openrouter.ai" ? { chargedUsd: chargedByOpenRouter } : {}),
+    ...(openRouter ? { chargedUsd: chargedByOpenRouter } : {}),
+    ...(openRouter && SEARCH_TERMS_ALLOW.test(opts.ref.model) ? { search: openRouterSearch(optionsKey) } : {}),
+    ...(openRouter && ALWAYS_SEARCHES.test(opts.ref.model) ? { taskRefusal: ONLINE_REFUSED } : {}),
     onKeyRefused: () => {
       if (opts.secret !== null) forgetResolved(opts.secret, opts.resolverOpts);
     },
@@ -123,6 +175,7 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
             name: providerName,
             baseURL: endpoint.baseUrl,
             includeUsage: true,
+            ...(openRouter ? { metadataExtractor: openRouterSources } : {}),
             ...(key.key ? { apiKey: key.key } : {}),
             fetch: withHttpStatusLog(providerName, withStallWatch(opts.fetch, stallLimitsFor(endpoint, opts.stall))),
           }),
@@ -132,5 +185,5 @@ export function createOpenAICompatModelClient(opts: OpenAICompatClientOptions): 
     },
   });
   if (!profile.stripTaggedBlocks) return inner;
-  return { ref: inner.ref, capabilities: inner.capabilities, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
+  return { ...inner, stream: (req, signal) => stripTaggedBlocks(inner.stream(req, signal)) };
 }

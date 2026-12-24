@@ -1,10 +1,12 @@
-import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAI, openai } from "@ai-sdk/openai";
+import { z } from "zod";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
 import type { ModelClient, ModelErrorKind } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import { flatPrice, type VendorSearch } from "./web-search.js";
 
 export interface OpenAIClientOptions {
   model: string;
@@ -28,6 +30,19 @@ export const OPENAI_LIMITS: LimitRules = {
       "api_key_spend_limit_exceeded",
       "organization_usage_limit_exceeded",
     ],
+  },
+};
+
+const SearchAction = z.object({ action: z.object({ type: z.literal("search") }) });
+const SEARCH_USD = 0.01;
+
+// https://developers.openai.com/api/docs/guides/tools-web-search
+export const OPENAI_SEARCH: VendorSearch = {
+  tools: { web_search: openai.tools.webSearch({ externalWebAccess: false }) },
+  required: true,
+  report({ toolResults }) {
+    const searches = toolResults.filter((result) => SearchAction.safeParse(result).success).length;
+    return { searches, usd: flatPrice(searches, SEARCH_USD) };
   },
 };
 
@@ -61,6 +76,7 @@ export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient 
     reasoning: "low",
     providerOptions: { openai: { store: false } },
     classifyError: classifyOpenAIError,
+    search: OPENAI_SEARCH,
     onKeyRefused: () => forgetResolved("OPENAI_API_KEY", opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

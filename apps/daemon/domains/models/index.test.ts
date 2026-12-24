@@ -59,6 +59,7 @@ describe("models door", () => {
       "roleCredential",
       "roleIsSet",
       "roleTarget",
+      "searchWeb",
       "signIn",
       "withCostRecording",
     ]);

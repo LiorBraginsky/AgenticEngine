@@ -112,5 +112,5 @@ test("another address under the same server name takes the tools away from its m
 
 test("connected services: every key, and the servers that need none", () => {
   const v = routerView({ ...brain(LOCAL), myModels: [{ ref: LOCAL, name: "qwen" }] });
-  expect(connectedServices(v).map((s) => [s.name, s.note])).toEqual([["Claude", "Key in your Keychain"], ["Router", "Key in your Keychain"], ["Ollama", "No key needed"]]);
+  expect(connectedServices(v).map((s) => [s.name, s.note])).toEqual([["Claude", "Key in your Keychain"], ["Router", "Key in your Keychain"], ["Local app", "No key needed"]]);
 });

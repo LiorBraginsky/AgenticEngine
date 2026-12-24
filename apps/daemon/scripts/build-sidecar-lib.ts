@@ -7,6 +7,7 @@ export const SIDECAR_NAME = "agentic-daemon";
 export const ORT_WASM_FILES = ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"] as const;
 
 export const VOICE_WORKER_SCRIPT = "voice_worker.py";
+export const VOICE_WORKER_FILES = [VOICE_WORKER_SCRIPT, `${VOICE_WORKER_SCRIPT}.lock`] as const;
 
 export const UV_VERSION = "0.14.0";
 const UV_SHA256: Record<string, string> = {

@@ -2,7 +2,8 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5", "torch",
+#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "torch<2.16", # 2.16 removed torch.jit.script, which Kokoro's curated-transformers 0.1 calls on import
 #   "ukrainian-word-stress @ git+https://github.com/patriotyk/ukrainian-word-stress.git",
 #   "ipa-uk @ git+https://github.com/patriotyk/ipa-uk.git",
 # ]
@@ -17,7 +18,8 @@ model calls: Silero VAD, Smart Turn v3, speech-to-text and text-to-speech.
 The dependency block above is the voice spike's (spikes/voice/local/pipeline.py on
 spike/voice-stack) minus `websockets` and `httpx`, which only the spike's brain and server used.
 Keeping the rest identical lets uv reuse the packages already cached on the Mac. `parakeet-mlx` is
-unused here but stays so the resolver picks the same `mlx` as the spike did.
+unused here but stays so the resolver picks the same `mlx` as the spike did. The versions are fixed
+in `voice_worker.py.lock`, which uv reads by itself; README.md says how to update them.
 
 `--fake` is stdlib only (no numpy/MLX/torch import at all) and deterministic, so the daemon's tests
 and CI run without models. Every real-model import is lazy, inside the class that needs it.

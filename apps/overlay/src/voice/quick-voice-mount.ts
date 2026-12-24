@@ -4,6 +4,7 @@ import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow, type Monitor } from "@tauri-apps/api/window";
 import type { PresencePref } from "../presence/prefs.js";
 import type { PresenceView } from "../presence/state.js";
+import type { OrbPose } from "../presence/avatar/pose.js";
 import type { MountedVoice } from "./mount.js";
 import { createPillView } from "./pill-view.js";
 import { createCompanionView } from "./companion-view.js";
@@ -17,6 +18,7 @@ import {
   companionStep,
   tuckedRect,
   orbStateFor,
+  orbStateNow,
   parkedSpot,
   type CompanionEffect,
   type CompanionInput,
@@ -60,7 +62,7 @@ export interface QuickVoiceOptions {
   pref: PresencePref;
   onCollapsed(): void;
   onExpanded(): void;
-  orb?: Pick<CornerOrb, "standIn" | "standDown">;
+  orb?: Pick<CornerOrb, "standIn" | "standDown" | "setState" | "pose">;
   pill(): PillPref;
   onDragged?(custom: { x: number; y: number }): void;
   menu?(entries: CompanionMenuEntry[], pick: (id: CompanionMenuId) => void): void;
@@ -145,10 +147,11 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   };
 
   let layout: "palette" | "pill" | "companion" = "palette";
-  const setLayoutTo = (next: "palette" | "pill" | "companion"): void => {
+  const setLayoutTo = (next: "palette" | "pill" | "companion"): Promise<unknown> => {
+    let bare: Promise<unknown> = Promise.resolve();
     void invoke("set_pill_mode", { on: next !== "palette" }).catch(() => {});
     if ((next === "companion") !== (layout === "companion")) {
-      void invoke("set_window_bare", { bare: next === "companion" }).catch(() => {});
+      bare = invoke("set_window_bare", { bare: next === "companion" }).catch(() => {});
     }
     layout = next;
     pill.hidden = next !== "pill";
@@ -157,8 +160,39 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     else document.documentElement.dataset["layout"] = next;
     if (next === "pill") presence.wake();
     if (next === "companion") companion.presence.wake();
+    return bare;
   };
-  const setLayout = (pillOn: boolean): void => setLayoutTo(pillOn ? "pill" : "palette");
+  const place = async (size: { width: number; height: number }, at: Point | null): Promise<void> => {
+    await win.setSize(new LogicalSize(size.width, size.height));
+    if (at !== null) await win.setPosition(new LogicalPosition(Math.round(at.x), Math.round(at.y)));
+  };
+  const toPalette = async (m: Monitor | null): Promise<void> => {
+    companion.el.hidden = true;
+    try {
+      await place({ width: PALETTE_WIDTH, height: PALETTE_HEIGHT }, m === null ? null : centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT));
+    } finally {
+      await setLayoutTo("palette");
+    }
+  };
+  const toCompanion = async (size: { width: number; height: number }, at: Point | null): Promise<void> => {
+    if (layout === "companion") {
+      companion.el.hidden = false;
+      companion.presence.wake();
+      return place(size, at);
+    }
+    const bare = setLayoutTo("companion");
+    companion.el.hidden = true;
+    let pose: OrbPose | undefined;
+    try {
+      await bare;
+      await place(size, at);
+      pose = await opts.orb?.pose();
+    } finally {
+      companion.el.hidden = false;
+      companion.presence.paint(pose);
+    }
+  };
+  const setLayout = (pillOn: boolean): void => background(setLayoutTo(pillOn ? "pill" : "palette"), "voice/quick-voice-mount");
 
   let cplaced = { x: 0, y: 0 };
   let ctucked: { x: number; y: number } | null = null;
@@ -181,18 +215,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         ctucked = { x: t.x, y: t.y };
       }
     }
-    if (abovePalette) return orbAbovePalette({ ...p, width: PALETTE_WIDTH });
-    return parkedSpot(ctucked ?? cplaced, ctucked !== null, { ...p, width: PALETTE_WIDTH, height: PALETTE_HEIGHT });
+    const spot = abovePalette
+      ? orbAbovePalette({ ...p, width: PALETTE_WIDTH })
+      : parkedSpot(ctucked ?? cplaced, ctucked !== null, { ...p, width: PALETTE_WIDTH, height: PALETTE_HEIGHT });
+    return { ...spot, pose: companion.presence.pose() };
   };
   const expandPalette = async (on: Promise<Monitor | null>): Promise<void> => {
     if (cmode !== "parked") return;
-    const m = await on;
-    setLayoutTo("palette");
-    await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
-    if (m !== null) {
-      const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
-      await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
-    }
+    await toPalette(await on);
     if (cmode === "parked") opts.onExpanded();
   };
   const glide = (a: Point, b: Point): Promise<void> =>
@@ -200,7 +230,9 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let voiceOrb: PresenceView["state"] | null = null;
   let ambient: PresenceView["state"] = "idle";
   const paintCompanionOrb = (): void => {
-    companion.presence.update({ state: voiceOrb ?? ambient, label: "", elapsedMs: 0 });
+    const state = orbStateNow(voiceOrb, ambient, companionOnScreen(cmode));
+    companion.presence.update({ state, label: "", elapsedMs: 0 });
+    opts.orb?.setState(state);
   };
   const crun = (effect: CompanionEffect, from: CompanionMode, by: CompanionInput["type"]): void => {
     switch (effect) {
@@ -222,10 +254,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const edge = !fresh && (from === "tucked" || from === "parked") ? ctucked : null;
           ctucked = null;
           companion.setTucked(null);
-          setLayoutTo("companion");
-          await win.setSize(new LogicalSize(size.width, size.height));
-          const start = edge ?? cplaced;
-          if (home !== null) await win.setPosition(new LogicalPosition(start.x, start.y));
+          await toCompanion(size, home === null ? null : (edge ?? cplaced));
           await win.show();
           back();
           if (edge !== null) await glide(edge, cplaced);
@@ -254,9 +283,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           const start = from === "parked" ? (ctucked ?? cplaced) : cplaced;
           ctucked = { x: r.x, y: r.y };
           companion.setTucked(r.side);
-          setLayoutTo("companion");
-          await win.setSize(new LogicalSize(r.width, r.height));
-          await win.setPosition(new LogicalPosition(start.x, start.y));
+          await toCompanion(r, start);
           await win.show();
           back();
           await glide(start, ctucked);
@@ -293,13 +320,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
           home = null;
           ctucked = null;
           companion.setTucked(null);
-          setLayoutTo("palette");
-          const m = await currentMonitor();
-          await win.setSize(new LogicalSize(PALETTE_WIDTH, PALETTE_HEIGHT));
-          if (m !== null) {
-            const p = centeredPosition(m, PALETTE_WIDTH, PALETTE_HEIGHT);
-            await win.setPosition(new LogicalPosition(Math.round(p.x), Math.round(p.y)));
-          }
+          await toPalette(await currentMonitor());
         });
         return;
       }

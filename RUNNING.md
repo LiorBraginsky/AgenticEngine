@@ -41,7 +41,7 @@ cd apps/overlay && bun run tauri dev     # terminal 2
 - API keys live in the Keychain: `bun run --cwd apps/daemon keychain-set [anthropic|openai|google|compat:<name>]`.
 - Voice: turn it on in Settings → Voice (or `AGENTIC_VOICE=1 bun run dev`). The first use downloads
   the models (several GB).
-- Hotkeys: ⌘⇧Space opens Engine, PageUp talks (both editable in Settings).
+- Hotkeys: ⌘⇧Space opens Engine, ⌃⌘O talks (both editable in Settings).
 - Is the daemon up? `lsof -nP -iTCP:7777 -sTCP:LISTEN`. A stuck one: `kill <pid>` from that list.
 - `bun run --cwd apps/daemon test-client` sends one turn to a running daemon.
 

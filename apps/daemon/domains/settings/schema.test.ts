@@ -74,10 +74,10 @@ test("parseSettings never throws on junk", () => {
   }
 });
 
-test("hotkeys default to ⌘⇧Space (palette) and PageUp (voice); an older file gets them", () => {
-  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "PageUp" });
+test("hotkeys default to ⌘⇧Space (palette) and ⌃⌘O (voice); an older file gets them", () => {
+  expect(defaultSettings().hotkeys).toEqual({ palette: "CommandOrControl+Shift+Space", voice: "CommandOrControl+Control+O" });
   const r = parseSettings({ voice: { replyLanguage: "uk" } });
-  expect(r.ok && r.value.hotkeys.voice).toBe("PageUp");
+  expect(r.ok && r.value.hotkeys.voice).toBe("CommandOrControl+Control+O");
 });
 
 test("hotkeys: canonical accelerators with a real modifier only", () => {

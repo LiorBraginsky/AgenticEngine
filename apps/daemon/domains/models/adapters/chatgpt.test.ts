@@ -215,3 +215,10 @@ describe("errors", () => {
     expect(logged.join("\n")).not.toContain(secret);
   });
 });
+
+test("the plan's name and sign-in come with the client; without a known sign-in there is none", () => {
+  const accessToken = () => Promise.resolve({ ok: true as const, token: "t" });
+  const signedIn = createChatGPTModelClient({ model: "m", accessToken, signInId: () => "id" });
+  expect([signedIn.taskPlan?.name, signedIn.taskPlan?.signInId()]).toStrictEqual(["ChatGPT", "id"]);
+  expect(createChatGPTModelClient({ model: "m", accessToken }).taskPlan?.signInId()).toBeUndefined();
+});

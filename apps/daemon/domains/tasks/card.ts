@@ -28,6 +28,8 @@ function shown(ask: TaskAsk): TaskAsk {
       return { ...ask, path: visibleName(ask.path), folder: visibleName(ask.folder), diff: exact(ask.diff) };
     case "command":
       return { ...ask, argv: ask.argv.map(argument), folder: visibleName(ask.folder), cwd: visibleName(ask.cwd) };
+    case "plan":
+      return { ...ask, plan: visibleName(ask.plan) };
   }
 }
 

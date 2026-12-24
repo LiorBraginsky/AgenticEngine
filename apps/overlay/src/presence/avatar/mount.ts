@@ -55,6 +55,10 @@ export const mountAvatar: MountAvatar = (canvas, opts = {}) => {
       askAfter(POLL_MS);
       return;
     }
+    if (!stage!.ready) {
+      ask();
+      return;
+    }
     const gap = now - last;
     if (drawn && motion.calm && gap < calmFrameMs(size) - 4) {
       ask();

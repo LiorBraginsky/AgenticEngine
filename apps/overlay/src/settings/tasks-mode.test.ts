@@ -6,7 +6,7 @@ afterEach(() => document.body.replaceChildren());
 const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 
 async function mounted(over: { mode?: TaskMode; off?: boolean; folders?: number } = {}) {
-  const t = { mode: over.mode ?? ("manual" as TaskMode), off: over.off ?? false, folders: over.folders ?? 2, down: false, loseReply: false, asked: 0, held: undefined as Promise<void> | undefined, heldRead: undefined as Promise<void> | undefined, sent: [] as unknown[] };
+  const t = { mode: over.mode ?? ("manual" as TaskMode), off: over.off ?? false, folders: over.folders ?? 2, down: false, refuse: false, loseReply: false, asked: 0, held: undefined as Promise<void> | undefined, heldRead: undefined as Promise<void> | undefined, sent: [] as unknown[] };
   const root = document.createElement("section");
   root.hidden = true;
   document.body.append(root);
@@ -23,6 +23,7 @@ async function mounted(over: { mode?: TaskMode; off?: boolean; folders?: number 
       }
       t.asked += 1;
       await t.held;
+      if (t.refuse) return Response.json({ error: "not_saved" }, { status: 500 });
       const body = JSON.parse(String(init.body)) as { mode: TaskMode };
       t.sent.push([new URL(url).pathname, body]);
       t.mode = body.mode;
@@ -59,7 +60,7 @@ test("Auto is saved by its own request and says in how many folders tasks stop a
 
 test("a mode that was not saved goes back and says so", async () => {
   const m = await mounted();
-  m.t.down = true;
+  m.t.refuse = true;
   await m.pick("auto");
   expect([m.chosen(), m.said()]).toStrictEqual([["manual"], "Not saved. Try again."]);
 });
@@ -116,7 +117,7 @@ test("presses during a save end as one change from the mode the person saw first
   expect(await from("auto", ["manual", "auto"])).toStrictEqual(["auto", ""]);
 });
 
-test("when neither the save nor the mode can be confirmed the row says it was not saved", async () => {
+test("when neither the save nor the mode can be confirmed the row claims no mode, and either one can be pressed again", async () => {
   const m = await mounted();
   const save = hold();
   m.t.held = save.until;
@@ -126,5 +127,8 @@ test("when neither the save nor the mode can be confirmed the row says it was no
   m.t.down = true;
   save.release();
   await flush();
-  expect(m.said()).toBe("Not saved. Try again.");
+  expect([m.chosen(), m.said()]).toStrictEqual([[], "Not saved. Try again."]);
+  m.t.down = m.t.loseReply = false;
+  await m.pick("auto");
+  expect([m.t.mode, m.chosen(), m.said()]).toStrictEqual(["auto", ["auto"], "Tasks now work without asking in 2 folders you allowed."]);
 });

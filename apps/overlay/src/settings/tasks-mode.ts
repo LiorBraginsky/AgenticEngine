@@ -56,7 +56,7 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
     said.textContent = text;
   }
 
-  function show(mode: TaskMode): void {
+  function show(mode: TaskMode | undefined): void {
     shown = mode;
     for (const input of inputs) input.checked = input.value === mode;
   }
@@ -88,12 +88,12 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
       }
       if (saved !== undefined) {
         show(saved.mode);
-        say(before === "manual" && saved.mode === "auto" ? startsAlone(saved.allowedFolders) : "");
+        say(before !== "auto" && saved.mode === "auto" ? startsAlone(saved.allowedFolders) : "");
         continue;
       }
       const known = await load();
       if (wanted !== undefined) continue;
-      if (shown !== undefined) show(shown);
+      show(known ? shown : undefined);
       say(known && shown === next ? "" : NOT_SAVED);
     }
     saving = false;

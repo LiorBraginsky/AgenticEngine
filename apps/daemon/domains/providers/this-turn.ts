@@ -11,3 +11,10 @@ export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined): str
   if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
   return `# Right now\n${lines.join("\n")}`;
 }
+
+export const REPLY_LANGUAGE_SECTION =
+  "# Language of your reply\n" +
+  "The user may speak several languages and change between them. Before you write, look only at the user's latest message: which language is it in? " +
+  "Write the whole reply in that language, even when every earlier message, every reply of yours and every remembered fact is in another one. " +
+  "Use another language only when the user asks for it or a standing rule of theirs says so.\n" +
+  "Example: the conversation so far is in language A, the latest message is in language B: reply in language B.";

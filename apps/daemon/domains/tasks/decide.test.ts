@@ -176,6 +176,10 @@ describe("what a permission covers", () => {
       const cut = past.model(writeAnswerNote({ modelRef: "m", text: "", calls: [], problem: "cut" }));
       const working = [given, past.model(), past.tool("list_folder"), cut, past.person()];
       expect(verdictOf(action, inMode, working, grants)).toBe("run");
+      const saidMeanwhile = [given, { ...past.model(), createdAt: 2 }, { ...past.person(), createdAt: 1 }];
+      expect(verdictOf(action, inMode, saidMeanwhile, grants)).toBe("run");
+      const refusedMeanwhile: Partial<TaskStep> = { ...past.person(), createdAt: 1, answer: "deny" };
+      expect(verdictOf(action, inMode, [given, { ...past.model(), createdAt: 2 }, refusedMeanwhile, { ...past.person(), createdAt: 3 }], grants)).toBe(asked);
       const reported = [given, past.model(), past.person()];
       expect(verdictOf(action, inMode, reported, grants)).toBe(asked);
       expect(verdictOf(action, inMode, [...reported, given], grants)).toBe("run");

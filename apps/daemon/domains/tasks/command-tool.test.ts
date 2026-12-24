@@ -26,6 +26,7 @@ let tasks: Tasks;
 let ran: Ran[];
 let door: SandboxOpened;
 let calls: unknown[];
+let beforeResult: (() => Promise<unknown>)[];
 const children: Bun.Subprocess[] = [];
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -34,6 +35,7 @@ const client: ModelClient = {
   capabilities: { tools: true, streaming: true, promptCaching: false },
   async *stream() {
     const input = calls.shift();
+    if (input === undefined) await beforeResult.shift()?.();
     if (input === undefined) yield { type: "text", delta: "the result" };
     else yield { type: "tool_call", call: { id: crypto.randomUUID(), name: "run_command", input } };
     yield { type: "done", stopReason: input === undefined ? "end" : "tool_use", usage };
@@ -65,6 +67,7 @@ beforeEach(() => {
   mode = "auto";
   ran = [];
   calls = [];
+  beforeResult = [];
   door = { ok: true, sandbox: openDoor(ran) };
   tasks = engine();
   store = TaskStore.open(db)!;
@@ -184,6 +187,21 @@ describe("a command in an allowed folder", () => {
     expect(await press(id, "deny")).toStrictEqual({ kind: "folder", path: demo, cloud: false });
     await ended(id);
     expect(outputs(id).at(-1)).toBe(DENIED);
+  });
+
+  test("a message during the last answer keeps the task at work, and its folder stays allowed", async () => {
+    const id = begin({ argv: ["/bin/pwd"], cwd: demo });
+    beforeResult = [
+      async () => {
+        await call("tasks.message", id, { text: "also this" });
+        calls = [{ argv: ["/bin/pwd"], cwd: demo }];
+        const sent = store.steps(id).at(-1)!.createdAt;
+        await until("the next millisecond", () => Date.now() > sent);
+      },
+    ];
+    expect((await press(id, "task")).kind).toBe("folder");
+    await ended(id);
+    expect(outputs(id)).toStrictEqual([`Exit code 0.\n${demo}\n`, `Exit code 0.\n${demo}\n`]);
   });
 
   test("the internet opens only for a command that asks for it, after one question per folder", async () => {

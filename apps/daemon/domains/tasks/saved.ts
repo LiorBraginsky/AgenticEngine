@@ -46,11 +46,13 @@ export function ownPermission(saved: SavedAsk, answer: TaskAnswer | null): Given
   return [{ kind: ask.kind, scope }];
 }
 
-const isReport = (step: TaskStep, next: TaskStep | undefined): boolean =>
-  step.kind === "model" && next?.kind !== "tool" && readAnswerNote(step.input).problem === undefined;
+function isReport(step: TaskStep, i: number, steps: readonly TaskStep[]): boolean {
+  if (step.kind !== "model" || steps[i + 1]?.kind === "tool" || readAnswerNote(step.input).problem !== undefined) return false;
+  return !steps.slice(i + 1).some((s) => s.kind === "user" && s.answer !== "deny" && s.createdAt < step.createdAt);
+}
 
 export function permissionsOf(steps: readonly TaskStep[]): Given[] {
-  const sinceReport = steps.slice(steps.findLastIndex((s, i) => isReport(s, steps[i + 1])) + 1);
+  const sinceReport = steps.slice(steps.findLastIndex(isReport) + 1);
   return sinceReport.flatMap((s) => {
     const saved = readAsk(s.ask);
     return saved === undefined ? [] : [...saved.given, ...ownPermission(saved, s.answer)];

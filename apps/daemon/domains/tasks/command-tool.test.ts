@@ -273,6 +273,16 @@ createTasks({ db: openDb(home + "/tasks.sqlite"), home, dataDir, mode: () => ${J
 });
 
 describe("a server that keeps running", () => {
+  test("in Manual its card says that it keeps running, and one yes does not cover the same command shown without it", async () => {
+    mode = "manual";
+    const id = begin({ argv: ["/bin/echo", "hi"], cwd: demo, keepRunning: true }, { argv: ["/bin/echo", "hi"], cwd: demo });
+    expect(await press(id, "once")).toStrictEqual({ kind: "command", argv: ["/bin/echo", "hi"], folder: demo, cwd: demo, internet: false, keepRunning: true });
+    await until("the second card", () => store.steps(id).filter((s) => s.kind === "tool").length === 2 && store.task(id)!.status === "waiting");
+    expect(await press(id, "once")).toStrictEqual({ kind: "command", argv: ["/bin/echo", "hi"], folder: demo, cwd: demo, internet: false });
+    await ended(id);
+    expect(ran.length).toBe(2);
+  });
+
   const page = 'require("node:http").createServer((_, r) => r.end("hello")).listen(process.env.PORT, "127.0.0.1")';
   const server = (before = ""): unknown => ({ argv: [process.execPath, "-e", `${before}${page}`], cwd: demo, keepRunning: true });
   const portIn = (said: string): number => Number(/^Running on port (\d+)\./.exec(said)?.[1]);

@@ -177,8 +177,6 @@ const ABOUT_BYPASS =
   "Run one program as the person on their Mac, with their files, saved sign-ins and the internet, and wait for it to end. " +
   "argv is the program and its arguments, not a line for a shell. Nothing holds it back and nobody is asked first, so do only what the task needs. ";
 
-const keepsRunning = (step: TaskStep): boolean => readCall(CommandCall, step)?.keepRunning === true;
-
 export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskTool {
   const { store, home, work, servers, mode, bypass, toolFolders, silentMs = SILENT_MS, answerMs = ANSWER_MS } = deps;
 
@@ -193,7 +191,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
     if (raw === undefined) return { refused: NO_FOLDER };
     const cwd = placeOf(raw, home);
     if (cwd?.isFolder !== true) return { refused: "There is no such folder. Give the full path of a folder in cwd." };
-    return { action: { kind: "command", argv: call.argv, cwd, internet: call.internet === true }, target: asPerson ? `${AS_PERSON}${placeId(cwd)}` : placeId(cwd) };
+    return { action: { kind: "command", argv: call.argv, cwd, internet: call.internet === true, ...(call.keepRunning === true ? { keepRunning: true } : {}) }, target: asPerson ? `${AS_PERSON}${placeId(cwd)}` : placeId(cwd) };
   };
 
   return withFailuresInWords({
@@ -223,7 +221,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
       if (asPerson !== (mode() === "bypass")) return { text: MODE_CHANGED };
       const now = prepared(step);
       if ("refused" in now || now.target !== target) return { text: MOVED };
-      const { argv, cwd, internet } = action;
+      const { argv, cwd, internet, keepRunning } = action;
       const folder = asPerson ? cwd : allowedFor(cwd, allGrants(store.db), store.steps(step.taskId));
       if (folder === undefined) return { text: "This folder is not allowed for commands." };
       const start: Start = (command, how) => {
@@ -235,7 +233,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
       const port = servers.portOf(step.taskId);
       const options: SandboxOptions = { work: folder.path, cwd: cwd.path, home: jobHome, tmp, toolFolders: toolFolders(), internet, ...(port === undefined ? {} : { port }) };
       const output = new Output(Math.max(1, Math.floor((maxChars - STATUS_ROOM) / 2)));
-      if (keepsRunning(step)) {
+      if (keepRunning) {
         const kept = await keepOne({ start, argv, options, job, output, servers, taskId: step.taskId, signal, answerMs });
         if ("problem" in kept) return { text: kept.problem };
         const said = output.text() || "It wrote nothing.";

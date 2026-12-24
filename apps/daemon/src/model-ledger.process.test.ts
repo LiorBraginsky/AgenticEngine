@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "@agentic/kernel";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
+import { turnFactsOn } from "../../../test-setup/facts-on.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 import { MemoryStore } from "../domains/memory/index.js";
 import { SqliteRitualStore } from "../domains/rituals/index.js";
@@ -26,6 +27,7 @@ test("the real daemon saves conversation, memory and ritual calls, and a call cu
   const dataDir = mkdtempSync(join(tmpdir(), "model-ledger-daemon-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const token = seedTestToken(dataDir);
+  turnFactsOn(dataDir);
   new MemoryStore({ dataDir }).close();
   const rituals = new SqliteRitualStore({ dataDir });
   rituals.addCommitment({ text: "send the plan", dueAt: null, runId: null, prepare: true }, Date.now());

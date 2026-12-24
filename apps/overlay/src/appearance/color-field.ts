@@ -14,11 +14,17 @@ export interface ColorFieldEvents {
   onCancel(): void;
 }
 
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+}
+
 interface Drag {
   readonly pointer: number;
   readonly dot: number;
-  readonly grabbed: { readonly x: number; readonly y: number };
-  at: { readonly x: number; readonly y: number };
+  readonly from: Spot;
+  readonly pressed: Spot;
+  readonly reach: Spot;
 }
 
 const within = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -87,32 +93,26 @@ export function colorField({ onPreview, onCommit, onCancel }: ColorFieldEvents):
     move(n, x + by[0], y + by[1]);
   }
 
-  function area(): { midX: number; midY: number; reachX: number; reachY: number } {
-    const { left, top, width, height } = field.getBoundingClientRect();
-    return { midX: left + width / 2, midY: top + height / 2, reachX: width / 2 - EDGE_PX, reachY: height / 2 - EDGE_PX };
-  }
-
-  function follow(drag: Drag, e: PointerEvent): void {
-    const { midX, midY, reachX, reachY } = area();
-    drag.at = { x: e.clientX, y: e.clientY };
-    move(drag.dot, (e.clientX + drag.grabbed.x - midX) / reachX, (e.clientY + drag.grabbed.y - midY) / reachY);
-  }
-
   field.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || drag) return;
-    const { midX, midY, reachX, reachY } = area();
-    const away = dots.map(posOf).map(({ x, y }) => ({ x: midX + x * reachX - e.clientX, y: midY + y * reachY - e.clientY }));
-    const far = away.map(({ x, y }) => Math.hypot(x, y));
+    const { left, top, width, height } = field.getBoundingClientRect();
+    const reach = { x: width / 2 - EDGE_PX, y: height / 2 - EDGE_PX };
+    const at = { x: (e.clientX - left - width / 2) / reach.x, y: (e.clientY - top - height / 2) / reach.y };
+    const spots = dots.map(posOf);
+    const far = spots.map(({ x, y }) => Math.hypot((x - at.x) * reach.x, (y - at.y) * reach.y));
     const held = handles.findIndex((handle) => handle === e.target);
     const dot = held >= 0 ? held : far.indexOf(Math.min(...far));
     handles[dot]!.focus({ preventScroll: true });
     field.setPointerCapture(e.pointerId);
-    drag = { pointer: e.pointerId, dot, grabbed: away[held] ?? { x: 0, y: 0 }, at: { x: e.clientX, y: e.clientY } };
-    if (held < 0) follow(drag, e);
+    drag = { pointer: e.pointerId, dot, from: spots[held] ?? at, pressed: { x: e.clientX, y: e.clientY }, reach };
+    if (held < 0) move(dot, at.x, at.y);
   });
   field.addEventListener("mousedown", (e) => e.preventDefault());
   field.addEventListener("pointermove", (e) => {
-    if (drag?.pointer === e.pointerId && (drag.at.x !== e.clientX || drag.at.y !== e.clientY)) follow(drag, e);
+    if (drag?.pointer !== e.pointerId) return;
+    const { dot, from, pressed, reach } = drag;
+    const [right, down] = [e.clientX - pressed.x, e.clientY - pressed.y];
+    if (moved || right !== 0 || down !== 0) move(dot, from.x + right / reach.x, from.y + down / reach.y);
   });
   field.addEventListener("pointerup", (e) => {
     if (drag?.pointer !== e.pointerId) return;

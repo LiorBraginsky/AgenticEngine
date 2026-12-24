@@ -29,7 +29,7 @@ function mount(start: ColorDot[]) {
   const key = (dot: Element, name: string, type: "keydown" | "keyup" = "keydown", init: KeyboardEventInit = {}) =>
     dot.dispatchEvent(new window.KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, ...init }));
   const press = (name: string) => [...f.el.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!;
-  return { ...seen, seen, dots, pointer, key, press };
+  return { ...seen, seen, area, dots, pointer, key, press };
 }
 
 test("a click on the field moves the dot nearest to it, and only that one, to the very spot", () => {
@@ -63,6 +63,19 @@ test("a dot pressed off its middle does not jump, and a press without a move kee
   m.pointer("pointermove", 525, 122);
   m.pointer("pointerup", 525, 122);
   expect(m.commits).toEqual([[{ h: hueOf(90), s: 1 }]]);
+});
+
+test("a drag follows the pointer alone, also when the page moves or the field is hidden under it", () => {
+  const m = mount([SKY]);
+  const pageIs = (rect: Partial<typeof WIDE>): void => { m.area.getBoundingClientRect = () => ({ ...WIDE, ...rect }) as DOMRect; };
+  m.pointer("pointerdown", 517, MIDDLE.y);
+  pageIs({ top: 82, width: 402 });
+  m.pointer("pointermove", 417, MIDDLE.y);
+  pageIs({ left: 0, top: 0, width: 0, height: 0 });
+  m.pointer("pointermove", 367, MIDDLE.y);
+  m.pointer("pointerup", 367, MIDDLE.y);
+  expect(m.previews.map(([dot]) => dot)).toEqual([1, 0.5, 0.25].map((s) => ({ h: hueOf(90), s })));
+  expect(m.commits).toEqual([[{ h: hueOf(90), s: 0.25 }]]);
 });
 
 test("outside the field a dot stays on its edge", () => {

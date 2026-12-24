@@ -199,6 +199,41 @@ test("dragging a dot repaints Settings at every step, reaches every window as on
   await becomes(page, today.page);
 }, T);
 
+test("a dot dragged slowly through the middle turns grey once and stays under the pointer, though the page moves; hidden mid-drag it keeps its colour", async () => {
+  const { settings } = await openAppearance(await openEngine());
+  const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
+  const main = settings.locator("#settings-main");
+  const colour = async (): Promise<string> => (await dot.getAttribute("aria-valuetext"))!.split(",")[0]!;
+  await settings.locator(".wc-field").scrollIntoViewIfNeeded();
+  const field = (await settings.locator(".wc-field").boundingBox())!;
+  const middle = { x: Math.round(field.x + field.width / 2), y: field.y + field.height / 2 };
+  const seen: string[] = [];
+  const tops = new Set<number>();
+  let furthest = 0;
+  await settings.mouse.move(middle.x - 40, middle.y);
+  await settings.mouse.down();
+  for (let x = middle.x - 40; x <= middle.x + 40; x += 1) {
+    await settings.mouse.move(x, middle.y);
+    await settled(settings);
+    const now = await colour();
+    if (now !== seen.at(-1)) seen.push(now);
+    tops.add((await main.boundingBox())!.y);
+    const at = (await dot.boundingBox())!;
+    furthest = Math.max(furthest, Math.hypot(at.x + at.width / 2 - x, at.y + at.height / 2 - middle.y));
+  }
+  expect(seen).toEqual(["teal", "grey", "orange"]);
+  expect(tops.size).toBe(2);
+  expect(furthest).toBeLessThan(10);
+  await settings.keyboard.press("Control+1");
+  expect(await dot.isVisible()).toBe(false);
+  await settings.mouse.move(middle.x + 60, middle.y);
+  await settings.mouse.up();
+  await settings.keyboard.press("Control+4");
+  expect(await dot.isVisible()).toBe(true);
+  const at = (await dot.boundingBox())!;
+  expect([await colour(), Math.abs(at.x + at.width / 2 - middle.x - 60) < 10]).toEqual(["orange", true]);
+}, T);
+
 test("a slow save of one colour does not show it again over the next one", async () => {
   const { palette, settings } = await openAppearance(await openEngine());
   let [asked, answer] = [false, (): void => {}];

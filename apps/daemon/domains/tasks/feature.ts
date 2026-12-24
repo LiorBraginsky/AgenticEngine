@@ -1,11 +1,12 @@
 import type { TaskMode } from "@agentic/contracts";
-import { background, realPath, type Database, type HttpSurfaceBinding } from "@agentic/kernel";
+import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import type { TaskConnectors } from "../connectors/index.js";
 import type { ModelClient, ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { visibleText } from "./card.js";
+import { commandTool } from "./command-tool.js";
 import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools } from "./conversation-tools.js";
@@ -16,12 +17,14 @@ import { LocalSlot } from "./local-slot.js";
 import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
+import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { answerPlan } from "./plan-consent.js";
 import { LOCAL_BUDGET_CHARS } from "./prompt.js";
 import { TaskRunner } from "./runner.js";
 import { TaskStore, type Task } from "./store.js";
 import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
+import { TaskWork } from "./task-work.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 
@@ -40,6 +43,7 @@ export interface TasksDeps {
   serverLabel: (endpoint: string) => string | undefined;
   toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
+  openSandbox: () => Promise<SandboxOpened>;
   net?: PageNet;
   now?: () => number;
 }
@@ -81,6 +85,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
   const slot = new LocalSlot();
   const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const work = new TaskWork(dataDir.path, () => gitIdentity(home));
+  let opening: Promise<SandboxOpened> | undefined;
+  const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));
+  const commands = { store, home, work, toolFolders: () => toolFoldersOf(realPath(home) ?? home, dataDir.path) };
   const tell = (task: Task): void => {
     const news = NEWS[task.status];
     if (news === undefined) return;
@@ -97,7 +105,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     tools: async (task, signal, onlyFor) => {
       hidden.delete(task.id);
       const client = model(task);
-      const own = [...tools, ...(client === undefined ? [] : [webSearchTool(client)])];
+      const own = [...tools, commandTool(await sandbox(), commands), ...(client === undefined ? [] : [webSearchTool(client)])];
       if (own.some((t) => t.def.name === onlyFor)) return own;
       const connected = await connectorTools(deps.connectors, signal, onlyFor);
       if (onlyFor !== undefined || client?.ref.local !== true) return [...own, ...connected];
@@ -160,7 +168,13 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },
-    start: () => runner.recover(),
-    stop: () => runner.close(),
+    start: () => {
+      background(sandbox(), "tasks");
+      runner.recover();
+    },
+    stop: async () => {
+      await runner.close();
+      await opening;
+    },
   };
 }

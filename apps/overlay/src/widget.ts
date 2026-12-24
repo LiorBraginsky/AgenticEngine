@@ -199,7 +199,10 @@ function resizeToContent(): void {
     }
     if (stepEl !== null) {
       stepEl.style.maxHeight = fullContent > h ? `${stepEl.scrollHeight - (fullContent - h)}px` : "";
+      const scrolled = stepEl.classList.contains("ob-scrolls");
       stepEl.classList.toggle("ob-scrolls", fullContent > h);
+      const { activeElement } = document;
+      if (!scrolled && fullContent > h && activeElement !== null && stepEl.contains(activeElement)) activeElement.scrollIntoView({ block: "nearest" });
     }
   });
 }
@@ -498,6 +501,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       presence.setPref(p);
     },
     onFill: (fill) => {
+      if (currentMode !== "onboarding") return;
       pickedFill = fill;
       paint();
     },

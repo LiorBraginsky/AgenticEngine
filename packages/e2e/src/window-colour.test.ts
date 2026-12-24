@@ -357,6 +357,39 @@ test("first run: Mix my own fits the window on every screen, and a drag on the f
   expect([await inWindow(grain), await inWindow(next)]).toEqual([true, true]);
 }, T);
 
+test("first run: a card that comes while a dot is moved by a held key leaves no unsaved colour behind", async () => {
+  const { widget, palette } = await toTheColourStep();
+  const main = palette.page();
+  await widget.getByRole("button", { name: "Coral", exact: true }).click();
+  await widget.getByRole("button", { name: "Mix my own" }).click();
+  await widget.getByRole("slider", { name: "Colour 1, use arrow keys" }).focus();
+  await widget.keyboard.down("ArrowRight");
+  await send(main, "show-text", { content: "Hello from Engine" });
+  await widget.getByText("Hello from Engine").waitFor();
+  await widget.keyboard.up("ArrowRight");
+  await send(main, "appearance-pref", look(defaultColor()));
+  await settled(widget);
+  expect(await widget.evaluate("document.getElementById('window-look').textContent")).toBe("");
+}, T);
+
+test("first run on a small screen: the voice menu of a language opens where it can be seen", async () => {
+  const e = await openEngine({ settings: { version: 1 } });
+  await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  await widget.setViewportSize({ width: 520, height: 680 });
+  const next = widget.locator(".ob-next");
+  for (let i = 0; i < 2; i += 1) await next.click();
+  await widget.locator(".ob-choose").click();
+  await widget.locator(".ob-add").click();
+  await widget.locator('.ob-addlang[data-language="uk"]').click();
+  await settled(widget);
+  await widget.locator('.ob-vrow[data-row="uk"] .ob-change').click();
+  await settled(widget);
+  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
+  const list = (await widget.locator(".ob-scrolls").boundingBox())!;
+  expect([item.y >= list.y, item.y + item.height <= list.y + list.height]).toEqual([true, true]);
+}, T);
+
 interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }
 const at = (page: Page, x: number, y: number): Promise<"drags" | "page"> =>
   page.evaluate(([left, top]) => {

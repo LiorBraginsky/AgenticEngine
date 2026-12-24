@@ -91,7 +91,7 @@ export interface ConversationToolsDeps {
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
 const reply = (body: Record<string, unknown>): EngineToolResult => ({ content: JSON.stringify(body) });
 const fail = (error: string): EngineToolResult => reply({ ok: false, error });
-const afterOutsideText = (turn: EngineToolTurn): boolean => turn.untrustedSeen || turn.previousTurnOwnWords !== true;
+const afterOutsideText = (turn: EngineToolTurn): boolean => turn.untrustedSeen || turn.onlyOwnWords !== true;
 
 export class ConversationTools implements EngineToolPort {
   constructor(private readonly deps: ConversationToolsDeps) {}
@@ -145,8 +145,7 @@ export class ConversationTools implements EngineToolPort {
       urls: addressesIn(turn.said ?? ""),
       outsideText: afterOutsideText(turn),
     });
-    if (task.status === "stopped") return fail("This brief cannot be shown to the user, so the task was not started. Write it again in plain words.");
-    return reply({ ok: true, task: shortId(task), state: STATE_WORDS[task.status] });
+    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status] });
   }
 
   private message(input: unknown, turn: EngineToolTurn): EngineToolResult {

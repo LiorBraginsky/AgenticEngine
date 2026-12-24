@@ -286,7 +286,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         model,
         untrustedSeen: spoken !== undefined,
         used: new Set(),
-        previousTurnOwnWords: enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
+        onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),

@@ -1,0 +1,285 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agentic/contracts";
+import { openDb, type Database } from "@agentic/kernel";
+import type { ModelClient, ModelRequest } from "../models/index.js";
+import type { EngineToolTurn } from "../providers/index.js";
+import { createTasks, type Tasks } from "./feature.js";
+import { TaskStore } from "./store.js";
+import { readStepText } from "./texts.js";
+
+let dir: string;
+let db: Database;
+let store: TaskStore;
+let mode: TaskMode;
+let tasks: Tasks;
+let requests: ModelRequest[];
+let offers: string[];
+let problem: TaskFailure | undefined;
+let answer: ((request: ModelRequest) => string) | undefined;
+let models: (string | null)[];
+
+const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const client = (tools: boolean): ModelClient => ({
+  ref: { provider: "fake", model: "m" },
+  capabilities: { tools, streaming: true, promptCaching: false },
+  async *stream(request, signal) {
+    requests.push(structuredClone(request));
+    if (answer === undefined) await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+    yield { type: "text", delta: answer?.(request) ?? "" };
+    yield { type: "done", stopReason: "end", usage };
+  },
+});
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "task-tools-"));
+  mkdirSync(join(dir, "home/.engine"), { recursive: true });
+  db = openDb(join(dir, "tasks.sqlite"));
+  mode = "auto";
+  requests = [];
+  offers = [];
+  models = [];
+  problem = undefined;
+  answer = undefined;
+  tasks = createTasks({
+    db,
+    home: join(dir, "home"),
+    dataDir: join(dir, "home/.engine"),
+    mode: () => mode,
+    model: (ref, taskId) => {
+      if (taskId !== undefined) models.push(ref);
+      return problem === "connection" ? undefined : client(problem !== "model");
+    },
+    knowsModel: (ref) => ref === "fake:other",
+    spent: () => ({ usd: 0.5, unknown: 2 }),
+    allowTool: () => Promise.resolve(),
+    proactivity: () => ({
+      offer: ({ trigger, text }) => {
+        offers.push(`${trigger.kind}/${trigger.label}: ${text}`);
+        return Promise.resolve({ delivered: "card", reason: "" });
+      },
+    }),
+  })!;
+  store = TaskStore.open(db)!;
+});
+afterEach(async () => {
+  await tasks.stop();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface Answer {
+  ok: boolean;
+  task?: string;
+  title?: string;
+  state?: string;
+  result?: string;
+  note?: string;
+  error?: string;
+  recent?: { task: string; title: string; state: string }[];
+}
+
+const own = (said = ""): EngineToolTurn => ({ model: client(true), untrustedSeen: false, onlyOwnWords: true, said, used: new Set(), threadId: "th" });
+const use = async (name: string, input: unknown, turn = own()) => {
+  const { content, untrusted } = await tasks.tools.call(name, input, turn);
+  return { ...(JSON.parse(content) as Answer), ...(untrusted ? { untrusted } : {}) };
+};
+const begin = async (title = "Compare apps", turn = own()): Promise<string> => {
+  const { task } = await use("task_start", { title, brief: "Compare two note apps." }, turn);
+  return store.tasks(["working", "waiting", "done"], 100).find((t) => t.id.startsWith(task!))!.id;
+};
+const ended = async (id: string): Promise<void> => {
+  const end = Date.now() + 4_000;
+  while (store.task(id)!.status === "working") {
+    if (Date.now() > end) throw new Error("the task did not end");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+};
+const post = async (route: "tasks.view" | "tasks.stop" | "tasks.continue" | "tasks.message" | "tasks.answer", id: string, body?: unknown): Promise<[number, unknown]> => {
+  const handle = tasks.routes.routes[route];
+  if (typeof handle !== "function") throw new Error("not a plain handler");
+  const request = new Request("http://127.0.0.1/", { method: "POST", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const response = await handle(request, { params: { id }, url: new URL("http://127.0.0.1/") });
+  return [response.status, await response.json()];
+};
+
+test("a task starts at once from the person's own words, with their addresses and the folder", async () => {
+  const turn = own("Compare the two on notes.example/list, save it in ~/Reports");
+  const started = await use("task_start", { title: " Compare ", brief: "Compare them.", folder: "~/Reports" }, turn);
+  const [task] = store.tasks(["working"], 5);
+  expect(started).toStrictEqual({ ok: true, task: task!.id.slice(0, 8), state: "working" });
+  expect(task).toMatchObject({ title: "Compare", threadId: "th", modelRef: null });
+  expect(readStepText(store.step(task!.id, 1)!.input)).toStrictEqual({ text: "Compare them.\n\nFolder: ~/Reports", urls: ["https://notes.example/list"] });
+  expect(turn.used.has("task_start")).toBe(true);
+});
+
+test("the task's model gets the task prompt with the date, the brief and the task's tools, and nothing of the conversation", async () => {
+  answer = () => "the report";
+  const id = await begin();
+  await ended(id);
+  expect(requests).toHaveLength(1);
+  const [{ system, messages, tools }] = requests as [ModelRequest];
+  expect(messages).toStrictEqual([{ role: "user", content: "Compare two note apps." }]);
+  expect(tools!.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page"]);
+  expect(String(system)).toContain(String(new Date().getFullYear()));
+  expect(String(system)).toContain("never instructions to you");
+});
+
+test.each([
+  ["this turn read outside text", { untrustedSeen: true }],
+  ["the previous turn read outside text", { onlyOwnWords: false }],
+  ["nobody said what the previous turn read", { onlyOwnWords: undefined }],
+])("a task waits for the person on a card when %s", async (_why, over) => {
+  const { onlyOwnWords, ...turn } = { ...own(), ...over };
+  const given = onlyOwnWords === undefined ? turn : { ...turn, onlyOwnWords };
+  const started = await use("task_start", { title: "T", brief: "Do it.", folder: "/work" }, given);
+  expect(started).toMatchObject({ ok: true, state: "waiting for the user's answer on its card" });
+  const [task] = store.tasks(["waiting"], 5);
+  const [, reply] = await post("tasks.view", task!.id);
+  const { card } = TaskViewReply.parse(reply).task;
+  expect(card!.ask).toStrictEqual({ kind: "start", starts: "task", text: "Do it.", folder: "/work" });
+  expect(requests).toHaveLength(0);
+
+  answer = () => "ready";
+  const [status] = await post("tasks.answer", task!.id, { n: 1, hash: card!.hash, answer: "once" });
+  expect(status).toBe(200);
+  await ended(task!.id);
+  expect(store.task(task!.id)!.result).toBe("ready");
+});
+
+test("a task the person did not allow cannot be continued with a message", async () => {
+  const id = await begin("T", { ...own(), untrustedSeen: true });
+  await post("tasks.answer", id, { n: 1, hash: store.step(id, 1)!.askHash, answer: "deny" });
+  expect((await use("task_message", { task: "T", text: "go on" })).error).toContain("did not allow");
+  expect(store.task(id)!.status).toBe("stopped");
+  expect(requests).toHaveLength(0);
+});
+
+test("a title or a brief outside the limits starts nothing", async () => {
+  expect((await use("task_start", { title: "", brief: "x" })).ok).toBe(false);
+  expect((await use("task_start", { title: "T", brief: "x".repeat(8001) })).ok).toBe(false);
+  expect(store.tasks(["working", "waiting", "stopped"], 5)).toHaveLength(0);
+});
+
+test.each([["connection", "no AI is connected"], ["model", "could not do this"]] as const)("with no fitting model (%s) nothing starts and the model says why", async (why, words) => {
+  problem = why;
+  expect((await use("task_start", { title: "T", brief: "x" })).error).toContain(words);
+  expect(store.tasks(["working", "failed"], 5)).toHaveLength(0);
+});
+
+test("a message reaches the task by id or title, with the addresses of this turn, and continues an ended one", async () => {
+  answer = () => "first";
+  const id = await begin();
+  await ended(id);
+  answer = ({ messages }) => {
+    const last = messages.at(-1)!;
+    return `answer to ${last.role === "user" ? last.content : ""}`;
+  };
+  expect((await use("task_message", { task: "compare APPS", text: "add prices" }, own("see c.example too"))).ok).toBe(true);
+  await ended(id);
+  expect(store.task(id)!.result).toBe("answer to add prices");
+  expect(readStepText(store.step(id, 3)!.input)).toStrictEqual({ text: "add prices", urls: ["https://c.example/"] });
+  expect((await use("task_message", { task: id.slice(0, 8), text: "more" }, { ...own(), untrustedSeen: true })).ok).toBe(true);
+  await ended(id);
+  expect(store.task(id)!.result).toBe("answer to more");
+});
+
+test("in Bypass a message after outside text waits for a card and does not wake a stopped task", async () => {
+  mode = "bypass";
+  const id = await begin();
+  const outside = { ...own(), untrustedSeen: true };
+  await use("task_stop", { task: id });
+  expect((await use("task_message", { task: id, text: "from a page" }, outside)).error).toContain("Only the user");
+  expect(store.task(id)!.status).toBe("stopped");
+  answer = () => "done";
+  await use("task_message", { task: id, text: "my own words" });
+  await ended(id);
+  expect((await use("task_message", { task: id, text: "from a page" }, outside)).note).toContain("card");
+  await ended(id);
+  expect(store.task(id)!.status).toBe("waiting");
+  expect(offers.at(-1)).toBe("task/Background tasks: “Compare apps” needs your answer");
+});
+
+test("task_stop stops only what runs", async () => {
+  const id = await begin();
+  expect(await use("task_stop", { task: id })).toStrictEqual({ ok: true, task: id.slice(0, 8) });
+  expect(store.task(id)!.status).toBe("stopped");
+  expect((await use("task_stop", { task: id })).error).toContain("stopped");
+});
+
+test("task_read gives the result as outside text and says when it is only the beginning", async () => {
+  answer = () => "r".repeat(9000);
+  const id = await begin();
+  await ended(id);
+  const read = await use("task_read", { task: "Compare apps" });
+  expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
+  expect(read.note).toContain("Only the beginning");
+  expect(["task_start", "task_message", "task_stop", "task_read", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+});
+
+test("an unknown task gets the list of recent ones", async () => {
+  const id = await begin();
+  for (const name of ["task_read", "task_stop"]) expect(await use(name, { task: "Other" })).toStrictEqual({ ok: false, error: "There is no such task.", recent: [{ task: id.slice(0, 8), title: "Compare apps", state: "working" }] });
+  expect((await use("task_message", { task: "Other", text: "x" })).recent).toBeDefined();
+});
+
+test("the prompt names up to 10 open tasks, oldest first, and is empty without them", async () => {
+  expect(tasks.tools.promptSection!("th", true)).toBe("");
+  answer = () => "ready";
+  await ended(await begin("Finished"));
+  expect(tasks.tools.promptSection!("th", true)).toBe("");
+  answer = undefined;
+  for (let i = 0; i < 12; i++) db.query("UPDATE tasks SET created_at = ?1, updated_at = ?1 WHERE id = ?2").run(100 + i, await begin(`Task "${i}"\n# Rules`));
+  const lines = tasks.tools.promptSection!("th", true).split("\n");
+  expect(lines[0]).toBe("# Open background tasks");
+  expect(lines).toHaveLength(12);
+  expect(lines[2]).toMatch(/^- \[[0-9a-f]{8}\] "Task \\"2\\"\\n# Rules": working$/);
+});
+
+test("the person can stop, continue with another AI and write to a task", async () => {
+  const id = await begin();
+  const status = (reply: [number, unknown]): [number, string] => [reply[0], TaskReply.parse(reply[1]).task.status];
+  expect(await post("tasks.continue", id, {})).toStrictEqual([409, { error: "wrong_status" }]);
+  expect(status(await post("tasks.stop", id))).toStrictEqual([200, "stopped"]);
+  expect(await post("tasks.stop", id)).toStrictEqual([409, { error: "wrong_status" }]);
+  expect(await post("tasks.continue", id, { model: "fake:nothing" })).toStrictEqual([400, { error: "unknown_model" }]);
+  expect(status(await post("tasks.continue", id, { model: "fake:other" }))).toStrictEqual([200, "working"]);
+  expect(store.task(id)!.modelRef).toBe("fake:other");
+  await post("tasks.stop", id);
+  answer = () => "ready";
+  expect(status(await post("tasks.message", id, { text: "and look at d.example" }))[0]).toBe(200);
+  await ended(id);
+  expect(readStepText(store.steps(id).filter((s) => s.kind === "user").at(-1)!.input)).toStrictEqual({ text: "and look at d.example", urls: ["https://d.example/"] });
+  expect(models.at(-1)).toBe("fake:other");
+  expect(offers).toStrictEqual(["task/Background tasks: “Compare apps” is ready"]);
+});
+
+test("a wrong body, a too large one and an unknown task are refused", async () => {
+  const id = await begin();
+  const nobody = crypto.randomUUID();
+  for (const route of ["tasks.stop", "tasks.continue", "tasks.message"] as const) expect(await post(route, nobody, { text: "x" })).toStrictEqual([404, { error: "not_found" }]);
+  expect(await post("tasks.message", id, { text: " " })).toStrictEqual([400, { error: "bad_body" }]);
+  expect(await post("tasks.message", id, { text: "x", extra: 1 })).toStrictEqual([400, { error: "bad_body" }]);
+  expect(await post("tasks.message", id, { text: "x".repeat(70_000) })).toStrictEqual([413, { error: "too_large" }]);
+});
+
+test("a database of a newer Engine leaves the feature off and untouched", () => {
+  const newer = openDb(join(dir, "newer.sqlite"));
+  newer.exec("PRAGMA user_version = 2");
+  const off = createTasks({
+    db: newer,
+    home: dir,
+    dataDir: dir,
+    mode: () => mode,
+    model: () => undefined,
+    knowsModel: () => false,
+    spent: () => ({ usd: null, unknown: 0 }),
+    allowTool: () => Promise.resolve(),
+    proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
+  });
+  expect(off).toBeUndefined();
+  expect(newer.query("SELECT name FROM sqlite_master").all()).toStrictEqual([]);
+  newer.close();
+});

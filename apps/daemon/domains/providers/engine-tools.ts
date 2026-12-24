@@ -7,7 +7,7 @@ export const SESSION_END_CLOSED_BY_REQUEST = "closed_by_request";
 export interface EngineToolTurn {
   model: ModelClient;
   untrustedSeen: boolean;
-  previousTurnOwnWords?: boolean;
+  onlyOwnWords?: boolean;
   said?: string;
   used: Set<string>;
   clientSessionId?: string;

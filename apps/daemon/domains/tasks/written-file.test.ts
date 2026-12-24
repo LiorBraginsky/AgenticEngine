@@ -6,7 +6,7 @@ import { TaskViewReply } from "@agentic/contracts";
 import { openDb, type Database } from "@agentic/kernel";
 import { TaskStore } from "./store.js";
 import { viewRoute } from "./view-routes.js";
-import { openFileRoute, type WrittenFile } from "./written-file.js";
+import { openCommand, openFileRoute, type WrittenFile } from "./written-file.js";
 
 let home: string;
 let db: Database;
@@ -28,8 +28,8 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const step = (name: string, text: string): unknown =>
-  store.addStep(id, { kind: "tool", status: "done", name, input: "{}", output: JSON.stringify({ text }) }, 2);
+const step = (name: string, text: string, input: unknown = {}): unknown =>
+  store.addStep(id, { kind: "tool", status: "done", name, input: JSON.stringify(input), output: JSON.stringify({ text }) }, 2);
 function saved(name: string): string {
   const path = join(home, name);
   writeFileSync(path, "words");
@@ -71,6 +71,32 @@ test("a file that is gone, was deleted by the task or became a link is not offer
   step("write_file", `Deleted ${first}`);
   expect(await file()).toBeUndefined();
   expect([await post(), opened]).toStrictEqual([404, []]);
+});
+
+test("text opens in the text editor whatever app the file itself asks for; the rest is only shown", () => {
+  expect(openCommand({ path: "/d/a.md", opens: true })).toStrictEqual(["/usr/bin/open", "-t", "/d/a.md"]);
+  expect(openCommand({ path: "/d/a.command", opens: false })).toStrictEqual(["/usr/bin/open", "-R", "/d/a.command"]);
+});
+
+test("a folder turned into a link to itself does not take the task's result away", async () => {
+  saved("first.txt");
+  mkdirSync(join(home, "out"));
+  saved("out/a.md");
+  rmSync(join(home, "out"), { recursive: true });
+  symlinkSync(join(home, "out"), join(home, "out"));
+  expect((await file())?.name).toBe("first.txt");
+});
+
+test("a write that was finished just before a crash counts too", async () => {
+  saved("first.txt");
+  const second = join(home, "second.txt");
+  writeFileSync(second, "words");
+  step("write_file", "Done.", { path: second, content: "words" });
+  expect((await file())?.name).toBe("second.txt");
+  unlinkSync(join(home, "first.txt"));
+  writeFileSync(join(home, "first.txt"), "words");
+  step("write_file", "Done.", { path: second, delete: true });
+  expect((await file())?.name).toBe("first.txt");
 });
 
 test("only what write_file saved counts: not a refusal, a folder or the words of another tool", async () => {

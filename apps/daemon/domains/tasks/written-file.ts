@@ -1,12 +1,15 @@
 import type { TaskReply, TaskRow } from "@agentic/contracts";
 import { hostPlatform, runProcess, type Handler } from "@agentic/kernel";
 import { extname } from "node:path";
+import { z } from "zod";
 import { refusal } from "./control-routes.js";
-import { placeOf } from "./places.js";
+import { placeOf, type Place } from "./places.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
+import { readCall } from "./tool.js";
 
 const OPEN_TIMEOUT_MS = 4_000;
+const DONE_BEFORE_CRASH = "Done.";
 const PLAIN_TEXT = new Set([".md", ".txt"]);
 
 export interface WrittenFile {
@@ -14,28 +17,49 @@ export interface WrittenFile {
   opens: boolean;
 }
 
+const Call = z.object({ path: z.string(), delete: z.boolean().optional() });
+
+function placeNow(path: string, home: string): Place | undefined {
+  try {
+    return placeOf(path, home);
+  } catch {
+    return undefined;
+  }
+}
+
+function changedBy(step: TaskStep, home: string): { path: string; deleted: boolean } | undefined {
+  const output = readStepText(step.output)?.text ?? "";
+  const [, did, path] = /^(Saved|Deleted) (\/.*)$/s.exec(output) ?? [];
+  if (path !== undefined) return { path, deleted: did === "Deleted" };
+  const call = output === DONE_BEFORE_CRASH ? readCall(Call, step) : undefined;
+  const place = call === undefined ? undefined : placeNow(call.path, home);
+  return place === undefined ? undefined : { path: place.path, deleted: call?.delete === true };
+}
+
 export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFile | undefined {
   const paths = new Set<string>();
   for (const step of steps) {
     if (step.name !== "write_file" || step.status !== "done") continue;
-    const [, did, path] = /^(Saved|Deleted) (\/.*)$/s.exec(readStepText(step.output)?.text ?? "") ?? [];
+    const { path, deleted } = changedBy(step, home) ?? {};
     if (path === undefined) continue;
     paths.delete(path);
-    if (did === "Saved") paths.add(path);
+    if (deleted !== true) paths.add(path);
   }
   for (const path of [...paths].reverse()) {
-    const place = placeOf(path, home);
+    const place = placeNow(path, home);
     if (place?.exists === true && !place.isFolder && place.path === path) return { path, opens: PLAIN_TEXT.has(extname(path).toLowerCase()) };
   }
   return undefined;
 }
 
+export const openCommand = ({ path, opens }: WrittenFile): string[] => ["/usr/bin/open", opens ? "-t" : "-R", path];
+
 export type OpenWritten = (file: WrittenFile) => Promise<boolean>;
 
-export const openWrittenMacOS: OpenWritten = async ({ path, opens }) => {
+export const openWrittenMacOS: OpenWritten = async (file) => {
   if (hostPlatform() !== "darwin") return false;
   try {
-    const { code } = await runProcess(["/usr/bin/open", opens ? "-t" : "-R", path], { stdout: "ignore", timeoutMs: OPEN_TIMEOUT_MS });
+    const { code } = await runProcess(openCommand(file), { stdout: "ignore", timeoutMs: OPEN_TIMEOUT_MS });
     return code === 0;
   } catch {
     return false;

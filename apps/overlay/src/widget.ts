@@ -359,7 +359,14 @@ background(listen<unknown>(EV_SHOW_PROACTIVE, (event) => {
         const loaded = await createTasksApi(await connectorsDeps()).view(id);
         return loaded.kind === "ok" ? loaded.reply : undefined;
       },
-      openFile: async (id) => createTasksApi(await connectorsDeps()).openFile(id),
+      openFile: async (id) => {
+        actionRunning = true;
+        try {
+          return await createTasksApi(await connectorsDeps()).openFile(id);
+        } finally {
+          actionRunning = false;
+        }
+      },
       event: (ev) => cardEvent(item.id, ev),
       action: async (a) => {
         actionRunning = true;

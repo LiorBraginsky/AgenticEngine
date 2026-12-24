@@ -32,11 +32,14 @@ function unreadable(dots: readonly ColorDot[], intensity: number, panel: Panel, 
   const token = (name: keyof Tones): string => painted[name] ?? TODAY[dark ? "dark" : "light"][name]!;
   const fill = [painted["--ds-fill"] ?? token("--ds-win")];
   const inner = panel.kind === "off" ? fill : [...fill, token("--ds-sheet")];
+  const choice = [...inner, token("--ds-group"), painted["--ds-seg"] ?? token("--ds-sel")];
   const surfaces = {
     "the fill": fill,
     "a selected row on the fill": [...fill, token("--ds-sel")],
     "the panel": inner,
     "a group": [...inner, token("--ds-group")],
+    "a choice between a few words": choice,
+    "the chosen word": [...choice, token("--ds-ctl")],
     "a selected row": [...inner, token("--ds-sel")],
     "the selected palette row": [...inner, painted["--ds-tile"] ?? token("--ds-sel")],
   };

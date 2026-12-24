@@ -25,6 +25,7 @@ export interface SettingsControllerDeps {
   root: HTMLElement;
   copy?: (text: string) => Promise<void>;
   onSaved?: (settings: EngineSettings) => void;
+  onDraft?: (draft: EngineSettings) => void;
   onConn?: (state: ConnState) => void;
   timers?: Timers;
   proactive?: ProactiveSettingsApi;
@@ -34,6 +35,8 @@ export interface SettingsControllerDeps {
 export interface SettingsController {
   load(): Promise<void>;
   draft(): EngineSettings | null;
+  unsaved(): boolean;
+  edit(mutate: (draft: EngineSettings) => void): void;
   setHotkeyNotes(notes: UiState["hotkeyNotes"]): void;
   flush(): Promise<void>;
   undo(): boolean;
@@ -124,6 +127,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   };
 
   function paint(): void {
+    if (draft) deps.onDraft?.(draft);
     const active = document.activeElement as (HTMLElement & Partial<HTMLInputElement>) | null;
     const name = active && deps.root.contains(active) ? active.getAttribute("name") : null;
     const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
@@ -291,6 +295,8 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   return {
     load,
     draft: () => draft,
+    unsaved: isDirty,
+    edit: (mutate) => cb.edit(mutate),
     setHotkeyNotes(notes) {
       ui.hotkeyNotes = notes;
       paint();

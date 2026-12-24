@@ -27,7 +27,12 @@ export function dotAt(x: number, y: number): ColorDot {
   return { h: hueOf((Math.atan2(x, -y) * 180) / Math.PI), s: Math.min(1, Math.max(Math.abs(x), Math.abs(y))) };
 }
 
-export const PRESETS: readonly { readonly name: string; readonly dots: readonly ColorDot[] }[] = [
+export interface ColorPreset {
+  readonly name: string;
+  readonly dots: readonly ColorDot[];
+}
+
+export const PRESETS: readonly ColorPreset[] = [
   { name: "Graphite", dots: [{ h: 255, s: 0 }] },
   { name: "Sky", dots: [{ h: 240, s: 0.75 }] },
   { name: "Lagoon", dots: [{ h: 200, s: 0.75 }] },
@@ -51,8 +56,8 @@ function mixed(colors: readonly string[]): string {
 
 export const swatch = (dots: readonly ColorDot[]): string => mixed(dots.map((d) => oklch(0.74, 0.15 * d.s, d.h)));
 
-const gray = (dot: ColorDot): boolean => dot.s < PLAIN_BELOW;
-export const isPlain = (fill: WindowFill): boolean => fill.dots.every(gray);
+export const isGray = (dot: ColorDot): boolean => dot.s < PLAIN_BELOW;
+export const isPlain = (fill: WindowFill): boolean => fill.dots.every(isGray);
 export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
 
 export function panelKind(color: ColorPref, kind: WindowKind): PanelKind {
@@ -78,6 +83,7 @@ export interface FillTones {
   readonly "--ds-key": string;
   readonly "--ds-key-text": string;
   readonly "--ds-track": string;
+  readonly "--ds-seg"?: string;
   readonly "--ds-bad"?: string;
   readonly "--ds-bad-fg"?: string;
   readonly "--ds-bad-ctl"?: string;
@@ -133,7 +139,7 @@ function fillTones({ dots, intensity: i, grain }: WindowFill, solidPanel: boolea
     "--ds-key": dark ? white(0.16) : ink(0.16),
     "--ds-key-text": text,
     "--ds-track": dark ? white(0.13) : ink(0.16),
-    ...(dark ? brightRed(i) : {}),
+    ...(dark ? { "--ds-seg": black(0.18), ...brightRed(i) } : {}),
   };
 }
 
@@ -151,7 +157,7 @@ function glass(e: number, dark: boolean): PanelTones {
 function solid(dot: ColorDot, dark: boolean): PanelTones {
   const plain = dark ? "#1f1f1e" : "#ffffff";
   const tinted = dark ? oklch(0.235, 0.06 * dot.s, dot.h) : oklch(0.975, 0.03 * dot.s, dot.h);
-  return { "--ds-sheet": gray(dot) ? plain : tinted, "--ds-sheet-shadow": "none" };
+  return { "--ds-sheet": isGray(dot) ? plain : tinted, "--ds-sheet-shadow": "none" };
 }
 
 export function tones(fill: WindowFill, panel: Panel, dark: boolean): Tones {

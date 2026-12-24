@@ -106,3 +106,200 @@ test("an approval card on screen takes the cards' accent and follows the next co
   await next("the accent for dark");
   expect(seen).toEqual(["rgb(0, 122, 255)", "oklch(0.46 0.111 35)", "oklch(0.82 0.102 35)"]);
 }, T);
+
+async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: Page; saves: () => number }> {
+  const main = await e.open("main", "index.html");
+  const settings = await e.open("settings", "settings.html");
+  let saves = 0;
+  settings.on("request", (request) => { if (request.method() === "PUT") saves += 1; });
+  await main.locator(".palette").waitFor();
+  await settings.locator("#color-root").waitFor({ state: "attached" });
+  await settings.getByText("Engine connected").waitFor();
+  await settings.keyboard.press("Control+4");
+  await settings.getByText("Window colour").waitFor();
+  return { palette: main.locator(".palette"), settings, saves: () => saves };
+}
+
+const becomes = (at: Locator, colour: string): Promise<true> => waitFor(`the colour ${colour}`, async () => (await background(at)) === colour || undefined);
+
+const focused = (page: Page): Promise<string | null> => page.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.closest('label')?.textContent ?? null");
+
+async function tabTo(page: Page, name: string): Promise<void> {
+  for (let presses = 0; (await focused(page)) !== name; presses += 1) {
+    if (presses > 60) throw new Error(`Tab never reached ${name}`);
+    await page.keyboard.press("Tab");
+  }
+}
+
+test("with the keyboard alone: a colour picked in Settings repaints the open palette, dots and sliders move with the arrows, and Undo goes back step by step", async () => {
+  const { palette, settings } = await openAppearance(await openEngine());
+  const today = await background(palette);
+  const pressed = (name: string): Promise<string | null> => settings.getByRole("button", { name, exact: true }).getAttribute("aria-pressed");
+  await tabTo(settings, "Coral");
+  await settings.keyboard.press("Space");
+  await becomes(palette, CORAL_LIGHT);
+  expect([await pressed("Coral"), await settings.getByRole("radio", { name: "Glass" }).isChecked()]).toEqual(["true", true]);
+
+  for (const name of ["Colour 1, use arrow keys", "Intensity"]) {
+    await tabTo(settings, name);
+    await settings.keyboard.press("ArrowDown");
+    await waitFor(`another colour in the palette after ${name}`, async () => (await background(palette)) !== CORAL_LIGHT || undefined);
+    expect(await focused(settings)).toBe(name);
+    await settings.keyboard.press("Control+z");
+    await becomes(palette, CORAL_LIGHT);
+    await becomes(settings.locator("body"), CORAL_LIGHT);
+    expect(await pressed("Coral")).toBe("true");
+  }
+  await settings.keyboard.press("Control+z");
+  await becomes(palette, today);
+}, T);
+
+test("with the keyboard alone: the palette gets a colour of its own and the other windows keep theirs", async () => {
+  const { palette, settings } = await openAppearance(await openEngine());
+  await tabTo(settings, "Coral");
+  await settings.keyboard.press("Space");
+  await becomes(palette, CORAL_LIGHT);
+  await tabTo(settings, "Same colour everywhere");
+  await settings.keyboard.press("Space");
+  await tabTo(settings, "Windows");
+  await settings.keyboard.press("ArrowRight");
+  expect(await focused(settings)).toBe("Palette");
+  await tabTo(settings, "Sky");
+  await settings.keyboard.press("Space");
+  await becomes(palette, "oklch(0.896 0.06 240)");
+  expect(await background(settings.locator("body"))).toBe(CORAL_LIGHT);
+}, T);
+
+test("dragging a dot repaints Settings at every step, reaches every window as one save, and one Undo takes it back", async () => {
+  const { palette, settings, saves } = await openAppearance(await openEngine());
+  const page = settings.locator("body");
+  const today = { palette: await background(palette), page: await background(page) };
+  const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
+  await settings.locator(".wc-field").scrollIntoViewIfNeeded();
+  const field = (await settings.locator(".wc-field").boundingBox())!;
+  const middle = { x: field.x + field.width / 2, y: field.y + field.height / 2 };
+  const seen: string[] = [];
+  await settings.mouse.move(field.x + 60, middle.y + 30);
+  await settings.mouse.down();
+  for (const [x, y] of [[field.x + 60, middle.y], [field.x + 60, field.y - 40], [field.x - 40, field.y - 40]] as const) {
+    await settings.mouse.move(x, y, { steps: 4 });
+    await settings.evaluate("window.dispatchEvent(new Event('focus'))");
+    await send(settings, "appearance-pref", look(defaultColor()));
+    await settled(settings);
+    seen.push(await background(page));
+  }
+  expect([new Set([today.page, ...seen]).size, saves(), await background(palette)]).toEqual([4, 0, today.palette]);
+  const at = (await dot.boundingBox())!;
+  expect([at.x >= field.x, at.y >= field.y]).toEqual([true, true]);
+  await settings.mouse.up();
+  await becomes(palette, seen.at(-1)!);
+  expect([saves(), await focused(settings)]).toEqual([1, "Colour 1, use arrow keys"]);
+  await settings.getByRole("button", { name: "Undo" }).click();
+  await becomes(palette, today.palette);
+  await becomes(page, today.page);
+}, T);
+
+test("a dot dragged slowly through the middle turns grey once and stays under the pointer, though the page moves; hidden mid-drag it keeps its colour", async () => {
+  const { settings } = await openAppearance(await openEngine());
+  const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
+  const main = settings.locator("#settings-main");
+  const colour = async (): Promise<string> => (await dot.getAttribute("aria-valuetext"))!.split(",")[0]!;
+  await settings.locator(".wc-field").scrollIntoViewIfNeeded();
+  const field = (await settings.locator(".wc-field").boundingBox())!;
+  const middle = { x: Math.round(field.x + field.width / 2), y: field.y + field.height / 2 };
+  const seen: string[] = [];
+  const tops = new Set<number>();
+  let furthest = 0;
+  await settings.mouse.move(middle.x - 40, middle.y);
+  await settings.mouse.down();
+  for (let x = middle.x - 40; x <= middle.x + 40; x += 1) {
+    await settings.mouse.move(x, middle.y);
+    await settled(settings);
+    const now = await colour();
+    if (now !== seen.at(-1)) seen.push(now);
+    tops.add((await main.boundingBox())!.y);
+    const at = (await dot.boundingBox())!;
+    furthest = Math.max(furthest, Math.hypot(at.x + at.width / 2 - x, at.y + at.height / 2 - middle.y));
+  }
+  expect(seen).toEqual(["teal", "grey", "orange"]);
+  expect(tops.size).toBe(2);
+  expect(furthest).toBeLessThan(10);
+  await settings.keyboard.press("Control+1");
+  expect(await dot.isVisible()).toBe(false);
+  await settings.mouse.move(middle.x + 60, middle.y);
+  await settings.mouse.up();
+  await settings.keyboard.press("Control+4");
+  expect(await dot.isVisible()).toBe(true);
+  const at = (await dot.boundingBox())!;
+  expect([await colour(), Math.abs(at.x + at.width / 2 - middle.x - 60) < 10]).toEqual(["orange", true]);
+}, T);
+
+test("a slow save of one colour does not show it again over the next one", async () => {
+  const { palette, settings } = await openAppearance(await openEngine());
+  let [asked, answer] = [false, (): void => {}];
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await settings.route((url) => url.pathname === "/settings", async (route) => {
+    if (route.request().method() === "PUT" && !asked) {
+      asked = true;
+      await held;
+    }
+    await route.fallback();
+  });
+  await settings.getByRole("button", { name: "Sky", exact: true }).click();
+  await waitFor("the first save on its way", () => asked || undefined);
+  await settings.getByRole("button", { name: "Coral", exact: true }).click();
+  await settings.evaluate(`{
+    globalThis.shown = new Set();
+    const look = () => { shown.add(getComputedStyle(document.body).backgroundColor); requestAnimationFrame(look); };
+    look();
+  }`);
+  answer();
+  await becomes(palette, CORAL_LIGHT);
+  expect(await settings.evaluate("[...shown]")).toEqual([CORAL_LIGHT]);
+}, T);
+
+interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }
+const at = (page: Page, x: number, y: number): Promise<"drags" | "page"> =>
+  page.evaluate(([left, top]) => {
+    const hit = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): Hit | null } }).document.elementFromPoint(left, top);
+    return hit?.matches("[data-tauri-drag-region]") === true ? "drags" as const : "page" as const;
+  }, [x, y] as const);
+const titleBarCalls = (e: Engine): unknown[] => e.callsOf("set_page_under_title_bar").map(({ from, args }) => [from, args["under"]]);
+const LIGHTS = { right: 80, bottom: 28 };
+
+test("in a colour Settings and Memory reach under the title bar: the window drags by the top, the lights cover nothing, and Graphite has none of it", async () => {
+  const e = await openEngine();
+  const settings = await e.open("settings", "settings.html");
+  const memory = await e.open("memory", "memory.html");
+  const first = { settings: settings.locator(".ds-side-item").first(), memory: memory.locator("#mem-title") };
+  await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
+  const tops = async (): Promise<number[]> => Promise.all(Object.values(first).map(async (el) => (await el.boundingBox())!.y));
+  const overTheTop = async (): Promise<string[]> => Promise.all([at(settings, 100, 10), at(settings, 500, 10), at(memory, 40, 10), at(memory, 500, 10)]);
+  const before = await tops();
+  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
+  expect(titleBarCalls(e)).toEqual([]);
+
+  await send(settings, "appearance-pref", look(CORAL));
+  await waitFor("both windows told", async () => (titleBarCalls(e).length === 2 ? true : undefined));
+  expect(titleBarCalls(e).toSorted()).toEqual([["memory", true], ["settings", true]]);
+  expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
+  for (const top of await tops()) expect(top).toBeGreaterThan(LIGHTS.bottom);
+  expect(await at(settings, LIGHTS.right, LIGHTS.bottom)).toBe("drags");
+
+  await settings.locator('.ds-side-item[data-id="advanced"]').click();
+  const control = settings.locator("#settings-root :is(button, select, input):visible").first();
+  await control.evaluate((el) => {
+    const node = el as unknown as { getBoundingClientRect(): { top: number }; closest(s: string): { scrollTop: number } };
+    node.closest("main").scrollTop += node.getBoundingClientRect().top - 12;
+  });
+  const box = (await control.boundingBox())!;
+  expect(box.y).toBeLessThan(LIGHTS.bottom);
+  expect(await at(settings, box.x + box.width / 2, box.y + box.height / 2)).toBe("page");
+
+  await send(settings, "appearance-pref", look(defaultColor()));
+  await waitFor("both windows told again", async () => (titleBarCalls(e).length === 4 ? true : undefined));
+  expect(titleBarCalls(e).slice(2).toSorted()).toEqual([["memory", false], ["settings", false]]);
+  await settings.locator('.ds-side-item[data-id="general"]').click();
+  expect(await tops()).toEqual(before);
+  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
+}, T);

@@ -1,0 +1,48 @@
+.wc-picker { padding-bottom: 12px; }
+.wc-picker > .wc-block { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 14px; }
+.wc-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); }
+.wc-quiet, .wc-slider, .wc-mix-foot { color: var(--ds-text-2); }
+
+.wc-kinds { margin: 2px 0 10px; }
+.wc-kinds label { flex: 1; }
+.wc-kinds label > span { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px; font-size: var(--ds-text-small); white-space: nowrap; }
+.wc-chip { width: 10px; height: 10px; border-radius: 50%; background: var(--wc-fill); }
+
+.wc-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.wc-preset {
+  width: 34px; height: 34px; padding: 0; border: 3px solid transparent; border-radius: 50%;
+  background: var(--wc-fill) padding-box;
+  box-shadow: 0 0 0 0.5px var(--ds-line);
+}
+.wc-small .wc-preset { width: 24px; height: 24px; border-width: 2px; }
+.wc-preset[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ds-text); }
+.wc-preset:focus-visible { outline-offset: 3px; }
+
+.wc-field {
+  --wc-light: 0.84;
+  --wc-mid: #d5d4d1;
+  position: relative; height: 160px; overflow: hidden; border-radius: var(--ds-radius-group);
+  cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.wc-dot {
+  position: absolute; width: 28px; height: 28px; padding: 0; transform: translate(-50%, -50%);
+  border: 3px solid #fff; border-radius: 50%;
+  background: var(--wc-fill); box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
+}
+.wc-dot[hidden] { display: none; }
+.wc-dot:focus { z-index: 1; }
+.wc-mix-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.wc-mix-foot > span { display: flex; gap: 6px; }
+.wc-mix-foot button { width: 28px; padding: 0; justify-content: center; }
+
+.wc-mixer { display: flex; flex-direction: column; gap: 12px; }
+.wc-mixer[hidden] { display: none; }
+.wc-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.wc-slider { display: flex; flex-direction: column; gap: 6px; }
+.wc-slider.wc-line { flex-direction: row; }
+.wc-slider input { flex: 1; width: 100%; margin: 0; accent-color: var(--ds-accent); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wc-field { --wc-light: 0.68; --wc-mid: #6f6e6b; }
+}
+:root[data-theme="dark"] .wc-field { --wc-light: 0.68; --wc-mid: #6f6e6b; }

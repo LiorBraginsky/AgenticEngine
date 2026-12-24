@@ -28,7 +28,7 @@ import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { getPresencePref, hasLocalPresence, parsePresencePref, setPresencePref, type PresencePref } from "./presence/prefs.js";
 import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, parsePresenceLevel } from "./presence/events.js";
-import { createLevelDriver, rafClock } from "./presence/level.js";
+import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
 import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
@@ -147,14 +147,14 @@ background(listen<unknown>(EV_PRESENCE, (event) => {
   const e = parsePresenceEvent(event.payload);
   if (e !== undefined && VOICE_EVENTS.has(e.type)) palettePresenceEvent(e);
 }), "main");
-const pushPaletteLevel = createLevelDriver((v) => {
-  if (cornerOrb.visible) emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level: v }).catch(() => {});
-  quick?.setLevel(v);
-}, rafClock);
+const pushPaletteLevel = createLevelDriver(createLevelRoute({
+  orbVisible: () => cornerOrb.visible, toVoice: (level) => quick?.setLevel(level),
+  toOrb: (level) => { emitTo(ORB_LABEL, EV_PRESENCE_LEVEL, { level }).catch(() => {}); },
+}), rafClock);
 background(listen<unknown>(EV_PRESENCE_LEVEL, (event) => {
   const v = parsePresenceLevel(event.payload);
   if (v !== undefined) pushPaletteLevel(v);
-}), "main");
+}, { target: "main" }), "main");
 
 let paletteVisible = false;
 let hiddenAt = 0;
@@ -516,7 +516,7 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  voiceOn: () => engineVoiceOn(settingsApi),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;

@@ -1,4 +1,5 @@
 import type { PresenceState } from "../presence/state.js";
+import type { OrbPose } from "../presence/avatar/pose.js";
 import { createSerial } from "../settings/api.js";
 import { background } from "../lifecycle/background.js";
 
@@ -29,6 +30,7 @@ export interface Point {
 export interface OrbSpot {
   centre: Point;
   place: OrbPlace;
+  pose?: OrbPose | undefined;
 }
 
 export interface PaletteRect {
@@ -58,7 +60,8 @@ export interface CornerOrbDeps {
   raise(): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
-  send(state: PresenceState, place: OrbPlace): void;
+  send(state: PresenceState, place: OrbPlace, pose?: OrbPose): Promise<void>;
+  pose(): Promise<OrbPose | undefined>;
   enabled(): boolean;
 }
 
@@ -69,6 +72,7 @@ export interface CornerOrb {
   standIn(spot: Promise<OrbSpot | null>): Promise<void>;
   standDown(): void;
   setState(state: PresenceState): void;
+  pose(): Promise<OrbPose | undefined>;
   readonly visible: boolean;
 }
 
@@ -77,6 +81,7 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
   let place: OrbPlace = "above";
   let visible = false;
   let wanted = false;
+  let onScreen = false;
   let held: Promise<OrbSpot | null> | undefined;
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => background(serial(job), "palette/corner-orb");
@@ -84,14 +89,21 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
     const at = windowAt(spot.centre);
     place = spot.place;
     await deps.moveTo(at.x, at.y);
-    deps.send(state, place);
+    await deps.send(state, place, onScreen ? undefined : spot.pose);
+    if (!onScreen) await deps.pose();
     if (due()) await deps.raise();
-    if (due()) await deps.show();
+    if (due()) {
+      await deps.show();
+      onScreen = true;
+    }
   };
   const hideNow = (): void => {
     if (!visible) return;
     visible = false;
-    queue(() => deps.hide());
+    queue(async () => {
+      onScreen = false;
+      await deps.hide();
+    });
   };
   return {
     get visible() {
@@ -147,9 +159,11 @@ export function createCornerOrb(deps: CornerOrbDeps): CornerOrb {
       held = undefined;
       hideNow();
     },
+    pose: () => (onScreen ? deps.pose() : Promise.resolve(undefined)),
     setState(next) {
+      if (next === state) return;
       state = next;
-      if (visible) deps.send(next, place);
+      if (visible) background(deps.send(next, place), "palette/corner-orb");
     },
   };
 }

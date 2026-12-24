@@ -149,6 +149,8 @@ function readTool(home: string): TaskTool {
   };
 }
 
+export const didWrite = (output: string): boolean => /^(Saved |Deleted |Done\.$)/.test(output);
+
 function writeTool(home: string): TaskTool {
   const prepare: TaskTool["prepare"] = (step) => {
     const call = readCall(WriteCall, step);

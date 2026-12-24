@@ -79,10 +79,11 @@ export const TaskStepLine = z.object({
   tool: z.string().nullable(),
   target: z.string().nullable(),
   text: z.string().nullable(),
+  notDone: z.enum(["denied", "refused"]).optional(),
 });
 export type TaskStepLine = z.infer<typeof TaskStepLine>;
 
-export const TaskViewReply = z.object({ task: TaskRow, result: z.string().nullable(), steps: z.array(TaskStepLine) });
+export const TaskViewReply = z.object({ task: TaskRow, result: z.string().nullable(), steps: z.array(TaskStepLine), sources: z.array(z.string()).optional() });
 export type TaskViewReply = z.infer<typeof TaskViewReply>;
 
 export const TaskReply = z.object({ task: TaskRow });

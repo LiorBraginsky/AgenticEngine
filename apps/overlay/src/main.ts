@@ -80,7 +80,7 @@ const ritualsPanel = createRitualsPanel({
   copy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
 });
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
-const tasksSide = tasksInPalette(memoryApi, { palette: () => palette, visible: () => paletteVisible, show: () => { quick?.summon(); return openPaletteForCard(); } });
+const tasksSide = tasksInPalette(memoryApi, { palette: () => palette, visible: () => paletteVisible, show: openPaletteForCard });
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
   tasks: tasksSide,
@@ -198,10 +198,11 @@ background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
     applyPanelPresence(p);
     background(presenceSync.choose(p), "main");
   }
-}), "main");
+}, { target: "main" }), "main");
 background(presenceSync.pull(), "main");
 
 async function hidePanel(): Promise<void> {
+  if (quick?.isPill === true) return;
   if (voiceRef.current?.active === true) return;
   markPaletteHidden();
   await invoke("hide_panel");
@@ -575,11 +576,10 @@ proactive = createProactiveHost({
 proactive.start();
 
 async function openPaletteForCard(): Promise<boolean> {
-  if (quick?.isPill === true) return false;
   quick?.summon();
   hiddenAt = 0;
   const opened = await invoke("open_window", { label: "main" }).then(() => true, () => false);
-  if (!opened) return false;
+  if (!opened || quick?.isPill === true) return false;
   paletteVisible = true;
   cornerOrb.show();
   return true;
@@ -588,5 +588,5 @@ background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
   const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
   if (way === undefined) return;
   noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => { quick?.summon(); background(openPaletteForCard(), "main"); } });
+  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
 }), "main");

@@ -11,6 +11,7 @@ import { planCard } from "./plan-consent.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
 import { readCall } from "./tool.js";
+import { writtenFile } from "./written-file.js";
 
 export const ENDED_TASKS_MAX = 50;
 const OPEN_TASKS_MAX = 500;
@@ -113,12 +114,14 @@ export function listRoute(deps: ViewRoutesDeps): Handler {
   };
 }
 
-export function viewRoute(deps: ViewRoutesDeps): Handler {
+export function viewRoute(deps: ViewRoutesDeps & { home: string }): Handler {
   return (_req, { params }) => {
     const task = deps.store.task(params.id ?? "");
     if (task === undefined) return Response.json({ error: "not_found" } satisfies TaskRefusal, { status: 404 });
     const result = task.result === null ? null : visibleText(task.result);
     const steps = deps.store.steps(task.id);
-    return Response.json({ task: taskRow(deps, task), result, steps: steps.map(stepLine), sources: sourcesOf(steps) } satisfies TaskViewReply);
+    const written = writtenFile(steps, deps.home);
+    const file = written === undefined ? {} : { file: { name: visibleName(cut(basename(written.path), LINE_CHARS_MAX)), opens: written.opens } };
+    return Response.json({ task: taskRow(deps, task), result, steps: steps.map(stepLine), sources: sourcesOf(steps), ...file } satisfies TaskViewReply);
   };
 }

@@ -30,6 +30,7 @@ import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
 import { listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
+import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
 export interface TasksDeps {
   db: Database;
@@ -49,6 +50,7 @@ export interface TasksDeps {
   proactivity: () => ProactivityPort;
   openSandbox: () => Promise<SandboxOpened>;
   keepAwake: KeepAwakeDeps;
+  openFile?: OpenWritten;
   net?: PageNet;
   now?: () => number;
 }
@@ -141,7 +143,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
@@ -174,6 +176,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
         "tasks.stop": stopRoute(control),
         "tasks.continue": continueRoute(control),
         "tasks.message": messageRoute(control),
+        "tasks.open-file": openFileRoute({ store, home, row, open: deps.openFile ?? openWrittenMacOS }),
       },
       fallback: (_req, { pathKnown }) => (pathKnown ? Response.json({ error: "method_not_allowed" }, { status: 405 }) : refusal("not_found")),
     },

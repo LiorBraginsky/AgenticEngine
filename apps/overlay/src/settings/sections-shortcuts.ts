@@ -1,8 +1,8 @@
 import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
-import { boundHotkeys, MAIN_WAY_LABELS, mainWayOf, parseMainWay, withMainWay, withVoiceOn } from "../onboarding/usage.js";
-import { field, h, section, select } from "./dom.js";
-import { DEFAULT_HOTKEYS, MAIN_WAYS, type EngineSettings, type HotkeyId } from "./types.js";
+import { boundHotkeys, withVoiceOn } from "../onboarding/usage.js";
+import { field, h, section } from "./dom.js";
+import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
 const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
@@ -27,23 +27,9 @@ function recorder(id: HotkeyId, value: string, cb: Callbacks, problem: HTMLEleme
   return b;
 }
 
-const MAIN_WAY_OPTIONS = MAIN_WAYS.map((m) => ({ value: m, label: MAIN_WAY_LABELS[m] }));
-
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const inUse = boundHotkeys(draft.voice.enabled);
-  const way = mainWayOf(draft.usage);
-  const main = select("usage", MAIN_WAY_OPTIONS, way, (v) => {
-    const u = parseMainWay(v);
-    if (u !== undefined) cb.edit((d) => { Object.assign(d, withMainWay(d, u)); });
-  });
-  const dead = way === "voice" && !draft.voice.enabled;
-  const useField = field(
-    "Main way",
-    main,
-    dead ? "Voice is off, so your main shortcut does nothing. Turn voice on below or pick Type." : "Your main shortcut opens it. Both ways always work.",
-  );
-  if (dead) useField.dataset["mainOff"] = "true";
   const rows = ROWS.map((row) => {
     const problem = h("span", { className: "hint error", attrs: { "data-hotkey-problem": row.id } });
     const note = ui.hotkeyNotes[row.id];
@@ -66,5 +52,5 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
       problem,
     ]);
   });
-  return section("shortcuts", "Keyboard shortcuts", [useField, ...rows]);
+  return section("shortcuts", "Keyboard shortcuts", rows);
 }

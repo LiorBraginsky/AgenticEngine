@@ -9,7 +9,7 @@ import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./la
 import { createMemoryStep, type MemoryAnswer } from "./memory-step.js";
 import { createModelStep, type ModelStepDeps } from "./model-step.js";
 import { button, dsRoot, icon, keycaps, type IconName } from "../ui/ds.js";
-import { MAIN_WAY_LABELS, mainWayOf, shortcutsFor, type UsageChoice } from "./usage.js";
+import { MAIN_WAY_LABELS, mainWayOf, withRecorded, type UsageChoice } from "./usage.js";
 
 export interface OnboardingResult extends UsageChoice {
   pref: PresencePref;
@@ -45,8 +45,8 @@ interface Step {
 }
 
 const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: string }[] = [
-  { way: "voice", hotkey: "voice", icon: "mic", blurb: "Small pill, just talk" },
-  { way: "keyboard", hotkey: "palette", icon: "keyboard", blurb: "Command window" },
+  { way: "voice", hotkey: "voice", icon: "mic", blurb: "Turns voice on. Speak, and I answer out loud." },
+  { way: "keyboard", hotkey: "palette", icon: "keyboard", blurb: "Opens a window. Write, and I answer there." },
 ];
 
 const SHORTCUT_NAMES: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
@@ -128,7 +128,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let refocus: string | undefined;
   const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
-  const hotkeys = (): Record<HotkeyId, string> => shortcutsFor(engineKeys, storedWay(), shownWay(), edits);
+  const hotkeys = (): Record<HotkeyId, string> => withRecorded(engineKeys, edits);
   const result = (): OnboardingResult => ({
     pref,
     ...(way !== undefined ? { usage: way } : {}),
@@ -161,7 +161,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   };
 
   const mode = (body: HTMLElement): void => {
-    body.append(el("h1", "ob-title", "How will you mostly use me?"), el("p", "ob-text", "Both always work. This picks the main one."));
+    body.append(el("h1", "ob-title", "How will you mostly use me?"), el("p", "ob-text", "Pick what to start with. You can use the other one too."));
     const current = shownWay();
     const keys = hotkeys();
     const items = WAYS.map((w) => {
@@ -171,7 +171,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       b.type = "button";
       b.dataset["usage"] = w.way;
       const name = el("span", "ob-mode-name", MAIN_WAY_LABELS[w.way]);
-      if (w.way === current) name.appendChild(el("span", "ob-main", "Main"));
       const problem = problems[w.hotkey];
       const blurbText = problem ?? w.blurb;
       const blurb = el("span", problem !== undefined ? "ob-mode-blurb ob-problem" : "ob-mode-blurb", blurbText);
@@ -201,7 +200,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
         draw();
       }),
     );
-    body.appendChild(el("p", "ob-hint", "Your main shortcut opens the main way. Click a shortcut to change it."));
+    body.appendChild(el("p", "ob-hint", "Each has its own shortcut. Click a shortcut to change it."));
   };
 
   const look = (body: HTMLElement): void => {

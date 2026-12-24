@@ -100,73 +100,19 @@ test("an older engine without hotkeys shows the defaults; the app's note is show
   expect(m.host.querySelector("[data-hotkey-problem=voice]")?.textContent).toBe("Another app uses ⌥⇧Space.");
 });
 
-test("'Main way' is Talk or Type; the main shortcut follows it; the pick never switches voice", () => {
-  const draft = { ...sampleView().settings, usage: "keyboard" as const };
-  draft.voice = { ...draft.voice, enabled: false };
-  const m = mount(draft);
-  const main = m.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
-  expect(main.value).toBe("keyboard");
-  expect([...main.options].map((o) => [o.value, o.textContent])).toEqual([["voice", "Talk"], ["keyboard", "Type"]]);
-  main.value = "voice";
-  main.dispatchEvent(new window.Event("change", { bubbles: true }));
-  expect(m.edits.at(-1)?.usage).toBe("voice");
-  expect(m.edits.at(-1)?.hotkeys).toEqual({ palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" });
-  expect(m.edits.at(-1)?.voice.enabled).toBe(false);
-  const after = mount(m.edits.at(-1)!);
-  expect(after.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("voice");
-  expect(after.host.querySelector("[data-main-off]")?.textContent).toContain("Voice is off, so your main shortcut does nothing. Turn voice on below or pick Type.");
-  expect(after.host.querySelector("[data-hotkey-off=voice] .hint")?.textContent).toBe("Off while voice is off.");
-  expect(after.host.querySelector("[data-voice-on=voice]")).not.toBeNull();
-
-  const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
-  const onMain = on.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
-  onMain.value = "voice";
-  onMain.dispatchEvent(new window.Event("change", { bubbles: true }));
-  expect(on.edits.at(-1)?.voice.enabled).toBe(true);
-  const onAfter = mount(on.edits.at(-1)!);
-  expect(onAfter.host.querySelector("[data-main-off]")).toBeNull();
-  expect(onAfter.host.querySelector("[data-voice-on]")).toBeNull();
-
-  for (const enabled of [false, true]) {
-    const t = mount({ ...draft, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" }, voice: { ...draft.voice, enabled } });
-    const sel = t.host.querySelector<HTMLSelectElement>("select[name=usage]")!;
-    sel.value = "keyboard";
-    sel.dispatchEvent(new window.Event("change", { bubbles: true }));
-    expect(t.edits.at(-1)?.usage).toBe("keyboard");
-    expect(t.edits.at(-1)?.voice.enabled).toBe(enabled);
-  }
-
-  const kb = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
-  expect(kb.host.querySelector("[data-hotkey-off]")).toBeNull();
-});
-
-test("an older engine without usage, or the old \"both\", shows Type whether voice is on or off", () => {
-  const draft = { ...sampleView().settings };
-  delete draft.usage;
-  draft.voice = { ...draft.voice, enabled: true };
-  const m = mount(draft);
-  expect(m.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
-  expect(m.host.querySelector("[data-hotkey-off]")).toBeNull();
-  for (const enabled of [true, false]) {
-    const both = mount({ ...draft, usage: "both", voice: { ...draft.voice, enabled } });
-    expect(both.host.querySelector<HTMLSelectElement>("select[name=usage]")!.value).toBe("keyboard");
+test("the section holds the two shortcuts and nothing else: no pick that would move them", () => {
+  for (const usage of ["voice", "keyboard", "both"] as const) {
+    const m = mount({ ...sampleView().settings, usage });
+    expect([...m.host.querySelectorAll("[data-hotkey]")].map((b) => b.getAttribute("data-hotkey"))).toEqual(["palette", "voice"]);
+    expect(m.host.querySelector("select")).toBeNull();
   }
 });
 
-test("review: after the Talk swap, no reset puts both shortcuts on one key", () => {
+test("review: with shortcuts swapped by an older version, no reset puts both shortcuts on one key", () => {
   const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
   const m = mount(draft);
   expect(m.host.querySelector("[data-hotkey-reset=palette]")).toBeNull();
   expect(m.host.querySelector("[data-hotkey-reset=voice]")).not.toBeNull();
-});
-
-test("Talk with voice turned off says the main shortcut does nothing", () => {
-  const draft = { ...sampleView().settings, usage: "voice" as const, hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } };
-  draft.voice = { ...draft.voice, enabled: false };
-  const m = mount(draft);
-  expect(m.host.querySelector("[data-main-off]")?.textContent).toContain("Voice is off, so your main shortcut does nothing.");
-  const on = mount({ ...draft, voice: { ...draft.voice, enabled: true } });
-  expect(on.host.querySelector("[data-main-off]")).toBeNull();
 });
 
 test("with voice off, the voice shortcut says it is off (the shell does not take PageUp from other apps)", () => {

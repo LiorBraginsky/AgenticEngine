@@ -150,6 +150,7 @@
   flex-shrink: 0;
   border-top: 0.5px solid var(--ds-line);
 }
+.pl-status[hidden], .pl-primary[hidden] { display: none; }
 .pl-status { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
 .pl-status .presence { --p-size: 14px; }
 .pl-status-label {

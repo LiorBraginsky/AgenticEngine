@@ -1,9 +1,10 @@
-import type { TaskAnswer, TaskMode, TaskRow, TasksReply } from "@agentic/contracts";
+import type { TaskMode, TaskRow, TasksReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el, icon } from "../ui/ds.js";
 import type { TasksApi } from "./api.js";
-import { renderTaskCard, SETTLE_MS, type TaskCardView } from "./card.js";
-import { asks, renderTaskList, type AskingTask, type FoldedGroups } from "./list.js";
+import { SETTLE_MS, type TaskCardView } from "./card.js";
+import { cardKey, createCardDesk } from "./card-desk.js";
+import { asks, isActive, renderTaskList, type AskingTask, type FoldedGroups } from "./list.js";
 
 export const OPEN_POLL_MS = 2_000;
 export const HIDDEN_POLL_MS = 5_000;
@@ -16,9 +17,11 @@ export interface TasksShell {
 
 export interface TasksWindowDeps {
   root: HTMLElement;
-  api: TasksApi;
+  api: Pick<TasksApi, "load" | "answer" | "stop">;
   shell: TasksShell;
   folded: FoldedGroups;
+  onOpen?(taskId: string | undefined): void;
+  onAnswered?(): void;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -29,21 +32,18 @@ export interface TasksWindow {
   stop(): void;
   refresh(): Promise<void>;
   key(name: string): boolean;
+  showList(): void;
 }
 
 type Screen = { kind: "list" } | { kind: "stop" } | { kind: "card"; taskId: string; key: string; mode: TaskMode; view: TaskCardView };
 
-const CHANGED = "This request changed. Please check it again.";
-const NOT_SENT = "Couldn’t send your answer. Try again.";
 const NOT_REACHED = "Engine isn’t answering. Trying again…";
 
 const SCROLL_FOR_MORE = "Scroll to see all of it.";
 
-const keyOf = (task: AskingTask): string => `${task.id} ${task.card.n} ${task.card.hash}`;
-const isActive = (task: TaskRow): boolean => task.status === "working" || task.status === "waiting";
 const tasksCount = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
 
-export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWindowDeps): TasksWindow {
+export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered, ...deps }: TasksWindowDeps): TasksWindow {
   const now = deps.now ?? Date.now;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((t: unknown): void => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -60,13 +60,23 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
   let painted = "";
   let notStopped: readonly string[] = [];
   const offered = new Set<string>();
-  const shownHash = new Map<string, string>();
-  const changed = new Set<string>();
   const announced = el("p", "tk-announced");
   announced.setAttribute("role", "status");
   const stage = el("div");
   root.replaceChildren(announced, stage);
 
+  const desk = createCardDesk({
+    api,
+    now,
+    onAnswered: (task) => {
+      latest += 1;
+      onAnswered?.();
+      if (task === undefined || reply === undefined) return;
+      reply = { ...reply, tasks: reply.tasks.map((t) => (t.id === task.id ? task : t)) };
+      settleScreen();
+    },
+    refresh: () => refresh(),
+  });
   const waiting = (): AskingTask[] => (reply?.tasks ?? []).filter(asks);
 
   function paint(body: HTMLElement, foot?: HTMLElement): void {
@@ -107,7 +117,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
 
   function paintList(): void {
     const tasks = reply?.tasks ?? [];
-    const list = renderTaskList({ tasks, now: now(), folded, onOpen: openCard });
+    const list = renderTaskList({ tasks, now: now(), folded, onOpen: (t) => onOpen?.(t.id) });
     const left = tasks.filter((t) => isActive(t) && notStopped.includes(t.id)).length;
     const note = !reached ? NOT_REACHED : left > 0 ? `Couldn’t stop ${tasksCount(left)}. Try again.` : undefined;
     const body = el("div", undefined, [note === undefined ? null : el("p", "tk-said", [note]), list]);
@@ -116,7 +126,9 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     painted = next;
     const stopAll = button("Stop all…", { onClick: askToStop });
     stopAll.dataset["do"] = "stop-all";
-    paint(body, tasks.some(isActive) ? el("footer", "tk-foot", [stopAll]) : undefined);
+    const all = button("All tasks", { kind: "plain", onClick: () => onOpen?.(undefined) });
+    all.dataset["do"] = "all";
+    paint(body, tasks.length > 0 ? el("footer", "tk-foot", [all, tasks.some(isActive) ? stopAll : null]) : undefined);
   }
 
   function askToStop(): void {
@@ -165,33 +177,17 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     background(shell.hide().then(() => { if (!open && screen.kind === "list") paintList(); }), "tasks/window");
   }
 
-  function openCard(task: AskingTask): void {
-    showCard(task).title.focus();
-  }
-
   function showCard(task: AskingTask): TaskCardView {
-    const key = keyOf(task);
-    const step = `${task.id} ${task.card.n}`;
-    const before = shownHash.get(step);
-    if (before !== undefined && before !== task.card.hash) changed.add(key);
-    const note = changed.has(key) ? CHANGED : undefined;
+    const key = cardKey(task);
     const hadFocus = stage.contains(document.activeElement);
-    shownHash.set(step, task.card.hash);
     const mode = reply?.mode ?? "auto";
     offered.add(key);
-    const view = renderTaskCard({
-      task,
-      card: task.card,
-      mode,
-      ...(note === undefined ? {} : { note }),
-      now,
-      onAnswer: (answer) => background(send(task, view, answer), "tasks/window"),
-    });
+    const view = desk.view(task, mode);
     screen = { kind: "card", taskId: task.id, key, mode, view };
     painted = "";
     paint(view.el, view.foot);
     if (hadFocus) view.title.focus();
-    const announce = (): void => { announced.textContent = [note, view.title.textContent].filter((s) => s !== undefined).join(" "); };
+    const announce = (): void => { announced.textContent = [view.note, view.title.textContent].filter((s) => s !== undefined).join(" "); };
     if (open) {
       announce();
       return view;
@@ -209,34 +205,16 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     return view;
   }
 
-  async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
-    const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });
-    if (result.kind === "ok" && reply !== undefined) {
-      reply = { ...reply, tasks: reply.tasks.map((t) => (t.id === task.id ? result.task : t)) };
-      settleScreen();
-    }
-    if (result.kind === "failed") {
-      view.say(NOT_SENT);
-      view.release();
-      return;
-    }
-    await refresh();
-    if (screen.kind === "card" && screen.view === view) {
-      if (result.kind === "changed") view.say(CHANGED);
-      view.release();
-    }
-  }
-
   function settleScreen(): void {
     if (screen.kind === "stop") return;
     if (screen.kind === "card") {
       const { taskId, key, mode } = screen;
       const same = waiting().find((t) => t.id === taskId);
-      if (same !== undefined && keyOf(same) === key && reply?.mode === mode) return;
+      if (same !== undefined && cardKey(same) === key && reply?.mode === mode) return;
       if (same !== undefined) return void showCard(same);
       screen = { kind: "list" };
     }
-    const next = waiting().find((t) => !offered.has(keyOf(t)));
+    const next = waiting().find((t) => !offered.has(cardKey(t)));
     if (next !== undefined) return void showCard(next);
     if (openedItself) return hide();
     paintList();
@@ -251,7 +229,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
     if (loaded.kind === "ok") reply = loaded.reply;
     if (loaded.kind === "off") reply = undefined;
     if (loaded.kind !== "unreachable") {
-      const live = new Set(waiting().map(keyOf));
+      const live = new Set(waiting().map(cardKey));
       for (const key of offered) if (!live.has(key)) offered.delete(key);
       settleScreen();
     } else if (screen.kind === "list") paintList();
@@ -273,6 +251,12 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
       clearTimer(timer);
     },
     refresh,
+    showList() {
+      open = true;
+      toList();
+      background(shell.show(), "tasks/window");
+      background(refresh(), "tasks/window");
+    },
     key(name) {
       if (name !== "Escape") return false;
       if (screen.kind === "list") hide();

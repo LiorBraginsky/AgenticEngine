@@ -6,6 +6,7 @@ export const GROUPS = ["needs", "working", "done"] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 const TITLES: Readonly<Record<GroupId, string>> = { needs: "Needs you", working: "Working", done: "Done" };
+export const groupTitle = (id: GroupId, count: number): string => `${TITLES[id]} · ${count}`;
 const MARKS: Readonly<Record<TaskRow["status"], string>> = { waiting: "◐", failed: "!", working: "◌", done: "✓", stopped: "–" };
 
 export function groupOf(task: TaskRow): GroupId {
@@ -16,27 +17,33 @@ export function groupOf(task: TaskRow): GroupId {
 export type AskingTask = TaskRow & { card: TaskCard };
 export const asks = (task: TaskRow): task is AskingTask => task.status === "waiting" && task.card !== null;
 
+export const isActive = (task: TaskRow): boolean => task.status === "working" || task.status === "waiting";
+
+export type FoldId = GroupId | "steps";
+
 export interface FoldedGroups {
-  has(id: GroupId): boolean;
-  set(id: GroupId, folded: boolean): void;
+  has(id: FoldId): boolean;
+  set(id: FoldId, folded: boolean): void;
 }
 
+const FOLDS: readonly FoldId[] = [...GROUPS, "steps"];
 const FOLDED_KEY = "tasks-folded";
 
 export function foldedGroups(storage: Pick<Storage, "getItem" | "setItem">): FoldedGroups {
-  const read = (): GroupId[] => {
+  const read = (): FoldId[] => {
     try {
       const raw: unknown = JSON.parse(storage.getItem(FOLDED_KEY) ?? "[]");
-      return Array.isArray(raw) ? GROUPS.filter((id) => raw.includes(id)) : [];
+      return Array.isArray(raw) ? FOLDS.filter((id) => raw.includes(id)) : [];
     } catch {
       return [];
     }
   };
-  const folded = new Set(read());
+  let folded = new Set(read());
   return {
     has: (id) => folded.has(id),
     set: (id, on) => {
       if (folded.has(id) === on) return;
+      folded = new Set(read());
       if (on) folded.add(id);
       else folded.delete(id);
       try {
@@ -51,10 +58,10 @@ export interface TaskListOptions {
   tasks: readonly TaskRow[];
   now: number;
   folded: FoldedGroups;
-  onOpen(task: AskingTask): void;
+  onOpen(task: TaskRow): void;
 }
 
-function taskRow(task: TaskRow, { now, onOpen }: TaskListOptions): HTMLElement {
+export function taskRow(task: TaskRow, { now, onOpen }: Pick<TaskListOptions, "now" | "onOpen">): HTMLElement {
   const parts = [
     el("span", "tk-mark", [MARKS[task.status]]),
     el("span", "tk-name", [lineText(task.title)]),
@@ -62,14 +69,9 @@ function taskRow(task: TaskRow, { now, onOpen }: TaskListOptions): HTMLElement {
     el("span", "tk-line-small", [lineOf(task)]),
   ];
   parts[0]?.setAttribute("aria-hidden", "true");
-  let row: HTMLElement;
-  if (!asks(task)) row = el("div", "tk-row", parts);
-  else {
-    const opener = el("button", "tk-row", parts);
-    opener.type = "button";
-    opener.addEventListener("click", () => onOpen(task));
-    row = opener;
-  }
+  const row = el("button", "tk-row", parts);
+  row.type = "button";
+  row.addEventListener("click", () => onOpen(task));
   row.dataset["task"] = task.id;
   row.dataset["status"] = task.status;
   return row;
@@ -83,7 +85,7 @@ export function renderTaskList(options: TaskListOptions): HTMLElement {
   return el("div", "tk-list", GROUPS.map((id) => {
     const own = tasks.filter((t) => groupOf(t) === id);
     if (own.length === 0) return null;
-    const summary = el("summary", "tk-group", [`${TITLES[id]} · ${own.length}`]);
+    const summary = el("summary", "tk-group", [groupTitle(id, own.length)]);
     summary.dataset["group"] = id;
     summary.dataset["noDrag"] = "";
     const group = el("details", undefined, [summary, ...own.map((t) => taskRow(t, options))]);

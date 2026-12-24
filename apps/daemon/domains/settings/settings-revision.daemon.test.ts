@@ -207,3 +207,10 @@ test("a settings save can neither give nor drop the consent to use a plan, and a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a general save does not change how tasks work", async () => {
+  const { settings } = await get();
+  const saved = await put({ ...settings, tasks: { mode: "manual" } });
+  expect(saved.status).toBe(200);
+  expect(new SettingsStore(dataDir).get().tasks.mode).toBe("auto");
+});

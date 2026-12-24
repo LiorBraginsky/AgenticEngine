@@ -1,15 +1,19 @@
 import type { TaskMode } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding } from "@agentic/kernel";
+import type { TaskConnectors } from "../connectors/index.js";
 import type { ModelClient } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import type { EngineToolPort } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { visibleText } from "./card.js";
+import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { Gate } from "./gate.js";
+import { allGrants } from "./grants.js";
 import { LocalSlot } from "./local-slot.js";
+import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { answerPlan } from "./plan-consent.js";
@@ -24,12 +28,13 @@ export interface TasksDeps {
   home: string;
   dataDir: string;
   mode: () => TaskMode;
+  saveMode: ModeRouteDeps["save"];
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
   savePlanConsent: (signInId: string) => boolean;
-  allowTool: (connectorId: string, tool: string) => Promise<void>;
+  connectors: ConnectorsPort & Pick<TaskConnectors, "allow">;
   proactivity: () => ProactivityPort;
   net?: PageNet;
   now?: () => number;
@@ -81,9 +86,9 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     gate,
     slot,
     now,
-    tools: (task) => {
+    tools: async (task, signal) => {
       const client = model(task);
-      return client === undefined ? tools : [...tools, webSearchTool(client)];
+      return [...tools, ...(client === undefined ? [] : [webSearchTool(client)]), ...(await connectorTools(deps.connectors, signal))];
     },
     system: () => taskPrompt(now()),
     model,
@@ -111,11 +116,15 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     routes: {
       routes: {
         "tasks.list": listRoute(view),
+        "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
         "tasks.view": viewRoute(view),
         "tasks.answer": answerRoute({
           gate,
           row,
-          allowTool: deps.allowTool,
+          allowTool: (connectorKey, tool) => {
+            deps.connectors.allow(connectorKey, tool);
+            return Promise.resolve();
+          },
           onAnswered: (id) => runner.wake(id),
           plan: {
             answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),

@@ -6,9 +6,16 @@ import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agen
 import { openDb, type Database } from "@agentic/kernel";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
-import { createTasks, type Tasks } from "./feature.js";
+import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
+
+const noConnectors: TasksDeps["connectors"] = {
+  list: () => Promise.resolve([]),
+  find: () => undefined,
+  call: () => Promise.resolve({ sent: false, problem: "none" }),
+  allow: () => false,
+};
 
 let dir: string;
 let db: Database;
@@ -56,7 +63,8 @@ beforeEach(() => {
     spent: () => ({ usd: 0.5, unknown: 2 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
-    allowTool: () => Promise.resolve(),
+    saveMode: () => true,
+    connectors: noConnectors,
     proactivity: () => ({
       offer: ({ trigger, text }) => {
         offers.push(`${trigger.kind}/${trigger.label}: ${text}`);
@@ -286,7 +294,8 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
-    allowTool: () => Promise.resolve(),
+    saveMode: () => true,
+    connectors: noConnectors,
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
   });
   expect(off).toBeUndefined();

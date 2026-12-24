@@ -18,13 +18,17 @@ let taskModel: Promise<void> | undefined;
 async function brain(req: SeenRequest): Promise<ModelReply> {
   if (isTask(req)) await taskModel;
   const last = req.messages.at(-1)!;
+  const send = req.tools.find((t) => t.name.endsWith("send_message"));
+  if (isTask(req) && send && req.messages[1]!.content.includes("message to Dana")) {
+    return last.role === "tool" ? { text: last.content } : { toolCalls: [{ name: send.name, arguments: { to: "Dana", text: "Bear is cheaper." } }] };
+  }
   if (isTask(req)) return last.role === "tool" ? { text: "Bear is cheaper. The report is in ~/Documents/report.md." } : { toolCalls: [{ name: "write_file", arguments: { path: "~/Documents/report.md", content: REPORT } }] };
   const asked = req.messages.findLast((m) => m.role === "user")!.content;
   const done = req.messages.slice(req.messages.findLastIndex((m) => m.role === "user")).filter((m) => m.role === "tool").length;
   const steps: ModelReply[] = [];
   const lookUp = req.tools.find((t) => t.name.endsWith("look_up"));
   if (asked.includes("notebook") && lookUp) steps.push({ toolCalls: [{ name: lookUp.name, arguments: { topic: "apps" } }] });
-  if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: "Compare two note apps and save a report." } }] });
+  if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: asked.startsWith("Tell") ? "Send a message to Dana." : "Compare two note apps and save a report." } }] });
   if (asked.includes("result")) steps.push({ toolCalls: [{ name: "task_read", arguments: { task: "Compare in the background" } }] });
   return steps[done] ?? { text: last.role === "tool" ? `Tool said: ${last.content}` : "ok" };
 }
@@ -106,7 +110,7 @@ test("a task's model sees only the brief and the task's own tools", () => {
   const seen = model.requests.find(isTask)!;
   expect(seen.messages.slice(1).map((m) => m.content)).toStrictEqual(["Compare two note apps and save a report."]);
   expect(seen.messages[0]!.content).not.toContain("remember");
-  expect(seen.tools.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "web_search"]);
+  expect(seen.tools.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "web_search", "notebook__look_up", "notebook__send_message"]);
 });
 
 test.each([
@@ -147,6 +151,29 @@ test("a task that was working when Engine quit goes on after the next start", as
   }
   expect(await answerCard(await rowWhen(title, "waiting"), "once")).toBe(200);
   expect((await rowWhen(title, "done")).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
+}, 60_000);
+
+test("in Auto a task uses a connector of the person at once; Manual, also over a restart, asks until Always allow", async () => {
+  const sent = (): number => mcp.calls.filter((c) => c.name === "send_message").length;
+  await say("hello", "Tell Dana in the background");
+  expect((await rowWhen("Tell Dana in the background", "done")).resultLine).toContain("From the connector Notebook.");
+  expect(sent()).toBe(1);
+
+  expect((await d.api("POST", "/tasks/mode", { mode: "manual" })).body).toStrictEqual({ mode: "manual", allowedFolders: 0 });
+  d = await inst.restart();
+  await notebookReady();
+  expect((await d.api<{ mode: string }>("GET", "/tasks")).body.mode).toBe("manual");
+  await say("hello", "Tell Dana again in the background");
+  const waiting = await rowWhen("Tell Dana again in the background", "waiting");
+  expect(waiting.card!.ask).toMatchObject({ kind: "connector", connector: "Notebook", tool: "send_message", why: "manual" });
+  expect(sent()).toBe(1);
+  expect(await answerCard(waiting, "always")).toBe(200);
+  await rowWhen(waiting.title, "done");
+
+  await say("hello", "Tell Dana once more in the background");
+  await rowWhen("Tell Dana once more in the background", "done");
+  expect(sent()).toBe(3);
+  await d.api("POST", "/tasks/mode", { mode: "auto" });
 }, 60_000);
 
 test("the turn after a harmless one starts at once", async () => {

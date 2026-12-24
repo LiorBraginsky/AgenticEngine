@@ -69,6 +69,11 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   };
 }
 
+function notDone(step: TaskStep): Pick<TaskStepLine, "notDone"> {
+  if (step.answer === "deny") return { notDone: "denied" };
+  return step.kind === "tool" && step.status === "done" && step.attempts === 0 ? { notDone: "refused" } : {};
+}
+
 function stepLine(step: TaskStep): TaskStepLine {
   const said = step.kind === "user" ? readStepText(step.input)?.text : step.kind === "model" ? step.output : null;
   return {
@@ -78,6 +83,7 @@ function stepLine(step: TaskStep): TaskStepLine {
     tool: step.kind === "tool" ? toolOf(step) : null,
     target: step.kind === "tool" ? targetOf(step) : null,
     text: said ? visibleText(cut(said, STEP_CHARS_MAX)) : null,
+    ...notDone(step),
   };
 }
 

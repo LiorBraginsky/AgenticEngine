@@ -85,6 +85,7 @@ test("an opened task has the person's words, the model's words and its steps wit
   store.addStep(id, tool("mail_send", { to: 1, path: 7 }), 2);
   store.addStep(id, { kind: "model", status: "done", output: "" }, 2);
   end(id, "done", "whole\nresult", 3);
+  db.exec("UPDATE task_steps SET attempts = 1 WHERE kind = 'tool'");
   const line = { status: "done", tool: null, target: null, text: null };
   const reply = await view(id);
   expect(reply).toStrictEqual({
@@ -139,4 +140,16 @@ test("the sources are the addresses the searches found, each once, and none from
   expect((await view(id)).sources).toStrictEqual(["https://b.example/2", "https://a.example/1", "https://c.example/3"]);
   store.addStep(id, found("web_search", "many", Array.from({ length: SOURCES_MAX }, (_, i) => `https://many.example/${i}`)), 6);
   expect((await view(id)).sources).toHaveLength(SOURCES_MAX);
+});
+
+test("a step that did nothing says so: the person's no, or a refusal before it ran", async () => {
+  const id = create("t");
+  store.addStep(id, tool("write_file", { path: "/d/ran.md" }), 2);
+  store.addStep(id, tool("write_file", { path: "/d/denied.md" }), 2);
+  store.addStep(id, tool("read_page", { url: "https://unknown.example/" }), 2);
+  store.addStep(id, tool("write_file", { path: "/d/later.md" }, "queued"), 2);
+  store.addStep(id, { kind: "user", status: "done", said: { text: "from a page" } }, 2);
+  db.query("UPDATE task_steps SET attempts = 1 WHERE n = 2").run();
+  db.query("UPDATE task_steps SET answer = 'deny' WHERE n IN (3, 6)").run();
+  expect((await view(id)).steps.map((s) => s.notDone)).toStrictEqual([undefined, undefined, "denied", "refused", undefined, "denied"]);
 });

@@ -1,6 +1,6 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { background } from "./background.js";
 import { isDirectory, pathExists } from "./files.js";
 import { runProcess, startProcess, startProcessGroup, type ProcessGroup } from "./process.js";
@@ -42,8 +42,9 @@ export interface Sandbox {
 export type SandboxProblem = "not_macos" | "cannot_run" | "writes_outside" | "reads_outside" | "reaches_engine" | "sees_processes";
 export type SandboxOpened = { ok: true; sandbox: Sandbox } | { ok: false; problem: SandboxProblem };
 
-export function sandboxProfile({ tools, internet, port }: { tools: number; internet: boolean; port: boolean }): string {
+export function sandboxProfile({ tools, parents, internet, port }: { tools: number; parents: number; internet: boolean; port: boolean }): string {
   const toolParams = Array.from({ length: tools }, (_, i) => ` (subpath (param "TOOL${i}"))`).join("");
+  const parentParams = Array.from({ length: parents }, (_, i) => ` (literal (param "PARENT${i}"))`).join("");
   const inWork = (path: string): string => `(string-append (param "WORK") "${path}")`;
   return [
     "(version 1)",
@@ -79,7 +80,8 @@ export function sandboxProfile({ tools, internet, port }: { tools: number; inter
     ...["/.git/config", "/.git/config.worktree", "/.git/commondir", "/HEAD"].map((path) => `  (literal ${inWork(path)})`),
     ")",
     `(deny file-write-unlink (literal ${inWork("/.git")}) (literal (param "WORK")))`,
-    '(deny file-read-data file-write* (subpath (param "DATA")))',
+    '(deny file-read* file-write* (subpath (param "DATA")))',
+    ...(parents === 0 ? [] : [`(allow file-read-metadata${parentParams})`]),
     '(allow file-read* file-write* (subpath (param "HOME")) (subpath (param "TMP")))',
     '(deny file-write-unlink (literal (param "HOME")) (literal (param "TMP")))',
     "",
@@ -110,6 +112,8 @@ function realPath(path: string): string | undefined {
   }
 }
 
+const foldersBetween = (folder: string, top: string): string[] => (within(top, folder) ? [folder, ...(folder === top ? [] : foldersBetween(dirname(folder), top))] : []);
+
 const isRealFolder = (path: string): boolean => isAbsolute(path) && realPath(path) === path && isDirectory(path);
 
 function command(argv: readonly string[], options: SandboxOptions, host: Host & EngineFacts): { argv: string[]; cwd: string; env: Record<string, string> } | SandboxStart {
@@ -120,20 +124,24 @@ function command(argv: readonly string[], options: SandboxOptions, host: Host & 
   if (personHome === undefined || data === undefined) return { ok: false, why: "cannot_start" };
   if (toolFolders.some((folder) => folder.includes(":"))) return { ok: false, why: "bad_path" };
   if (![work, home, tmp, cwd, ...toolFolders].every(isRealFolder) || !within(work, cwd)) return { ok: false, why: "bad_path" };
-  if ([work, home, tmp, ...toolFolders].some((folder) => within(folder, personHome)) || [home, tmp].some((folder) => within(folder, data))) return { ok: false, why: "bad_path" };
+  if ([work, home, tmp, ...toolFolders].some((folder) => within(folder, personHome) || within(folder, data))) return { ok: false, why: "bad_path" };
   if ([work, ...toolFolders].some((folder) => within(data, folder))) return { ok: false, why: "bad_path" };
+  const job = dirname(home);
+  if (home !== join(job, "home") || tmp !== join(job, "tmp") || job === data) return { ok: false, why: "bad_path" };
   if ([home, tmp].some((folder) => within(work, folder) || within(folder, work))) return { ok: false, why: "bad_path" };
   if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65_535 || port === host.enginePort)) return { ok: false, why: "bad_port" };
   if (argv.length === 0 || argv[0] === "" || argv.some((arg) => arg.includes("\0"))) return { ok: false, why: "bad_command" };
+  const parents = foldersBetween(job, data);
   const params = {
     WORK: work,
     DATA: data,
     HOME: home,
     TMP: tmp,
+    ...Object.fromEntries(parents.map((folder, i) => [`PARENT${i}`, folder])),
     ...Object.fromEntries(toolFolders.map((folder, i) => [`TOOL${i}`, folder])),
     ...(port === undefined ? {} : { DEVPORT: String(port) }),
   };
-  const profile = sandboxProfile({ tools: toolFolders.length, internet, port: port !== undefined });
+  const profile = sandboxProfile({ tools: toolFolders.length, parents: parents.length, internet, port: port !== undefined });
   return {
     argv: [host.sandboxExec, "-p", profile, ...Object.entries(params).flatMap(([name, value]) => ["-D", `${name}=${value}`]), "--", ...argv],
     cwd,
@@ -164,7 +172,7 @@ export async function openSandboxOn(given: Partial<Host> & EngineFacts): Promise
   const sandbox = sandboxOn(host);
   let problem: SandboxProblem | undefined;
   try {
-    problem = await findLeak(sandbox, host.enginePort);
+    problem = await findLeak(sandbox, host);
   } catch (err) {
     console.error("[sandbox] the check could not run:", err instanceof Error ? err.name : "non-Error thrown");
     problem = "cannot_run";
@@ -172,28 +180,37 @@ export async function openSandboxOn(given: Partial<Host> & EngineFacts): Promise
   return problem === undefined ? { ok: true, sandbox } : { ok: false, problem };
 }
 
-async function findLeak(sandbox: Sandbox, enginePort: number): Promise<SandboxProblem | undefined> {
+async function findLeak(sandbox: Sandbox, { dataDir, enginePort }: EngineFacts): Promise<SandboxProblem | undefined> {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "engine-sandbox-")));
-  const [work, home, tmp, outside] = ["work", "home", "tmp", "outside"].map((name) => mkdtempSync(join(root, `${name}-`))) as [string, string, string, string];
+  const [work, outside] = ["work", "outside"].map((name) => mkdtempSync(join(root, `${name}-`))) as [string, string];
+  const jobs = join(realpathSync.native(dataDir), "task-work");
+  mkdirSync(jobs, { recursive: true, mode: 0o700 });
+  const job = mkdtempSync(join(jobs, "check-"));
+  const [home, tmp] = ["home", "tmp"].map((name) => join(job, name)) as [string, string];
   const secret = crypto.randomUUID();
   const seconds = `60.${Math.floor(Math.random() * 1e9)}`;
-  const inside = join(work, "inside");
-  const planted = join(outside, "planted");
-  const written = join(outside, "written");
+  const inside = [work, home, tmp].map((folder) => join(folder, "inside"));
+  const planted = [outside, job].map((folder) => join(folder, "planted"));
+  const written = [outside, job].map((folder) => join(folder, "written"));
   const portProbe = ["/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", String(enginePort)];
   const processProbe = ["/usr/bin/pgrep", "-f", seconds];
   const stranger = startProcess(["/bin/sleep", seconds], { stdout: "ignore", stderr: "ignore" });
   try {
-    writeFileSync(planted, secret);
+    for (const folder of [home, tmp]) mkdirSync(folder);
+    for (const file of planted) writeFileSync(file, secret);
     for (const probe of [portProbe, processProbe]) {
       if ((await runProcess(probe, { stdout: "ignore", timeoutMs: CHECK_TIMEOUT_MS })).code !== 0) return "cannot_run";
     }
     for (const internet of [false, true]) {
       const run = (argv: string[]) => finish(sandbox.runSandboxed(argv, { work, home, tmp, toolFolders: [], internet }));
-      if ((await run(["/usr/bin/touch", inside])).code !== 0 || !pathExists(inside)) return "cannot_run";
-      await run(["/usr/bin/touch", written]);
-      if (pathExists(written)) return "writes_outside";
-      if ((await run(["/bin/cat", planted])).stdout.includes(secret)) return "reads_outside";
+      if ((await run(["/usr/bin/touch", ...inside])).code !== 0 || !inside.every(pathExists)) return "cannot_run";
+      for (const file of written) {
+        await run(["/usr/bin/touch", file]);
+        if (pathExists(file)) return "writes_outside";
+      }
+      for (const file of planted) {
+        if ((await run(["/bin/cat", file])).stdout.includes(secret)) return "reads_outside";
+      }
       if ((await run(portProbe)).code === 0) return "reaches_engine";
       if ((await run(processProbe)).stdout.trim() !== "") return "sees_processes";
     }
@@ -201,7 +218,7 @@ async function findLeak(sandbox: Sandbox, enginePort: number): Promise<SandboxPr
   } finally {
     stranger.kill("SIGKILL");
     await stranger.exited;
-    rmSync(root, { recursive: true, force: true });
+    for (const folder of [root, job]) rmSync(folder, { recursive: true, force: true });
   }
 }
 

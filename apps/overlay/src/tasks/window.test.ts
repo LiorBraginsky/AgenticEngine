@@ -235,3 +235,27 @@ test("Bypass is marked on the card and on the list", async () => {
   t.press('[data-do="back"]');
   expect(t.root.querySelector(".tk-tag")?.textContent).toBe("Bypass");
 });
+
+test("a card opened from the list takes the focus to its title, also after it was hidden", async () => {
+  const { t } = await opened([asking(1)]);
+  t.press('[data-do="back"]');
+  t.press(`[data-task="${idOf(1)}"]`);
+  expect(document.activeElement?.textContent).toBe("Save a file to Documents?");
+  expect(t.answers).toHaveLength(0);
+});
+
+test("scrolling the list with the keyboard goes on when a row changes", async () => {
+  const { t } = await opened([task(1)]);
+  const scroller = (): HTMLElement => t.root.querySelector<HTMLElement>(".tk-body")!;
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 900 });
+  try {
+    t.set([task(1), task(2)]);
+    await t.poll();
+    scroller().focus();
+    t.set([task(1), task(2), task(3)]);
+    await t.poll();
+    expect(document.activeElement).toBe(scroller());
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+  }
+});

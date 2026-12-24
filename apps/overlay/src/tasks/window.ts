@@ -90,6 +90,7 @@ export function createTasksWindow({ root, api, shell, folded, ...deps }: TasksWi
       hideButton,
     ]);
     const scroller = el("div", "tk-body", [body]);
+    scroller.dataset["do"] = "scroll";
     const more = el("p", "tk-more", [SCROLL_FOR_MORE]);
     const cue = (): void => {
       more.hidden = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2;

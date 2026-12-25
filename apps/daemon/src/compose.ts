@@ -25,7 +25,7 @@ export function requestFailed(err: unknown): Response {
 export { DAEMON_PORT } from "@agentic/contracts";
 import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
 
-import { resolveDataDir } from "@agentic/kernel";
+import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
 
 const envWithBrain = (env: Record<string, string | undefined>, modelRef: string | null): Record<string, string | undefined> =>
@@ -65,7 +65,7 @@ export function startDaemon(
   embeddingProvider?: EmbeddingProvider | null,
   opts: DaemonOptions = {},
 ) {
-  const dataDir = resolveDataDir();
+  const dataDir = openDataDir();
   const store = new MemoryStore({ dataDir });
   const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
@@ -411,15 +411,16 @@ export function main(): void {
   } else if (Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
     runEngineExamplesServer();
   } else {
+    const dataDir = openDataDir();
     installLogGuard({
-      dataDir: resolveDataDir(),
+      dataDir,
       appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
       onlyIfFd: 1,
       maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
       stamp: () => new Date().toISOString(),
     });
     installCrashHandlers();
-    const settings = new SettingsStore(resolveDataDir());
+    const settings = new SettingsStore(dataDir);
     const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
     if (bootLayer.overriddenByEnv.length > 0) {
       console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);

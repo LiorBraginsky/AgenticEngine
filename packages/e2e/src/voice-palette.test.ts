@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 
 const T = 90_000;
 const FAKE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -46,7 +47,7 @@ async function talking({ worker = [FAKE_WORKER], ...opts }: { memoryQuestion?: b
   engine = await Engine.start({
     ...opts,
     llmProvider: "llm",
-    initScripts: [micShim(), `localStorage.setItem("engine.ui.onboarded", "1")`],
+    initScripts: [micShim(), UNPAINTED_ORB, `localStorage.setItem("engine.ui.onboarded", "1")`],
     env: {
       AGENTIC_VOICE: "1",
       AGENTIC_VOICE_PREWARM: "0",
@@ -126,7 +127,7 @@ test("the orb on screen stays where it is while the palette is open, and is the 
   expect(orbCalls(e)).toEqual([]);
   await openPalette(main);
   await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
-  await waitFor("the orb kept", () => orbCalls(e).includes("show") || undefined);
+  await waitFor("the orb kept, and kept again by the open palette", () => orbCalls(e).filter((x) => x === "show").length >= 2 || undefined);
   const page = e.context.pages().find((p) => p.url().endsWith("orb.html"))!;
   await waitFor("the orb told its place", async () => (await page.locator("#orb-host").getAttribute("data-place")) === "screen" || undefined);
   expect(orbCalls(e).filter((x) => x.includes(",")).every((x) => x === spot)).toBe(true);

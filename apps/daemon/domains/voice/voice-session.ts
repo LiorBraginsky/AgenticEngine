@@ -59,8 +59,8 @@ export class VoiceSession {
   private awaitsBridge = false;
   private awaitsReply: string | undefined;
   private readonly silence: SilenceTimer;
-  readonly gate = new TurnGate(() => this.taker, () => this.now());
   private readonly played = new Played(() => this.now());
+  readonly gate = new TurnGate(() => this.taker, () => this.now(), (at) => this.deps.onLeft?.(at));
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -97,7 +97,7 @@ export class VoiceSession {
         return;
       case "turn_link":
         this.gate.link(msg.turn_id, msg.client_session_id);
-        this.deps.onLinked?.(msg.client_session_id);
+        this.deps.onLinked?.(msg.client_session_id, msg.turn_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
@@ -297,6 +297,7 @@ export class VoiceSession {
           this.endTurnId = undefined;
           this.silence.talked();
           this.sessionLang = t.lang;
+          this.gate.spokenFrom(t.turnId, t.startedAt);
           for (const lang of voicesAhead(this.spokenLang ?? t.lang, this.talk, worker)) worker.warm?.(lang);
           this.deps.onHeardLang?.(t.lang);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });

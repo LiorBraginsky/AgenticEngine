@@ -17,7 +17,7 @@ import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 import type { ConnectorStore } from "./store.js";
-import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView, type Policy } from "./types.js";
+import { chosenPolicy, isConversationOnly, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView, type Policy } from "./types.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
 export const CALL_TIMEOUT_MS = 30_000;
@@ -56,8 +56,6 @@ const UiMeta = z
   })
   .passthrough();
 
-const EngineMeta = z.object({ conversationOnly: z.literal(true) }).passthrough();
-
 export function appUriFromMeta(meta: Record<string, unknown> | undefined): string | undefined {
   if (!meta) return undefined;
   const ui = UiMeta.safeParse(meta["ui"]);
@@ -86,7 +84,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
       ...(appUri ? { appUri } : {}),
       modelVisible: visibility === undefined || visibility.includes("model"),
-      ...(EngineMeta.safeParse(t.data._meta?.["engine"]).success ? { conversationOnly: true as const } : {}),
+      ...(isConversationOnly(t.data._meta?.["engine"]) ? { conversationOnly: true as const } : {}),
     });
   }
   return out;

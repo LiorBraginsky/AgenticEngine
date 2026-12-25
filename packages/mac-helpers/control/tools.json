@@ -10,7 +10,7 @@
   {
     "name": "read_window",
     "title": "Read the window in front",
-    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it before press, press_final, type_text or scroll, and again after every action, because the window changes. To only explain what is on the screen, use another tool if you have one.",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again after every action, because the window changes. To only explain what is on the screen, use another tool if you have one.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true },
     "_meta": { "engine": { "conversationOnly": true } }

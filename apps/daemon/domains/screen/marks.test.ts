@@ -11,6 +11,8 @@ test("a mark names one block or several parts of one block, and never reaches th
   });
   expect(take("Press Send {s12}.")).toEqual({ text: "Press Send.", blocks: [[12]] });
   expect(take("Look here.{s12} Then wait.")).toEqual({ text: "Look here. Then wait.", blocks: [[12]] });
+  expect(take("⟦s1⟧⟦s2⟩ Two.")).toEqual({ text: "Two.", blocks: [[1], [2]] });
+  expect(take("{s1}{s2} Two.")).toEqual({ text: "Two.", blocks: [[1], [2]] });
   expect(take("Press {s1}, {s2} and {s3}.").text).toBe("Press, and.");
   expect(take("Here. {12, 13} Two.")).toEqual({ text: "Here. Two.", blocks: [[12, 13]] });
   expect(take("{s99} Nothing.")).toEqual({ text: "Nothing.", blocks: [[99]] });
@@ -54,6 +56,6 @@ test("a mark that is cut off at the end is not shown", () => {
 
 test("a long answer without marks takes no long time", () => {
   const started = performance.now();
-  for (const piece of ["{", "⟦s", "s1 ", " ", "(s1,", "`", "{s1 a1 "]) settleMarks(piece.repeat(4_000), KNOWN);
-  expect(performance.now() - started).toBeLessThan(2_000);
+  for (const piece of ["{", "⟦", "⟦s", "s1 ", " ", "(s1,", "`", "{s1 a1 "]) settleMarks(piece.repeat(8_000), KNOWN);
+  expect(performance.now() - started).toBeLessThan(3_000);
 });

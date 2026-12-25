@@ -41,7 +41,9 @@ must not be mixed with memory.
    dates. They are never placed in a prompt by themselves.
 8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this
    turn is saved at once in their words. A rule in the model's words is saved at once unless this
-   turn or the one before read outside text; then a button is needed. Undo removes the line.
+   turn or the one before read outside text; then a button is needed. A button is also needed for any
+   rule out of a message that is long or has several lines, because part of it may be pasted.
+   Undo removes the line.
    Rules stand before data in the prompt and never grant a permission.
 
 ## Consequences

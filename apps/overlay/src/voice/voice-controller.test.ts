@@ -413,12 +413,12 @@ test("captions: partial, final turn and activity pass through; start resets", ()
   const t = setup();
   t.ctl.start("auto");
   expect(t.captions).toEqual([{ type: "reset" }]);
-  t.server({ type: "user_partial", text: "what's on" });
+  t.server({ type: "user_partial", text: "what's on", draft_chars: 2 });
   t.server(turn("t1", "what's on my plate"));
   t.server({ type: "activity", turn_id: "t1", label: "Searching memory…" });
   t.server({ type: "turn_retracted", turn_id: "t1" });
   expect(t.captions.slice(1)).toEqual([
-    { type: "partial", text: "what's on" },
+    { type: "partial", text: "what's on", draft: 2 },
     { type: "user", text: "what's on my plate" },
     { type: "activity", text: "Searching memory…" },
     { type: "retract" },

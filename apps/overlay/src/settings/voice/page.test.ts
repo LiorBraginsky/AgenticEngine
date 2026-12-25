@@ -137,6 +137,33 @@ test("the last line always says how much the voice models take, in every mode", 
   expect(none.main().querySelector('[data-note="disk"]')?.textContent).toBe("No voice models on this Mac yet.");
 });
 
+test("models nothing uses are named in one row, and only a confirmed Delete removes them", async () => {
+  const unused = (p: Awaited<ReturnType<typeof openVoice>>) => p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!;
+  const none = await openVoice({ states: ready });
+  expect(unused(none).hidden).toBe(true);
+  closePages();
+  const p = await openVoice({ states: { ...ready, "holos-uk": here(540), "parakeet-tdt-0.6b-v3": here(2500) } });
+  expect(unused(p).hidden).toBe(false);
+  expect(unused(p).textContent).toContain("Nothing you chose uses them.");
+  expect(unused(p).textContent).not.toContain("Kokoro");
+  await p.click("load unused");
+  expect(p.posts).toEqual([]);
+  await p.click("ask unused");
+  expect(p.posts.map((x) => x.body)).toEqual([{ model: "parakeet-tdt-0.6b-v3" }, { model: "holos-uk" }]);
+  expect(p.posts.every((x) => x.path.endsWith("remove"))).toBe(true);
+});
+
+test("a model the Engine still counts as used is never named as unused", async () => {
+  const p = await openVoice({ states: { ...ready, "pokka": here(700) }, view: { inUse: ["pokka"] } });
+  expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
+});
+
+test("with a cloud service the models of Manual are kept: they answer where the service cannot", async () => {
+  const cloud = { services: ["x"], hear: { service: "x" }, speak: { service: "x", voice: "v", name: "V" } };
+  const p = await openVoice({ voice: { mode: "cloud", cloud }, states: ready });
+  expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
+});
+
 test("a voice that failed says why under the switch, and Try again asks for the same model", async () => {
   const f = { lang: "en", model: "kokoro-en", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
   const p = await openVoice({ states: ready, view: { fallbacks: [{ ...f, label: "My voice" } as typeof f] } });

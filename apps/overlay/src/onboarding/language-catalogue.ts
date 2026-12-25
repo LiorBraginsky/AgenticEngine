@@ -1,7 +1,8 @@
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 import { button, icon } from "../ui/ds.js";
 import { LANGUAGE_PACKS } from "./language.js";
-import { isForOthers, madeFor, tunedCount, type RowKey } from "./model-rank.js";
+import { madeFor } from "@agentic/contracts";
+import { isForOthers, tunedCount, type RowKey } from "./model-rank.js";
 
 export interface CatalogueOptions {
   key: RowKey;

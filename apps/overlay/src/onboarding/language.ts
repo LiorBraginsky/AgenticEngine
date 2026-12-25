@@ -1,6 +1,5 @@
-import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_MODELS } from "@agentic/contracts";
-import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage, type VoiceModel } from "../settings/types.js";
-import { madeFor } from "./model-rank.js";
+import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, recommendedVoice } from "@agentic/contracts";
+import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
 
 export interface LanguagePack {
   name: string;
@@ -51,11 +50,8 @@ const NAMES: Readonly<Record<VoiceLanguage, readonly [name: string, english: str
   zh: ["中文", "Chinese"],
 };
 
-const speaker = (l: VoiceLanguage): VoiceModel | undefined =>
-  VOICE_MODELS.find((m) => m.stage === "tts" && madeFor(m, l)) ?? VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(l));
-
 export const LANGUAGE_PACKS = Object.fromEntries(
-  VOICE_LANGUAGES.map((l) => [l, { name: NAMES[l][0], english: NAMES[l][1], tts: speaker(l)?.id ?? "" }]),
+  VOICE_LANGUAGES.map((l) => [l, { name: NAMES[l][0], english: NAMES[l][1], tts: recommendedVoice(l) }]),
 ) as Readonly<Record<VoiceLanguage, LanguagePack>>;
 
 export function byEnglishName(languages: readonly VoiceLanguage[]): VoiceLanguage[] {

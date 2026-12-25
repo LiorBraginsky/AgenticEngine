@@ -1,4 +1,4 @@
-import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, listensWith, modelKnows, recommendedVoice, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_STT, hearsAtLast, hearsFirst, listensWith, modelKnows, recommendedVoice, speakerIn, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
 import { byEnglishName, DEFAULT_LANGUAGE } from "../../onboarding/language.js";
 import type { EngineSettings, VoiceLanguage, VoiceModel } from "../types.js";
 
@@ -60,7 +60,7 @@ export function keptModels(voice: VoiceChoices): string[] {
 }
 
 export function speakerId(voice: VoiceSettings, model: VoiceModel): string | undefined {
-  return voice.speakers?.[model.id] ?? model.defaultVoice;
+  return speakerIn(model, voice);
 }
 
 export function listed(names: readonly string[], word: "and" | "or" = "and"): string {

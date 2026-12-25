@@ -389,8 +389,8 @@ test("first run on a small screen: the voice menu of a language opens where it c
   await settled(widget);
   await widget.locator('.ob-vrow[data-row="uk"] .ob-change').click();
   await settled(widget);
-  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
   const list = (await widget.locator(".ob-scrolls").boundingBox())!;
+  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
   expect([item.y >= list.y, item.y + item.height <= list.y + list.height]).toEqual([true, true]);
 }, T);
 

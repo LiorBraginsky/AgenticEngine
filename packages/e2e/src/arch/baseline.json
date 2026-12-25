@@ -273,7 +273,6 @@
     "apps/daemon/src/features.ts claude",
     "apps/overlay/src/connectors/connectors-api.ts claude",
     "apps/overlay/src/connectors/panel.ts claude",
-    "apps/overlay/src/gallery.ts kokoro",
     "apps/overlay/src/main.ts claude",
     "apps/overlay/src/palette/commands.ts claude",
     "apps/overlay/src/palette/palette.ts claude",

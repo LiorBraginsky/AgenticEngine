@@ -18,8 +18,9 @@ export interface CustomSpeech {
   speakModel?: string | undefined;
 }
 
-const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => Bun.WebSocket;
-export type ConnectFn = (url: string, headers: Record<string, string>) => Bun.WebSocket;
+export type LiveSocket = WebSocket & { terminate(): void };
+const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => LiveSocket;
+export type ConnectFn = (url: string, headers: Record<string, string>) => LiveSocket;
 
 export interface SpeechCall {
   fetch: FetchFn;

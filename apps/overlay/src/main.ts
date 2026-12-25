@@ -46,6 +46,7 @@ import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type
 import { paintWindows } from "./appearance/look.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { cardAction } from "./proactive/card-action.js";
+import { goOnThisMonth } from "./settings/go-on.js";
 import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
 import { mountRuleNotes } from "./rules/host.js";
 import { createRitualsApi } from "./rituals/api.js";
@@ -576,7 +577,7 @@ proactive = createProactiveHost({
   forgetContent: () => { lastRenderKind = undefined; },
   arrived: tasksSide.arrived,
   seen: tasksSide.seen,
-  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual }),
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), goOn: (over) => settingsWrite(() => goOnThisMonth(settingsApi, over)), openLimits: () => invoke("open_window", { label: "settings", section: "limits" }).then(() => true, () => false), openTask: tasksSide.open, startRitual }),
 });
 proactive.start();
 

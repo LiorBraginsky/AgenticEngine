@@ -1,4 +1,4 @@
-import type { SpeechSpeed } from "@agentic/contracts";
+import type { SilenceMinutes, SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
 import type { ReplyLang, ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
@@ -7,6 +7,7 @@ import type { LoadConfig, VoiceWorker } from "./worker-host.js";
 export interface VoiceSettings extends LoadConfig {
   replyLang: ReplyLang;
   speed?: SpeechSpeed;
+  silenceMinutes?: SilenceMinutes | undefined;
 }
 
 export interface VoiceSessionDeps {

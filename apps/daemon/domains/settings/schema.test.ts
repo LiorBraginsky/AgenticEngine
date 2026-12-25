@@ -1,6 +1,6 @@
 import { resolveTts } from "./catalog.js";
 import { test, expect } from "bun:test";
-import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings } from "./schema.js";
+import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings, parseSettingsFile } from "./schema.js";
 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
@@ -34,6 +34,30 @@ test("the speaking speed is slow, normal or fast; an older file without it speak
   expect(parseSettings({ voice: { replyLanguage: "uk" } })).toMatchObject({ ok: true, value: { voice: { speed: "normal" } } });
   for (const speed of ["slow", "normal", "fast"]) expect(parseSettings({ voice: { speed } })).toMatchObject({ ok: true, value: { voice: { speed } } });
   for (const speed of ["faster", 1.2, null]) expect(parseSettings({ voice: { speed } }).ok).toBe(false);
+});
+
+test("the microphone goes off after 1, 2, 5 or 10 quiet minutes or never; an older file does not say, and a bad value in the file costs only itself", () => {
+  const old = parseSettings({ voice: { replyLanguage: "uk" } });
+  expect(old.ok && old.value.voice.silenceMinutes).toBeUndefined();
+  for (const silenceMinutes of [1, 2, 5, 10, "never"]) expect(parseSettings({ voice: { silenceMinutes } })).toMatchObject({ ok: true, value: { voice: { silenceMinutes } } });
+  expect(parseSettings({ voice: { silenceMinutes: 3 } }).ok).toBe(false);
+  const bad = parseSettingsFile({ voice: { silenceMinutes: 3, replyLanguage: "uk" } });
+  expect(bad.ok && [bad.value.voice.silenceMinutes, bad.value.voice.replyLanguage]).toStrictEqual([undefined, "uk"]);
+});
+
+test("limits are optional money amounts; a save with a bad one is refused, and a bad one in the file costs only itself", () => {
+  expect(defaultSettings().limits).toBeUndefined();
+  expect(parseSettings({ limits: { usd: { total: 20, task: 2.5 } } })).toMatchObject({ ok: true, value: { limits: { usd: { total: 20, task: 2.5 } } } });
+  for (const usd of [0, -1, "5", 1e9]) expect(parseSettings({ limits: { usd: { total: usd } } }).ok).toBe(false);
+  const read = (limits: unknown): unknown => {
+    const r = parseSettingsFile({ limits, usage: "voice" });
+    return r.ok && r.value.usage === "voice" ? JSON.parse(JSON.stringify(r.value.limits ?? null)) : "the file was refused";
+  };
+  expect(read({ usd: { total: 20, task: -1 }, told: "x" })).toStrictEqual({ usd: { total: 20 } });
+  expect(read({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } })).toStrictEqual({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } });
+  expect(read({ usd: {}, reached: "explode" })).toStrictEqual({ usd: {} });
+  expect(read({ usd: {}, reached: "pause", goOn: 1 })).toStrictEqual({ usd: {}, reached: "pause" });
+  expect([read(7), read({ usd: 7 })]).toStrictEqual([null, { usd: {} }]);
 });
 
 test("model refs are checked with the model layer's parser", () => {

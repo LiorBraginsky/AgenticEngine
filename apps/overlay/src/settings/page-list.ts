@@ -7,6 +7,7 @@ export const TABS = [
   { id: "memory", label: "Memory", icon: "book" },
   { id: "tasks", label: "Tasks", icon: "checklist" },
   { id: "usage", label: "Usage", icon: "chart" },
+  { id: "limits", label: "Limits", icon: "gauge" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 

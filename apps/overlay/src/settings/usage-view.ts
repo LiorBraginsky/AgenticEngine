@@ -36,10 +36,13 @@ export function sumUsage(rows: readonly UsageRow[]): UsageSum {
 }
 
 const count = (n: number): string => n.toLocaleString("en-US");
-const calls = (n: number): string => `${count(n)} ${n === 1 ? "call" : "calls"}`;
+export const calls = (n: number): string => `${count(n)} ${n === 1 ? "call" : "calls"}`;
+
+export const aboutUsd = (usd: number): string =>
+  usd > 0 && usd < 0.01 ? "Less than $0.01" : `About $${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function costOf({ billings, usd }: UsageSum): string {
-  if (billings.has("metered")) return usd === null ? "Cost unknown" : usd > 0 && usd < 0.01 ? "Less than $0.01" : `About $${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (billings.has("metered")) return usd === null ? "Cost unknown" : aboutUsd(usd);
   if (billings.has("plan")) return billings.has("local") ? "In your plan or free" : "In your plan";
   return "Free, on this Mac";
 }

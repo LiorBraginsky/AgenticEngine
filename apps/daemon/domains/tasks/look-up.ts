@@ -58,6 +58,7 @@ const PAUSES: Record<NonNullable<TaskRow["pausedBy"]>, string> = {
   offline: "the internet or the AI service to answer",
   busy: "the AI service, which has too many requests now",
   away: "a connector or a server that does not answer",
+  limit: "this month's spending limit, which the user can change in Settings, Limits",
 };
 
 function waiting(row: TaskRow): Record<string, unknown> {

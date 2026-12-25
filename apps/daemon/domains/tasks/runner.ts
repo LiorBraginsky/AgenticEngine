@@ -28,6 +28,7 @@ export interface TaskRunnerOptions {
   serverLabel?: (endpoint: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
+  overLimit?: (task: Task) => boolean;
   onChange?: (task: Task) => void;
   onEnd?: (taskId: string) => void;
   now?: () => number;
@@ -73,6 +74,14 @@ export class TaskRunner {
     for (const task of waitingForPlan(this.opts.store)) {
       if (this.planOf(task) !== "ask" && this.log.planSettled(task.id, this.now())) this.wake(task.id);
     }
+  }
+
+  waitsForLimit(task: Task): boolean {
+    return task.status === "working" && this.opts.overLimit?.(task) === true;
+  }
+
+  limitChanged(): void {
+    for (const [id, pause] of this.pauses) if (pause.by === "limit") this.naps.get(id)?.abort();
   }
 
   wake(taskId: string): void {
@@ -196,6 +205,12 @@ export class TaskRunner {
   private async advance(taskId: string, signal: AbortSignal): Promise<boolean> {
     const task = this.opts.store.task(taskId);
     if (task?.status !== "working") return false;
+    if (this.waitsForLimit(task)) {
+      this.pauses.set(taskId, { by: "limit", count: 0 });
+      await this.rest(taskId, LONGEST_NAP_MS, signal);
+      return true;
+    }
+    if (this.pausedBy(taskId) === "limit") this.pauses.delete(taskId);
     const step = this.log.openStep(taskId);
     const wait = step === undefined || step.kind === "tool" ? (task.retryAt ?? 0) - this.now() : 0;
     if (wait > 0) {

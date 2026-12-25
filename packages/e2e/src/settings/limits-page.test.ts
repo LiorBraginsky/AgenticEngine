@@ -1,0 +1,80 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type EngineSettings, monthName, type ProactiveAction } from "@agentic/contracts";
+import type { Page } from "playwright-core";
+import { CLEANUP_LIMIT_MS, closeBrowser, type Engine, waitFor } from "../harness.js";
+import { startFull } from "./full-settings.js";
+
+const T = 60_000;
+let engine: Engine | undefined;
+
+afterEach(async () => {
+  const e = engine;
+  engine = undefined;
+  if (e) {
+    const errors = [...e.pageErrors.values()].flat();
+    await e.stop();
+    expect(errors).toStrictEqual([]);
+  }
+}, CLEANUP_LIMIT_MS);
+afterAll(async () => { await closeBrowser(); });
+
+const saved = (e: Engine): EngineSettings => JSON.parse(readFileSync(join(e.dataDir, "settings.json"), "utf8")) as EngineSettings;
+
+async function cardOf(e: Engine, action: ProactiveAction): Promise<Page> {
+  const ONE = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 875 } } };
+  for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: ONE, available_monitors: [ONE], current_monitor: ONE, scale_factor: 1, get_all_windows: ["main", "widget", "settings", "memory"] })) e.handlers.set(`plugin:window|${cmd}`, () => answer);
+  const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ trigger: { kind: "limit", id: "task", label: "Tasks this month" }, text: "You reached your $2 limit for tasks this month.", action }),
+  });
+  expect(offered.status).toBe(202);
+  await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+  const widget = await e.open("widget", "widget.html");
+  await e.open("main", "index.html");
+  await widget.locator(".proactive-card").waitFor();
+  return widget;
+}
+
+test("the card about a reached limit opens the Limits page, where the limit is changed and saved", async () => {
+  const e = (engine = await startFull({ proactivity: { speakFirst: "once" } }));
+  const s = await e.open("settings", "settings.html");
+  await s.getByText("Engine connected").waitFor();
+  const widget = await cardOf(e, { kind: "open_limits" });
+  await e.shot(widget, "limit-card");
+  await widget.locator(".proactive-card").getByRole("button", { name: "Open Limits" }).click();
+  await waitFor("Settings asked for", () => e.callsOf("open_window").some((c) => c.args["label"] === "settings" && c.args["section"] === "limits") || undefined);
+
+  await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "limits" } })`);
+  await s.locator('#settings-main[data-tab="limits"]').waitFor();
+  await s.getByText("About $2.68", { exact: true }).waitFor();
+  await s.getByLabel("Limit for the month").selectOption("20");
+  await s.getByLabel("Limit for tasks").selectOption("10");
+  await s.getByLabel("Turn the microphone off after silence").selectOption("5");
+  await s.getByText("About $2.68 of $20").waitFor();
+  await waitFor("the choices on disk", () => {
+    const { limits, voice } = saved(e);
+    return (limits?.usd.total === 20 && limits.usd.task === 10 && voice.silenceMinutes === 5) || undefined;
+  });
+  await s.setViewportSize({ width: 640, height: 480 });
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+  await e.shot(s, "limits-small");
+}, T);
+
+test("Go on this month on the card is saved, and the Limits page stops saying that tasks wait", async () => {
+  const e = (engine = await startFull({ proactivity: { speakFirst: "once" }, limits: { usd: { task: 1 } } }));
+  const month = monthName(new Date());
+  const s = await e.open("settings", "settings.html");
+  await s.locator('#settings-sidebar .ds-side-item[data-id="limits"]').click();
+  await s.getByText("Tasks wait.").waitFor();
+  const widget = await cardOf(e, { kind: "open_limits", ask: { month, usd: { task: 1 } } });
+  await e.shot(widget, "limit-card-asks");
+  await widget.locator(".proactive-card").getByRole("button", { name: "Go on this month" }).click();
+  await waitFor("the yes on disk", () => saved(e).limits?.goOn?.usd.task === 1 || undefined);
+  expect(saved(e).limits).toMatchObject({ usd: { task: 1 }, goOn: { month, usd: { task: 1 } } });
+  await s.evaluate('window.dispatchEvent(new Event("focus"))');
+  await s.getByText("Tasks wait.").waitFor({ state: "hidden" });
+  expect(await s.getByText("About $1.84 of $1").isVisible()).toBe(true);
+}, T);

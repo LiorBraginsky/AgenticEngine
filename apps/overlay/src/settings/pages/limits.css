@@ -1,0 +1,16 @@
+.lm-page { display: flex; flex-direction: column; gap: var(--ds-space-7); font-variant-numeric: tabular-nums; }
+.lm-band { display: flex; flex-direction: column; gap: 14px; margin: 0 -32px; padding: 22px 32px; background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.lm-band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.lm-band-text { flex: 1 1 220px; min-width: 0; }
+.lm-total { font: 700 26px/1.2 var(--ds-font-display); letter-spacing: -0.01em; }
+.lm-when { margin-top: 2px; min-height: 1.35em; color: var(--ds-text-2); }
+.lm-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 112px; align-items: center; gap: 6px 18px; min-height: 64px; padding: 11px 0; border-top: 1px solid var(--ds-line); }
+.lm-name small { display: block; margin-top: 2px; font-size: var(--ds-text-caption); color: var(--ds-text-2); }
+.lm-row > select { justify-self: end; }
+.lm-bar { display: block; height: 8px; border-radius: 4px; overflow: hidden; background: var(--ds-seg, var(--ds-sel)); }
+.lm-fill { display: block; height: 100%; min-width: 8px; border-radius: 4px; background: var(--ds-accent); }
+.lm-bar[data-full="true"] .lm-fill { background: var(--ds-warn); }
+.lm-count { display: flex; flex-direction: column; gap: 7px; }
+.lm-spent { font-size: var(--ds-text-caption); color: var(--ds-text-2); }
+.lm-held { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: var(--ds-text-caption); }
+.lm-foot { margin: 0; font-size: var(--ds-text-caption); line-height: 1.45; color: var(--ds-text-2); }

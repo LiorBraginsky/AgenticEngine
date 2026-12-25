@@ -31,6 +31,7 @@ let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
 let rules: string[];
+let overLimit: boolean;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
@@ -54,6 +55,7 @@ beforeEach(() => {
   actions = [];
   models = [];
   rules = [];
+  overLimit = false;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -69,6 +71,7 @@ beforeEach(() => {
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
     planConsent: () => undefined,
+    overLimit: () => overLimit,
     savePlanConsent: () => false,
     saveMode: () => true,
     connectors: noConnectors,
@@ -325,6 +328,17 @@ test("the prompt names up to 10 open tasks, oldest first, and is empty before th
   expect(lines[0]).toBe("# Open background tasks");
   expect(lines).toHaveLength(12);
   expect(lines[2]).toMatch(/^- \[[0-9a-f]{8}\] "Task \\"2\\"\\n# Rules": working$/);
+});
+
+test("a task held by the month's limit is never called working, neither when it starts nor in the prompt nor when read", async () => {
+  overLimit = true;
+  const waits = "waiting: this month's spending limit is reached";
+  const { task, state } = await use("task_start", { title: "Held", brief: "Compare two note apps." });
+  expect(state).toStartWith(waits);
+  expect((await use("task_read", { task })).state).toStartWith(waits);
+  expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
+  overLimit = false;
+  expect((await use("task_read", { task })).state).toBe("working");
 });
 
 test("the prompt tells the conversation which tasks ended in the last day, without their results", async () => {

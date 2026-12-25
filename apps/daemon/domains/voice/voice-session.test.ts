@@ -1989,8 +1989,8 @@ describe("VoiceSession: silence ends the talk", () => {
   afterEach(() => jest.useRealTimers());
 
   const MIN = 60_000;
-  const started = async (bridge?: BridgeLink) => {
-    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, new ReplyTap(), { now: () => Date.now(), ...(bridge ? { bridge } : {}) });
+  const started = async (bridge?: BridgeLink, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS) => {
+    const t = setup(undefined, settings, new ReplyTap(), { now: () => Date.now(), ...(bridge ? { bridge } : {}) });
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
     await t.flush();
     return t;
@@ -2020,6 +2020,19 @@ describe("VoiceSession: silence ends the talk", () => {
     const calls = t.worker.vadCalls;
     t.mic(9000, 16);
     expect(t.worker.vadCalls).toBe(calls);
+  });
+
+  test("the person picks the minutes, also in the middle of a talk; with never it stays on", async () => {
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, silenceMinutes: 5 };
+    const t = await started(undefined, settings);
+    jest.advanceTimersByTime(5 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    settings.silenceMinutes = "never";
+    jest.advanceTimersByTime(60 * MIN);
+    expect(ended(t)).toBe(false);
+    settings.silenceMinutes = 1;
+    jest.advanceTimersByTime(MIN);
+    expect(ended(t)).toBe(true);
   });
 
   test("the two minutes count from the end of the answer", async () => {

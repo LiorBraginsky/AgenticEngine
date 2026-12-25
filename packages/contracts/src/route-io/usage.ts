@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HELD_GROUPS } from "../limits.js";
 
 export const MODEL_ACTIVITIES = ["conversation", "task", "memory", "ritual"] as const;
 export type ModelActivity = (typeof MODEL_ACTIVITIES)[number];
@@ -23,5 +24,5 @@ export type UsageRow = z.infer<typeof UsageRow>;
 
 export interface UsageQuery { from?: string }
 
-export const UsageReply = z.object({ since: z.number().nullable(), rows: z.array(UsageRow) });
+export const UsageReply = z.object({ since: z.number().nullable(), rows: z.array(UsageRow), paid: z.array(z.enum(HELD_GROUPS)).optional() });
 export type UsageReply = z.infer<typeof UsageReply>;

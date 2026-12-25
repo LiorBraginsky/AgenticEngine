@@ -65,6 +65,7 @@ main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
 main[data-tab="memory"] [data-tab]:not([data-tab="memory"]),
 main[data-tab="tasks"] [data-tab]:not([data-tab="tasks"]),
 main[data-tab="usage"] [data-tab]:not([data-tab="usage"]),
+main[data-tab="limits"] [data-tab]:not([data-tab="limits"]),
 main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
 main[data-tab="voice-models"] [data-tab]:not([data-tab="voice-models"]) { display: none !important; }
 

@@ -53,8 +53,10 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
     const store = button("Save key", { "data-action": "store-key", "aria-label": `Save key: ${name}` }, "");
     store.addEventListener("click", () => save(key, input));
     input.onkeydown = (e) => {
-      if (e.key === "Enter") save(key, input);
-      else if (e.key === "Escape") close(key);
+      if (e.key === "Escape") close(key);
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      save(key, input);
     };
     return [h("div", { className: "key-entry" }, [input, store]), h("p", { className: "hint sv-wide", text: SAFE })];
   }

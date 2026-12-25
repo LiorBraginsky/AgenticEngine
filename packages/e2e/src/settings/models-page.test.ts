@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { Page } from "playwright-core";
+import type { SettingsView } from "@agentic/contracts";
+import type { Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { startFull } from "./full-settings.js";
 
@@ -61,10 +62,40 @@ test("Change key opens in its row, saves through the key route and the page neve
   await field.fill("only a test");
   await field.press("Enter");
   await row.getByText("Saved to the Keychain.").waitFor();
+  expect(await field.count()).toBe(0);
   expect(bodies).toEqual([{ provider: "compat:studio", value: "only a test" }]);
   expect(await s.content()).not.toContain("only a test");
   await s.getByRole("button", { name: "Connect a service" }).click();
   expect(await s.locator("#quick-setup-root [data-choice]").first().isVisible()).toBe(true);
+}, T);
+
+test("a key stored in the list is known to Connect a service, which does not ask for it again", async () => {
+  const e = (engine = await Engine.start());
+  let stored = "";
+  let service = "";
+  let key = "";
+  const viewOf = async (route: Route): Promise<object> => {
+    const view = await (await route.fetch({ url: `http://127.0.0.1:${e.port}/settings`, method: "GET" })).json() as SettingsView;
+    return { ...view, keyEntry: true, status: { ...view.status, keys: view.status.keys.map((k) => (k.name === stored ? { ...k, state: "present" } : k)) } };
+  };
+  const json = async (route: Route) => route.fulfill({ json: await viewOf(route), headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "etag", etag: '"1"' } });
+  await e.context.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "GET" ? json(route) : route.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/key", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    service = (route.request().postDataJSON() as { provider: string }).provider;
+    stored = key;
+    return json(route);
+  });
+  const s = await modelsPage(e);
+  const row = s.locator("[data-key]", { has: s.getByRole("button", { name: /^Connect: / }) }).first();
+  key = (await row.getAttribute("data-key"))!;
+  const at = s.locator(`[data-key="${key}"]`);
+  await at.getByRole("button", { name: /^Connect: / }).click();
+  await at.locator("input").fill("only a test");
+  await at.locator("input").press("Enter");
+  await at.getByText("Saved to the Keychain.").waitFor();
+  await s.locator(`#quick-setup-root [data-choice="${service}"]`).click();
+  await s.locator("#quick-setup-root [data-action=use-saved-key]").waitFor();
 }, T);
 
 test("a model whose key is gone: the band says it, and Add a key opens the field of its own service", async () => {

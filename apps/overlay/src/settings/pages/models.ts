@@ -87,6 +87,7 @@ export const models: SettingsPage = {
       onLoaded: (draft) => setup.sync(draft),
       onSaved(settings) {
         setup.sync(settings);
+        setup.refresh();
         refreshMine();
       },
       onFocus: refresh,

@@ -275,6 +275,19 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
   expect(a?.cardShownAt).toBeDefined();
 });
 
+test("a 'yes' said after words that rest on outside text does not approve an older card, and the card still waits", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const run = spyOn(gate, "run");
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client } = scriptedModel([[TEXT("Good."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const said = { role: "assistant" as const, content: "The report is ready. Shall I go on?", usedUnknownTools: true as const };
+  await provider.advance({ phase: "done", session_id: "", messages: [said] }, { ...START, text: "Yes" }, { threadId: "th" });
+  expect(run).not.toHaveBeenCalled();
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {

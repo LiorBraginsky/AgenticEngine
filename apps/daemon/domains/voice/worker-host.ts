@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
-import { VOICE_HELPERS, type SpeechSpeed } from "@agentic/contracts";
+import { VOICE_HELPERS, VOICE_MODELS, type SpeechSpeed } from "@agentic/contracts";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
 import { background, hostEnv, startProcess, which } from "@agentic/kernel";
 
@@ -31,6 +31,7 @@ export interface LoadConfig {
   listen?: ListenModels;
   cloudHears?: boolean;
   speakers?: Readonly<Record<string, string>>;
+  speakFirst?: readonly SpokenLang[];
 }
 
 export type WorkerEvent =
@@ -52,7 +53,8 @@ export interface VoiceWorker {
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
   stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream;
+  warm?(lang: SpokenLang): void;
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
   hearsWith?(): string | undefined;
@@ -144,7 +146,7 @@ function spawnWorker(cmd: string[]) {
 
 export type AbsentModels = (ids: readonly string[]) => readonly string[];
 
-const SYSTEM_VOICE = "macos-say";
+export const SYSTEM_VOICE = "macos-say";
 const HELPER_IDS = VOICE_HELPERS.map((h) => h.id);
 
 export const DEGRADED_RETRY_MS = 120_000;
@@ -165,6 +167,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly absent: AbsentModels | undefined;
   private ears: { listen: ListenModels; added: readonly SpokenLang[] } = { listen: {}, added: [] };
   private readonly stoodIn = new Set<string>();
+  private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
+  private readonly voices = new Map<string, string>();
+  private readonly wantedLangs = new Set<string>();
+  private readonly warming = new Map<string, Promise<void>>();
   private dead = false;
   private stopReason: string | undefined;
   private readonly exitPromise: Promise<void>;
@@ -248,16 +254,20 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const speakers = Object.fromEntries(Object.entries(cfg.speakers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
     const key = JSON.stringify({ stt: listener, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers });
     this.ears = { listen, added };
-    if (!opts.again && this.loadedKey === key) return Promise.resolve();
+    const first: readonly string[] = wanted.speakFirst ?? Object.keys(cfg.tts);
+    const firstVoices = (): Promise<void> => Promise.all(first.map((lang) => this.voiceReady(lang))).then(() => undefined);
+    if (!opts.again && this.loadedKey === key) return firstVoices();
     const d = this.degraded;
-    if (!opts.again && d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
+    if (!opts.again && d?.key === key && this.now() - d.at < this.degradedRetryMs) return firstVoices();
     if (opts.again && this.loading) return this.loading.promise.catch(() => {}).then(() => this.ensureLoaded(opts.again?.() ?? cfg, opts));
-    if (this.loading?.key === key) return this.loading.promise;
+    if (this.loading?.key === key) return this.loading.promise.then(firstVoices);
     this.loadedKey = undefined;
     this.degraded = undefined;
-    const promise = this.simple("load", { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), tts: cfg.tts, added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) }).then(
-      (r) => {
-        if (r.degraded !== true) {
+    this.warming.clear();
+    this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) } };
+    const promise = this.load(this.plan, first).then(
+      (degraded) => {
+        if (!degraded) {
           this.loadedKey = key;
           this.degraded = undefined;
           this.backOnDisk(Object.values(cfg.tts));
@@ -271,6 +281,38 @@ export class ProcessVoiceWorker implements VoiceWorker {
     );
     this.loading = { key, promise };
     return promise;
+  }
+
+  private async load(plan: NonNullable<typeof this.plan>, langs: readonly string[]): Promise<boolean> {
+    for (const lang of langs) this.wantedLangs.add(lang);
+    const chosen = Object.entries(plan.tts);
+    const models = new Set(chosen.flatMap(([lang, model]) => (this.wantedLangs.has(lang) ? [model] : [])));
+    const tts = chosen.filter(([, model]) => models.has(model));
+    const { degraded } = await this.simple("load", { ...plan.rest, tts: Object.fromEntries(tts) });
+    this.voices.clear();
+    for (const [lang, model] of tts) this.voices.set(lang, model);
+    return degraded === true;
+  }
+
+  private voiceReady(lang: string): Promise<void> {
+    const plan = this.plan;
+    const model = Object.entries(plan?.tts ?? {}).find(([l]) => l === lang)?.[1];
+    if (plan === undefined || model === undefined || this.voices.get(lang) === model) return Promise.resolve();
+    const running = this.warming.get(model);
+    if (running) return running;
+    const loading = this.load(plan, [lang])
+      .then((degraded) => {
+        if (!degraded || this.plan !== plan) return;
+        this.loadedKey = undefined;
+        this.degraded = { key: plan.key, at: this.now() };
+      })
+      .finally(() => this.warming.get(model) === loading && this.warming.delete(model));
+    this.warming.set(model, loading);
+    return loading;
+  }
+
+  warm(lang: SpokenLang): void {
+    background(this.voiceReady(lang), "voice");
   }
 
   private backOnDisk(speaking: readonly string[]): void {
@@ -310,19 +352,37 @@ export class ProcessVoiceWorker implements VoiceWorker {
       known: last.success ? [last.data, ...added] : added,
       hear: (model, lang) => hear({ prior: lang, model }).catch((err: unknown) => {
         if (this.dead) throw err;
-        console.error(`[voice] ${model} could not listen; keeping what the automatic model heard`);
+        console.error(`[voice] ${model} could not listen; keeping what the first model heard`);
         return first;
       }),
     });
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
+    const shared = VOICE_MODELS.find((m) => m.id === Object.entries(this.plan?.tts ?? {}).find(([l]) => l === voiceOf)?.[1]);
+    const voice = voiceOf !== undefined && shared?.languages.includes(lang) ? voiceOf : lang;
+    if (this.plan === undefined || this.voices.has(voice)) return this.speak(text, lang, onChunk, speed, voiceOf);
+    let stream: TtsStream | undefined;
+    const cancelled = Promise.withResolvers<void>();
+    let stopped = false;
+    const spoken = this.voiceReady(voice).then(() => (stopped ? undefined : (stream = this.speak(text, lang, onChunk, speed, voiceOf)).done));
+    return {
+      done: Promise.race([spoken, cancelled.promise]),
+      cancel: () => {
+        stopped = true;
+        stream?.cancel();
+        cancelled.resolve();
+      },
+    };
+  }
+
+  private speak(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
     const id = String(this.nextId++);
     let settle: { resolve: () => void; reject: (e: VoiceWorkerError) => void } | undefined;
     const done = new Promise<void>((resolve, reject) => {
       settle = { resolve, reject };
     });
-    this.start(id, "tts", { text, lang, speed }, (r) => {
+    this.start(id, "tts", { text, lang, speed, ...(voiceOf === undefined || voiceOf === lang ? {} : { voice_of: voiceOf }) }, (r) => {
       if (r.pcm !== undefined) {
         onChunk(base64ToPcm(r.pcm));
         return r.done ? "done" : "more";

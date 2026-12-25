@@ -1,13 +1,14 @@
 import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
+import type { PlaybackCounters } from "./playback-meter.js";
 import { createMicLevel } from "./mic-level.js";
 import { background } from "../lifecycle/background.js";
 
 export type VoiceIndicatorState = VoiceState | "muted";
 
 export interface MicCaptureLike {
-  start(onFrame: (frame: Int16Array) => void): Promise<void>;
+  start(onFrame: (frame: Int16Array) => void, onOtherMic?: () => void): Promise<void>;
   stop(): void;
 }
 
@@ -16,6 +17,8 @@ export interface SpeechPlayerLike {
   flush(): void;
   close(): void;
   pendingMs?(): number;
+  takeCounters?(): PlaybackCounters | undefined;
+  textCame?(): void;
 }
 
 export interface CaptionTimers {
@@ -45,6 +48,10 @@ export interface VoiceControllerDeps {
 
 export const END_DRAIN_MAX_MS = 15_000;
 const END_DRAIN_SLACK_MS = 150;
+const REPORT_RETRY_MS = 50;
+export const MIC_REOPEN_MS = 300;
+export const MIC_REOPEN_TRIES = 5;
+export const MIC_STEADY_FRAMES = 125;
 
 const MAX_SPEAK_CHARS = 20_000;
 const NORMAL_CLOSURE = 1000;
@@ -66,6 +73,7 @@ interface Session {
   client: VoiceClient;
   player: SpeechPlayerLike;
   capture: MicCaptureLike | undefined;
+  micWorked: boolean;
   retracted: Set<string>;
   pending: { turn_id: string; text: string } | undefined;
   brainBusy: boolean;
@@ -73,6 +81,8 @@ interface Session {
   lastState: { state: VoiceState; detail?: string };
   captionTimers: Set<unknown>;
   ending: boolean;
+  playedTimer: unknown;
+  speaking: string | undefined;
 }
 
 export class VoiceController {
@@ -120,6 +130,7 @@ export class VoiceController {
       client,
       player,
       capture: undefined,
+      micWorked: false,
       retracted: new Set(),
       pending: undefined,
       brainBusy: false,
@@ -127,6 +138,8 @@ export class VoiceController {
       lastState: { state: "loading", detail: "connecting" },
       captionTimers: new Set(),
       ending: false,
+      playedTimer: undefined,
+      speaking: undefined,
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -152,6 +165,7 @@ export class VoiceController {
     this.muted = muted;
     const s = this.session;
     if (s === undefined) return;
+    this.reportPlayback(s);
     if (muted) {
       s.capture?.stop();
       s.capture = undefined;
@@ -169,27 +183,75 @@ export class VoiceController {
     if (s === undefined) return;
     s.dropAudio = true;
     this.clearCaptionTimers(s);
+    this.reportCut(s);
     s.player.flush();
     s.client.send({ type: "playback_stopped" });
   }
 
-  private openMic(s: Session): void {
+  private reportPlayback(s: Session): void {
+    const played = s.player.takeCounters?.();
+    if (played !== undefined) s.client.send({ type: "playback_report", ...played, mic: s.capture !== undefined });
+  }
+
+  private reportCut(s: Session): void {
+    this.reportPlayback(s);
+    this.cancelPlaybackReport(s);
+  }
+
+  private reportWhenPlayed(s: Session): void {
+    this.cancelPlaybackReport(s);
+    const left = Math.max(0, s.player.pendingMs?.() ?? 0);
+    s.playedTimer = (this.deps.timers ?? realTimers).set(() => {
+      s.playedTimer = undefined;
+      if ((s.player.pendingMs?.() ?? 0) > 0) this.reportWhenPlayed(s);
+      else this.reportPlayback(s);
+    }, left === 0 ? 0 : Math.max(REPORT_RETRY_MS, left));
+  }
+
+  private cancelPlaybackReport(s: Session): void {
+    if (s.playedTimer !== undefined) (this.deps.timers ?? realTimers).clear(s.playedTimer);
+    s.playedTimer = undefined;
+  }
+
+  private openMic(s: Session, triesBefore = 0): void {
     const cap = this.deps.createCapture();
     s.capture = cap;
+    let tries = triesBefore;
+    let frames = 0;
+    let closed = false;
+    const fail = (why: string): void => {
+      this.teardown();
+      this.deps.onState("error", `Microphone unavailable: ${why}`);
+    };
+    const reopen = (why: string): void => {
+      closed = true;
+      cap.stop();
+      if (tries >= MIC_REOPEN_TRIES) return fail(why);
+      (this.deps.timers ?? realTimers).set(() => {
+        if (this.isLive(s) && s.capture === cap) this.openMic(s, tries + 1);
+      }, MIC_REOPEN_MS * 2 ** tries);
+    };
     cap.start((frame) => {
       if (!this.isLive(s) || s.capture !== cap) return;
+      s.micWorked = true;
+      if (++frames === MIC_STEADY_FRAMES) tries = 0;
       s.client.sendAudio(frame);
       this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? this.levelOf(frame) : 0);
+    }, () => {
+      if (!this.isLive(s) || s.capture !== cap) return;
+      this.reportPlayback(s);
+      reopen("it keeps going away");
     }).then(
       () => {
         if (!this.isLive(s) || s.capture !== cap) cap.stop();
       },
       (err: unknown) => {
         cap.stop();
-        if (!this.isLive(s) || s.capture !== cap) return;
+        if (closed || !this.isLive(s) || s.capture !== cap) return;
         const why = err instanceof Error ? err.message : String(err);
-        this.teardown();
-        this.deps.onState("error", `Microphone unavailable: ${why}`);
+        const denied = err instanceof Error && err.name === "NotAllowedError";
+        if (!denied && (s.micWorked || triesBefore > 0)) reopen(why);
+        else fail(why);
       },
     );
   }
@@ -201,6 +263,7 @@ export class VoiceController {
   private teardown(): void {
     const s = this.session;
     if (s === undefined) return;
+    this.reportCut(s);
     this.session = undefined;
     this.clearCaptionTimers(s);
     s.capture?.stop();
@@ -260,13 +323,17 @@ export class VoiceController {
       case "barge_in":
         s.dropAudio = true;
         this.clearCaptionTimers(s);
+        this.reportCut(s);
         s.player.flush();
         s.client.send({ type: "playback_stopped" });
         return;
       case "speak_started":
+        this.cancelPlaybackReport(s);
+        s.speaking = msg.turn_id;
         s.dropAudio = false;
         return;
       case "speak_done":
+        if (msg.turn_id === s.speaking) this.reportWhenPlayed(s);
         return;
       case "voice_fallback":
         this.deps.onFallback?.(msg.model);
@@ -281,6 +348,7 @@ export class VoiceController {
         if (!s.retracted.has(msg.turn_id)) this.deps.onCaption?.({ type: "activity", text: msg.label });
         return;
       case "speak_text":
+        s.player.textCame?.();
         if (!s.retracted.has(msg.turn_id)) this.captionAtPlayback(s, msg.text);
         return;
     }
@@ -289,6 +357,7 @@ export class VoiceController {
   private endAfterPlayback(s: Session): void {
     if (s.ending) return;
     s.ending = true;
+    this.reportPlayback(s);
     s.capture?.stop();
     s.capture = undefined;
     const timers = this.deps.timers ?? realTimers;

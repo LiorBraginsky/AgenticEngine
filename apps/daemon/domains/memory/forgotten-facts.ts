@@ -3,6 +3,8 @@ import type { Database } from "@agentic/kernel";
 import { dedupConnectorKey, normalizeFactText } from "./normalize-fact-text.js";
 import { REDACTION_MARKER } from "./schema.js";
 
+export const LIST_SEPARATOR = "; ";
+
 interface OldRow {
   normalized_text: string;
   canonical?: string | null;
@@ -38,17 +40,20 @@ export class ForgottenFacts {
     return (this.db.query("SELECT COUNT(*) AS n FROM forgotten_fingerprints").get() as { n: number }).n;
   }
 
-  eraseTraces(factId: string, text: string): void {
+  eraseTraces(factId: string, text: string, canonical: string | null): void {
     const earlier = this.db.query("DELETE FROM replaced_facts WHERE fact_id = ? RETURNING replaced_text").all(factId) as { replaced_text: string }[];
-    this.eraseEventTexts([text, ...earlier.map((r) => r.replaced_text)]);
+    const gone = keysOf([text, canonical ?? "", ...earlier.map((r) => r.replaced_text)]);
+    this.eraseEventTexts((key) => gone.has(key));
   }
 
-  private eraseEventTexts(texts: readonly string[]): void {
-    const keys = new Set(texts.map(matchKey));
-    for (const live of this.db.query("SELECT fact FROM distilled_facts").all() as { fact: string }[]) keys.delete(matchKey(live.fact));
+  private eraseEventTexts(isGone: (key: string) => boolean): void {
+    const live = keysOf((this.db.query("SELECT fact AS text FROM distilled_facts UNION SELECT replaced_text FROM replaced_facts").all() as { text: string }[]).map((r) => r.text));
     const events = this.db.query("SELECT id, fact_text FROM memory_action_events WHERE fact_text NOT IN ('', ?)").all(REDACTION_MARKER) as { id: string; fact_text: string }[];
     const erase = this.db.query("UPDATE memory_action_events SET fact_text = ? WHERE id = ?");
-    for (const e of events) if (keys.has(matchKey(e.fact_text))) erase.run(REDACTION_MARKER, e.id);
+    for (const e of events) {
+      const key = matchKey(e.fact_text);
+      if (isGone(key) && !live.has(key)) erase.run(REDACTION_MARKER, e.id);
+    }
   }
 
   private insert(text: string, canonical: string | null | undefined, at: number): void {
@@ -62,8 +67,8 @@ export class ForgottenFacts {
     this.db.transaction(() => {
       const old = this.db.query("SELECT * FROM forgotten_facts").all() as OldRow[];
       for (const row of old) this.insert(row.normalized_text, row.canonical, row.created_at);
-      const earlier = this.db.query("DELETE FROM replaced_facts WHERE fact_id NOT IN (SELECT id FROM distilled_facts) RETURNING replaced_text").all() as { replaced_text: string }[];
-      this.eraseEventTexts([...old.map((row) => row.normalized_text), ...earlier.map((row) => row.replaced_text)]);
+      this.db.query("DELETE FROM replaced_facts WHERE fact_id NOT IN (SELECT id FROM distilled_facts)").run();
+      this.eraseEventTexts(() => true);
       this.db.query("UPDATE memory_action_events SET fact_text = ? WHERE action = 'forget' AND fact_text <> ''").run(REDACTION_MARKER);
       this.db.exec("DROP TABLE forgotten_facts;");
     })();
@@ -75,6 +80,10 @@ function fingerprint(text: string, canonical: string | null | undefined): Finger
   if (key === "") return undefined;
   const canonicalKey = matchKey(canonical ?? "");
   return { text: hash(key), canonical: canonicalKey === "" ? null : hash(canonicalKey) };
+}
+
+function keysOf(texts: readonly string[]): Set<string> {
+  return new Set(texts.flatMap((text) => [text, ...text.split(LIST_SEPARATOR)]).map(matchKey));
 }
 
 function matchKey(text: string): string {

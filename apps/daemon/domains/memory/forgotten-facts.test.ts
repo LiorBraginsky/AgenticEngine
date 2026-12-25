@@ -92,6 +92,17 @@ test("a deleted fact's earlier wording is kept where another fact says the same"
   expect(e.store.readMemoryActionEvents(e.thread).map((ev) => ev.fact_text)).toEqual(["Lives in Berlin", "[forgotten]", "Lives in Berlin"]);
 });
 
+test("a list fact and a fact in another language take their first wording with them", async () => {
+  const e = engine();
+  const list = (e.port.remember(e.ctx(), { fact: `Has a ${WORD}` }) as { factId: string }).factId;
+  e.store.appendToFactById(list, "has a dog", "has a bird and a dog");
+  e.window.forgetFactById(list, PERSON);
+  await e.takeOut("Тримає пташку", `feeds a ${WORD}`);
+  expect(e.port.remember(e.ctx(), { fact: `Feeds a ${WORD}` })).toMatchObject({ code: "duplicate" });
+  for (const f of e.store.readDistilledFacts(5)) e.window.forgetFactById(f.id, PERSON);
+  expect(e.store.readMemoryActionEvents(e.thread).map((ev) => ev.fact_text).join()).not.toContain(WORD);
+});
+
 test("a deleted fact stays deleted after a restart", async () => {
   const first = engine();
   await first.takeOut("Has a canary", "user has a canary");
@@ -145,26 +156,35 @@ test("the messages of the conversation are not touched", () => {
 for (const canonicalColumn of [true, false]) {
   test(`texts an older build kept become fingerprints when the store opens (${canonicalColumn ? "with" : "without"} the match key column)`, async () => {
     const dir = newDir();
+    const before = engine(dir);
+    const remember = (fact: string, ids: string[] = [], swap = {}): string => (before.port.remember(before.ctx(ids), { fact, ...swap }) as { factId: string }).factId;
+    remember("Has a dog");
+    const moved = remember("Lives in Berlin");
+    remember("Lives in Paris", [moved], { replaces_ordinal: 1, expected_text: "Lives in Berlin" });
+    const grown = remember("Speaks Polish");
+    before.store.appendToFactById(grown, "speaks Czech", "speaks polish czech");
+    before.store.deleteFactById(remember(`Was deleted in the window: ${WORD}`));
+    before.store.close();
     const old = openDb(join(dir, "memory.sqlite"));
     old.exec(`CREATE TABLE forgotten_facts (id TEXT PRIMARY KEY, normalized_text TEXT NOT NULL, raw_text TEXT NOT NULL, ${canonicalColumn ? "canonical TEXT, " : ""}
-      provenance TEXT, actor TEXT, reason TEXT, authored_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-      CREATE TABLE memory_action_events (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, action TEXT NOT NULL, outcome TEXT NOT NULL, fact_text TEXT NOT NULL, actor TEXT NOT NULL, created_at INTEGER NOT NULL);
-      CREATE TABLE replaced_facts (id TEXT PRIMARY KEY, fact_id TEXT NOT NULL, replaced_text TEXT NOT NULL, actor TEXT, reason TEXT, created_at INTEGER NOT NULL);`);
-    old.query("INSERT INTO replaced_facts VALUES ('r', 'gone', ?, 'agent', NULL, 5)").run(`Feeds a ${WORD}`);
+      provenance TEXT, actor TEXT, reason TEXT, authored_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+    old.query("INSERT INTO replaced_facts (id, fact_id, replaced_text, actor, reason, created_at) VALUES ('r', 'gone', ?, 'agent', NULL, 5)").run(`Feeds a ${WORD}`);
     old.query(`INSERT INTO forgotten_facts (id, normalized_text, raw_text, ${canonicalColumn ? "canonical, " : ""}authored_by, created_at) VALUES ('a', ?, ?, ${canonicalColumn ? "'keeps a bird', " : ""}'machine', 7)`)
       .run(`has a ${WORD}`, `Has a ${WORD}.`);
-    for (const [id, action, text] of [["1", "remember", `Has a ${WORD}`], ["2", "forget", `Has a ${WORD}.`], ["3", "remember", "Has a dog"], ["4", "remember", `Feeds a ${WORD}`]] as const) {
-      old.query("INSERT INTO memory_action_events VALUES (?, 't', ?, 'applied', ?, 'agent', ?)").run(id, action, text, Number(id));
+    for (const [id, action, text] of [["1", "remember", `Has a ${WORD}`], ["2", "forget", `Has a ${WORD}.`], ["4", "remember", `Feeds a ${WORD}`]] as const) {
+      old.query("INSERT INTO memory_action_events (id, thread_id, action, outcome, fact_text, actor, created_at) VALUES (?, 't', ?, 'applied', ?, 'agent', ?)").run(id, action, text, Number(id));
     }
     old.close();
 
     const e = engine(dir);
     expect(onDisk(dir)).toEqual([]);
     expect(e.store.forgottenCount()).toBe(1);
-    expect(e.store.readMemoryActionEvents("t").map((ev) => ev.fact_text)).toEqual(["[forgotten]", "[forgotten]", "Has a dog", "[forgotten]"]);
+    expect(e.store.readMemoryActionEvents("t").map((ev) => ev.fact_text)).toEqual(["[forgotten]", "[forgotten]", "[forgotten]"]);
+    expect(e.store.readMemoryActionEvents(before.thread).map((ev) => ev.fact_text)).toEqual(["Has a dog", "Lives in Berlin", "Lives in Paris", "Speaks Polish", "[forgotten]"]);
+    expect(e.store.readReplacedFacts(moved).map((r) => r.replaced_text)).toEqual(["Lives in Berlin"]);
     await e.takeOut(`Has a ${WORD}`, "something else");
     if (canonicalColumn) await e.takeOut("Тримає пташку", "keeps a bird");
-    expect(e.facts()).toEqual([]);
+    expect(e.facts().toSorted()).toEqual(["Has a dog", "Lives in Paris", "Speaks Polish; speaks Czech"]);
     expect(engine(dir).store.forgottenCount()).toBe(1);
   });
 }

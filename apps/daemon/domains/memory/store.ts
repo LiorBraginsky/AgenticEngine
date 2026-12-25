@@ -4,7 +4,7 @@ import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstat
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
-import { ForgottenFacts } from "./forgotten-facts.js";
+import { ForgottenFacts, LIST_SEPARATOR } from "./forgotten-facts.js";
 import { ErasedText } from "./erased-text.js";
 import { PeriodRecords } from "./period-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
@@ -623,9 +623,9 @@ export class MemoryStore {
     const tx = this.db.transaction((): boolean => {
       const row = this.db.query("SELECT fact FROM distilled_facts WHERE id = ?").get(id) as { fact: string } | null;
       if (row === null) return false;
-      const itemCount = row.fact.split("; ").length;
+      const itemCount = row.fact.split(LIST_SEPARATOR).length;
       if (itemCount >= APPEND_LIST_CAP) return false;
-      const merged = `${row.fact}; ${item}`;
+      const merged = `${row.fact}${LIST_SEPARATOR}${item}`;
       this.db.query("UPDATE distilled_facts SET fact = ?, derived_at = ? WHERE id = ?").run(merged, Date.now(), id);
       this.db.query("UPDATE fact_fts SET canonical = ? WHERE fact_id = ?").run(appendedCanonical, id);
       this.db.query("DELETE FROM fact_embeddings WHERE fact_id = ?").run(id);
@@ -698,7 +698,7 @@ export class MemoryStore {
       const canonical = this.readCanonicalForFact(id);
       if (!this.deleteFactById(id)) return false;
       this.forgotten.record(row.fact, canonical);
-      this.forgotten.eraseTraces(id, row.fact);
+      this.forgotten.eraseTraces(id, row.fact, canonical);
       return true;
     })();
     if (forgotten) this.erasedText.purgeSoon();

@@ -158,9 +158,7 @@ export function renderArchitectureMap(input: MapInput): string {
     "```mermaid",
     "flowchart TD",
     `  ${[...[...order.apps, ...order.kernel, ...order.contracts, ...order.others].map(label), ...order.procs.map((u) => `${nodeId(u)}[/"${u} (process)"/]`)].join("; ")}`,
-    `  subgraph domains["domains, lowest first: ${order.domains.join(" < ")}"]`,
-    `    ${order.domains.map(label).join("; ")}`,
-    "  end",
+    `  subgraph domains["domains, lowest first: ${order.domains.join(" < ")}"]; ${order.domains.map(label).join("; ")}; end`,
   ];
   for (const from of all) {
     const to = [...(imports.get(from) ?? [])].sort(byRank);

@@ -14,6 +14,18 @@ export class LiveCaption {
   private sure: string[] = [];
   private unsure: string[] = [];
   private held: SpokenLang | undefined;
+  private shown = "";
+  private shownTo = 0;
+  private openFrom = 0;
+  private openWindow = 0;
+
+  get from(): number {
+    return this.openFrom;
+  }
+
+  get window(): number {
+    return this.openWindow;
+  }
 
   get lang(): SpokenLang | undefined {
     return this.held;
@@ -23,10 +35,28 @@ export class LiveCaption {
     return this.head;
   }
 
-  reset(): void {
+  begin(from: number): void {
+    this.openAt(from);
+    this.shown = "";
     this.head = "";
     this.held = undefined;
     this.settle("");
+  }
+
+  openAt(from: number): void {
+    this.openFrom = from;
+    this.openWindow++;
+  }
+
+  reaches(end: number): boolean {
+    return this.openFrom > end || this.shownTo > end;
+  }
+
+  show(view: CaptionView, to: number): boolean {
+    if (view.text === "") return false;
+    if (!this.shown.startsWith(view.text)) this.shownTo = to;
+    this.shown = view.text;
+    return true;
   }
 
   startWith(text: string): void {

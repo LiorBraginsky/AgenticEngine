@@ -113,11 +113,7 @@ export class TurnTaker {
   private utterance = 0;
   private interimAt = 0;
   private interimBusy = false;
-  private captionFrom = 0;
   private readonly caption = new LiveCaption();
-  private captionWindow = 0;
-  private captionShownTo = 0;
-  private captionShown = "";
   private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
@@ -169,7 +165,7 @@ export class TurnTaker {
         if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break;
         this.onFrame(p);
       }
-      this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.captionFrom) : this.lastFrameEnd - this.prerollSamples()));
+      this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.caption.from) : this.lastFrameEnd - this.prerollSamples()));
       this.tick();
     });
   }
@@ -270,10 +266,7 @@ export class TurnTaker {
         this.utterance++;
         this.interimAt = start;
         this.partFrom = start - this.prerollSamples();
-        this.captionFrom = start - this.prerollSamples();
-        this.caption.reset();
-        this.captionShown = "";
-        this.captionWindow++;
+        this.caption.begin(start - this.prerollSamples());
         this.paused = false;
         this.barged = false;
         this.endSilence = TURN.DOUBT_SILENCE_S;
@@ -323,11 +316,10 @@ export class TurnTaker {
       const startsWith = this.caption.startsWith;
       Promise.all([stt, ...this.parts]).then(
         ([r, ...head]) => {
-          if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.captionFrom > end || this.captionShownTo > end) return;
+          if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.caption.reaches(end)) return;
           const text = joinText(...head, r.text.trim());
           if (text === "") return;
-          this.captionFrom = end;
-          this.captionWindow++;
+          this.caption.openAt(end);
           this.emitPartial(this.caption.replace(text, this.heardLang(r), this.caption.startsWith === startsWith), end);
         },
         () => undefined,
@@ -474,23 +466,22 @@ export class TurnTaker {
 
   private maybeInterim(end: number): void {
     if (!this.interim || this.worker.sendsAudioAway === true || !this.events.onPartial || this.interimBusy || this.paused) return;
-    if (sec(end - Math.max(this.interimAt, this.captionFrom)) < TURN.INTERIM_S) return;
+    if (sec(end - Math.max(this.interimAt, this.caption.from)) < TURN.INTERIM_S) return;
     this.interimAt = end;
     this.interimBusy = true;
     const gen = this.gen;
-    const window = this.captionWindow;
-    const from = this.captionFrom;
+    const window = this.caption.window;
+    const from = this.caption.from;
     const close = sec(end - from) >= TURN.CAPTION_WINDOW_S;
     const to = close ? this.quietFrameEnd(from, end) : end;
     this.track(
       this.worker.stt(this.audio.slice(from, to), this.prior(), { caption: true, ...(this.caption.lang ? { lang: this.caption.lang } : {}) }).then(
         (r) => {
           this.interimBusy = false;
-          if (gen !== this.gen || this.disposed || this.captionWindow !== window || !this.inSpeech) return;
+          if (gen !== this.gen || this.disposed || this.caption.window !== window || !this.inSpeech) return;
           const text = r.text.trim();
           if (close) {
-            this.captionFrom = to;
-            this.captionWindow++;
+            this.caption.openAt(to);
             this.emitPartial(this.caption.close(text, this.heardLang(r)), to);
           } else this.emitPartial(this.caption.hear(text, this.heardLang(r), this.prior()), to);
         },
@@ -515,10 +506,7 @@ export class TurnTaker {
   }
 
   private emitPartial(view: CaptionView, to: number): void {
-    if (view.text === "") return;
-    if (!this.captionShown.startsWith(view.text)) this.captionShownTo = to;
-    this.captionShown = view.text;
-    this.events.onPartial?.(view.text, view.draft);
+    if (this.caption.show(view, to)) this.events.onPartial?.(view.text, view.draft);
   }
 
   private heardLang(heard: { text: string; lang: string }): SpokenLang {

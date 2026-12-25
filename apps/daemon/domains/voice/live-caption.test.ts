@@ -81,7 +81,7 @@ test("a language written without spaces gets none between sure words and the dra
 test("a new phrase starts empty and without a language", () => {
   const c = new LiveCaption();
   c.close("one", "en");
-  c.reset();
+  c.begin(0);
   expect(c.lang).toBeUndefined();
   expect(c.hear("дві три", "uk", "")).toEqual({ text: "дві", draft: 3 });
 });

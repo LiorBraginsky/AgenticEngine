@@ -1505,13 +1505,13 @@ describe("turn trace — who heard and who spoke", () => {
 });
 
 describe("VoiceHub in Cloud", () => {
-  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink) {
+  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink, settings?: VoiceSettings) {
     const worker = new FakeWorker();
     const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
       speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
     };
-    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}) });
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}), ...(settings ? { settings: () => settings } : {}) });
     const sent: ServerMessage[] = [];
     const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
     const until = async (ok: () => boolean) => {
@@ -1544,8 +1544,22 @@ describe("VoiceHub in Cloud", () => {
       await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
     };
     const stop = () => (hub.close(ws), hub.stop());
-    return { hub, ws, cloud, worker, sent, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+    return { hub, ws, cloud, worker, sent, until, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
   }
+
+  test("leaving Cloud during a talk loads the model that hears and one voice, not every voice", async () => {
+    const t = cloudHub(() => Promise.resolve(), undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["uk", "en"], replyLang: "uk", cloudHears: true });
+    try {
+      await t.start();
+      const before = t.worker.loads.length;
+      t.cloud.hearing = () => undefined;
+      t.phrase();
+      await t.until(() => t.worker.loads.length > before);
+      expect(t.worker.loads.at(-1)!.speakFirst).toEqual(["uk"]);
+    } finally {
+      t.stop();
+    }
+  });
 
   test("a yes heard by a cloud service approves a Claude Code request, like one heard on this Mac", async () => {
     const approvals = new VoiceApprovals({ speak: (_text, opts) => (opts.onHeard?.(0), { spoken: true }), timeoutMs: 60_000 });

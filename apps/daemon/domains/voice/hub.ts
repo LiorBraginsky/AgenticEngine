@@ -34,7 +34,6 @@ export const VOICE_OFF_CLOSE_CODE = 1000;
 
 export const FATE_WAIT_MAX_MS = 10_000;
 const SPOKEN_LINKS_MAX = 64;
-export const AWAY_LINK_WAIT_MS = 120_000;
 
 function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,8 +73,7 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
-  private readonly spokenLinks = new Map<string, boolean>();
-  private readonly awayUnlinked = new Map<string, number>();
+  private readonly spokenLinks = new Set<string>();
   private readonly sockets = new Map<object, VoiceSocket>();
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
@@ -187,21 +185,11 @@ export class VoiceHub {
     return this.spokenLinks.has(clientSessionId);
   }
 
-  heardAway(clientSessionId: string): boolean {
-    return this.spokenLinks.get(clientSessionId) ?? [...this.awayUnlinked.values()].some((until) => Date.now() < until);
-  }
-
-  private expectAwayLink(turnId: string): void {
-    const now = Date.now();
-    for (const [id, until] of [...this.awayUnlinked]) if (until <= now) this.awayUnlinked.delete(id);
-    this.awayUnlinked.set(turnId, now + AWAY_LINK_WAIT_MS);
-  }
-
-  private noteSpoken(clientSessionId: string, away: boolean): void {
+  private noteSpoken(clientSessionId: string): void {
     this.spokenLinks.delete(clientSessionId);
-    this.spokenLinks.set(clientSessionId, away);
+    this.spokenLinks.add(clientSessionId);
     if (this.spokenLinks.size > SPOKEN_LINKS_MAX) {
-      const oldest = this.spokenLinks.keys().next().value;
+      const oldest = this.spokenLinks.values().next().value;
       if (oldest !== undefined) this.spokenLinks.delete(oldest);
     }
   }
@@ -235,10 +223,7 @@ export class VoiceHub {
   private open(ws: VoiceSocket): VoiceSession {
     const session: VoiceSession = new VoiceSession({
       send: (msg: ServerMessage) => {
-        if (msg.type === "user_turn") {
-          session.gate.sentToApp(msg.turn_id);
-          if (session.gate.wasAway(msg.turn_id)) this.expectAwayLink(msg.turn_id);
-        }
+        if (msg.type === "user_turn") session.gate.sentToApp(msg.turn_id);
         if (msg.type === "turn_retracted") session.gate.retracted(msg.turn_id);
         ws.send(JSON.stringify(msg));
       },
@@ -253,10 +238,7 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
-      onLinked: (id, turnId) => {
-        this.awayUnlinked.delete(turnId);
-        this.noteSpoken(id, session.gate.wasAway(turnId));
-      },
+      onLinked: (id) => this.noteSpoken(id),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);

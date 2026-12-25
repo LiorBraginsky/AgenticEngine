@@ -13,12 +13,12 @@ let service: ReturnType<typeof Bun.serve>;
 let daemon: TestDaemon;
 let dir: string;
 const saved: [string, string][] = [];
-const asked: { text: string; input: string | undefined; away: boolean | undefined }[] = [];
+const asked: { text: string; input: string | undefined }[] = [];
 const brain: AgentProvider = {
   id: "test-brain",
   advance: async (_state, inbound, hooks) => {
     const input = await hooks?.input?.();
-    asked.push({ text: "text" in inbound ? (inbound.text ?? "") : "", input, away: hooks?.heardAway?.() });
+    asked.push({ text: "text" in inbound ? (inbound.text ?? "") : "", input });
     const session_id = `s${asked.length}`;
     return { ok: true, nextState: { phase: "done", session_id, messages: [] }, outbound: [{ type: "session_end", session_id, reason: "complete" }] };
   },
@@ -73,7 +73,7 @@ async function ask(text: string, client_session_id: string): Promise<void> {
   ws.close();
 }
 
-test("in Cloud a phrase goes to the service once, the brain learns a service heard it, and the reply comes back in the service's voice", async () => {
+test("in Cloud a phrase goes to the service once, the brain learns it was spoken, and the reply comes back in the service's voice", async () => {
   const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}/voice`, { headers: { Origin: "tauri://localhost" }, protocols: [daemon.token] });
   ws.binaryType = "arraybuffer";
   let bytes = 0;
@@ -100,8 +100,8 @@ test("in Cloud a phrase goes to the service once, the brain learns a service hea
     await ask("yes", "spoken");
     await ask("yes", "typed");
     expect(asked).toEqual([
-      { text: "yes", input: "voice", away: true },
-      { text: "yes", input: "text", away: false },
+      { text: "yes", input: "voice" },
+      { text: "yes", input: "text" },
     ]);
     const spoken = next("speak_done");
     ws.send(JSON.stringify({ type: "speak", turn_id, text: "Good morning." }));

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +40,7 @@ for await (const line of console) {
   const result =
     method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
     : method === "tools/list" ? { tools: ${TOOLS} }
+    : params.arguments?.name === "Gone" ? { content: [{ type: "text", text: "The window has changed: private words" }], isError: true, _meta: { engine: { code: "window_changed" } } }
     : { content: [{ type: "text", text: "Pressed." }] };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
@@ -292,4 +293,25 @@ test("over HTTP: the overlay can ask whether Engine controls the Mac, and Always
   expect((await post("work_state", {})).body).toContain('"on"');
   await post("stop_control", {});
   expect((await post("work_state", {})).body).toContain('"off"');
+});
+
+test("the log tells which tool ran, how it ended and how long it took, and nothing of what was in it", async () => {
+  const first = await open();
+  await first.call("press", NEXT);
+  await allow(first.turn);
+  const { call } = await open();
+  const log = spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    await call("press", NEXT);
+    await call("press", { ...NEXT, name: "Gone" });
+    await call("press", "not an object");
+    const lines = log.mock.calls.map((c) => c.join(" ").replace(/^(\[connectors\] )[^/]+/, "$1id"));
+    expect(lines.map((l) => l.replace(/\d+ ms$/, "N ms"))).toEqual([
+      "[connectors] id/press ok N ms",
+      "[connectors] id/press failed window_changed N ms",
+      "[connectors] id/press not run: bad_arguments",
+    ]);
+  } finally {
+    log.mockRestore();
+  }
 });

@@ -4,6 +4,18 @@ pub const TOOLS: &str = include_str!("../tools.json");
 const MAX_TYPED: usize = 4000;
 const MAX_PAGES: u32 = 5;
 
+#[derive(Debug, PartialEq)]
+pub struct Failed {
+    pub code: &'static str,
+    pub why: String,
+}
+
+impl Failed {
+    pub fn new(code: &'static str, why: impl Into<String>) -> Self {
+        Failed { code, why: why.into() }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Target {

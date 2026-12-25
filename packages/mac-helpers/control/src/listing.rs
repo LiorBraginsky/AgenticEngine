@@ -84,6 +84,37 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
     out
 }
 
+pub fn same_name(given: &str, name: &str) -> bool {
+    let plain = |text: &str| flat(&text.replace("\\\"", "\"")).trim_matches(['"', '…', ' ']).to_lowercase();
+    let (given, name) = (plain(given), plain(name));
+    given == name && !name.is_empty()
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Match {
+    One(usize),
+    Many(Vec<usize>),
+    None,
+}
+
+pub fn best_match(wanted: &str, names: &[String]) -> Match {
+    if let Some(n) = names.iter().position(|name| same_name(wanted, name)) {
+        return Match::One(n);
+    }
+    let words: Vec<String> = flat(wanted).to_lowercase().split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let has_all = |name: &str| {
+        let name = name.to_lowercase();
+        let parts: Vec<&str> = name.split_whitespace().collect();
+        !words.is_empty() && words.iter().all(|w| parts.contains(&w.as_str()))
+    };
+    let found: Vec<usize> = names.iter().enumerate().filter(|(_, name)| has_all(name)).map(|(n, _)| n).collect();
+    match found[..] {
+        [] => Match::None,
+        [n] => Match::One(n),
+        _ => Match::Many(found),
+    }
+}
+
 pub fn element_id(id: &str) -> Option<(u64, usize)> {
     let (reading, n) = id.trim().split_once('-')?;
     Some((reading.parse().ok()?, n.parse().ok()?))
@@ -128,6 +159,28 @@ mod tests {
         );
         assert_eq!(element_id("7-2"), Some((7, 2)));
         assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn a_name_fits_however_it_was_copied_but_never_another_one() {
+        for given in ["Send now", "send  now", "\"Send now\"", "Send now…"] {
+            assert!(same_name(given, "Send now"), "{given}");
+        }
+        assert!(same_name("Say \\\"hi\\\"", "Say \"hi\""));
+        for given in ["", "…", "Send", "Send now later", "Delete"] {
+            assert!(!same_name(given, "Send now"), "{given}");
+        }
+        assert!(!same_name("", ""));
+    }
+
+    #[test]
+    fn an_app_is_found_by_a_part_of_its_name_only_when_no_other_fits() {
+        let apps = ["Safari", "Google Chrome", "Google Drive", "Notes"].map(str::to_string);
+        assert_eq!(best_match("safari", &apps), Match::One(0));
+        assert_eq!(best_match("Chrome", &apps), Match::One(1));
+        assert_eq!(best_match("Google", &apps), Match::Many(vec![1, 2]));
+        assert_eq!(best_match("Note", &apps), Match::None);
+        assert_eq!(best_match(" ", &apps), Match::None);
     }
 
     #[test]

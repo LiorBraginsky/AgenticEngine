@@ -6,18 +6,21 @@ use std::time::{Duration, Instant};
 use mac_windows::accessibility::{as_element, as_elements, is_allowed, Element, Performed};
 use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::{shortened, Rect};
-use mac_windows::reading::{front, look, owners, text_now, Place, Sight};
+use mac_windows::reading::{front, look, owners, text_now, Place, Seen, Sight};
 use mac_windows::window::{Node, Unseen};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Call, Direction, Target};
+use crate::calls::{Call, Direction, Failed, Target};
 use crate::input;
-use crate::listing::{element_id, listing, names, Name};
+use crate::listing::{best_match, element_id, listing, names, same_name, Match, Name};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
+const OPEN_FOR: Duration = Duration::from_secs(5);
+const SETTLE: Duration = Duration::from_millis(250);
+const CHANGE_FOR: Duration = Duration::from_millis(1000);
 const STEP: Duration = Duration::from_millis(50);
 const FOCUS_WAIT: Duration = Duration::from_millis(200);
 const PAGE_SHARE: f64 = 0.8;
@@ -26,9 +29,28 @@ const MANY_LINES: &str = "AXTextArea";
 const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
-const READ_AGAIN: &str = "Nothing was done. The window has changed since you read it: call read_window again.";
+const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
+const NO_APP: &str = "No installed app has this name.";
+const APP_FOLDERS: [&str; 4] = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities"];
 
-type Done = Result<String, String>;
+type Done = Result<Did, Failed>;
+
+enum Did {
+    Said(String),
+    Acted(&'static str),
+}
+
+fn failed<T>(code: &'static str, why: impl Into<String>) -> Result<T, Failed> {
+    Err(Failed::new(code, why))
+}
+
+fn changed() -> Failed {
+    Failed::new("window_changed", CHANGED)
+}
+
+fn off_limits(why: Closed) -> Failed {
+    Failed::new("app_off_limits", why.why())
+}
 
 struct Reading {
     id: u64,
@@ -36,6 +58,7 @@ struct Reading {
     sight: Sight,
     nodes: Vec<Node>,
     names: Vec<Name>,
+    plain: String,
 }
 
 pub struct Hands {
@@ -65,12 +88,38 @@ fn app_of(pid: i32) -> Option<(Retained<NSRunningApplication>, String, String)> 
     Some((app, name, bundle))
 }
 
-fn closed(pid: i32) -> Option<&'static str> {
-    app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map(Closed::why)
+fn allowed(pid: i32) -> Result<(), Failed> {
+    app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map_or(Ok(()), |why| Err(off_limits(why)))
 }
 
-fn wait_until(mut done: impl FnMut() -> bool) -> bool {
-    let until = Instant::now() + COME_FORWARD;
+fn installed(name: &str) -> Result<String, Failed> {
+    #[allow(deprecated, reason = "no other call finds an app by its name")]
+    if let Some(path) = NSWorkspace::sharedWorkspace().fullPathForApplication(&NSString::from_str(name)) {
+        return Ok(path.to_string());
+    }
+    let own = std::env::var("HOME").map(|home| format!("{home}/Applications"));
+    let apps: Vec<(String, String)> = APP_FOLDERS
+        .iter()
+        .map(ToString::to_string)
+        .chain(own)
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flat_map(|entries| entries.filter_map(Result::ok))
+        .filter_map(|entry| Some((entry.file_name().to_str()?.strip_suffix(".app")?.to_string(), entry.path().to_str()?.to_string())))
+        .collect();
+    let names: Vec<String> = apps.iter().map(|(name, _)| name.clone()).collect();
+    match best_match(name, &names) {
+        Match::One(n) => Ok(apps[n].1.clone()),
+        Match::Many(found) => failed("several_apps", format!("Several apps fit this name: {}. Give one of them.", listed(&names, &found))),
+        Match::None => failed("no_such_app", NO_APP),
+    }
+}
+
+fn listed(names: &[String], which: &[usize]) -> String {
+    which.iter().map(|n| format!("{:?}", names[*n])).collect::<Vec<_>>().join(", ")
+}
+
+fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + limit;
     loop {
         if done() {
             return true;
@@ -97,12 +146,12 @@ fn title(window: &Element) -> String {
     shortened(&window.text("AXTitle").unwrap_or_default(), 200)
 }
 
-fn reachable(held: &Held, rect: &Rect) -> Result<(), String> {
+fn reachable(held: &Held, rect: &Rect) -> Result<(), Failed> {
     let on_top = Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    if on_top.is_some_and(|e| e.belongs_to(held.sight.front.pid)) { Ok(()) } else { Err(HIDDEN.into()) }
+    if on_top.is_some_and(|e| e.belongs_to(held.sight.front.pid)) { Ok(()) } else { failed("covered", HIDDEN) }
 }
 
-fn click(held: &Held, rect: &Rect) -> Result<(), String> {
+fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
     reachable(held, rect)?;
     input::click(rect);
     Ok(())
@@ -114,19 +163,48 @@ impl Hands {
         Hands { ignored, readings: VecDeque::new(), last: 0 }
     }
 
-    pub fn act(&mut self, call: Call) -> Done {
+    pub fn act(&mut self, call: Call) -> Result<String, Failed> {
         if !is_allowed(true) {
-            return Err(NOT_ALLOWED.into());
+            return failed("no_permission", NOT_ALLOWED);
         }
-        match call {
-            Call::ListWindows(_) => Ok(self.list()),
-            Call::ReadWindow(_) => self.read(),
+        let done = match call {
+            Call::ListWindows(_) => Ok(Did::Said(self.list())),
+            Call::ReadWindow(_) => return self.read(),
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
             Call::Press(target) | Call::PressFinal(target) => self.press(&target),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
+        };
+        match done {
+            Ok(Did::Said(text)) => Ok(text),
+            Ok(Did::Acted(what)) => Ok(format!("{what} {}", self.after())),
+            Err(Failed { code: "window_changed", why }) => {
+                let now = self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}"));
+                failed("window_changed", format!("{why} {now}"))
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    fn after(&mut self) -> String {
+        let before = self.readings.back().map(|r| r.plain.clone());
+        let since = Instant::now();
+        sleep(SETTLE);
+        loop {
+            let (reading, text) = match self.see() {
+                Ok(seen) => seen,
+                Err(e) => return format!("The window cannot be read after it: {}", e.why),
+            };
+            let same = before.as_ref() == Some(&reading.plain);
+            if same && since.elapsed() < CHANGE_FOR {
+                sleep(SETTLE);
+                continue;
+            }
+            self.keep(reading);
+            let what = if same { "Nothing in the window has changed so far. This is how it looks." } else { "This is how the window looks now; if it is still loading, call read_window a little later." };
+            return format!("{what}\n{text}");
         }
     }
 
@@ -141,107 +219,119 @@ impl Hands {
         if out.is_empty() { "No other app has a window open.".into() } else { out }
     }
 
-    fn read(&mut self) -> Done {
-        let seen = look(&self.ignored, to_hands).map_err(|why| match why {
-            Unseen::NoPermission => NOT_ALLOWED.to_string(),
-            Unseen::NoWindow => "No window is in front.".to_string(),
-            Unseen::Closed(app) => app.why().to_string(),
+    fn read(&mut self) -> Result<String, Failed> {
+        let (reading, text) = self.see()?;
+        self.keep(reading);
+        Ok(text)
+    }
+
+    fn see(&mut self) -> Result<(Reading, String), Failed> {
+        let Seen { sight, window, nodes, partial, blind } = look(&self.ignored, to_hands).map_err(|why| match why {
+            Unseen::NoPermission => Failed::new("no_permission", NOT_ALLOWED),
+            Unseen::NoWindow => Failed::new("no_window", "No window is in front."),
+            Unseen::Closed(app) => off_limits(app),
         })?;
         self.last += 1;
-        let names = names(&seen.nodes);
-        let text = listing(self.last, &seen.nodes, &names);
-        let limits = if seen.blind || seen.partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };
-        let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{limits}", seen.window.app, seen.window.title);
-        self.readings.push_back(Reading { id: self.last, app: seen.window.app, sight: seen.sight, nodes: seen.nodes, names });
+        let names = names(&nodes);
+        let text = listing(self.last, &nodes, &names);
+        let limits = if blind || partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };
+        let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{limits}", window.app, window.title);
+        let plain = listing(0, &nodes, &names);
+        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, plain }, out))
+    }
+
+    fn keep(&mut self, reading: Reading) {
+        self.readings.push_back(reading);
         while self.readings.len() > KEEP {
             self.readings.pop_front();
         }
-        Ok(out)
     }
 
-    fn find(&self, app: &str, window: Option<&str>) -> Result<(i32, Option<Element>), String> {
-        let wanted = app.trim().to_lowercase();
-        let found = owners(&self.ignored).into_iter().find(|pid| app_of(*pid).is_some_and(|(_, name, _)| name.to_lowercase() == wanted));
-        let pid = found.ok_or("No open app has this name. Use a name from list_windows, or open_app.")?;
+    fn find(&self, app: &str, window: Option<&str>) -> Result<(i32, Option<Element>), Failed> {
+        let (pids, names): (Vec<i32>, Vec<String>) = owners(&self.ignored).into_iter().filter_map(|pid| Some((pid, app_of(pid)?.1))).unzip();
+        let pid = match best_match(app, &names) {
+            Match::One(n) => pids[n],
+            Match::Many(found) => return failed("several_apps", format!("Several open apps fit this name: {}. Give one of them.", listed(&names, &found))),
+            Match::None => return failed("app_not_open", "No open app has this name. Use a name from list_windows, or open_app."),
+        };
         let Some(part) = window.map(str::to_lowercase) else { return Ok((pid, None)) };
         let windows = Element::app(pid).get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
-        let chosen = windows.into_iter().find(|w| title(w).to_lowercase().contains(&part)).ok_or("This app has no window with this title. Use a title from list_windows.")?;
+        let chosen = windows.into_iter().find(|w| title(w).to_lowercase().contains(&part)).ok_or_else(|| Failed::new("no_such_window", "This app has no window with this title. Use a title from list_windows."))?;
         Ok((pid, Some(chosen)))
     }
 
     fn close(&self, app: &str, window: Option<&str>) -> Done {
         let (pid, chosen) = self.find(app, window)?;
-        if let Some(why) = closed(pid) {
-            return Err(why.into());
-        }
+        allowed(pid)?;
         let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
-        let window = chosen.or_else(last_used).ok_or("This app has no window to close.")?;
-        let button = window.get("AXCloseButton").and_then(as_element).ok_or("Nothing was closed. This window has no close button.")?;
+        let window = chosen.or_else(last_used).ok_or_else(|| Failed::new("no_such_window", "This app has no window to close."))?;
+        let button = window.get("AXCloseButton").and_then(as_element).ok_or_else(|| Failed::new("no_close_button", "Nothing was closed. This window has no close button."))?;
         if button.perform("AXPress") == Performed::Unsupported {
-            return Err("Nothing was closed. The window did not take the press.".into());
+            return failed("press_refused", "Nothing was closed. The window did not take the press.");
         }
-        let gone = wait_until(|| window.rect().is_none());
-        Ok(if gone { "The window is closed." } else { "The window is still open. The app may be asking whether to save. Call read_window to see it." }.into())
+        let gone = wait_until(COME_FORWARD, || window.rect().is_none());
+        Ok(if gone { Did::Said("The window is closed.".into()) } else { Did::Acted("The window is still open. The app may be asking whether to save.") })
     }
 
     fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
-        let (pid, chosen) = self.find(app, window)?;
-        if let Some(why) = closed(pid) {
-            return Err(why.into());
-        }
+        let (pid, chosen) = match self.find(app, window) {
+            Err(Failed { code: "app_not_open", .. }) if window.is_none() => return self.open(app),
+            found => found?,
+        };
+        allowed(pid)?;
         bring_forward(pid, chosen.as_ref());
-        let there = wait_until(|| front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
-        if there { Ok("It is in front now.".into()) } else { Err("The window did not come to the front.".into()) }
+        let there = wait_until(COME_FORWARD, || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
+        if there { Ok(Did::Acted("It is in front now.")) } else { failed("not_in_front", "The window did not come to the front.") }
     }
 
     fn open(&self, app: &str) -> Done {
-        #[allow(deprecated, reason = "no other call finds an app by its name")]
-        let path = NSWorkspace::sharedWorkspace().fullPathForApplication(&NSString::from_str(app)).ok_or("No installed app has this name.")?;
-        let bundle = NSBundle::bundleWithPath(&path).and_then(|b| b.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
+        let path = installed(app)?;
+        let bundle = NSBundle::bundleWithPath(&NSString::from_str(&path)).and_then(|b| b.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
         if let Some(why) = to_hands(&bundle) {
-            return Err(why.why().into());
+            return Err(off_limits(why));
         }
-        let opened = Command::new("/usr/bin/open").args(["-a", &path.to_string()]).output().is_ok_and(|o| o.status.success());
-        if opened { Ok("The app is opening. Call read_window to see it.".into()) } else { Err("The app did not open.".into()) }
+        if !Command::new("/usr/bin/open").args(["-a", &path]).output().is_ok_and(|o| o.status.success()) {
+            return failed("not_opened", "The app did not open.");
+        }
+        let there = wait_until(OPEN_FOR, || front(&self.ignored).and_then(|f| app_of(f.pid)).is_some_and(|(_, _, b)| b == bundle));
+        Ok(if there { Did::Acted("The app is open and in front.") } else { Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into()) })
     }
 
-    fn held(&self, target: &Target) -> Result<Held<'_>, String> {
-        let (id, n) = element_id(&target.element).ok_or("This is not an element id. Call read_window and use an id from it.")?;
-        let reading = self.readings.iter().find(|r| r.id == id).ok_or(READ_AGAIN)?;
-        let (node, name) = reading.nodes.get(n).zip(reading.names.get(n)).ok_or(READ_AGAIN)?;
-        let element = reading.sight.element(n).ok_or(READ_AGAIN)?;
-        if reading.app != target.app || name.text != target.name {
-            return Err("Nothing was done. The app or the name does not belong to this element id. Give both exactly as read_window gave them.".into());
+    fn held(&self, target: &Target) -> Result<Held<'_>, Failed> {
+        let (id, n) = element_id(&target.element).ok_or_else(|| Failed::new("bad_element_id", "This is not an element id. Use an id from the last answer that shows the window, or call read_window."))?;
+        let reading = self.readings.iter().find(|r| r.id == id).ok_or_else(changed)?;
+        let (node, name) = reading.nodes.get(n).zip(reading.names.get(n)).ok_or_else(changed)?;
+        let element = reading.sight.element(n).ok_or_else(changed)?;
+        if !same_name(&target.app, &reading.app) || !same_name(&target.name, &name.text) {
+            return failed("name_mismatch", format!("Nothing was done. The element {} is {:?} in the app {:?}. If it is the one you mean, give exactly these names; otherwise take another id.", target.element.trim(), name.text, reading.app));
         }
-        if let Some(why) = closed(reading.sight.front.pid) {
-            return Err(why.into());
-        }
+        allowed(reading.sight.front.pid)?;
         if node.marks.contains(&"disabled") {
-            return Err("Nothing was done. This element is turned off in the app right now.".into());
+            return failed("turned_off", "Nothing was done. This element is turned off in the app right now.");
         }
         self.check_same(reading, name)?;
         if !reading.sight.is_in_front(&self.ignored) {
             bring_forward(reading.sight.front.pid, Some(reading.sight.window()));
-            if !wait_until(|| reading.sight.is_in_front(&self.ignored)) {
-                return Err("Nothing was done. The window did not come to the front.".into());
+            if !wait_until(COME_FORWARD, || reading.sight.is_in_front(&self.ignored)) {
+                return failed("not_in_front", "Nothing was done. The window did not come to the front.");
             }
         }
         Ok(Held { element, node, sight: &reading.sight, n })
     }
 
-    fn check_same(&self, reading: &Reading, name: &Name) -> Result<(), String> {
+    fn check_same(&self, reading: &Reading, name: &Name) -> Result<(), Failed> {
         let Some(from) = name.from else { return Ok(()) };
-        let (Some(node), Some(element)) = (reading.nodes.get(from), reading.sight.element(from)) else { return Err(READ_AGAIN.into()) };
+        let (Some(node), Some(element)) = (reading.nodes.get(from), reading.sight.element(from)) else { return Err(changed()) };
         let before = if node.label.is_empty() { &node.value } else { &node.label };
         let now = text_now(element);
         let same = if node.role == "paragraph" { element.text("AXValue").is_some_and(|t| t.contains(before.trim_end_matches('…'))) } else { now == *before };
-        if same { Ok(()) } else { Err(READ_AGAIN.into()) }
+        if same { Ok(()) } else { Err(changed()) }
     }
 
-    fn rect(&self, held: &Held) -> Result<Rect, String> {
+    fn rect(&self, held: &Held) -> Result<Rect, Failed> {
         match held.sight.place(&[vec![held.n]], &self.ignored) {
-            Place::At(rects) => rects.first().copied().ok_or_else(|| "Nothing was done. This element is scrolled out of sight.".into()),
-            Place::Covered | Place::Gone => Err(READ_AGAIN.into()),
+            Place::At(rects) => rects.first().copied().ok_or_else(|| Failed::new("out_of_sight", "Nothing was done. This element is scrolled out of sight: scroll to it first.")),
+            Place::Covered | Place::Gone => Err(changed()),
         }
     }
 
@@ -250,18 +340,18 @@ impl Hands {
         let rect = self.rect(&held)?;
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
         if pressed == Performed::Unsure {
-            return Ok("It may have been pressed: the app did not answer in time. Do not press it again before read_window shows that nothing has changed.".into());
+            return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed."));
         }
         if pressed == Performed::Unsupported {
             click(&held, &rect)?;
         }
-        Ok("Pressed. Call read_window to see what changed before you say that it worked.".into())
+        Ok(Did::Acted("Pressed. Look at what changed before you say that it worked."))
     }
 
     fn type_text(&self, target: &Target, text: &str, replace: bool) -> Done {
         let held = self.held(target)?;
         if held.node.role == PASSWORD {
-            return Err("Nothing was typed. This is a password field: ask the user to type it.".into());
+            return failed("password_field", "Nothing was typed. This is a password field: ask the user to type it.");
         }
         let pid = held.sight.front.pid;
         held.element.turn_on("AXFocused");
@@ -270,7 +360,7 @@ impl Hands {
             click(&held, &self.rect(&held)?)?;
             sleep(FOCUS_WAIT);
             if !self.has_focus(&held) {
-                return Err("Nothing was typed. The field did not take the cursor.".into());
+                return failed("no_cursor", "Nothing was typed. The field did not take the cursor.");
             }
         }
         if replace {
@@ -286,7 +376,7 @@ impl Hands {
         input::type_text(pid, text);
         let first = text.lines().next().unwrap_or_default().trim();
         let there = held.element.text("AXValue").is_some_and(|v| v.contains(first));
-        Ok(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field. Call read_window to check." }.into())
+        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }))
     }
 
     fn has_focus(&self, held: &Held) -> bool {
@@ -305,6 +395,6 @@ impl Hands {
         let pixels = if direction == Direction::Down { -view } else { view };
         reachable(&held, &rect)?;
         input::wheel(&rect, pixels as i32, pages);
-        Ok("Scrolled. Call read_window to see what is there now.".into())
+        Ok(Did::Acted("Scrolled."))
     }
 }

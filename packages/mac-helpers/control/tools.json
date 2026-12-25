@@ -10,7 +10,7 @@
   {
     "name": "read_window",
     "title": "Read the window in front",
-    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again after every action, because the window changes. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true },
     "_meta": { "engine": { "conversationOnly": true } }
@@ -18,7 +18,7 @@
   {
     "name": "switch_to",
     "title": "Switch to a window",
-    "description": "Brings an open app, or one of its windows, to the front. Use the names from list_windows.",
+    "description": "Brings an open app, or one of its windows, to the front and answers with the window. If you know the app's name, call it without list_windows first.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -50,7 +50,7 @@
   {
     "name": "open_app",
     "title": "Open an app",
-    "description": "Opens an installed app by its name.",
+    "description": "Opens an installed app by its name and answers with its window.",
     "inputSchema": {
       "type": "object",
       "properties": { "app": { "type": "string", "maxLength": 200, "description": "The app's name." } },

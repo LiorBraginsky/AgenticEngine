@@ -1,10 +1,10 @@
 use serde_json::{json, Value};
 
-use crate::calls::{Call, TOOLS};
+use crate::calls::{Call, Failed, TOOLS};
 
 const PROTOCOL: &str = "2025-06-18";
 
-pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Result<String, String>) -> Option<Value> {
+pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Result<String, Failed>) -> Option<Value> {
     let Ok(request) = serde_json::from_str::<Value>(line) else {
         return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "not JSON" } }));
     };
@@ -19,11 +19,10 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Result<String, String>) -
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let (text, failed) = match Call::parse(&params).and_then(act) {
-                Ok(text) => (text, false),
-                Err(why) => (why, true),
-            };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+            match Call::parse(&params).map_err(|why| Failed::new("bad_arguments", why)).and_then(act) {
+                Ok(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
+                Err(Failed { code, why }) => json!({ "content": [{ "type": "text", "text": why }], "isError": true, "_meta": { "engine": { "code": code } } }),
+            }
         }
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unknown method" } })),
     };
@@ -37,7 +36,7 @@ mod tests {
     fn ask(request: Value) -> Option<Value> {
         answer(&request.to_string(), &mut |call| match call {
             Call::ListWindows(_) => Ok("Notes".into()),
-            _ => Err("no".into()),
+            _ => Err(Failed::new("not_found", "no")),
         })
     }
 
@@ -56,5 +55,8 @@ mod tests {
         assert_eq!(done["result"], json!({ "content": [{ "type": "text", "text": "Notes" }], "isError": false }));
         let failed = ask(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "press", "arguments": {} } })).expect("an answer");
         assert_eq!(failed["result"]["isError"], true);
+        assert_eq!(failed["result"]["_meta"]["engine"]["code"], "bad_arguments");
+        let missing = ask(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "read_window" } })).expect("an answer");
+        assert_eq!(missing["result"]["_meta"]["engine"]["code"], "not_found");
     }
 }

@@ -144,6 +144,14 @@ export function resultText(result: unknown): { text: string; isError: boolean } 
   return { text: parts.join("\n"), isError: parsed.data.isError === true };
 }
 
+const FailureMeta = z.object({ _meta: z.object({ engine: z.object({ code: z.string().regex(/^[a-z][a-z_]{0,39}$/) }) }) });
+
+function howItWent(result: unknown, isError: boolean): string {
+  if (!isError) return "ok";
+  const said = FailureMeta.safeParse(result);
+  return `failed ${said.success ? said.data._meta.engine.code : "tool_error"}`;
+}
+
 export function wrapConnectorResult(connectorName: string, result: unknown): string {
   return wrapResultText(connectorName, resultText(result));
 }
@@ -158,6 +166,11 @@ export function wrapResultText(connectorName: string, { text, isError }: { text:
 
 export function refusal(message: string): string {
   return JSON.stringify({ ok: false, error: message });
+}
+
+function notRun(e: Entry, code: string, message: string): string {
+  console.log(`[connectors] ${e.connectorId}/${e.tool.name} not run: ${code}`);
+  return refusal(message);
 }
 
 export function httpsOrigins(values: unknown): string[] {
@@ -402,31 +415,37 @@ export class ConnectorTurn {
     if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
-    if (this.overtaken) return refusal(OVERTAKEN);
+    if (this.overtaken) return notRun(e, "overtaken", OVERTAKEN);
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
     const allowed = whole && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) return this.askApproval(e, input);
-    if (whole && !allowed && !this.mayRead) return refusal(NOT_ASKED);
-    if (e.tool.policy === "off") return refusal("this tool is turned off");
-    if (!isPlainObject(input)) return refusal("arguments must be a JSON object");
+    if (whole && !allowed && !this.mayRead) return notRun(e, "not_asked", NOT_ASKED);
+    if (e.tool.policy === "off") return notRun(e, "off", "this tool is turned off");
+    if (!isPlainObject(input)) return notRun(e, "bad_arguments", "arguments must be a JSON object");
     if (this.calls >= this.maxCalls) {
-      return refusal(`connector call limit reached for this turn (${this.maxCalls}); answer with what you have`);
+      return notRun(e, "call_limit", `connector call limit reached for this turn (${this.maxCalls}); answer with what you have`);
     }
     const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
-    if (ms <= 0) return refusal(budgetRefusal(e.connectorName));
+    if (ms <= 0) return notRun(e, "no_time", budgetRefusal(e.connectorName));
     this.calls++;
+    const started = performance.now();
+    const took = (how: string): void => console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${how} ${Math.round(performance.now() - started)} ms`);
     let result: unknown;
     try {
       if (whole && gate) {
         const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
-        if (!done.ok) return refusal(`the ${e.connectorName} connector failed: ${done.message}`);
+        if (!done.ok) {
+          took(`failed ${done.error}`);
+          return refusal(`the ${e.connectorName} connector failed: ${done.message}`);
+        }
         result = done.result;
       } else {
         result = await withTimeout(this.port.callTool(e.connectorId, e.tool.name, input, { timeoutMs: ms }), ms, "connector call");
       }
     } catch (err: unknown) {
+      took("failed call_error");
       if (this.budget.remaining() <= 0) {
         console.error(`[connectors] ${e.connectorId}/${e.tool.name} call ran out of the turn's time budget`);
         return refusal(budgetRefusal(e.connectorName));
@@ -437,6 +456,7 @@ export class ConnectorTurn {
     }
     if (!whole) this.mayRead = false;
     const flat = resultText(result);
+    took(howItWent(result, flat.isError));
     if (e.tool.appUri && !flat.isError) this.lastApp = { entry: e, input, result };
     return wrapResultText(e.connectorName, flat);
   }

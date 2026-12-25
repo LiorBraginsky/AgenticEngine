@@ -185,7 +185,7 @@ describe("onboarding: languages and their voice models", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
       return v?.tts?.languages?.["uk"] !== undefined ? v : undefined;
     });
-    expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
+    expect(voice.tts?.languages).toMatchObject({ en: "pokka", uk: "pokka" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");
   }, T);
 });
@@ -293,7 +293,7 @@ describe("onboarding: main way (ONB-04)", () => {
     expect(asked).toEqual([]);
     await widget.locator(".ob-next").click();
     await waitFor("every needed part asked for", () => (new Set(asked).size === 4 ? true : undefined));
-    expect([...new Set(asked)].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
+    expect([...new Set(asked)].sort()).toEqual(["pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
     await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
     expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
     expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");

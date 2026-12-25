@@ -11,7 +11,7 @@ const MAX_PROBLEMS = 3;
 const MAX_SAME_CALLS = 5;
 const ROUND_CALLS = 20;
 const ROUND_REPEATS = 4;
-const ROUND_WORK_MS = 60_000;
+const MAX_POLLING_CALLS = 200;
 const NOT_RUN = "Not run: the person stopped the task before this and then wrote a new message.";
 
 export type Begun = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "closed" } | { do: "left" };
@@ -218,14 +218,17 @@ export class RunLog {
     const steps = this.store.steps(taskId);
     const calls = steps.slice(steps.findLastIndex((s) => s.kind === "user") + 1).filter((s) => s.kind === "tool" && s.n > resumedAfter);
     const latest = calls.slice(0, -added).slice(-ROUND_CALLS);
-    if (latest.length < ROUND_CALLS || workMs(latest) >= ROUND_WORK_MS) return false;
+    if (latest.length < ROUND_CALLS) return false;
     const seen = new Map<string, { output: string | null; times: number }>();
     for (const step of latest) {
       const call = seen.get(callKey(step)) ?? { output: step.output, times: 0 };
       if (step.output === null || step.output !== call.output) return false;
       seen.set(callKey(step), { ...call, times: call.times + 1 });
     }
-    return [...seen.values()].every(({ times }) => times >= ROUND_REPEATS) && calls.slice(-added).every((s) => seen.has(callKey(s)));
+    if (![...seen.values()].every(({ times }) => times >= ROUND_REPEATS) || !calls.slice(-added).every((s) => seen.has(callKey(s)))) return false;
+    if (!latest.some(sleeps)) return true;
+    const before = calls.slice(0, -added);
+    return before.length - 1 - before.findLastIndex((s) => seen.get(callKey(s))?.output !== s.output) >= MAX_POLLING_CALLS;
   }
 
   private isStuck(taskId: string, added: "model" | "tool" | undefined): boolean {
@@ -238,8 +241,7 @@ export class RunLog {
   }
 }
 
-const workMs = (steps: readonly TaskStep[]): number =>
-  steps.reduce((sum, s, i) => sum + Math.max(0, (s.endedAt ?? s.createdAt) - Math.max(s.createdAt, steps[i - 1]?.endedAt ?? 0)), 0);
+const sleeps = (step: TaskStep): boolean => step.name === "run_command" && /\bsleep\b/.test(step.input ?? "");
 
 const callKey = (step: TaskStep): string => JSON.stringify([step.name, step.input]);
 

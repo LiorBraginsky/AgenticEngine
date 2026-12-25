@@ -202,24 +202,28 @@ test("after a round that failed, Continue gives the same calls a full new round"
   expect(t.requests).toHaveLength(58);
 });
 
-test("a task that waits between the same checks is not a round, however long nothing changes", async () => {
-  let clock = 1_800_000_000_000;
-  const wait = tool("wait", () => {
-    clock += 10_000;
-    return Promise.resolve({ text: "waited" });
-  });
-  const replies = Array.from({ length: 80 }, (_, i) => call(i % 2 === 0 ? "check" : "wait"));
-  const t = setup([...replies, text("the report")], { tools: () => [tool("check", says("in_progress")), wait], now: () => clock });
-  expect(await t.settled(t.start())).toMatchObject({ status: "done", result: "the report" });
+const polling = (length: number): ModelEvent[][] => Array.from({ length }, (_, i) => (i % 2 === 0 ? call("check") : call("run_command", { command: "sleep 5" })));
+const pollingTools = (output = "in_progress") => () => [tool("check", says(output)), tool("run_command", says("waited"))];
+
+test("a task that sleeps between the same checks is not a round, until two hundred calls bring nothing new", async () => {
+  const patient = setup([...polling(150), text("the report")], { tools: pollingTools() });
+  expect(await patient.settled(patient.start())).toMatchObject({ status: "done", result: "the report" });
+  const endless = setup(polling(260), { tools: pollingTools() });
+  expect(await endless.settled(endless.start())).toMatchObject({ status: "failed", reason: "model" });
+  expect(endless.requests).toHaveLength(201);
 });
 
-test("a round is found also when the model is slow to answer", async () => {
+test("a round is found also when the model and its tools are slow", async () => {
   let clock = 1_800_000_000_000;
+  const read = tool("read", () => {
+    clock += 30_000;
+    return Promise.resolve({ text: "same" });
+  });
   const slow = round("a", "b").map((events): Reply => async function* () {
     clock += 60_000;
     yield* events;
   });
-  const t = setup(slow, { now: () => clock });
+  const t = setup(slow, { tools: () => [read], now: () => clock });
   expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "model" });
   expect(t.requests).toHaveLength(21);
 });

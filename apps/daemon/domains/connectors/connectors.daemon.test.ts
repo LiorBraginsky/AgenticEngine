@@ -228,7 +228,9 @@ test("POST /connectors/:id/check reconnects now and returns the view with checke
   expect((await d.api("/connectors/..%2F/check", { method: "POST" })).status).toBe(404);
   const cancelled = await fetch(`${d.base}/connectors/oauth/callback?state=unknown&error=access_denied`);
   expect(cancelled.status).toBe(400);
-  expect(await cancelled.text()).toContain("cancelled");
+  const cancelledPage = await cancelled.text();
+  expect(cancelledPage).toContain("cancelled");
+  expect(cancelledPage).toContain("<title>Engine</title>");
 });
 
 test("tool names like constructor / toString / __proto__ get normal policies in GET /connectors, PATCH and apps/call", async () => {
@@ -318,7 +320,9 @@ test("open-link opens http(s) only; oauth/start on stdio is 409; the callback is
   const cb = await fetch(`${d.base}/connectors/oauth/callback?state=never-issued&code=abc`);
   expect(cb.status).toBe(400);
   expect(cb.headers.get("content-type")).toContain("text/html");
-  expect(await cb.text()).toContain("You can close this tab");
+  const failedPage = await cb.text();
+  expect(failedPage).toContain("You can close this tab");
+  expect(failedPage).toContain("<title>Engine</title>");
   expect((await fetch(`${d.base}/connectors/oauth/callback`)).status).toBe(400);
 });
 

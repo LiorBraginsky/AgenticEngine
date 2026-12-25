@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { TaskRow } from "@agentic/contracts";
 import type { Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, getBrowser } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, getBrowser, waitFor } from "./harness.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -70,7 +70,6 @@ test("no card paints up to the edge of its transparent window, where a shadow wo
   await e.context.route((u) => u.pathname === "/tasks" || u.pathname.startsWith("/tasks/"), (route) =>
     route.fulfill({ json: new URL(route.request().url()).pathname === "/tasks" ? { mode: "auto", tasks: [TASK] } : { task: TASK, result: null, sources: [], steps: [] } }));
   const windows = [
-    { page: await e.open("widget", "widget.html"), width: 520, host: "#widget-host", card: ".onboarding-card" },
     { page: await e.open("tasks", "tasks.html"), width: 384, host: "#tasks-host", card: ".tk-card" },
     { page: await e.open(`task-${TASK_ID}`, "task.html"), width: 384, host: "#task-host", card: ".tk-card" },
   ];
@@ -83,6 +82,67 @@ test("no card paints up to the edge of its transparent window, where a shadow wo
       expect(painted.card).toBeGreaterThan(0);
     }
   }
+}, T);
+
+test("the first run is glass that macOS blurs, like the palette: put on before it shows, filled to the edge at every step, taken off for the cards", async () => {
+  const e = (engine = await Engine.start({ llmProvider: null }));
+  const widget = await e.open("widget", "widget.html");
+  const card = widget.locator(".onboarding-card");
+  const own = (cmd: string): number[] => e.calls.flatMap((c, i) => (c.from === "widget" && c.cmd === cmd ? [i] : []));
+  const bare = (): unknown[] => e.callsOf("set_window_bare").filter((c) => c.from === "widget").map((c) => c.args["bare"]);
+  const lastSize = (): { width: number; height: number } => {
+    const [, width, height] = /"width":([\d.]+),"height":([\d.]+)/.exec(JSON.stringify(e.calls[own("plugin:window|set_size").at(-1) ?? -1]?.args)) ?? [];
+    return { width: Number(width), height: Number(height) };
+  };
+  const [shown] = await waitFor("the first run on screen", () => (own("plugin:window|show").length > 0 ? own("plugin:window|show") : undefined));
+  expect(bare()).toEqual([false]);
+  expect(own("set_window_bare")[0]!).toBeLessThan(shown!);
+
+  await widget.setViewportSize({ width: lastSize().width, height: 900 });
+  for (let step = 0; step < 4; step += 1) {
+    await widget.locator(`.onboarding-card[data-step="${step}"]`).waitFor();
+    const box = await waitFor(`the window to fit step ${step}`, async () => {
+      const at = await card.boundingBox();
+      return at !== null && Math.abs(lastSize().height - at.height) <= 1 ? at : undefined;
+    });
+    expect({ x: box.x, y: box.y, width: box.width }).toEqual({ x: 0, y: 0, width: lastSize().width });
+    expect(await widget.evaluate("getComputedStyle(document.querySelector('.onboarding-card')).backdropFilter")).toBe("none");
+    await widget.locator(".ob-next").click();
+  }
+
+  await widget.locator(".ob-skip").click();
+  await waitFor("the glass taken off", () => bare().length === 2 || undefined);
+  expect(bare()).toEqual([false, true]);
+  expect(own("set_window_bare")[1]!).toBeGreaterThan(own("plugin:window|hide").at(-1)!);
+  expect(await widget.locator("#widget-host").getAttribute("data-glass")).toBeNull();
+}, T);
+
+const LATE = [
+  { event: "show-status", payload: { variant: "error", message: "No answer" }, card: ".status-card" },
+  { event: "rule-notes", payload: { notices: [{ id: crypto.randomUUID(), kind: "saved", text: "Always include prices." }] }, card: ".rule-note" },
+];
+test.each(LATE)("$event: a card that comes while the first run is still hiding is measured again once the glass is off", async ({ event, payload, card }) => {
+  const e = (engine = await Engine.start({ llmProvider: null }));
+  const main = await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  let hidden = (): void => {};
+  let hiding = false;
+  e.handlers.set("plugin:window|hide", () => {
+    hiding = true;
+    return new Promise<null>((resolve) => { hidden = () => resolve(null); });
+  });
+  await widget.locator(".ob-skip").click();
+  await waitFor("the first run hiding", () => hiding || undefined);
+  await widget.setViewportSize({ width: 360, height: 640 });
+  await main.evaluate(({ event, payload }) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "widget" }, event, payload }), { event, payload });
+  await widget.locator(card).waitFor();
+  hidden();
+  await waitFor("the window around the whole card", async () => {
+    const host = await widget.locator("#widget-host[data-glass]").count() === 0 ? await widget.locator("#widget-host").boundingBox() : null;
+    const sizes = e.calls.filter((c) => c.from === "widget" && c.cmd === "plugin:window|set_size");
+    const height = Number(/"height":([\d.]+)/.exec(JSON.stringify(sizes.at(-1)?.args))?.[1]);
+    return (host !== null && height >= host.height) || undefined;
+  });
 }, T);
 
 test("an answer card and a rule card under it leave the window's edge clear", async () => {

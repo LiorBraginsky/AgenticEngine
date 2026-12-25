@@ -32,7 +32,7 @@ afterEach(() => {
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
 const requiredFiles = (repo: string): string[] =>
-  ([...VOICE_MODELS, ...VOICE_HELPERS].find((m) => m.source?.repo === repo)?.source?.required ?? []).map((f) => f.replace("*", "safetensors"));
+  ([...VOICE_MODELS, ...VOICE_HELPERS].find((m) => m.source?.repo === repo)?.source?.required ?? []).map((f) => f.replaceAll("*", "safetensors"));
 
 function putFiles(repo: string, sha: string, files: readonly string[]): void {
   for (const f of files) {

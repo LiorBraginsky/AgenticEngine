@@ -29,7 +29,7 @@ function putOnDisk({ repo, required = [] }: HfSource): void {
   const sha = "0123456789abcdef0123456789abcdef01234567";
   mkdirSync(join(at, "refs"), { recursive: true });
   writeFileSync(join(at, "refs", "main"), sha);
-  for (const f of ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz", ...required.map((r) => r.replace("*", "safetensors"))]) {
+  for (const f of ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz", ...required.map((r) => r.replaceAll("*", "safetensors"))]) {
     mkdirSync(dirname(join(at, "snapshots", sha, f)), { recursive: true });
     writeFileSync(join(at, "snapshots", sha, f), "x");
   }

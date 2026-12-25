@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeAnthropicOpts, type FakeAnthropicClient } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import { messageDays, savedMonths } from "./fact-dates.js";
+import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import { factsForTurn } from "./facts-for-turn.js";
 import { MemoryActionPort } from "./memory-action-port.js";
 import { SmartDistillerProvider } from "./providers/smart-distiller-provider.js";
@@ -23,7 +24,7 @@ function open() {
   const store = new MemoryStore({ dataDir });
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }), () => store.close());
   const scanner = new RuleBasedScanner();
-  const port = new MemoryActionPort(store, new WriteGate(store, scanner), scanner);
+  const port = new MemoryActionPort(store, new WriteGate(store, scanner), scanner, new HybridRanker(store, null));
   const save = (fact: string, at: number): string => {
     const id = store.insertFact({ fact, canonical: fact.toLowerCase(), topics: [], provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine" }, "smart");
     store.rawDb().query("UPDATE distilled_facts SET derived_at = ? WHERE id = ?").run(at, id);
@@ -82,4 +83,10 @@ test("a fact that itself ends like the mark is still found, and other text is st
   expect(port.forget(act(odd), { ordinal: 1, expected_text: "Something else [saved 2026-01]" })).toMatchObject({ ok: false, code: "stale_target" });
   expect(port.forget(act(odd), { ordinal: 1, expected_text: "Wrote the note [saved 2026-01]" })).toMatchObject({ ok: true });
   expect(store.readFactById(odd)).toBeNull();
+});
+
+test("a fact found by a search says the month it was saved", async () => {
+  const { port, save, act } = open();
+  const id = save(TRIP, JANUARY);
+  expect(await port.search(act(id), { query: "Berlin", scope: "facts" })).toMatchObject({ ok: true, results: [{ kind: "fact", source: "remembered fact, saved in 2026-01", text: TRIP }] });
 });

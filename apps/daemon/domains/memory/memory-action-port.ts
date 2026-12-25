@@ -1,4 +1,4 @@
-import { withoutSavedMark } from "./fact-dates.js";
+import { savedMonths, withoutSavedMark } from "./fact-dates.js";
 import { cutFact } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
@@ -303,6 +303,7 @@ export class MemoryActionPort {
         this.store.readArchiveMessagesByIds(cands.filter((c) => c.kind === "archive").map((c) => c.id)).map((r) => [r.id, r]),
       );
 
+      const months = savedMonths(this.store, timeZone);
       const results: SearchHit[] = [];
       for (const c of cands) {
         if (results.length >= SEARCH_RESULT_CAP) break;
@@ -310,7 +311,7 @@ export class MemoryActionPort {
           const row = this.store.readFactById(c.id);
           if (row === null) continue;
           if (!this.store.isFactLive(row, Date.now())) continue;
-          results.push(this.toHit({ kind: "fact", source: "remembered fact", text: row.fact }));
+          results.push(this.toHit({ kind: "fact", source: `remembered fact, saved in ${months.get(c.id)}`, text: row.fact }));
         } else {
           if (this.store.isMessageQuarantined(c.id)) continue;
           const row = archiveById.get(c.id);

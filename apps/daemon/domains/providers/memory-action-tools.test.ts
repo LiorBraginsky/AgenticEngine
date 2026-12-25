@@ -99,3 +99,11 @@ test("memory_remember description: unclear or misheard speech is not saved, the 
   expect(d).toContain("misheard");
   expect(d).toContain("do not save it");
 });
+
+test("memory_remember asks for absolute dates in the fact, also when memory saves only when asked", () => {
+  for (const onlyWhenAsked of [false, true]) {
+    const tool = buildMemoryToolsParam(false, onlyWhenAsked).find((t) => t.name === "memory_remember")!;
+    const { fact } = (tool.inputSchema as { properties: Record<string, { description: string }> }).properties;
+    expect(fact!.description).toMatch(/"tomorrow".*absolute date.*today's date/);
+  }
+});

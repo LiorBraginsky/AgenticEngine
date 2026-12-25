@@ -61,6 +61,7 @@ from array import array
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
@@ -166,12 +167,17 @@ class LoadConfig:
     stt: str
     tts: dict[str, str]
     added: tuple[str, ...] = ()
+    listen: tuple[str, ...] = ()
     speakers: dict[str, str] = field(default_factory=dict)
+
+
+def is_listening_model(model: Any) -> bool:
+    return isinstance(model, str) and CATALOG.get(model, ModelSpec("", None)).kind == "stt"
 
 
 def parse_load(msg: dict[str, Any]) -> LoadConfig:
     stt = msg.get("stt")
-    if not isinstance(stt, str) or CATALOG.get(stt, ModelSpec("", None)).kind != "stt":
+    if not isinstance(stt, str) or not is_listening_model(stt):
         raise BadRequest(
             f"unknown stt model (expected one of {sorted(k for k, v in CATALOG.items() if v.kind == 'stt')})"
         )
@@ -191,6 +197,9 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
     added = msg.get("added", [])
     if not isinstance(added, list) or any(lang not in LANGS for lang in added):
         raise BadRequest(f"added must be a list of languages (each one of {list(LANGS)})")
+    listen = msg.get("listen", [])
+    if not isinstance(listen, list) or not all(is_listening_model(m) for m in listen):
+        raise BadRequest("listen must be a list of stt model ids")
     speakers = msg.get("speakers", {})
     if not isinstance(speakers, dict):
         raise BadRequest("speakers must be an object of tts model id -> voice id")
@@ -199,7 +208,7 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
             raise BadRequest("speakers names an unknown tts model")
         if not isinstance(speaker, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", speaker):
             raise BadRequest(f"the voice of {model} must be a voice id")
-    return LoadConfig(stt, tts, tuple(added), dict(speakers))
+    return LoadConfig(stt, tts, tuple(added), tuple(listen), dict(speakers))
 
 
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
@@ -272,7 +281,7 @@ class FakeModels:
         self.pending = b""
 
     async def load(self, cfg: LoadConfig, out: Out) -> bool:
-        for model in [*HELPERS, cfg.stt, *cfg.tts.values()]:
+        for model in [*HELPERS, cfg.stt, *cfg.listen, *cfg.tts.values()]:
             if model not in self.loaded:
                 out.event("loading", model=model)
                 self.loaded.add(model)
@@ -296,7 +305,11 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+        if model is not None:
+            if model not in self.loaded:
+                raise BadRequest(f"{model} is not loaded")
+            return f"{model} heard {len(raw) // 2} samples", prior
         return f"fake transcript {len(raw) // 2} samples", "en"
 
     def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
@@ -718,13 +731,14 @@ class Locked:
         self.pool = pool or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
 
     @classmethod
-    def build(cls, ctor: Callable[[], Any]) -> Locked:
-        """Runs `ctor` (the load and its warm-up) on the model's own thread. Blocks."""
-        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
+    def build(cls, ctor: Callable[[], Any], shared: ThreadPoolExecutor | None = None) -> Locked:
+        """Runs `ctor` (the load and its warm-up) on the model's own thread, or on a `shared` one. Blocks."""
+        pool = shared or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
         try:
             return cls(pool.submit(ctor).result(), pool)
         except BaseException:
-            pool.shutdown(wait=False)
+            if shared is None:
+                pool.shutdown(wait=False)
             raise
 
     def call(self, fn: Callable[..., Any], *args: Any) -> Any:
@@ -747,6 +761,8 @@ class RealModels:
         self.turn_model: SmartTurn | None = None
         self.stt_id: str | None = None
         self.stt_model: Locked | None = None
+        self.more_ears: dict[str, Locked] = {}
+        self.ears_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ears")
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}
@@ -775,13 +791,26 @@ class RealModels:
         if self.turn_model is None:
             self.turn_model = await self._load_one("smart-turn-v3", SmartTurn, out)
         if self.stt_id != cfg.stt:
+            before, was = self.stt_id, self.stt_model
             try:
-                model = await self._load_one(cfg.stt, lambda: Locked.build(STT_MODELS[cfg.stt]), out)
+                model = self.more_ears.get(cfg.stt) or await self._load_one(cfg.stt, partial(Locked.build, STT_MODELS[cfg.stt], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", cfg.stt, type(e).__name__, exc_info=DEBUG)
                 raise BadRequest(f"stt model {cfg.stt} failed to load ({type(e).__name__})") from None
             self.stt_id, self.stt_model = cfg.stt, model
+            if before is not None and was is not None:
+                self.more_ears[before] = was
         self.added = cfg.added
+        self.more_ears = {m: ear for m, ear in self.more_ears.items() if m in cfg.listen and m != cfg.stt}
+        for ear_id in cfg.listen:
+            if ear_id == cfg.stt or ear_id in self.more_ears:
+                continue
+            try:
+                self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id], self.ears_pool), out)
+            except Exception as e:
+                log.error("stt %s failed to load: %s", ear_id, type(e).__name__, exc_info=DEBUG)
+                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages")
+                degraded = True
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:
                 continue
@@ -853,8 +882,9 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
-        engine: Locked = self._need(self.stt_model, "stt")
+    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+        own = model is not None and model != self.stt_id
+        engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
         text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
         if not text:
@@ -1008,7 +1038,10 @@ class Worker:
             prior = msg.get("prior", "")
             if prior not in (*LANGS, ""):
                 raise BadRequest(f"prior must be empty or one of {list(LANGS)}")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior))
+            model = msg.get("model")
+            if model is not None and not is_listening_model(model):
+                raise BadRequest("unknown stt model")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
@@ -1034,9 +1067,9 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None) -> None:
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(self.models.stt, raw, prior)
+        text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model)
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 

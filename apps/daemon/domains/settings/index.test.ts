@@ -33,11 +33,11 @@ describe("settings door", () => {
       "parseSettings",
       "readJson",
       "relayerSettings",
-      "resolveTts",
       "settingsRoutes",
       "uvDownloader",
       "uvLibraries",
       "voiceModelsNeeded",
+      "voicePlan",
     ]);
   });
 

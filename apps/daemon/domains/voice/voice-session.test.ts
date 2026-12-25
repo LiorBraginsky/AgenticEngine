@@ -2,8 +2,8 @@ import { afterEach, beforeAll, describe, expect, jest, spyOn, test } from "bun:t
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
-import type { AnnounceResult } from "./voice-session.js";
-import { AWAY_LINK_WAIT_MS, FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+import type { AnnounceResult, BridgeLink } from "./voice-session.js";
+import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
@@ -1446,15 +1446,13 @@ describe("turn trace — who heard and who spoke", () => {
 });
 
 describe("VoiceHub in Cloud", () => {
-  function cloudHub(speak: () => Promise<void>) {
+  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink) {
     const worker = new FakeWorker();
-    const answers: boolean[] = [];
     const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
       speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
     };
-    const bridge = { connected: false, forward: () => false, consumeAnswer: (_text: string, _at: number, heardAway: boolean) => (answers.push(heardAway), false) };
-    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, bridge });
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}) });
     const sent: ServerMessage[] = [];
     const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
     const until = async (ok: () => boolean) => {
@@ -1463,10 +1461,13 @@ describe("VoiceHub in Cloud", () => {
       expect(ok()).toBe(true);
     };
     const turns = () => sent.filter((m) => m.type === "user_turn");
-    const hear = async () => {
-      const before = turns().length;
+    const phrase = () => {
       hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
       hub.message(ws, new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+    };
+    const hear = async () => {
+      const before = turns().length;
+      phrase();
       await until(() => turns().length > before);
     };
     const say = async () => {
@@ -1484,10 +1485,24 @@ describe("VoiceHub in Cloud", () => {
       await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
     };
     const stop = () => (hub.close(ws), hub.stop());
-    return { hub, ws, cloud, worker, sent, answers, start, hear, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+    return { hub, ws, cloud, worker, sent, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
   }
 
-  test("a cloud voice that still fails after Try again is reported again, and what a service heard is marked as heard away", async () => {
+  test("a yes heard by a cloud service approves a Claude Code request, like one heard on this Mac", async () => {
+    const approvals = new VoiceApprovals({ speak: (_text, opts) => (opts.onHeard?.(0), { spoken: true }), timeoutMs: 60_000 });
+    const t = cloudHub(() => Promise.resolve(), { connected: false, forward: () => false, consumeAnswer: (...heard) => approvals.answer(...heard) });
+    try {
+      await t.start();
+      const decision = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
+      t.phrase();
+      expect(await decision).toEqual({ allow: true });
+    } finally {
+      approvals.cancel();
+      t.stop();
+    }
+  });
+
+  test("a cloud voice that still fails after Try again is reported again", async () => {
     const error = spyOn(console, "error").mockImplementation(() => undefined);
     const t = cloudHub(() => Promise.reject(new Error("down")));
     try {
@@ -1499,41 +1514,9 @@ describe("VoiceHub in Cloud", () => {
       expect(t.hub.retryFallback("speech:x", Promise.resolve())).toBe(true);
       await t.say();
       expect(t.told()).toBe(2);
-      expect(t.answers).toEqual([true, true, true]);
     } finally {
       t.stop();
       error.mockRestore();
-    }
-  });
-
-  test("local listening is not marked as heard away; the brain learns which turns were, also when the link is missing", async () => {
-    const t = cloudHub(() => Promise.resolve());
-    const last = () => (t.sent.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
-    const link = (id: string) => t.hub.message(t.ws, JSON.stringify({ type: "turn_link", turn_id: last(), client_session_id: id }));
-    try {
-      await t.start();
-      await t.hear();
-      expect(t.hub.heardAway("nobody-linked-it")).toBe(true);
-      link("c-away");
-      expect(t.hub.heardAway("c-away")).toBe(true);
-      expect(t.hub.heardAway("typed")).toBe(false);
-      const away = t.cloud.hearing;
-      t.cloud.hearing = () => undefined;
-      await t.hear();
-      link("c-here");
-      expect(t.hub.heardAway("c-here")).toBe(false);
-      expect(t.hub.heardAway("c-away")).toBe(true);
-      expect(t.answers).toEqual([true, false]);
-      t.cloud.hearing = away;
-      await t.hear();
-      t.hub.close(t.ws);
-      expect(t.hub.heardAway("asked-after-voice-closed")).toBe(true);
-      expect(t.hub.heardAway("c-here")).toBe(false);
-      jest.setSystemTime(Date.now() + AWAY_LINK_WAIT_MS + 1);
-      expect(t.hub.heardAway("typed-much-later")).toBe(false);
-    } finally {
-      jest.setSystemTime();
-      t.stop();
     }
   });
 
@@ -1793,7 +1776,7 @@ test("ending by voice + real VoiceApprovals: a permission question that cuts the
     await flush();
     expect(approvals.waiting).toBe(true);
     expect(out.some((m) => m.type === "voice_end")).toBe(false);
-    expect(approvals.answer("yes", Date.now() + 1_000, false)).toBe(true);
+    expect(approvals.answer("yes", Date.now() + 1_000)).toBe(true);
     expect(await decision).toEqual({ allow: true });
   } finally {
     approvals.cancel();

@@ -34,9 +34,46 @@ if [ -d "$DATA_DIR" ] && [ ! -e "$DATA_DIR/settings.json" ] && [ ! -e "$DATA_DIR
   exit 2
 fi
 
+if ! dump=$(security dump-keychain 2>/dev/null); then
+  echo "The Keychain list cannot be read. Unlock the Keychain and try again. Nothing deleted." >&2
+  exit 1
+fi
+accounts=$(printf '%s\n' "$dump" | awk -v svc="\"$SERVICE\"" '
+  /^keychain:/ { acct=""; s="" }
+  /"acct"<blob>=/ { sub(/.*"acct"<blob>=/, ""); acct=$0 }
+  /"svce"<blob>=/ { sub(/.*"svce"<blob>=/, ""); s=$0; if (s==svc && acct!="") print acct }
+' | tr -d '"' | sort -u)
+
+wipe() {
+  while IFS= read -r acct; do
+    [ -n "$acct" ] || continue
+    case "$acct" in
+      connector.*) del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct" ;;
+      *) if [ "$WITH_KEYS" = 1 ]; then del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct"; else echo "kept: keychain $acct"; fi ;;
+    esac
+  done <<< "$accounts"
+
+  if [ -d "$DATA_DIR" ]; then
+    for entry in "$DATA_DIR"/* "$DATA_DIR"/.[!.]*; do
+      [ -e "$entry" ] || continue
+      [ "$(basename "$entry")" = "models" ] && { echo "kept: $entry"; continue; }
+      del "$entry" rm -rf "$entry"
+    done
+  fi
+
+  for p in "$HOME/Library/WebKit/$BUNDLE_ID" "$HOME/Library/Caches/$BUNDLE_ID" \
+           "$HOME/Library/Application Support/$BUNDLE_ID" "$HOME/Library/Saved Application State/$BUNDLE_ID.savedState" \
+           "$HOME/Library/HTTPStorages/$BUNDLE_ID" "$HOME/Library/Preferences/$BUNDLE_ID.plist" \
+           "$HOME/Library/LaunchAgents/$BUNDLE_ID.login.plist"; do
+    [ -e "$p" ] || continue
+    del "$p" rm -rf "$p"
+  done
+}
+
 echo "Engine reset. Data folder: $DATA_DIR"
 [ "$WITH_KEYS" = 1 ] && echo "API keys in the Keychain WILL be deleted too." || echo "API keys in the Keychain are kept."
 if [ "$YES" != 1 ] && [ "$DRY" != 1 ]; then
+  DRY=1; wipe; DRY=0
   read -r -p "Delete everything listed above? Type 'reset' to go on: " answer
   [ "$answer" = "reset" ] || { echo "Nothing deleted."; exit 1; }
 fi
@@ -50,34 +87,7 @@ if [ "$DRY" != 1 ]; then
   pkill -f "agentic-daemon" >/dev/null 2>&1 || true
 fi
 
-accounts=$( { security dump-keychain 2>/dev/null || true; } | awk -v svc="\"$SERVICE\"" '
-  /^keychain:/ { acct=""; s="" }
-  /"acct"<blob>=/ { sub(/.*"acct"<blob>=/, ""); acct=$0 }
-  /"svce"<blob>=/ { sub(/.*"svce"<blob>=/, ""); s=$0; if (s==svc && acct!="") print acct }
-' | tr -d '"' | sort -u)
-while IFS= read -r acct; do
-  [ -n "$acct" ] || continue
-  case "$acct" in
-    connector.*) del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct" ;;
-    *) if [ "$WITH_KEYS" = 1 ]; then del "keychain $acct" security delete-generic-password -s "$SERVICE" -a "$acct"; else echo "kept: keychain $acct"; fi ;;
-  esac
-done <<< "$accounts"
-
-if [ -d "$DATA_DIR" ]; then
-  for entry in "$DATA_DIR"/* "$DATA_DIR"/.[!.]*; do
-    [ -e "$entry" ] || continue
-    [ "$(basename "$entry")" = "models" ] && { echo "kept: $entry"; continue; }
-    del "$entry" rm -rf "$entry"
-  done
-fi
-
-for p in "$HOME/Library/WebKit/$BUNDLE_ID" "$HOME/Library/Caches/$BUNDLE_ID" \
-         "$HOME/Library/Application Support/$BUNDLE_ID" "$HOME/Library/Saved Application State/$BUNDLE_ID.savedState" \
-         "$HOME/Library/HTTPStorages/$BUNDLE_ID" "$HOME/Library/Preferences/$BUNDLE_ID.plist" \
-         "$HOME/Library/LaunchAgents/$BUNDLE_ID.login.plist"; do
-  [ -e "$p" ] || continue
-  del "$p" rm -rf "$p"
-done
+wipe
 
 if [ "$FAILED" = 1 ]; then echo "Some items could not be removed (see FAILED above)." >&2; exit 1; fi
 echo "Done. Open Engine: it starts fresh with onboarding."

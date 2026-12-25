@@ -97,3 +97,23 @@ test("a folder with Engine's name that holds the home folder is refused", async 
   expect([r.code, r.calls]).toEqual([2, [""]]);
   expect(readdirSync(outer).sort()).toEqual([...FULL, "home"].sort());
 });
+
+test("when the Keychain list cannot be read, the reset stops before it deletes or quits anything", async () => {
+  const own = folder(join(home, ".agentic-engine"));
+  const r = await reset(["--yes"], { KEYCHAIN_EXIT: "36" });
+  expect([r.code, r.calls]).toEqual([1, ["security dump-keychain"]]);
+  expect(r.err).toContain("Nothing deleted.");
+  expect(r.out).not.toContain("Done");
+  expect(readdirSync(own).sort()).toEqual(FULL);
+});
+
+test("before it asks, the reset lists each thing that will go; any other answer deletes nothing", async () => {
+  const own = folder(join(home, ".agentic-engine"));
+  const no = await reset([], {}, "no\n");
+  expect([no.code, no.calls]).toEqual([1, ["security dump-keychain"]]);
+  expect(no.out).toContain("would remove: keychain connector.mail.token\n");
+  expect(no.out).toContain(`would remove: ${own}/settings.json\n`);
+  expect(readdirSync(own).sort()).toEqual(FULL);
+  const yes = await reset([], {}, "reset\n");
+  expect([yes.code, readdirSync(own)]).toEqual([0, ["models"]]);
+});

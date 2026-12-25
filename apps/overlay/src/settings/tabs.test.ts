@@ -48,7 +48,7 @@ test("the sidebar lists the eight pages in order as a vertical nav", () => {
 });
 
 const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
-  ["general", ["shortcuts"]], ["look", ["look", "presence", "pill"]], ["voice", ["voice"]], ["models", ["keys"]],
+  ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice"]], ["models", ["services"]],
   ["memory", ["memory"]], ["tasks", ["proactivity"]], ["advanced", ["models", "endpoints", "assistant"]],
 ];
 
@@ -159,9 +159,9 @@ test("a connection problem shows on every page", async () => {
 test("search: every typed word starts a word of the setting, without case or accents; plain words and the words on the page work too", () => {
   const ids = (typed: string) => findSettings(typed).map((s) => s.id as string);
   const leads = {
-    dark: "theme", hotkey: "open-engine", key: "api-keys", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
+    dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
     "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
-    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect another service": "services",
+    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "services",
   };
   for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });
   expect(ids("version")).toEqual(["version"]);

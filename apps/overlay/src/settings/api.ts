@@ -178,7 +178,7 @@ export type EngineModelsResult =
 function isEngineModelsView(x: unknown): x is EngineModelsView {
   if (typeof x !== "object" || x === null) return false;
   const o = x as Record<string, unknown>;
-  return typeof o["canDownload"] === "boolean" && Array.isArray(o["inUse"]) && typeof o["server"] === "string" && Array.isArray(o["models"]) && typeof o["states"] === "object" && o["states"] !== null;
+  return typeof o["canDownload"] === "boolean" && Array.isArray(o["inUse"]) && typeof o["server"] === "string" && Array.isArray(o["models"]) && typeof o["states"] === "object" && o["states"] !== null && ["undefined", "number"].includes(typeof o["usedBytes"]);
 }
 
 async function toEngineModels(res: Response | null): Promise<EngineModelsResult> {

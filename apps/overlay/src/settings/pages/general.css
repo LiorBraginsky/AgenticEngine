@@ -1,13 +1,21 @@
+.st-lead { margin-top: calc(6px - var(--ds-space-7)); color: var(--ds-text-2); }
+.st-shell .ds-btn.st-open { gap: 6px; padding: 0; color: var(--ds-text-2); font-weight: 400; }
+.st-open[aria-expanded="true"] .ds-icon { transform: rotate(90deg); }
 .st-about-version { font-size: var(--ds-text-ctl); color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
-.hotkey {
-  min-width: 112px;
-  background: var(--ds-key) !important;
-  color: var(--ds-text) !important;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+.hotkeys > .hint { margin-top: 14px; text-align: center; }
+.hotkey-stage {
+  display: flex; align-items: flex-start; gap: var(--ds-space-4);
+  margin: 0 -32px; padding: 42px 32px 36px;
+  background: color-mix(in oklab, var(--ds-accent) 13%, transparent);
 }
-.hotkey.recording { outline: 2px solid var(--ds-accent); outline-offset: 1px; letter-spacing: normal; color: var(--ds-text) !important; }
-.hotkey-row .hint.error:empty { display: none; }
-.hotkey-row .hint.error { color: var(--error); }
-.hotkey-row > :not(.field) { display: flex; padding: 0 0 11px; }
+.hotkey-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.hotkey-name { margin-top: 10px; font-weight: 600; }
+.hotkey-cell > .row { flex-wrap: wrap; justify-content: center; column-gap: 4px; }
+.hotkey-cell .hint.error { color: var(--error); }
+.hotkey-cell .hint.error:empty { display: none; }
+main button.hotkey { height: auto; min-height: 54px; max-width: 100%; padding: 4px; border-radius: 12px; background: transparent; color: var(--ds-text); white-space: normal; line-height: 1.3; }
+main button.hotkey .ds-keys { flex-wrap: wrap; justify-content: center; gap: 5px; }
+main button.hotkey .ds-key { min-width: 46px; height: 46px; padding: 0 14px; border-radius: 10px; font-size: 20px; color: var(--ds-text); }
+main button.hotkey.recording { padding: 4px 14px; outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.reset-ask { padding: 14px 0; border-top: 1px solid var(--ds-line); }
+.reset-ask > * + * { margin: var(--ds-space-2) 0 0; }

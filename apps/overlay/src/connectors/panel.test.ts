@@ -1,5 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
-import { ERROR_HINTS, describeChecked, mountConnectorsPanel, parseArgLines, summarize, type ConnectorsPanel } from "./panel.js";
+import { ERROR_HINTS, describeChecked, toolsText } from "./connector-row.js";
+import { mountConnectorsPanel, parseArgLines, summarize, type ConnectorsPanel } from "./panel.js";
 import type { CatalogEntryView, ConnectorView, ImportCandidate } from "./connectors-api.js";
 
 interface Req { method: string; path: string; body: unknown }
@@ -83,7 +84,7 @@ test("renders the connector list with status, transport, enable state and tool p
   expect(w.querySelector(".cx-signin")).toBeNull();
 });
 
-test("one + Add connector folds catalog, import, URL and local server behind it (audit A-19)", async () => {
+test("one Add a connector folds catalog, import, URL and local server behind it (audit A-19)", async () => {
   const el = mount(fakeDaemon());
   await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
   const add = q<HTMLElement>(el, ".cx-add");
@@ -122,6 +123,60 @@ test("toggling Enabled sends PATCH {enabled} and re-renders that connector from 
   expect(q<HTMLInputElement>(row, ".cx-enable").disabled).toBe(false);
   expect(el.querySelectorAll(".cx-connector").length).toBe(2);
   expect(d.reqs.filter((r) => r.method === "GET")).toHaveLength(1);
+});
+
+test("a connector is one line until Open, and stays open when it is drawn again", async () => {
+  const d = fakeDaemon();
+  const el = mount(d);
+  await waitFor(() => el.querySelector('.cx-connector[data-id="weather"]') !== null);
+  const row = () => q<HTMLElement>(el, '.cx-connector[data-id="weather"]');
+  const open = () => q<HTMLButtonElement>(row(), "button[aria-expanded]");
+  const more = () => document.getElementById(open().getAttribute("aria-controls")!)!;
+  expect(q(row(), ".cx-connector-head").textContent).toBe("Weather2 tools, 1 always allowedReadyOpen");
+  expect([more().hidden, open().getAttribute("aria-label")]).toEqual([true, "Open Weather"]);
+  open().click();
+  await panel!.refresh();
+  expect([more().hidden, open().getAttribute("aria-label"), open().getAttribute("aria-expanded")]).toEqual([false, "Close Weather", "true"]);
+  open().click();
+  expect(more().hidden).toBe(true);
+});
+
+test("the keyboard stays on what was pressed when its row is drawn again, and is never taken back from elsewhere", async () => {
+  let reply: () => ConnectorView = () => ({ ...weather, enabled: false, status: "disabled" });
+  const d = fakeDaemon({
+    "PATCH /connectors/weather": () => json(200, { connector: reply() }),
+    "DELETE /connectors/weather": () => { d.state.connectors = [files]; return new Response(null, { status: 204 }); },
+  });
+  const el = mount(d);
+  await waitFor(() => el.querySelector('.cx-connector[data-id="weather"]') !== null);
+  const find = <T extends HTMLElement>(sel: string) => q<T>(el, `.cx-connector[data-id="weather"] ${sel}`);
+  const redrawn = async (sel: string, act: (node: HTMLInputElement) => void): Promise<void> => {
+    const old = find<HTMLInputElement>(sel);
+    old.focus();
+    act(old);
+    await waitFor(() => !old.isConnected);
+  };
+  await redrawn(".cx-enable", (box) => { box.checked = false; change(box); });
+  expect(document.activeElement).toBe(find(".cx-enable"));
+  reply = () => weather;
+  await redrawn('[data-tool="set_alert"] .cx-policy', (menu) => { menu.value = "off"; change(menu); });
+  expect(document.activeElement).toBe(find('[data-tool="set_alert"] .cx-policy'));
+  await redrawn(".cx-enable", (box) => { change(box); q<HTMLElement>(el, ".cx-add-toggle").focus(); });
+  expect(document.activeElement).toBe(q(el, ".cx-add-toggle"));
+  await redrawn(".cx-enable", (box) => {
+    change(box);
+    document.body.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+    box.blur();
+  });
+  expect(document.activeElement).toBe(document.body);
+  await redrawn(".cx-delete", (del) => { del.click(); del.click(); });
+  expect(document.activeElement).toBe(q(el, ".cx-add-toggle"));
+});
+
+test("what a connector may do is said in a few words", () => {
+  const tools = (...policies: ("auto" | "ask" | "off")[]) => toolsText(policies.map((policy) => ({ policy })));
+  expect([tools(), tools("ask"), tools("ask", "off"), tools("auto", "ask"), tools("auto", "auto"), tools("off", "off")])
+    .toEqual(["", "1 tool, asks first", "2 tools, asks first", "2 tools, 1 always allowed", "2 tools, always allowed", "2 tools, all off"]);
 });
 
 test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () => {

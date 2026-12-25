@@ -78,15 +78,16 @@ test("every control on every Settings page has a name tied to it", async () => {
   };
   for (const id of PAGE_IDS) {
     await show(s, id);
-    if (id === "connectors") await s.locator(".cx-enable").waitFor();
+    if (id === "connectors") await s.getByRole("button", { name: "Open Notes" }).click();
+    if (id === "advanced") await s.getByRole("button", { name: "Edit: studio" }).click();
     await check(id);
     if (id !== "models") continue;
-    await s.getByRole("button", { name: "Connect another service" }).click();
+    await s.getByRole("button", { name: "Connect a service" }).click();
     await s.locator('[data-choice="custom"]').click();
     await s.locator('input[name="custom-tools"]').waitFor();
     await check("models, another server");
   }
-  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "pill-position", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
+  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
 }, T);
 
 const STRAY = `(() => {
@@ -99,7 +100,7 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .field", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .tasks-choice", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {
@@ -120,9 +121,9 @@ test("every control in Settings belongs to a setting the search knows, and every
     expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: SETTINGS.filter((x) => x.page === page).map((x) => x.id).toSorted() });
   }
   await show(s, "connectors");
-  await s.getByRole("button", { name: "+ Add connector" }).click();
+  await s.getByRole("button", { name: "Add a connector" }).click();
   await show(s, "models");
-  await s.getByRole("button", { name: "Connect another service" }).click();
+  await s.getByRole("button", { name: "Connect a service" }).click();
   await s.locator('[data-choice="custom"]').click();
   await s.locator('input[name="custom-tools"]').waitFor();
   await s.getByRole("button", { name: "Add a model" }).click();
@@ -233,7 +234,7 @@ test("a setting that is still loading is shown and focused as soon as it is ther
   await s.keyboard.press("Enter");
   expect(await s.locator("#settings-title").evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
   ready.resolve();
-  await waitFor("the row that came late", async () => (await s.locator('.field[data-setting="task-mode"]').evaluate((n) => n.dataset["found"] === "" && n.contains(n.ownerDocument.activeElement))) || undefined);
+  await waitFor("the row that came late", async () => (await s.locator('[data-setting="task-mode"]').first().evaluate((n) => n.dataset["found"] === "" && n.contains(n.ownerDocument.activeElement))) || undefined);
 }, T);
 
 test("without a token Settings says so and leaves it on the screen", async () => {

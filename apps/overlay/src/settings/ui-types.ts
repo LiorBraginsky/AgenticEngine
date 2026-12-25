@@ -10,6 +10,7 @@ export interface UiState {
   issues: string[];
   toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean } | null;
   keyNotes: Record<string, string>;
+  keyEntry?: { name: string; input: HTMLInputElement } | undefined;
   hotkeyNotes: Partial<Record<HotkeyId, string>>;
 }
 

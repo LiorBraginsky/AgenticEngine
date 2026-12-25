@@ -30,6 +30,24 @@ test("a server's tools switch is off by default; ticking it turns tools on, and 
   expect(again.querySelector('[data-note="tools-warning"]')?.textContent).toBe(TOOLS_WARNING);
 });
 
+test("a server is one line with its address; Edit opens its settings, a new one opens by itself, and a rename keeps it open", () => {
+  const draft = structuredClone(sampleView().settings);
+  const opened = new Set<string>();
+  const draw = (): HTMLElement => endpointsSection(draft, harness(draft), opened);
+  const details = (el: HTMLElement, name: string): HTMLElement => el.querySelector<HTMLElement>(`[data-endpoint="${name}"] .endpoint-details`)!;
+  const first = draw();
+  expect(first.querySelector('[data-endpoint="ollama"]')?.textContent).toStartWith("ollamahttp://127.0.0.1:11434/v1Edit");
+  expect(details(first, "ollama").hidden).toBe(true);
+  first.querySelector<HTMLButtonElement>('button[name="endpoint-edit-ollama"]')!.click();
+  expect(details(first, "ollama").hidden).toBe(false);
+  first.querySelector<HTMLButtonElement>('[data-action="add-endpoint"]')!.click();
+  const name = first.querySelector<HTMLInputElement>('input[name="endpoint-name-ollama"]')!;
+  name.value = "studio";
+  name.dispatchEvent(new window.Event("change"));
+  const again = draw();
+  expect([details(again, "studio").hidden, details(again, "endpoint-1").hidden]).toEqual([false, false]);
+});
+
 test("unticking it turns tools off", () => {
   const draft = structuredClone(sampleView().settings);
   draft.endpoints["ollama"] = { baseUrl: "http://127.0.0.1:11434/v1", profile: "ollama", tools: true };

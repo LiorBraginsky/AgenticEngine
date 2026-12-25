@@ -1,7 +1,18 @@
+.tasks-choice { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--ds-line); }
+.tasks-choice input {
+  appearance: none; -webkit-appearance: none; flex: none;
+  width: 18px; height: 18px; border: 2px solid var(--ds-text-2); border-radius: 50%;
+}
+.tasks-choice input:checked { border: 5px solid var(--ds-accent); }
+.tasks-choice .field-text { flex: 1; }
+.tasks-choice .hint { max-width: 68ch; }
 .tasks-warning:empty { display: none; }
 .tasks-warning { padding: 14px 0; border-top: 1px solid var(--ds-line); }
 .tasks-warning > * + * { margin: var(--ds-space-2) 0 0; }
 p.tasks-said:empty { display: none; }
-.speak-first-status { border-top: 1px solid var(--ds-line); padding: 14px 0; display: flex; flex-direction: column; gap: 8px; }
-.checks { list-style: none; margin: 0; padding: 0; font-size: var(--ds-text-ctl); }
+p.tasks-said { padding: 0 0 11px; }
+[data-proactive-status] { border-top: 1px solid var(--ds-line); }
+[data-proactive-status] > .field:first-child { border-top: 0; }
+[data-proactive-status] > p { padding: 14px 0; }
+.checks { list-style: none; padding: 0 0 14px; font-size: var(--ds-text-ctl); }
 .checks li { padding: 3px 0; }

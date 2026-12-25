@@ -236,7 +236,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       });
       if (mine !== run) return;
       if (refused !== undefined) return fail(refused);
-      if (noModel) return fail("The engine offers no model for this choice. Pick one in General → Advanced → Model per role.");
+      if (noModel) return fail("The engine offers no model for this choice. Pick one in General → Advanced → A model for each job.");
       if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return fail(saved.issues.join("; "));
       if (saved.kind === "conflict") return fail("Settings kept changing elsewhere. Try again.");
@@ -412,7 +412,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const engineEmpty = all.some((f) => f.server.name === ENGINE_LOCAL_SERVER && !(f.result.reachable && f.result.models.length > 0));
     const found = engineEmpty ? all.filter((f) => f.server.name !== ENGINE_LOCAL_SERVER) : all;
     const only = found.length === 1 ? found[0]?.result : undefined;
-    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in General → Advanced → Model per role.");
+    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in General → Advanced → A model for each job.");
     const problem = localProblem(found, (r) =>
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."
@@ -543,7 +543,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       el.replaceChildren(...body);
     } else {
       const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in General → Advanced." });
-      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks"), h("div", { className: "card-body" }, body));
+      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "Connect a service"), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }
     el.dataset["screen"] = screen.kind;

@@ -1,11 +1,13 @@
-.endpoint + .endpoint { margin-top: var(--ds-space-5); }
-.running { list-style: none; color: var(--muted); font-size: var(--ds-text-small); padding: 0 0 11px; }
+main button[data-action="add-endpoint"] { padding: 0; }
+.endpoint .hint { overflow-wrap: anywhere; }
+.endpoint-details { margin-bottom: 14px; padding-left: 20px; }
+.running { list-style: none; color: var(--muted); font-size: var(--ds-text-small); padding: 11px 0; border-top: 1px solid var(--ds-line); }
 .running li { padding: 2px 0; }
 .who-now { margin: 0; padding: 0; list-style: none; }
-.who-now li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px var(--ds-space-4); min-height: 44px; padding: 8px 0; border-top: 1px solid var(--ds-line); }
+.who-now li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px var(--ds-space-4); min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line); }
 .who-now .who-v { font-size: var(--ds-text-ctl); color: var(--ds-text-2); overflow-wrap: anywhere; }
 .who-now .who-alarm { color: var(--error); font-weight: 600; }
-.who-log { list-style: none; margin: 0 0 11px; padding: 8px 0 0; border-top: 1px solid var(--ds-line); font-size: var(--ds-text-caption); max-height: 180px; overflow-y: auto; }
+.who-log { list-style: none; margin: 0 0 11px; font-size: var(--ds-text-caption); max-height: 180px; overflow-y: auto; }
 .who-log li { display: flex; gap: 12px; padding: 3px 0; }
 .who-log time { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .who-log .who-bad { color: var(--warn); }

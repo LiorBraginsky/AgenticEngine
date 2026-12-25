@@ -11,7 +11,7 @@ export interface Setting {
 const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
 
 export const SETTINGS = [
-  { id: "open-engine", name: "Open Engine", page: "general", words: "keyboard shortcut hotkey keys palette command window" },
+  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
   { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
@@ -35,12 +35,13 @@ export const SETTINGS = [
 
   { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
 
+  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
   { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
   { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
-  { id: "services", name: "Connected services", page: "models", words: "connect a service another provider account sign in subscription plan how engine thinks" },
-  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete disk space" },
-  { id: "api-keys", name: "API keys", page: "models", words: "key token password secret keychain" },
+  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
+  { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
 
   { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },
@@ -50,7 +51,7 @@ export const SETTINGS = [
   { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
-  { id: "task-mode", name: "How tasks work", page: "tasks", words: "manual auto bypass ask approve permission alone sandbox" },
+  { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
   { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },

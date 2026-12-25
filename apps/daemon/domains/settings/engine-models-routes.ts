@@ -27,7 +27,7 @@ const REMOVE_REFUSED = {
 } as const;
 
 export function engineModelsView(lib: EngineModelLibrary, s: EngineSettings) {
-  return { canDownload: lib.canDownload, inUse: [...engineModelsInUse(s)], server: ENGINE_SERVER.name, models: lib.catalogue(), states: lib.states() };
+  return { canDownload: lib.canDownload, inUse: [...engineModelsInUse(s)], server: ENGINE_SERVER.name, models: lib.catalogue(), states: lib.states(), usedBytes: lib.usedBytes() };
 }
 
 async function modelOf(req: Request, deps: EngineModelsDeps): Promise<{ ok: true; model: string } | { ok: false; res: Response }> {

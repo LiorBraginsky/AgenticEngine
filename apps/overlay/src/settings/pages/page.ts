@@ -26,6 +26,13 @@ export interface SettingsPage {
   mount?(host: HTMLElement, ctx: PageContext): PageHooks;
 }
 
+export function lead(text: string): HTMLElement {
+  const p = document.createElement("p");
+  p.className = "st-lead";
+  p.textContent = text;
+  return p;
+}
+
 export function panelRoot(id: string, label: string, className = "card"): HTMLElement {
   const root = document.createElement("section");
   root.id = id;

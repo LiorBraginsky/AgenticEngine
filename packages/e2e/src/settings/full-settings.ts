@@ -28,9 +28,9 @@ const PROACTIVE: ProactiveStatus = {
   silenced: [{ key: "reminder:plants", label: "Water the plants", why: "never" }],
   checks: [
     { id: "level", state: "clear", label: "Speaking first is allowed" },
-    { id: "quiet", state: "clear", label: "Outside quiet hours" },
-    { id: "muted", state: "blocked", label: "Not muted today" },
-    { id: "place", state: "unknown", label: "Headphones or a private place" },
+    { id: "quiet_hours", state: "clear", label: "Outside quiet hours" },
+    { id: "muted_today", state: "blocked", label: "Not muted for today" },
+    { id: "private_audio", state: "unknown", label: "Headphones on, or this place is marked private" },
   ],
 };
 
@@ -97,7 +97,7 @@ async function fillIn(e: Engine): Promise<Names> {
 const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
   ...view,
   keyEntry: true,
-  status: { ...view.status, keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
+  status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
 });
 
 export async function startFull(settings: Record<string, unknown> = {}): Promise<Engine> {
@@ -114,7 +114,7 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       "/settings/turns": turns(names),
       "/settings/usage": usage(names),
       "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 } } },
-      "/settings/engine-models": { ...own, canDownload: true, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
+      "/settings/engine-models": { ...own, canDownload: true, usedBytes: local?.bytes ?? 0, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
       "/settings/local-models": { reachable: true, models: ["house-mini"] },
       "/tasks": { mode: "manual", tasks: [] },
     };

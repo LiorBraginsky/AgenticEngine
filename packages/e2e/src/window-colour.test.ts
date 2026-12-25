@@ -122,7 +122,7 @@ async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: 
 
 const becomes = (at: Locator, colour: string): Promise<true> => waitFor(`the colour ${colour}`, async () => (await background(at)) === colour || undefined);
 
-const focused = (page: Page): Promise<string | null> => page.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.closest('label')?.textContent ?? null");
+const focused = (page: Page): Promise<string | null> => page.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.closest('label')?.textContent ?? document.activeElement.textContent");
 
 async function tabTo(page: Page, name: string): Promise<void> {
   for (let presses = 0; (await focused(page)) !== name; presses += 1) {
@@ -140,6 +140,8 @@ test("with the keyboard alone: a colour picked in Settings repaints the open pal
   await becomes(palette, CORAL_LIGHT);
   expect([await pressed("Coral"), await settings.getByRole("radio", { name: "Glass" }).isChecked()]).toEqual(["true", true]);
 
+  await tabTo(settings, "Mix your own");
+  await settings.keyboard.press("Space");
   for (const name of ["Colour 1, use arrow keys", "Intensity"]) {
     await tabTo(settings, name);
     await settings.keyboard.press("ArrowDown");
@@ -175,6 +177,7 @@ test("dragging a dot repaints Settings at every step, reaches every window as on
   const page = settings.locator("body");
   const today = { palette: await background(palette), page: await background(page) };
   const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
+  await settings.getByRole("button", { name: "Mix your own" }).click();
   await settings.locator(".wc-field").scrollIntoViewIfNeeded();
   const field = (await settings.locator(".wc-field").boundingBox())!;
   const middle = { x: field.x + field.width / 2, y: field.y + field.height / 2 };
@@ -204,6 +207,7 @@ test("a dot dragged slowly through the middle turns grey once and stays under th
   const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
   const main = settings.locator("#settings-main");
   const colour = async (): Promise<string> => (await dot.getAttribute("aria-valuetext"))!.split(",")[0]!;
+  await settings.getByRole("button", { name: "Mix your own" }).click();
   await settings.locator(".wc-field").scrollIntoViewIfNeeded();
   const field = (await settings.locator(".wc-field").boundingBox())!;
   const middle = { x: Math.round(field.x + field.width / 2), y: field.y + field.height / 2 };

@@ -250,10 +250,11 @@ test("presence offers only Orb and Voice only: no character picker (characters r
   expect(opts).toEqual(["orb", "voice-only"]);
 });
 
-test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
+test("keys can't be typed here (not macOS): a missing key shows its Terminal command with Copy; a present key does not", async () => {
   const { root: r, copied } = await loaded();
   const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
   expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
+  expect(r.querySelector('[data-action="change-key"], [name="key-GOOGLE_API_KEY"]')).toBeNull();
   google.querySelector("button")!.click();
   expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
   expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
@@ -323,6 +324,7 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk");
+  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=change-key]').click();
   const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
   expect(input.type).toBe("password");
   input.value = "AIza-test-key";
@@ -333,16 +335,11 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
   expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });
   expect(posts[0]!.auth).toBe("Bearer TOK");
-  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("✓ Saved");
+  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("API key in the Mac Keychain");
   expect(c.draft()!.voice.replyLanguage).toBe("uk");
   expect(root.textContent).not.toContain("AIza-test-key");
 });
 
-test("key entry off (not macOS): the keychain-set command is shown instead of an input", async () => {
-  const { root: r } = await loaded();
-  expect(r.querySelector('[name="key-GOOGLE_API_KEY"]')).toBeNull();
-  expect(r.textContent).toContain("keychain-set google");
-});
 
 test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
   let server = sampleView();

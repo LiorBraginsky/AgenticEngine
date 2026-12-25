@@ -17,7 +17,7 @@ answers the next turn without a restart. Reset asks before it erases anything.
 ## How to get to it (user POV)
 
 - Tray → Settings…, or ⌘, while the palette is open. The pages are General, Look, Voice, Models, Connectors, Memory, Tasks, Usage; Advanced opens from a row on General. ⌘F finds any setting by name.
-- General → Advanced → the brain row → the model field. Type a name, then leave the field: it saves.
+- General → Advanced → the Conversation row → the model field. Type a name, then leave the field: it saves.
 - General → `Reset Engine…` → `Erase and restart`.
 
 ## Driving it with verify.ts
@@ -30,8 +30,8 @@ Steps:
 
 - **Change and read back (`F4.change`, `F4.bad-save`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F4`.
-  - It sets `select[name="pill-position"]` to `bottom-left` on the Look page.
-  - Observe: `settings.json` and `GET /settings` both have `appearance.pill.position = "bottom-left"`. After a reload, the select shows `bottom-left`.
+  - It clicks the dashed spot `Bottom left` in the preview on the Look page.
+  - Observe: `settings.json` and `GET /settings` both have `appearance.pill.position = "bottom-left"`. After a reload, the spot `Bottom left` is the pressed one.
   - It then sends `PUT /settings {"agent":"nope"}`. Observe: 400, and `settings.json` is byte for byte the same.
   - Evidence: `F4/1-look-before.png`, `F4/2-look-after-reopen.png`, `F4/bad-put.json`, `F4/data-settings.json`.
 - **Ad hoc on the launched instance.** Run `bun packages/e2e/src/verify/verify.ts api GET /settings` or `bun packages/e2e/src/verify/verify.ts api PUT /settings '<full settings json>'`. The output is saved in `manual/`.

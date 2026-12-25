@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,10 +119,7 @@ test("the Settings window's autosave keeps its edit and a write that lands betwe
   const noTimers: Timers = { set: () => 0, clear: () => undefined };
   const c = createSettingsController({ api: w.api, voice: voiceLive(w.api), root, timers: noTimers });
   await c.load();
-  const select = root.querySelector<HTMLSelectElement>('[name="replyLanguage"]');
-  if (!select) throw new Error("no reply language field");
-  select.value = "uk";
-  select.dispatchEvent(new window.Event("change") as unknown as Event);
+  listOn(root, "replyLanguage").pick("Ukrainian");
   await c.flush();
   expect(w.statuses).toEqual([412, 200]);
   expect(stored().voice.replyLanguage).toBe("uk");

@@ -26,8 +26,8 @@ run locally, but are slower and less natural.
 
 ## Decision
 
-1. **Open voice session.** One action (hotkey, click on the presence, or an armed proactive
-   trigger) opens a conversation that stays open: the user talks, the Engine answers aloud, either
+1. **Open voice session.** One action (hotkey, click on the presence, an armed proactive
+   trigger, or "Tell me" on a finished task's card, only while voice is on in Settings) opens a conversation that stays open: the user talks, the Engine answers aloud, either
    side can continue, and the user can interrupt at any time. It ends on "bye", a click, or
    silence timeout. No hold-to-talk per turn.
 2. **Hybrid architecture.** A realtime voice front (role `voice`) handles listening, turn-taking,

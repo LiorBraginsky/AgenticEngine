@@ -96,3 +96,13 @@ test("a turns.log that cannot be moved aside breaks neither the start nor a turn
   expect(lines).toHaveLength(100);
   expect(readFileSync(join(d, "logs", "turns.log"), "utf8").trim().split("\n")).toHaveLength(101);
 });
+
+test("how a reply played goes to turns.log as counters, and does not push the turns out of recent()", () => {
+  const d = tmp();
+  const t = new TurnTrace({ dataDir: d, log: () => undefined });
+  t.record({ kind: "routed", to: "claude-code" });
+  const played = { kind: "played", ms: 4000, gaps: 1, gapMs: 300, stalls: 2, stallMs: 180, pageLateMs: 12, sampleRate: 48_000, mic: true } as const;
+  t.record(played);
+  expect(t.recent().map((e) => e.kind)).toEqual(["routed"]);
+  expect(JSON.parse(readFileSync(join(d, "logs", "turns.log"), "utf8").trim().split("\n")[1]!)).toMatchObject(played);
+});

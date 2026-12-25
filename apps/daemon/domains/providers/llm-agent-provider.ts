@@ -10,6 +10,7 @@ import type {
   ProviderSessionState,
   SessionMessage,
 } from "./provider.js";
+import { inTurns, takeUnanswered } from "./in-turns.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -315,15 +316,15 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
+      const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown ? "" : inbound.text ?? "", connectorBudget.remaining())
+          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown || inbound.trigger !== "user" ? "" : inbound.text ?? "", connectorBudget.remaining())
           : undefined;
       if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       connectorTurn = connectorPort
@@ -362,9 +363,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const asked = spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content;
+      const past = inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m)));
+      const asked = takeUnanswered(past, spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content);
       const ahead = new ReadAhead(await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
-      const convo: ModelMessage[] = [...conversation.map((m) => ({ role: m.role, content: m.role === "assistant" ? (enginePort?.withoutMarks?.(m.content) ?? m.content) : m.content })), ahead.question];
+      const convo: ModelMessage[] = [...past, ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");

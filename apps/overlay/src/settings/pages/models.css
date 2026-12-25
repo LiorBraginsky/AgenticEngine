@@ -59,3 +59,4 @@
 .st-shell .ml-name { font-weight: 400; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters button.ml-chip { height: 28px; padding: 0 12px; border-radius: 14px; }
+.st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }

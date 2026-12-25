@@ -20,3 +20,7 @@ export function speakerFor(lang: SpokenLang, talk: Talk, worker: VoiceWorker): {
   const like = voiceOf(lang, talk);
   return cloud === undefined ? { lang: like, model: talk.tts?.[like] } : { lang, model: cloud };
 }
+
+export function voicesAhead(lang: SpokenLang, talk: Talk, worker: VoiceWorker | undefined): SpokenLang[] {
+  return worker?.speaksWith?.(lang) === undefined ? [voiceOf(lang, talk)] : [];
+}

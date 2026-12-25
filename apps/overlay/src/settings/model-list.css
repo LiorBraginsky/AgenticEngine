@@ -24,7 +24,6 @@
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); font: 400 var(--ds-text-small)/1 var(--ds-font);
 }
 .ml-filters button.ml-chip[aria-pressed="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
-div.ml-filters select, #quick-setup-root .ml-filters select { width: auto; max-width: 100px; margin: 0; padding: 0 6px; font-size: var(--ds-text-small); }
-div.ml-filters select:first-of-type, #quick-setup-root .ml-filters select:first-of-type { margin-left: auto; }
+.ml-chip + .st-list { margin-left: auto; }
 #quick-setup-root .ml-pick { padding: 7px 0; }
 #quick-setup-root .ml-pick input[type="search"] { margin: 0; }

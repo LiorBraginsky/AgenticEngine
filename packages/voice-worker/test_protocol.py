@@ -561,6 +561,12 @@ class PokkaTest(unittest.TestCase):
         self.assertLess(short, 200)
         self.assertEqual(long, 300)
 
+    def test_a_long_text_full_of_signs_is_not_cut_before_its_last_word(self) -> None:
+        p = self.pokka({})
+        address = "Write to me at www.example.com/a/b or a.b@x.io, or to a.b@y.io."
+        list(p.stream(address, "en"))
+        self.assertGreater(p.made[0][1]["max_steps"], 156)
+
     def test_numbers_get_the_time_they_need_aloud(self) -> None:
         seconds = self.vw.spoken_seconds
         self.assertGreater(seconds("1998"), 1.6)
@@ -570,6 +576,8 @@ class PokkaTest(unittest.TestCase):
     def test_a_normal_phrase_fits_the_same_rule_in_every_language(self) -> None:
         measured = {
             "Зупинився, більше нічого не натискаю.": 3.17,
+            "Наприклад: молоко, хліб, яйця.": 3.1,
+            "Коли будете готові, скажіть, що додати.": 3.01,
             "Ich habe angehalten und drücke nichts mehr.": 2.84,
             "Saya berhenti dan tidak menekan apa pun lagi.": 3.68,
             "Jag har stannat och trycker inte på något mer.": 3.08,

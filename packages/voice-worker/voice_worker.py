@@ -766,7 +766,7 @@ class Pokka(ReadyVoices):
         tokens = len(self.model.frontend.encode(lang, text))
         limit_s = spoken_seconds(text)
         if tokens > self.SHORT_TOKENS:
-            steps = min(300, math.ceil(1.2 * limit_s * self.STEPS_PER_S) + 25)
+            steps = min(300, math.ceil(1.45 * limit_s * self.STEPS_PER_S) + 25)
             yield from self.model.stream(text, lang=lang, voice=self.voice, max_steps=steps)
             return
         steps = math.ceil(limit_s * self.STEPS_PER_S) + 40

@@ -33,20 +33,6 @@ function find(said: readonly Word[], target: string): [from: number, to: number]
   return undefined;
 }
 
-export function saidWords(message: string, quote: string): boolean {
-  return letters(quote) !== "" && find(words(message), letters(quote)) !== undefined;
-}
-
-export function sameWords(a: string, b: string): boolean {
-  return letters(a) === letters(b);
-}
-
-export function sharedWords(text: string, other: string): { shared: number; total: number } {
-  const theirs = new Set(words(other).map((w) => w.key));
-  const own = words(text);
-  return { shared: own.filter((w) => theirs.has(w.key)).length, total: own.length };
-}
-
 export function personWords(message: string, quote: string): string | undefined {
   const said = words(message);
   const at = letters(quote) === "" ? undefined : find(said, letters(quote));

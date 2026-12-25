@@ -64,7 +64,7 @@ export function createMemoryStep(): MemoryStep {
         control.name = `memory-${key}`;
         return row({ label, sub: hint, control });
       });
-      body.append(title, text, group({ foot: "With both off, your conversation is still kept, and “remember this” still works." }, rows));
+      body.append(title, text, group({ foot: "With both off, your conversation is still kept, but Engine saves no facts, even if you ask." }, rows));
     },
     confirm(): void {
       picked = { ...picked, confirmed: true };

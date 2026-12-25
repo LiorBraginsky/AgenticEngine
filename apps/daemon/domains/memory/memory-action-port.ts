@@ -34,7 +34,7 @@ export interface SearchHit {
 export type MemoryActionResult =
   | { ok: true; action: "forget" | "remember" | "reassert"; factId?: string; message: string }
   | { ok: true; action: "search"; results: SearchHit[] }
-  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "not_asked"; message: string };
+  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "switched_off"; message: string };
 
 type WriteActionResult = Exclude<MemoryActionResult, { action: "search" }>;
 
@@ -94,15 +94,14 @@ export class MemoryActionPort {
       }));
   }
 
-  refuseUnasked(ctx: MemoryActionTurnContext): MemoryActionResult {
+  refuseSwitchedOff(ctx: MemoryActionTurnContext): MemoryActionResult {
     return this.allOrNothing("rejected_by_scan", () =>
       this.audit(ctx, "remember", "", {
         ok: false,
-        code: "not_asked",
+        code: "switched_off",
         message:
-          "NOT saved. The user turned automatic memory off, so a fact is saved only with their own words that ask for it. " +
-          "If they did ask, in their latest message or the one before, call this again and copy only the asking words, exactly as written, into `request`; if that fails too, tell them it was not saved. " +
-          "If they only mentioned it, just answer their message and say nothing about saving or remembering.",
+          "NOT saved. The user turned remembering facts off in Settings, so nothing is saved, also when they ask for it. Do not try again. " +
+          "If they asked, say that remembering facts is off and that they can turn it on in Settings, on the Memory page. If they only mentioned it, just answer their message and say nothing about remembering.",
       }));
   }
 

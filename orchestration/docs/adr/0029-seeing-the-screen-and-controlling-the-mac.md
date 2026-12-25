@@ -37,7 +37,8 @@ hold text written to mislead the model.
    conversation. It ends when the conversation closes, on Stop, or after five minutes without actions;
    the program is stopped with it. Background tasks cannot use control.
 8. **A spoken yes** is understood by the model in any language. Turning control on, and anything that
-   sends, pays or deletes, needs the button every time.
+   sends, pays or deletes, needs the button every time. So does Enter, except in an app's own search
+   or address field.
 9. **Closed apps.** Password apps are never read. Control is also closed to System Settings, terminals,
    code editors, automation apps and Engine itself. The list is code, not a setting.
 

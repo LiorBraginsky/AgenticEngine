@@ -175,7 +175,7 @@
       "orchestration/docs/adr/0026-tasks-saved-steps-policy-permissions.md": 76,
       "orchestration/docs/adr/0027-commands-run-in-a-sandbox.md": 66,
       "orchestration/docs/adr/0028-period-records-switches-and-rules.md": 52,
-      "orchestration/docs/adr/0029-seeing-the-screen-and-controlling-the-mac.md": 52,
+      "orchestration/docs/adr/0029-seeing-the-screen-and-controlling-the-mac.md": 53,
       "orchestration/docs/adr/README.md": 24,
       "packages/voice-worker/README.md": 119
     }

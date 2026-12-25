@@ -7,9 +7,12 @@ import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
+export const MIC_OFF_SHOWN_MS = 5000;
+
 export interface CompanionViewOptions {
   onOrbClick(): void;
   onOrbDoubleClick?(): void;
+  onMicOn?(): void;
   onMenu?(): void;
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   onBubble?(shown: boolean): void;
@@ -46,7 +49,13 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   words.className = "cp-words";
   clip.appendChild(words);
   bubble.appendChild(clip);
-  const micOff = icon("micOff", 18);
+  const micOff = document.createElement("button");
+  micOff.type = "button";
+  micOff.className = "cp-mic-off";
+  micOff.setAttribute("aria-label", "Unmute microphone");
+  micOff.title = "Unmute microphone";
+  micOff.appendChild(icon("micOff", 18));
+  micOff.addEventListener("click", () => opts.onMicOn?.());
 
   el.append(orb, bubble);
   host.appendChild(el);
@@ -86,15 +95,17 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   let detail: string | undefined;
   let tucked = false;
   let shown = false;
+  let micOffTimer: unknown;
+  let micOffOver = false;
   let wordsOn = true;
 
   const render = (): void => {
     el.dataset["state"] = state;
-    const text = tucked ? "" : bubbleText(state, detail, captions, wordsOn);
+    const text = tucked || (state === "muted" && micOffOver) ? "" : bubbleText(state, detail, captions, wordsOn);
     const next = text !== "";
     words.textContent = text;
     bubble.dataset["kind"] = state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
-    if (state === "muted") bubble.appendChild(micOff);
+    if (state === "muted" && next) bubble.appendChild(micOff);
     else micOff.remove();
     const last = captions.lines.at(-1);
     if (next && last?.live === true) bubble.setAttribute("aria-busy", "true");
@@ -114,6 +125,18 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       return shown;
     },
     setState(next, d) {
+      if ((next === "muted") !== (state === "muted")) {
+        if (micOffTimer !== undefined) timers.clear(micOffTimer);
+        micOffTimer = undefined;
+        micOffOver = false;
+        if (next === "muted") {
+          micOffTimer = timers.set(() => {
+            micOffTimer = undefined;
+            micOffOver = true;
+            render();
+          }, MIC_OFF_SHOWN_MS);
+        }
+      }
       state = next;
       detail = d;
       captions = reduceCaptions(captions, { type: "state", state: next });

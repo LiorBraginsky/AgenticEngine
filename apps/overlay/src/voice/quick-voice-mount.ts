@@ -114,6 +114,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     onOrbClick: () => cstep({ type: "orb-click" }),
     onOrbDoubleClick: () => cstep({ type: "orb-double-click" }),
     onMenu: () => openMenu(),
+    onMicOn: () => { if (opts.voice()?.active === true) setMic(false); },
     onBubble: (shown) => {
       queue(async () => {
         if (cmode !== "shown" && cmode !== "closing") return;

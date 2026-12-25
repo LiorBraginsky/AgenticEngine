@@ -31,6 +31,7 @@ export interface DropdownOptions<T extends string = string> {
   size?: "regular" | "small";
   disabled?: boolean;
   onChange: (value: T) => void;
+  onClose?: () => void;
 }
 
 export interface Dropdown<T extends string = string> {
@@ -59,6 +60,9 @@ function set(node: HTMLElement, attrs: Record<string, string | null>): void {
 }
 
 let uid = 0;
+
+export const controlOf = (node: Element | null): Element | null => node?.closest(".dd")?.querySelector(".dd-trigger") ?? node;
+export const hasOpenList = (page: Element): boolean => page.querySelector(".dd-panel[data-open]") !== null;
 
 export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T> {
   const id = `dd-${++uid}`;
@@ -109,6 +113,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
       typed = "";
       press = null;
       arrange();
+      opts.onClose?.();
     },
     onReturn: () => {
       press = null;

@@ -98,7 +98,7 @@ handles are:
 - the palette input, by placeholder `Ask Engine anything…`;
 - the mic, `#voice-toggle` with `data-voice`;
 - the voice surface, `#companion`;
-- Settings tabs, by name in `#settings-sidebar`, and fields by `select[name=…]` / `input[name=…]`;
+- Settings tabs, by name in `#settings-sidebar`, and fields by `button[name=…]` (a list) / `input[name=…]`;
 - the widget card, `.proactive-card`.
 
 Shell events (`panel-shown`, `voice-hotkey`) are delivered the way the Tauri shell sends them,

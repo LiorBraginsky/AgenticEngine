@@ -3,4 +3,4 @@ export {
   type ButtonKind, type ButtonOptions, type FieldOptions, type GroupOptions, type IconName, type RowOptions, type Segment, type Segments,
   type Sidebar, type SidebarItem, type SidebarOptions, type StatusKind, type SwitchOptions, type Theme,
 } from "./ds.js";
-export { dropdown, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
+export { controlOf, dropdown, hasOpenList, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";

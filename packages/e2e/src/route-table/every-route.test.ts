@@ -52,6 +52,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.key": { path: "/settings/key", body: { provider: "no-such-provider", value: "x" } },
   "settings.voice-models": { path: "/settings/voice-models" },
   "settings.voice-models-download": { path: "/settings/voice-models/download", body: { model: "no-such-model" } },
+  "settings.voice-models-stop": { path: "/settings/voice-models/stop", body: { model: "no-such-model" } },
   "settings.voice-models-remove": { path: "/settings/voice-models/remove", body: { model: "no-such-model" } },
   "settings.local-models": { path: "/settings/local-models?endpoint=no-such-endpoint" },
   "settings.remote-models": { path: "/settings/remote-models?endpoint=no-such-endpoint" },

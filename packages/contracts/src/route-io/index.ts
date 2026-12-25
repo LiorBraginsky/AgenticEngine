@@ -133,6 +133,7 @@ export interface RouteTypes {
   "settings.key": { request: KeyRequest; reply: SettingsView };
   "settings.voice-models": { request: undefined; reply: VoiceModelsView };
   "settings.voice-models-download": { request: VoiceModelRequest; reply: VoiceModelsView };
+  "settings.voice-models-stop": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.voice-models-remove": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
   "settings.remote-models": { request: LocalModelsQuery; reply: RemoteModelsReply };
@@ -214,6 +215,7 @@ export const ROUTE_IO = Object.freeze({
   "settings.key": settings({ "2xx": SettingsViewReply }, "json"),
   "settings.voice-models": settings({ "2xx": VoiceModelsReply }),
   "settings.voice-models-download": settings({ "2xx": VoiceModelsReply }, "json"),
+  "settings.voice-models-stop": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.voice-models-remove": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.local-models": settings({ "2xx": unchecked }, "query"),
   "settings.remote-models": settings({ "2xx": unchecked }, "query"),

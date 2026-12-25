@@ -5,7 +5,7 @@ import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createS
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -233,7 +233,12 @@ export function startDaemon(
     usage: (from: number) => ledger.usage(from),
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
-    retryVoice: (model: string) => voiceHub.retryFallback(model, voiceModels.settled()),
+    retryVoice: (model: string) => {
+      const retried = voiceHub.retryFallback(model, voiceModels.settled());
+      const needed = [...voiceModelsNeeded(settingsStore.get()), ...voiceModels.helpers().map((h) => h.id)];
+      if (!retried && needed.includes(model)) voiceHub.warmAfter(voiceModels.settled());
+      return retried;
+    },
     tokenStore,
     keyStatus: opts.keyStatus ?? keychainStatus,
     bootLayer,
@@ -252,6 +257,7 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
@@ -278,10 +284,12 @@ export function startDaemon(
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
-    const chosen = newlyChosenModels(next, prev);
+    const turnedOn = next.voice.enabled && !prev.voice.enabled;
+    const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {
       for (const id of chosen) voiceModels.request(id);
       console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
+      voiceHub.warmAfter(voiceModels.settled());
     }
     const changed = relayerSettings(next, prev, baseEnv, env);
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
@@ -377,12 +385,14 @@ export function startDaemon(
     speakFirst.stop();
     voiceHub.stop();
     modelServer.stop();
+    const downloadsDone = voiceModels.close();
     replyTap.clear();
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
     await tasksDone;
+    await downloadsDone;
     ritualStore.close();
   };
   return server;

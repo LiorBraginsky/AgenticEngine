@@ -12,19 +12,30 @@ const REPLACE_STATED_CHANGE =
   'When the user states a changed value for a fact you can see in this turn\'s list (for example a new favourite colour), replace that fact by targeting its number — do NOT record a near-duplicate new fact for the same thing. ' +
   'A change the user simply states in passing is also captured automatically; do not tell the user to go update, change, or fix old information themselves in the Memory window (the History page). ';
 
-const NEVER_CLAIM_A_SAVE =
-  'Automatic memory is OFF: what the user mentions in passing is NOT saved, by you or by anything else. ' +
-  'Never say or imply that you saved, noted, or will remember something you did not save. ';
+export type AutomaticFacts = "on" | "off" | null;
 
-const NOTHING_IS_SAVED =
-  NEVER_CLAIM_A_SAVE +
+const NEVER_CLAIM_A_SAVE = 'Never say or imply that you saved, noted, or will remember something you did not save. ';
+
+const MENTIONS_ARE_NOT_SAVED = 'Automatic memory is OFF: what the user mentions in passing is NOT saved, by you or by anything else. ' + NEVER_CLAIM_A_SAVE;
+
+const CANNOT_SAVE =
+  MENTIONS_ARE_NOT_SAVED +
   'If the user asks you to remember something, say honestly that you cannot save it. ' +
   'If they correct something you remember, say that they can change it on the History page. ';
 
 const SAVE_ONLY_WHEN_ASKED =
-  NEVER_CLAIM_A_SAVE +
+  MENTIONS_ARE_NOT_SAVED +
   'Save or change a fact ONLY when the user asks you to remember or change it, or agrees to your offer. Otherwise just answer, and do not mention memory. ' +
   'When they do ask and the fact is in this turn\'s list, replace it by targeting its number — do NOT record a near-duplicate new fact for the same thing. ';
+
+const FACTS_SWITCHED_OFF =
+  'The user turned remembering facts OFF in Settings: nothing new about them is saved, by you or by anything else, also when they ask for it. ' +
+  NEVER_CLAIM_A_SAVE +
+  'If the user asks you to remember or change a fact, say that remembering facts is off and that they can turn it on in Settings, on the Memory page. Do not save it as a rule or a commitment instead. ' +
+  'Otherwise just answer, and do not mention memory. ';
+
+const TOOLS_TO_ACT = 'you have tools to forget a remembered fact and to remember a new one. ';
+const TOOL_TO_FORGET = 'you have a tool to forget a remembered fact, and none to save or change one. ';
 
 export const MEMORY_SELF_CONCEPT =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
@@ -73,7 +84,7 @@ export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'do NOT claim you are stateless or that you cannot remember anything. ' +
   'When the user asks about themselves, FIRST check the remembered facts; if the answer is there, USE it and answer confidently. ' +
   'NEVER say you do not have, do not know, or cannot find information that appears in a remembered fact. ' +
-  'You CAN act on your own memory during this conversation: you have tools to forget a remembered fact and to remember a new one. ' +
+  'You CAN act on your own memory during this conversation: ' + TOOLS_TO_ACT +
   'You can only forget or replace facts shown to you THIS turn in the numbered remembered list — never anything outside that list. ' +
   'If the user asks you to forget something that is not in this turn\'s list, say so honestly and point them to the Memory window (the History page); do NOT pretend to have forgotten it. ' +
   'You can NEVER forget or change a fact the user pinned or edited themselves — only the user can remove those, via the Memory window (the History page); if asked, refuse honestly and name that surface. ' +
@@ -104,9 +115,11 @@ export const MEMORY_SEARCH_ADDENDUM =
 export const COMPOSED_SYSTEM_PROMPT_WITH_ACTIONS_AND_SEARCH =
   `${BASE_SYSTEM_PROMPT}\n\n${MEMORY_SELF_CONCEPT_WITH_ACTIONS} ${MEMORY_SEARCH_ADDENDUM}`;
 
-export function composeSystemPrompt(actionsPresent: boolean, searchPresent = false, automaticFacts = true): string {
+export function composeSystemPrompt(actionsPresent: boolean, searchPresent = false, automaticFacts: AutomaticFacts = "on"): string {
   const prompt = composed(actionsPresent, searchPresent);
-  return automaticFacts ? prompt : prompt.replace(CHANGE_SAVED_FOR_YOU, NOTHING_IS_SAVED).replace(REPLACE_STATED_CHANGE, SAVE_ONLY_WHEN_ASKED);
+  if (automaticFacts === "on") return prompt;
+  if (automaticFacts === null) return prompt.replace(CHANGE_SAVED_FOR_YOU, CANNOT_SAVE).replace(REPLACE_STATED_CHANGE, SAVE_ONLY_WHEN_ASKED);
+  return prompt.replace(CHANGE_SAVED_FOR_YOU, FACTS_SWITCHED_OFF).replace(REPLACE_STATED_CHANGE, FACTS_SWITCHED_OFF).replace(TOOLS_TO_ACT, TOOL_TO_FORGET);
 }
 
 function composed(actionsPresent: boolean, searchPresent: boolean): string {

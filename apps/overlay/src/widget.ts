@@ -15,7 +15,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
-import { allowsMore, stopRow, stopWork } from "./conversation/go-on.js";
+import { allowsMore, showStop } from "./conversation/go-on.js";
 import { EV_CANCEL, EV_CARD_ALLOWED, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_VOICE_FALLBACK, EV_WIDGET_MOVED, WIDGET_LABEL } from "./widgets/events.js";
 import { createFallbackCard } from "./voice/fallback.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
@@ -288,7 +288,7 @@ background(listen<{ prompt?: unknown; goesOn?: unknown }>(EV_SHOW_LOADER, (event
   finishOnboardingIfOpen();
   render("loader", () => {
     conversation.requestSent(event.payload?.prompt);
-    content.replaceChildren(...(event.payload?.goesOn === true ? [stopRow(() => background(connectorsDeps().then(stopWork), "widget"))] : []));
+    background(showStop(content, event.payload?.goesOn === true, connectorsDeps, resizeToContent), "widget");
     presenceEvent({ type: "request-sent" });
   });
 }), "widget");

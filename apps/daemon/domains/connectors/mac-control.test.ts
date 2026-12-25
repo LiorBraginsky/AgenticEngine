@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CatalogEntry, buildCatalogConnector, catalogView, macControlEntry } from "./catalog.js";
 import { ConnectorTurn } from "./connector-plane.js";
 import { resolveSpokenApproval } from "./answers.js";
+import { connectorsRoutes } from "./http-routes.js";
 import { ConnectorManager } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";
 import { ConnectorStore } from "./store.js";
@@ -189,4 +190,106 @@ test("Always allow for ordinary presses does not cover the ones that cannot be t
 test("a background task can neither see nor use it", async () => {
   const tasks = new TaskConnectors(store, manager);
   expect(await tasks.list(new AbortController().signal)).toEqual([]);
+});
+
+const only = (): { id: string; instance: string | undefined } => ({ id: store.list()[0]!.id, instance: store.instanceOf(store.list()[0]!.id) });
+
+test("steps the model asked for at once run one after another, and Stop ends the ones that wait", async () => {
+  const { id, instance } = only();
+  const { work } = manager.approvals;
+  work.allow("t", id, instance);
+  const { call } = await open();
+  const first = call("press", NEXT);
+  const stopped = first.then(() => work.end());
+  const second = call("type_text", { ...NEXT, text: "hi" });
+  expect(await first).toContain("Pressed");
+  await stopped;
+  expect(await second).toContain("said something new");
+  expect(calls()).toEqual(["press"]);
+  expect(manager.status(id).status).not.toBe("ready");
+  expect(await (await open()).call("press", NEXT)).toContain("needs_approval");
+});
+
+test("without a permission windows are read only for what the user asked, not after outside text", async () => {
+  const unasked = await ConnectorTurn.open(manager, { threadId: "t", asked: false });
+  const read = unasked.tools.find((t) => t.name.endsWith("__read_window"))!.name;
+  expect(await unasked.dispatch(read, {})).toContain("Nothing was read");
+  const { turn, call } = await open();
+  expect(await call("list_windows", {})).toContain("Pressed");
+  expect(await call("read_window", {})).toContain("Pressed");
+  turn.sawOutsideText();
+  expect(await call("read_window", {})).toContain("Nothing was read");
+  manager.approvals.work.allow("t", only().id, only().instance);
+  expect(await call("read_window", {})).toContain("Pressed");
+  expect(calls()).toEqual(["list_windows", "read_window", "read_window"]);
+});
+
+test("the screen shows that Engine acts also while it only reads", async () => {
+  const states: string[] = [];
+  manager.approvals.work.onChange = (state) => states.push(state);
+  await (await open()).call("read_window", {});
+  expect(states).toEqual(["acting", "off"]);
+});
+
+test("what cannot be taken back asks whatever the user chose for the tool in Settings", async () => {
+  store.update(only().id, { tools: { press_final: "auto" } });
+  const { call } = await open();
+  expect(await call("press_final", SEND)).toContain("needs_approval");
+  expect(calls()).toEqual([]);
+});
+
+test("a yes that is still being understood when the user presses Stop allows nothing", async () => {
+  const { turn, call } = await open();
+  await call("press", NEXT);
+  turn.settleApproval(await turn.showApp());
+  const answered = await resolveSpokenApproval(manager.approvals, "t", "yes", () => {
+    manager.approvals.work.end();
+    return yes();
+  });
+  expect(answered).toMatchObject({ kind: "declined" });
+  expect(calls()).toEqual([]);
+  expect(manager.approvals.work.active).toBe(false);
+});
+
+const startAnew = (command: string): ConnectorManager => {
+  const entry = CatalogEntry.parse(macControlEntry(command)[0]);
+  return new ConnectorManager({ store, port: () => 7777, catalog: [entry], now: () => clock });
+};
+
+test("when the app was moved, control starts from its new place; another program of that name is not touched", async () => {
+  const commandNow = (): unknown => store.list().map((r) => (r.transport.type === "stdio" ? r.transport.command : undefined))[0];
+  await startAnew("/Applications/Engine.app/other").closeAll();
+  expect(commandNow()).toBe(join(dir, "mac-control"));
+  await startAnew("/Applications/Engine.app/mac-control").closeAll();
+  expect(commandNow()).toBe("/Applications/Engine.app/mac-control");
+});
+
+test("control that does not start stays off, so it is offered again", async () => {
+  store.update(only().id, { enabled: false });
+  const broken = startAnew(join(dir, "gone", "mac-control"));
+  const run = await broken.approvals.run({ threadId: "t", connectorId: "engine", connectorInstance: undefined, toolName: "mac-control", arguments: {}, kind: "turn_on" }, 5_000);
+  expect(run).toMatchObject({ ok: false });
+  expect(store.list()[0]!.enabled).toBe(false);
+  expect(broken.approvals.offers()).toHaveLength(1);
+  await broken.closeAll();
+});
+
+test("over HTTP: the overlay can ask whether Engine controls the Mac, and Always allow is refused for a whole piece of work", async () => {
+  const appsCall = connectorsRoutes({ store, manager, openLink: () => Promise.resolve(false) }).routes["connectors.apps-call"];
+  if (typeof appsCall !== "function") throw new Error("the route takes a request");
+  const post = async (tool_name: string, args: object): Promise<{ status: number; body: string }> => {
+    const url = new URL("http://127.0.0.1:7777/connectors/apps/call");
+    const req = new Request(url.href, { method: "POST", body: JSON.stringify({ connector_id: "engine", tool_name, arguments: args }) });
+    const res = await appsCall(req, { url, params: {} });
+    return { status: res.status, body: await res.text() };
+  };
+  expect((await post("work_state", {})).body).toContain('"off"');
+  const { turn, call } = await open();
+  await call("press", NEXT);
+  expect((await post("approve_always", { approval_id: turn.pendingApproval!.id })).status).toBe(403);
+  expect(calls()).toEqual([]);
+  manager.approvals.work.allow("t", only().id, only().instance);
+  expect((await post("work_state", {})).body).toContain('"on"');
+  await post("stop_control", {});
+  expect((await post("work_state", {})).body).toContain('"off"');
 });

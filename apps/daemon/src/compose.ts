@@ -392,6 +392,7 @@ export function startDaemon(
       trace,
       providerModel,
       conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
+      conversationOver: () => voiceMoment("over"),
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),

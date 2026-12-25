@@ -229,6 +229,9 @@ export class ConnectorManager implements ConnectorToolPort {
     this.pendingOAuth = new PendingOAuthFlows(this.now);
     this.catalog = opts.catalog ?? CATALOG;
     this.approvals = new ConnectorGate({ store: this.store, connectors: this, catalog: this.catalog, now: this.now });
+    this.approvals.work.onEnd = (ids) => {
+      if (!this.closed) for (const id of ids) background(this.disconnect(id, { keepOAuthFlows: true }), "connectors");
+    };
   }
 
   get redirectUrl(): string {

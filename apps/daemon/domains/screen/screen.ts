@@ -42,6 +42,7 @@ const TROUBLE: Record<Trouble, string> = {
   no_permission:
     "macOS does not let Engine see windows yet. Nothing was read. Tell the user in one or two sentences: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then ask again.",
   no_window: "There is no window in front to look at. Say that briefly.",
+  closed: "This app holds passwords, so Engine never reads its windows. Nothing was read. Say that briefly.",
   stale: "The window could not be read. Say that briefly.",
   bad_request: "The window could not be read. Say that briefly.",
   helper_failed: "The window could not be read: it did not answer in time. Say that briefly and offer to try again.",
@@ -97,6 +98,7 @@ class ScreenPointer implements Screen {
       this.seen = undefined;
       this.lost?.();
     };
+    eyes.onLost = () => void (this.glowing = "off");
   }
 
   readonly tools: EngineToolPort = {
@@ -107,7 +109,7 @@ class ScreenPointer implements Screen {
     readAhead: (turn) => this.readAhead(turn),
     finishReply: (raw, turn) => {
       const { text, blocks } = takeMarks(raw);
-      if (blocks.length === 0 && this.aheadIn.has(turn)) this.watch(false);
+      if (this.aheadIn.has(turn)) this.watch(blocks.length > 0);
       const aloud = turn.clientSessionId !== undefined && this.spoken(turn.clientSessionId);
       if (!aloud && this.lookedIn.has(turn) && this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE))) this.clearIn(LINGER_AFTER_TEXT_MS);
       return text;
@@ -129,6 +131,7 @@ class ScreenPointer implements Screen {
   }
 
   conversationOver(): void {
+    this.clearIn(0);
     this.watch(false);
   }
 
@@ -168,9 +171,9 @@ class ScreenPointer implements Screen {
     if (this.watchTimer === undefined || !turn.said || turn.untrustedSeen) return undefined;
     const look = prepared && this.now() - prepared.at < AHEAD_FRESH_MS ? prepared.look : this.eyes.look(true);
     const looked = await inTime(look, AHEAD_WAIT_MS);
+    if (looked === undefined) this.watch(false);
     if (!looked?.ok || this.watchTimer === undefined) return undefined;
-    this.keep();
-    this.watch(true);
+    if (this.timer !== undefined) this.clearIn(0);
     this.aheadIn.add(turn);
     return [this.told(looked.seen, turn), HOW_TO_POINT, READ_AHEAD].join("\n");
   }

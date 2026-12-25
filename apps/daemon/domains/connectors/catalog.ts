@@ -121,7 +121,7 @@ export function macControlEntry(program: string | undefined): unknown[] {
       transport: { type: "stdio", command: program, args: [], display: { command: "mac-control (built in)", args: [] } },
       params: [],
       auth: { type: "none" },
-      docs_url: "https://github.com/LiorBraginsky/AgenticEngine",
+      docs_url: "https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac",
       whole_work: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it sends, pays or deletes." },
       offer: {
         ask: "Turn on Control this Mac?",

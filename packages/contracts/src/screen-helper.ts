@@ -24,7 +24,7 @@ export const ScreenSeen = z.object({
 });
 export type ScreenSeen = z.infer<typeof ScreenSeen>;
 
-export const ScreenProblem = z.enum(["no_permission", "no_window", "stale", "bad_request"]);
+export const ScreenProblem = z.enum(["no_permission", "no_window", "closed", "stale", "bad_request"]);
 export type ScreenProblem = z.infer<typeof ScreenProblem>;
 
 export const ScreenAnswer = z.union([

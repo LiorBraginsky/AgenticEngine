@@ -1,11 +1,13 @@
 use serde::Serialize;
 
+use crate::closed::Closed;
 use crate::geometry::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Unseen {
     NoPermission,
     NoWindow,
+    Closed(Closed),
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -38,6 +38,7 @@ pub enum Ask {
 pub enum Problem {
     NoPermission,
     NoWindow,
+    Closed,
     Stale,
     BadRequest,
 }
@@ -47,6 +48,7 @@ impl From<Unseen> for Problem {
         match why {
             Unseen::NoPermission => Problem::NoPermission,
             Unseen::NoWindow => Problem::NoWindow,
+            Unseen::Closed(_) => Problem::Closed,
         }
     }
 }

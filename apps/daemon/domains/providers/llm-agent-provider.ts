@@ -1,3 +1,4 @@
+import { goesOnByItself } from "@agentic/contracts";
 import { background } from "@agentic/kernel";
 import { ShowTextArgs, type ShowAppArgs } from "@agentic/protocol";
 import type { Envelope } from "@agentic/protocol";
@@ -37,6 +38,7 @@ import {
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/index.js";
+import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
@@ -261,7 +263,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const priorMessages: SessionMessage[] = state?.messages ?? [];
       const userMessage: SessionMessage = { role: "user", content: inbound.text ?? "" };
-      const goesOn = inbound.trigger === "external" && inbound.text === undefined;
+      const goesOn = goesOnByItself(inbound);
       const messages: SessionMessage[] = goesOn ? [...priorMessages] : [...priorMessages, userMessage];
 
       const doneState: ProviderSessionState = { phase: "done", session_id, messages };
@@ -341,6 +343,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? await ConnectorTurn.open(connectorPort, {
             reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             goesOn: settled !== undefined,
+            asked: goesOn || (inbound.trigger === "user" && userMessage.content !== ""),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })
@@ -364,20 +367,20 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
-      const sawOutsideText = (): void => {
+      const sawOutsideText = (from: "elsewhere" | "window" = "elsewhere"): void => {
         engineTurn.untrustedSeen = true;
         outside.read();
+        if (from === "elsewhere") connectorTurn?.sawOutsideText();
       };
-      if (settled) sawOutsideText();
-      const ahead = goesOn ? undefined : await enginePort?.readAhead?.(engineTurn);
-      if (ahead) sawOutsideText();
+      if (settled) sawOutsideText(settled.approval.kind === undefined ? "elsewhere" : "window");
       const slice = state?.memoryActionSlice;
       const turnCtx: MemoryActionTurnContext | undefined = useMemory
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
       const asked = !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer);
-      const convo: ModelMessage[] = [...inTurns(conversation), { role: "user", content: ahead === undefined ? asked : `${ahead}\n\n${asked}` }];
+      const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, () => sawOutsideText("window"));
+      const convo: ModelMessage[] = [...inTurns(conversation), ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
@@ -467,6 +470,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const heldWrites = await settleHeld();
           if (heldWrites === "taken back") {
             tapText?.({ type: "done" });
@@ -506,7 +510,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             const connectorResult = connectorCalls[i];
             if (connectorResult) {
               results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
-              sawOutsideText();
+              sawOutsideText("window");
               continue;
             }
             if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {

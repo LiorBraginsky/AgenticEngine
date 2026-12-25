@@ -52,9 +52,9 @@ export async function routeAppToolCall(deps: AppRouterDeps, params: unknown): Pr
     tool_name: p.data.name,
     arguments: p.data.arguments ?? {},
   });
+  if (deps.onDone && (r.kind === "ok" || r.kind === "failed")) setTimeout(deps.onDone, 0, p.data.name);
   if (r.kind !== "ok") return errorResult(describeFailure(r, APP_CALL_WORDING));
   const parsed = parseCallToolResult(r.data);
-  if (deps.onDone) setTimeout(deps.onDone, 0, p.data.name);
   return parsed ?? errorResult("The tool returned an invalid result.");
 }
 

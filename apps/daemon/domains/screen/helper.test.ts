@@ -74,3 +74,15 @@ test("colours wait for the helper to start, and the glow comes back when the hel
   expect(fake.heard().starts).toBe(2);
   expect(fake.heard().asks.slice(3).map((a) => a.do)).toEqual(["paint", "glow", "glow"]);
 });
+
+test("a stopped helper is never started again; a password app is said at once, without a new start", async () => {
+  const fake = fakeHelper({ ok: false, error: "closed" });
+  const h = helper(fake.program);
+  expect(await h.look()).toEqual({ ok: false, error: "closed" });
+  expect(await h.look()).toEqual({ ok: false, error: "closed" });
+  expect(fake.heard().starts).toBe(1);
+  h.stop();
+  await h.glow("on");
+  expect(await h.look()).toEqual({ ok: false, error: "helper_failed" });
+  expect(fake.heard().starts).toBe(1);
+});

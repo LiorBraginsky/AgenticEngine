@@ -2,7 +2,7 @@ import { z } from "zod";
 import { z as zod4 } from "zod4";
 import { readJsonBody, startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
-import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL, STOP_WORK_TOOL } from "./approval-card.js";
+import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL, STOP_WORK_TOOL, WORK_STATE_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
@@ -243,12 +243,14 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
     gate.work.end();
     return Response.json({ result: { content: [{ type: "text", text: "Stopped." }] } });
   }
+  if (body.tool_name === WORK_STATE_TOOL) return Response.json({ result: { content: [{ type: "text", text: gate.work.active ? "on" : "off" }] } });
   const always = body.tool_name === APPROVE_ALWAYS_TOOL;
   if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL && !always) return err(404, "not_found");
   const args = ApprovalArgs.safeParse(body.arguments);
   if (!args.success) return err(400, "bad_body", "approval_id must be a UUID");
   const approval = gate.pending.take(args.data.approval_id);
   if (!approval) return err(404, "not_found", "this approval has expired or was already answered");
+  if (always && approval.kind !== undefined) return err(403, "not_allowed", "this can be allowed only once");
   if (body.tool_name === DENY_TOOL) {
     console.log(`[connectors] approval declined on the card: ${approval.connectorId}/${approval.toolName}`);
     return Response.json({ result: { content: [{ type: "text", text: "Cancelled. Nothing ran." }] } });

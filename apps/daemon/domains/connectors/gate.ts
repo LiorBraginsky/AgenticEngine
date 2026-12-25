@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, type CatalogEntry } from "./catalog.js";
@@ -23,6 +24,16 @@ export class ConnectorGate implements ApprovalGatePort {
   constructor(private readonly o: ConnectorGateOpts) {
     this.pending = new PendingApprovals(o.now);
     this.work = new Work(o.now);
+    this.followMovedPrograms();
+  }
+
+  private followMovedPrograms(): void {
+    for (const { name, transport } of this.o.catalog) {
+      if (transport.type !== "stdio" || transport.display === undefined) continue;
+      for (const { id, name: known, transport: old } of this.o.store.list()) {
+        if (known === name && old.type === "stdio" && old.command !== transport.command && basename(old.command) === basename(transport.command)) this.o.store.moveProgram(id, transport.command);
+      }
+    }
   }
 
   run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
@@ -52,11 +63,16 @@ export class ConnectorGate implements ApprovalGatePort {
     const { store, connectors } = this.o;
     const entry = this.o.catalog.find((e) => e.id === call.toolName && e.offer !== undefined);
     if (!entry) return { ok: false, error: "not_found", message: "this connector is not in the catalog" };
-    const id = store.list().find((r) => r.name === entry.name)?.id ?? (await this.add(entry));
+    const { ended } = this.work;
+    const known = store.list().find((r) => r.name === entry.name);
+    const id = known?.id ?? (await this.add(entry));
     if (id === undefined) return { ok: false, error: "call_failed", message: `${entry.name} could not be turned on` };
     store.update(id, { enabled: true });
-    if (!(await connectors.readyWithin(id, deadlineMs))) return { ok: false, error: "call_failed", message: `${entry.name} is on, but it did not start` };
-    if (call.threadId !== undefined && entry.whole_work) this.work.allow(call.threadId, id, store.instanceOf(id));
+    if (!(await connectors.readyWithin(id, deadlineMs))) {
+      store.update(id, { enabled: known?.enabled ?? false });
+      return { ok: false, error: "call_failed", message: `${entry.name} did not start, so it stays off` };
+    }
+    if (this.work.ended === ended && call.threadId !== undefined && entry.whole_work) this.work.allow(call.threadId, id, store.instanceOf(id));
     return { ok: true, result: { content: [{ type: "text", text: `${entry.name} is on. Its tools can be used now.` }] } };
   }
 

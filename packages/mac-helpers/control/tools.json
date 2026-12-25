@@ -97,7 +97,7 @@
   {
     "name": "type_text",
     "title": "Type text",
-    "description": "Types text into a field of the window you read with read_window. It never presses Return and never types into a password field: ask the user to type passwords themselves.",
+    "description": "Types text into a field of the window you read with read_window. It never sends: a new line is made only in a field of several lines, elsewhere it becomes a space. It never types into a password field: ask the user to type passwords themselves.",
     "inputSchema": {
       "type": "object",
       "properties": {

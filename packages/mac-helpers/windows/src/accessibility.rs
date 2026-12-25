@@ -7,12 +7,20 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange,
 use crate::geometry::Rect;
 
 const PATIENCE_S: f32 = 0.4;
+const MAX_PARENTS: usize = 60;
 
 pub fn is_allowed(ask: bool) -> bool {
     unsafe {
         let options = CFDictionary::<CFString, CFBoolean>::from_slices(&[kAXTrustedCheckOptionPrompt], &[CFBoolean::new(ask)]);
         AXIsProcessTrustedWithOptions(Some(options.as_ref()))
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Performed {
+    Done,
+    Unsupported,
+    Unsure,
 }
 
 #[derive(Clone)]
@@ -25,6 +33,23 @@ impl Element {
         let app = unsafe { AXUIElement::new_application(pid) };
         unsafe { app.set_messaging_timeout(PATIENCE_S) };
         Element(app)
+    }
+
+    pub fn whole_screen() -> Self {
+        let screen = unsafe { AXUIElement::new_system_wide() };
+        unsafe { screen.set_messaging_timeout(PATIENCE_S) };
+        Element(screen)
+    }
+
+    pub fn belongs_to(&self, app: i32) -> bool {
+        let up = |e: &Element| e.get("AXParent").and_then(as_element);
+        std::iter::successors(Some(self.clone()), up).take(MAX_PARENTS).any(|e| e.pid() == Some(app))
+    }
+
+    fn pid(&self) -> Option<i32> {
+        let mut pid = 0;
+        let err = unsafe { self.0.pid(NonNull::from(&mut pid)) };
+        (err == AXError::Success).then_some(pid)
     }
 
     pub fn get(&self, attribute: &str) -> Option<CFRetained<CFType>> {
@@ -58,8 +83,12 @@ impl Element {
         names.iter().any(|n| n.to_string() == action)
     }
 
-    pub fn perform(&self, action: &str) -> bool {
-        unsafe { self.0.perform_action(&CFString::from_str(action)) == AXError::Success }
+    pub fn perform(&self, action: &str) -> Performed {
+        match unsafe { self.0.perform_action(&CFString::from_str(action)) } {
+            AXError::Success => Performed::Done,
+            AXError::ActionUnsupported | AXError::NotImplemented => Performed::Unsupported,
+            _ => Performed::Unsure,
+        }
     }
 
     pub fn text(&self, attribute: &str) -> Option<String> {

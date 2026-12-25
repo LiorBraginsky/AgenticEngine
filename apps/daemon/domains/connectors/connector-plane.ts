@@ -279,8 +279,10 @@ export interface ConnectorTurnOpts {
   now?: () => number;
   reservedToolNames?: Iterable<string>;
   goesOn?: boolean;
+  asked?: boolean;
 }
 
+const NOT_ASKED = "Windows are read here only for what the user asked, not after outside text. Nothing was read. Ask the user to ask for it on its own.";
 const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
 
 export function budgetRefusal(connectorName: string): string {
@@ -312,6 +314,8 @@ export class ConnectorTurn {
   private readonly offers: readonly ConnectorOffer[];
   private readonly stoppable: boolean;
   private startedAt: number | undefined;
+  private mayRead: boolean;
+  private inLine: Promise<unknown> = Promise.resolve();
   readonly maxCalls: number;
 
   private constructor(
@@ -319,8 +323,9 @@ export class ConnectorTurn {
     sets: ConnectorToolSet[],
     private readonly budget: ConnectorTurnBudget,
     private readonly threadId: string | undefined,
-    { reservedToolNames = [], goesOn = false }: ConnectorTurnOpts,
+    { reservedToolNames = [], goesOn = false, asked = true }: ConnectorTurnOpts,
   ) {
+    this.mayRead = asked;
     this.entries = new Map();
     this.tools = [];
     const taken = new Set<string>(reservedToolNames);
@@ -381,15 +386,28 @@ export class ConnectorTurn {
     return this.calls;
   }
 
-  async dispatch(name: string, input: unknown): Promise<string> {
+  sawOutsideText(): void {
+    this.mayRead = false;
+  }
+
+  dispatch(name: string, input: unknown): Promise<string> {
+    if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input);
+    const done = this.inLine.then(() => this.act(name, input));
+    this.inLine = done.catch(() => undefined);
+    return done;
+  }
+
+  private async act(name: string, input: unknown): Promise<string> {
     if (name === TURN_ON_TOOL) return this.offerToTurnOn(input);
     if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
     if (this.overtaken) return refusal(OVERTAKEN);
     const gate = this.port.approvals;
-    const allowed = e.wholeWork !== undefined && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
-    if (e.tool.policy === "ask" && !allowed) return this.askApproval(e, input);
+    const whole = e.wholeWork !== undefined;
+    const allowed = whole && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
+    if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) return this.askApproval(e, input);
+    if (whole && !allowed && !this.mayRead) return refusal(NOT_ASKED);
     if (e.tool.policy === "off") return refusal("this tool is turned off");
     if (!isPlainObject(input)) return refusal("arguments must be a JSON object");
     if (this.calls >= this.maxCalls) {
@@ -400,7 +418,7 @@ export class ConnectorTurn {
     this.calls++;
     let result: unknown;
     try {
-      if (allowed) {
+      if (whole && gate) {
         const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) return refusal(`the ${e.connectorName} connector failed: ${done.message}`);
@@ -417,6 +435,7 @@ export class ConnectorTurn {
       console.error(`[connectors] ${e.connectorId}/${e.tool.name} call failed:`, reason);
       return refusal(`the ${e.connectorName} connector failed: ${reason}`);
     }
+    if (!whole) this.mayRead = false;
     const flat = resultText(result);
     if (e.tool.appUri && !flat.isError) this.lastApp = { entry: e, input, result };
     return wrapResultText(e.connectorName, flat);

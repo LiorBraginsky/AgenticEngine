@@ -3,15 +3,16 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use mac_windows::accessibility::{as_element, as_elements, is_allowed, Element};
+use mac_windows::accessibility::{as_element, as_elements, is_allowed, Element, Performed};
+use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::{shortened, Rect};
 use mac_windows::reading::{front, look, owners, text_now, Place, Sight};
 use mac_windows::window::{Node, Unseen};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Call, Direction, Target};
-use crate::closed::why_closed;
 use crate::input;
 use crate::listing::{element_id, listing, names, Name};
 
@@ -21,8 +22,10 @@ const STEP: Duration = Duration::from_millis(50);
 const FOCUS_WAIT: Duration = Duration::from_millis(200);
 const PAGE_SHARE: f64 = 0.8;
 const SAME_FIELD: f64 = 12.0;
+const MANY_LINES: &str = "AXTextArea";
 const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
+const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
 const READ_AGAIN: &str = "Nothing was done. The window has changed since you read it: call read_window again.";
 
 type Done = Result<String, String>;
@@ -63,7 +66,7 @@ fn app_of(pid: i32) -> Option<(Retained<NSRunningApplication>, String, String)> 
 }
 
 fn closed(pid: i32) -> Option<&'static str> {
-    app_of(pid).and_then(|(_, _, bundle)| why_closed(&bundle))
+    app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map(Closed::why)
 }
 
 fn wait_until(mut done: impl FnMut() -> bool) -> bool {
@@ -92,6 +95,17 @@ fn bring_forward(pid: i32, window: Option<&Element>) {
 
 fn title(window: &Element) -> String {
     shortened(&window.text("AXTitle").unwrap_or_default(), 200)
+}
+
+fn reachable(held: &Held, rect: &Rect) -> Result<(), String> {
+    let on_top = Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    if on_top.is_some_and(|e| e.belongs_to(held.sight.front.pid)) { Ok(()) } else { Err(HIDDEN.into()) }
+}
+
+fn click(held: &Held, rect: &Rect) -> Result<(), String> {
+    reachable(held, rect)?;
+    input::click(rect);
+    Ok(())
 }
 
 impl Hands {
@@ -128,12 +142,10 @@ impl Hands {
     }
 
     fn read(&mut self) -> Done {
-        if let Some(why) = front(&self.ignored).and_then(|f| closed(f.pid)) {
-            return Err(why.into());
-        }
-        let seen = look(&self.ignored).map_err(|why| match why {
+        let seen = look(&self.ignored, to_hands).map_err(|why| match why {
             Unseen::NoPermission => NOT_ALLOWED.to_string(),
             Unseen::NoWindow => "No window is in front.".to_string(),
+            Unseen::Closed(app) => app.why().to_string(),
         })?;
         self.last += 1;
         let names = names(&seen.nodes);
@@ -165,7 +177,7 @@ impl Hands {
         let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
         let window = chosen.or_else(last_used).ok_or("This app has no window to close.")?;
         let button = window.get("AXCloseButton").and_then(as_element).ok_or("Nothing was closed. This window has no close button.")?;
-        if !button.perform("AXPress") {
+        if button.perform("AXPress") == Performed::Unsupported {
             return Err("Nothing was closed. The window did not take the press.".into());
         }
         let gone = wait_until(|| window.rect().is_none());
@@ -174,14 +186,23 @@ impl Hands {
 
     fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
         let (pid, chosen) = self.find(app, window)?;
+        if let Some(why) = closed(pid) {
+            return Err(why.into());
+        }
         bring_forward(pid, chosen.as_ref());
         let there = wait_until(|| front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
         if there { Ok("It is in front now.".into()) } else { Err("The window did not come to the front.".into()) }
     }
 
     fn open(&self, app: &str) -> Done {
-        let opened = Command::new("/usr/bin/open").args(["-a", app]).output().is_ok_and(|o| o.status.success());
-        if opened { Ok("The app is opening. Call read_window to see it.".into()) } else { Err("No installed app has this name.".into()) }
+        #[allow(deprecated, reason = "no other call finds an app by its name")]
+        let path = NSWorkspace::sharedWorkspace().fullPathForApplication(&NSString::from_str(app)).ok_or("No installed app has this name.")?;
+        let bundle = NSBundle::bundleWithPath(&path).and_then(|b| b.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
+        if let Some(why) = to_hands(&bundle) {
+            return Err(why.why().into());
+        }
+        let opened = Command::new("/usr/bin/open").args(["-a", &path.to_string()]).output().is_ok_and(|o| o.status.success());
+        if opened { Ok("The app is opening. Call read_window to see it.".into()) } else { Err("The app did not open.".into()) }
     }
 
     fn held(&self, target: &Target) -> Result<Held<'_>, String> {
@@ -227,8 +248,12 @@ impl Hands {
     fn press(&self, target: &Target) -> Done {
         let held = self.held(target)?;
         let rect = self.rect(&held)?;
-        if held.node.role == "paragraph" || !held.element.can("AXPress") || !held.element.perform("AXPress") {
-            input::click(&rect);
+        let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
+        if pressed == Performed::Unsure {
+            return Ok("It may have been pressed: the app did not answer in time. Do not press it again before read_window shows that nothing has changed.".into());
+        }
+        if pressed == Performed::Unsupported {
+            click(&held, &rect)?;
         }
         Ok("Pressed. Call read_window to see what changed before you say that it worked.".into())
     }
@@ -242,7 +267,7 @@ impl Hands {
         held.element.turn_on("AXFocused");
         sleep(FOCUS_WAIT);
         if !self.has_focus(&held) {
-            input::click(&self.rect(&held)?);
+            click(&held, &self.rect(&held)?)?;
             sleep(FOCUS_WAIT);
             if !self.has_focus(&held) {
                 return Err("Nothing was typed. The field did not take the cursor.".into());
@@ -251,6 +276,13 @@ impl Hands {
         if replace {
             input::select_all(pid);
         }
+        let one_line;
+        let text = if held.node.role == MANY_LINES {
+            text
+        } else {
+            one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+            &one_line
+        };
         input::type_text(pid, text);
         let first = text.lines().next().unwrap_or_default().trim();
         let there = held.element.text("AXValue").is_some_and(|v| v.contains(first));
@@ -271,6 +303,7 @@ impl Hands {
         let rect = self.rect(&held)?;
         let view = held.sight.window().rect().map_or(rect.h, |w| w.h) * PAGE_SHARE;
         let pixels = if direction == Direction::Down { -view } else { view };
+        reachable(&held, &rect)?;
         input::wheel(&rect, pixels as i32, pages);
         Ok("Scrolled. Call read_window to see what is there now.".into())
     }

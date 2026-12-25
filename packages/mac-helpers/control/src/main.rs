@@ -1,8 +1,6 @@
 #[cfg(any(target_os = "macos", test))]
 mod calls;
 #[cfg(any(target_os = "macos", test))]
-mod closed;
-#[cfg(any(target_os = "macos", test))]
 mod listing;
 #[cfg(any(target_os = "macos", test))]
 mod rpc;
@@ -16,8 +14,17 @@ mod input;
 fn main() {
     use std::io::{stdin, stdout, BufRead, Write};
 
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
+            if send.send(line).is_err() {
+                return;
+            }
+        }
+        std::process::exit(0);
+    });
     let mut hands = hands::Hands::new();
-    for line in stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
+    for line in lines {
         let answer = objc2::rc::autoreleasepool(|_| rpc::answer(&line, &mut |call| hands.act(call)));
         let Some(answer) = answer else { continue };
         let mut out = stdout().lock();

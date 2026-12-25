@@ -8,6 +8,7 @@ use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType
 use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
+use crate::closed::Closed;
 use crate::geometry::{is_blind, paragraphs, same_page, shortened, union, Leaf, Rect};
 use crate::window::{Node, Unseen, Window};
 
@@ -166,11 +167,16 @@ fn window_of(app: &Element, front: &Front) -> Option<Element> {
     all.iter().find(|w| here(w)).cloned().or(focused).or_else(|| all.first().cloned())
 }
 
-pub fn look(ignored: &[i32]) -> Result<Seen, Unseen> {
+pub fn look(ignored: &[i32], closed: fn(&str) -> Option<Closed>) -> Result<Seen, Unseen> {
     if !is_allowed(true) {
         return Err(Unseen::NoPermission);
     }
     let front = front(ignored).ok_or(Unseen::NoWindow)?;
+    let running = NSRunningApplication::runningApplicationWithProcessIdentifier(front.pid);
+    let bundle = running.as_ref().and_then(|a| a.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
+    if let Some(why) = closed(&bundle) {
+        return Err(Unseen::Closed(why));
+    }
     let app = Element::app(front.pid);
     app.turn_on("AXManualAccessibility");
     let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
@@ -183,7 +189,7 @@ pub fn look(ignored: &[i32]) -> Result<Seen, Unseen> {
             read = Reading::of(&window, &front);
         }
     }
-    let name = NSRunningApplication::runningApplicationWithProcessIdentifier(front.pid).and_then(|a| a.localizedName()).map(|n| n.to_string());
+    let name = running.and_then(|a| a.localizedName()).map(|n| n.to_string());
     let blind = read.blind();
     let title = shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT);
     Ok(Seen {

@@ -3,6 +3,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use mac_windows::closed::{to_eyes, to_hands};
 use mac_windows::reading::{look, Place, Sight};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::MainThreadMarker;
@@ -42,7 +43,7 @@ impl Helper {
                 self.ahead = None;
                 let color = color_now(&self.app, self.paint);
                 self.glow.flash(&color);
-                let looked = look(&self.ignored);
+                let looked = look(&self.ignored, if ahead { to_hands } else { to_eyes });
                 self.glow.settle(&color);
                 match looked {
                     Ok(seen) => {

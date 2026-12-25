@@ -18,7 +18,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
-import { stopWork, untilFree } from "./conversation/go-on.js";
+import { controlsNow, stopWork, untilFree } from "./conversation/go-on.js";
 import { forgetFact } from "./memory/memory-write.js";
 import { joinMarkers } from "./conversation/feed-markers.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
@@ -173,6 +173,8 @@ background(listen("panel-hidden", () => {
   if (voiceRef.current?.active === true) voiceRef.current.stop();
   markPaletteHidden();
   quick?.paletteHidden();
+  const unseen = () => inFlight && !paletteVisible && lastRenderKind === undefined;
+  if (unseen()) background(controlsNow(memoryApi).then((on) => { if (on && unseen()) showLoader(undefined, true); }), "main");
 }), "main");
 const POP_TO_ROOT_MS = 90_000;
 
@@ -287,6 +289,16 @@ setInterval(() => {
 }, RITUALS_POLL_MS);
 
 let inFlight = false;
+function turnSettled(): void {
+  inFlight = false;
+  activeCtx = undefined;
+  pickerSettled = false;
+}
+function showLoader(prompt: string | undefined, goesOn: boolean): void {
+  lastRenderKind = "loader";
+  emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt, goesOn }).catch(() => {});
+  widgetWindow.show().catch(() => {});
+}
 
 const hideScheduler = new HideScheduler();
 const closeScheduler = createHeldClose({ held: () => palette.asking() });
@@ -381,9 +393,7 @@ function submitText(
       palettePresenceEvent({ type: "request-sent" });
       if (viaPalette) return;
       if (inPill()) return;
-      lastRenderKind = "loader";
-      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text, goesOn: text === undefined }).catch(() => {});
-      widgetWindow.show().catch(() => {});
+      showLoader(text, text === undefined);
     },
   })
     .then((result) => {
@@ -396,9 +406,7 @@ function submitText(
         palette.failed(endStatus?.message ?? "No answer this time. Try again.");
       }
       if (outcomeInline(route())) {
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
       if (
@@ -413,17 +421,13 @@ function submitText(
         widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
 
       if (isContent(lastRenderKind)) {
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       } else if (lastRenderKind === "picker") {
         const myToken = sessionToken;
         hideScheduler.scheduleHide(1200, () => {
@@ -431,9 +435,7 @@ function submitText(
           hidePanel().catch(() => {});
           widgetWindow.hide().catch(() => {});
           input.value = "";
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
+          turnSettled();
           lastRenderKind = undefined;
         });
       } else {
@@ -443,9 +445,7 @@ function submitText(
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       }
     })
     .catch((err: unknown) => {
@@ -478,9 +478,7 @@ function submitText(
           hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
         }
       }
-      inFlight = false;
-      activeCtx = undefined;
-      pickerSettled = false;
+      turnSettled();
     })
     .then(() => { background(ruleNotes.check(), "main"); return shown; });
 }

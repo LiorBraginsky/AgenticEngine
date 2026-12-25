@@ -196,3 +196,47 @@ test("frames and glow take the colour from Appearance; without a colour, the acc
   expect(system!.light[2]!).toBeLessThan(system!.dark[2]!);
   expect(dark!.light).toEqual(system!.dark);
 });
+
+test("a frame of the last answer goes away before the window is read ahead anew, and when the conversation ends", async () => {
+  const { screen, look, turn, log } = setup(BANK, true);
+  await look(turn());
+  screen.cues.take("⟦s1⟧ Money.").reached!();
+  screen.cues.over(false);
+  await screen.tools.readAhead!(turn());
+  expect(log).toEqual(["look", [7, [[1]]], "ahead", "clear"]);
+  screen.cues.take("⟦s3⟧ Send.").reached!();
+  screen.conversationOver();
+  expect(log.slice(4)).toEqual([[7, [[3]]], "clear"]);
+});
+
+test("reading ahead alone does not make the five minutes longer; a new answer about the screen does", async () => {
+  const { screen, look, turn, glows } = setup(BANK, true);
+  await look(turn());
+  jest.advanceTimersByTime(WATCH_IDLE_MS - 1_000);
+  const t = turn();
+  await screen.tools.readAhead!(t);
+  screen.tools.finishReply!("⟦s1⟧ Money.", t);
+  jest.advanceTimersByTime(WATCH_IDLE_MS - 1_000);
+  expect(glows).toEqual(["on"]);
+  await screen.tools.readAhead!(turn());
+  jest.advanceTimersByTime(1_000);
+  expect(glows).toEqual(["on", "off"]);
+});
+
+test("when the helper dies, the glow is lit again the next time it is needed", () => {
+  const { screen, glows, eyes } = setup();
+  screen.controlled("on");
+  eyes.onLost!();
+  screen.controlled("on");
+  expect(glows).toEqual(["on", "on"]);
+});
+
+test("Engine stops reading ahead when a look takes too long", async () => {
+  const { screen, look, turn, glows, eyes } = setup(BANK, true);
+  await look(turn());
+  eyes.look = () => new Promise(() => {});
+  const read = screen.tools.readAhead!(turn());
+  jest.advanceTimersByTime(3_000);
+  expect(await read).toBeUndefined();
+  expect(glows).toEqual(["on", "off"]);
+});

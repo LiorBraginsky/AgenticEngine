@@ -1,3 +1,4 @@
+pub mod closed;
 pub mod geometry;
 pub mod window;
 

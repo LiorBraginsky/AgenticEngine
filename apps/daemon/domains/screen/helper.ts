@@ -12,6 +12,7 @@ export interface Eyes {
   paint(colors: ScreenPaint): Promise<void>;
   stop(): void;
   onLeft?: (look: number) => void;
+  onLost?: () => void;
 }
 
 const LOOK_TIMEOUT_MS = 10_000;
@@ -23,6 +24,8 @@ type Child = ChildProcess<"pipe", "pipe", "ignore">;
 
 export class ScreenHelper implements Eyes {
   onLeft?: (look: number) => void;
+  onLost?: () => void;
+  private stopped = false;
   private child: Child | undefined;
   private nextId = 1;
   private glowing: ScreenGlow = "off";
@@ -34,9 +37,11 @@ export class ScreenHelper implements Eyes {
   async look(ahead = false): Promise<Looked> {
     const answer = await this.ask({ do: "look", ahead }, LOOK_TIMEOUT_MS);
     if (answer?.ok && "nodes" in answer) return { ok: true, seen: answer };
-    this.stop();
+    const error = answer && !answer.ok ? answer.error : "helper_failed";
+    if (error === "closed") return { ok: false, error };
+    this.kill();
     if (this.glowing !== "off") background(this.glow(this.glowing), "screen");
-    return { ok: false, error: answer && !answer.ok ? answer.error : "helper_failed" };
+    return { ok: false, error };
   }
 
   async frame(look: number, blocks: number[][]): Promise<number> {
@@ -59,11 +64,17 @@ export class ScreenHelper implements Eyes {
   }
 
   stop(): void {
+    this.stopped = true;
+    this.kill();
+  }
+
+  private kill(): void {
     this.child?.kill();
     this.gone(this.child);
   }
 
   private ask(order: Order, timeoutMs: number): Promise<ScreenAnswer | undefined> {
+    if (this.stopped) return Promise.resolve(undefined);
     const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.settle(id, undefined), timeoutMs);
@@ -79,7 +90,7 @@ export class ScreenHelper implements Eyes {
         this.send({ ...order, id });
       } catch (err) {
         console.error("[screen] the helper cannot be reached:", err instanceof Error ? err.name : "error");
-        this.stop();
+        this.kill();
         this.settle(id, undefined);
       }
     });
@@ -108,6 +119,10 @@ export class ScreenHelper implements Eyes {
     const decoder = new TextDecoder();
     for await (const chunk of child.stdout) feed(decoder.decode(chunk, { stream: true }));
     await child.exited;
+    if (this.child === child) {
+      this.glowing = "off";
+      this.onLost?.();
+    }
     this.gone(child);
   }
 

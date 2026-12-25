@@ -89,6 +89,7 @@ export interface VoiceModelsView {
   models: VoiceModel[];
   helpers: VoiceHelperView[];
   states: Record<string, ModelState>;
+  usedBytes?: number;
   fallbacks?: VoiceFallbackView[];
   loadedVoices?: string[];
 }
@@ -231,6 +232,7 @@ export const VoiceModelsReply = z.looseObject({
   states: z.union([z.array(z.unknown()), z.looseObject({})]),
   fallbacks: z.array(VoiceFallbackView).optional(),
   loadedVoices: z.array(z.string()).optional(),
+  usedBytes: z.number().optional(),
 });
 
 export const EngineModelsReply = z.looseObject({

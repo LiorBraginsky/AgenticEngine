@@ -70,6 +70,7 @@ test("every settings route the overlay calls answers what ROUTE_IO declares", as
   const unused = repoDir(join(dataDir, "hf"), "nvidia/parakeet-tdt-0.6b-v3");
   mkdirSync(join(unused, "blobs"), { recursive: true });
   writeFileSync(join(unused, "blobs", "w"), "weights");
+  await call("settings.voice-models-stop", "/settings/voice-models/stop", { method: "POST", body: JSON.stringify({ model: "kokoro-en" }) });
   await call("settings.voice-models-remove", "/settings/voice-models/remove", { method: "POST", body: JSON.stringify({ model: "parakeet-tdt-0.6b-v3" }) });
 
   expect(await call("settings.local-models", "/settings/local-models?endpoint=ollama")).toEqual({ reachable: true, models: ["qwen3:8b"] });

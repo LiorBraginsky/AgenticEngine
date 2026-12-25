@@ -84,7 +84,7 @@ export function r18Design(findings: readonly DesignFinding[], baseline: Readonly
     const own = findings.filter((f) => `${f.path} ${f.kind}` === key);
     const kind = own[0]?.kind ?? "colour";
     const places = own.map((f) => `    ${f.path}:${f.line} ${f.what}`).join("\n");
-    const door = `    The design system is ${DESIGN_DOOR}${parts.length > 0 ? ` and has: ${parts.join(", ")}` : ""}. If a part is missing, add it there. Do not raise baseline.json.`;
+    const door = `    The design system is ${DESIGN_DOOR}${parts.length > 0 ? ` and has: ${parts.join(", ")}` : ""}. If a part is missing, add it there. Do not raise baseline.json. New ones are in your git diff.`;
     return [{ rule: "R18", key, message: `R18 design system: ${own[0]?.path} has ${count} "${kind}" finding(s), ${allowed} allowed; ${FIXES[kind]}.\n${places}\n${door}` }];
   });
 }

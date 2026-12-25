@@ -36,6 +36,7 @@ describe("css outside the design system", () => {
     ["motion, in the shorthand and in *-duration", ".a { transition: opacity 120ms; animation: spin .8s linear; }\n.b { transition-duration: 1.0s; animation-duration: 200MS; }", ["1 motion", "1 motion", "2 motion", "2 motion"]],
     ["a size hidden in a custom property, also behind an alias", ".a { --my-size: 13px; font-size: var(--my-size); }\n.b { --one: 120ms;\n --two: var(--one); transition: opacity var(--two); }", ["1 hidden size", "2 hidden size"]],
     ["a look that takes its size from a property this file does not set", ".a { font-size: var(--my-size); }", ["1 hidden size"]],
+    ["a text size next to a line height", ".a { font: 400 13px/18px var(--ds-font); }", ["1 text size"]],
     ["a token that is set again", ".a { --ds-text-body: 15px; }\n.a { --dd-pad: 1px; }", ["1 token", "2 token"]],
     ["a bare control, in a list, with a state and in capitals", "main button:hover { gap: 1px; }\n.a, .b > input[type=\"text\"] { gap: 1px; }\nBUTTON { gap: 1px; }", ["1 control", "2 control", "3 control"]],
     ["option, datalist and dialog", "option { gap: 1px; }\ndatalist { gap: 1px; }\ndialog { gap: 1px; }", ["1 control", "2 control", "3 control"]],
@@ -46,6 +47,7 @@ describe("css outside the design system", () => {
   frees(CSS, [
     ["layout, comments, addresses and names with a colour word", `/* #fff, 13px */\n.white-list, .red { display: grid; gap: 7px; width: 320px; border: 1px solid var(--ds-line); grid-area: red; animation-name: tomato; }\n.b { background: url("data:image/svg+xml,#abc") transparent; content: "red"; transition: color var(--ds-fast); }`],
     ["a look from tokens", ".a { color: var(--ds-text); font: 500 var(--ds-text-body)/1.3 var(--ds-font); font-family: inherit; border-radius: var(--ds-radius-ctl); box-shadow: var(--ds-edge); transition: opacity var(--ds-fast) var(--ds-ease); }"],
+    ["a line height next to a text token", ".a { font: 400 var(--ds-text-body)/18px var(--ds-font); }\n.b { font: 400 var(--ds-text-body)/calc(var(--ds-gap) + 18px) var(--ds-font); }"],
     ["a token through a custom property", ".a { --mine: var(--ds-text-small); font-size: var(--mine); }"],
     ["a round shape, no radius, no animation, a mask and currentColor", ".a { border-radius: 50%; }\n.b { border-radius: 0; animation: none; -webkit-mask-image: linear-gradient(black, transparent); color: currentColor; }"],
     ["a pure ring", ".a { box-shadow: 0 0 0 2px var(--ds-accent); }\n.b { box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), var(--ds-ctl-drop); }"],
@@ -79,13 +81,21 @@ describe("code outside the design system", () => {
     ["option and datalist", 'h("option");\nh("datalist");', ["1 element", "2 element"]],
     ["a control tag in a later argument, a ternary and a const", 'make(parent, "button");\nel(open ? "div" : "button");\nconst tag = "select" as const;\nel(tag);', ["1 element", "2 element", "4 element"]],
     ["a control from a builder of this file, whatever its name", 'function node(tag: string) { return document.createElement(tag); }\nnode("button");\nconst part = (t: string) => document.createElement(t);\npart("input");', ["2 element", "4 element"]],
+    ["the old choice", 'import { choice, h } from "../settings/dom.js";', ["1 element"]],
     ["the old select and textInput", 'import { h, select } from "../settings/dom.js";\nimport {\n  textInput as field,\n} from "../settings/dom.js";\nexport { select } from "../settings/dom.js";\nimport * as dom from "../settings/dom.js";\nimport { popup } from "../ui/ds.js";', ["1 element", "3 element", "5 element", "6 element", "7 element"]],
     ["a look set on a node", 'node.style.color = tone;\nnode.style["color"] = tone;\nnode.style.background += tone;\nnode.style.transition = t;\nnode.style.filter = f;\nnode.style.cssText = c;\nnode.style.outline = o;\nnode.style.fill = o;\nnode.style.stroke = o;', [1, 2, 3, 4, 5, 6, 7, 8, 9].map((line) => `${line} inline look`)],
     ["a look set through a call", 'node.style.setProperty("font-size", size);\nnode.setAttribute("style", text);\nObject.assign(node.style, { borderRadius: r, left: x });\nnode.setAttribute("fill", "red");', ["1 inline look", "2 inline look", "3 inline look", "4 inline look"]],
     ["a style given as an option", 'h("div", { attrs: { style: "gap: 1px" } });\nh("div", { style: `left: ${x}px` });', ["1 inline look", "2 inline look"]],
+    ["a role of a control, in a call, a property, attrs and html", 'node.setAttribute("role", "button");\nset(node, { role: open ? null : "combobox" });\nh("div", { attrs: { role: "option" } });\nnode.role = "slider";\nconst page = `<div role="tab"></div>`;\nconst kind = "switch";\nnode.setAttribute("role", kind);', ["1 element", "2 element", "3 element", "4 element", "5 element", "7 element"]],
+    ["every role of a control", ["button", "switch", "checkbox", "radio", "slider", "combobox", "listbox", "option", "menuitem", "menuitemradio", "tab", "textbox"].map((role) => `f({ role: "${role}" });`).join(" "), times(12, "1 element")],
+    ["a control with a role once", 'h("button", { attrs: { role: "radio" } }, [h("div", { attrs: { role: "option" } })]);\nconst page = `<button role="tab">`;', ["1 element", "1 element", "2 element"]],
+    ["an editable node", 'node.contentEditable = "true";\nnode.setAttribute("contenteditable", "");\nf({ contentEditable: "plaintext-only" });\nconst page = "<div contenteditable></div>";', ["1 element", "2 element", "3 element", "4 element"]],
+    ["a look behind a const", 'const s = node.style;\ns.color = tone;\nconst look = {\n  fontSize: "15px",\n} as const;\nObject.assign(node.style, look);\nObject.assign(s, { borderRadius: r });', ["2 inline look", "4 inline look", "7 inline look"]],
+    ["a raw value in a custom property", 'node.style.setProperty("--my-tone", "tomato");\nnode.style.setProperty("--my-tone", "#fff");\nnode.style.setProperty("--my-size", "15px");\nconst slow = "200ms";\nnode.style.setProperty("--my-time", slow);', ["1 colour", "2 colour", "3 hidden size", "5 hidden size"]],
     ["a token set from code", 'node.style.setProperty("--ds-accent", tone);\nconst vars = { "--ds-win": tone };', ["1 token", "2 token"]],
     ["classes of the design system given by hand", 'node.className = "mine ds-btn";\nnode.classList.add("dd-panel");\nel("div", `ds-btn-${kind}`);', ["1 part of ui", "2 part of ui", "3 part of ui"]],
     ["colours in strings, in every part of a template", 'const hex = "#ff0000";\nconst all = `#fff ${a}\n #000 ${b}\n rgba(${c}, 1)`;', ["1 colour", "2 colour", "3 colour", "4 colour"]],
+    ["a hex in a css-like value", 'f("linear-gradient(#fff, #000)");\nf(" #fff ");\nf("1px solid #123");\nf("color: #123");\nf("#fff, #000");', ["1 colour", "1 colour", "2 colour", "3 colour", "4 colour", "5 colour", "5 colour"]],
     ["css in a string, each finding on its line", "const css = `\n.a { color: red;\n  font-size: ${size}px; }\nbutton { gap: 1px; }\n`;", ["4 control", "2 colour", "3 text size"]],
     ["css and controls of a page in a string", "const page = `<style>\n.a { color: #fff; }\n</style>\n<button>`;", ["2 colour", "4 element"]],
   ]);
@@ -95,6 +105,11 @@ describe("code outside the design system", () => {
     ["a class or a text called like a control", 'el("div", "button"); h("span", "select", "input");'],
     ["geometry and live data", 'node.style.left = x; node.style.setProperty("--pl-at", y); node.style["height"] = h; node.style.animationDelay = d; node.style.colorScheme = "dark"; pill.dataset["style"] = s; look.style = s;'],
     ["plain words, and an svg without a colour of its own", 'say("red, see #12 and issue #1234567"); button("Save"); svg.setAttribute("fill", "none"); path.setAttribute("stroke", "currentColor"); f({ style: "currency" });'],
+    ["reading a role, a role of no control, and a node that is not editable", 'root.querySelector("[role=button], [contenteditable]"); if (node.role === "button" || node.getAttribute("role") === "tab") f({ role: "status" }); node.setAttribute("role", "group"); node.contentEditable = "false"; const page = `<p role="note" contenteditable="false">`;'],
+    ["clearing a look", 'node.style.color = ""; node.style.boxShadow = "none"; node.style.setProperty("font-size", ""); node.style.setProperty("color", null); Object.assign(node.style, { background: "none", color: "" });'],
+    ["a parameter with the name of a style const", 'const s = node.style; function paint(s: Tone) { s.color = tone; }'],
+    ["live data in a custom property", 'node.style.setProperty("--w", `${width}px`); node.style.setProperty("--at", "0"); node.style.setProperty("--mine", "var(--ds-text)");'],
+    ["text that looks like a hex", 'say("issue #123"); say("Fix: #123, then #abc"); say(`${n} #123`); go(`#${item.id}`); link.href = "#fab"; location.hash = open ? "#fab" : ""; if (location.hash === "#add") f({ href: "#bad" }); link.setAttribute("href", "#fee"); location.hash.startsWith("#ace"); const page = `<a href="#fab">x</a>`;'],
     ["other helpers of the settings", 'import { h, row } from "../settings/dom.js"; import { select } from "./list.js";'],
   ]);
 
@@ -105,7 +120,7 @@ describe("code outside the design system", () => {
   });
 
   test("a control in jsx counts", () => {
-    expect(kinds("apps/overlay/src/tasks/new.tsx", 'const a = <button style={{ gap: 1 }} />;')).toStrictEqual(["1 element", "1 inline look"]);
+    expect(kinds("apps/overlay/src/tasks/new.tsx", 'const a = <button style={{ gap: 1 }} />;\nconst b = <div role="button" contentEditable />;')).toStrictEqual(["1 element", "1 inline look", "2 element", "2 element"]);
   });
 });
 
@@ -114,6 +129,7 @@ describe("a page", () => {
     ["its own styles", "<style>\n.a { color: #fff; }\n</style>", ["2 colour"]],
     ["style in any quotes or none", "<div style=\"gap: 1px\"></div>\n<div style='font: \"x\"'></div>\n<div style=gap:1px></div>", ["1 inline look", "2 inline look", "3 inline look"]],
     ["controls, in capitals too", '<button></button>\n<SELECT></SELECT>\n<input type="text">\n<textarea></textarea>', ["1 element", "2 element", "3 element", "4 element"]],
+    ["roles of controls and editable text", '<div role="button"></div>\n<div role=slider></div>\n<p contenteditable></p>\n<p contenteditable="true"></p>', ["1 element", "2 element", "3 element", "4 element"]],
     ["colour attributes and classes of the design system", '<svg fill="#fff" stroke="red"></svg>\n<div class="a ds-btn"></div>', ["1 colour", "1 colour", "2 part of ui"]],
     ["its own scripts", '<script>\ndocument.createElement("button");\n</script>', ["2 element"]],
   ]);
@@ -163,7 +179,14 @@ describe("the baseline", () => {
     expect(parts).not.toContain("DropdownOptions");
     const message = r18Design(findings, { [key]: 1 }, parts)[0]?.message;
     for (const words of ["has 2", `${CSS}:1 color: #fff`, `${CSS}:2 color: #000`, "var(--ds-", DESIGN_DOOR, "textField, toggle", "Do not raise baseline.json"]) expect(message).toContain(words);
+    expect(message).toEndWith("New ones are in your git diff.");
     expect(r18Design(findings, {})).toHaveLength(1);
+  });
+
+  test("a control or a part that was restyled is told how to be placed", () => {
+    const messages = r18Design(designFindings(CSS, "button { gap: 1px; }\n.ds-btn { gap: 1px; }"), {}).map((v) => v.message);
+    expect(messages).toHaveLength(2);
+    for (const message of messages) expect(message).toContain("to place it, put your own class on it or on its wrapper");
   });
 
   test("a place that was cleaned must leave the baseline", () => {

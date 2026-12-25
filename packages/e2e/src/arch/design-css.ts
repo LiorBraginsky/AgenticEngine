@@ -19,12 +19,25 @@ const TIME = amount("m?s");
 const RELATIVE_SIZE = /%|(?<![\w-])(?:x{1,2}-small|x{1,3}-large|small|medium|large|smaller|larger)(?![\w-])/i;
 const RING = /^(?:inset\s+)?(?:0(?:px)?\s+){3}[\d.]+px\s+var\(.*\)(?:\s+inset)?$/is;
 
+const CSS_FUNCTION = /(?:gradient|color-mix|light-dark|drop-shadow|var)\(/i;
+const CSS_DECLARATION = /(?:^|[;\s])(?:--[\w-]+|(?:[\w-]+-)?(?:color|shadow)|background(?:-image)?|border(?:-\w+)*|outline|fill|stroke|filter)\s*:/;
+const CSS_WORD = /^(?:#[\da-f]+|[-+]?[\d.]+(?:%|[a-z]+)?|rgba?|hsla?|solid|dashed|dotted|double|inset|none|transparent|currentcolor|!important|)$/i;
+
 const has = (measure: RegExp, value: string): boolean => [...value.matchAll(measure)].some((m) => Number(m[1]) !== 0);
+const withoutLineHeight = (property: string, value: string): string => (property === "font" ? value.replace(/\/\s*[\w.%-]*(?:\((?:[^()]|\([^()]*\))*\))?/g, " ") : value);
 const withoutVarNames = (value: string): string => value.replace(/var\(\s*--[\w-]+\s*,?/gi, "(");
 
 export function rawColours(value: string): number[] {
   return [...value.matchAll(RAW_COLOUR)].map((m) => m.index);
 }
+
+export function coloursInText(text: string): number[] {
+  const onlyCss = /[a-z]/i.test(text) && text.split(/[\s,;/()[\]"']+/).every((word) => CSS_WORD.test(word));
+  const hexCounts = onlyCss || /^\s*#[\da-f]+\s*$/i.test(text) || CSS_FUNCTION.test(text) || CSS_DECLARATION.test(text);
+  return rawColours(text).filter((index) => hexCounts || text[index] !== "#");
+}
+
+export const hasRawAmount = (value: string): boolean => has(LENGTH, withoutVarNames(value)) || has(TIME, withoutVarNames(value));
 
 export function namedColours(value: string): number[] {
   return [...value.matchAll(NAMED_COLOUR)].map((m) => m.index);
@@ -71,11 +84,12 @@ function sizedLook(property: string): Sized | null {
 function rawLook(property: string, value: string): Sized | null {
   const look = sizedLook(property);
   const raw = withoutVarNames(value);
+  const sized = withoutLineHeight(property, raw);
   const found = ((): boolean => {
     if (look === "motion") return has(TIME, raw);
     if (look === "radius") return has(LENGTH, raw);
     if (property === "font-family") return raw.replace(/!important|\b(?:inherit|initial|unset|revert)\b|[(),\s]/gi, "") !== "";
-    if (look === "text size") return has(LENGTH, raw) || RELATIVE_SIZE.test(raw.replace(/\/\s*[\w.%]+/g, " "));
+    if (look === "text size") return has(LENGTH, sized) || RELATIVE_SIZE.test(sized);
     if (property.endsWith("filter")) return /drop-shadow\(/i.test(raw) && has(LENGTH, raw.slice(raw.search(/drop-shadow\(/i)));
     return look === "shadow" && splitOutside(value, /,/).some((layer) => !RING.test(layer) && has(LENGTH, withoutVarNames(layer)));
   })();
@@ -95,7 +109,7 @@ function hidesSize(hidden: Declaration, all: readonly Declaration[]): boolean {
 function takesUnknownSize({ property, value }: Declaration, all: readonly Declaration[]): boolean {
   const look = sizedLook(property);
   if (look === null || property.endsWith("filter")) return false;
-  const places = look === "shadow" ? splitOutside(value, /,/).filter((layer) => /^var\([^()]*\)$/.test(layer)) : [value];
+  const places = look === "shadow" ? splitOutside(value, /,/).filter((layer) => /^var\([^()]*\)$/.test(layer)) : [withoutLineHeight(property, value)];
   const names = places.flatMap((place) => [...place.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1] ?? ""));
   return names.some((name) => !TOKEN.test(name) && !all.some((d) => d.property === name));
 }

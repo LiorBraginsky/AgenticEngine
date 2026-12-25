@@ -6,9 +6,12 @@ const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
   text: "The user TYPED their latest message.",
 };
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined): string {
+const PRESSED = "The user PRESSED a button in the app to ask the latest message; they did not write it. Answer in the language they use in this conversation.";
+
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
-  if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
+  if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);
+  else if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
   return `# Right now\n${lines.join("\n")}`;
 }
 

@@ -85,6 +85,7 @@ describe("caption messages (additive)", () => {
   test("voice_end parses; an old parser without it ignores the frame (additive)", () => {
     const frame = JSON.stringify({ type: "voice_end", reason: "user_asked" });
     expect(parseServerMessage(frame)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "silence" }))).toEqual({ type: "voice_end", reason: "silence" });
     expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "other" }))).toBeUndefined();
     const Old = z.discriminatedUnion("type", [VoiceStateMsg, UserTurn, TurnRetracted, BargeIn, SpeakStarted, SpeakDone, VoiceError]);
     expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);

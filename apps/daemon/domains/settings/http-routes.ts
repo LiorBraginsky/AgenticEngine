@@ -13,10 +13,11 @@ import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
 import { rulesRoutes } from "./rules-routes.js";
+import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
-export interface SettingsHttpDeps {
+export interface SettingsHttpDeps extends VoiceServicesDeps {
   settings: SettingsStore;
   tokenStore: TokenVerifier;
   keyStatus: (name: ApiKeyName) => KeyState;
@@ -60,6 +61,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-download": (req) => downloadRoute(req, deps),
       "settings.voice-models-stop": (req) => stopRoute(req, deps),
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
+      ...voiceServicesRoutes(deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
       "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),

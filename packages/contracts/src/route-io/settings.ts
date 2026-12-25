@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
+import type { VoiceModeSettings } from "../voice-modes.js";
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
 
 export type Permission = "never" | "once" | "armed";
@@ -45,7 +46,7 @@ export interface EngineSettings {
   models: Record<Role, string | null>;
   myModels?: MyModel[];
   endpoints: Record<string, EndpointSettings>;
-  voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage };
+  voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage } & VoiceModeSettings;
   presence: { mode: PresenceMode; character: Character };
   appearance?: AppearancePref;
   hotkeys?: Record<HotkeyId, string>;
@@ -219,6 +220,44 @@ export interface RemoteModelEntry {
 export type RemoteModelsReply =
   | { reachable: true; models: RemoteModelEntry[] }
   | { reachable: false; reason: string };
+
+export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "not_downloaded", "unavailable", "failed"] as const;
+export type VoiceServiceReason = (typeof VOICE_SERVICE_REASONS)[number];
+const Reason = z.enum(VOICE_SERVICE_REASONS);
+
+export const VoiceServiceView = z.object({
+  id: z.string(),
+  label: z.string(),
+  hears: z.boolean(),
+  speaks: z.boolean(),
+  listsVoices: z.boolean(),
+  note: z.string().optional(),
+  keyPage: z.string().optional(),
+  custom: z.literal(true).optional(),
+  key: z.enum(["present", "missing", "denied", "unavailable"]),
+  connected: z.boolean(),
+});
+export type VoiceServiceView = z.infer<typeof VoiceServiceView>;
+
+export const VoiceServicesReply = z.object({ services: z.array(VoiceServiceView) });
+export type VoiceServicesReply = z.infer<typeof VoiceServicesReply>;
+
+const ServiceVoice = z.object({ id: z.string(), name: z.string(), note: z.string().optional(), sample: z.boolean() });
+
+export const VoiceServiceVoicesReply = z.discriminatedUnion("reachable", [
+  z.object({ reachable: z.literal(true), voices: z.array(ServiceVoice), next: z.string().optional() }),
+  z.object({ reachable: z.literal(false), reason: Reason }),
+]);
+export type VoiceServiceVoicesReply = z.infer<typeof VoiceServiceVoicesReply>;
+
+export const VoiceSampleReply = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), type: z.enum(["audio/mpeg", "audio/wav", "audio/ogg"]), audio: z.base64() }),
+  z.object({ ok: z.literal(false), reason: Reason }),
+]);
+export type VoiceSampleReply = z.infer<typeof VoiceSampleReply>;
+
+export interface VoiceServiceVoicesQuery { service: string; q?: string; cursor?: string }
+export type VoiceSampleQuery = { service: string; voice: string } | { model: string; voice?: string };
 
 const objectish = z.union([z.null(), z.array(z.unknown()), z.looseObject({})]);
 

@@ -5,7 +5,7 @@ test("a word heard the same twice stays, whatever the next guess says", () => {
   const c = new LiveCaption();
   c.hear("Engine opens the", "en", "");
   expect(c.hear("Engine opens a door", "en", "")).toEqual({ text: "Engine opens a", draft: 1 });
-  expect(c.hear("And jinn opens a door now", "en", "").text).toStartWith("Engine opens");
+  expect(c.hear("And jinn opens the big door now", "en", "")).toEqual({ text: "Engine opens the big door", draft: 12 });
 });
 
 test("case and punctuation do not make a word unsure", () => {
@@ -29,7 +29,41 @@ test("closing a window keeps the sure words and adds the rest; a pause's text re
   c.hear("one two four", "en", "");
   expect(c.close("won two four five", "en")).toEqual({ text: "Before. one two four five", draft: 0 });
   expect(c.hear("six seven", "en", "")).toEqual({ text: "Before. one two four five six", draft: 3 });
-  expect(c.replace("Before one, two, four, five, six.", "en")).toEqual({ text: "Before one, two, four, five, six.", draft: 0 });
+  expect(c.replace("One, two, four, five, six.", "en", false)).toEqual({ text: "Before. One, two, four, five, six.", draft: 0 });
+  expect(c.replace("Before one, two, four, five, six.", "en", true)).toEqual({ text: "Before one, two, four, five, six.", draft: 0 });
+});
+
+test("words confirmed up to the end of a guess keep the space before what comes next", () => {
+  const c = new LiveCaption();
+  c.hear("one two", "en", "");
+  expect(c.hear("one two", "en", "").text).toBe("one two");
+  expect(c.hear("one two three", "en", "").text).toBe("one two");
+  expect(c.hear("one two three four", "en", "").text).toBe("one two three");
+  expect(c.close("one two three four five", "en").text).toBe("one two three four five");
+});
+
+test("a guess that joins or splits a sure word neither repeats nor loses what follows", () => {
+  const c = new LiveCaption();
+  c.hear("a lot of", "en", "");
+  c.hear("a lot of", "en", "");
+  expect(c.close("alot of people", "en").text).toBe("a lot of people");
+});
+
+test("a pause corrects the phrase's language, and silence does not choose one", () => {
+  const c = new LiveCaption();
+  c.close("", "en");
+  expect(c.lang).toBeUndefined();
+  c.hear("два слова", "ru", "");
+  c.hear("два слова тут", "ru", "");
+  expect(c.lang).toBe("ru");
+  c.replace("Два слова.", "uk", true);
+  expect(c.lang).toBe("uk");
+});
+
+test("a language written without spaces gets none between sure words and the draft", () => {
+  const c = new LiveCaption();
+  c.hear("今日は雨", "ja", "");
+  expect(c.hear("今日は雨が降ります", "ja", "").text).not.toContain(" ");
 });
 
 test("a new phrase starts empty and without a language", () => {

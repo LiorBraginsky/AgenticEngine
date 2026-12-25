@@ -33,7 +33,14 @@ export function createLiveWords(el: HTMLElement): LiveWords {
         if (end > text.length - draft) span.classList.add("lw-draft");
         return span;
       });
-      el.replaceChildren(...next);
+      if (old.length === 0) el.textContent = "";
+      const stays = new Set(next);
+      for (const span of old) if (!stays.has(span)) span.remove();
+      let at = el.firstElementChild;
+      for (const span of next) {
+        if (span === at) at = at.nextElementSibling;
+        else el.insertBefore(span, at);
+      }
       if (height > 0) slideUp(el, el.offsetHeight - height);
     },
   };

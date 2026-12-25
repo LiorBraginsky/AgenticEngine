@@ -765,6 +765,52 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.partials).toEqual(["[план]", "план всиновлення"]);
   });
 
+  test("a pause heard before the phrase was known to continue the last turn keeps that turn's words", async () => {
+    const t = setup({ interim: true });
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "first part";
+    await t.say(0.9, 1.0);
+    await t.silence(0.6);
+    expect(t.turns.map((x) => x.text)).toEqual(["first part"]);
+    expect(t.taker.beginReply("t1")).toBe(true);
+    t.worker.turnProb = 0.2;
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    t.worker.sttText = "and";
+    await t.say(0.9, 0.3);
+    await t.silence(0.25);
+    await t.say(0.9, 0.3);
+    expect(t.retracted).toEqual(["t1"]);
+    release?.();
+    await t.say(0.9, 0.2);
+    expect(t.partials.at(-1)).toBe("first part and");
+  });
+
+  test("a pause's text that comes after newer words were shown does not take them away", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("a b"), guess("a b"), guess("a b c d e")];
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    await t.say(0.9, 1.2);
+    await t.silence(0.3);
+    await t.say(0.9, 0.7);
+    const shown = t.partials.at(-1);
+    expect(shown).toBe("a b [c d]");
+    release?.();
+    await t.say(0.9, 0.1);
+    expect(t.partials.at(-1)).toBe(shown!);
+  });
+
   test("a blip gives no caption", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 0.2);

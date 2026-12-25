@@ -116,6 +116,7 @@ export class TurnTaker {
   private captionFrom = 0;
   private readonly caption = new LiveCaption();
   private captionWindow = 0;
+  private captionShownTo = 0;
   private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
@@ -317,14 +318,15 @@ export class TurnTaker {
     const gen = this.gen;
     if (stt && this.events.onPartial) {
       const utterance = this.utterance;
+      const startsWith = this.caption.startsWith;
       Promise.all([stt, ...this.parts]).then(
         ([r, ...head]) => {
-          if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.captionFrom > end) return;
+          if (gen !== this.gen || this.disposed || this.utterance !== utterance || this.captionFrom > end || this.captionShownTo > end) return;
           const text = joinText(...head, r.text.trim());
           if (text === "") return;
           this.captionFrom = end;
           this.captionWindow++;
-          this.emitPartial(this.caption.replace(text, this.heardLang(r)));
+          this.emitPartial(this.caption.replace(text, this.heardLang(r), this.caption.startsWith === startsWith));
         },
         () => undefined,
       );
@@ -484,6 +486,7 @@ export class TurnTaker {
           this.interimBusy = false;
           if (gen !== this.gen || this.disposed || this.captionWindow !== window || !this.inSpeech) return;
           const text = r.text.trim();
+          this.captionShownTo = to;
           if (close) {
             this.captionFrom = to;
             this.captionWindow++;

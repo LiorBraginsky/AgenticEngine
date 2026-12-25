@@ -1,4 +1,4 @@
-import { SpokenLang } from "@agentic/voice-wire";
+import type { SpokenLang } from "@agentic/voice-wire";
 import { joinText } from "./text.js";
 
 export interface CaptionView {
@@ -12,11 +12,15 @@ export class LiveCaption {
   private head = "";
   private done = "";
   private sure: string[] = [];
-  private guess: string[] = [];
+  private unsure: string[] = [];
   private held: SpokenLang | undefined;
 
   get lang(): SpokenLang | undefined {
     return this.held;
+  }
+
+  get startsWith(): string {
+    return this.head;
   }
 
   reset(): void {
@@ -30,40 +34,52 @@ export class LiveCaption {
   }
 
   hear(text: string, lang: SpokenLang, expected: string): CaptionView {
-    const words = splitWords(text);
+    const rest = this.afterSure(splitWords(text));
     let same = 0;
-    while (same < words.length && same < this.guess.length && key(words[same]!) === key(this.guess[same]!)) same++;
-    if (same > this.sure.length) {
-      this.sure.push(...words.slice(this.sure.length, same));
-      this.held ??= lang;
-    }
-    this.guess = words;
+    while (same < rest.length && same < this.unsure.length && key(rest[same]!) === key(this.unsure[same]!)) same++;
+    if (same > 0) this.held ??= lang;
+    this.sure.push(...rest.slice(0, same));
+    this.unsure = rest.slice(same);
     const known = this.held ?? expected;
-    const draft = known === "" || known === lang ? words.slice(this.sure.length, -1).join("").trimEnd() : "";
-    return this.view(draft);
+    return this.view(known === "" || known === lang ? this.unsure.slice(0, -1).join("").trim() : "");
   }
 
   close(text: string, lang: SpokenLang): CaptionView {
-    this.held ??= lang;
-    this.settle(joinText(this.done, [...this.sure, ...splitWords(text).slice(this.sure.length)].join("").trim()));
+    const words = splitWords(text);
+    if (words.length > 0) this.held ??= lang;
+    const rest = this.afterSure(words);
+    this.settle(joinText(this.done, [...this.sure, ...rest].join("").trim()));
     return this.view("");
   }
 
-  replace(text: string, lang: SpokenLang): CaptionView {
-    this.held ??= lang;
-    this.head = "";
+  replace(text: string, lang: SpokenLang, includesStart: boolean): CaptionView {
+    this.held = lang;
+    if (includesStart) this.head = "";
     this.settle(text);
     return this.view("");
+  }
+
+  private afterSure(words: string[]): string[] {
+    const count = this.sure.length;
+    if (count === 0) return words;
+    const last = this.sure[count - 1]!;
+    let at = -1;
+    words.forEach((word, i) => {
+      if (key(word) === key(last) && (at < 0 || Math.abs(i - count + 1) < Math.abs(at - count + 1))) at = i;
+    });
+    const gap = at < 0 ? " " : words[at]!.slice(words[at]!.trimEnd().length);
+    this.sure[count - 1] = last.trimEnd() + gap;
+    return words.slice(at < 0 ? count : at + 1);
   }
 
   private settle(text: string): void {
     this.done = text;
     this.sure = [];
-    this.guess = [];
+    this.unsure = [];
   }
 
   private view(draft: string): CaptionView {
-    return { text: joinText(this.head, this.done, this.sure.join("").trim(), draft), draft: draft.length };
+    return { text: joinText(this.head, this.done, (this.sure.join("") + draft).trim()), draft: draft.length };
   }
 }
 

@@ -12,7 +12,6 @@ import { createFallbackSlots } from "./voice/fallback.js";
 import { mountInstalledModels } from "./settings/installed-models.js";
 import { mountMyModels } from "./settings/my-models-panel.js";
 import { mountProviderSetup } from "./settings/provider-setup.js";
-import { createTasksAwake } from "./settings/tasks-awake.js";
 import { mountTasksMode } from "./settings/tasks-mode.js";
 import { mountWhoPanel } from "./settings/who-panel.js";
 import { loadVoiceModels } from "./settings/api.js";
@@ -184,10 +183,8 @@ async function main(): Promise<void> {
   background(installed?.refresh(), "settings");
   const tasksRoot = document.getElementById("tasks-root");
   const tasksApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: BASE_URL, token };
-  const tasksAwake = createTasksAwake(tasksApi);
-  const tasksMode = tasksRoot ? mountTasksMode(tasksRoot, tasksApi, [tasksAwake.element]) : null;
+  const tasksMode = tasksRoot ? mountTasksMode(tasksRoot, tasksApi) : null;
   background(tasksMode?.refresh(), "settings");
-  background(tasksAwake.refresh(), "settings");
   const whoRoot = document.getElementById("who-root");
   whoRoot?.removeAttribute("hidden");
   const voiceLabels = new Map<string, string>();
@@ -231,8 +228,7 @@ async function main(): Promise<void> {
     background(who?.refresh(), "settings");
     background(installed?.refresh(), "settings");
     background(tasksMode?.refresh(), "settings");
-    background(tasksAwake.refresh(), "settings");
-    background(rules?.refresh(), "settings");
+      background(rules?.refresh(), "settings");
     refreshUsage();
   });
 }

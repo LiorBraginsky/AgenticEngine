@@ -232,9 +232,7 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
-  const tasks = (body as Record<string, unknown>)["tasks"];
-  const chosen = tasks !== null && typeof tasks === "object" && !Array.isArray(tasks) ? tasks : {};
-  return { ...body, planConsent: current.planConsent, tasks: { ...current.tasks, ...chosen, mode: current.tasks.mode }, proactivity: { ...(p ?? {}), ...own } };
+  return { ...body, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {

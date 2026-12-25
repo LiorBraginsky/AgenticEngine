@@ -101,15 +101,16 @@ describe("the model's \"used memory\" mark", () => {
   test("a long run of spaces costs no time", () => {
     const started = performance.now();
     withoutMemoryMarks(`a${" ".repeat(200_000)}b`);
+    withoutMemoryMarks(`a${"⟦".repeat(200_000)}b`);
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  test("a mark closed or opened with a look-alike bracket is taken out and still counts", () => {
-    for (const mark of ["⟦1⟩", "⟦1⟫", "⟦1〛", "⟦1]", "⟦1)", "⟦1}", "⟦1>", "⟦1⟦", "⟨1⟧", "〚1〛", "⟦⟦1⟧⟧", "⟦1⟧⟧", "⟦1⟦2⟧", "⟦1⟧⟦2⟧"]) {
+  test("a mark closed with a look-alike bracket is taken out and still counts", () => {
+    for (const mark of ["⟦1⟩", "⟦1⟫", "⟦1〛", "⟦1]", "⟦1)", "⟦1}", "⟦1>", "〚1〛", "⟦⟦1⟧⟧", "⟦1⟧⟧", "⟦1⟧⟦2⟩"]) {
       expect({ mark, ...takeMemoryMarks(`You like green tea. ${mark}`, 3) }).toEqual({ mark, text: "You like green tea.", used: true });
       expect(withoutMemoryMarks(`Tea ${mark} it is.`)).toBe("Tea it is.");
     }
-    for (const text of ["See [1], (2) and ⟨a, b⟩.", "The vector ⟨1, 2⟩ is long.", "⟨1⟩ and ⟨2⟩ are states", "an empty ⟨⟩ tuple"]) {
+    for (const text of ["See [1], (2) and ⟨a, b⟩.", "The vector ⟨1, 2⟩ is long.", "⟨1⟩ and ⟨2⟩ are states", "an empty ⟨⟩ tuple", "⟦⟦x⟧⟧", "⟦1 > 0⟧ is true"]) {
       expect(takeMemoryMarks(text, 3)).toEqual({ text, used: false });
     }
   });

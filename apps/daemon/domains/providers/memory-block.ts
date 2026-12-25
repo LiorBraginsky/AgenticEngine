@@ -7,16 +7,13 @@ const MEMORY_SECTION_NOTE =
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
-const NUMBERS = String.raw`([\d,\s]*)`;
-const OWN = String.raw`(?<![⟦〚])[⟦〚]+${NUMBERS}`;
-const CLOSE = String.raw`(?:[⟧〛]+|[\p{Pe}\p{Pf}>]|(?=[⟦〚][\d,\s]*[⟧〛])|[⟦〚])`;
-const LIKE = String.raw`[⟨⟪]${NUMBERS}[⟧〛]`;
-const CLOSED_MARK = new RegExp(`${OWN}${CLOSE}|${LIKE}`, "gu");
-const MARK_WITH_LEAD = new RegExp(String.raw`(?<![^\S\n])[^\S\n]*(?:${OWN}(?:${CLOSE}|$)|${LIKE})`, "gu");
+const OPEN = String.raw`(?<![⟦〚])[⟦〚]+([\d,\s]*)`;
+const CLOSE = String.raw`(?:[⟧〛]+|(?<=\d)[\p{Pe}\p{Pf}>])`;
+const CLOSED_MARK = new RegExp(`${OPEN}${CLOSE}`, "gu");
+const MARK_WITH_LEAD = new RegExp(String.raw`(?<![^\S\n])[^\S\n]*${OPEN}(?:${CLOSE}|$)`, "gu");
 
 export function withoutMemoryMarks(text: string): string {
-  return text.replace(MARK_WITH_LEAD, (mark: string, ...rest: unknown[]) => {
-    const at = rest.at(-2) as number;
+  return text.replace(MARK_WITH_LEAD, (mark: string, _numbers: string, at: number) => {
     const before = text[at - 1];
     const after = text[at + mark.length];
     const glued = before !== undefined && after !== undefined && /[\p{L}\p{N}.!?…]/u.test(before) && /[\p{L}\p{N}]/u.test(after);
@@ -32,7 +29,7 @@ export function takeMemoryMarks(text: string, factCount: number): { text: string
 export function markedOrdinals(text: string, factCount: number): number[] {
   const named = new Set<number>();
   for (const mark of text.matchAll(CLOSED_MARK)) {
-    for (const n of (mark[1] ?? mark[2] ?? "").match(/\d+/g) ?? []) {
+    for (const n of mark[1]!.match(/\d+/g) ?? []) {
       const ordinal = Number(n);
       if (ordinal >= 1 && ordinal <= factCount) named.add(ordinal);
     }

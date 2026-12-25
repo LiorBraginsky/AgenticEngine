@@ -41,7 +41,7 @@ export function webSearchTool(client: ModelClient): TaskTool {
     def: {
       name: "web_search",
       description:
-        "Search the web. Returns an answer and its sources. You can open the listed sources with read_page. Name the sources you used, with their links, in your answer.",
+        "Search the web. Returns an answer and its sources. The answer can be old or wrong: open the listed sources that you rely on with read_page, and name only those as your sources.",
       inputSchema: {
         type: "object",
         properties: { query: { type: "string", description: "What to find, as one complete request. The search does not see this task." } },

@@ -314,13 +314,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const heardAway = hooks?.heardAway?.() ?? false;
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, heardAway && hooks?.threadId !== undefined && (gate?.pending.forThread(hooks.threadId).length ?? 0) > 0), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, heardAway ? "" : (inbound.text ?? ""), connectorBudget.remaining())
+          ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", connectorBudget.remaining())
           : undefined;
       if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       connectorTurn = connectorPort

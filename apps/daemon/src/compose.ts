@@ -271,6 +271,10 @@ export function startDaemon(
     trace,
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
+    lastWords: () => {
+      const thread = currentConversation();
+      return thread === null ? undefined : store.readThreadTail(thread, 6).findLast((m) => m.role === "user")?.content;
+    },
     settings: () => {
       const v = settingsStore.get().voice;
       const plan = voicePlan(v);

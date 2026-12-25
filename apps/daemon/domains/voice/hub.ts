@@ -7,7 +7,7 @@ import type { TraceSink } from "@agentic/kernel";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
-import { speakerFor, voiceOf } from "./leading-voice.js";
+import { voicesAhead } from "./leading-voice.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -270,7 +270,7 @@ export class VoiceHub {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
       const local = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd, this.opts.absent ? { absent: this.opts.absent } : {});
-      const worker: VoiceWorker = this.opts.cloud ? new CloudVoiceWorker(local, this.opts.cloud, () => this.chosen()) : local;
+      const worker: VoiceWorker = this.opts.cloud ? new CloudVoiceWorker(local, this.opts.cloud, () => this.loadConfig()) : local;
       this.worker = worker;
       this.forgetVoices((f) => !f.trying);
       worker.onEvent((ev) => {
@@ -376,18 +376,11 @@ export class VoiceHub {
     return (words ? identifyLang(words, added) : added[0]) ?? "en";
   }
 
-  private chosen(): LoadConfig {
-    const s = this.voiceSettings();
-    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
-  }
-
   private loadConfig(tried?: string): LoadConfig {
-    const cfg = this.chosen();
-    const talk = { tts: cfg.tts, added: cfg.added ?? [], recent: [] };
-    const expected = this.expectedLang();
-    const first = this.worker ? speakerFor(expected, talk, this.worker).lang : voiceOf(expected, talk);
-    const speakFirst = SpokenLang.options.filter((l) => l === first || (tried !== undefined && cfg.tts[l] === tried));
-    return { ...cfg, speakFirst };
+    const s = this.voiceSettings();
+    const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
+    const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
+    return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
   }
 
   async prewarm(): Promise<void> {

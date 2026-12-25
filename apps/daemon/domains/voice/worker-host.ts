@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
-import { VOICE_HELPERS, type SpeechSpeed } from "@agentic/contracts";
+import { VOICE_HELPERS, VOICE_MODELS, type SpeechSpeed } from "@agentic/contracts";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
 import { background, hostEnv, startProcess, which } from "@agentic/kernel";
 
@@ -289,6 +289,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const models = new Set(chosen.flatMap(([lang, model]) => (this.wantedLangs.has(lang) ? [model] : [])));
     const tts = chosen.filter(([, model]) => models.has(model));
     const { degraded } = await this.simple("load", { ...plan.rest, tts: Object.fromEntries(tts) });
+    this.voices.clear();
     for (const [lang, model] of tts) this.voices.set(lang, model);
     return degraded === true;
   }
@@ -358,11 +359,13 @@ export class ProcessVoiceWorker implements VoiceWorker {
   }
 
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
-    if (this.plan === undefined || this.voices.has(voiceOf ?? lang)) return this.speak(text, lang, onChunk, speed, voiceOf);
+    const shared = VOICE_MODELS.find((m) => m.id === Object.entries(this.plan?.tts ?? {}).find(([l]) => l === voiceOf)?.[1]);
+    const voice = voiceOf !== undefined && shared?.languages.includes(lang) ? voiceOf : lang;
+    if (this.plan === undefined || this.voices.has(voice)) return this.speak(text, lang, onChunk, speed, voiceOf);
     let stream: TtsStream | undefined;
     const cancelled = Promise.withResolvers<void>();
     let stopped = false;
-    const spoken = this.voiceReady(voiceOf ?? lang).then(() => (stopped ? undefined : (stream = this.speak(text, lang, onChunk, speed, voiceOf)).done));
+    const spoken = this.voiceReady(voice).then(() => (stopped ? undefined : (stream = this.speak(text, lang, onChunk, speed, voiceOf)).done));
     return {
       done: Promise.race([spoken, cancelled.promise]),
       cancel: () => {

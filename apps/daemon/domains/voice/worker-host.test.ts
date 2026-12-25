@@ -158,7 +158,7 @@ describe("ProcessVoiceWorker", () => {
     await w.tts("Again.", "en", () => undefined).done;
     expect(loaded.slice(4)).toEqual(["kokoro-en"]);
 
-    await w.tts("Привіт.", "pl", () => undefined, undefined, "ru").done;
+    await w.tts("Guten Tag.", "de", () => undefined, undefined, "ru").done;
     expect(loaded.slice(5)).toEqual(["qwen3-tts-ru"]);
   });
 
@@ -186,6 +186,31 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "pokka" }, speakers: { pokka: "pl" }, speakFirst: ["uk"] });
     await say();
     expect(spoke).toEqual(["pokka ", "pokka pl"]);
+  });
+
+  test("after a change of voices a language speaks with its new one, also when it shared the old one, and the talk's voice that cannot speak it is replaced", async () => {
+    const script = [
+      "import json, sys",
+      "now = {}",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m['op'] == 'load':",
+      "        now = {l: v + ' ' + m['speakers'].get(v, '') for l, v in m['tts'].items()}",
+      "    else:",
+      "        print(json.dumps({'ev': 'loading', 'model': m['lang'] + ' ' + str(now.get(m['lang']))}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True, 'done': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const spoke: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && spoke.push(e.model));
+    const base: LoadConfig = { ...CFG, tts: { uk: "pokka", en: "pokka", pl: "macos-say" }, speakers: {}, speakFirst: ["uk"] };
+    await w.ensureLoaded(base);
+    await w.ensureLoaded({ ...base, tts: { ...base.tts, uk: "holos-uk" }, speakers: { pokka: "pl" } });
+    await w.tts("Hello.", "en", () => undefined).done;
+    await w.ensureLoaded({ ...base, tts: { ...base.tts, en: "kokoro-en" } });
+    await w.tts("Hello.", "en", () => undefined).done;
+    await w.tts("Dzień dobry.", "pl", () => undefined, undefined, "en").done;
+    expect(spoke).toEqual(["en pokka pl", "en kokoro-en ", "pl macos-say "]);
   });
 
   test("speech cancelled while its voice still loads ends at once and never sounds; a voice that falls back on the way is asked again later", async () => {

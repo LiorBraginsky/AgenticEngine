@@ -125,10 +125,12 @@ function hostOk(req: Request, port: number): boolean {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
+const MAX_LOGGED_CHARS = 80;
+
 function logRefusal(policy: SurfacePolicy, route: RouteId | undefined, req: Request, url: URL): void {
   const log = policy.refusalLog;
   if (!log || (log.routes && (route === undefined || !log.routes.includes(route)))) return;
-  const detail = log.detail === "path" ? { path: url.pathname } : { origin: req.headers.get("origin") };
+  const detail = log.detail === "path" ? { path: url.pathname.slice(0, MAX_LOGGED_CHARS) } : { origin: req.headers.get("origin")?.slice(0, MAX_LOGGED_CHARS) ?? null };
   console.error(log.line, { ...detail, reason: "bad-or-missing-token" });
 }
 

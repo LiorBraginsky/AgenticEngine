@@ -11,6 +11,7 @@ import * as signInModule from "./chatgpt-auth/sign-in.js";
 import * as tokenSource from "./chatgpt-auth/token-source.js";
 import * as completeModule from "./complete.js";
 import * as config from "./config.js";
+import * as contextBudget from "./context-budget.js";
 import * as cost from "./cost.js";
 import * as door from "./index.js";
 import * as ledger from "./ledger.js";
@@ -33,11 +34,13 @@ describe("models door", () => {
       "CHATGPT_OAUTH_ACCOUNT",
       "DEFAULT_ROLE_MODELS",
       "ENDPOINT_PROFILES",
+      "LOCAL_BUDGET_CHARS",
       "MODEL_FILE_SUFFIX",
       "MODEL_SERVER_PORT",
       "MODEL_SERVER_URL",
       "ModelLedger",
       "ModelServer",
+      "REMOTE_BUDGET_CHARS",
       "SPEECH_ADAPTERS",
       "SUPPORTED_PROVIDERS",
       "SpeechError",
@@ -72,7 +75,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

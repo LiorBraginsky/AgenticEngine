@@ -1,9 +1,9 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
-import { complete, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
+import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import { planState, waitingForPlan } from "./plan-consent.js";
-import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
+import { buildPrompt, resultLimit } from "./prompt.js";
 import { couldNot, RunLog, type NewTask, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import type { StepText } from "./texts.js";

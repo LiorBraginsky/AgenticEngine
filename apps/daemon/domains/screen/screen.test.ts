@@ -24,6 +24,7 @@ function setup(looked: Looked = BANK, spoken = false) {
     paint: async (colors) => void paints.push(colors),
     frame: async (look, blocks) => (log.push([look, blocks]), blocks.length),
     clear: async () => void log.push("clear"),
+    rest: () => void log.push("rest"),
     stop: () => void log.push("stop"),
   };
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes, now: () => clock.now })!;
@@ -322,4 +323,42 @@ test("the user's words stay the user's, even when the same words stand in the wi
 test("the model is told that Engine's own windows are hidden from it, not that they do not exist", async () => {
   const { look, turn } = setup();
   expect((await look(turn())).content).toContain("say that you do not see Engine's own windows, never that there is no such window");
+});
+
+test("switched off, seeing leaves nothing behind: no tool, no reading ahead, no frame, no helper; switched on it works at once", async () => {
+  const { screen, look, turn, log, glows } = setup();
+  const t = turn();
+  await look(t);
+  screen.see(false);
+  expect([screen.tools.tools(), screen.tools.handles(SCREEN_LOOK_TOOL)]).toStrictEqual([[], false]);
+  expect([log, glows]).toStrictEqual([["look", "clear", "rest"], ["on", "off"]]);
+  expect(screen.tools.finishReply!("{s1} Money.", t)).toBe("Money.");
+  screen.speechBegan();
+  expect(await screen.tools.readAhead!(turn())).toBeUndefined();
+  expect(log).toHaveLength(3);
+  screen.see(true);
+  expect(screen.tools.handles(SCREEN_LOOK_TOOL)).toBe(true);
+  expect((await look(turn())).content).toContain('App: "Bank"');
+});
+
+test("a window that arrives after the switch went off is not given to the model", async () => {
+  const { screen, eyes, turn, look } = setup();
+  const late = Promise.withResolvers<Looked>();
+  eyes.look = () => late.promise;
+  const answer = look(turn());
+  screen.see(false);
+  late.resolve(BANK);
+  const r = await answer;
+  expect(r.untrusted).toBeUndefined();
+  expect(r.content).not.toContain("Bank");
+});
+
+test("with seeing off the edge still glows while Engine controls the Mac, and the helper rests after it", () => {
+  const { screen, glows, log } = setup();
+  screen.controlled("on");
+  screen.see(false);
+  screen.controlled("acting");
+  expect([glows, log]).toStrictEqual([["on", "bright"], []]);
+  screen.controlled("off");
+  expect([glows, log]).toStrictEqual([["on", "bright", "off"], ["rest"]]);
 });

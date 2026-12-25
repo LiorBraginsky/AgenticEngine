@@ -10,6 +10,7 @@ export interface Eyes {
   clear(): Promise<void>;
   glow(level: ScreenGlow): Promise<void>;
   paint(colors: ScreenPaint): Promise<void>;
+  rest(): void;
   stop(): void;
   onLeft?: (look: number) => void;
   onLost?: () => void;
@@ -61,6 +62,10 @@ export class ScreenHelper implements Eyes {
   async paint(colors: ScreenPaint): Promise<void> {
     this.colors = colors;
     if (this.child) await this.ask({ do: "paint", ...colors }, FRAME_TIMEOUT_MS);
+  }
+
+  rest(): void {
+    if (this.glowing === "off") this.kill();
   }
 
   stop(): void {

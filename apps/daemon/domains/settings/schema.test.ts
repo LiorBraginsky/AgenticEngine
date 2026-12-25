@@ -277,3 +277,9 @@ test("a file from before my models: the model already allowed tools on its serve
   expect(file(true, "http://127.0.0.1:9/v1")).toBeUndefined();
   expect(listAllowedModel(defaultSettings()).myModels).toBeUndefined();
 });
+
+test("seeing the screen: absent until the person chooses, kept as saved, and a broken value reads as off", () => {
+  const seen = (seeScreen: unknown) => { const r = parseSettings({ seeScreen, usage: "voice" }); return r.ok && [r.value.usage, r.value.seeScreen]; };
+  expect("seeScreen" in defaultSettings()).toBe(false);
+  expect([seen(true), seen(false), seen("on"), seen(null)]).toStrictEqual([["voice", true], ["voice", false], ["voice", false], ["voice", false]]);
+});

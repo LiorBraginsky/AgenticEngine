@@ -473,9 +473,6 @@ impl Hands {
         }
         let pid = held.sight.front.pid;
         self.touches(&held);
-        if !EDITABLE.contains(&held.element.kind().role.as_str()) && held.element.get("AXHighestEditableAncestor").is_none() {
-            return failed("not_a_field", "Nothing was typed. This is not a field that takes text: take the id of a text field.");
-        }
         self.focus(&held)?;
         if replace {
             input::select_all(pid);
@@ -530,6 +527,10 @@ impl Hands {
     }
 
     fn focus(&self, held: &Held) -> Result<(), Failed> {
+        let is_field = EDITABLE.contains(&held.element.kind().role.as_str()) || held.element.get("AXHighestEditableAncestor").and_then(as_element).is_some_and(|e| e.is(held.element));
+        if !is_field {
+            return failed("not_a_field", "Nothing was done. This is not a field that takes text: take the id of a text field.");
+        }
         held.element.turn_on("AXFocused");
         if wait_until(FOCUS_WAIT, || self.has_focus(held)) {
             return Ok(());

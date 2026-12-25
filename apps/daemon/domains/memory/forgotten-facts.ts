@@ -83,7 +83,11 @@ function fingerprint(text: string, canonical: string | null | undefined): Finger
 }
 
 function keysOf(texts: readonly string[]): Set<string> {
-  return new Set(texts.flatMap((text) => [text, ...text.split(LIST_SEPARATOR)]).map(matchKey));
+  return new Set(texts.flatMap((text) => runsOf(text.split(LIST_SEPARATOR))).map(matchKey));
+}
+
+function runsOf(items: readonly string[]): string[] {
+  return items.flatMap((_, from) => items.slice(from).map((_, more) => items.slice(from, from + more + 1).join(LIST_SEPARATOR)));
 }
 
 function matchKey(text: string): string {

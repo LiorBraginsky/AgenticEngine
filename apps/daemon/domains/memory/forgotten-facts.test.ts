@@ -94,7 +94,7 @@ test("a deleted fact's earlier wording is kept where another fact says the same"
 
 test("a list fact and a fact in another language take their first wording with them", async () => {
   const e = engine();
-  const list = (e.port.remember(e.ctx(), { fact: `Has a ${WORD}` }) as { factId: string }).factId;
+  const list = (e.port.remember(e.ctx(), { fact: `Has a ${WORD}; feeds it daily` }) as { factId: string }).factId;
   e.store.appendToFactById(list, "has a dog", "has a bird and a dog");
   e.window.forgetFactById(list, PERSON);
   await e.takeOut("Тримає пташку", `feeds a ${WORD}`);

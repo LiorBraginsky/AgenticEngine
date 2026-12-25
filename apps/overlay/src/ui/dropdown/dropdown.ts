@@ -1,4 +1,5 @@
-import { el, icon, type IconName } from "../ds.js";
+import { el, icon } from "../ds.js";
+import { moveTile, rowNode, tileNode, type Lead } from "./rows.js";
 import { composing, focusLost, surface } from "./surface.js";
 
 const SEARCH_FROM = 12;
@@ -11,7 +12,7 @@ export interface DropdownOption<T extends string = string> {
   label: string;
   note?: string;
   aside?: string;
-  lead?: IconName;
+  lead?: Lead;
   lang?: string;
   disabled?: boolean;
 }
@@ -29,8 +30,13 @@ export interface DropdownOptions<T extends string = string> {
   action?: { label: string; onSelect: () => void };
   search?: boolean;
   size?: "regular" | "small";
+  look?: "field" | "chip";
+  placeholder?: string;
+  foot?: string;
+  returnTo?: HTMLElement;
   disabled?: boolean;
-  onChange: (value: T) => void;
+  onChange?: (value: T) => void;
+  save?: (value: T) => Promise<string | undefined>;
   onClose?: () => void;
 }
 
@@ -40,7 +46,7 @@ export interface Dropdown<T extends string = string> {
   disabled: boolean;
   open(): void;
   close(): void;
-  update(groups: readonly DropdownGroup<T>[], value: T): void;
+  update(groups: readonly DropdownGroup<T>[], value: T, alert?: string): void;
 }
 
 interface Row<T extends string> {
@@ -66,21 +72,27 @@ export const hasOpenList = (page: Element): boolean => page.querySelector(".dd-p
 
 export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T> {
   const id = `dd-${++uid}`;
+  const mark = el("span", "dd-lead");
   const shown = el("span", "dd-value");
-  const trigger = el("button", "dd-trigger", [shown, icon("down", 14)]);
+  const trigger = el("button", "dd-trigger", [mark, shown, icon("down", 14)]);
   const input = el("input", "dd-input");
   const field = el("div", "dd-search", [icon("search", 14), input]);
-  const tile = el("div", "dd-tile");
+  const tile = tileNode();
   const list = el("div", "dd-list");
   const none = el("p", "dd-none");
+  const alarm = el("p", "dd-foot dd-alert");
+  const foot = el("p", "dd-foot", [opts.foot]);
   const said = el("span", "dd-said");
-  const panel = el("div", "dd-panel", [field, list, none, said]);
+  const panel = el("div", "dd-panel", [field, list, none, alarm, foot, said]);
   const root = el("div", "dd", [trigger, panel]);
 
   root.dataset["size"] = opts.size ?? "regular";
+  root.dataset["look"] = opts.look ?? "field";
   trigger.type = "button";
   trigger.name = opts.name ?? "";
   trigger.disabled = opts.disabled ?? false;
+  if (opts.returnTo !== undefined) trigger.tabIndex = -1;
+  foot.hidden = opts.foot === undefined;
   input.type = "text";
   input.placeholder = "Search";
   input.autocomplete = "off";
@@ -88,9 +100,10 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   set(trigger, { "aria-expanded": "false" });
   set(input, { role: "combobox", "aria-label": `Search: ${opts.label}`, "aria-autocomplete": "list", "aria-expanded": "true", "aria-controls": `${id}-list` });
   set(list, { id: `${id}-list`, role: "listbox", "aria-label": opts.label, tabindex: "-1" });
-  set(tile, { role: "presentation" });
+  set(alarm, { role: "alert" });
   set(said, { role: "status" });
   panel.id = `${id}-panel`;
+  panel.dataset["noDrag"] = "";
 
   let { groups, value } = opts;
   let rows: Row<T>[] = [];
@@ -99,6 +112,9 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   let searchable = false;
   let typed = "";
   let typedAt = 0;
+  let standing: string | undefined;
+  let failed: string | undefined;
+  let busy = false;
   let press: { x: number; y: number; slack: number } | null = null;
 
   const pop = surface({
@@ -106,12 +122,15 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     anchor: trigger,
     panel,
     scroller: list,
+    ...(opts.returnTo === undefined ? {} : { returnTo: opts.returnTo }),
     minWidth: () => (searchable ? SEARCH_WIDTH : 0),
     onClose: () => {
       trigger.setAttribute("aria-expanded", "false");
       setActive(null);
       typed = "";
       press = null;
+      failed = undefined;
+      showAlert();
       arrange();
       opts.onClose?.();
     },
@@ -135,18 +154,8 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   }
 
   function addRow(option: DropdownOption<T> | null, label: string): HTMLElement {
-    const lang = option?.lang;
-    const note = option?.note === undefined ? null : el("span", "dd-note", [option.note]);
-    const aside = option?.aside === undefined ? null : el("span", "dd-aside", [option.aside]);
-    if (lang !== undefined) for (const node of [note, aside]) node?.setAttribute("lang", lang);
-    const node = el("div", option === null ? "dd-option dd-action" : "dd-option", [
-      option?.lead === undefined ? null : icon(option.lead),
-      el("span", "dd-text", [el("span", "dd-label", [label]), note]),
-      aside,
-      option === null ? null : icon("check", 14),
-    ]);
-    set(node, { id: `${id}-${rows.length}`, role: "option", "aria-disabled": option?.disabled === true ? "true" : null });
-    node.toggleAttribute("data-note", note !== null);
+    const node = rowNode(option === null ? { label } : { ...option, tick: true });
+    set(node, { id: `${id}-${rows.length}`, "aria-disabled": option?.disabled === true ? "true" : null });
     rows.push({ node, label: plain(label), words: plain([label, option?.note, option?.aside].join(" ")), option });
     return node;
   }
@@ -175,24 +184,26 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
 
   function showValue(): void {
     const now = chosen();
-    const text = now?.option?.label ?? "Choose…";
+    const text = now?.option?.label ?? opts.placeholder ?? "Choose…";
     shown.textContent = text;
+    const lead = opts.look === "chip" ? now?.option?.lead : undefined;
+    mark.replaceChildren(...(lead === undefined ? [] : [typeof lead === "string" ? icon(lead) : lead.cloneNode(true)]));
     trigger.value = value;
     trigger.setAttribute("aria-label", `${opts.label}: ${text}`);
     for (const r of rows) if (r.option !== null) r.node.setAttribute("aria-selected", String(r === now));
   }
 
+  function showAlert(): void {
+    const text = failed ?? standing ?? "";
+    alarm.hidden = text === "";
+    if (alarm.textContent !== text) alarm.textContent = text;
+  }
+
   function setActive(next: Row<T> | null, { scroll = true, jump = false } = {}): void {
-    active?.node.removeAttribute("data-active");
     active = next;
-    tile.hidden = next === null;
+    moveTile(tile, next?.node ?? null, jump);
     set(holder(), { "aria-activedescendant": next?.node.id ?? null });
-    if (next === null) return;
-    next.node.setAttribute("data-active", "");
-    tile.toggleAttribute("data-jump", jump);
-    tile.style.transform = `translateY(${next.node.offsetTop}px)`;
-    tile.style.height = `${next.node.offsetHeight}px`;
-    if (!scroll) return;
+    if (next === null || !scroll) return;
     if (next === visible()[0]) list.scrollTop = 0;
     else next.node.scrollIntoView({ block: "nearest" });
     pop.keepScroll();
@@ -238,12 +249,39 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
 
   function pick(row: Row<T> | null | undefined): void {
     if (!row || row.option?.disabled === true) return;
+    const next = row.option?.value;
+    if (opts.save !== undefined && next !== undefined && next !== value) return save(next, opts.save);
     pop.close();
-    if (row.option === null) return opts.action?.onSelect();
-    if (row.option.value === value) return;
-    value = row.option.value;
+    if (next === undefined) return opts.action?.onSelect();
+    if (next === value) return;
+    value = next;
     showValue();
-    opts.onChange(value);
+    opts.onChange?.(value);
+  }
+
+  function setBusy(on: boolean): void {
+    busy = on;
+    set(list, { "aria-busy": on ? "true" : null });
+  }
+
+  function save(next: T, write: (value: T) => Promise<string | undefined>): void {
+    if (busy) return;
+    setBusy(true);
+    failed = undefined;
+    showAlert();
+    pop.place();
+    void write(next).then((problem) => {
+      setBusy(false);
+      if (problem === undefined) {
+        value = next;
+        showValue();
+        return pop.close();
+      }
+      if (!pop.isOpen()) return;
+      failed = problem;
+      showAlert();
+      pop.place();
+    }, () => setBusy(false));
   }
 
   function find(key: string): void {
@@ -290,17 +328,19 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     else if (printable && !inField) find(e.key);
     else {
       if (e.key === "Tab") pop.close();
-      return false;
+      return e.key === "Tab" && opts.returnTo !== undefined;
     }
     return true;
   }
 
-  function update(nextGroups: readonly DropdownGroup<T>[], nextValue: T): void {
+  function update(nextGroups: readonly DropdownGroup<T>[], nextValue: T, alert?: string): void {
     const was = active;
     const index = visible().findIndex((r) => r === was);
     groups = nextGroups;
     value = nextValue;
+    standing = alert;
     press = null;
+    showAlert();
     render();
     if (!pop.isOpen()) return arrange();
     const left = filter();
@@ -348,6 +388,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   input.addEventListener("input", search);
 
   render();
+  showAlert();
   arrange();
   setActive(null);
   return {

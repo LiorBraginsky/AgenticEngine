@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -329,7 +330,7 @@ test("a yes heard by a cloud service does not run the waiting call, and the mode
   expect(runs).toBe(0);
   expect(gate.pending.forThread("th").map((x) => x.id)).toEqual([approval.id]);
   expect(requests[0]?.system).toContain("ask them to press a button on the card");
-  await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", input: async () => "voice", heardAway: () => true });
+  await provider.advance(undefined, { ...START, text: "Yes again" }, { threadId: "th", input: async () => "voice", heardAway: () => true });
   expect(runs).toBe(0);
-  expect(requests.at(-1)?.system).toContain("ask them to press a button on the card");
+  expect(requestOfTurn(requests, "Yes again").system).toContain("ask them to press a button on the card");
 });

@@ -1,7 +1,7 @@
 import { loadSettings, MAX_WRITES, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { render, updateToast } from "./render.js";
 import type { EngineSettings, SettingsView } from "./types.js";
-import type { ConnState, ProactiveSettingsApi, UiState } from "./ui-types.js";
+import type { ConnState, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
 import { background } from "../lifecycle/background.js";
 
@@ -29,7 +29,7 @@ export interface SettingsControllerDeps {
   onConn?: (state: ConnState) => void;
   timers?: Timers;
   proactive?: ProactiveSettingsApi;
-  voiceFallback?(lang: string): HTMLElement;
+  voice?: VoicePages;
 }
 
 export interface SettingsController {
@@ -118,7 +118,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     storeKey(name: string, provider: string, value: string): void {
       background(doStoreKey(name, provider, value), "settings/controller");
     },
-    ...(deps.voiceFallback ? { voiceFallback: deps.voiceFallback } : {}),
+    ...(deps.voice ? { voice: deps.voice } : {}),
     ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
@@ -254,6 +254,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     if (r.kind === "ok") {
       if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
       ui.keyNotes[name] = "Saved to the Keychain.";
+      if (view) deps.onSaved?.(structuredClone(view.settings));
     } else if (r.kind === "not-stored") {
       ui.keyNotes[name] = `Not saved: ${r.detail}`;
     } else {

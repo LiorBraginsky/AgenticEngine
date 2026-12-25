@@ -6,19 +6,19 @@ answers the next turn without a restart. Reset asks before it erases anything.
 
 ## Sub-features
 
-- `F4.change`: a change in Settings (Appearance → pill position) is in `settings.json` and in `GET /settings`, and shows again when Settings is reopened.
+- `F4.change`: a change in Settings (Look → pill position) is in `settings.json` and in `GET /settings`, and shows again when Settings is reopened.
 - `F4.bad-save`: `PUT /settings` with an invalid value answers 400 and leaves `settings.json` unchanged.
-- `F16.model`: a brain model typed in Settings → Advanced is saved with no restart note, and the next typed turn goes to it.
+- `F16.model`: a brain model typed in Settings → General → Advanced is saved with no restart note, and the next typed turn goes to it.
 - `F16.after-restart`: after a daemon restart, the new model is still the one used.
-- `F11.ask`: About → `Reset Engine…` only asks. Nothing is erased yet.
+- `F11.ask`: General → `Reset Engine…` only asks. Nothing is erased yet.
 - `F11.confirm`: `Erase and restart` asks the shell to wipe (`reset_engine`) once, then to restart (`finish_reset`).
 - `F11.wipe` (manual): the shell's wipe of the data dir and of the Keychain items, then the restart into onboarding.
 
 ## How to get to it (user POV)
 
-- Tray → Settings…, or ⌘, while the palette is open. The tabs are General, Model, Voice, Appearance, Connectors, Privacy, Advanced, About.
-- Advanced → the brain row → the model field. Type a name, then leave the field: it saves.
-- About → `Reset Engine…` → `Erase and restart`.
+- Tray → Settings…, or ⌘, while the palette is open. The pages are General, Look, Voice, Models, Connectors, Memory, Tasks, Usage; Advanced opens from a row on General. ⌘F finds any setting by name.
+- General → Advanced → the Conversation row → the model field. Type a name, then leave the field: it saves.
+- General → `Reset Engine…` → `Erase and restart`.
 
 ## Driving it with verify.ts
 
@@ -30,10 +30,10 @@ Steps:
 
 - **Change and read back (`F4.change`, `F4.bad-save`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F4`.
-  - It sets `select[name="pill-position"]` to `bottom-left` on the Appearance tab.
-  - Observe: `settings.json` and `GET /settings` both have `appearance.pill.position = "bottom-left"`. After a reload, the select shows `bottom-left`.
+  - It clicks the dashed spot `Bottom left` in the preview on the Look page.
+  - Observe: `settings.json` and `GET /settings` both have `appearance.pill.position = "bottom-left"`. After a reload, the spot `Bottom left` is the pressed one.
   - It then sends `PUT /settings {"agent":"nope"}`. Observe: 400, and `settings.json` is byte for byte the same.
-  - Evidence: `F4/1-appearance-before.png`, `F4/2-appearance-after-reopen.png`, `F4/bad-put.json`, `F4/data-settings.json`.
+  - Evidence: `F4/1-look-before.png`, `F4/2-look-after-reopen.png`, `F4/bad-put.json`, `F4/data-settings.json`.
 - **Ad hoc on the launched instance.** Run `bun packages/e2e/src/verify/verify.ts api GET /settings` or `bun packages/e2e/src/verify/verify.ts api PUT /settings '<full settings json>'`. The output is saved in `manual/`.
 - **Model change (`F16.model`, `F16.after-restart`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F16`.
@@ -52,5 +52,5 @@ Steps:
 
 - Settings saves on change or blur, not with a Save button. Wait for the file, not for the UI.
 - The Settings page shows `Engine connected` once it has read the daemon. Act only after that.
-- Picking a model from a provider tile on the Model tab can reach a real vendor. Use the Advanced field with the scripted endpoint.
+- Picking a model from a provider tile on the Models page can reach a real vendor. Use the Advanced field with the scripted endpoint.
 - In the stand-in, `reset_engine` is answered by the test. The wipe in `reset.rs` is never run here.

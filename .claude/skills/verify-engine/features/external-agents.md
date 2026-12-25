@@ -12,7 +12,7 @@ is off by default, and while it is off it registers nothing: no `/bridge` socket
 
 ## How to get to it (user POV)
 
-- Settings → Advanced → external agents (an environment switch for now). Then ask Engine to work on a project.
+- Settings → General → Advanced → external agents (an environment switch for now). Then ask Engine to work on a project.
 
 ## Driving it with verify.ts
 

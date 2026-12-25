@@ -8,6 +8,7 @@ import { fetchOutbox, fetchProactiveStatus, postCardEvent, restoreTrigger, unmut
 import { createRitualsApi } from "../../../../apps/overlay/src/rituals/api.js";
 import { answerRule, editRule, loadRules } from "../../../../apps/overlay/src/rules/api.js";
 import * as settings from "../../../../apps/overlay/src/settings/api.js";
+import { loadServiceVoices, loadVoiceSample, loadVoiceServices } from "../../../../apps/overlay/src/settings/voice/api.js";
 
 const BASE = "http://127.0.0.1:4321";
 const TOKEN = ["tok", "test", "abcdef"].join("-");
@@ -74,6 +75,25 @@ const CASES: Case[] = [
     kind: "settings",
     today: (f) => settings.removeVoiceModel(sdeps(f), "kokoro-en"),
     viaClient: (c) => c.send("settings.voice-models-remove", { body: { model: "kokoro-en" } }),
+  },
+  {
+    name: "voice model stop",
+    kind: "settings",
+    today: (f) => settings.stopVoiceModel(sdeps(f), "kokoro-en"),
+    viaClient: (c) => c.send("settings.voice-models-stop", { body: { model: "kokoro-en" } }),
+  },
+  { name: "voice services", kind: "settings", today: (f) => loadVoiceServices(sdeps(f)), viaClient: (c) => c.send("settings.voice-services") },
+  {
+    name: "voices of a service",
+    kind: "settings",
+    today: (f) => loadServiceVoices(sdeps(f), "north", "ada"),
+    viaClient: (c) => c.send("settings.voice-services-voices", { query: { service: "north", q: "ada" } }),
+  },
+  {
+    name: "voice sample",
+    kind: "settings",
+    today: (f) => loadVoiceSample(sdeps(f), { model: "kokoro-en", voice: "one" }),
+    viaClient: (c) => c.send("settings.voice-sample", { query: { model: "kokoro-en", voice: "one" } }),
   },
   { name: "rules", kind: "settings", today: (f) => loadRules(sdeps(f)), viaClient: (c) => c.send("settings.rules") },
   { name: "rule card answer", kind: "settings", today: (f) => answerRule(sdeps(f), { id: UUID, answer: "remove" }), viaClient: (c) => c.send("settings.rules-answer", { body: { id: UUID, answer: "remove" } }) },

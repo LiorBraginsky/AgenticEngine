@@ -1,8 +1,11 @@
 import { test, expect, afterEach } from "bun:test";
 import { readFileSync } from "node:fs";
-import { mountTabs, SECTION_TAB, TABS } from "./tabs.js";
+import { PAGE_IDS, TABS, type PageId } from "./page-list.js";
+import { findSettings } from "./search.js";
+import { mountTabs, mountTitle } from "./tabs.js";
 import { createSettingsController } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -33,26 +36,31 @@ function key(target: EventTarget, init: Record<string, unknown>): void {
 
 const item = (side: HTMLElement, id: string) => side.querySelector<HTMLButtonElement>(`.ds-side-item[data-id="${id}"]`)!;
 
-test("the sidebar lists the nine sections of the audit (SET-09) as a vertical nav", () => {
+test("the sidebar lists the eight pages in order as a vertical nav", () => {
   const { main, side, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const nav = side.querySelector("nav.ds-sidebar");
   expect(nav).not.toBeNull();
   expect([...side.querySelectorAll(".ds-side-item")].map((b) => b.textContent)).toEqual([
-    "General", "Model", "Voice", "Appearance", "Connectors", "Privacy", "Usage", "Advanced", "About",
+    "General", "Look", "Voice", "Models", "Connectors", "Memory", "Tasks", "Usage",
   ]);
   expect(side.querySelector(".st-side-status")).not.toBeNull();
 });
 
-test("every form card is tagged with a section; nothing in the form is a Save/Revert bar", async () => {
+const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
+  ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice"]], ["models", ["services"]],
+  ["memory", ["memory"]], ["tasks", ["proactivity"]], ["advanced", ["models", "endpoints", "assistant"]],
+];
+
+test("every form card sits on its own page; nothing in the form is a Save/Revert bar", async () => {
   const { main, side, root, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root });
+  const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
+  const c = createSettingsController({ api, voice: voiceLive(api), root });
   await c.load();
-  const cards = [...root.querySelectorAll<HTMLElement>("section[data-section]")];
-  expect(cards.length).toBe(Object.keys(SECTION_TAB).length - 1);
-  for (const card of cards) expect(card.dataset["tab"]).toBe(SECTION_TAB[card.dataset["section"] ?? ""]!);
+  const sections = (id: PageId) => [...root.querySelectorAll<HTMLElement>(`.st-page[data-tab="${id}"] section[data-section]`)].map((x) => x.dataset["section"] ?? "");
+  expect(PAGE_IDS.map((id) => [id, sections(id)] as const).filter(([, found]) => found.length > 0)).toEqual(CARDS.map(([id, found]) => [id, [...found]]));
   expect(root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
 });
 
@@ -71,55 +79,73 @@ test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is
   expect(s.m.get("settings.tab")).toBe("voice");
 
   key(item(side, "voice"), { key: "ArrowDown" });
-  expect(tabs.current()).toBe("appearance");
-  expect(main.dataset["tab"]).toBe("appearance");
-  key(item(side, "appearance"), { key: "End" });
-  expect(tabs.current()).toBe("about");
-  key(item(side, "about"), { key: "Home" });
+  expect(tabs.current()).toBe("models");
+  expect(main.dataset["tab"]).toBe("models");
+  key(item(side, "models"), { key: "End" });
+  expect(tabs.current()).toBe("usage");
+  key(item(side, "usage"), { key: "Home" });
   expect(tabs.current()).toBe("general");
 
   key(keys, { key: "2", metaKey: true });
-  expect(tabs.current()).toBe("model");
-  expect(main.dataset["tab"]).toBe("model");
+  expect(tabs.current()).toBe("look");
+  expect(main.dataset["tab"]).toBe("look");
+  key(keys, { key: "8", metaKey: true });
+  expect(tabs.current()).toBe("usage");
   key(keys, { key: "9", metaKey: true });
-  expect(tabs.current()).toBe("about");
   key(keys, { key: "3" });
-  expect(tabs.current()).toBe("about");
-  expect(changes[changes.length - 1]).toBe("about");
+  expect(tabs.current()).toBe("usage");
+  expect(changes[changes.length - 1]).toBe("usage");
 });
 
-test("select() from code (e.g. onboarding opens Model) moves the sidebar too", () => {
+test("select() from code (e.g. onboarding opens Models) moves the sidebar too", () => {
   const { main, side, keys } = page();
   const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window });
-  tabs.select("model");
-  expect(main.dataset["tab"]).toBe("model");
-  expect(item(side, "model").getAttribute("aria-current")).toBe("page");
+  tabs.select("models");
+  expect(main.dataset["tab"]).toBe("models");
+  expect(item(side, "models").getAttribute("aria-current")).toBe("page");
 });
 
-test("a remembered section opens first; the old 'models' id maps to Model; unknown falls back to General", () => {
+test("Advanced opens inside General: the sidebar stays, General is what is remembered, and both ways back work", () => {
+  const { main, side, keys } = page();
+  const s = store();
+  const title = document.createElement("h1");
+  const back = document.createElement("button");
+  const show = mountTitle(title, back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { storage: s, keyTarget: keys as unknown as Window, onChange: show });
+  expect(back.hidden).toBe(true);
+  tabs.select("advanced");
+  expect([main.dataset["tab"], title.textContent, back.hidden, back.textContent]).toEqual(["advanced", "Advanced", false, "General"]);
+  expect(item(side, "general").getAttribute("aria-current")).toBe("page");
+  expect(s.m.get("settings.tab")).toBe("general");
+  back.click();
+  expect([main.dataset["tab"], title.textContent, back.hidden]).toEqual(["general", "General", true]);
+  tabs.select("advanced");
+  item(side, "general").click();
+  expect(tabs.current()).toBe("general");
+});
+
+test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {
   const open = (saved: string) => {
     host?.remove();
     const p = page();
     return mountTabs(p.side, p.main, { storage: store({ "settings.tab": saved }), keyTarget: p.keys as unknown as Window }).current();
   };
-  expect(open("privacy")).toBe("privacy");
-  expect(open("models")).toBe("model");
-  expect(open("bogus")).toBe("general");
+  const lands = { memory: "memory", tasks: "tasks", model: "models", models: "models", appearance: "look", privacy: "memory", advanced: "general", about: "general", bogus: "general" };
+  for (const [saved, id] of Object.entries(lands)) expect({ saved, id: open(saved) }).toEqual({ saved, id: id as PageId });
 });
 
-test("TABS ids are unique and every card's section exists", () => {
-  const ids = TABS.map((t) => t.id);
-  expect(new Set(ids).size).toBe(ids.length);
-  for (const tab of Object.values(SECTION_TAB)) expect(ids).toContain(tab);
+test("page ids are unique", () => {
+  expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
+  expect(PAGE_IDS.length).toBe(TABS.length + 2);
 });
 
-test("settings.css hides other sections' cards for every section id", () => {
+test("settings.css shows one page at a time, for every page", () => {
   const css = readFileSync(new URL("./settings.css", import.meta.url), "utf8");
-  for (const t of TABS) expect(css).toContain(`main[data-tab="${t.id}"] [data-tab]:not([data-tab="${t.id}"])`);
+  for (const id of PAGE_IDS) expect(css).toContain(`main[data-tab="${id}"] [data-tab]:not([data-tab="${id}"])`);
   expect(css).toContain("main [hidden] { display: none !important; }");
 });
 
-test("a connection problem shows in every section", async () => {
+test("a connection problem shows on every page", async () => {
   const { main, side, root, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const fetchFn = () => Promise.reject(new Error("down"));
@@ -127,5 +153,18 @@ test("a connection problem shows in every section", async () => {
   await c.load();
   const status = root.querySelector<HTMLElement>('[data-section="status"]');
   expect(status?.textContent).toContain("unreachable");
-  expect(status?.dataset["tab"]).toBeUndefined();
+  expect(status?.closest(".st-page") ?? null).toBeNull();
+});
+
+test("search: every typed word starts a word of the setting, without case or accents; plain words and the words on the page work too", () => {
+  const ids = (typed: string) => findSettings(typed).map((s) => s.id as string);
+  const leads = {
+    dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
+    "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
+    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "services",
+  };
+  for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });
+  expect(ids("version")).toEqual(["version"]);
+  expect(ids("wake")).toEqual([]);
+  expect(ids(" - ")).toEqual([]);
 });

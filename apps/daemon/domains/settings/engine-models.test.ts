@@ -109,3 +109,16 @@ test("routes: the view lists the catalogue and states; download answers 202; rem
   const none = engineModelsRoutes({ settings: { get: () => s }, readJson: async () => ({ ok: true, body: {} }) });
   expect(none["settings.engine-models"]().status).toBe(404);
 });
+
+test("usedBytes counts Engine's model files that are really on disk, a half download too, and drops after a remove", async () => {
+  const t = setup();
+  const routes = engineModelsRoutes({ engineModels: t.lib, settings: { get: () => defaultSettings() }, readJson: async (r) => ({ ok: true, body: await r.json() }) });
+  const used = async (res: Response | Promise<Response>): Promise<unknown> => ((await (await res).json()) as { usedBytes?: number }).usedBytes;
+  expect(await used(routes["settings.engine-models"]())).toBe(0);
+  writeFileSync(join(dir, first.file), "x".repeat(700));
+  writeFileSync(join(dir, `${ENGINE_MODELS[1]!.file}.part`), "x".repeat(30));
+  writeFileSync(join(dir, "server.log"), "x".repeat(9));
+  expect(await used(routes["settings.engine-models"]())).toBe(730);
+  const remove = new Request("http://x", { method: "POST", body: JSON.stringify({ model: first.id }) });
+  expect(await used(routes["settings.engine-models-remove"](remove))).toBe(30);
+});

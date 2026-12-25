@@ -95,13 +95,13 @@ test("the step shows languages and one line about the download: no model is name
   await settle();
   expect(shown(host)).toEqual(["en"]);
   expect(host.querySelector(".ob-remove")).toBeNull();
-  expect(note(host)).toBe("I set up the voice myself: 2.0 GB, free, stays on this Mac. It downloads while you go on.");
+  expect(note(host)).toBe("I set up the voice myself: 2.1 GB, free, stays on this Mac. It downloads while you go on.");
   for (const m of VOICE_MODELS) expect(host.textContent).not.toContain(m.label);
   expect(lib.asked).toEqual([]);
   h.destroy();
 });
 
-test("a language is added from a searchable list in alphabetical order and removed again; the size follows", async () => {
+test("a language is added from a searchable list in alphabetical order and removed again; one voice speaks both, so the size stays", async () => {
   const lib = library();
   const { host, h, sent } = open(lib.api);
   await settle();
@@ -124,7 +124,7 @@ test("a language is added from a searchable list in alphabetical order and remov
   expect(find("ukr")).toEqual(["uk"]);
   field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
   expect(shown(host)).toEqual(["en", "uk"]);
-  expect(note(host)).toContain("2.5 GB");
+  expect(note(host)).toContain("2.1 GB");
   const orb = host.querySelector(".ob-band canvas, .ob-band .presence");
   expect(orb).not.toBeNull();
   addLanguage(host, "de");
@@ -219,7 +219,7 @@ test("a failed part says so and Try again asks for it alone; an Engine that does
   await settle();
   toLast(host);
   expect(title(host)).toBe("One part did not download");
-  expect(host.querySelector(".ob-band")!.textContent).toContain("Kokoro (English) stopped. Check the internet");
+  expect(host.querySelector(".ob-band")!.textContent).toContain("Pokka (one voice, 21 languages) stopped. Check the internet");
   expect(start(host).disabled).toBe(true);
   lib.setAnswer(() => ({ kind: "unreachable" }));
   host.querySelector<HTMLElement>(".ob-get")!.focus();
@@ -297,7 +297,7 @@ test("an Engine that is not up yet is asked again until it answers; closing onbo
   expect(lib.loads()).toBe(41);
   lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
   await lib.tick();
-  expect(note(host)).toContain("2.0 GB");
+  expect(note(host)).toContain("2.1 GB");
   expect(lib.timers).toHaveLength(1);
   h.destroy();
   expect(lib.timers).toHaveLength(0);

@@ -26,6 +26,16 @@ export function cutFact(fact: string): string {
   return `${start}… [cut here: ${fact.length - start.length} more characters are saved in Memory]`;
 }
 
+const CUT_MARK = /…?\s*\[cut here:[^\]]*\]/;
+
+export function withUnseenRest(corrected: string, fact: string): string | null {
+  const shown = cutFact(fact);
+  if (shown === fact) return corrected;
+  if (!CUT_MARK.test(corrected)) return null;
+  const rest = fact.slice(shown.lastIndexOf("… [cut here:"));
+  return corrected.replace(CUT_MARK, () => rest);
+}
+
 function liveFacts(store: MemoryStore): LiveFact[] {
   const erased = new Set(
     (store.rawDb().query("SELECT DISTINCT target_message_id AS id FROM mutations WHERE kind = 'tombstone'").all() as { id: string }[]).map((r) => r.id),

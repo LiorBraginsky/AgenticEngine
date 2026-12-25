@@ -146,15 +146,21 @@ test("a very long note the person asked to keep is used, cut with a mark, and ca
   expect(turn.forget(turn.facts[0]!)).toMatchObject({ ok: true, message: "Forgotten." });
 });
 
-test("a long note shown cut can be corrected in the conversation", async () => {
+test("a long note shown cut can be corrected in the conversation, and the part not shown stays", async () => {
   const t = talk();
-  t.remember(`Boat manual: ${"check the ropes and the engine oil. ".repeat(60)}`.trim());
+  const note = `Boat manual: ${"check the ropes and the engine oil. ".repeat(60)}The key is under the bench.`;
+  t.remember(note);
   t.noticed(300);
   const turn = await t.turn("what does the boat manual say?");
-  const shown = turn.facts.findIndex((f) => f.startsWith("Boat manual"));
-  expect(turn.facts[shown]).toContain("[cut here:");
-  expect(t.port.remember({ threadId: t.threadId, ordinalMap: new Map([[1, turn.ids[shown]!]]), actionsUsed: 0 }, { fact: "Boat manual: check the ropes only", replaces_ordinal: 1, expected_text: turn.facts[shown]! })).toMatchObject({ ok: true, message: "Remembered." });
-  expect((await t.turn("what does the boat manual say?")).facts).toContain("Boat manual: check the ropes only");
+  const shown = turn.facts.find((f) => f.startsWith("Boat manual"))!;
+  expect(shown).toContain("[cut here:");
+  const correct = (fact: string) =>
+    t.port.remember({ threadId: t.threadId, ordinalMap: new Map([[1, turn.ids[turn.facts.indexOf(shown)]!]]), actionsUsed: 0 }, { fact, replaces_ordinal: 1, expected_text: shown });
+  expect(correct("Boat manual: check the ropes only")).toMatchObject({ ok: false, message: expect.stringContaining("[cut here]") });
+  expect(correct(shown.replace("Boat manual", "Yacht manual"))).toMatchObject({ ok: true, message: "Remembered." });
+  const saved = t.store.readInjectableFacts(1_000).map((f) => f.fact);
+  expect(saved).toContain(note.replace("Boat manual", "Yacht manual"));
+  expect(saved).not.toContain(note);
 });
 
 test("a longer note just asked for is in the next turn too, also when many facts were edited by hand", async () => {

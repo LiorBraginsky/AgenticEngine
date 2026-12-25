@@ -1,5 +1,5 @@
 import { savedMonths, withoutSavedMark } from "./fact-dates.js";
-import { cutFact } from "./facts-for-turn.js";
+import { cutFact, withUnseenRest } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
@@ -224,7 +224,7 @@ export class MemoryActionPort {
     const provenance = `thread:${ctx.threadId}`;
 
     const outcome = input.replaces_ordinal !== undefined
-      ? this.rememberExplicitTarget(ctx, input, input.replaces_ordinal, norm, provenance)
+      ? this.rememberExplicitTarget(ctx, input, input.replaces_ordinal, provenance)
       : this.rememberNoTarget(input, norm, provenance);
 
     if (outcome.ok && wasForgotten) {
@@ -238,7 +238,6 @@ export class MemoryActionPort {
     ctx: MemoryActionTurnContext,
     input: MemoryRememberInput,
     ordinal: number,
-    norm: string,
     provenance: string,
   ): WriteActionResult {
     const factId = ctx.ordinalMap.get(ordinal);
@@ -255,18 +254,24 @@ export class MemoryActionPort {
       return { ok: false, code: "stale_target", message: "That fact has changed since I last saw it — I won't replace it based on stale text." };
     }
 
+    const fact = withUnseenRest(input.fact, row.fact);
+    if (fact === null) {
+      return { ok: false, code: "stale_target", message: "I only saw the start of that long note. To correct it, repeat the shown text with its [cut here] mark, and the rest stays. To replace the whole note, forget it and remember the new text." };
+    }
+    const norm = normalizeFactText(fact);
+
     if (row.authored_by === "human") {
       if (norm === normalizeFactText(row.fact)) {
         return { ok: false, code: "duplicate", message: "I already have that noted." };
       }
-      const applied = applyFactOp(this.store, { op: "new", fact: input.fact, canonical: norm, topics: [], provenance }, "agent");
+      const applied = applyFactOp(this.store, { op: "new", fact, canonical: norm, topics: [], provenance }, "agent");
       return { ok: true, action: "remember", factId: applied.factId, message: "Remembered. Your pinned fact still stands." };
     }
 
     if (norm === normalizeFactText(row.fact)) {
       return { ok: false, code: "duplicate", message: "I already have that noted." };
     }
-    const applied = applyFactOp(this.store, { op: "replace", fact: input.fact, canonical: norm, topics: [], provenance, targetId: factId, expectedTargetText: row.fact }, "agent");
+    const applied = applyFactOp(this.store, { op: "replace", fact, canonical: norm, topics: [], provenance, targetId: factId, expectedTargetText: row.fact }, "agent");
     return { ok: true, action: "remember", factId: applied.factId, message: "Remembered." };
   }
 

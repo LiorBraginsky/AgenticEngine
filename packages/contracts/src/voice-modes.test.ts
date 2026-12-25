@@ -35,5 +35,5 @@ test("English is always among the added languages", () => {
 
 test("a chosen built-in voice is used, and a model without voices has none", () => {
   expect(speakerOf({ speakers: { many: "anna" } }, "many")).toBe("anna");
-  expect(speakerOf({}, "kokoro-en")).toBeUndefined();
+  expect(speakerOf({}, "macos-say")).toBeUndefined();
 });

@@ -612,6 +612,56 @@ class PokkaTest(unittest.TestCase):
                 self.vw.parse_load({"stt": "whisper-large-v3-turbo", "tts": {}, "speakers": speakers})
 
 
+class ReadyVoicesTest(unittest.TestCase):
+    """A chosen voice is what the model is asked to speak with; one it does not have is its default."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def spoken(self, engine: str, method: str, choices: list[str | None], lang: str) -> list[dict[str, Any]]:
+        asked: list[dict[str, Any]] = []
+
+        def speak(*_: Any, **kw: Any) -> Any:
+            asked.append(kw)
+            return iter(())
+
+        model = mock.Mock(**{method: speak, "get_supported_speakers.return_value": ["serena", "ryan"]})
+        e = object.__new__(getattr(self.vw, engine))
+        e.model, e.rate, e.voice = model, 24000, e.VOICE
+        for choice in choices:
+            e.use_voice(choice)
+            list(e.stream("Hello.", lang))
+        return asked
+
+    def test_kokoro_reads_with_the_accent_of_the_voice_and_warms_up_a_new_one_before_it_is_needed(self) -> None:
+        asked = self.spoken("Kokoro", "generate", [None, "am_puck", "bf_emma", "zf_xiaoyi"], "en")
+        self.assertEqual([(a["voice"], a["lang_code"]) for a in asked], [("af_heart", "a"), ("am_puck", "a"), ("bf_emma", "b"), ("bf_emma", "b"), ("af_heart", "a"), ("af_heart", "a")])
+
+    def test_a_voice_that_does_not_start_leaves_the_rest_of_the_load_working(self) -> None:
+        vw = self.vw
+
+        class Voice:
+            def use_voice(self, voice: str | None) -> None:
+                raise OSError("no such file")
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "whisper-large-v3-turbo", object()
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        cfg = vw.parse_load({"stt": "whisper-large-v3-turbo", "tts": {"en": "kokoro-en"}, "speakers": {"kokoro-en": "bf_emma"}})
+        with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": Voice}):
+            self.assertFalse(asyncio.run(m.load(cfg, _Events())))
+        self.assertIn("en", m.tts_by_lang)
+
+    def test_qwen3_speaks_with_the_chosen_speaker_in_the_language_of_the_text(self) -> None:
+        asked = self.spoken("Qwen3", "generate_custom_voice", [None, "ryan", "nobody"], "ru")
+        self.assertEqual([a["speaker"] for a in asked], ["serena", "ryan", "serena"])
+        self.assertEqual({a["language"] for a in asked}, {self.vw.QWEN_LANGS["ru"]})
+
+
 class QuietLibrariesTest(unittest.TestCase):
     """Library chatter stays out of the log; the worker's own lines and library errors stay in."""
 

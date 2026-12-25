@@ -74,7 +74,7 @@ test("an old settings file keeps each language's voice, a changed one included",
   expect({ uk, en, ru }).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
   expect([...new Set(Object.values(others))]).toEqual(["macos-say"]);
   expect(first.added).toEqual(["en", "ru", "uk"]);
-  expect(first.speakers).toEqual({});
+  expect(first.speakers).toEqual({ "qwen3-tts-ru": "serena" });
 });
 
 test("the voice chosen for a model reaches the worker, the model's own default when nothing is chosen", async () => {

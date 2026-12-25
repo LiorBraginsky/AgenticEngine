@@ -6,6 +6,7 @@ import {
 } from "./connectors-api.js";
 import { background } from "../lifecycle/background.js";
 import { connectorRow, h, transportSummary } from "./connector-row.js";
+import { heldDraw } from "./held-draw.js";
 import { keepFocus } from "./keep-focus.js";
 import { setting } from "../settings/dom.js";
 import { nameOf } from "../settings/index-of-settings.js";
@@ -134,7 +135,9 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   let listSeq = 0;
   let rowSeq = 0;
-  let held = false;
+  let saving = 0;
+  let saves: Promise<void> = Promise.resolve();
+  const later = heldDraw(() => saving > 0 || hasOpenList(list), drawAll);
   async function reload(): Promise<boolean> {
     const seq = ++listSeq;
     const rowsThen = rowSeq;
@@ -156,7 +159,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   async function refresh(): Promise<void> {
     settleCount = 0;
-    if (await reload()) say(list.childElementCount === 0 ? "No connectors yet." : "");
+    if (await reload()) say(shown.length === 0 ? "No connectors yet." : "");
   }
 
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
@@ -168,8 +171,15 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     return r;
   }
 
+  function save(c: ConnectorView, patch: ConnectorPatch): void {
+    saving++;
+    const mine = saves.then(() => patchConnector(c, patch)).finally(() => { later.release(); });
+    saves = mine.catch(() => undefined);
+    background(mine, "connectors/panel");
+  }
+
   async function patchConnector(c: ConnectorView, patch: ConnectorPatch): Promise<void> {
-    const r = await updateConnector(api, c.id, patch);
+    const r = await updateConnector(api, c.id, patch).finally(() => { saving--; });
     if (r.kind === "ok") say("");
     else say(describeFailure(r), "error");
     replaceRow(r.kind === "ok" ? r.data : latest(c));
@@ -185,7 +195,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (row === undefined) return;
     rowSeq++;
     shown = shown.map((x) => (x.id === v.id ? v : x));
-    if (hasOpenList(row)) held = true;
+    if (saving > 0 || hasOpenList(row)) later.hold();
     else focus.redraw(() => row.replaceWith(renderConnector(v)));
     settleCount = 0;
     afterRender();
@@ -203,19 +213,16 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   function renderList(connectors: ConnectorView[]): void {
     if (destroyed) return;
+    const news = JSON.stringify(connectors) !== JSON.stringify(shown);
     shown = connectors;
-    if (hasOpenList(list)) held = true;
-    else drawAll();
+    if (saving === 0 && !hasOpenList(list)) drawAll();
+    else if (news) later.hold();
     afterRender();
   }
 
   function drawAll(): void {
-    held = false;
+    later.done();
     focus.redraw(() => list.replaceChildren(...shown.map(renderConnector)));
-  }
-
-  function listClosed(): void {
-    queueMicrotask(() => { if (held && !destroyed && !hasOpenList(list)) drawAll(); });
   }
 
   function afterRender(): void {
@@ -256,8 +263,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       open: opened.has(c.id),
       ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
       onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
-      onListClosed: listClosed,
-      patch: (patch) => background(patchConnector(c, patch), "connectors/panel"),
+      onListClosed: later.listClosed,
+      patch: (patch) => save(c, patch),
       signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
       check: (btn) => background(checkAgain(c, btn), "connectors/panel"),
       remove: () => background(mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`), "connectors/panel"),
@@ -476,7 +483,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { destroyed = true; focus.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
+    destroy: () => { destroyed = true; focus.stop();
+      later.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }
 

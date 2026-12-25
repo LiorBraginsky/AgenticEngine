@@ -10,6 +10,8 @@ const connector = (id: string, policy: Policy): ConnectorView => ({
 });
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
+const afterClick = (): Promise<void> => new Promise((next) => setTimeout(next, 5));
+
 interface Sent { path: string; body: unknown }
 
 let panel: ConnectorsPanel | undefined;
@@ -24,7 +26,7 @@ async function until(done: () => boolean): Promise<void> {
   if (!done()) throw new Error("it did not happen");
 }
 
-async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response } = {}) {
+async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response | Promise<Response> } = {}) {
   const engine = { connectors };
   const sent: Sent[] = [];
   const el = document.createElement("div");
@@ -94,4 +96,38 @@ test("a list of connectors asked for before a permission was saved does not brin
   waiting[0]?.(json({ connectors: [connector("notes", "ask")] }));
   await refreshed;
   expect(s.list("notes").trigger.value).toBe("off");
+});
+
+test("while a permission is being saved it is shown as picked and cannot be picked again, whatever a refresh brings", async () => {
+  const answers: ((r: Response) => void)[] = [];
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")], { patch: () => new Promise((answer) => answers.push(answer)) });
+  s.list("notes").open();
+  s.engine.connectors = [connector("notes", "ask"), connector("mail", "auto")];
+  await s.panel.refresh();
+  s.list("notes").pick("Off");
+  s.list("mail").pick("Off");
+  await until(() => answers.length === 1);
+  await s.panel.refresh();
+  await afterClick();
+  expect(["notes", "mail"].map((id) => [s.list(id).trigger.value, s.list(id).trigger.disabled])).toEqual([["off", true], ["off", true]]);
+  answers[0]?.(json({ connector: connector("notes", "off") }));
+  await until(() => answers.length === 2);
+  answers[1]?.(json({ connector: connector("mail", "off") }));
+  await until(() => !s.list("mail").trigger.disabled);
+  expect(["notes", "mail"].map((id) => [s.list(id).trigger.value, s.list(id).trigger.disabled])).toEqual([["off", false], ["off", false]]);
+  expect(s.sent.map((one) => one.path)).toEqual(["/connectors/notes", "/connectors/mail"]);
+});
+
+test("a press that closes the list reaches the control under it, and the held news is drawn after the click", async () => {
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")]);
+  s.list("notes").open();
+  s.engine.connectors = [connector("notes", "auto"), connector("mail", "ask")];
+  await s.panel.refresh();
+  const enable = s.el.querySelector<HTMLInputElement>('[data-id="mail"] .cx-enable');
+  const pointer = (type: string): unknown => enable?.dispatchEvent(new window.Event(type, { bubbles: true }) as unknown as Event);
+  pointer("pointerdown");
+  await afterClick();
+  expect([s.list("notes").isOpen(), enable?.isConnected, s.list("notes").trigger.value]).toEqual([false, true, "ask"]);
+  pointer("pointerup");
+  await until(() => s.list("notes").trigger.value === "auto");
 });

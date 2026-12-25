@@ -25,8 +25,13 @@ export function heldDraw(list: HTMLElement, busy: () => boolean, draw: () => voi
     afterThisClick();
   }
 
-  window.addEventListener("pointerdown", (e) => { pressed = hasOpenList(list) || (e.target instanceof Node && list.contains(e.target)); }, { capture: true, signal });
+  window.addEventListener("pointerdown", (e) => {
+    lifted();
+    pressed = hasOpenList(list) || (e.target instanceof Node && list.contains(e.target));
+  }, { capture: true, signal });
   for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, lifted, { capture: true, signal });
+  window.addEventListener("pointermove", (e) => { if (e.buttons === 0) lifted(); }, { capture: true, signal });
+  window.addEventListener("keydown", lifted, { capture: true, signal });
   window.addEventListener("blur", lifted, { signal });
 
   return {

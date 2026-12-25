@@ -137,6 +137,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let rowSeq = 0;
   let saving = 0;
   let unsaved = false;
+  let unreachable = "";
   let saves: Promise<void> = Promise.resolve();
   const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
   async function reload(keepRows = false): Promise<boolean> {
@@ -147,7 +148,9 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (superseded) return true;
     if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
     if (r.kind !== "ok" && keepRows) {
-      say(describeFailure(r), "error");
+      if (destroyed) return false;
+      if (status.dataset.kind !== "error") say(unreachable = describeFailure(r), "error");
+      afterRender();
       return false;
     }
     if (r.kind !== "ok") {
@@ -157,6 +160,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       say(describeFailure(r), "error");
       return false;
     }
+    if (unreachable !== "" && status.textContent === unreachable) say("");
+    unreachable = "";
     renderList(r.data);
     if (catalogOpen) await reloadCatalog();
     return true;

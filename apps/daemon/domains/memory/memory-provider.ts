@@ -5,6 +5,7 @@ export interface SessionMessage {
   content: string;
   actions?: readonly TurnAction[];
   usedUnknownTools?: true;
+  saved?: string;
   recalled?: readonly string[];
   remembered?: readonly RememberedFact[];
   replaced?: readonly string[];
@@ -75,5 +76,5 @@ export interface MemoryProvider {
 
   distill(store: MemoryStore, threadId: string): Promise<DistillDelta>;
 
-  retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice>;
+  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice>;
 }

@@ -112,7 +112,7 @@ test("the turn after a remember is told the remember ran, with its reply", async
 });
 
 function expectSavedFactNamed(system: string | undefined): void {
-  const ordinal = /^(\d+)\. likes oolong tea$/m.exec(system ?? "")?.[1];
+  const ordinal = /^(\d+)\. likes oolong tea \[saved [\d-]+\]$/m.exec(system ?? "")?.[1];
   expect(ordinal).toBeDefined();
   expect(system).toContain(`- Your reply "Saved: you like oolong tea.": memory_remember (done), and what you saved then is fact ${ordinal} in "What you remember about this user"`);
 }

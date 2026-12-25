@@ -1,18 +1,17 @@
 import type { MemoryProvider, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
-import { REMEMBERED_LABEL } from "../memory-provider.js";
+import { factsForTurn } from "../facts-for-turn.js";
 import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelLedger, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 export { normalizeFactText };
+import { messageDays } from "../fact-dates.js";
 import { memDebug } from "../debug-log.js";
 
 export const SMART_MAX_TOKENS = 4096;
 
-const RETRIEVE_SLICE_N = 20;
-
 export const SMART_DELTA_SYSTEM_PROMPT = `You are an incremental memory distiller. You will receive:
-1. A NEW TAIL: the recent messages from a conversation thread.
+1. A NEW TAIL: the recent messages from a conversation thread. Each starts with [role|id|the local date it was written].
 2. A CANDIDATE POOL: numbered existing facts from the memory store (ordinals 1..K).
 
 Output ONLY a JSON array of ops (no prose, no markdown fences). Each element:
@@ -27,6 +26,7 @@ Output ONLY a JSON array of ops (no prose, no markdown fences). Each element:
 
 Rules:
 - "fact": write in the SAME language the user used (e.g. Ukrainian conversation → Ukrainian fact). Do NOT translate.
+- Dates: a fact is read months later. Write what the user said relative to the day ("tomorrow", "next week", "on Friday", "in May") as the absolute date, month or year it means, counted from the date of THAT message, never as the relative word: "I fly to Berlin tomorrow" written on 2026-01-14 is "Flies to Berlin on 2026-01-15". Add no date to a fact that has no time in it.
 - "canonical": always a lowercased English phrase for FTS5 matching (e.g. "user likes tea").
 - "topics": use #about-user, #preferences, #projects, #relationships; add others sparingly.
 - Derive facts ONLY from the USER's statements in the NEW TAIL. ASSISTANT lines are the agent's own replies (often restating remembered facts) — NEVER create or replace a fact based on an ASSISTANT line. A user QUESTION (e.g. "what is my name?", "як мене звати?") is a REQUEST, NOT a statement — NEVER create, append, or replace a fact from a user question. Only a user STATEMENT (a declaration of new information) is a fact source. A question is not a fact source.
@@ -166,11 +166,11 @@ export class SmartDistillerProvider implements MemoryProvider {
       };
     }
 
-    const tailText = tail
-      .map((m) => `[${m.role}|${m.id}] ${m.content}`)
-      .join("\n");
+    const days = messageDays(store, triggerThreadId);
+    const said = (stamp: (id: string) => string): string => tail.map((m) => `[${m.role}|${m.id}${stamp(m.id)}] ${m.content}`).join("\n");
+    const tailText = said((id) => `|${days.get(id) ?? "date unknown"}`);
 
-    const candidates = await store.fetchCandidatesRanked(tailText);
+    const candidates = await store.fetchCandidatesRanked(said(() => ""));
     const candidateIds = candidates.map((c) => c.id);
 
     const poolLines = candidates.map((c, i) => {
@@ -227,22 +227,7 @@ export class SmartDistillerProvider implements MemoryProvider {
     };
   }
 
-  async retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice> {
-    const rows = store.readInjectableFacts(RETRIEVE_SLICE_N);
-    const live = rows.filter(
-      (f) => !store.isFactTombstoned(f.provenance),
-    );
-    memDebug("retrieve", {
-      forThreadId,
-      injected: live.map((f, i) => ({
-        id: f.id,
-        factLen: f.fact.length,
-        order: i,
-      })),
-    });
-    return Promise.resolve({
-      messages: live.map((f) => ({ role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}` })),
-      injectedFactIds: live.map((f) => f.id),
-    });
+  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice> {
+    return factsForTurn(store, forThreadId, said);
   }
 }

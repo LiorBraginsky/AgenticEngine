@@ -1,11 +1,9 @@
 import type { MemoryProvider, DistillDelta, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
-import { REMEMBERED_LABEL } from "../memory-provider.js";
+import { factsForTurn } from "../facts-for-turn.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 import { memDebug } from "../debug-log.js";
-
-const RETRIEVE_SLICE_N = 20;
 
 export class DumbTailProvider implements MemoryProvider {
   readonly id = "dumb-tail";
@@ -54,20 +52,7 @@ export class DumbTailProvider implements MemoryProvider {
     });
   }
 
-  async retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice> {
-    const rows = store.readInjectableFacts(RETRIEVE_SLICE_N);
-    const live = rows.filter((f) => !store.isFactTombstoned(f.provenance));
-    memDebug("retrieve", {
-      forThreadId,
-      injected: live.map((f, i) => ({
-        id: f.id,
-        factLen: f.fact.length,
-        order: i,
-      })),
-    });
-    return Promise.resolve({
-      messages: live.map((f) => ({ role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}` })),
-      injectedFactIds: live.map((f) => f.id),
-    });
+  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice> {
+    return factsForTurn(store, forThreadId, said);
   }
 }

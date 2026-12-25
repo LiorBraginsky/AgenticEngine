@@ -25,6 +25,7 @@ import { paintWindows } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
+import { stopRow } from "./conversation/go-on.js";
 import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
@@ -61,12 +62,20 @@ const WEATHER_APP: AppPayload = {
   tool_result: {},
 };
 
-const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
-  id: crypto.randomUUID(),
-  connectorName: "Notion",
-  toolName: "create_page",
-  arguments: { title: "Weekly plan", parent: "Work" },
-})).app;
+const approvalApp = (more: Pick<Parameters<typeof approvalCardArgs>[0], "kind" | "card"> = {}): AppPayload =>
+  ShowAppArgs.parse(approvalCardArgs({
+    id: crypto.randomUUID(),
+    connectorName: "Notion",
+    toolName: "create_page",
+    arguments: { title: "Weekly plan", parent: "Work" },
+    ...more,
+  })).app;
+const APPROVAL_APP = approvalApp();
+const CONTROL_CARDS: Record<string, AppPayload> = {
+  "approval-work": approvalApp({ kind: "work", card: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it sends, pays or deletes." } }),
+  "approval-turn-on": approvalApp({ kind: "turn_on", card: { ask: "Turn on Control this Mac?", note: "Engine will be able to open apps, press and type for you. Turn it off any time in Settings → Connectors." } }),
+  "approval-final": approvalApp({ kind: "final", card: { ask: "Press something that cannot be taken back?", note: "" } }),
+};
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
@@ -222,6 +231,16 @@ if (params.get("view") === "ds") {
     case "approval":
       show(undefined);
       showApp(content, APPROVAL_APP);
+      break;
+    case "approval-work":
+    case "approval-turn-on":
+    case "approval-final":
+      show(undefined);
+      showApp(content, CONTROL_CARDS[state]!);
+      break;
+    case "goes-on":
+      show("request-sent", t0 + 1_500, true);
+      content.replaceChildren(stopRow(() => {}));
       break;
     case "error":
       show(undefined);

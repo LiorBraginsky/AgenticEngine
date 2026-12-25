@@ -22,3 +22,4 @@ export { ConnectorStore } from "./store.js";
 export { TaskConnectors } from "./task-connectors.js";
 export type { TaskConnectorCall, TaskConnectorTool } from "./task-connectors.js";
 export { Work } from "./work.js";
+export type { WorkState } from "./work.js";

@@ -159,6 +159,7 @@ export function startDaemon(
     appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
+  connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
   const voiceMoment = (moment: VoiceMoment): void => {
     if (moment === "began") return screen?.speechBegan();
     if (moment === "said") return connectorManager.approvals.work.userSpoke();

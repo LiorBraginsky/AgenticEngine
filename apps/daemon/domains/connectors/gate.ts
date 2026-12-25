@@ -1,29 +1,52 @@
+import { basename } from "node:path";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
-import type { ApprovalGatePort, ApprovedCall, ApprovedCallOutcome } from "./connector-plane.js";
+import { buildCatalogConnector, type CatalogEntry } from "./catalog.js";
+import type { ApprovalGatePort, ApprovedCall, ApprovedCallOutcome, ConnectorOffer } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
+import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
 
 export interface ConnectorGateOpts {
-  connectors: Pick<ConnectorManager, "callChecked">;
+  store: ConnectorStore;
+  connectors: Pick<ConnectorManager, "callChecked" | "readyWithin">;
+  catalog: readonly CatalogEntry[];
   now: () => number;
 }
 
 export class ConnectorGate implements ApprovalGatePort {
   readonly pending: PendingApprovals;
-  readonly work = new Work();
+  readonly work: Work;
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
   constructor(private readonly o: ConnectorGateOpts) {
     this.pending = new PendingApprovals(o.now);
+    this.work = new Work(o.now);
+    this.followMovedPrograms();
+  }
+
+  private followMovedPrograms(): void {
+    for (const { name, transport } of this.o.catalog) {
+      if (transport.type !== "stdio" || transport.display === undefined) continue;
+      for (const { id, name: known, transport: old } of this.o.store.list()) {
+        if (known === name && old.type === "stdio" && old.command !== transport.command && basename(old.command) === basename(transport.command)) this.o.store.moveProgram(id, transport.command);
+      }
+    }
   }
 
   run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
-    return this.work.during(() =>
+    if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
+    if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
+    return this.work.during(call.threadId, call.connectorId, () =>
       this.o.connectors.callChecked(call.connectorId, call.toolName, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null }),
     );
+  }
+
+  offers(): ConnectorOffer[] {
+    const on = new Set(this.o.store.list().filter((r) => r.enabled).map((r) => r.name));
+    return this.o.catalog.flatMap(({ id, name, offer }) => (offer === undefined || on.has(name) ? [] : [{ id, name, ...offer }]));
   }
 
   allowedOnCard(approval: PendingApproval, outcome: ApprovedCallOutcome): void {
@@ -34,5 +57,28 @@ export class ConnectorGate implements ApprovalGatePort {
     const found = threadId === undefined ? undefined : this.answered.get(threadId);
     if (threadId !== undefined) this.answered.delete(threadId);
     return found && this.o.now() - found.at < ANSWER_KEPT_MS ? found.answer : undefined;
+  }
+
+  private async turnOn(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
+    const { store, connectors } = this.o;
+    const entry = this.o.catalog.find((e) => e.id === call.toolName && e.offer !== undefined);
+    if (!entry) return { ok: false, error: "not_found", message: "this connector is not in the catalog" };
+    const { ended } = this.work;
+    const known = store.list().find((r) => r.name === entry.name);
+    const id = known?.id ?? (await this.add(entry));
+    if (id === undefined) return { ok: false, error: "call_failed", message: `${entry.name} could not be turned on` };
+    store.update(id, { enabled: true });
+    if (!(await connectors.readyWithin(id, deadlineMs))) {
+      store.update(id, { enabled: known?.enabled ?? false });
+      return { ok: false, error: "call_failed", message: `${entry.name} did not start, so it stays off` };
+    }
+    if (this.work.ended === ended && call.threadId !== undefined && entry.whole_work) this.work.allow(call.threadId, id, store.instanceOf(id));
+    return { ok: true, result: { content: [{ type: "text", text: `${entry.name} is on. Its tools can be used now.` }] } };
+  }
+
+  private async add(entry: CatalogEntry): Promise<string | undefined> {
+    const built = buildCatalogConnector(entry, {});
+    const added = built.ok ? await this.o.store.add(built.body, "manual", true) : undefined;
+    return added?.ok ? added.record.id : undefined;
   }
 }

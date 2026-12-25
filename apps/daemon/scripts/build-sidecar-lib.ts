@@ -62,7 +62,7 @@ export function bunTargetFor(triple: string): string | null {
   return BUN_TARGETS[triple] ?? null;
 }
 
-export const MAC_HELPERS = ["screen-helper"] as const;
+export const MAC_HELPERS = ["screen-helper", "mac-control"] as const;
 
 export function sidecarPaths(
   srcTauriDir: string,

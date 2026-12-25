@@ -393,7 +393,7 @@ fn supervise(app: tauri::AppHandle) {
     });
 }
 
-const NOT_INHERITED: [&str; 8] = [
+const NOT_INHERITED: [&str; 9] = [
     "AGENTIC_ENV",
     "MEMORY_DEBUG",
     "AGENTIC_ORT_WASM_DIR",
@@ -402,6 +402,7 @@ const NOT_INHERITED: [&str; 8] = [
     "AGENTIC_DAEMON_PORT",
     "AGENTIC_MODEL_SERVER",
     "AGENTIC_SCREEN_HELPER",
+    "AGENTIC_MAC_CONTROL",
 ];
 
 fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&Path>) -> Command {
@@ -424,9 +425,11 @@ fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&
         if server.is_file() {
             cmd.env("AGENTIC_MODEL_SERVER", server);
         }
-        let screen = res.join("mac-helpers").join("screen-helper");
-        if screen.is_file() {
-            cmd.env("AGENTIC_SCREEN_HELPER", screen);
+        for (name, helper) in [("AGENTIC_SCREEN_HELPER", "screen-helper"), ("AGENTIC_MAC_CONTROL", "mac-control")] {
+            let program = res.join("mac-helpers").join(helper);
+            if program.is_file() {
+                cmd.env(name, program);
+            }
         }
         let voice = res.join("voice-worker").join("voice_worker.py");
         if voice.is_file() {
@@ -741,7 +744,8 @@ mod tests {
             "AGENTIC_DAEMON_PORT",
             "AGENTIC_MODEL_SERVER",
             "AGENTIC_SCREEN_HELPER",
-                ] {
+            "AGENTIC_MAC_CONTROL",
+        ] {
             assert_eq!(env_of(&cmd, name), Some(None), "{name}");
         }
         assert_eq!(cmd.get_current_dir(), Some(Path::new("/data")));
@@ -752,7 +756,7 @@ mod tests {
     #[test]
     fn the_daemon_gets_the_helpers_the_app_carries() {
         let res = temp_dir("resources");
-        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "mac-helpers/screen-helper", "voice-worker/voice_worker.py"] {
+        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "mac-helpers/screen-helper", "mac-helpers/mac-control", "voice-worker/voice_worker.py"] {
             fs::create_dir_all(res.join(file).parent().unwrap()).unwrap();
             fs::write(res.join(file), "").unwrap();
         }
@@ -761,6 +765,7 @@ mod tests {
         assert_eq!(env_of(&cmd, "AGENTIC_ORT_WASM_DIR"), Some(Some(res.join("ort-wasm"))));
         assert_eq!(env_of(&cmd, "AGENTIC_MODEL_SERVER"), Some(Some(res.join("model-server/llama-server"))));
         assert_eq!(env_of(&cmd, "AGENTIC_SCREEN_HELPER"), Some(Some(res.join("mac-helpers/screen-helper"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_MAC_CONTROL"), Some(Some(res.join("mac-helpers/mac-control"))));
         assert_eq!(env_of(&cmd, "AGENTIC_VOICE_WORKER_SCRIPT"), Some(Some(res.join("voice-worker/voice_worker.py"))));
         let _ = fs::remove_dir_all(&res);
     }

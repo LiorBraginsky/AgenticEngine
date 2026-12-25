@@ -343,6 +343,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? await ConnectorTurn.open(connectorPort, {
             reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             goesOn: settled !== undefined,
+            asked: goesOn || (inbound.trigger === "user" && userMessage.content !== ""),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })
@@ -366,18 +367,19 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
-      const sawOutsideText = (): void => {
+      const sawOutsideText = (from: "elsewhere" | "window" = "elsewhere"): void => {
         engineTurn.untrustedSeen = true;
         outside.read();
+        if (from === "elsewhere") connectorTurn?.sawOutsideText();
       };
-      if (settled) sawOutsideText();
+      if (settled) sawOutsideText(settled.approval.kind === undefined ? "elsewhere" : "window");
       const slice = state?.memoryActionSlice;
       const turnCtx: MemoryActionTurnContext | undefined = useMemory
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
       const asked = !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer);
-      const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
+      const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, () => sawOutsideText("window"));
       const convo: ModelMessage[] = [...inTurns(conversation), ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
@@ -508,7 +510,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             const connectorResult = connectorCalls[i];
             if (connectorResult) {
               results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
-              sawOutsideText();
+              sawOutsideText("window");
               continue;
             }
             if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {

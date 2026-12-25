@@ -10,9 +10,14 @@ export interface PendingApproval {
   connectorInstance?: string | undefined;
   toolName: string;
   arguments: Record<string, unknown>;
+  kind?: ApprovalKind;
+  card?: { ask: string; note: string };
   createdAt: number;
   cardShownAt?: number;
 }
+
+export type ApprovalKind = "work" | "turn_on" | "final";
+export const needsButton = (a: PendingApproval): boolean => a.kind === "turn_on" || a.kind === "final";
 
 export type NewApproval = Omit<PendingApproval, "id" | "createdAt" | "cardShownAt">;
 

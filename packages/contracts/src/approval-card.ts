@@ -49,6 +49,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   .src { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; font-size: 12px; overflow-wrap: anywhere; }
   .src svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   h1 { margin: 8px 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+  #note { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
   .kv { display: flex; gap: 12px; font-size: 12.5px; line-height: 1.4; }
   .kv .k { flex: none; width: 56px; color: var(--text-2); }
   .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
@@ -68,7 +70,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 <body>
   <div class="src"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg><span id="connector"></span></div>
   <h1 id="heading">Allow this action?</h1>
-  <div class="kv"><span class="k">Action</span><span class="v" id="tool"></span></div>
+  <p id="note" hidden></p>
+  <div class="kv" id="action"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args" tabindex="0"></pre>
   <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div>
   <div id="status" role="status"></div>
@@ -86,7 +89,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function resize() {
-    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.offsetHeight });
   }
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
   // "create_page" -> "Create page?": a readable question; the exact name stays under Action.
@@ -118,6 +121,15 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("tool").textContent = str(args.tool_name, 128);
     el("heading").textContent = question(str(args.tool_name, 128));
     el("args").textContent = str(args.arguments_summary, Infinity);
+    var kind = str(args.kind, 16), whole = kind === "work" || kind === "turn_on";
+    if (str(args.ask, 120)) el("heading").textContent = str(args.ask, 120);
+    el("note").textContent = str(args.note, 300);
+    el("note").hidden = !str(args.note, 300);
+    el("action").hidden = whole;
+    el("args").hidden = whole;
+    el("always").hidden = whole || kind === "final";
+    if (kind) el("allow").textContent = kind === "turn_on" ? "Turn on" : "Allow";
+    if (kind === "turn_on") el("deny").textContent = "Not now";
     el("allow").disabled = false;
     el("always").disabled = false;
     el("deny").disabled = false;
@@ -214,6 +226,8 @@ export interface ApprovalCardInput {
   connectorName: string;
   toolName: string;
   arguments: Record<string, unknown>;
+  kind?: string;
+  card?: { ask: string; note: string };
 }
 
 export function approvalCardArgs(a: ApprovalCardInput) {
@@ -229,6 +243,8 @@ export function approvalCardArgs(a: ApprovalCardInput) {
         connector_name: visibleName(a.connectorName),
         tool_name: visibleName(a.toolName),
         arguments_summary: summarizeArguments(a.arguments),
+        ...(a.kind === undefined ? {} : { kind: a.kind }),
+        ...a.card,
       },
       tool_result: { content: [{ type: "text", text: "Waiting for your approval." }] },
     },

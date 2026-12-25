@@ -41,6 +41,9 @@ export const ConnectorRecord = z.object({
 });
 export type ConnectorRecord = z.infer<typeof ConnectorRecord>;
 
+const ConversationOnly = z.object({ conversationOnly: z.literal(true) }).passthrough();
+export const isConversationOnly = (engineMeta: unknown): boolean => ConversationOnly.safeParse(engineMeta).success;
+
 export function chosenPolicy(record: ConnectorRecord, toolName: string): Policy | undefined {
   return Object.hasOwn(record.tools, toolName) ? record.tools[toolName] : undefined;
 }

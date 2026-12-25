@@ -1,5 +1,5 @@
 [workspace]
-members = ["windows", "screen"]
+members = ["windows", "screen", "control"]
 resolver = "2"
 
 [profile.release]

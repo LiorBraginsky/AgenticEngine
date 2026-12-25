@@ -187,6 +187,7 @@ export function startDaemon(
     readAhead: (turn) => screen?.tools.readAhead?.(turn) ?? Promise.resolve(undefined),
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
+    withoutMarks: (text) => enginePlanes().reduce((t, p) => p.withoutMarks?.(t) ?? t, text),
     finishReply: (text, turn) => enginePlanes().reduce((t, p) => p.finishReply?.(t, turn) ?? t, text),
   };
   const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };

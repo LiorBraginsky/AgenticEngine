@@ -372,7 +372,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const asked = !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer);
       const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
-      const convo: ModelMessage[] = [...inTurns(conversation), ahead.question];
+      const convo: ModelMessage[] = [...inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m))), ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");

@@ -30,6 +30,7 @@ export interface EngineToolPort {
   onlyReads?(name: string): boolean;
   readAhead?(turn: EngineToolTurn): Promise<string | undefined>;
   promptSection?(threadId: string | undefined, tools: boolean): string;
+  withoutMarks?(text: string): string;
   finishReply?(text: string, turn: EngineToolTurn): string;
 }
 

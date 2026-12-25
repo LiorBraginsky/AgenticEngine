@@ -110,7 +110,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${NEWS[task.status]}`;
   const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
-  const move = new MoveConsent({ store, wasLocal: (ref) => deps.model(ref)?.ref.local ?? ref.includes("@"), nameOf: deps.aiName });
+  const wasLocal = (modelRef: string): boolean => {
+    const client = deps.model(modelRef);
+    return client === undefined ? modelRef.includes("@") : client.ref.local === true;
+  };
+  const move = new MoveConsent({ store, wasLocal, nameOf: deps.aiName });
   const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
     store,

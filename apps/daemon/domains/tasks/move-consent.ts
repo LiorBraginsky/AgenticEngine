@@ -8,6 +8,11 @@ import type { Task, TaskStore } from "./store.js";
 
 type Client = Pick<ModelClient, "ref"> | undefined;
 
+function serviceOf(modelRef: string): string {
+  const endpoint = modelRef.lastIndexOf("@");
+  return `${modelRef.slice(0, modelRef.indexOf(":"))}${endpoint < 0 ? "" : modelRef.slice(endpoint)}`;
+}
+
 export interface MoveConsentDeps {
   store: TaskStore;
   wasLocal: (modelRef: string) => boolean;
@@ -20,13 +25,17 @@ export class MoveConsent {
   constructor(private readonly deps: MoveConsentDeps) {}
 
   asks(task: Task, client: Client): boolean {
-    if (client === undefined || client.ref.local || this.agreed.get(task.id) === refKey(client.ref)) return false;
-    const last = this.deps.store.steps(task.id).findLast((s) => s.kind === "model")?.modelRef ?? null;
-    return last !== null && this.deps.wasLocal(last);
+    if (client === undefined || client.ref.local) return false;
+    const service = serviceOf(refKey(client.ref));
+    if (this.agreed.get(task.id) === service) return false;
+    const answeredBy = this.deps.store.steps(task.id).flatMap((s) => (s.kind === "model" && s.modelRef !== null ? [s.modelRef] : []));
+    const local = new Set([...new Set(answeredBy)].filter((ref) => this.deps.wasLocal(ref)));
+    const lastLocal = answeredBy.findLastIndex((ref) => local.has(ref));
+    return lastLocal >= 0 && !answeredBy.slice(lastLocal + 1).some((ref) => serviceOf(ref) === service);
   }
 
   agree(taskId: string, client: Client): void {
-    if (client !== undefined) this.agreed.set(taskId, refKey(client.ref));
+    if (client !== undefined) this.agreed.set(taskId, serviceOf(refKey(client.ref)));
   }
 
   forget(taskId: string): void {

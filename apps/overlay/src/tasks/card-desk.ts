@@ -14,7 +14,7 @@ export interface CardDeskDeps {
   api: Pick<TasksApi, "answer">;
   now(): number;
   onAnswered(task: TaskRow | undefined): void;
-  onLater(): void;
+  onLater(task: AskingTask): void;
   onOpen?(taskId: string): void;
   refresh(): Promise<void>;
 }
@@ -34,7 +34,7 @@ export function createCardDesk({ api, now, onAnswered, onLater, onOpen, refresh 
   async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
     if (canWait(task.card.ask) && answer === "deny") {
       view.release();
-      onLater();
+      onLater(task);
       return;
     }
     const result = await api.answer(task.id, { n: task.card.n, hash: task.card.hash, answer });

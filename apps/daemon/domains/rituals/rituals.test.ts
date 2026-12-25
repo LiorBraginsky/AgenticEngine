@@ -370,22 +370,27 @@ describe("prep recovery and edge cases", () => {
 
 describe("prep", () => {
   const setup = (permission: PrepPermission = "armed") => {
+    let now = permission;
+    const allow = (): void => { now = "armed"; };
     const s = memStore();
     const rec = recorder();
     const model = textModel("Hi Dana, about Friday: [time] works for me.");
-    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => permission, proactivity: () => rec.port, now: () => 50 });
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => now, proactivity: () => rec.port, now: () => 50 });
     const r = s.createRitual({ name: "Close", purpose: "close the day", times: ["21:00"] }, 1);
     if (!r.ok) throw new Error("setup");
     const run = s.insertRun(r.value.id, 10, "due")!;
-    return { s, rec, model, worker, run, ritualId: r.value.id };
+    return { s, rec, model, worker, run, allow, ritualId: r.value.id };
   };
 
-  test("nothing asks yet, so 'once' sends nothing to the model", async () => {
-    const { s, model, worker, run } = setup("once");
+  test.each(["once", "never"] as const)("with '%s' nothing goes to the model, nothing stays waiting for a draft, and allowing it later sends no old promise", async (permission) => {
+    const { s, model, worker, run, allow } = setup(permission);
     s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
     await worker.kick();
     expect(model.requests).toHaveLength(0);
-    expect(s.openCommitments(10)[0]!.prepStatus).toBe("queued");
+    expect(s.openCommitments(10)[0]!.prepStatus).toBe("none");
+    allow();
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
   });
 
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {

@@ -1,5 +1,6 @@
 import { loadSettings, MAX_WRITES, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
 import { render, updateToast } from "./render.js";
+import { controlAt } from "./dom.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
@@ -128,7 +129,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
 
   function paint(): void {
     if (draft) deps.onDraft?.(draft);
-    const active = document.activeElement as (HTMLElement & Partial<HTMLInputElement>) | null;
+    const active = controlAt(document.activeElement) as (HTMLElement & Partial<HTMLInputElement>) | null;
     const name = active && deps.root.contains(active) ? active.getAttribute("name") : null;
     const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
     render(deps.root, view, draft, ui, cb);

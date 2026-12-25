@@ -1,4 +1,4 @@
-import { segments, toggle, type Segment } from "../ui/ds.js";
+import { dropdown, segments, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -15,31 +15,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export interface Option {
-  value: string;
-  label: string;
-  disabled?: boolean;
+export interface SelectOptions<T extends string> extends Omit<DropdownOptions<T>, "groups" | "action"> {
+  options: readonly DropdownOption<T>[];
 }
 
-export function select(
-  name: string,
-  options: Option[],
-  value: string,
-  onChange: (v: string) => void,
-  disabled = false,
-): HTMLSelectElement {
-  const s = h("select", { attrs: { name } });
-  for (const o of options) {
-    const opt = h("option", { text: o.label });
-    opt.value = o.value;
-    if (o.disabled) opt.disabled = true;
-    s.appendChild(opt);
-  }
-  s.value = value;
-  s.disabled = disabled;
-  s.addEventListener("change", () => onChange(s.value));
-  return s;
+export function select<T extends string>({ options, ...rest }: SelectOptions<T>): HTMLElement {
+  const box = dropdown({ ...rest, groups: [{ options }] }).el;
+  box.classList.add("st-list");
+  return box;
 }
+
+export const controlAt = (node: Element | null): Element | null => node?.closest(".dd")?.querySelector(".dd-trigger") ?? node;
 
 export function textInput(name: string, value: string, onInput: (v: string) => void, type = "text"): HTMLInputElement {
   const i = h("input", { attrs: { name, type } });
@@ -51,7 +37,7 @@ export function textInput(name: string, value: string, onInput: (v: string) => v
 let rows = 0;
 
 function nameControl(control: HTMLElement, name: string, help: string | undefined): void {
-  const targets = control.matches("input, select, textarea, [role=radiogroup]") ? [control] : [...control.querySelectorAll("input, select, textarea")];
+  const targets = control.matches("input, textarea, [role=radiogroup]") ? [control] : [...control.querySelectorAll(".dd-trigger, input:not(.dd-input), textarea")];
   if (targets[0]?.hasAttribute("aria-label") === false) targets[0].setAttribute("aria-labelledby", name);
   if (help !== undefined) for (const t of targets) t.setAttribute("aria-describedby", help);
 }
@@ -60,7 +46,7 @@ export function field(label: string, control: HTMLElement, hint?: string, wide =
   const id = `st-row-${++rows}`;
   const help = hint === undefined ? undefined : `${id}-help`;
   nameControl(control, id, help);
-  return h(control.matches("input, select, textarea") ? "label" : "div", { className: wide ? "field wide" : "field" }, [
+  return h(control.matches("input, textarea") ? "label" : "div", { className: wide ? "field wide" : "field" }, [
     h("span", { className: "field-text" }, [
       h("span", { className: "field-label", text: label, attrs: { id } }),
       help === undefined ? null : h("span", { className: "hint", text: hint ?? "", attrs: { id: help } }),
@@ -87,7 +73,7 @@ export function yesNo(name: string, checked: boolean, onChange?: (on: boolean) =
 const MOST_SEGMENTS = 3;
 
 export function choice<T extends string>(name: string, label: string, options: readonly Segment<T>[], value: T, onChange: (v: T) => void): HTMLElement {
-  if (options.length > MOST_SEGMENTS) return select(name, [...options], value, (v) => onChange(v as T));
+  if (options.length > MOST_SEGMENTS) return select({ label, name, options: options.map((o) => ({ value: o.value, label: o.label })), value, onChange });
   const picks = segments(label, options, onChange, name);
   picks.show(value);
   return picks.el;

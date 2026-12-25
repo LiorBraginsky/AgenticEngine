@@ -4,6 +4,7 @@ import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
 import { DOWNLOADS_NOTE } from "./voice/manual.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import type { SettingsApiDeps } from "./api.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -72,7 +73,7 @@ function q<T extends Element>(r: HTMLElement, sel: string): T {
   return n;
 }
 function change(r: HTMLElement, name: string, value: string): void {
-  const s = q<HTMLSelectElement | HTMLInputElement>(r, `[name="${name}"]`);
+  const s = q<HTMLInputElement>(r, `[name="${name}"]`);
   if (s.type === "radio") return pick(r, name, value);
   s.value = value;
   s.dispatchEvent(new window.Event("change") as unknown as Event);
@@ -109,7 +110,7 @@ const toastText = (r: HTMLElement) => r.querySelector<HTMLElement>("[data-toast]
 test("there is no Save or Revert: a choice is saved on its own, with Saved · Undo", async () => {
   const s = await loaded();
   expect(s.root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
-  change(s.root, "replyLanguage", "uk");
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
   s.timers.run(0);
   await settle(s.c);
   expect(s.puts).toHaveLength(1);
@@ -122,7 +123,7 @@ test("there is no Save or Revert: a choice is saved on its own, with Saved · Un
 
 test("typing is saved once, after a pause, and keeps focus in the field", async () => {
   const s = await loaded();
-  change(s.root, "provider-brain", "anthropic");
+  listOn(s.root, "provider-brain").pick("Anthropic (Claude)");
   s.timers.run(0);
   await settle(s.c);
   expect(s.puts).toHaveLength(1);
@@ -146,7 +147,7 @@ test("typing something and taking it back does not stop later edits from being s
   type(s.root, "endpoint-url-ollama", was);
   s.timers.run(SAVE_DELAY_TYPING_MS);
   expect(s.puts).toHaveLength(0);
-  change(s.root, "replyLanguage", "uk");
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
   s.timers.run(0);
   for (let i = 0; i < 60; i++) await Promise.resolve();
   expect(s.puts.map((p) => p.body.voice.replyLanguage)).toEqual(["uk"]);
@@ -154,7 +155,7 @@ test("typing something and taking it back does not stop later edits from being s
 
 test("an edit made while a save is in flight is kept and saved right after", async () => {
   const s = await loaded();
-  change(s.root, "replyLanguage", "uk");
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
   s.timers.run(0);
   change(s.root, "speakFirst", "once");
   expect(s.c.draft()!.proactivity.speakFirst).toBe("once");
@@ -195,7 +196,7 @@ test("Undo restores only the fields that save changed, keeping a change made els
   document.body.appendChild(root);
   const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
-  change(root, "replyLanguage", "uk");
+  listOn(root, "replyLanguage").pick("Ukrainian");
   await c.flush();
   server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
   await c.load();
@@ -208,17 +209,17 @@ test("Undo restores only the fields that save changed, keeping a change made els
 
 test("choosing a provider builds vendor:model; Engine default is null", async () => {
   const { c, root: r } = await loaded();
-  change(r, "provider-brain", "anthropic");
+  listOn(r, "provider-brain").pick("Anthropic (Claude)");
   expect(c.draft()!.models.brain).toBe("anthropic:claude-sonnet-4-6");
   type(r, "model-brain", "claude-opus-5-5");
   expect(c.draft()!.models.brain).toBe("anthropic:claude-opus-5-5");
-  change(r, "provider-brain", "");
+  listOn(r, "provider-brain").pick("Engine default");
   expect(c.draft()!.models.brain).toBeNull();
 });
 
 test("openai-compat builds model@endpoint and follows an endpoint rename", async () => {
   const { c, root: r } = await loaded();
-  change(r, "provider-memory", "openai-compat");
+  listOn(r, "provider-memory").pick("Local model");
   expect(c.draft()!.models.memory).toBe("openai-compat:qwen3:8b@ollama");
   change(r, "endpoint-name-ollama", "local");
   expect(Object.keys(c.draft()!.endpoints)).toEqual(["local"]);
@@ -230,17 +231,18 @@ test("a typed model survives a later endpoint change (review: stale render closu
   view.settings.endpoints = { ...view.settings.endpoints, lmstudio: { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" } };
   const s = setup({ view });
   await s.c.load();
-  change(s.root, "provider-brain", "openai-compat");
+  listOn(s.root, "provider-brain").pick("Local model");
   type(s.root, "model-brain", "llama3.2:3b");
-  change(s.root, "endpoint-brain", "lmstudio");
+  listOn(s.root, "endpoint-brain").pick("lmstudio");
   expect(s.c.draft()!.models.brain).toBe("openai-compat:llama3.2:3b@lmstudio");
 });
 
 test("coming-soon providers are shown but not selectable", async () => {
   const { root: r } = await loaded();
-  const opt = q<HTMLOptionElement>(r, '[name="provider-brain"] option[value="chatgpt"]');
-  expect(opt.disabled).toBe(true);
-  expect(opt.textContent).toContain("(soon)");
+  const provider = listOn(r, "provider-brain");
+  provider.pick("Sign in with ChatGPT (soon)");
+  expect(provider.row("Sign in with ChatGPT (soon)").getAttribute("aria-disabled")).toBe("true");
+  expect([provider.isOpen(), provider.trigger.value]).toEqual([true, ""]);
 });
 
 test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
@@ -323,7 +325,7 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   document.body.appendChild(root);
   const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
-  change(root, "replyLanguage", "uk");
+  listOn(root, "replyLanguage").pick("Ukrainian");
   q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=change-key]').click();
   const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
   expect(input.type).toBe("password");
@@ -362,7 +364,7 @@ test("Save keeps a presence change made elsewhere while another field was being 
     timers: fakeTimers(),
   });
   await c.load();
-  change(root, "replyLanguage", "uk");
+  listOn(root, "replyLanguage").pick("Ukrainian");
   server = { ...server, settings: { ...server.settings, presence: { ...server.settings.presence, mode: "voice-only" } } };
   await c.flush();
   expect(puts).toHaveLength(1);
@@ -388,7 +390,7 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   failGet = true;
-  change(root, "replyLanguage", "uk");
+  listOn(root, "replyLanguage").pick("Ukrainian");
   await c.flush();
   expect(puts).toHaveLength(0);
   expect(c.draft()!.voice.replyLanguage).toBe("uk");
@@ -477,7 +479,7 @@ test("a focus reload whose GET left before a save does not put the old copy back
   await c.load();
   slowNext = true;
   const reload = c.load();
-  change(root, "replyLanguage", "uk");
+  listOn(root, "replyLanguage").pick("Ukrainian");
   await c.flush();
   releaseSlowGet!();
   await reload;
@@ -523,7 +525,7 @@ test("a write that lands between the save's GET and its PUT is kept: the save is
   const e = revisioned();
   const s = withEngine(e);
   await s.c.load();
-  change(s.root, "replyLanguage", "uk");
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
   let once = true;
   e.hooks.beforePut = () => {
     if (!once) return;
@@ -549,14 +551,14 @@ test("when every try is refused the edit stays in the form, nothing is overwritt
   const e = revisioned();
   const s = withEngine(e);
   await s.c.load();
-  change(s.root, "replyLanguage", "uk");
+  listOn(s.root, "replyLanguage").pick("Ukrainian");
   let n = 0;
   e.hooks.beforePut = () => e.set({ ...e.get(), presence: { ...e.get().presence, character: n++ % 2 === 0 ? "bit" : "ember" } });
   await s.c.flush();
   expect(e.puts.map((p) => p.status)).toEqual([412, 412, 412]);
   expect(e.get().voice.replyLanguage).toBe("auto");
   expect(toastText(s.root)).toContain("Not saved yet");
-  expect(q<HTMLSelectElement>(s.root, '[name="replyLanguage"]').value).toBe("uk");
+  expect(listOn(s.root, "replyLanguage").trigger.value).toBe("uk");
   expect(s.saved).toHaveLength(0);
 
   e.hooks.beforePut = undefined;

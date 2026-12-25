@@ -362,3 +362,16 @@ test("with seeing off the edge still glows while Engine controls the Mac, and th
   screen.controlled("off");
   expect([glows, log]).toStrictEqual([["on", "bright", "off"], ["rest"]]);
 });
+
+test("switched off in the middle of an answer about a window read ahead, seeing does not come back with the answer", async () => {
+  const { screen, look, turn, log, glows } = setup();
+  await look(turn());
+  const t = turn();
+  expect(await screen.tools.readAhead!(t)).toContain('App: "Bank"');
+  screen.see(false);
+  const after = log.length;
+  expect(screen.tools.finishReply!("{s1} Money.", t)).toBe("Money.");
+  screen.speechBegan();
+  expect(await screen.tools.readAhead!(turn())).toBeUndefined();
+  expect([log.length, glows.at(-1)]).toStrictEqual([after, "off"]);
+});

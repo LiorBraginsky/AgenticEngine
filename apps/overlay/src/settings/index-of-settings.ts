@@ -27,6 +27,7 @@ export const SETTINGS = [
 
   { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
   { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
+  { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
   { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
   { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
   { id: "voice-models", name: "Voice models", page: "voice", words: "download remove delete disk space storage" },

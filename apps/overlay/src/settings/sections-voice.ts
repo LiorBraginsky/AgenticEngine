@@ -1,8 +1,8 @@
 import { choice, h, heading, row, section, select, setting, textInput, yesNo } from "./dom.js";
 import { button } from "../ui/ds.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
-import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, VoiceModel } from "./types.js";
-import { VOICE_LANGUAGES } from "./types.js";
+import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, SpeechSpeed, VoiceModel } from "./types.js";
+import { SPEECH_SPEEDS, VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 import { byEnglishName, DEFAULT_LANGUAGE, LANGUAGE_PACKS } from "../onboarding/language.js";
 import { offered, rankFor, unheard } from "../onboarding/model-rank.js";
@@ -15,6 +15,13 @@ const languageLabel = (l: ReplyLanguage): string => {
 };
 
 export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this only sets the language of replies.";
+
+const SPEED_LABELS: Record<SpeechSpeed, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
+
+function speedRow(draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const speeds = choice("voice-speed", nameOf("speaking-speed"), SPEECH_SPEEDS.map((s) => ({ value: s, label: SPEED_LABELS[s] })), draft.voice.speed ?? "normal", (s) => cb.edit((d) => { d.voice.speed = s; }));
+  return row("speaking-speed", speeds);
+}
 
 function modelLabel(m: VoiceModel, recommended: boolean): string {
   const size = m.sizeMb > 0 ? ` · ${m.sizeMb} MB` : "";
@@ -89,6 +96,7 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
     row("voice-on", enabled, VOICE_ENABLED_NOTE),
     row("reply-language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
+    speedRow(draft, cb),
     row("listens-with", sttSelect),
     modelDetails(listener, draft.voice.stt === sttBest),
     deaf.length === 0 ? null : h("p", { className: "hint", attrs: { "data-note": "unheard" }, text: `This model does not hear ${deaf.map((l) => LANGUAGE_PACKS[l].english).join(", ")}.` }),

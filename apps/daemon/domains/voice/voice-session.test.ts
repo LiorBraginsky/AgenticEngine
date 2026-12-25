@@ -17,6 +17,7 @@ class FakeWorker implements VoiceWorker {
   ttsCancelled = 0;
   ttsTexts: string[] = [];
   ttsLangs: SpokenLang[] = [];
+  ttsSpeeds: (string | undefined)[] = [];
   ttsBroken = false;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
@@ -47,8 +48,9 @@ class FakeWorker implements VoiceWorker {
     this.sttPriors.push(prior);
     return this.heard;
   }
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: string): TtsStream {
     this.ttsTexts.push(text);
+    this.ttsSpeeds.push(speed);
     this.ttsLangs.push(lang);
     if (this.ttsBroken) {
       const done = Promise.reject(new VoiceWorkerError("worker_error", "voice worker tts failed: tts failed (RuntimeError)"));
@@ -604,6 +606,21 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(t.worker.ttsTexts).toEqual(["Hello there.", "Second one"]);
     expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
     expect(tap.size).toBe(0);
+  });
+
+  test("a speed chosen in the middle of a reply is heard from its next sentence, without another load", async () => {
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, speed: "slow" };
+    const t = setup(undefined, settings);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(t.session.announce("First sentence. Second sentence.")).toEqual({ spoken: true });
+    settings.speed = "fast";
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["First sentence.", "Second sentence."]);
+    expect(t.worker.ttsSpeeds).toEqual(["slow", "fast"]);
+    expect(t.worker.loads).toHaveLength(1);
+    t.worker.finishTts();
   });
 
   async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {

@@ -13,10 +13,11 @@ import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
 import { rulesRoutes } from "./rules-routes.js";
+import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
 export type KeyState = "present" | "missing" | "denied" | "unavailable";
 
-export interface SettingsHttpDeps {
+export interface SettingsHttpDeps extends VoiceServicesDeps {
   settings: SettingsStore;
   tokenStore: TokenVerifier;
   keyStatus: (name: ApiKeyName) => KeyState;
@@ -45,6 +46,7 @@ const KEY_PATH = "/settings/key";
 const MODELS_PATH = "/settings/voice-models";
 const DOWNLOAD_PATH = "/settings/voice-models/download";
 const REMOVE_PATH = "/settings/voice-models/remove";
+const STOP_PATH = "/settings/voice-models/stop";
 
 const methodNotAllowed = (): Response => Response.json({ error: "method_not_allowed" }, { status: 405 });
 const notFound = (): Response => Response.json({ error: "not_found" }, { status: 404 });
@@ -57,7 +59,9 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.key": (req) => keyRoute(req, deps),
       "settings.voice-models": () => (deps.voiceModels ? Response.json(voiceModelsView(deps.voiceModels, deps)) : notFound()),
       "settings.voice-models-download": (req) => downloadRoute(req, deps),
+      "settings.voice-models-stop": (req) => stopRoute(req, deps),
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
+      ...voiceServicesRoutes(deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
       "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
@@ -68,7 +72,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
     fallback: (_req, { url }) => {
       const p = url.pathname;
       if (p === KEY_PATH && !deps.setKey) return notFound();
-      if ((p === MODELS_PATH || p === DOWNLOAD_PATH || p === REMOVE_PATH) && !deps.voiceModels) return notFound();
+      if ((p === MODELS_PATH || p === DOWNLOAD_PATH || p === REMOVE_PATH || p === STOP_PATH) && !deps.voiceModels) return notFound();
       return methodNotAllowed();
     },
   };
@@ -124,11 +128,22 @@ async function removeRoute(req: Request, deps: SettingsHttpDeps): Promise<Respon
   const b = read.body;
   const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
   if (typeof model !== "string") return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
-  const r = lib.remove(model, voiceModelsInUse(deps.settings.get()));
+  const r = lib.remove(model);
   if (!r.ok) {
     const status = r.error === "unknown_model" ? 400 : 409;
     return Response.json({ error: r.error, detail: REMOVE_REFUSED[r.error] }, { status });
   }
+  return Response.json(voiceModelsView(lib, deps));
+}
+
+async function stopRoute(req: Request, deps: SettingsHttpDeps): Promise<Response> {
+  const lib = deps.voiceModels;
+  if (!lib) return notFound();
+  const read = await readJson(req);
+  if (!read.ok) return read.res;
+  const b = read.body;
+  const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
+  if (typeof model !== "string" || !lib.stop(model)) return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
   return Response.json(voiceModelsView(lib, deps));
 }
 
@@ -151,7 +166,6 @@ async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Resp
 
 const REMOVE_REFUSED = {
   unknown_model: "unknown voice model",
-  in_use: "this model is in use: pick another one in Voice first",
   busy: "this model is downloading",
   not_removable: "this one is built in or needed by every conversation",
 } as const;
@@ -179,6 +193,7 @@ function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "s
     models: VOICE_MODELS,
     helpers: lib.helpers(),
     states: lib.states(),
+    usedBytes: lib.usedBytes(),
     fallbacks: health.fallbacks,
     loadedVoices: health.loaded,
   };

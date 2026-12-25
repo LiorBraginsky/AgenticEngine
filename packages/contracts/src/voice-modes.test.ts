@@ -1,0 +1,39 @@
+import { expect, test } from "bun:test";
+import { DEFAULT_STT, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage } from "./voice-catalog.js";
+import { addedLanguages, speakerOf, voiceMode, type VoiceModeSettings } from "./voice-modes.js";
+
+const voice = (languages: Partial<Record<VoiceLanguage, string>>, more: VoiceModeSettings & { stt?: string } = {}) => ({
+  stt: DEFAULT_STT,
+  tts: { default: "macos-say", languages },
+  ...more,
+});
+
+test("every language has a recommended voice that speaks it", () => {
+  for (const l of VOICE_LANGUAGES) {
+    expect(VOICE_MODELS.find((m) => m.id === recommendedVoice(l))).toMatchObject({ stage: "tts" });
+    expect(VOICE_MODELS.find((m) => m.id === recommendedVoice(l))?.languages).toContain(l);
+  }
+  expect([recommendedVoice("en"), recommendedVoice("uk"), recommendedVoice("pl")]).toEqual(["kokoro-en", "holos-uk", "macos-say"]);
+});
+
+test("without a saved mode, recommended choices read as Easy and any other as Manual", () => {
+  expect(voiceMode(voice({ en: "kokoro-en" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "kokoro-en", uk: "holos-uk", pl: "macos-say" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "kokoro-en", uk: "macos-say" }))).toBe("manual");
+  expect(voiceMode(voice({}))).toBe("manual");
+  expect(voiceMode(voice({ en: "kokoro-en" }, { stt: "parakeet-tdt-0.6b-v3" }))).toBe("manual");
+});
+
+test("a saved mode wins over the choices", () => {
+  expect(voiceMode(voice({ en: "kokoro-en" }, { mode: "cloud" }))).toBe("cloud");
+  expect(voiceMode(voice({ uk: "macos-say" }, { mode: "easy" }))).toBe("easy");
+});
+
+test("English is always among the added languages", () => {
+  expect(addedLanguages(voice({ pl: "macos-say", uk: "holos-uk" }))).toEqual(["uk", "en", "pl"]);
+});
+
+test("a chosen built-in voice is used, and a model without voices has none", () => {
+  expect(speakerOf({ speakers: { many: "anna" } }, "many")).toBe("anna");
+  expect(speakerOf({}, "kokoro-en")).toBeUndefined();
+});

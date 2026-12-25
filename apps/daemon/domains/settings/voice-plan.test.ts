@@ -1,0 +1,29 @@
+import { expect, test } from "bun:test";
+import { VOICE_LANGUAGES } from "@agentic/contracts";
+import { voicePlan } from "./catalog.js";
+import { defaultSettings } from "./schema.js";
+
+test("a file without a mode plans exactly what it did before the modes", () => {
+  const { voice } = defaultSettings();
+  voice.stt = "parakeet-tdt-0.6b-v3";
+  voice.tts.languages = { en: "zonos3-mini", uk: "holos-uk" };
+  const plan = voicePlan(voice);
+  expect(plan).toMatchObject({ stt: "parakeet-tdt-0.6b-v3", listen: {}, tts: { en: "zonos3-mini", uk: "holos-uk", ru: "macos-say", pl: "macos-say" } });
+  expect(Object.keys(plan.tts).sort()).toEqual([...VOICE_LANGUAGES].sort());
+});
+
+test("Easy uses the recommended models for the added languages and keeps the Manual choices untouched", () => {
+  const { voice } = defaultSettings();
+  Object.assign(voice, { mode: "easy", stt: "parakeet-tdt-0.6b-v3", listen: { uk: "parakeet-tdt-0.6b-v3-uk" } });
+  voice.tts = { default: "zonos3-mini", languages: { en: "zonos3-mini", uk: "macos-say" } };
+  const before = structuredClone(voice);
+  expect(voicePlan(voice)).toMatchObject({ stt: "whisper-large-v3-turbo", listen: {}, tts: { en: "kokoro-en", uk: "holos-uk", ru: "macos-say" } });
+  expect(voice).toEqual(before);
+});
+
+test("Manual listens to an added language with its own model, and drops one that is the automatic model anyway", () => {
+  const { voice } = defaultSettings();
+  Object.assign(voice, { mode: "manual", listen: { uk: "parakeet-tdt-0.6b-v3-uk", en: "whisper-large-v3-turbo", pl: "parakeet-tdt-0.6b-v3" } });
+  voice.tts.languages = { en: "kokoro-en", uk: "holos-uk" };
+  expect(voicePlan(voice).listen).toEqual({ uk: "parakeet-tdt-0.6b-v3-uk" });
+});

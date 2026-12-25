@@ -175,6 +175,17 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
         self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
 
+    def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
+        ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
+        self.w.send({**ask, "id": "early"})
+        self.assertIn("not loaded", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l", "stt": "parakeet-tdt-0.6b-v3", "tts": {}, "listen": ["whisper-large-v3-turbo"]})
+        self.assertEqual(self.w.until(lambda m: m.get("id") == "l")[-1], {"id": "l", "ok": True})
+        self.w.send({**ask, "id": "s"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "whisper-large-v3-turbo heard 1234 samples", "lang": "uk"})
+        self.w.send({**ask, "id": "bad", "model": "kokoro-en"})
+        self.assertIn("unknown stt", self.w.next()["error"])
+
     def test_tts_chunks_then_done(self) -> None:
         self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
         lines = self.w.until(lambda m: m.get("done"))
@@ -257,6 +268,8 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertIn("cannot speak", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l4", "stt": "whisper-large-v3-turbo", "tts": {}, "added": ["xx"]})
         self.assertIn("added", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l6", "stt": "whisper-large-v3-turbo", "tts": {}, "listen": ["kokoro-en"]})
+        self.assertIn("listen", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l5", "stt": "whisper-large-v3-turbo", "tts": {"de": "qwen3-tts-ru", "ja": "macos-say"}, "added": ["de"]})
         self.assertEqual(self.w.until(lambda m: m.get("id") == "l5")[-1], {"id": "l5", "ok": True})
 
@@ -769,6 +782,51 @@ class TtsFallbackRetryTest(unittest.TestCase):
         with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": built.pop}):
             self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={"en": "kokoro-en"}), Events())))
         self.assertFalse(m.tts_by_lang["en"].model.broken)
+
+    def test_a_second_listening_model_loads_answers_and_is_let_go(self) -> None:
+        vw = self.vw
+        seen: list[str] = []
+
+        class Events:
+            def event(self, name: str, **kw: Any) -> None:
+                seen.append(name)
+
+        class Ear:
+            added: tuple[str, ...] = ()
+
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def transcribe(self, audio: Any, prior: str) -> tuple[str, str]:
+                return self.name, "uk"
+
+        def broken() -> Any:
+            raise OSError("not downloaded")
+
+        saved, to_float = dict(vw.STT_MODELS), vw.to_float
+        vw.to_float = lambda raw: raw
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", vw.Locked(Ear("first"))
+        try:
+            vw.STT_MODELS["whisper-large-v3-turbo"] = lambda: Ear("second")
+            both = vw.LoadConfig(stt="s", tts={}, listen=("whisper-large-v3-turbo",))
+            self.assertFalse(asyncio.run(m.load(both, Events())))
+            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "whisper-large-v3-turbo"), ("second", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "s"), ("first", "uk"))
+            self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}), Events())))
+            self.assertEqual(m.more_ears, {})
+            with self.assertRaises(vw.BadRequest):
+                m.stt(b"", "uk", "whisper-large-v3-turbo")
+            vw.STT_MODELS["whisper-large-v3-turbo"] = broken
+            seen.clear()
+            self.assertTrue(asyncio.run(m.load(both, Events())))
+            self.assertIn("warning", seen)
+            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+        finally:
+            vw.to_float = to_float
+            vw.STT_MODELS.clear()
+            vw.STT_MODELS.update(saved)
 
     def test_failed_voice_is_retried_next_load(self) -> None:
         vw = self.vw

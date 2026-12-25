@@ -15,6 +15,7 @@ import {
   uvDownloader,
   uvLibraries,
   VoiceModelLibrary,
+  voiceModelsInUse,
   RECHECK_LIBRARIES_MS,
   type VoiceModelDownloader,
 } from "./voice-models.js";
@@ -269,6 +270,24 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
   next.voice.stt = "parakeet-tdt-0.6b-v3";
   next.voice.tts.languages["ru"] = "zonos3-mini";
   expect(newlyChosenModels(next, prev)).toEqual(["parakeet-tdt-0.6b-v3", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
+});
+
+test("the models in use follow the mode; switching the mode downloads nothing by itself", () => {
+  const manual = defaultSettings();
+  manual.voice.mode = "manual";
+  manual.voice.stt = "parakeet-tdt-0.6b-v3";
+  manual.voice.tts.languages = { en: "zonos3-mini", uk: "macos-say" };
+  manual.voice.listen = { uk: "parakeet-tdt-0.6b-v3-uk", pl: "whisper-large-v3-turbo" };
+  expect(voiceModelsInUse(manual).sort()).toEqual(["macos-say", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v3-uk", "zonos3-mini"]);
+
+  const easy = structuredClone(manual);
+  easy.voice.mode = "easy";
+  expect(voiceModelsInUse(easy).sort()).toEqual(["holos-uk", "kokoro-en", "macos-say", "whisper-large-v3-turbo"]);
+  expect(newlyChosenModels(easy, manual)).toEqual([]);
+
+  const ownEars = structuredClone(manual);
+  ownEars.voice.listen = { uk: "whisper-large-v3-turbo" };
+  expect(newlyChosenModels(ownEars, manual)).toEqual(["whisper-large-v3-turbo", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
 const LIBRARIES = "voice-libraries";

@@ -15,10 +15,7 @@ import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
-export interface VoiceSettings {
-  stt: string;
-  tts: Readonly<Partial<Record<SpokenLang, string>>>;
-  added?: readonly SpokenLang[];
+export interface VoiceSettings extends LoadConfig {
   replyLang: ReplyLang;
 }
 
@@ -295,7 +292,7 @@ export class VoiceSession {
     });
     this.sendState("loading", settings.stt);
     this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added };
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}) };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -319,7 +316,7 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
-          this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
+          this.deps.trace?.record({ kind: "heard", stt: cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);

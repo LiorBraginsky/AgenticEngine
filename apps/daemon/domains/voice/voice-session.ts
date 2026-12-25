@@ -110,6 +110,12 @@ export class VoiceSession {
         this.taker?.stopPlayback();
         this.schedulePlaybackTick();
         return;
+      case "playback_report":
+        this.deps.trace?.record({
+          kind: "played", ms: msg.played_ms, gaps: msg.gaps, gapMs: msg.gap_ms, stalls: msg.stalls, stallMs: msg.stall_ms,
+          pageLateMs: msg.page_late_ms, sampleRate: msg.sample_rate, mic: msg.mic,
+        });
+        return;
     }
   }
 

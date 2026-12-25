@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import type { ClientMessage } from "@agentic/voice-wire";
 import { makeFakeSocket } from "./fake-voice-socket.js";
 import type { CaptionEvent } from "./captions.js";
+import type { PlaybackCounters } from "./playback-meter.js";
 import { encodePcm16LE } from "./pcm.js";
 import {
   VoiceController,
@@ -39,6 +40,12 @@ class FakePlayer implements SpeechPlayerLike {
   flushes = 0;
   closed = false;
   pending = 0;
+  counters: PlaybackCounters | undefined;
+  takeCounters(): PlaybackCounters | undefined {
+    const c = this.counters;
+    this.counters = undefined;
+    return c;
+  }
   pendingMs(): number {
     return this.pending;
   }
@@ -588,4 +595,55 @@ test("voice_fallback names the voice that is not speaking and leaves the convers
   expect(t.fallbacks).toEqual(["kokoro-en"]);
   expect(t.ctl.active).toBe(true);
   expect(t.states.at(-1)).toEqual({ state: "speaking" });
+});
+
+const PLAYED: PlaybackCounters = { played_ms: 4000, gaps: 1, gap_ms: 300, stalls: 2, stall_ms: 180, page_late_ms: 12, sample_rate: 48_000 };
+
+test("how a reply played is reported once its last sound is over, with whether the mic was open", () => {
+  const t = setup();
+  const reports = () => t.fake.json().filter((m) => m?.type === "playback_report");
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.players[0]!.pending = 900;
+  t.server({ type: "speak_done", turn_id: "t0" });
+  expect(t.pendingTimers()).toBe(0);
+  t.server({ type: "speak_done", turn_id: "t1" });
+  t.fire(899);
+  expect(reports()).toEqual([]);
+  t.players[0]!.pending = 200;
+  t.fire(1);
+  expect(reports()).toEqual([]);
+  t.players[0]!.pending = 0;
+  t.fire(200);
+  expect(reports()).toEqual([{ type: "playback_report", ...PLAYED, mic: true }]);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.ctl.setMuted(true);
+  expect(reports()[1]).toMatchObject({ mic: true });
+  t.players[0]!.counters = PLAYED;
+  t.server({ type: "speak_done", turn_id: "t2" });
+  t.fire(0);
+  expect(reports()[2]).toMatchObject({ mic: false });
+});
+
+test("a reply that is cut short is still reported, and leaves no timer behind", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.players[0]!.pending = 900;
+  t.server({ type: "speak_done", turn_id: "t1" });
+  expect(t.pendingTimers()).toBe(1);
+  t.server({ type: "barge_in" });
+  expect(t.pendingTimers()).toBe(0);
+  expect(t.fake.json().slice(-2).map((m) => m?.type)).toEqual(["playback_report", "playback_stopped"]);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.server({ type: "speak_done", turn_id: "t2" });
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
+  expect(t.fake.json().slice(-2).map((m) => m?.type)).toEqual(["playback_report", "voice_stop"]);
 });

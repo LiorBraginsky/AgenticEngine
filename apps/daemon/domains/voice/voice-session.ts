@@ -3,19 +3,19 @@ import { background } from "@agentic/kernel";
 import {
   ASKED_TURN,
   parseClientMessage,
-  SPEECH_SAMPLE_RATE,
   type ReplyLang,
   SpokenLang,
   type VoiceState,
-  type VoiceTargetName,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
-import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
+import { ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { TurnGate } from "./continuation.js";
+import { BridgeTalk } from "./bridge-talk.js";
+import { PlaybackTick } from "./playback-tick.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
@@ -26,7 +26,6 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 };
 
 export const MAX_MIC_FRAME_BYTES = 64 * 1024;
-const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
 export const BRIDGE_SPEECH_PREFIX = "cc-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
@@ -50,12 +49,11 @@ export class VoiceSession {
   private taker: TurnTaker | undefined;
   private speech: SpeechJob | undefined;
   private link: ReplyLink | undefined;
-  private playbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly playback: PlaybackTick;
   private closed = false;
-  private target: VoiceTargetName = "engine";
+  private readonly bridge: BridgeTalk;
   private announceSeq = 0;
   private endTurnId: string | undefined;
-  private awaitsBridge = false;
   private awaitsReply: string | undefined;
   private readonly silence: SilenceTimer;
   readonly gate = new TurnGate(() => this.taker, () => this.now());
@@ -63,6 +61,8 @@ export class VoiceSession {
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.playback = new PlaybackTick(this.now);
+    this.bridge = new BridgeTalk(deps);
     this.silence = new SilenceTimer({
       now: this.now,
       activity: () => this.activity(),
@@ -75,7 +75,7 @@ export class VoiceSession {
     const speech = this.speech;
     if (state === "hearing" || speech?.stream || speech?.queue.length || this.now() < (this.taker?.playbackEndsAt ?? 0)) return "talking";
     const bridge = this.deps.bridge;
-    return speech || this.awaitsBridge || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
+    return speech || this.bridge.awaits || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
   }
 
   handleText(raw: string): void {
@@ -102,9 +102,7 @@ export class VoiceSession {
         this.speakFinal(msg.turn_id, msg.text);
         return;
       case "voice_target":
-        this.target = msg.target;
-        if (msg.target === "engine") this.awaitsBridge = false;
-        this.sendBridgeStatus();
+        this.bridge.turnTo(msg.target);
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -159,7 +157,7 @@ export class VoiceSession {
   }
 
   bridgeChanged(): void {
-    this.sendBridgeStatus();
+    if (!this.closed) this.bridge.sendStatus();
   }
 
   private get sessionLang(): SpokenLang | undefined {
@@ -203,41 +201,13 @@ export class VoiceSession {
     }
     this.cancelSpeech();
     const turnId = `${BRIDGE_SPEECH_PREFIX}${++this.announceSeq}`;
-    const job: SpeechJob = {
-      turnId,
-      cancelled: false,
-      stream: undefined,
-      queue: [],
-      said: [],
-      ended: false,
-      wake: undefined,
-      onHeard: opts.onHeard,
-      exclusive: opts.exclusive === true,
-    };
+    const job = newJob(turnId, { onHeard: opts.onHeard, exclusive: opts.exclusive === true });
     if (opts.langFromText) job.langFromText = sentences.join(" ");
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
     background(this.pump(job, this.taker, this.worker), "voice");
     return { spoken: true };
-  }
-
-  private sendBridgeStatus(): void {
-    if (this.closed) return;
-    this.deps.send({ type: "bridge_status", target: this.target, connected: this.deps.bridge?.connected ?? false });
-  }
-
-  private toBridge(turnId: string, text: string): void {
-    this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
-    this.taker?.endReply(turnId);
-    this.awaitsBridge = this.deps.bridge?.forward(text) ?? false;
-    if (!this.awaitsBridge) {
-      this.deps.send({
-        type: "voice_error",
-        code: "bridge_not_connected",
-        message: this.deps.bridge?.unavailableReason ?? "Claude Code could not be reached.",
-      });
-    }
   }
 
   get turnTaker(): TurnTaker | undefined {
@@ -299,11 +269,11 @@ export class VoiceSession {
           this.deps.onHeardLang?.(t.lang);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
-          if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
+          if (answer || this.bridge.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);
-          if (this.target === "claude_code") {
+          if (this.bridge.target === "claude_code") {
             this.deps.trace?.record({ kind: "routed", to: "claude-code" });
-            this.toBridge(t.turnId, t.text);
+            this.bridge.forward(t.turnId, t.text, () => this.taker?.endReply(t.turnId));
           }
           else {
             this.awaitsReply = t.turnId;
@@ -348,14 +318,13 @@ export class VoiceSession {
     if (this.phase === "loading" || this.phase === "active") console.log(`[voice] session ended (${why})`);
     this.gen++;
     this.endTurnId = undefined;
-    this.awaitsBridge = false;
+    this.bridge.awaits = false;
     this.awaitsReply = undefined;
     this.silence.stop();
     this.phase = "off";
     this.cancelSpeech();
     this.unlink();
-    if (this.playbackTimer) clearTimeout(this.playbackTimer);
-    this.playbackTimer = undefined;
+    this.playback.stop();
     this.offWorkerEvents?.();
     this.offWorkerEvents = undefined;
     if (this.taker) {
@@ -458,7 +427,7 @@ export class VoiceSession {
     }
     if (!taker.beginReply(turnId)) return undefined;
     this.cancelSpeech();
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    const job = newJob(turnId);
     this.speech = job;
     background(this.pump(job, taker, worker), "voice");
     return job;
@@ -502,10 +471,7 @@ export class VoiceSession {
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
             }
           }
-          for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
-            const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
-            this.deps.sendAudio(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
-          }
+          sendInFrames(pcm, (bytes) => this.deps.sendAudio(bytes));
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
         }, this.deps.settings().speed, like);
@@ -569,19 +535,7 @@ export class VoiceSession {
   }
 
   private schedulePlaybackTick(): void {
-    if (this.playbackTimer) clearTimeout(this.playbackTimer);
-    this.playbackTimer = undefined;
-    const taker = this.taker;
-    if (!taker || this.closed) return;
-    const wait = taker.playbackEndsAt - this.now();
-    if (wait <= 0) {
-      taker.tick();
-      return;
-    }
-    this.playbackTimer = setTimeout(() => {
-      this.playbackTimer = undefined;
-      taker.tick();
-    }, wait + 1);
+    this.playback.schedule(this.closed ? undefined : this.taker);
   }
 
   private onTakerState(s: TakerState): void {

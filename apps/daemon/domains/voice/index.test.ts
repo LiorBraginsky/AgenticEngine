@@ -7,6 +7,7 @@ import * as hub from "./hub.js";
 import * as door from "./index.js";
 import * as replyTap from "./reply-tap.js";
 import * as text from "./text.js";
+import * as voiceSample from "./voice-sample.js";
 import * as voiceSession from "./voice-session.js";
 import * as workerHost from "./worker-host.js";
 
@@ -28,6 +29,7 @@ describe("voice door", () => {
       "speakableText",
       "splitSentences",
       "voiceHubOptionsFromEnv",
+      "voiceSample",
     ]);
   });
 
@@ -37,6 +39,7 @@ describe("voice door", () => {
       hub,
       replyTap,
       text,
+      voiceSample,
       voiceSession,
       workerHost,
     ];

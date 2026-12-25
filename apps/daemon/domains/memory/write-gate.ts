@@ -100,7 +100,7 @@ export class WriteGate {
       });
       return;
     }
-    this.store.deleteFactById(factId);
+    this.store.forgetFactById(factId);
     memDebug("forget", {
       route: "forgetFactById",
       target: { factId },

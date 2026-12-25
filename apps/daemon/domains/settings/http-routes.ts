@@ -2,7 +2,7 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -172,9 +172,10 @@ const REMOVE_REFUSED = {
 
 function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
+  const plan = voicePlan(v);
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: plan.stt, tts: plan.tts },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }

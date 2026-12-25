@@ -62,19 +62,14 @@ CREATE TABLE IF NOT EXISTS quarantine_markers (
 );
 CREATE INDEX IF NOT EXISTS idx_quarantine_target ON quarantine_markers(target_id);
 
-CREATE TABLE IF NOT EXISTS forgotten_facts (
+CREATE TABLE IF NOT EXISTS forgotten_fingerprints (
   id               TEXT PRIMARY KEY,
-  normalized_text  TEXT NOT NULL,   -- normalizeFactText(raw) — the DISPLAY match key (Layer-T)
-  raw_text         TEXT NOT NULL,   -- what the user saw + forgot (Layer-X exclusion + display)
-  canonical        TEXT,            -- hybrid-retrieval R2: the fact's fact_fts.canonical at forget time
-                                     --   (nullable; legacy rows = NULL → display-only match, no backfill)
-  provenance       TEXT,            -- as-forgotten (opportunistic Layer-P + audit)
-  actor            TEXT,
-  reason           TEXT,
-  authored_by      TEXT NOT NULL,
+  text_print       TEXT NOT NULL,   -- SHA-256 of the forgotten fact's match key; the text itself is not kept
+  canonical_print  TEXT,            -- the same for its English match key; NULL = not known
   created_at       INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_forgotten_norm ON forgotten_facts(normalized_text);
+CREATE INDEX IF NOT EXISTS idx_forgotten_text_print ON forgotten_fingerprints(text_print);
+CREATE INDEX IF NOT EXISTS idx_forgotten_canonical_print ON forgotten_fingerprints(canonical_print);
 
 -- ── v2-02: incremental store foundation (spec §3.4/§3.5/§3.3/§3.2) ──────────
 -- Topic-tags join (one fact → many tags), keyed on the now-stable distilled_facts.id.
@@ -134,7 +129,7 @@ CREATE TABLE IF NOT EXISTS memory_action_events (
   thread_id   TEXT NOT NULL,
   action      TEXT NOT NULL,   -- 'forget' | 'remember' | 'reassert'
   outcome     TEXT NOT NULL,   -- 'applied' | 'refused-<code>'
-  fact_text   TEXT NOT NULL,   -- raw fact text
+  fact_text   TEXT NOT NULL,   -- fact text; '[forgotten]' once the fact is deleted
   actor       TEXT NOT NULL,   -- 'agent'
   created_at  INTEGER NOT NULL
 );

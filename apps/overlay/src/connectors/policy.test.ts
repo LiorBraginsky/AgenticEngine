@@ -26,7 +26,7 @@ async function until(done: () => boolean): Promise<void> {
   if (!done()) throw new Error("it did not happen");
 }
 
-async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response | Promise<Response>; scheduleSettle?: (relist: () => void) => () => void } = {}) {
+async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response | Promise<Response>; remove?: () => Response; scheduleSettle?: (relist: () => void) => () => void } = {}) {
   const engine = { connectors };
   const sent: Sent[] = [];
   const el = document.createElement("div");
@@ -38,6 +38,7 @@ async function open(connectors: ConnectorView[], answer: { list?: () => Promise<
       token: "tok-test",
       fetchFn: async (url: string, init?: RequestInit) => {
         const path = new URL(url).pathname;
+        if (init?.method === "DELETE") return answer.remove?.() ?? json({ error: "not_found" }, 404);
         if (init?.method !== "PATCH") return path === "/connectors" ? (answer.list?.() ?? json({ connectors: engine.connectors })) : json({ error: "not_found" }, 404);
         const one = { path, body: JSON.parse(String(init.body)) as unknown };
         sent.push(one);
@@ -329,5 +330,70 @@ test("a save that worked does not hide that another permission could not be read
   const reason = status();
   s.list("mail").pick("Off");
   await until(() => !s.list("mail").trigger.disabled && s.list("mail").trigger.value === "off");
+  expect(status()).toBe(reason);
+  away = false;
+  await s.panel.refresh();
+  expect(status()).toBe("");
+});
+
+test("a permission saved on the second try does not leave the first failure on screen once the list is read", async () => {
+  const relists: (() => void)[] = [];
+  let away = true;
+  let policy: Policy = "ask";
+  let listed = 0;
+  const s = await open([connector("notes", "ask")], {
+    scheduleSettle: (relist) => { relists.push(relist); return () => undefined; },
+    list: () => (away && ++listed > 1 ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connector("notes", policy)] }))),
+    patch: () => {
+      if (away) return Promise.reject(new TypeError("away"));
+      policy = "off";
+      return json({ connector: connector("notes", "off") });
+    },
+  });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  s.list("notes").pick("Off");
+  await until(() => relists.length === 1);
+  expect(status()).toContain("unreachable");
+  away = false;
+  s.list("notes").pick("Off");
+  await until(() => !s.list("notes").trigger.disabled && s.list("notes").trigger.value === "off");
+  relists.at(-1)?.();
+  await until(() => status() === "");
+});
+
+test("the refusal of an earlier save gives way when a later action worked but the list cannot be read", async () => {
+  let away = false;
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")], {
+    list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connector("notes", "ask"), connector("mail", "ask")] }))),
+    remove: () => { away = true; return new Response(null, { status: 204 }); },
+  });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  s.list("notes").pick("Auto");
+  await until(() => status() === "not saved" && !s.list("notes").trigger.disabled);
+  const button = (): HTMLButtonElement | null => s.el.querySelector('[data-id="mail"] .cx-delete');
+  button()?.click();
+  button()?.click();
+  await until(() => status().includes("unreachable"));
+  away = false;
+  await s.panel.refresh();
+  expect(status()).toBe("");
+});
+
+test("why a connector was not added survives a re-list that fails in the background", async () => {
+  const relists: (() => void)[] = [];
+  let away = false;
+  const connecting: ConnectorView = { ...connector("notes", "ask"), status: "connecting" };
+  const s = await open([connecting], {
+    scheduleSettle: (relist) => { relists.push(relist); return () => undefined; },
+    list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connecting] }))),
+  });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  s.el.querySelector<HTMLFormElement>(".cx-add-url")?.dispatchEvent(new window.Event("submit", { cancelable: true }) as unknown as Event);
+  await until(() => status() !== "");
+  const reason = status();
+  away = true;
+  const before = relists.length;
+  relists.at(-1)?.();
+  await until(() => relists.length > before);
   expect(status()).toBe(reason);
 });

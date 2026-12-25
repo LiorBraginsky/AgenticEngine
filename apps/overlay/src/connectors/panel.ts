@@ -140,7 +140,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   };
 
   const sayAway = (text: string) => {
-    if (told === "refused") return;
+    if (told !== "away" && status.dataset.kind === "error") return;
     say(text, "error");
     told = "away";
   };
@@ -189,6 +189,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
     settleCount = 0;
+    say("");
     const listed = (await reload()) !== "failed";
     if (r.kind !== "ok") say(describeFailure(r), "error");
     else if (listed) say(okMessage !== undefined ? okMessage(r.data) : "");
@@ -211,7 +212,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (r.kind !== "ok") {
       unsaved = true;
       sayRefused(describeFailure(r));
-    } else if (!unsaved && !relistFailed) say("");
+    } else if (!unsaved) {
+      if (relistFailed) told = "away";
+      else say("");
+    }
     replaceRow(r.kind === "ok" ? r.data : latest(c));
   }
 

@@ -113,7 +113,7 @@ export function createVoiceLoad({ api, waiting, onChange }: VoiceLoadDeps): Voic
     const n = ++seq;
     const r = await api.load();
     loading = false;
-    apply(n, r, problem);
+    apply(n, r, view === null ? "" : "Engine does not answer. I keep asking.");
     watch();
   }
 

@@ -107,6 +107,8 @@ test("a language is added from a searchable list in alphabetical order and remov
   await settle();
   click(host, ".ob-add");
   expect(document.activeElement).toBe(host.querySelector(".ob-langsearch"));
+  document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }) as unknown as Event);
+  expect(host.querySelector(".ob-langsearch")).not.toBeNull();
   const names = [...host.querySelectorAll(".ob-addlang .ob-row-name")].map((n) => n.textContent ?? "");
   expect(names).toHaveLength(VOICE_LANGUAGES.length - 1);
   expect(names).toEqual([...names].sort());
@@ -182,7 +184,12 @@ test("the last step holds Start until every part is here, shows each part, and o
   expect(part(host, "tools").textContent).toContain("On this Mac");
   lib.view.states[DEFAULT_STT] = HAVE;
   lib.view.states[EN] = HAVE;
+  typeFirst(host).focus();
+  h.setSettings({ usage: "both" });
+  expect(document.activeElement).toBe(typeFirst(host));
   await lib.tick();
+  expect(document.activeElement).toBe(start(host));
+  expect(host.querySelector(".ob-said")!.textContent).toContain("Press ⌘⌃O and speak");
   expect(title(host)).toBe("Press ⌘⌃O and speak");
   expect([start(host).disabled, typeFirst(host).hidden]).toEqual([false, true]);
   expect(h.opens()).toBe("voice");
@@ -215,13 +222,19 @@ test("a failed part says so and Try again asks for it alone; an Engine that does
   expect(host.querySelector(".ob-band")!.textContent).toContain("Kokoro (English) stopped. Check the internet");
   expect(start(host).disabled).toBe(true);
   lib.setAnswer(() => ({ kind: "unreachable" }));
+  host.querySelector<HTMLElement>(".ob-get")!.focus();
   click(host, ".ob-get");
   await settle();
   expect(lib.asked).toEqual([EN]);
   expect(host.querySelector<HTMLElement>(".ob-status .ob-problem[role=status]")!.textContent).toBe("Engine did not answer. Try again.");
   lib.setAnswer(() => ({ kind: "ok", view: lib.view }));
+  expect(document.activeElement).toBe(part(host, "speak"));
   await lib.tick();
   expect(part(host, "speak").dataset["at"]).toBe("going");
+  expect(document.activeElement).toBe(part(host, "speak"));
+  lib.setAnswer(() => ({ kind: "unreachable" }));
+  await lib.tick();
+  expect(host.querySelector<HTMLElement>(".ob-parts .ob-problem[role=status]")!.textContent).toBe("Engine does not answer. I keep asking.");
   h.destroy();
 });
 

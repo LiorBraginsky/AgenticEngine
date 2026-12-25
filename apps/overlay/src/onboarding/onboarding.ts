@@ -89,6 +89,8 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
   return g;
 }
 
+const STAYS = [".ob-langsearch", ".ob-add", ".ob-get", ".ob-type", ".ob-back", ".ob-next", ".ob-skip"] as const;
+
 export interface OnboardingHandle {
   setPref(pref: PresencePref): void;
   setSettings(s: {
@@ -330,8 +332,12 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       next.disabled = held;
       next.title = held ? "Waiting for my voice to be on this Mac" : "";
     }
-    if (type !== null) type.hidden = !held;
+    if (type === null) return;
+    const focused = document.activeElement === type;
+    type.hidden = !held;
+    if (focused && !held) next?.focus();
   };
+  const focusedNow = (): string | undefined => STAYS.find((sel) => host.querySelector(`${sel}:focus`) !== null);
   const draw = (): void => {
     if (ended) return;
     for (const p of live.splice(0)) p.destroy();
@@ -416,7 +422,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     setSettings(s): void {
-      const searching = host.querySelector(".ob-langsearch:focus") !== null;
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
       if (s.voice !== undefined) languages.setStored(s.voice);
@@ -428,10 +433,13 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       }
       if (host.querySelector(".ob-key.recording") !== null) return;
       if (at("language") && s.voice !== undefined) {
-        if (searching) refocus = ".ob-langsearch";
+        refocus = focusedNow();
         draw();
       }
-      if (at("thinking")) draw();
+      if (at("thinking")) {
+        refocus = focusedNow();
+        draw();
+      }
       if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
       if (focused !== null) refocus = `.ob-mode[data-usage="${shownWay()}"]`;

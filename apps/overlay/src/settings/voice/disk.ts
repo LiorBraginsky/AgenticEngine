@@ -1,9 +1,8 @@
-import { voiceMode } from "@agentic/contracts";
 import { field, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import type { Screen } from "./live.js";
 import type { VoiceModelsView } from "../types.js";
-import { listed, neededModels, type VoiceSettings } from "./choices.js";
+import { keptModels, listed, type VoiceSettings } from "./choices.js";
 import { diskText } from "./load.js";
 import { loadControl } from "./load-control.js";
 import { labelOf } from "./models-text.js";
@@ -21,9 +20,8 @@ export function modelsProblem(s: Screen): HTMLElement {
 
 export function unusedModels(view: VoiceModelsView | null, voice: VoiceSettings): string[] {
   if (view === null) return [];
-  const mode = voiceMode(voice);
-  const { hear, speak } = neededModels(voice, mode === "cloud" ? "manual" : mode);
-  return view.models.filter((m) => view.states[m.id]?.state === "installed" && ![...hear, ...speak].includes(m.id)).map((m) => m.id);
+  const used = [...keptModels(voice), ...view.inUse];
+  return view.models.filter((m) => view.states[m.id]?.state === "installed" && !used.includes(m.id)).map((m) => m.id);
 }
 
 export function unused(s: Screen): HTMLElement {

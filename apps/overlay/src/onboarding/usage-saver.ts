@@ -29,7 +29,7 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
             if (now.kind !== "ok") return;
             await fetchChosen(now.view.settings.voice, voice, {
               download: (m) => requestVoiceDownload(api, m),
-              stop: (m) => stopVoiceModel(api, m),
+              stop: async (m) => ["ok", "refused"].includes((await stopVoiceModel(api, m)).kind),
               current: () => generation === latest,
             });
           })(), "onboarding/usage-saver");

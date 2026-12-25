@@ -1,4 +1,4 @@
-import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, recommendedVoice } from "@agentic/contracts";
+import { DEFAULT_VOICE_LANGUAGE, recommendedVoice } from "@agentic/contracts";
 import { VOICE_LANGUAGES, type VoiceLanguage } from "../settings/types.js";
 
 export interface LanguagePack {
@@ -57,8 +57,6 @@ export const LANGUAGE_PACKS = Object.fromEntries(
 export function byEnglishName(languages: readonly VoiceLanguage[]): VoiceLanguage[] {
   return [...languages].sort((a, b) => LANGUAGE_PACKS[a].english.localeCompare(LANGUAGE_PACKS[b].english, "en"));
 }
-
-export const RECOMMENDED_STT = DEFAULT_STT;
 
 export const DEFAULT_LANGUAGE: VoiceLanguage = DEFAULT_VOICE_LANGUAGE;
 

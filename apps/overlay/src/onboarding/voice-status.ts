@@ -102,6 +102,9 @@ export function createVoiceStatus(deps: VoiceStatusDeps): VoiceStatus {
   let box: HTMLElement | undefined;
   let orbEl: HTMLElement | undefined;
   let shown = "";
+  const said = el("p", "ob-said");
+  said.setAttribute("role", "status");
+  const parts = el("div", "ob-parts");
 
   function paint(): void {
     if (box === undefined || orbEl === undefined) return;
@@ -114,10 +117,12 @@ export function createVoiceStatus(deps: VoiceStatusDeps): VoiceStatus {
     shown = key;
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && box.contains(active) ? active.dataset["part"] : undefined;
+    const summary = `${head.title}. ${head.sub}`;
+    if (said.textContent !== summary) said.textContent = summary;
     const problem = el("p", "ob-hint ob-problem", load?.problem() ?? "");
     problem.setAttribute("role", "status");
     problem.hidden = problem.textContent === "";
-    box.replaceChildren(
+    parts.replaceChildren(
       band(orbEl, head.title, head.sub),
       ...lines.map((line) => {
         const node = row(line.name, line.sub);
@@ -128,7 +133,10 @@ export function createVoiceStatus(deps: VoiceStatusDeps): VoiceStatus {
       }),
       problem,
     );
-    if (focused !== undefined) box.querySelector<HTMLElement>(`.ob-get[data-part="${focused}"]`)?.focus();
+    if (focused === undefined) return;
+    const kept = parts.querySelector<HTMLElement>(`.ob-row[data-part="${focused}"]`);
+    if (kept !== null) kept.tabIndex = -1;
+    (kept?.querySelector<HTMLElement>(".ob-get") ?? kept)?.focus();
   }
 
   return {
@@ -136,6 +144,7 @@ export function createVoiceStatus(deps: VoiceStatusDeps): VoiceStatus {
       box = el("div", "ob-status");
       orbEl = orb;
       shown = "";
+      box.append(said, parts);
       body.append(box);
       paint();
     },

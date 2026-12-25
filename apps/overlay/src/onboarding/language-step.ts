@@ -135,7 +135,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     box.addEventListener("keydown", (e) => {
       const first = items.find(({ b }) => !b.hidden);
       if (e.key === "Escape") close();
-      else if (e.key === "Enter" && !e.isComposing && e.target === field && first !== undefined) add(first.l);
+      else if (e.key === "Enter" && !e.isComposing && e.target === field && search.trim() !== "" && first !== undefined) add(first.l);
       else return;
       e.preventDefault();
       e.stopPropagation();

@@ -1,4 +1,4 @@
-import { addedLanguages, DEFAULT_STT, recommendedVoice, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_STT, recommendedVoice, voiceMode, type VoiceChoices, type VoiceMode } from "@agentic/contracts";
 import { byEnglishName, DEFAULT_LANGUAGE } from "../../onboarding/language.js";
 import type { EngineSettings, VoiceLanguage, VoiceModel } from "../types.js";
 
@@ -51,6 +51,12 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
   const hear = unique([voice.stt, ...languages.map((l) => listensWith(voice, l))]);
   if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? hear : [], speak: voice.cloud?.speak === undefined ? speak : [] };
   return { hear, speak: unique([voice.tts.default, ...speak]) };
+}
+
+export function keptModels(voice: VoiceChoices): string[] {
+  const mode = voiceMode(voice);
+  const { hear, speak } = neededModels(voice, mode === "cloud" ? "manual" : mode);
+  return [...hear, ...speak];
 }
 
 export function speakerId(voice: VoiceSettings, model: VoiceModel): string | undefined {

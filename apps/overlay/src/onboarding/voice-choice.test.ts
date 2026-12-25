@@ -7,11 +7,11 @@ const EN = recommendedVoice("en");
 const UK = recommendedVoice("uk");
 const base: VoiceChoices = { stt: DEFAULT_STT, tts: { default: EN, languages: { en: EN } } };
 
-async function fetched(voice: VoiceChoices, choice: VoiceChoice, current = (): boolean => true): Promise<string[]> {
+async function fetched(voice: VoiceChoices, choice: VoiceChoice, current = (): boolean => true, answers: boolean[] = []): Promise<string[]> {
   const calls: string[] = [];
   await fetchChosen(voice, choice, {
     download: (m) => Promise.resolve(calls.push(`get ${m}`)),
-    stop: (m) => Promise.resolve(calls.push(`stop ${m}`)),
+    stop: (m) => { calls.push(`stop ${m}`); return Promise.resolve(answers.shift() ?? true); },
     current: () => current() && calls.length < 20,
   });
   return calls;
@@ -41,6 +41,14 @@ test("a voice another language still speaks with is not stopped", async () => {
   const calls = await fetched(voice, { add: [], remove: ["ru"] });
   expect(calls).toContain(`get ${shared}`);
   expect(calls).not.toContain(`stop ${shared}`);
+});
+
+test("a stop that got no answer is tried again; with a cloud voice the fallback's voice is kept", async () => {
+  const calls = await fetched(base, { add: [], remove: ["uk"] }, () => true, [false, true]);
+  expect(calls.filter((c) => c.startsWith("stop"))).toEqual([`stop ${UK}`, `stop ${UK}`]);
+  const shared = recommendedVoice("ru");
+  const cloud: VoiceChoices = { ...base, mode: "cloud", cloud: { services: ["x"], speak: { service: "x", voice: "v", name: "V" } }, tts: { default: EN, languages: { de: shared } } };
+  expect(await fetched(cloud, { add: [], remove: ["ru"] })).not.toContain(`stop ${shared}`);
 });
 
 test("a newer choice ends the older one's requests", async () => {

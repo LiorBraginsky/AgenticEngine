@@ -153,6 +153,11 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
   expect(p.posts.every((x) => x.path.endsWith("remove"))).toBe(true);
 });
 
+test("a model the Engine still counts as used is never named as unused", async () => {
+  const p = await openVoice({ states: { ...ready, "pokka": here(700) }, view: { inUse: ["pokka"] } });
+  expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
+});
+
 test("with a cloud service the models of Manual are kept: they answer where the service cannot", async () => {
   const cloud = { services: ["x"], hear: { service: "x" }, speak: { service: "x", voice: "v", name: "V" } };
   const p = await openVoice({ voice: { mode: "cloud", cloud }, states: ready });

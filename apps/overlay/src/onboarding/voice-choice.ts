@@ -1,6 +1,6 @@
 import { voiceMode, type VoiceChoices } from "@agentic/contracts";
 import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
-import { addLanguage, neededModels, removeLanguage } from "../settings/voice/choices.js";
+import { addLanguage, keptModels, neededModels, removeLanguage } from "../settings/voice/choices.js";
 import { LANGUAGE_PACKS, VOICE_HELPER_IDS } from "./language.js";
 
 export interface VoiceChoice {
@@ -31,15 +31,20 @@ export function chosenModels(voice: VoiceChoices): string[] {
   return [...new Set([...hear, ...speak])];
 }
 
+const STOP_TRIES = 3;
+
 export interface Fetching {
   download(model: string): Promise<unknown>;
-  stop(model: string): Promise<unknown>;
+  stop(model: string): Promise<boolean>;
   current(): boolean;
 }
 
 export async function fetchChosen(voice: VoiceChoices, choice: VoiceChoice, { download, stop, current }: Fetching): Promise<void> {
   const needed = [...chosenModels(voice), ...VOICE_HELPER_IDS];
-  const dropped = new Set(choice.remove.map((l) => LANGUAGE_PACKS[l].tts).filter((id) => !needed.includes(id)));
-  for (const id of dropped) if (current()) await stop(id);
+  const kept = keptModels(voice);
+  const dropped = new Set(choice.remove.map((l) => LANGUAGE_PACKS[l].tts).filter((id) => !kept.includes(id)));
+  for (const id of dropped) {
+    for (let left = STOP_TRIES; left > 0 && current(); left--) if (await stop(id)) break;
+  }
   for (const id of needed) if (current()) await download(id);
 }

@@ -242,6 +242,8 @@ export class VoiceSession {
     this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
     this.added = settings.added ?? [];
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}), ...(settings.speakers ? { speakers: settings.speakers } : {}) };
+    const expected = this.replyLang !== "auto" ? this.replyLang : this.deps.expectedLang?.();
+    if (expected !== undefined) cfg.speakFirst = [expected];
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -265,6 +267,8 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
+          worker.warm?.(this.spokenLang ?? t.lang);
+          this.deps.onHeardLang?.(t.lang);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);

@@ -143,6 +143,55 @@ describe("ProcessVoiceWorker", () => {
     expect(samples).toBeGreaterThan(0);
   });
 
+  test("only the voice of the expected language is loaded ahead; another one loads once, when it has to speak", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    const loaded: string[] = [];
+    w.onEvent((e) => e.ev === "loaded" && loaded.push(e.model));
+    const cfg: LoadConfig = { ...CFG, speakFirst: ["uk"] };
+    await w.ensureLoaded(cfg);
+    expect(loaded).toEqual(["silero-vad", "smart-turn-v3", CFG.stt, "holos-uk"]);
+
+    let samples = 0;
+    await w.tts("Hello there.", "en", (pcm) => (samples += pcm.length)).done;
+    expect(samples).toBeGreaterThan(0);
+    w.warm("en");
+    await w.tts("Again.", "en", () => undefined).done;
+    expect(loaded.slice(4)).toEqual(["kokoro-en"]);
+
+    await w.ensureLoaded({ ...cfg, speakFirst: ["ru"] });
+    expect(loaded.slice(5)).toEqual(["qwen3-tts-ru"]);
+  });
+
+  test("speech cancelled while its voice still loads ends at once and never sounds; a voice that falls back on the way is asked again later", async () => {
+    const script = [
+      "import json, sys",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    print(json.dumps({'ev': 'loading', 'model': m['op'] + ' ' + ' '.join(m.get('tts', {}))}), flush=True)",
+      "    if m['op'] == 'load':",
+      "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if 'en' in m['tts'] else {})}), flush=True)",
+      "    else:",
+      "        print(json.dumps({'id': m['id'], 'done': True}), flush=True)",
+    ].join("\n");
+    let t = 0;
+    const w = new ProcessVoiceWorker(["python3", "-c", script], { degradedRetryMs: 1000, now: () => t });
+    workers.push(w);
+    const asked: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && asked.push(e.model));
+    const cfg: LoadConfig = { ...CFG, speakFirst: ["uk"] };
+    await w.ensureLoaded(cfg);
+    const s = w.tts("Hello.", "en", () => undefined);
+    s.cancel();
+    await s.done;
+    await w.tts("Hello.", "en", () => undefined).done;
+    expect(asked).toEqual(["load uk", "load en", "tts "]);
+    await w.ensureLoaded(cfg);
+    expect(asked).toHaveLength(3);
+    t = 1000;
+    await w.ensureLoaded(cfg);
+    expect(asked.at(-1)).toBe("load uk en");
+  });
+
   test("another voice of the same model is a new load that names it; the same one is not", async () => {
     const script = [
       "import json, sys",

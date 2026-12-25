@@ -65,8 +65,17 @@ export class CloudVoiceWorker implements VoiceWorker {
   async ensureLoaded(cfg: LoadConfig, opts?: { again?: () => LoadConfig }): Promise<void> {
     const load = ++this.loads;
     if (cfg.cloudHears) this.loadedWithoutEars = true;
-    await this.local.ensureLoaded(cfg, opts);
+    const again = opts?.again;
+    await this.local.ensureLoaded(this.spokenHere(cfg), again && { again: () => this.spokenHere(again()) });
     if (load === this.loads) this.loadedWithoutEars = cfg.cloudHears === true;
+  }
+
+  private spokenHere(cfg: LoadConfig): LoadConfig {
+    return cfg.speakFirst ? { ...cfg, speakFirst: cfg.speakFirst.filter((lang) => this.speaksWith(lang) === undefined) } : cfg;
+  }
+
+  warm(lang: SpokenLang): void {
+    if (this.speaksWith(lang) === undefined) this.local.warm?.(lang);
   }
 
   vad(pcm: Int16Array): Promise<number[]> {

@@ -30,8 +30,21 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
   };
   const worker = new CloudVoiceWorker(local, cloud, () => CFG, () => clock);
   worker.onEvent((e) => events.push(e));
-  return { worker, cloud, log, events, later: (ms: number) => (clock += ms) };
+  return { worker, local, cloud, log, events, later: (ms: number) => (clock += ms) };
 }
+
+test("a voice of this Mac is loaded ahead only for a language the service does not speak", async () => {
+  const t = setup({ speak: () => Promise.resolve(), speaks: (lang) => lang === "en" });
+  const asked: (readonly string[] | undefined)[] = [];
+  t.local.ensureLoaded = (cfg) => (asked.push(cfg.speakFirst), Promise.resolve());
+  t.local.warm = (lang) => t.log.push(`warm ${lang}`);
+  await t.worker.ensureLoaded({ ...CFG, speakFirst: ["en"] });
+  await t.worker.ensureLoaded({ ...CFG, speakFirst: ["uk"] });
+  t.worker.warm("en");
+  t.worker.warm("uk");
+  expect(asked).toEqual([[], ["uk"]]);
+  expect(t.log).toEqual(["warm uk"]);
+});
 
 describe("hearing", () => {
   test("the service hears; leaving Cloud during a talk stops sending at once and loads the local model", async () => {

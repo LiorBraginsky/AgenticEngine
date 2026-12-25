@@ -63,13 +63,10 @@ export class LiveCaption {
     const count = this.sure.length;
     if (count === 0) return words;
     const last = this.sure[count - 1]!;
-    let at = -1;
-    words.forEach((word, i) => {
-      if (key(word) === key(last) && (at < 0 || Math.abs(i - count + 1) < Math.abs(at - count + 1))) at = i;
-    });
-    const gap = at < 0 ? " " : words[at]!.slice(words[at]!.trimEnd().length);
-    this.sure[count - 1] = last.trimEnd() + gap;
-    return words.slice(at < 0 ? count : at + 1);
+    const cut = prefixLikest(this.sure.map(key), words.map(key));
+    const before = cut === 0 ? last : words[cut - 1]!;
+    this.sure[count - 1] = last.trimEnd() + before.slice(before.trimEnd().length);
+    return words.slice(cut);
   }
 
   private settle(text: string): void {
@@ -94,6 +91,23 @@ export function splitWords(text: string): string[] {
     else words[words.length - 1] += segment;
   }
   return words;
+}
+
+function prefixLikest(sure: readonly string[], words: readonly string[]): number {
+  let edits = [0, ...words.map((_, j) => j + 1)];
+  sure.forEach((word, i) => {
+    const next = [i + 1];
+    words.forEach((other, j) => next.push(Math.min(edits[j]! + (word === other ? 0 : 1), edits[j + 1]! + 1, next[j]! + 1)));
+    edits = next;
+  });
+  const cost = (cut: number) => [edits[cut]!, words[cut - 1] === sure.at(-1) ? 0 : 1, Math.abs(cut - sure.length)] as const;
+  let best = 0;
+  for (let cut = 1; cut <= words.length; cut++) {
+    const [a, b] = [cost(cut), cost(best)];
+    const differs = a.findIndex((n, i) => n !== b[i]);
+    if (differs >= 0 && a[differs]! < b[differs]!) best = cut;
+  }
+  return best;
 }
 
 function key(word: string): string {

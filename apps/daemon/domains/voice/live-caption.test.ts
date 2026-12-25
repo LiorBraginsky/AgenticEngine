@@ -49,6 +49,17 @@ test("a guess that joins or splits a sure word neither repeats nor loses what fo
   expect(c.close("alot of people", "en").text).toBe("a lot of people");
 });
 
+test("a changed last sure word does not send the next words to its other places in the phrase", () => {
+  const says = (...guesses: string[]) => {
+    const c = new LiveCaption();
+    for (const g of guesses.slice(0, -1)) c.hear(g, "en", "");
+    return c.close(guesses.at(-1)!, "en").text;
+  };
+  expect(says("I want to go to", "I want to go to the", "I want to go into the shop today")).toBe("I want to go to the shop today");
+  expect(says("turn on the", "turn on the", "turn on a light in the kitchen")).toBe("turn on the light in the kitchen");
+  expect(says("no no no", "no no no no", "no no no no no")).toBe("no no no no no");
+});
+
 test("a pause corrects the phrase's language, and silence does not choose one", () => {
   const c = new LiveCaption();
   c.close("", "en");
@@ -64,6 +75,7 @@ test("a language written without spaces gets none between sure words and the dra
   const c = new LiveCaption();
   c.hear("今日は雨", "ja", "");
   expect(c.hear("今日は雨が降ります", "ja", "").text).not.toContain(" ");
+  expect(c.hear("今日は飴が降ります", "ja", "").text).not.toContain(" ");
 });
 
 test("a new phrase starts empty and without a language", () => {

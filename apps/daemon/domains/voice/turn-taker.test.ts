@@ -811,6 +811,25 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.partials.at(-1)).toBe(shown!);
   });
 
+  test("a pause's text still counts when the caption after it heard nothing", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("план ухудовування"), guess("план всиновлення"), guess("")];
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    await t.say(0.9, 1.2);
+    await t.silence(0.3);
+    await t.say(0.9, 0.7);
+    expect(t.worker.sttQueue).toEqual([]);
+    release?.();
+    await t.say(0.9, 0.1);
+    expect(t.partials.at(-1)).toBe("план всиновлення");
+  });
+
   test("a blip gives no caption", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 0.2);

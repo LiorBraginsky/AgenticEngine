@@ -117,6 +117,7 @@ export class TurnTaker {
   private readonly caption = new LiveCaption();
   private captionWindow = 0;
   private captionShownTo = 0;
+  private captionShown = "";
   private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
@@ -271,6 +272,7 @@ export class TurnTaker {
         this.partFrom = start - this.prerollSamples();
         this.captionFrom = start - this.prerollSamples();
         this.caption.reset();
+        this.captionShown = "";
         this.captionWindow++;
         this.paused = false;
         this.barged = false;
@@ -326,7 +328,7 @@ export class TurnTaker {
           if (text === "") return;
           this.captionFrom = end;
           this.captionWindow++;
-          this.emitPartial(this.caption.replace(text, this.heardLang(r), this.caption.startsWith === startsWith));
+          this.emitPartial(this.caption.replace(text, this.heardLang(r), this.caption.startsWith === startsWith), end);
         },
         () => undefined,
       );
@@ -486,12 +488,11 @@ export class TurnTaker {
           this.interimBusy = false;
           if (gen !== this.gen || this.disposed || this.captionWindow !== window || !this.inSpeech) return;
           const text = r.text.trim();
-          this.captionShownTo = to;
           if (close) {
             this.captionFrom = to;
             this.captionWindow++;
-            this.emitPartial(this.caption.close(text, this.heardLang(r)));
-          } else this.emitPartial(this.caption.hear(text, this.heardLang(r), this.prior()));
+            this.emitPartial(this.caption.close(text, this.heardLang(r)), to);
+          } else this.emitPartial(this.caption.hear(text, this.heardLang(r), this.prior()), to);
         },
         () => {
           this.interimBusy = false;
@@ -513,8 +514,11 @@ export class TurnTaker {
     return best;
   }
 
-  private emitPartial(view: CaptionView): void {
-    if (view.text !== "") this.events.onPartial?.(view.text, view.draft);
+  private emitPartial(view: CaptionView, to: number): void {
+    if (view.text === "") return;
+    if (!this.captionShown.startsWith(view.text)) this.captionShownTo = to;
+    this.captionShown = view.text;
+    this.events.onPartial?.(view.text, view.draft);
   }
 
   private heardLang(heard: { text: string; lang: string }): SpokenLang {

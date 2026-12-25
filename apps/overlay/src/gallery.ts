@@ -4,7 +4,7 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { parseVoiceLanguage } from "./onboarding/language.js";
-import type { VoiceModelsApi } from "./onboarding/language-step.js";
+import type { VoiceModelsApi } from "./onboarding/voice-load.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
@@ -26,7 +26,7 @@ import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
 import { stopRow } from "./conversation/go-on.js";
-import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
+import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
 const params = new URLSearchParams(location.search);
@@ -275,10 +275,6 @@ if (params.get("view") === "ds") {
           content.querySelector<HTMLElement>(".ob-add")?.click();
           content.querySelector<HTMLElement>(`.ob-addlang[data-language="${l}"]`)?.click();
         }
-        if (params.get("models") === "1") content.querySelector<HTMLElement>(".ob-choose")?.click();
-        const change = params.get("change");
-        if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
-        if (params.get("browse") === "1") content.querySelector<HTMLElement>(".ob-browse")?.click();
         if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
         const think = params.get("think");
         if (think !== null && /^[a-z]+$/.test(think)) content.querySelector<HTMLElement>(`.ob-prov[data-choice="${think}"]`)?.click();
@@ -304,11 +300,19 @@ function galleryEngine(): SettingsApiDeps {
 function galleryVoiceModels(dl: string): VoiceModelsApi {
   const MB = 1_000_000;
   const states: Record<string, ModelState> = {};
-  for (const m of [...VOICE_MODELS, ...VOICE_HELPERS]) {
+  for (const m of [...VOICE_MODELS, ...VOICE_HELPERS, VOICE_LIBRARIES]) {
     const installed: ModelState = { state: "installed", bytes: m.sizeMb * MB };
     const builtin = "source" in m && m.source === undefined;
     states[m.id] = builtin ? { state: "builtin" } : dl === "done" ? installed : { state: "missing", bytes: 0 };
   }
+  if (dl === "libraries") {
+    states[DEFAULT_STT] = { state: "installed", bytes: 1615 * MB };
+    states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
+    states["silero-vad"] = { state: "installed", bytes: 2 * MB };
+    states["smart-turn-v3"] = { state: "installed", bytes: 32 * MB };
+    states[VOICE_LIBRARIES.id] = { state: "downloading", bytes: 0 };
+  }
+  if (dl === "failed") states["kokoro-en"] = { state: "failed", bytes: 0, detail: "download failed (exit 1); check the network and disk space" };
   if (dl === "mixed") {
     states[DEFAULT_STT] = { state: "downloading", bytes: 1040 * MB };
     states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
@@ -317,7 +321,7 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
     canDownload: true,
     inUse: [],
     models: VOICE_MODELS.map(({ source, ...m }) => ({ ...m, languages: [...m.languages], ...(source ? { source: { repo: source.repo } } : {}) })),
-    helpers: VOICE_HELPERS.map((h) => ({ id: h.id, label: h.label, sizeMb: h.sizeMb, license: h.license })),
+    helpers: [...VOICE_HELPERS, VOICE_LIBRARIES].map((h) => ({ id: h.id, label: h.label, sizeMb: h.sizeMb, license: h.license })),
     states,
   };
   return {

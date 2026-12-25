@@ -510,7 +510,7 @@ async function loadOnboardingSettings(): Promise<void> {
     if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
+      voice,
       voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),

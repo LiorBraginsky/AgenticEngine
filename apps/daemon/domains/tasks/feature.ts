@@ -14,6 +14,7 @@ import { ConversationTools } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { Gate } from "./gate.js";
 import { allGrants } from "./grants.js";
+import { TaskLookUp } from "./look-up.js";
 import { LocalSlot } from "./local-slot.js";
 import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
@@ -147,6 +148,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     tools: new ConversationTools({
       store,
       runner,
+      lookUp: new TaskLookUp({ store, home, row: (task) => taskRow(view, task) }),
       mode,
       now,
       modelProblem: () => {

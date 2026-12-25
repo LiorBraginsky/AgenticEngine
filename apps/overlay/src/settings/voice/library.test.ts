@@ -17,7 +17,7 @@ const control = (p: VoicePageUnderTest, id: string) => p.named(`load model ${id}
 test("All voice models lists listening and speaking models apart, with size, state and what is in use", async () => {
   const p = await open({ states: { [EAR]: here(1615) }, view: { inUse: [EAR, "kokoro-en"] } });
   const ids = () => [...p.library().querySelectorAll<HTMLElement>("[data-model]")].map((x) => x.dataset["model"]);
-  expect(ids()).toEqual(["parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3", EAR]);
+  expect(ids()).toEqual(["parakeet-tdt-0.6b-v3-uk", "engine-parakeet", "parakeet-tdt-0.6b-v3", EAR]);
   expect(stateOf(p, EAR)).toBe("here");
   expect(row(p, EAR)?.querySelector(".badge")?.textContent).toBe("In use");
   expect(row(p, EAR)?.textContent).toContain("1.6 GB");

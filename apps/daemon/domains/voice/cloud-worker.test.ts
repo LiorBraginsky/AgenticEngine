@@ -6,12 +6,12 @@ import type { LoadConfig, VoiceWorker, WorkerEvent } from "./worker-host.js";
 const CFG: LoadConfig = { stt: "local-ears", tts: { en: "local-voice", uk: "local-uk" } };
 const PCM = new Int16Array(160);
 
-function setup(over: { hear?: CloudHearing["hear"]; speak?: CloudSpeaking["speak"] } = {}) {
+function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; speak?: CloudSpeaking["speak"] } = {}) {
   const log: string[] = [];
   const events: WorkerEvent[] = [];
   let clock = 0;
   const local: VoiceWorker = {
-    ensureLoaded: (cfg) => (log.push(`load ${cfg.cloudHears ? "without ears" : cfg.stt}`), Promise.resolve()),
+    ensureLoaded: (cfg) => (log.push(`load ${cfg.cloudHears ? "without ears" : cfg.stt}`), cfg.cloudHears ? Promise.resolve() : (over.load?.() ?? Promise.resolve())),
     vad: () => Promise.resolve([]),
     vadReset: () => Promise.resolve(),
     turn: () => Promise.resolve(1),
@@ -43,6 +43,22 @@ describe("hearing", () => {
     expect((await t.worker.stt(PCM, "")).text).toBe("local");
     expect((await t.worker.stt(PCM, "")).text).toBe("local");
     expect(t.log).toEqual(["load without ears", "load local-ears", "local heard", "local heard"]);
+  });
+
+  test("every phrase waits for the local model while it loads, and hears the real reason while it cannot", async () => {
+    const files = Promise.withResolvers<void>();
+    const t = setup({ load: () => files.promise });
+    await t.worker.ensureLoaded({ ...CFG, cloudHears: true });
+    const both = Promise.all([t.worker.stt(PCM, ""), t.worker.stt(PCM, "")]);
+    await Promise.resolve();
+    expect(t.log).not.toContain("local heard");
+    files.resolve();
+    expect((await both).map((h) => h.text)).toEqual(["local", "local"]);
+    const failing = setup({ load: () => Promise.reject(new Error("not downloaded")) });
+    await failing.worker.ensureLoaded({ ...CFG, cloudHears: true });
+    await expect(failing.worker.stt(PCM, "")).rejects.toThrow("not downloaded");
+    await expect(failing.worker.stt(PCM, "")).rejects.toThrow("not downloaded");
+    expect(failing.log).not.toContain("local heard");
   });
 
   test("a failure says why and is not quietly heard by somebody else", async () => {

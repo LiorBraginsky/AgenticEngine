@@ -25,6 +25,7 @@ export class CloudVoiceWorker implements VoiceWorker {
   private readonly listeners = new Set<(ev: WorkerEvent) => void>();
   private failure: { id: string; at: number; why: SpeechFault; told: Set<string> } | undefined;
   private loadedWithoutEars = false;
+  private loads = 0;
 
   constructor(
     private readonly local: VoiceWorker,
@@ -57,9 +58,11 @@ export class CloudVoiceWorker implements VoiceWorker {
     this.failure = undefined;
   }
 
-  ensureLoaded(cfg: LoadConfig, opts?: { again?: () => LoadConfig }): Promise<void> {
-    this.loadedWithoutEars = cfg.cloudHears === true;
-    return this.local.ensureLoaded(cfg, opts);
+  async ensureLoaded(cfg: LoadConfig, opts?: { again?: () => LoadConfig }): Promise<void> {
+    const load = ++this.loads;
+    if (cfg.cloudHears) this.loadedWithoutEars = true;
+    await this.local.ensureLoaded(cfg, opts);
+    if (load === this.loads) this.loadedWithoutEars = cfg.cloudHears === true;
   }
 
   vad(pcm: Int16Array): Promise<number[]> {

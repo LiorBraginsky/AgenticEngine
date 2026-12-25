@@ -298,13 +298,18 @@ export class VoiceHub {
     if (failed.length === 0) return false;
     if (this.isTrying(model)) return true;
     if (this.worker?.speaksWith?.() === model) {
-      this.worker.retryCloud?.();
-      for (const [lang, f] of [...this.fallbacks]) if (f.model === model) this.fallbacks.delete(lang);
+      this.retryCloud();
       return true;
     }
     for (const f of failed) f.trying = true;
     background(this.loadAgain(model, filesReady), "voice");
     return true;
+  }
+
+  retryCloud(): void {
+    this.worker?.retryCloud?.();
+    const id = this.worker?.speaksWith?.();
+    for (const [lang, f] of [...this.fallbacks]) if (f.model === id) this.fallbacks.delete(lang);
   }
 
   private async loadAgain(model: string, filesReady: Promise<void>): Promise<void> {

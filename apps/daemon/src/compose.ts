@@ -252,7 +252,10 @@ export function startDaemon(
     bootLayer,
     appliedSettings: () => appliedSettings,
     env,
-    onKeyStored: rebuildModels,
+    onKeyStored: () => {
+      rebuildModels();
+      voiceHub.retryCloud();
+    },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
   };
@@ -296,6 +299,7 @@ export function startDaemon(
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
+    if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
     const turnedOn = next.voice.enabled && !prev.voice.enabled;
     const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {

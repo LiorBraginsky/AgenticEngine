@@ -1,4 +1,5 @@
 import { segments, toggle, type Segment } from "../ui/ds.js";
+import { nameOf, type SettingId } from "./index-of-settings.js";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -66,6 +67,15 @@ export function field(label: string, control: HTMLElement, hint?: string, wide =
     ]),
     control,
   ]);
+}
+
+export function setting<T extends HTMLElement>(id: SettingId, el: T): T {
+  el.dataset["setting"] = id;
+  return el;
+}
+
+export function row(id: SettingId, control: HTMLElement, hint?: string, label = nameOf(id)): HTMLElement {
+  return setting(id, field(label, control, hint));
 }
 
 export function yesNo(name: string, checked: boolean, onChange?: (on: boolean) => void): HTMLInputElement {

@@ -7,6 +7,16 @@
     <link rel="stylesheet" href="/src/connectors.css" />
     <link rel="stylesheet" href="/src/ui/ds.css" />
     <link rel="stylesheet" href="/src/settings/settings.css" />
+    <link rel="stylesheet" href="/src/settings/finder.css" />
+    <link rel="stylesheet" href="/src/settings/pages/general.css" />
+    <link rel="stylesheet" href="/src/settings/pages/look.css" />
+    <link rel="stylesheet" href="/src/settings/pages/voice.css" />
+    <link rel="stylesheet" href="/src/settings/pages/models.css" />
+    <link rel="stylesheet" href="/src/settings/pages/connectors.css" />
+    <link rel="stylesheet" href="/src/settings/pages/memory.css" />
+    <link rel="stylesheet" href="/src/settings/pages/tasks.css" />
+    <link rel="stylesheet" href="/src/settings/pages/usage.css" />
+    <link rel="stylesheet" href="/src/settings/pages/advanced.css" />
     <link rel="stylesheet" href="/src/settings/model-list.css" />
     <link rel="stylesheet" href="/src/appearance/color-picker.css" />
     <link rel="stylesheet" href="/src/settings/my-models.css" />
@@ -16,23 +26,9 @@
       <div id="settings-sidebar" class="st-sidebar" data-tauri-drag-region></div>
       <main id="settings-main" data-tab="general">
         <div class="ds-top-strip" data-tauri-drag-region></div>
-        <div class="st-head">
-          <h1 id="settings-title" class="ds-title">General</h1>
-          <div id="usage-period" data-tab="usage"></div>
-        </div>
-        <section id="my-models-root" data-tab="model" aria-label="My models"></section>
-        <section id="quick-setup-root" class="card" data-tab="model" aria-label="How Engine thinks" hidden></section>
-        <section id="installed-models-root" class="card" data-tab="model" aria-label="Models on this Mac" hidden></section>
-        <section id="who-root" class="card" data-tab="model" aria-label="Who answers you" hidden></section>
+        <button id="settings-back" class="plain st-back" type="button" hidden></button>
+        <div id="settings-head" class="st-head"><h1 id="settings-title" class="ds-title">General</h1></div>
         <div id="settings-root"></div>
-        <section id="color-root" class="card" data-tab="appearance" aria-label="Window colour" hidden></section>
-        <section id="tasks-root" class="card" data-tab="general" aria-label="Tasks" hidden></section>
-        <section id="rules-root" class="card" data-tab="general" aria-label="Rules" hidden></section>
-        <section id="voice-models-root" class="card" data-tab="voice" aria-label="Voice models" hidden></section>
-        <section id="connectors-root" class="card" data-tab="connectors" aria-label="Connectors" hidden></section>
-        <section id="usage-root" class="us-panel" data-tab="usage" aria-label="Usage"></section>
-        <section id="about-root" data-tab="about" aria-label="About"></section>
-        <section id="reset-root" data-tab="about" aria-label="Reset Engine"></section>
       </main>
     </div>
     <script type="module" src="/src/settings.ts"></script>

@@ -1,0 +1,5 @@
+.rules-list { margin: 0; padding: 0; list-style: none; }
+.rules-list[hidden] { display: none; }
+.rules-row { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line); }
+.rules-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rules-row .ds-field { flex: 1; min-width: 0; max-width: none; }

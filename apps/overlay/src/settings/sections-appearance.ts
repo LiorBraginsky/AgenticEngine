@@ -1,4 +1,4 @@
-import { choice, field, section, select } from "./dom.js";
+import { choice, row, section, select } from "./dom.js";
 import { DEFAULT_APPEARANCE, PILL_POSITIONS, PILL_STYLES, THEMES, parseAppearance, type PillPosition, type PillStyle, type Theme } from "../appearance/prefs.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -31,7 +31,7 @@ export function lookSection(view: SettingsView, draft: EngineSettings, cb: Callb
   const theme = choice("theme", "Theme", themes.map((t) => ({ value: t, label: THEME_LABELS[t] })), a.theme, (v) =>
     edit(cb, (x) => { x.theme = v; }),
   );
-  return section("look", "Look", [field("Theme", theme, "For Settings, the palette and the voice pill.")]);
+  return section("look", "Look", [row("theme", theme, "For Settings, the palette and the voice pill.")]);
 }
 
 export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -45,7 +45,7 @@ export function pillSection(view: SettingsView, draft: EngineSettings, cb: Callb
     edit(cb, (x) => { x.pill.style = v; }),
   );
   return section("pill", "Voice pill", [
-    field("Position", position, PILL_DRAG_HINT),
-    field("Text", style, "Shows what you say, what Engine does, and its answer."),
+    row("pill-position", position, PILL_DRAG_HINT, "Position"),
+    row("pill-text", style, "Shows what you say, what Engine does, and its answer.", "Text"),
   ]);
 }

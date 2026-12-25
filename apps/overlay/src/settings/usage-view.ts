@@ -1,6 +1,7 @@
 import type { ModelActivity, UsageRow } from "@agentic/contracts";
 import { el } from "../ui/ds.js";
-import { block } from "./dom.js";
+import { block, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 
 export interface UsageSum {
   calls: number;
@@ -87,7 +88,7 @@ function kinds(rows: readonly UsageRow[]): HTMLElement {
     item.setAttribute("aria-describedby", tip.id);
     return item;
   }));
-  return block("What it went on", [list]);
+  return setting("usage-activity", block(nameOf("usage-activity"), [list]));
 }
 
 function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement {
@@ -111,7 +112,7 @@ function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): H
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", "By model");
-  return block("By model", [scroll]);
+  return setting("usage-models", block("By model", [scroll]));
 }
 
 export function renderUsage(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement[] {

@@ -1,5 +1,5 @@
 import { button } from "../ui/ds.js";
-import { block, field } from "./dom.js";
+import { block, row, setting } from "./dom.js";
 import { background } from "../lifecycle/background.js";
 
 export interface ResetDeps {
@@ -26,11 +26,12 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   const note = document.createElement("p");
   note.className = "hint";
   note.dataset["resetNote"] = "";
+  setting("reset", host);
 
   const idle = (): void => {
     const start = button("Reset Engine…", { kind: "danger", onClick: confirm });
     start.dataset["action"] = "reset-start";
-    host.replaceChildren(block("Start over", [field("Reset Engine", start, `${GOES} ${STAYS}`)]), note);
+    host.replaceChildren(block("Start over", [row("reset", start, `${GOES} ${STAYS}`)]), note);
   };
 
   function confirm(): void {

@@ -1,51 +1,25 @@
-import { sidebar, type IconName } from "../ui/ds.js";
-
-export const TABS = [
-  { id: "general", label: "General", icon: "gear" },
-  { id: "model", label: "Model", icon: "brain" },
-  { id: "voice", label: "Voice", icon: "mic" },
-  { id: "appearance", label: "Appearance", icon: "eye" },
-  { id: "connectors", label: "Connectors", icon: "plug" },
-  { id: "privacy", label: "Privacy", icon: "lock" },
-  { id: "usage", label: "Usage", icon: "chart" },
-  { id: "advanced", label: "Advanced", icon: "sliders" },
-  { id: "about", label: "About", icon: "info" },
-] as const satisfies readonly { id: string; label: string; icon: IconName }[];
-
-export type TabId = (typeof TABS)[number]["id"];
-
-export const SECTION_TAB: Readonly<Record<string, TabId>> = {
-  shortcuts: "general",
-  keys: "advanced",
-  models: "advanced",
-  voice: "voice",
-  presence: "appearance",
-  pill: "appearance",
-  look: "appearance",
-  memory: "privacy",
-  proactivity: "privacy",
-  assistant: "advanced",
-  endpoints: "advanced",
-  env: "advanced",
-};
+import { icon, sidebar } from "../ui/ds.js";
+import { pageInfo, TABS, tabOf, type PageId, type TabId } from "./page-list.js";
 
 const STORAGE_KEY = "settings.tab";
-const LEGACY: Readonly<Record<string, TabId>> = { models: "model" };
+const LEGACY: Readonly<Record<string, TabId>> = { model: "models", appearance: "look", privacy: "memory", advanced: "general", about: "general" };
 
 export function isTabId(v: unknown): v is TabId {
   return TABS.some((t) => t.id === v);
 }
 
 export interface Tabs {
-  current(): TabId;
-  select(id: TabId, opts?: { focus?: boolean }): void;
+  current(): PageId;
+  select(id: PageId): void;
   footer: HTMLElement;
 }
 
 export interface TabsDeps {
   storage?: Pick<Storage, "getItem" | "setItem">;
   keyTarget?: Pick<Window, "addEventListener">;
-  onChange?: (id: TabId) => void;
+  header?: HTMLElement;
+  onChange?: (id: PageId) => void;
+  onPress?: () => void;
 }
 
 export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps = {}): Tabs {
@@ -56,26 +30,37 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
     saved = null;
   }
   const first: TabId = isTabId(saved) ? saved : (LEGACY[saved ?? ""] ?? "general");
+  let page: PageId = first;
 
   const footer = document.createElement("div");
   footer.className = "st-side-status";
-  const bar = sidebar({ label: "Settings sections", items: TABS, selected: first, footer, onSelect: (id) => apply(id as TabId) });
+  const bar = sidebar({
+    label: "Settings pages", items: TABS, selected: first, footer, onSelect: (id) => apply(id as TabId),
+    ...(deps.header ? { header: deps.header } : {}),
+  });
+  for (const { id } of TABS) {
+    bar.el.querySelector(`[data-id="${id}"]`)?.addEventListener("click", () => {
+      deps.onPress?.();
+      if (page !== id) apply(id);
+    });
+  }
   host.replaceChildren(bar.el);
 
-  function apply(id: TabId): void {
+  function apply(id: PageId): void {
+    page = id;
     main.dataset["tab"] = id;
     main.scrollTop = 0;
     try {
-      deps.storage?.setItem(STORAGE_KEY, id);
+      deps.storage?.setItem(STORAGE_KEY, tabOf(id));
     } catch {
     }
     deps.onChange?.(id);
   }
 
-  function select(id: TabId, opts: { focus?: boolean } = {}): void {
-    bar.select(id);
-    if (main.dataset["tab"] !== id) apply(id);
-    if (opts.focus) bar.el.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
+  function select(id: PageId): void {
+    const before = bar.selected();
+    bar.select(tabOf(id));
+    if (page !== id || bar.selected() === before) apply(id);
   }
 
   (deps.keyTarget ?? window).addEventListener("keydown", (ev: Event) => {
@@ -88,5 +73,22 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   });
 
   apply(first);
-  return { current: () => bar.selected() as TabId, select, footer };
+  return { current: () => page, select, footer };
+}
+
+export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId) => void): (id: PageId) => void {
+  let up: TabId | undefined;
+  const upLabel = document.createElement("span");
+  back.append(icon("back", 14), upLabel);
+  back.addEventListener("click", () => {
+    if (up !== undefined) open(up);
+  });
+  return (id) => {
+    const { label, inside } = pageInfo(id);
+    title.textContent = label;
+    up = inside;
+    back.hidden = inside === undefined;
+    upLabel.textContent = inside === undefined ? "" : pageInfo(inside).label;
+    if (inside !== undefined) back.focus();
+  };
 }

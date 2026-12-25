@@ -4,7 +4,7 @@ import { background } from "../lifecycle/background.js";
 import { createTasksApi, jsonOf } from "../tasks/api.js";
 import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { button } from "../ui/ds.js";
-import { field, h, heading } from "./dom.js";
+import { h, heading, row, setting } from "./dom.js";
 
 type Choice = TaskModeRequest["mode"];
 
@@ -36,7 +36,7 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
   let latest = 0;
 
   const said = h("p", { className: "hint tasks-said", attrs: { role: "status" } });
-  const warning = h("div", { className: "tasks-warning", attrs: { role: "group", "aria-label": "Turn on Bypass?" } });
+  const warning = setting("task-mode", h("div", { className: "tasks-warning", attrs: { role: "group", "aria-label": "Turn on Bypass?" } }));
   const inputs = CHOICES.map(({ mode }) => {
     const input = h("input", { attrs: { type: "radio", name: "tasks-mode", value: mode } });
     input.addEventListener("change", () => picked(mode));
@@ -47,7 +47,7 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
   root.replaceChildren(
     heading("Tasks"),
     h("div", { className: "card-body" }, [
-      field("How tasks work", choices, ABOUT),
+      row("task-mode", choices, ABOUT),
       warning,
       said,
     ]),

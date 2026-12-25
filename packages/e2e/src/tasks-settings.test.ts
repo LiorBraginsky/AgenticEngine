@@ -28,6 +28,8 @@ test("Settings has How tasks work only while tasks are on, and a press on Auto s
   });
   const page = await e.open("settings", "settings.html");
   await page.getByText("Engine connected").waitFor();
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.getByText("Speak first", { exact: true }).waitFor();
   expect(await page.getByText("How tasks work").isVisible()).toBe(false);
 
   state.on = true;

@@ -3,7 +3,8 @@ import { PRESETS, panelKind, swatch } from "../appearance/color.js";
 import { colorMixer, shareSlider } from "../appearance/color-mixer.js";
 import { presetOf, presetRow } from "../appearance/color-presets.js";
 import { segments, toggle } from "../ui/ds.js";
-import { field, h, heading } from "./dom.js";
+import { field, h, heading, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 
 const KIND_LABELS: Record<WindowKind, string> = { windows: "Windows", palette: "Palette", pill: "Voice pill", cards: "Cards" };
 const PANEL_LABELS: Record<PanelKind, string> = { off: "Off", glass: "Glass", solid: "Solid" };
@@ -83,11 +84,11 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
   const solid = h("div", { className: "wc-line" }, [h("span", { className: "wc-quiet", text: "Panel colour" }), panelColors.el]);
 
   root.replaceChildren(
-    heading("Window colour"),
+    heading(nameOf("window-colour")),
     h("div", { className: "card-body wc-picker" }, [
-      h("div", {}, [field("Same colour everywhere", one), kinds.el]),
-      h("div", { className: "wc-block" }, [h("div", { className: "wc-line" }, [h("span", { text: "Colour" }), name]), presets.el, mixer.el]),
-      h("div", {}, [field("Inner panel", panels.el, "Settings, Memory and the palette."), depth.el, solid]),
+      setting("same-colour", h("div", {}, [field(nameOf("same-colour"), one), kinds.el])),
+      setting("window-colour", h("div", { className: "wc-block" }, [h("div", { className: "wc-line" }, [h("span", { text: "Colour" }), name]), presets.el, mixer.el])),
+      setting("inner-panel", h("div", {}, [field(nameOf("inner-panel"), panels.el, "Settings, Memory and the palette."), depth.el, solid])),
     ]),
   );
 

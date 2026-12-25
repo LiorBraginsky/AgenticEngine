@@ -56,7 +56,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why
         background(h.event("say").then((r) => {
           if (r === "voice_off") say("Turn voice on to hear it.");
           else if (r === "busy") say("Engine is talking. Try again in a moment.");
-          else if (r === "say_off") say("Speak first is off in Settings → Privacy.");
+          else if (r === "say_off") say("Speak first is off in Settings → Tasks.");
           else if (r === "failed") say("Couldn't say it.");
           sayBtn.disabled = r === "ok";
         }), "proactive/card");
@@ -105,8 +105,8 @@ export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why
       if (!why.hidden) background(h.event("why"), "proactive/card");
       h.onLayoutChange?.();
     }),
-    link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Privacy.")),
-    link(words.never, "never", closeOr("never", "Couldn't save that. Try Settings → Privacy.")),
+    link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")),
+    link(words.never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")),
   );
   return { say, note, links, why, actions };
 }

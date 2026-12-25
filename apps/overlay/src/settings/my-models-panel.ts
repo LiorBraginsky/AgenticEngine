@@ -1,10 +1,11 @@
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { field, h, heading, select, yesNo } from "./dom.js";
+import { h, heading, row, select, setting, yesNo } from "./dom.js";
 import { connectedServices, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, chooseMemoryModel, listModel, modelName, switchModel, switchNote, type ListChange } from "./my-models.js";
 import { createAddScreen, type AddScreen } from "./my-models-add.js";
+import { nameOf } from "./index-of-settings.js";
 import type { SettingsView } from "./types.js";
 
 export interface MyModelsDeps {
@@ -98,7 +99,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     box.disabled = busy;
     box.addEventListener("change", guard(() => allowTools(deps.api, now.ref, box.checked)));
     return [
-      field(`${now.name} can use Engine's tools`, box),
+      row("model-tools", box, undefined, `${now.name} can use Engine's tools`),
       ...(ask.on ? [h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING })] : []),
     ];
   }
@@ -109,17 +110,17 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const options = rows.map((r) => ({ value: r.ref, label: `${r.name} · ${r.service.name}`, disabled: r.problem !== undefined && r.ref !== now }));
     const pick = select("my-memory-model", [{ value: "", label: "Same as talking" }, ...options, ...extra], now ?? "", (ref) => guard(() => chooseMemoryModel(deps.api, ref === "" ? null : ref))(), busy);
     pick.setAttribute("data-focus", "memory");
-    return h("div", { className: "mm-part" }, [heading("Memory"), field("Memory uses", pick, "Writes down what to remember, if you turned that on.")]);
+    return h("div", { className: "mm-part" }, [heading("Memory"), row("memory-model", pick, "Writes down what to remember, if you turned that on.", "Memory uses")]);
   }
 
   function servicesCard(v: SettingsView): HTMLElement {
     const rows = connectedServices(v).map((s) =>
       h("div", { className: "mm-service" }, [h("span", { className: "ml-logo" }, [serviceMark(s, 18)]), h("span", { className: "ml-name", text: s.name }), h("span", { className: "ml-facts", text: s.note })]),
     );
-    return h("div", { className: "mm-part" }, [
-      heading("Connected services", link(rows.length > 0 ? "Connect another service" : "Connect a service", "connect", deps.onConnect)),
+    return setting("services", h("div", { className: "mm-part" }, [
+      heading(nameOf("services"), link(rows.length > 0 ? "Connect another service" : "Connect a service", "connect", deps.onConnect)),
       rows.length > 0 ? h("div", { className: "mm-services" }, rows) : h("p", { className: "hint", text: "Nothing is connected yet." }),
-    ]);
+    ]));
   }
 
   function openAdd(): void {
@@ -161,13 +162,13 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     const rows = modelRows(view);
     const note = failed ?? (rows.length > 0 ? switchNote(view) : undefined);
     el.replaceChildren(
-      h("div", { className: "mm-part" }, [
-        heading("My models", rows.length > 0 ? link("Add a model", "add", openAdd) : null),
+      setting("my-models", h("div", { className: "mm-part" }, [
+        heading(nameOf("my-models"), rows.length > 0 ? link("Add a model", "add", openAdd) : null),
         h("p", { className: "hint", text: rows.length > 0 ? "Click one to talk with it. The conversation goes on, and the new model sees it." : "No model yet. Connect a service first." }),
         rows.length > 0 ? list(rows) : null,
         note !== undefined ? h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: note }) : null,
         ...toolsRow(view, rows.find((r) => r.inUse)),
-      ]),
+      ])),
       ...(rows.length > 0 ? [memoryCard(view, rows)] : []),
       servicesCard(view),
     );

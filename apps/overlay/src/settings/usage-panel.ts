@@ -2,6 +2,7 @@ import type { UsageReply, UsageRow } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { el, popup } from "../ui/ds.js";
 import { loadSettings, loadUsage, type SettingsApiDeps } from "./api.js";
+import { setting } from "./dom.js";
 import type { SettingsView } from "./types.js";
 import { renderUsage } from "./usage-view.js";
 import { vendorName } from "./who-panel.js";
@@ -36,7 +37,7 @@ export function mountUsagePanel(host: HTMLElement, deps: UsagePanelDeps): { refr
   let period: Period = "month";
   let asked = 0;
   let shown = "";
-  const picker = popup({
+  const picker = setting("usage-period", popup({
     label: "Period",
     options: PERIODS,
     value: period,
@@ -45,7 +46,7 @@ export function mountUsagePanel(host: HTMLElement, deps: UsagePanelDeps): { refr
       host.setAttribute("aria-busy", "true");
       background(refresh(), "settings/usage-panel");
     },
-  });
+  }));
 
   const note = (text: string): HTMLElement => el("p", "us-note", [text]);
 

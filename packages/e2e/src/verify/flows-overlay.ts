@@ -137,8 +137,8 @@ export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo }, async (h) => {
     const s = await h.engine.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
-    await tab(s, "Appearance");
-    await ctx.shot(s, "1-appearance-before");
+    await tab(s, "Look");
+    await ctx.shot(s, "1-look-before");
     await s.locator('select[name="pill-position"]').selectOption("bottom-left");
     const saved = await until("the change saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined), 10_000);
     ctx.check("the change is in settings.json", saved);
@@ -146,10 +146,10 @@ export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("GET /settings reads it back", view.body.settings.appearance?.pill?.position === "bottom-left", view.body.settings.appearance);
     await s.reload();
     await s.getByText("Engine connected").waitFor();
-    await tab(s, "Appearance");
+    await tab(s, "Look");
     const shown = await s.locator('select[name="pill-position"]').inputValue();
     ctx.check("Settings opened again shows it", shown === "bottom-left", shown);
-    await ctx.shot(s, "2-appearance-after-reopen");
+    await ctx.shot(s, "2-look-after-reopen");
     const before = h.engine.readData("settings.json");
     const bad = await engineApi(h.engine, "PUT", "/settings", { agent: "nope" });
     ctx.json("bad-put.json", bad);
@@ -227,7 +227,7 @@ export async function f11Reset(run: Run, ctx: FlowCtx): Promise<void> {
     h.engine.handlers.set("reset_engine", () => ({ ok: true, failed: [] }));
     const s = await h.engine.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
-    await tab(s, "About");
+    await tab(s, "General");
     await s.getByRole("button", { name: "Reset Engine…" }).click();
     ctx.check("the first click only asks: nothing erased yet", h.engine.callsOf("reset_engine").length === 0);
     await ctx.shot(s, "1-reset-asks");
@@ -289,7 +289,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await s.locator('[data-hotkey="voice"]').click();
     await s.keyboard.press("Alt+KeyJ");
     await until("the Talk shortcut saved", () => ((settingsOf(h.engine).hotkeys as { voice?: string } | undefined)?.voice === "Alt+J" ? true : undefined));
-    await tab(s, "Appearance");
+    await tab(s, "Look");
     await s.locator('select[name="pill-position"]').selectOption("bottom-left");
     await until("pill position saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined));
     await tab(s, "Voice");
@@ -355,7 +355,8 @@ export async function f16ModelChange(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.check("before: the brain is scripted-brain", true);
     const s = await h.engine.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
-    await tab(s, "Advanced");
+    await tab(s, "General");
+    await s.locator('[data-setting="advanced"]').getByRole("button").click();
     const model = s.locator('[data-role="brain"] input[name="model-brain"]');
     await model.fill("scripted-brain-two");
     await model.press("Tab");

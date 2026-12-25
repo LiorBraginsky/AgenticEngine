@@ -1,0 +1,30 @@
+.us-panel { display: flex; flex-direction: column; gap: var(--ds-space-7); font-variant-numeric: tabular-nums; }
+.us-panel small { display: block; font-size: var(--ds-text-caption); color: var(--ds-text-2); }
+.us-total { padding: 0; }
+.us-total strong { display: block; font: 700 28px/1.15 var(--ds-font-display); }
+.us-total span { color: var(--ds-text-2); }
+.us-kinds { margin: 0; padding: 0; list-style: none; }
+.us-kind { display: grid; grid-template-columns: 120px minmax(40px, 1fr) minmax(0, auto); gap: 16px; align-items: center; position: relative; min-height: 48px; padding: 9px 0; border-top: 1px solid var(--ds-line); }
+.us-track { height: 10px; border-radius: 5px; background: var(--ds-seg, var(--ds-sel)); }
+.us-fill { display: block; height: 100%; min-width: 2px; border-radius: 5px; background: var(--ds-accent); }
+.us-cost { text-align: right; }
+.us-tip {
+  display: none; position: absolute; left: 136px; bottom: calc(100% - 4px); z-index: 3;
+  padding: 6px 10px; border-radius: 8px; background: var(--ds-group); box-shadow: var(--ds-shadow);
+  font-size: var(--ds-text-small); white-space: nowrap;
+}
+.us-kind:hover .us-tip, .us-kind:focus-visible .us-tip { display: block; }
+.us-scroll { overflow-x: auto; padding: 0; }
+.us-models { width: 100%; border-collapse: collapse; font-size: var(--ds-text-small); }
+.us-models th, .us-models td { padding: 10px 0 10px 12px; border-top: 1px solid var(--ds-line); text-align: right; font-weight: 400; }
+.us-models thead th { color: var(--ds-text-2); vertical-align: bottom; }
+.us-models th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; min-width: 120px; }
+.us-models th:last-child, .us-models td:last-child { min-width: 104px; }
+.us-foot { margin: 0; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
+.us-note { color: var(--ds-text-2); }
+.us-panel[aria-busy="true"] { opacity: 0.45; }
+@media (max-width: 860px) {
+  .us-models th, .us-models td { padding-left: 8px; }
+  .us-models th:first-child { min-width: 84px; }
+  .us-models th:last-child, .us-models td:last-child { min-width: 0; }
+}

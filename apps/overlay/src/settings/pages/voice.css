@@ -1,0 +1,19 @@
+.voice-fallback { display: flex; align-items: center; gap: 12px; padding: 0 0 12px; }
+.voice-fallback[hidden] { display: none; }
+.voice-fallback-text { flex: 1; min-width: 0; }
+.voice-fallback-text p { margin: 0; font-size: var(--ds-text-caption); line-height: 1.4; }
+.voice-fallback .ds-btn { flex: none; }
+.voice-fallback [aria-disabled="true"] { opacity: 0.6; }
+.model-details { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 0 11px; }
+.vm-group h3 { margin: 12px 0 8px; }
+.vm-list { list-style: none; margin: 0; padding: 0; }
+.vm-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--border); }
+.vm-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vm-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vm-state { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; max-width: 45%; text-align: right; }
+.vm-state progress { width: 140px; accent-color: var(--accent); }
+.badge.vm-muted-badge { background: var(--border); color: var(--text); }
+.badge.vm-warn-badge { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
+.vm-state button.danger { background: var(--ds-bad); color: var(--ds-bad-fg, #fff); box-shadow: none; }
+.vm-other { border-top: 1px solid var(--ds-line); padding-top: 16px; }
+.vm-other > summary { cursor: pointer; color: var(--muted); font-size: var(--ds-text-ctl); }

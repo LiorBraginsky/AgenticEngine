@@ -1,0 +1,9 @@
+.st-shell .wc-picker { padding-bottom: 0; }
+.st-shell .wc-picker > .wc-block { gap: 14px; padding: 14px 0; border-top: 1px solid var(--ds-line); }
+.st-shell .wc-kinds { margin: 0 0 14px; }
+.st-shell .wc-presets { gap: 10px; }
+.st-shell .wc-slider:not(.wc-line) { font-size: var(--ds-text-ctl); }
+.st-shell .wc-picker > div > .wc-line { font-size: var(--ds-text-body); }
+.st-shell .wc-picker > div > .field ~ .wc-line { padding: 0 0 14px; font-size: var(--ds-text-ctl); }
+.st-shell .wc-mix-foot { font-size: var(--ds-text-caption); }
+.st-shell .wc-mix-foot button { width: 32px; }

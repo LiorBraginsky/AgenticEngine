@@ -1,10 +1,11 @@
-import { choice, field, h, section, select, textInput, yesNo, type Option } from "./dom.js";
+import { choice, field, h, row, section, select, setting, textInput, yesNo, type Option } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
 import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
 import type { AgentChoice, EndpointProfile, EngineSettings, KeyState, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
+import { nameOf } from "./index-of-settings.js";
 
 const AGENT_LABELS: Record<AgentChoice, string> = {
   default: "Engine default",
@@ -33,7 +34,7 @@ export function assistantSection(view: SettingsView, draft: EngineSettings, cb: 
       return h("li", { className: r.error ? "error" : "", text: `${ROLE_LABELS[role].title}: ${r.error ?? r.ref ?? "—"}` });
     }),
   ]);
-  return section("assistant", "Developer", [field("Who answers", agent, "Engine default is the real model. The test agent works offline and makes no model calls."), running]);
+  return section("assistant", "Developer", [row("test-agent", agent, "Engine default is the real model. The test agent works offline and makes no model calls.", "Who answers"), running]);
 }
 
 function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
@@ -90,10 +91,10 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
 }
 
 export function modelsSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  return section("models", "Model per role", [
+  return setting("role-models", section("models", "Model per role", [
     h("p", { className: "hint", text: "Engine uses one model for everything unless you pick one for a role here." }),
     ...ROLES.map((r) => roleRow(r, view, draft, cb)),
-  ]);
+  ]));
 }
 
 function renameEndpoint(d: EngineSettings, from: string, to: string): void {
@@ -142,10 +143,10 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
       d.endpoints[`endpoint-${n}`] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" };
     }),
   );
-  return section("endpoints", "Custom model servers", [
+  return setting("servers", section("endpoints", nameOf("servers"), [
     h("p", { className: "hint", text: "A server on this Mac (http://127.0.0.1) needs no key and costs nothing. Any other server needs https:// and a key." }),
     ...rows,
-  ], add);
+  ], add));
 }
 
 const KEY_STATE_LABELS: Record<KeyState, string> = {
@@ -181,7 +182,7 @@ export function keysSection(view: SettingsView, ui: UiState, cb: Callbacks): HTM
     }
     return h("div", { className: "key", attrs: { "data-key": k.name } }, children);
   });
-  return section("keys", "Keys", [
+  return setting("api-keys", section("keys", "Keys", [
     h("p", {
       className: "hint",
       text: view.keyEntry
@@ -189,5 +190,5 @@ export function keysSection(view: SettingsView, ui: UiState, cb: Callbacks): HTM
         : "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.",
     }),
     ...rows,
-  ]);
+  ]));
 }

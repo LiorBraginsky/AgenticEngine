@@ -1,5 +1,6 @@
-import { choice, field, h, heading, section, select, textInput, yesNo } from "./dom.js";
+import { choice, h, heading, row, section, select, setting, textInput, yesNo } from "./dom.js";
 import { button } from "../ui/ds.js";
+import { nameOf, type SettingId } from "./index-of-settings.js";
 import type { EngineSettings, Permission, PresenceMode, ReplyLanguage, SettingsView, SpeechSpeed, VoiceModel } from "./types.js";
 import { SPEECH_SPEEDS, VOICE_LANGUAGES } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -18,8 +19,8 @@ export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this o
 const SPEED_LABELS: Record<SpeechSpeed, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
 
 function speedRow(draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const speeds = choice("voice-speed", "Speaking speed", SPEECH_SPEEDS.map((s) => ({ value: s, label: SPEED_LABELS[s] })), draft.voice.speed ?? "normal", (s) => cb.edit((d) => { d.voice.speed = s; }));
-  return field("Speaking speed", speeds);
+  const speeds = choice("voice-speed", nameOf("speaking-speed"), SPEECH_SPEEDS.map((s) => ({ value: s, label: SPEED_LABELS[s] })), draft.voice.speed ?? "normal", (s) => cb.edit((d) => { d.voice.speed = s; }));
+  return row("speaking-speed", speeds);
 }
 
 function modelLabel(m: VoiceModel, recommended: boolean): string {
@@ -65,17 +66,20 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   const enabled = yesNo("voice-enabled", draft.voice.enabled, (on) => cb.edit((d) => { d.voice.enabled = on; }));
   const voiceRows = shown.flatMap((lang) => {
     const slot = cb.voiceFallback?.(lang);
-    const withSlot = (row: HTMLElement): HTMLElement[] => (slot === undefined ? [row] : [row, slot]);
+    const voiceRow = (control: HTMLElement): HTMLElement[] => {
+      const line = row("speaks-with", control, undefined, languageLabel(lang));
+      return slot === undefined ? [line] : [line, setting("speaks-with", slot)];
+    };
     const options = rankFor(models, lang, shown);
     const current = draft.voice.tts.languages[lang] ?? draft.voice.tts.default;
     const pick = select(`tts-${lang}`, options.map((m, i) => ({ value: m.id, label: modelLabel(m, i === 0) })), current, (v) =>
       cb.edit((d) => { d.voice.tts.languages[lang] = v; }),
     );
-    if (lang === DEFAULT_LANGUAGE) return withSlot(field(languageLabel(lang), pick));
+    if (lang === DEFAULT_LANGUAGE) return voiceRow(pick);
     const remove = button("Remove", { onClick: () => cb.edit((d) => { delete d.voice.tts.languages[lang]; }) });
     remove.dataset["removeVoice"] = lang;
     remove.setAttribute("aria-label", `Remove ${languageLabel(lang)}`);
-    return withSlot(field(languageLabel(lang), h("span", { className: "row" }, [pick, remove])));
+    return voiceRow(h("span", { className: "row" }, [pick, remove]));
   });
   const addable = byEnglishName(VOICE_LANGUAGES.filter((l) => !shown.includes(l)));
   const add = addable.length === 0 ? null : select(
@@ -89,14 +93,14 @@ export function voiceSection(view: SettingsView, draft: EngineSettings, cb: Call
   );
   add?.setAttribute("aria-label", "Add a language");
   return section("voice", "Voice", [
-    field("Voice conversation", enabled, VOICE_ENABLED_NOTE),
-    field("Reply language", reply),
+    row("voice-on", enabled, VOICE_ENABLED_NOTE),
+    row("reply-language", reply),
     h("p", { className: "hint", attrs: { "data-note": "reply-language" }, text: REPLY_LANGUAGE_NOTE }),
     speedRow(draft, cb),
-    field("Listens with", sttSelect),
+    row("listens-with", sttSelect),
     modelDetails(listener, draft.voice.stt === sttBest),
     deaf.length === 0 ? null : h("p", { className: "hint", attrs: { "data-note": "unheard" }, text: `This model does not hear ${deaf.map((l) => LANGUAGE_PACKS[l].english).join(", ")}.` }),
-    heading("Speaks with", add),
+    setting("speaks-with", heading(nameOf("speaks-with"), add)),
     h("p", { className: "hint", attrs: { "data-note": "auto-voice" }, text: AUTO_VOICE_NOTE }),
     ...voiceRows,
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
@@ -117,20 +121,20 @@ export function presenceSection(view: SettingsView, draft: EngineSettings, cb: C
   }
   const mode = choice("presence-mode", "How Engine appears", options, stored, (v) => cb.edit((d) => { d.presence.mode = v; }));
   const note = stored === "character" ? "Character was removed and shows as the orb." : "Voice only shows nothing on the screen.";
-  return section("presence", "Presence", [field("How Engine appears", mode, note)]);
+  return section("presence", "Presence", [row("presence", mode, note)]);
 }
 
 const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
-const PERMISSIONS: { key: "prepare" | "speakFirst"; label: string; hint: string }[] = [
-  { key: "prepare", label: "Prepare things in the background", hint: "Only when you set a trigger." },
-  { key: "speakFirst", label: "Speak first", hint: "Only for your rituals and reminders. Otherwise Engine shows a silent card." },
+const PERMISSIONS: { key: "prepare" | "speakFirst"; setting: SettingId; hint: string }[] = [
+  { key: "prepare", setting: "prepare", hint: "Only when you set a trigger." },
+  { key: "speakFirst", setting: "speak-first", hint: "Only for your rituals and reminders. Otherwise Engine shows a silent card." },
 ];
 
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const rows = PERMISSIONS.map((p) =>
-    field(
-      p.label,
-      choice(p.key, p.label, view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] })), draft.proactivity[p.key], (v) =>
+    row(
+      p.setting,
+      choice(p.key, nameOf(p.setting), view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] })), draft.proactivity[p.key], (v) =>
         cb.edit((d) => { d.proactivity[p.key] = v; }),
       ),
       p.hint,
@@ -145,8 +149,8 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
   const place = yesNo("private-place", draft.proactivity.privatePlace, (on) => cb.edit((d) => { d.proactivity.privatePlace = on; }));
   return section("proactivity", "What Engine does on its own", [
     ...rows,
-    field("Quiet hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours. No setting overrides that."),
-    field("This place is private", place, "Without headphones, Engine speaks first only where you marked the place private."),
+    row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours. No setting overrides that."),
+    row("private-place", place, "Without headphones, Engine speaks first only where you marked the place private."),
     speakFirstStatus(cb),
   ]);
 }
@@ -157,7 +161,7 @@ const CHECK_NOTE: Record<"clear" | "blocked" | "unknown", string> = { clear: "OK
 function speakFirstStatus(cb: Callbacks): HTMLElement | null {
   const api = cb.proactive;
   if (!api) return null;
-  const box = h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]);
+  const box = setting("speak-first-now", h("div", { className: "speak-first-status", attrs: { "data-proactive-status": "" } }, [h("span", { className: "hint", text: "Checking…" })]));
   const act = (run: () => Promise<boolean>) => () =>
     background(run().then((ok) => {
       if (!ok) {
@@ -174,7 +178,7 @@ function speakFirstStatus(cb: Callbacks): HTMLElement | null {
       box.replaceChildren(h("span", { className: "hint", text: "Can't reach Engine to check." }));
       return;
     }
-    const kids: (Node | null)[] = [h("div", { className: "field-label", text: "Can Engine speak first right now?" })];
+    const kids: (Node | null)[] = [h("div", { className: "field-label", text: nameOf("speak-first-now") })];
     if (s.mutedUntil !== null) {
       const unmute = button("Unmute", { onClick: act(() => api.unmute()) });
       unmute.dataset["action"] = "unmute";

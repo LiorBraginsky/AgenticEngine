@@ -5,6 +5,7 @@ import {
   type ConnectorView, type ImportCandidate, type Policy, type TransportView,
 } from "./connectors-api.js";
 import { background } from "../lifecycle/background.js";
+import { setting } from "../settings/dom.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
@@ -81,7 +82,7 @@ function labelled(labelText: string, control: HTMLElement): HTMLLabelElement {
 
 export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps): ConnectorsPanel {
   const api = deps.api;
-  const root = h("div", "cx-panel");
+  const root = setting("connectors", h("div", "cx-panel"));
   const heading = h("h2", "cx-title", "Connected");
   const status = h("p", "cx-status");
   status.setAttribute("role", "status");
@@ -142,10 +143,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     labelled("Arguments (one per line)", localArgs), localSubmit,
   );
 
-  const addArea = h("div", "cx-add");
+  const addArea = setting("add-connector", h("div", "cx-add"));
   addArea.hidden = true;
   addArea.append(catalogSection, importSection, urlForm, localForm);
-  const addBtn = h("button", "cx-btn cx-add-toggle", "+ Add connector");
+  const addBtn = setting("add-connector", h("button", "cx-btn cx-add-toggle", "+ Add connector"));
   addBtn.type = "button";
   addBtn.setAttribute("aria-expanded", "false");
   addBtn.addEventListener("click", () => {
@@ -329,7 +330,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     li.appendChild(controls);
 
     if (c.tools.length > 0) {
-      const tools = h("ul", "cx-tools");
+      const tools = setting("connector-tools", h("ul", "cx-tools"));
       for (const t of c.tools) {
         const row = h("li", "cx-tool");
         row.dataset.tool = t.name;

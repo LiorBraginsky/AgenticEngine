@@ -18,6 +18,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
   return node;
 }
 
+export function freeText<E extends HTMLElement>(node: E): E {
+  node.dir = "auto";
+  return node;
+}
+
 export function dsRoot(kind: "window" | "glass" | "plain" = "plain", children: Children = []): HTMLElement {
   const cls = kind === "window" ? "ds ds-window" : kind === "glass" ? "ds ds-glass" : "ds";
   return el("div", cls, children);

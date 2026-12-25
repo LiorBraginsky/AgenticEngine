@@ -164,6 +164,21 @@ async function poll(main: Page): Promise<string> {
   return pollAnswered(main);
 }
 
+test("a Hebrew question is laid out from right to left, an English answer from left to right", async () => {
+  const e = await start(brain(() => Promise.resolve()));
+  const main = await openMain(e);
+  await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+  const direction = (css: string): Promise<string> =>
+    main.locator(css).last().evaluate((n) => (globalThis as unknown as { getComputedStyle(n: unknown): { direction: string } }).getComputedStyle(n).direction);
+  const field = main.locator("#query-input");
+  await field.fill("שלום, מה שלומך?");
+  await waitFor("the field from right to left", async () => (await direction("#query-input")) === "rtl" || undefined);
+  await field.press("Enter");
+  await main.locator(".pl-chat .turn-engine", { hasText: "Here is your answer." }).waitFor();
+  await waitFor("the question from right to left", async () => (await direction(".pl-chat .turn-user")) === "rtl" || undefined);
+  await waitFor("the answer from left to right", async () => (await direction(".pl-chat .turn-engine")) === "ltr" || undefined);
+}, T);
+
 describe("a proactive card, from offer to close (main.ts)", () => {
   const SPEAK_FIRST = { settings: { proactivity: { speakFirst: "once" } } };
   const tokens = (e: Engine): unknown[] => sent(e, "show-proactive").map((p) => p["token"]);

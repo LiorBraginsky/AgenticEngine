@@ -1,3 +1,5 @@
+import { freeText } from "../ui/ds.js";
+
 const RELEASE_LABEL = "Release the reference? (the agent forgets this — your conversation stays)";
 const FORGET_LABEL = "Forget fact";
 const NOT_SAVED = "Engine did not save this. Change the text and try again.";
@@ -40,7 +42,7 @@ export function buildEditControl(current: string, onSave: (newText: string, refu
 
     const editor = document.createElement("div");
     editor.className = "inline-editor";
-    const ta = document.createElement("textarea");
+    const ta = freeText(document.createElement("textarea"));
     ta.value = current;
     ta.rows = 3;
     const save = document.createElement("button");

@@ -1,5 +1,5 @@
 import type { TaskCard, TaskRow } from "@agentic/contracts";
-import { el } from "../ui/ds.js";
+import { el, freeText } from "../ui/ds.js";
 import { agoText, lineOf, lineText } from "./words.js";
 
 export const GROUPS = ["needs", "working", "done"] as const;
@@ -64,7 +64,7 @@ export interface TaskListOptions {
 export function taskRow(task: TaskRow, { now, onOpen }: Pick<TaskListOptions, "now" | "onOpen">): HTMLElement {
   const parts = [
     el("span", "tk-mark", [MARKS[task.status]]),
-    el("span", "tk-name", [lineText(task.title)]),
+    freeText(el("span", "tk-name", [lineText(task.title)])),
     el("span", "tk-time", [agoText(task.endedAt ?? task.updatedAt, now)]),
     el("span", "tk-line-small", [lineOf(task)]),
   ];

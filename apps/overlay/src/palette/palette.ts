@@ -3,7 +3,7 @@ import { createConversationFeed, type ConversationFeed } from "../conversation/f
 import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
-import { icon, type IconName } from "../ui/ds.js";
+import { freeText, icon, type IconName } from "../ui/ds.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
@@ -120,7 +120,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   backChip.append(icon("back", 13), backLabel);
   backChip.title = "Back to commands (Esc)";
   backChip.tabIndex = -1;
-  const input = el("input", "pl-input");
+  const input = freeText(el("input", "pl-input"));
   input.id = "query-input";
   input.type = "text";
   input.autocomplete = "off";
@@ -338,7 +338,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       item.id = `pl-opt-${c.id}`;
       item.setAttribute("role", "option");
       const text = el("span", "pl-item-text");
-      text.appendChild(el("span", "pl-item-title", c.title));
+      text.appendChild(freeText(el("span", "pl-item-title", c.title)));
       if (c.subtitle !== undefined) text.appendChild(el("span", "pl-item-sub", c.subtitle));
       item.append(lead(c.id), text);
       if (c.shortcut !== undefined) item.appendChild(shortcutEl(c.shortcut));

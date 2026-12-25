@@ -1,5 +1,6 @@
 import type { DistilledFactView } from "./types.js";
 import { shouldShowExpiry, shouldShowConfidence, formatTs } from "./fact-view.js";
+import { freeText } from "../ui/ds.js";
 import { buildForgetControl, buildEditControl } from "./actions.js";
 
 export interface FactActions {
@@ -29,7 +30,7 @@ export function renderFacts(el: HTMLElement, facts: DistilledFactView[], actions
   for (const f of facts) {
     const row = div("fact-row");
     row.dataset.factId = f.id;
-    const factEl = div("fact-text", f.fact || "");
+    const factEl = freeText(div("fact-text", f.fact || ""));
     if (f.authored_by === "human") {
       const badge = document.createElement("span");
       badge.className = "human-badge";

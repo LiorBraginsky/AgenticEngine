@@ -1,4 +1,4 @@
-import { button, el } from "../ui/ds.js";
+import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 import type { CardEvent, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
 import { background } from "../lifecycle/background.js";
@@ -25,7 +25,7 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
     h.close();
   }));
   card.append(head);
-  card.append(el("p", "proactive-text", [item.text]));
+  card.append(freeText(el("p", "proactive-text", [item.text])));
 
   card.append(actions, links, why, note);
   host.replaceChildren(card);

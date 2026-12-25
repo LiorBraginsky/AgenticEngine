@@ -1,5 +1,5 @@
 import { background } from "../lifecycle/background.js";
-import { button, el, icon } from "../ui/ds.js";
+import { button, el, freeText, icon } from "../ui/ds.js";
 import type { TasksApi } from "./api.js";
 import type { FoldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
@@ -31,11 +31,11 @@ export interface TaskWindow {
 export function createTaskWindow({ root, taskId, openInPalette, close, ...deps }: TaskWindowDeps): TaskWindow {
   let shown: () => void = () => {};
   const ready = new Promise<void>((resolve) => { shown = resolve; });
-  const title = el("h1", "tk-heading", ["Task"]);
+  const title = freeText(el("h1", "tk-heading", ["Task"]));
   const x = el("button", "tk-close", [icon("x", 12)]);
   x.type = "button";
   x.setAttribute("aria-label", "Close");
-  const field = el("input", "tk-field");
+  const field = freeText(el("input", "tk-field"));
   field.type = "text";
   field.placeholder = "Add something to this task…";
   field.setAttribute("aria-label", field.placeholder);

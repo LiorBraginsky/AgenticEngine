@@ -72,7 +72,7 @@ function localMinutes(now: number): number {
 }
 
 const LEVEL_WHY: Record<EngineSettings["proactivity"]["speakFirst"], string> = {
-  never: "Speak first is off (Settings → Privacy)",
+  never: "Speak first is off (Settings → Tasks)",
   once: "Speak first is set to ask each time",
   armed: "Speak first is on for your triggers",
 };

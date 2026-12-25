@@ -1,13 +1,14 @@
 import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { boundHotkeys, withVoiceOn } from "../onboarding/usage.js";
-import { field, h, section } from "./dom.js";
+import { field, h, section, setting } from "./dom.js";
+import { nameOf, type SettingId } from "./index-of-settings.js";
 import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
-const ROWS: { id: HotkeyId; label: string; hint: string }[] = [
-  { id: "palette", label: "Open Engine", hint: "Shows the command window." },
-  { id: "voice", label: "Talk to Engine", hint: "Starts a voice conversation right away; press again to end it." },
+const ROWS: { id: HotkeyId; setting: SettingId; hint: string }[] = [
+  { id: "palette", setting: "open-engine", hint: "Shows the command window." },
+  { id: "voice", setting: "talk-to-engine", hint: "Starts a voice conversation right away; press again to end it." },
 ];
 
 export { RECORDING_TEXT };
@@ -46,11 +47,11 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
       on.addEventListener("click", () => cb.edit((d) => { Object.assign(d, withVoiceOn(d)); }));
       off = h("span", { className: "row", attrs: { "data-hotkey-off": row.id } }, [h("span", { className: "hint", text: "Off while voice is off." }), on]);
     }
-    return h("div", { className: "hotkey-row" }, [
-      field(row.label, h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
+    return setting(row.setting, h("div", { className: "hotkey-row" }, [
+      field(nameOf(row.setting), h("span", { className: "row" }, [recorder(row.id, current[row.id], cb, problem), reset]), row.hint),
       off,
       problem,
-    ]);
+    ]));
   });
   return section("shortcuts", "Keyboard shortcuts", rows);
 }

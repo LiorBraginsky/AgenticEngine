@@ -1,7 +1,7 @@
 import { background } from "../lifecycle/background.js";
 import { toggle } from "../ui/ds.js";
 import { loadSettings, updateSettings, type SettingsApiDeps } from "./api.js";
-import { field, h } from "./dom.js";
+import { h, row } from "./dom.js";
 import type { SettingsView } from "./types.js";
 
 const ABOUT = "While a task is working. Only when the Mac is plugged in.";
@@ -24,7 +24,7 @@ export function createTasksAwake(api: SettingsApiDeps): TasksAwakeRow {
   input.id = "tasks-awake";
   const said = h("p", { className: "hint tasks-said", attrs: { role: "status" } });
   const element = h("div", {}, [
-    field("Keep this Mac awake", input, ABOUT),
+    row("keep-awake", input, ABOUT),
     said,
   ]);
 

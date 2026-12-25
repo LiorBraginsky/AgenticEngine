@@ -53,7 +53,7 @@ test("memory switched off in Settings: from the next message on, only what the p
   await ask("my cat is Rudy");
   expect(await factsKept(e)).toEqual(["Cat: Rudy"]);
   const settings = await e.open("settings", "settings.html");
-  await settings.locator("#settings-sidebar").getByText("Privacy", { exact: true }).click();
+  await settings.locator("#settings-sidebar").getByText("Memory", { exact: true }).click();
   await settings.locator('input[name="memory-facts"]').uncheck();
   await waitFor("the switch saved", () => (JSON.parse(e.readData("settings.json")!) as { memory: { facts: string } }).memory.facts === "off" || undefined);
 

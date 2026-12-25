@@ -1,7 +1,7 @@
 import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
 
 type Server = NonNullable<ProviderEntry["endpoint"]>;
-export const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in Advanced, then try again.";
+export const SERVER_TAKEN = "Your settings already have a server with this name and another address. Rename it in General → Advanced, then try again.";
 
 export function serverOf(choice: string, view: SettingsView): Server | undefined {
   return view.catalog.providers.find((p) => p.keyProvider === choice)?.endpoint;

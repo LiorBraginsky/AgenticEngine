@@ -37,7 +37,7 @@ export function brainLabel(ref: string | null): string {
 
 export function answererText(who: TurnsView["whoAnswers"]): { text: string; alarm: boolean } {
   if (!who) return { text: "Unknown (an older engine)", alarm: false };
-  if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Pick a way to think below.", alarm: true };
+  if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Connect one in Settings → Models.", alarm: true };
   if (who.brain === null || who.brain.startsWith("unconfigured")) return { text: who.brain ?? "No model configured", alarm: true };
   return { text: brainLabel(who.brain), alarm: false };
 }

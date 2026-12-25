@@ -1,0 +1,13 @@
+.st-about-version { font-size: var(--ds-text-ctl); color: var(--ds-text-2); font-variant-numeric: tabular-nums; }
+.hotkey {
+  min-width: 112px;
+  background: var(--ds-key) !important;
+  color: var(--ds-text) !important;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.hotkey.recording { outline: 2px solid var(--ds-accent); outline-offset: 1px; letter-spacing: normal; color: var(--ds-text) !important; }
+.hotkey-row .hint.error:empty { display: none; }
+.hotkey-row .hint.error { color: var(--error); }
+.hotkey-row > :not(.field) { display: flex; padding: 0 0 11px; }

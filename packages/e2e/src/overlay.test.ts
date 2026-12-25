@@ -159,19 +159,17 @@ describe("settings: keyboard shortcuts", () => {
 });
 
 describe("onboarding: languages and their voice models", () => {
-  test("English is the first row; an added language and a changed model are saved on Continue; replies stay unlocked", async () => {
+  test("the step asks only for languages; an added one is saved on Continue with its own voice; replies stay unlocked", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     await widget.locator(".ob-next").click();
     await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
-    await widget.locator(".ob-choose").click();
-    await widget.locator('.ob-vrow[data-row="en"] .ob-vmodel').getByText("Kokoro (English)").waitFor();
+    await widget.locator('.ob-row[data-language="en"]').waitFor();
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-change').click();
-    await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="parakeet-tdt-0.6b-v3"]').click();
+    await widget.locator('.ob-row[data-language="uk"]').waitFor();
     await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("Who should do my thinking?").waitFor();
@@ -183,9 +181,9 @@ describe("onboarding: languages and their voice models", () => {
     expect(await widget.locator('.ob-prov[aria-checked="true"]').count()).toBe(0);
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
-    const voice = await waitFor("the chosen models saved by main", () => {
+    const voice = await waitFor("the chosen languages saved by main", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
-      return v?.stt === "parakeet-tdt-0.6b-v3" ? v : undefined;
+      return v?.tts?.languages?.["uk"] !== undefined ? v : undefined;
     });
     expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");
@@ -273,39 +271,40 @@ describe("onboarding: main way (ONB-04)", () => {
     expect(main.isClosed()).toBe(false);
   }, T);
 
-  test("Talk: Continue waits for the voice models; a row's Download gets them; then voice is on with the mic still closed", async () => {
+  test("Talk: Continue is open and starts the download, voice is on with the mic still closed; Start waits on the last step and opens by itself", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     const have = new Set<string>();
-    let served = 0;
-    await widget.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
+    const asked: string[] = [];
+    await e.context.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
       if (route.request().method() === "OPTIONS") return route.fallback();
-      if (route.request().method() === "POST") have.add((route.request().postDataJSON() as { model: string }).model);
+      if (route.request().method() === "POST") asked.push((route.request().postDataJSON() as { model: string }).model);
       const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" });
       const view = (await res.json()) as { states: Record<string, { state: string }> };
       const states = Object.fromEntries(Object.entries(view.states).map(([id, s]) => [id, s.state === "builtin" ? s : have.has(id) ? { state: "installed", bytes: 1 } : { state: "missing", bytes: 0 }]));
-      served += 1;
       return route.fulfill({ response: res, json: { ...view, canDownload: true, states } });
     });
     await widget.locator(".ob-next").click();
     await widget.locator('.ob-mode[data-usage="voice"]').click();
     await widget.locator(".ob-next").click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').waitFor();
-    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
-    await e.shot(widget, "onboarding-talk-waits");
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-vstate[data-state="installed"]').waitFor();
-    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
-    await widget.locator('.ob-vrow[data-row="en"] .ob-dl').click();
-    await widget.locator(".ob-next:enabled").waitFor();
-    expect(served).toBeGreaterThan(2);
-    expect([...have].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
-    await e.shot(widget, "onboarding-talk-ready");
+    await widget.getByText("I set up the voice myself").waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(false);
+    expect(asked).toEqual([]);
     await widget.locator(".ob-next").click();
+    await waitFor("every needed part asked for", () => (new Set(asked).size === 4 ? true : undefined));
+    expect([...new Set(asked)].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
     await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
     expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
     expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+    while ((await widget.locator(".ob-status").count()) === 0) await widget.locator(".ob-next").click();
+    await widget.locator(".ob-get").first().waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
+    await e.shot(widget, "onboarding-talk-waits");
+    for (const id of asked) have.add(id);
+    await widget.locator(".ob-next:enabled").waitFor();
+    expect(await widget.locator(".ob-type").isVisible()).toBe(false);
+    await e.shot(widget, "onboarding-talk-ready");
   }, T);
 
   test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
@@ -845,6 +844,34 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("back at its place", () => positions(e, "main", "main").at(-1) === out || undefined);
     await waitFor("voice listening again", listening);
     expect(await micOpened()).toBe(3);
+  }, T);
+
+  test("the companion: a press on the crossed-out microphone opens the mic again; left alone, it goes and the mic stays closed", async () => {
+    const e = await start({
+      initScripts: [micShim()],
+      env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
+    });
+    twoMonitors(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const companion = main.locator("#companion");
+    const micOff = companion.getByRole("button", { name: "Unmute microphone" });
+    const listening = async (): Promise<true | undefined> => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined;
+    await settled(main);
+    await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
+    await companion.waitFor();
+    await waitFor("voice listening", listening);
+
+    await main.locator("#companion .cp-orb").click();
+    await micOff.click();
+    await waitFor("listening after the press on the microphone", listening);
+
+    await main.locator("#companion .cp-orb").click();
+    await micOff.waitFor();
+    await micOff.waitFor({ state: "hidden" });
+    expect(await companion.getAttribute("data-state")).toBe("muted");
   }, T);
 });
 

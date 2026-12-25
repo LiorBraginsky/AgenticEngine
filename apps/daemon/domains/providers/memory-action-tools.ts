@@ -83,27 +83,10 @@ export const MEMORY_ACTION_TOOLS = {
 
 export const MEMORY_ACTION_TOOLS_PARAM: ModelToolDef[] = buildMemoryToolsParam(false);
 
-const REMEMBER_ONLY_WHEN_ASKED: ModelToolDef = {
-  name: MEMORY_ACTION_TOOLS.memory_remember.name,
-  description:
-    "The user turned automatic memory OFF. Call this ONLY when the user asks you, in their latest message or the one before, to remember or change something, or agrees to your offer to do so. " +
-    "Copy only the few words with which they ask or agree into `request`; the fact itself is not a request, and without a request nothing is saved. " +
-    "Never call it for something the user only mentions. " +
-    MEMORY_ACTION_TOOLS.memory_remember.description,
-  inputSchema: {
-    ...MEMORY_ACTION_TOOLS.memory_remember.input_schema,
-    properties: {
-      ...MEMORY_ACTION_TOOLS.memory_remember.input_schema.properties,
-      request: { type: "string", description: "The user's exact words that ask you to remember or change it, or that agree to your offer, copied without changes and without the fact." },
-    },
-    required: ["fact", "request"],
-  },
-};
-
-export function buildMemoryToolsParam(includeSearch: boolean, onlyWhenAsked = false): ModelToolDef[] {
+export function buildMemoryToolsParam(includeSearch: boolean, canSave = true): ModelToolDef[] {
   return Object.values(MEMORY_ACTION_TOOLS)
-    .filter((t) => includeSearch || t.kind === "write")
-    .map((t) => (onlyWhenAsked && t.name === "memory_remember" ? REMEMBER_ONLY_WHEN_ASKED : { name: t.name, description: t.description, inputSchema: t.input_schema }));
+    .filter((t) => (includeSearch || t.kind === "write") && (canSave || t.name !== "memory_remember"))
+    .map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema }));
 }
 
 export function serializeToolResult(result: MemoryActionResult, stored?: string): string {

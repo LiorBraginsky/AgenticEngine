@@ -137,6 +137,7 @@ const OTHERS_SEE = "Others may see files saved here.";
 
 export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
   const always = answers.includes("always");
+  const unasked = mode === "manual" ? "" : ", without asking";
   switch (ask.kind) {
     case "start":
       return {
@@ -155,7 +156,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.cloud ? [OTHERS_SEE] : []),
-          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there, without asking.`] : []),
+          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there${unasked}.`] : []),
         ],
       };
     }
@@ -166,6 +167,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           "It can read, change and delete anything there and run commands. Engine keeps no copy.",
+          ...(always ? [`“Always allow” lets every later task do the same in ${baseName(ask.path)}${unasked}.`] : []),
           ...(mode === "manual" ? ["In Manual, each change and command still asks."] : []),
           ...(ask.cloud ? [OTHERS_SEE] : []),
         ],
@@ -175,7 +177,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         title: `Let commands in ${baseName(ask.folder)} use the internet?`,
         lines: placeOf(ask.folder),
         forTask: true,
-        notes: ["They could send this folder’s contents anywhere.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
+        notes: ["They could send out this folder and anything else this task can read.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
       };
     case "connector":
       return {
@@ -201,7 +203,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.keepRunning ? ["It keeps running until the task ends or you stop it."] : []),
-          ...(ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : []),
+          ...(ask.internet ? ["It can use the internet and could send out this folder and anything else this task can read."] : []),
         ],
       };
     case "plan":

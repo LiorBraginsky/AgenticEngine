@@ -380,6 +380,14 @@ describe("prep", () => {
     return { s, rec, model, worker, run, ritualId: r.value.id };
   };
 
+  test("nothing asks yet, so 'once' sends nothing to the model", async () => {
+    const { s, model, worker, run } = setup("once");
+    s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+    expect(s.openCommitments(10)[0]!.prepStatus).toBe("queued");
+  });
+
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {
     const { s, rec, model, worker, run, ritualId } = setup();
     s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);

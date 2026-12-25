@@ -26,8 +26,9 @@ const status = (over: Partial<ProactiveStatus> = {}): ProactiveStatus => ({
   ...over,
 });
 
-function mount(s: ProactiveStatus | null, proactive = true, saveOk = true) {
+function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, change: (d: EngineSettings) => void = () => undefined) {
   const view = sampleView();
+  change(view.settings);
   const draft = view.settings;
   const edits: EngineSettings[] = [];
   const calls: string[] = [];
@@ -126,4 +127,11 @@ test("the section has no row about remembering: Memory has the switches", () => 
   mount(null, false);
   const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, input:not([type=time])")].map((s) => s.name))];
   expect(labels).toStrictEqual(["speakFirst", "private-place", "prepare"]);
+});
+
+test("preparing has no 'Ask each time', because nothing asks: a saved one shows as Never", () => {
+  mount(null, false, true, (d) => { d.proactivity.prepare = "once"; d.proactivity.speakFirst = "once"; });
+  const buttons = (name: string): [string, boolean][] => [...host!.querySelectorAll<HTMLInputElement>(`input[name=${name}]`)].map((i) => [i.value, i.checked]);
+  expect(buttons("prepare")).toEqual([["never", true], ["armed", false]]);
+  expect(buttons("speakFirst")).toEqual([["never", false], ["once", true], ["armed", false]]);
 });

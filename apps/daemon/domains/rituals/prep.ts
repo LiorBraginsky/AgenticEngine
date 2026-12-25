@@ -50,7 +50,7 @@ export class PrepWorker {
   private async drain(): Promise<void> {
     const { store } = this.opts;
     for (;;) {
-      if (this.stopped || this.opts.permission() === "never") return;
+      if (this.stopped || this.opts.permission() !== "armed") return;
       const job = store.nextQueuedPrep();
       if (!job) return;
       store.setPrep(job.id, "running", null, this.now());

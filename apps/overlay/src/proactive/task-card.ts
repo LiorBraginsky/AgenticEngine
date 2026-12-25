@@ -53,9 +53,27 @@ export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHan
     line.hidden = false;
     const help = task.status === "failed" ? helpText(task) : undefined;
     if (help !== undefined) line.after(freeText(el("p", "proactive-text", [help])));
+    actions.prepend(tellButton(task.title, h, say));
     if (task.status === "done" && reply?.file !== undefined) actions.prepend(fileButton(item.action.taskId, reply.file, h, say));
     h.onLayoutChange?.();
   }), "proactive/task-card");
+}
+
+function tellButton(title: string, h: TaskCardHandlers, say: (text: string) => void): HTMLButtonElement {
+  const tell = button("Tell me", { onClick: () => {
+    tell.disabled = true;
+    background(h.action({ kind: "tell_task", title: lineText(title) }).then((ok) => {
+      if (ok) {
+        background(h.event("opened"), "proactive/task-card");
+        h.close();
+        return;
+      }
+      tell.disabled = false;
+      say("Engine is busy. Try again in a moment.");
+    }), "proactive/task-card");
+  } });
+  tell.dataset["proactive"] = "tell";
+  return tell;
 }
 
 function fileButton(taskId: string, { name, opens }: NonNullable<TaskViewReply["file"]>, h: TaskCardHandlers, say: (text: string) => void): HTMLButtonElement {

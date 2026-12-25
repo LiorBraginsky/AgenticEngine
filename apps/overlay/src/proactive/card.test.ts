@@ -94,7 +94,7 @@ test("Say it after speak first was set to Never: says so (not 'turn voice on')",
   renderProactiveCard(t.host, item(), t.h);
   btn(t.host, "say")?.click();
   await until(() => t.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
-  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Speak first is off in Settings → Privacy.");
+  expect(t.host.querySelector(".proactive-note")?.textContent).toBe("Speak first is off in Settings → Tasks.");
 });
 
 test("the trigger's action: Start runs it and closes; a failure keeps the card", async () => {

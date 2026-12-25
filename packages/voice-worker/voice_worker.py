@@ -60,6 +60,7 @@ import wave
 from array import array
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO
@@ -74,6 +75,9 @@ TURN_MAX_S = 8
 MAX_PCM_S = 60
 MAX_TEXT = 5000
 TTS_CHUNK = OUT_RATE // 2
+SPEEDS = {"slow": 0.85, "normal": 1.0, "fast": 1.2}
+STRETCH_HOP = OUT_RATE * 15 // 1000
+STRETCH_SEEK = OUT_RATE // 100
 MAX_PCM_B64 = 4 * math.ceil(MAX_PCM_S * IN_RATE * 2 / 3)
 MAX_LINE = MAX_PCM_B64 + 64 * 1024
 LANGS = (
@@ -320,6 +324,11 @@ class FakeModels:
             yield silence[: 2 * n]
             left -= n
 
+    def at_speed(self, speech: Generator[bytes, None, None], factor: float) -> Generator[bytes, None, None]:
+        with closing(speech):
+            for pcm in speech:
+                yield bytes(2 * round(len(pcm) // 2 / factor))
+
     def download(self, model: str) -> bool:
         return False
 
@@ -339,6 +348,61 @@ def to_pcm24k(audio: Any, rate: int) -> bytes:
         n = max(1, round(a.size * OUT_RATE / rate))
         a = np.interp(np.linspace(0, a.size - 1, n), np.arange(a.size), a).astype(np.float32)
     return (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def in_chunks(pcm: bytes) -> Iterator[bytes]:
+    for i in range(0, len(pcm), 2 * TTS_CHUNK):
+        yield pcm[i : i + 2 * TTS_CHUNK]
+
+
+class TimeStretch:
+    """Makes 24 kHz PCM16 speech faster or slower and keeps its pitch (WSOLA), chunk by chunk.
+
+    Every 15 ms it fades from where the speech would go on by itself to the most similar place
+    within 10 ms of where it should be by now. The samples are whole numbers, so the sums are exact
+    and the result does not depend on how the speech was cut into chunks."""
+
+    def __init__(self, factor: float) -> None:
+        import numpy as np
+
+        self.factor = factor
+        self.fade = 0.5 - 0.5 * np.cos(np.pi * (np.arange(STRETCH_HOP) + 0.5) / STRETCH_HOP)
+        self.audio = np.zeros(0)
+        self.start = 0
+        self.goes_on = 0
+        self.hops = 0
+
+    def feed(self, pcm: bytes) -> bytes:
+        import numpy as np
+
+        self.audio = np.concatenate([self.audio, np.frombuffer(pcm, dtype="<i2")])
+        end = self.start + self.audio.size
+        out = [np.zeros(0)]
+        while max(self._due() + STRETCH_SEEK, self.goes_on) + STRETCH_HOP <= end:
+            out.append(self._hop())
+        keep = max(self.start, min(self.goes_on, self._due() - STRETCH_SEEK))
+        self.audio, self.start = self.audio[keep - self.start :], keep
+        return np.rint(np.concatenate(out)).astype("<i2").tobytes()
+
+    def flush(self) -> bytes:
+        return self.audio[self.goes_on - self.start :].astype("<i2").tobytes()
+
+    def _due(self) -> int:
+        return round(self.hops * STRETCH_HOP * self.factor)
+
+    def _hop(self) -> np.ndarray:
+        import numpy as np
+
+        due = self._due()
+        first = max(due - STRETCH_SEEK, self.start)
+        near = self.audio[first - self.start : due + STRETCH_SEEK + STRETCH_HOP - self.start]
+        old = self.audio[self.goes_on - self.start :][:STRETCH_HOP]
+        power = np.concatenate([[0], np.cumsum(near**2)])
+        likeness = np.correlate(near, old, "valid") / np.sqrt(power[STRETCH_HOP:] - power[:-STRETCH_HOP] + 1)
+        best = int(np.argmax(likeness))
+        self.goes_on = first + best + STRETCH_HOP
+        self.hops += 1
+        return old + (near[best : best + STRETCH_HOP] - old) * self.fade
 
 
 class SileroVAD:
@@ -978,13 +1042,22 @@ class RealModels:
                     return
                 if not pcm:
                     yield b""
-                for i in range(0, len(pcm), 2 * TTS_CHUNK):
-                    yield pcm[i : i + 2 * TTS_CHUNK]
+                yield from in_chunks(pcm)
         finally:
             try:
                 engine.call(gen.close)
             except RuntimeError:
                 pass
+
+    def at_speed(self, speech: Generator[bytes, None, None], factor: float) -> Generator[bytes, None, None]:
+        stretch = TimeStretch(factor)
+        with closing(speech):
+            for pcm in speech:
+                stretched = stretch.feed(pcm)
+                if not stretched:
+                    yield b""
+                yield from in_chunks(stretched)
+            yield from in_chunks(stretch.flush())
 
     def download(self, model: str) -> bool:
         spec = CATALOG[model]
@@ -1087,10 +1160,13 @@ class Worker:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
                 raise BadRequest(f"lang must be one of {list(LANGS)}")
+            speed = msg.get("speed", "normal")
+            if not isinstance(speed, str) or speed not in SPEEDS:
+                raise BadRequest(f"speed must be one of {list(SPEEDS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()
-            self.spawn(rid, op, self.run_tts(rid, text, lang))
+            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed]))
         elif op == "load":
             self.spawn(rid, op, self.run_load(rid, parse_load(msg)))
         elif op == "download":
@@ -1112,9 +1188,11 @@ class Worker:
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 
-    async def run_tts(self, rid: str | int, text: str, lang: str) -> None:
+    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0) -> None:
         flag = self.tts_cancel[rid]
         gen = self.models.tts(text, lang, self.out)
+        if factor != 1.0:
+            gen = self.models.at_speed(gen, factor)
         t0 = time.monotonic()
         chunks = 0
         try:

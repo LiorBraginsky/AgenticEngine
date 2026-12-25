@@ -5,6 +5,8 @@ import { mountTasksMode } from "./tasks-mode.js";
 afterEach(() => document.body.replaceChildren());
 const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 
+const describedBy = (el: Element | null): HTMLElement | null => document.getElementById(el?.getAttribute("aria-describedby") ?? "");
+
 async function mounted(over: { mode?: TaskMode; off?: boolean; folders?: number } = {}) {
   const t = { mode: over.mode ?? ("manual" as TaskMode), off: over.off ?? false, folders: over.folders ?? 2, down: false, refuse: false, loseReply: false, asked: 0, held: undefined as Promise<void> | undefined, heldRead: undefined as Promise<void> | undefined, sent: [] as unknown[] };
   const root = document.createElement("section");
@@ -163,5 +165,10 @@ test("a no to Bypass, or another choice, takes the warning away and saves no Byp
 
 test("the words about the modes name the questions that stay in Bypass", async () => {
   const m = await mounted({ mode: "auto" });
-  expect(m.root.querySelector("#tasks-mode-about")?.textContent).toEndWith("Bypass doesn’t ask, except for tools set to Ask first and requests that came from outside text.");
+  const about = ["manual", "auto", "bypass"].map((mode) => describedBy(m.root.querySelector(`input[value="${mode}"]`))?.textContent);
+  expect(about).toEqual([
+    "Asks before every change and command.",
+    "Works alone in folders you allowed. Can change and delete files there.",
+    "Runs without protection and doesn’t ask, except for tools set to Ask first and requests that came from outside text.",
+  ]);
 });

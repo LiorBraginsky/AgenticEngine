@@ -67,6 +67,19 @@ test("the last turns: who heard, answered and spoke, and a stand-in voice is fla
   expect(timers.length).toBe(1);
 });
 
+test("the log opens on Show log and stays open, with the keyboard on the button, when the numbers refresh", async () => {
+  mount(engine({ whoAnswers: { agent: "llm", brain: "anthropic:x" }, voice, recentTurns: [{ at: "2026-12-10T22:00:01Z", kind: "heard", stt: "s", lang: "uk" }] }).api);
+  await panel!.refresh();
+  const show = host.querySelector("button")!;
+  const log = document.getElementById(show.getAttribute("aria-controls")!)!;
+  expect([log.hidden, show.textContent]).toEqual([true, "Show log"]);
+  show.focus();
+  show.click();
+  await panel!.refresh();
+  expect([log.hidden, show.textContent, document.activeElement === show]).toEqual([false, "Hide log", true]);
+  expect(log.querySelectorAll("[data-who-log] li")).toHaveLength(1);
+});
+
 test("an unreachable engine says so", async () => {
   mount(engine(() => json(500, {})).api);
   await panel!.refresh();

@@ -3,7 +3,8 @@ import { PRESETS, panelKind, swatch } from "../appearance/color.js";
 import { colorMixer, shareSlider } from "../appearance/color-mixer.js";
 import { presetOf, presetRow } from "../appearance/color-presets.js";
 import { segments, toggle } from "../ui/ds.js";
-import { field, h } from "./dom.js";
+import { field, h, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 
 const KIND_LABELS: Record<WindowKind, string> = { windows: "Windows", palette: "Palette", pill: "Voice pill", cards: "Cards" };
 const PANEL_LABELS: Record<PanelKind, string> = { off: "Off", glass: "Glass", solid: "Solid" };
@@ -60,16 +61,25 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     if (change) commit(change);
   }
 
-  const one = toggle({ checked: value.same, onChange: (on) => commit(everywhere(on)) });
+  const one = toggle({ checked: value.same, label: nameOf("same-colour"), onChange: (on) => commit(everywhere(on)) });
+  one.id = "same-colour";
   const chips = WINDOW_KINDS.map(() => h("i", { className: "wc-chip" }));
   const kinds = segments("Which windows", WINDOW_KINDS.map((kind, n) => ({ value: kind, label: KIND_LABELS[kind], lead: chips[n]! })), (kind) => {
     picked = kind;
     draw();
   });
   kinds.el.classList.add("wc-kinds");
+  const all = h("span", { className: "hint", text: "Windows, palette, voice pill and cards." });
+  const edited = h("span", { className: "wc-quiet" });
   const name = h("span", { className: "wc-quiet" });
   const presets = presetRow({ label: "Colour", onPick: (dots) => commit(fillWith({ dots })) });
   const mixer = colorMixer({ onPreview: (patch) => preview(fillWith(patch)), onSettle: settle, onCancel: () => preview(null) });
+  mixer.el.hidden = true;
+  const mix = h("button", { className: "plain", text: "Mix your own", attrs: { type: "button", "aria-expanded": "false" } });
+  mix.addEventListener("click", () => {
+    mixer.el.hidden = !mixer.el.hidden;
+    mix.setAttribute("aria-expanded", String(!mixer.el.hidden));
+  });
   const panels = segments("Inner panel", (["off", "glass", "solid"] as const).map((kind) => ({ value: kind, label: PANEL_LABELS[kind] })), (kind) => commit(panelWith({ kind })));
   const depth = shareSlider("Depth", { onPreview: (share) => preview(panelWith({ depth: share })), onSettle: settle });
   depth.el.classList.add("wc-line");
@@ -80,14 +90,21 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     onPick: (dots) => commit(panelWith({ dot: dots[0]! })),
   });
   panelColors.el.classList.add("wc-small");
-  const solid = h("div", { className: "wc-line" }, [h("span", { className: "wc-quiet", text: "Panel colour" }), panelColors.el]);
+  const panelRow = field(nameOf("inner-panel"), panels.el, "Settings, Memory and the typing window.");
+  panels.el.before(h("div", { className: "wc-extra" }, [depth.el, panelColors.el]));
 
   root.replaceChildren(
-    h("h2", { className: "card-title", text: "Window colour" }),
-    h("div", { className: "card-body wc-picker" }, [
-      h("div", {}, [field("Same colour everywhere", one), kinds.el]),
-      h("div", { className: "wc-block" }, [h("div", { className: "wc-line" }, [h("span", { text: "Colour" }), name]), presets.el, mixer.el]),
-      h("div", {}, [h("div", { className: "field" }, [h("span", { className: "field-label", text: "Inner panel" }), panels.el, h("span", { className: "hint", text: "Settings, Memory and the palette." })]), depth.el, solid]),
+    h("div", { className: "wc-picker" }, [
+      setting("window-colour", h("div", { className: "wc-block" }, [
+        h("div", { className: "wc-line" }, [h("div", { className: "wc-title" }, [h("span", { text: nameOf("window-colour") }), edited, name]), mix]),
+        presets.el,
+        mixer.el,
+      ])),
+      setting("inner-panel", panelRow),
+      setting("same-colour", h("div", { className: "field" }, [
+        h("div", { className: "field-text" }, [h("label", { className: "field-label", text: nameOf("same-colour"), attrs: { for: one.id } }), h("div", { className: "wc-which" }, [all, kinds.el])]),
+        one,
+      ])),
     ]),
   );
 
@@ -98,6 +115,9 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     const panel = panelKind(color, kind === "palette" ? "palette" : "windows");
     one.checked = color.same;
     kinds.el.hidden = color.same;
+    all.hidden = !color.same;
+    edited.hidden = color.same;
+    edited.textContent = `${KIND_LABELS[kind]}:`;
     kinds.show(kind);
     WINDOW_KINDS.forEach((k, n) => chips[n]!.style.setProperty("--wc-fill", swatch(color.fills[k].dots)));
     name.textContent = presetOf(fill.dots)?.name ?? "Your own";
@@ -106,7 +126,7 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
     panels.show(panel);
     depth.el.hidden = panel !== "glass";
     depth.show(color.panel.depth);
-    solid.hidden = panel !== "solid";
+    panelColors.el.hidden = panel !== "solid";
     panelColors.show([color.panel.dot]);
     onPreview(color);
   }

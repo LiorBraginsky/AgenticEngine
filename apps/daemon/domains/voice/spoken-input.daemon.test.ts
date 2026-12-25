@@ -94,12 +94,18 @@ test("a spoken turn's user message is stored as spoken, a typed one as typed", a
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "typed words", client_session_id: "typed" }));
   await until(() => (ends() === 1 ? true : undefined), "typed turn");
 
+  const beforeSpeech = Date.now();
   for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
   for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
   const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
+  const heardAt = Date.now();
   session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: "spoken" }));
   voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: "spoken" }));
   await until(() => (ends() === 2 ? true : undefined), "spoken turn");
+  const began = [...liveVoiceHubs].map((h) => h.spokenFrom("spoken")).find((at) => at !== undefined);
+  expect(began).toBeGreaterThanOrEqual(beforeSpeech);
+  expect(began).toBeLessThanOrEqual(heardAt);
+  expect([...liveVoiceHubs].some((h) => h.spokenFrom("typed") !== undefined)).toBe(false);
 
   const res = await fetch(`http://127.0.0.1:${PORT}/memory/conversation`, { headers: { authorization: `Bearer ${token}` } });
   const users = ConversationReply.parse(await res.json()).messages.filter((m) => m.role === "user").reverse();
@@ -159,4 +165,23 @@ test("the model is told whether the words were spoken or typed, also when the vo
   expect(systems.map((s) => [s.includes("The user SPOKE"), s.includes("The user TYPED")])).toEqual([[true, false], [false, true]]);
   voice.ws.close();
   session.ws.close();
+});
+
+test("words still on their way when the person ends the talk are known to have begun before it ended", async () => {
+  const voice = await open("/voice");
+  const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);
+  voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+  await until(() => messages().find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+  const [hub] = [...liveVoiceHubs];
+  expect(hub!.spokenFrom("sent-late")).toBeUndefined();
+  const beforeSpeech = Date.now();
+  for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
+  for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
+  await until(() => messages().find((m) => m.type === "user_turn"), "user_turn");
+  expect(hub!.spokenFrom("sent-late")).toBeUndefined();
+  const ended = Date.now();
+  voice.ws.close();
+  const began = await until(() => hub!.spokenFrom("sent-late"), "the words left behind");
+  expect(began).toBeGreaterThanOrEqual(beforeSpeech);
+  expect(began).toBeLessThanOrEqual(ended);
 });

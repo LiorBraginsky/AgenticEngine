@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { checkReply } from "@agentic/contracts";
+import type { AgentProvider } from "../providers/index.js";
 import { startSettingsDaemon, type TestDaemon } from "../../src/test-daemon.test-util.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -12,6 +13,16 @@ let service: ReturnType<typeof Bun.serve>;
 let daemon: TestDaemon;
 let dir: string;
 const saved: [string, string][] = [];
+const asked: { text: string; input: string | undefined; away: boolean | undefined }[] = [];
+const brain: AgentProvider = {
+  id: "test-brain",
+  advance: async (_state, inbound, hooks) => {
+    const input = await hooks?.input?.();
+    asked.push({ text: "text" in inbound ? (inbound.text ?? "") : "", input, away: hooks?.heardAway?.() });
+    const session_id = `s${asked.length}`;
+    return { ok: true, nextState: { phase: "done", session_id, messages: [] }, outbound: [{ type: "session_end", session_id, reason: "complete" }] };
+  },
+};
 const dataDirBefore = process.env["AGENTIC_DATA_DIR"];
 
 beforeAll(async () => {
@@ -39,7 +50,7 @@ beforeAll(async () => {
   daemon = await startSettingsDaemon(dir, { ...settings, voice: { ...settings.voice, enabled: true, mode: "cloud", cloud } }, env, {
     keyStatus: () => "missing",
     setKey: (name, value) => (saved.push([name, value]), Promise.resolve({ ok: true })),
-  });
+  }, brain);
 });
 
 afterAll(async () => {
@@ -53,7 +64,16 @@ afterAll(async () => {
 const api = (path: string, init: RequestInit = {}): Promise<Response> =>
   fetch(`http://127.0.0.1:${daemon.port}${path}`, { ...init, headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" } });
 
-test("in Cloud a phrase goes to the service once and the reply comes back in the service's voice", async () => {
+async function ask(text: string, client_session_id: string): Promise<void> {
+  const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`, { headers: { Origin: "tauri://localhost" }, protocols: [daemon.token] });
+  await new Promise((r) => ws.addEventListener("open", r));
+  const ended = new Promise((r) => ws.addEventListener("message", (e: MessageEvent) => String(e.data).includes("session_end") && r(undefined)));
+  ws.send(JSON.stringify({ type: "session_start", trigger: "user", text, client_session_id }));
+  await ended;
+  ws.close();
+}
+
+test("in Cloud a phrase goes to the service once, the brain learns a service heard it, and the reply comes back in the service's voice", async () => {
   const ws = new WebSocket(`ws://127.0.0.1:${daemon.port}/voice`, { headers: { Origin: "tauri://localhost" }, protocols: [daemon.token] });
   ws.binaryType = "arraybuffer";
   let bytes = 0;
@@ -75,8 +95,16 @@ test("in Cloud a phrase goes to the service once and the reply comes back in the
     const turn = await heard;
     expect(turn).toMatchObject({ text: "hello from the service", lang: "en" });
     expect(paths).toEqual(["/v1/audio/transcriptions"]);
+    const { turn_id } = turn as { turn_id: string };
+    ws.send(JSON.stringify({ type: "turn_link", turn_id, client_session_id: "spoken" }));
+    await ask("yes", "spoken");
+    await ask("yes", "typed");
+    expect(asked).toEqual([
+      { text: "yes", input: "voice", away: true },
+      { text: "yes", input: "text", away: false },
+    ]);
     const spoken = next("speak_done");
-    ws.send(JSON.stringify({ type: "speak", turn_id: (turn as { turn_id: string }).turn_id, text: "Good morning." }));
+    ws.send(JSON.stringify({ type: "speak", turn_id, text: "Good morning." }));
     await spoken;
     expect(paths).toEqual(["/v1/audio/transcriptions", "/v1/audio/speech"]);
     expect(bytes).toBe(4800);

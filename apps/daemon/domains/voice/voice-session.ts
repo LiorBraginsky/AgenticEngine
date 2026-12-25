@@ -41,7 +41,7 @@ export interface VoiceSessionDeps {
   bridge?: BridgeLink;
   trace?: TraceSink;
   fallbackFor?: (lang: string, model: string) => string | undefined;
-  onLinked?: (clientSessionId: string, away: boolean) => void;
+  onLinked?: (clientSessionId: string, turnId: string) => void;
 }
 
 export interface BridgeLink {
@@ -127,7 +127,7 @@ export class VoiceSession {
         return;
       case "turn_link":
         this.gate.link(msg.turn_id, msg.client_session_id);
-        this.deps.onLinked?.(msg.client_session_id, this.gate.wasAway(msg.turn_id));
+        this.deps.onLinked?.(msg.client_session_id, msg.turn_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":

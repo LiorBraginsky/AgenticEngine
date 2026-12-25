@@ -34,6 +34,7 @@ export const VOICE_OFF_CLOSE_CODE = 1000;
 
 export const FATE_WAIT_MAX_MS = 10_000;
 const SPOKEN_LINKS_MAX = 64;
+export const AWAY_LINK_WAIT_MS = 120_000;
 
 function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,16 +68,19 @@ export function voiceHubOptionsFromEnv(env: Record<string, string | undefined>):
   return opts;
 }
 
+const fallbackKey = (lang: string, model: string): string => `${lang} ${model}`;
+
 export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
   private readonly spokenLinks = new Map<string, boolean>();
+  private readonly awayUnlinked = new Map<string, number>();
   private readonly sockets = new Map<object, VoiceSocket>();
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
   private worker: VoiceWorker | undefined;
-  private readonly fallbacks = new Map<string, Omit<VoiceFallbackView, "lang">>();
+  private readonly fallbacks = new Map<string, VoiceFallbackView>();
   private readonly toldFallbacks = new Set<string>();
   private readonly loaded = new Set<string>();
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -184,7 +188,13 @@ export class VoiceHub {
   }
 
   heardAway(clientSessionId: string): boolean {
-    return this.spokenLinks.get(clientSessionId) ?? [...this.sessions.values()].some((s) => s.gate.awayUnlinked);
+    return this.spokenLinks.get(clientSessionId) ?? [...this.awayUnlinked.values()].some((until) => Date.now() < until);
+  }
+
+  private expectAwayLink(turnId: string): void {
+    const now = Date.now();
+    for (const [id, until] of [...this.awayUnlinked]) if (until <= now) this.awayUnlinked.delete(id);
+    this.awayUnlinked.set(turnId, now + AWAY_LINK_WAIT_MS);
   }
 
   private noteSpoken(clientSessionId: string, away: boolean): void {
@@ -225,7 +235,10 @@ export class VoiceHub {
   private open(ws: VoiceSocket): VoiceSession {
     const session: VoiceSession = new VoiceSession({
       send: (msg: ServerMessage) => {
-        if (msg.type === "user_turn") session.gate.sentToApp(msg.turn_id);
+        if (msg.type === "user_turn") {
+          session.gate.sentToApp(msg.turn_id);
+          if (session.gate.wasAway(msg.turn_id)) this.expectAwayLink(msg.turn_id);
+        }
         if (msg.type === "turn_retracted") session.gate.retracted(msg.turn_id);
         ws.send(JSON.stringify(msg));
       },
@@ -240,7 +253,10 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
-      onLinked: (id, away) => this.noteSpoken(id, away),
+      onLinked: (id, turnId) => {
+        this.awayUnlinked.delete(turnId);
+        this.noteSpoken(id, session.gate.wasAway(turnId));
+      },
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);
@@ -272,14 +288,12 @@ export class VoiceHub {
         if (ev.ev === "warning") {
           console.error("[voice] worker warning:", ev.message);
           this.opts.trace?.record({ kind: "voice-warning", message: ev.message });
-          const away = ev.lang ? this.fallbacks.get(ev.lang) : undefined;
-          if (away && away.model === worker.speaksWith?.() && ev.model !== away.model) away.fallback = ev.fallback ?? null;
-          else if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, ...(ev.label ? { label: ev.label } : {}), fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
+          if (ev.lang && ev.model) this.fallbacks.set(fallbackKey(ev.lang, ev.model), { lang: ev.lang, model: ev.model, ...(ev.label ? { label: ev.label } : {}), fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
           if (ev.model) this.loaded.delete(ev.model);
         } else if (ev.ev === "loaded") {
           this.loaded.add(ev.model);
           this.toldFallbacks.delete(ev.model);
-          for (const [lang, f] of [...this.fallbacks]) if (f.model === ev.model) this.fallbacks.delete(lang);
+          for (const [key, f] of [...this.fallbacks]) if (f.model === ev.model) this.fallbacks.delete(key);
         } else if (ev.ev === "exited") {
           this.forgetVoices((f) => !f.trying);
         }
@@ -289,14 +303,19 @@ export class VoiceHub {
   }
 
   fallbackFor(lang: string, model: string): string | undefined {
-    const f = this.fallbacks.get(lang);
-    return f && f.model === model ? (f.fallback ?? "nothing (silent)") : undefined;
+    const f = this.fallbacks.get(fallbackKey(lang, model));
+    return f ? (this.standIn(f) ?? "nothing (silent)") : undefined;
+  }
+
+  private standIn({ lang, fallback }: VoiceFallbackView): string | null {
+    const next = fallback === null ? undefined : this.fallbacks.get(fallbackKey(lang, fallback));
+    return next ? next.fallback : fallback;
   }
 
   voiceHealth(): { fallbacks: VoiceFallbackView[]; loaded: string[] } {
     const { tts } = this.voiceSettings();
     const away = this.opts.cloud?.speaking()?.id;
-    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => ((away ?? tts[lang as SpokenLang]) === f.model ? [{ lang, ...f }] : []));
+    const fallbacks = [...this.fallbacks.values()].flatMap((f) => ((away ?? tts[f.lang as SpokenLang]) === f.model ? [{ ...f, fallback: this.standIn(f) }] : []));
     return { fallbacks, loaded: [...this.loaded] };
   }
 
@@ -317,7 +336,7 @@ export class VoiceHub {
     this.worker?.retryCloud?.();
     const id = this.worker?.speaksWith?.();
     if (id) this.toldFallbacks.delete(id);
-    for (const [lang, f] of [...this.fallbacks]) if (f.model === id) this.fallbacks.delete(lang);
+    for (const [key, f] of [...this.fallbacks]) if (f.model === id) this.fallbacks.delete(key);
   }
 
   private async loadAgain(model: string, filesReady: Promise<void>): Promise<void> {
@@ -341,7 +360,7 @@ export class VoiceHub {
   }
 
   private forgetVoices(which: (f: { trying: boolean }) => boolean = () => true): void {
-    for (const [lang, f] of [...this.fallbacks]) if (which(f)) this.fallbacks.delete(lang);
+    for (const [key, f] of [...this.fallbacks]) if (which(f)) this.fallbacks.delete(key);
     this.toldFallbacks.clear();
     this.loaded.clear();
   }

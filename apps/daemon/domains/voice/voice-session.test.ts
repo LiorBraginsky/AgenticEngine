@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
 import type { AnnounceResult } from "./voice-session.js";
-import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
+import { AWAY_LINK_WAIT_MS, FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
@@ -1500,25 +1500,42 @@ describe("VoiceHub in Cloud", () => {
       link("c-away");
       expect(t.hub.heardAway("c-away")).toBe(true);
       expect(t.hub.heardAway("typed")).toBe(false);
+      const away = t.cloud.hearing;
       t.cloud.hearing = () => undefined;
       await t.hear();
       link("c-here");
       expect(t.hub.heardAway("c-here")).toBe(false);
       expect(t.hub.heardAway("c-away")).toBe(true);
       expect(t.answers).toEqual([true, false]);
+      t.cloud.hearing = away;
+      await t.hear();
+      t.hub.close(t.ws);
+      expect(t.hub.heardAway("asked-after-voice-closed")).toBe(true);
+      expect(t.hub.heardAway("c-here")).toBe(false);
+      jest.setSystemTime(Date.now() + AWAY_LINK_WAIT_MS + 1);
+      expect(t.hub.heardAway("typed-much-later")).toBe(false);
     } finally {
+      jest.setSystemTime();
       t.stop();
     }
   });
 
-  test("when the local stand-in fails too, the cloud voice stays reported with the voice that speaks now", async () => {
+  test.each(["cloud first", "local first"])("when the local stand-in fails too, the voice that speaks now is named, whatever fails first: %s", async (order) => {
     const error = spyOn(console, "error").mockImplementation(() => undefined);
     const t = cloudHub(() => Promise.reject(new Error("down")));
     try {
       await t.start();
+      const kokoro = DEFAULT_VOICE_SETTINGS.tts.en ?? "";
+      const localFails = () => t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: kokoro, lang: "en", fallback: "macos-say" });
+      if (order === "local first") localFails();
       await t.say();
-      t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: DEFAULT_VOICE_SETTINGS.tts.en ?? "", lang: "en", fallback: "macos-say", during: "speaking" });
+      if (order === "cloud first") localFails();
       expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: "speech:x", fallback: "macos-say" }]);
+      t.worker.emit({ ev: "loaded", model: kokoro });
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: "speech:x", fallback: kokoro }]);
+      localFails();
+      t.cloud.speaking = () => undefined;
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: kokoro, fallback: "macos-say" }]);
     } finally {
       t.stop();
       error.mockRestore();

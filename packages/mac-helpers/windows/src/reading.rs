@@ -186,14 +186,17 @@ pub fn look(ignored: &[i32], closed: fn(&str) -> Option<Closed>) -> Result<Seen,
     let app = Element::app(front.pid);
     app.turn_on("AXManualAccessibility");
     let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
-    let started = Instant::now();
     let mut read = Reading::of(&window, &front);
     if read.blind() {
         app.turn_on("AXEnhancedUserInterface");
-        let wait = if WOKEN.with_borrow_mut(|woken| woken.insert(front.pid)) { WAKE_FOR } else { WAKE_AGAIN_FOR };
+        let wait = if WOKEN.with_borrow(|woken| woken.contains(&front.pid)) { WAKE_AGAIN_FOR } else { WAKE_FOR };
+        let started = Instant::now();
         while read.blind() && started.elapsed() < wait {
             sleep(WAKE_STEP);
             read = Reading::of(&window, &front);
+        }
+        if running.as_ref().is_some_and(|a| a.isFinishedLaunching()) {
+            WOKEN.with_borrow_mut(|woken| woken.insert(front.pid));
         }
     }
     let name = running.and_then(|a| a.localizedName()).map(|n| n.to_string());

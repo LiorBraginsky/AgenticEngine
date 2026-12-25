@@ -25,6 +25,7 @@ pub enum Call {
     ListWindows(Nothing),
     ReadWindow(Nothing),
     SwitchTo { app: String, window: Option<String> },
+    CloseWindow { app: String, window: Option<String> },
     OpenApp { app: String },
     Press(Target),
     PressFinal(Target),
@@ -65,7 +66,7 @@ mod tests {
             let arguments: serde_json::Map<String, serde_json::Value> = required.iter().filter_map(|k| k.as_str()).map(|k| (k.to_string(), sample(k))).collect();
             Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
         }
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 9);
     }
 
     #[test]

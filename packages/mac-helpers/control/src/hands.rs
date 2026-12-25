@@ -108,6 +108,7 @@ impl Hands {
             Call::ListWindows(_) => Ok(self.list()),
             Call::ReadWindow(_) => self.read(),
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
+            Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
             Call::Press(target) | Call::PressFinal(target) => self.press(&target),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
@@ -146,16 +147,35 @@ impl Hands {
         Ok(out)
     }
 
-    fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
+    fn find(&self, app: &str, window: Option<&str>) -> Result<(i32, Option<Element>), String> {
         let wanted = app.trim().to_lowercase();
         let found = owners(&self.ignored).into_iter().find(|pid| app_of(*pid).is_some_and(|(_, name, _)| name.to_lowercase() == wanted));
         let pid = found.ok_or("No open app has this name. Use a name from list_windows, or open_app.")?;
+        let Some(part) = window.map(str::to_lowercase) else { return Ok((pid, None)) };
         let windows = Element::app(pid).get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
-        let part = window.map(str::to_lowercase);
-        let chosen = part.as_ref().map(|part| windows.iter().find(|w| title(w).to_lowercase().contains(part)).ok_or("This app has no window with this title. Use a title from list_windows."));
-        let chosen = chosen.transpose()?;
-        bring_forward(pid, chosen);
-        let there = wait_until(|| front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
+        let chosen = windows.into_iter().find(|w| title(w).to_lowercase().contains(&part)).ok_or("This app has no window with this title. Use a title from list_windows.")?;
+        Ok((pid, Some(chosen)))
+    }
+
+    fn close(&self, app: &str, window: Option<&str>) -> Done {
+        let (pid, chosen) = self.find(app, window)?;
+        if let Some(why) = closed(pid) {
+            return Err(why.into());
+        }
+        let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
+        let window = chosen.or_else(last_used).ok_or("This app has no window to close.")?;
+        let button = window.get("AXCloseButton").and_then(as_element).ok_or("Nothing was closed. This window has no close button.")?;
+        if !button.perform("AXPress") {
+            return Err("Nothing was closed. The window did not take the press.".into());
+        }
+        let gone = wait_until(|| window.rect().is_none());
+        Ok(if gone { "The window is closed." } else { "The window is still open. The app may be asking whether to save. Call read_window to see it." }.into())
+    }
+
+    fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
+        let (pid, chosen) = self.find(app, window)?;
+        bring_forward(pid, chosen.as_ref());
+        let there = wait_until(|| front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
         if there { Ok("It is in front now.".into()) } else { Err("The window did not come to the front.".into()) }
     }
 

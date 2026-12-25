@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { decide, REFUSALS, type Action } from "./decide.js";
 import { allGrants, grantFolder, grantInternet } from "./grants.js";
-import type { Surroundings } from "./places.js";
+import type { Place, Surroundings } from "./places.js";
 import { isAllowed, ownPermission, readAsk, writeAsk, type SavedAsk, type Scope } from "./saved.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { writeStepText } from "./texts.js";
@@ -14,7 +14,12 @@ export interface Prepared {
   target: string;
 }
 
-export type Prepare = (step: TaskStep) => Prepared | { refused: string };
+export interface Refused {
+  refused: string;
+  place?: Place;
+}
+
+export type Prepare = (step: TaskStep) => Prepared | Refused;
 
 export interface GateDeps {
   store: TaskStore;
@@ -29,6 +34,7 @@ export type AnswerRefusal = "not_found" | "not_waiting" | "changed" | "not_offer
 export type Answered = { ok: true } | { ok: false; error: AnswerRefusal };
 
 export const DENIED = "The person did not allow this.";
+export const NOT_ALLOWED_YET = "This was not done, and the person has not allowed this folder yet. List the folder or read the file first; that asks them.";
 const NO_CARD = "This call cannot be shown to the person, so it was not run. Check its fields.";
 export const INTERRUPTED = "Interrupted, and it is not known whether it finished. Check the state before trying again.";
 
@@ -118,7 +124,7 @@ export class Gate {
     if (step.status !== "queued" && !answered) return { do: "not_ready" };
     if (store.steps(taskId).some((s) => s.status === "started")) return { do: "not_ready" };
     const prepared = prepare(step);
-    if ("refused" in prepared) return this.refuse(step, prepared.refused, now);
+    if ("refused" in prepared) return this.refuse(step, this.reasonFor(step, prepared), now);
 
     const saved = readAsk(step.ask);
     const unchanged = answered && saved !== undefined && step.askHash === hashOf(step, prepared.target, saved);
@@ -143,6 +149,13 @@ export class Gate {
     if (step.kind === "user") store.db.query("UPDATE task_steps SET status = 'done', ended_at = ? WHERE task_id = ? AND n = ?").run(now, taskId, n);
     else this.markStarted(step, hashOf(step, prepared.target, null));
     return { do: "run", ...prepared };
+  }
+
+  private reasonFor(step: TaskStep, { refused, place }: Refused): string {
+    if (place === undefined) return refused;
+    const reading = decide({ kind: "read", place }, this.deps.mode(), this.situation(step));
+    if (reading.do === "run") return refused;
+    return reading.do === "refuse" ? REFUSALS[reading.why] : NOT_ALLOWED_YET;
   }
 
   private situation(step: TaskStep, answer: TaskAnswer | null = step.answer): Parameters<typeof decide>[2] {

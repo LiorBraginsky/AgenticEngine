@@ -74,7 +74,7 @@ describe("ProcessVoiceWorker", () => {
     expect(loaded).toContain(CFG.stt);
   });
 
-  test("when the second listening fails, what the automatic model heard stays", async () => {
+  test("when the second listening fails, what the first model heard stays", async () => {
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
     workers.push(w);
     await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");

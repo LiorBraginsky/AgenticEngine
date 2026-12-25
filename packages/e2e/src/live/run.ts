@@ -308,7 +308,7 @@ async function main(): Promise<number> {
   if (process.platform !== "darwin") { console.error("The live suite needs macOS (MLX voice models, Keychain, say). On Linux run `bun test` (L1)."); return 2; }
   mkdirSync(OUT, { recursive: true });
   process.env.E2E_SCREENSHOT_DIR = OUT;
-  console.log(`AgenticEngine LIVE suite · ${STAMP} · out: ${OUT}`);
+  console.log(`Engine LIVE suite · ${STAMP} · out: ${OUT}`);
   for (const p of PROFILES) {
     const r = await runProfile(p).catch((err: unknown) => { check("run", "profile runs", false, String(err)); return undefined; });
     if (r && r.skipped !== true && args.get("no-roundtrip") !== "true") await roundTrip(r.stt, r.tts, r.captured);

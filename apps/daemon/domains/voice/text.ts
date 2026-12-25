@@ -271,3 +271,7 @@ export function activityLabel(tools: readonly string[]): string {
   }
   return "Working…";
 }
+
+export function joinText(...parts: string[]): string {
+  return parts.filter((p) => p !== "").join(" ");
+}

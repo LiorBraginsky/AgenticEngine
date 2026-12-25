@@ -8,7 +8,7 @@ import { background } from "../lifecycle/background.js";
 export type VoiceIndicatorState = VoiceState | "muted";
 
 export interface MicCaptureLike {
-  start(onFrame: (frame: Int16Array) => void): Promise<void>;
+  start(onFrame: (frame: Int16Array) => void, onOtherMic?: () => void): Promise<void>;
   stop(): void;
 }
 
@@ -49,6 +49,9 @@ export interface VoiceControllerDeps {
 export const END_DRAIN_MAX_MS = 15_000;
 const END_DRAIN_SLACK_MS = 150;
 const REPORT_RETRY_MS = 50;
+export const MIC_REOPEN_MS = 300;
+export const MIC_REOPEN_TRIES = 5;
+export const MIC_STEADY_FRAMES = 125;
 
 const MAX_SPEAK_CHARS = 20_000;
 const NORMAL_CLOSURE = 1000;
@@ -70,6 +73,7 @@ interface Session {
   client: VoiceClient;
   player: SpeechPlayerLike;
   capture: MicCaptureLike | undefined;
+  micWorked: boolean;
   retracted: Set<string>;
   pending: { turn_id: string; text: string } | undefined;
   brainBusy: boolean;
@@ -126,6 +130,7 @@ export class VoiceController {
       client,
       player,
       capture: undefined,
+      micWorked: false,
       retracted: new Set(),
       pending: undefined,
       brainBusy: false,
@@ -208,23 +213,45 @@ export class VoiceController {
     s.playedTimer = undefined;
   }
 
-  private openMic(s: Session): void {
+  private openMic(s: Session, triesBefore = 0): void {
     const cap = this.deps.createCapture();
     s.capture = cap;
+    let tries = triesBefore;
+    let frames = 0;
+    let closed = false;
+    const fail = (why: string): void => {
+      this.teardown();
+      this.deps.onState("error", `Microphone unavailable: ${why}`);
+    };
+    const reopen = (why: string): void => {
+      closed = true;
+      cap.stop();
+      if (tries >= MIC_REOPEN_TRIES) return fail(why);
+      (this.deps.timers ?? realTimers).set(() => {
+        if (this.isLive(s) && s.capture === cap) this.openMic(s, tries + 1);
+      }, MIC_REOPEN_MS * 2 ** tries);
+    };
     cap.start((frame) => {
       if (!this.isLive(s) || s.capture !== cap) return;
+      s.micWorked = true;
+      if (++frames === MIC_STEADY_FRAMES) tries = 0;
       s.client.sendAudio(frame);
       this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? this.levelOf(frame) : 0);
+    }, () => {
+      if (!this.isLive(s) || s.capture !== cap) return;
+      this.reportPlayback(s);
+      reopen("it keeps going away");
     }).then(
       () => {
         if (!this.isLive(s) || s.capture !== cap) cap.stop();
       },
       (err: unknown) => {
         cap.stop();
-        if (!this.isLive(s) || s.capture !== cap) return;
+        if (closed || !this.isLive(s) || s.capture !== cap) return;
         const why = err instanceof Error ? err.message : String(err);
-        this.teardown();
-        this.deps.onState("error", `Microphone unavailable: ${why}`);
+        const denied = err instanceof Error && err.name === "NotAllowedError";
+        if (!denied && (s.micWorked || triesBefore > 0)) reopen(why);
+        else fail(why);
       },
     );
   }

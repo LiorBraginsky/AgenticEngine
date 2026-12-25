@@ -17,13 +17,13 @@ export function noteEvent(invoke: Invoke, name: NoteEvent): void {
   }
 }
 
-export function notingCapture<C extends { start(onFrame: (frame: Int16Array) => void): Promise<void>; stop(): void }>(
+export function notingCapture<C extends { start(onFrame: (frame: Int16Array) => void, onOtherMic?: () => void): Promise<void>; stop(): void }>(
   capture: C,
   note: (name: "mic-opened" | "mic-unavailable") => void,
 ): { start: C["start"]; stop: C["stop"] } {
   return {
-    start: (onFrame) =>
-      capture.start(onFrame).then(
+    start: (onFrame, onOtherMic) =>
+      capture.start(onFrame, onOtherMic).then(
         () => note("mic-opened"),
         (err: unknown) => {
           note("mic-unavailable");

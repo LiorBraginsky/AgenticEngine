@@ -678,7 +678,6 @@ class RealModels:
         self.stt_id: str | None = None
         self.stt_model: Locked | None = None
         self.more_ears: dict[str, Locked] = {}
-        # Listening models take turns on one thread: a caption may still run on one while another starts.
         self.ears_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ears")
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}

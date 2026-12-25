@@ -302,10 +302,10 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
 test("newlyChosenModels: going back to a recommended model fetches it, though the choices read as Easy then", () => {
   const prev = defaultSettings();
   prev.voice.stt = "parakeet-tdt-0.6b-v3";
-  prev.voice.tts.languages.uk = "macos-say";
+  prev.voice.tts.languages = { en: "kokoro-en", uk: "macos-say" };
   const next = defaultSettings();
-  next.voice.tts.languages.uk = "holos-uk";
-  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "holos-uk", ...VOICE_HELPERS.map((h) => h.id)]);
+  next.voice.tts.languages.uk = "pokka";
+  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "pokka", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
 test("the models in use follow the mode; switching the mode downloads nothing by itself", () => {
@@ -318,7 +318,7 @@ test("the models in use follow the mode; switching the mode downloads nothing by
 
   const easy = structuredClone(manual);
   easy.voice.mode = "easy";
-  expect(voiceModelsInUse(easy).sort()).toEqual(["holos-uk", "kokoro-en", "macos-say", "whisper-large-v3-turbo"]);
+  expect(voiceModelsInUse(easy).sort()).toEqual(["macos-say", "pokka", "whisper-large-v3-turbo"]);
   expect(newlyChosenModels(easy, manual)).toEqual([]);
 
   const ownEars = structuredClone(manual);
@@ -661,7 +661,7 @@ test("a cloud service that listens or speaks needs no local models for it; one t
   const speak = { service: "custom", voice: "a", name: "A" };
   expect([...voiceModelsInUse(cloud({ hear, speak })), ...helpers]).toEqual(helpers);
   expect(voiceModelsInUse(cloud({ hear }))).not.toContain(s.voice.stt);
-  expect(voiceModelsInUse(cloud({ hear }))).toContain("kokoro-en");
+  expect(voiceModelsInUse(cloud({ hear }))).toContain("pokka");
   expect(voiceModelsInUse(cloud({ speak }))).toEqual([s.voice.stt]);
   const local = voiceModelsInUse(cloud({}));
   expect(local).toContain(s.voice.stt);

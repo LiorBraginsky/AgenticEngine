@@ -74,7 +74,7 @@ describe("ProcessVoiceWorker", () => {
     expect(loaded).toContain(CFG.stt);
   });
 
-  test("when the second listening fails, what the automatic model heard stays", async () => {
+  test("when the second listening fails, what the first model heard stays", async () => {
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
     workers.push(w);
     await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");
@@ -158,7 +158,7 @@ describe("ProcessVoiceWorker", () => {
     await w.tts("Again.", "en", () => undefined).done;
     expect(loaded.slice(4)).toEqual(["kokoro-en"]);
 
-    await w.ensureLoaded({ ...cfg, speakFirst: ["ru"] });
+    await w.tts("Привіт.", "pl", () => undefined, undefined, "ru").done;
     expect(loaded.slice(5)).toEqual(["qwen3-tts-ru"]);
   });
 

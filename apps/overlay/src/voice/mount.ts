@@ -40,7 +40,7 @@ export interface MountVoiceOptions {
   button: HTMLButtonElement;
   label: HTMLElement;
   token: string;
-  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
+  askBrain(text: string, onSent?: (clientSessionId: string) => void, asked?: boolean): Promise<string | undefined>;
   onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
   onCaption?(ev: CaptionEvent): void;
   onLevel?(level: number): void;

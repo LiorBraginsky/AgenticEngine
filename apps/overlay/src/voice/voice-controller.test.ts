@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, setSystemTime } from "bun:test";
 import type { ClientMessage } from "@agentic/voice-wire";
 import { makeFakeSocket } from "./fake-voice-socket.js";
 import type { CaptionEvent } from "./captions.js";
@@ -759,4 +759,49 @@ test("a question asked with a button is forgotten when the conversation ends bef
   server({ type: "voice_state", state: "listening" });
   await settle();
   expect(brainCalls).toEqual([]);
+});
+
+test("a question asked while Engine talks or hears the person stops the talk and waits until it is quiet", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "speaking" });
+  ctl.ask("“Compare apps”?");
+  expect(fake.json().at(-1)).toEqual({ type: "playback_stopped" });
+  server({ type: "voice_state", state: "hearing" });
+  await settle();
+  expect(brainCalls).toEqual([]);
+  server(turn("t1", "one more thing"));
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["one more thing"]);
+});
+
+test("a question asked during a running turn comes after it", async () => {
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  server(turn("t1", "first"));
+  ctl.ask("“Compare apps”?");
+  expect(brainCalls).toEqual(["first"]);
+  brainReplies[0]!.resolve("Done.");
+  await settle();
+  expect(brainCalls).toEqual(["first", "“Compare apps”?"]);
+});
+
+test("a question that could not be asked in time is not asked in a later conversation", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  const before = Date.now();
+  ctl.ask("“Compare apps”?");
+  setSystemTime(before + 61_000);
+  try {
+    ctl.start("auto");
+    fake.fire("open");
+    server({ type: "voice_state", state: "listening" });
+    await settle();
+    expect(brainCalls).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
 });

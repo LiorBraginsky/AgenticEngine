@@ -1,3 +1,4 @@
+import { WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -385,10 +386,23 @@ test("the result said together with the last step is not lost when nothing comes
   expect(r.ok && r.finalText).toBe("It is done.");
 });
 
-test("what was said between steps is heard when the next model call fails", async () => {
-  const { said, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [{ type: "error", kind: "unavailable", detail: "late" }]]);
-  expect((await answer).ok).toBe(false);
-  expect(said).toEqual(["round_end", "round_end", "The order is placed.", "done"]);
+const OUT: ModelEvent = { type: "error", kind: "unavailable", detail: "late" };
+
+for (const [when, rounds] of [
+  ["in the middle of the work", [[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [OUT]]],
+  ["when the result is asked for once more", [[PRESS("1"), DONE("tool_use")], [DONE("end")], [OUT]]],
+] satisfies [string, ModelEvent[][]][]) {
+  test(`a model that fails ${when} does not lose what was done: the person is told aloud and the turn is kept`, async () => {
+    const { said, answer } = atWork(rounds);
+    const r = await answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(said.slice(-3)).toStrictEqual([WORK_INTERRUPTED_TEXT, "round_end", "done"]);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press");
+  });
+}
+
+test("a model that fails before the first step is a plain failure", async () => {
+  expect((await atWork([[OUT]]).answer).ok).toBe(false);
 });
 
 test("a task the user asks to hear about while a card waits is answered on its own, not as an answer to the card", async () => {

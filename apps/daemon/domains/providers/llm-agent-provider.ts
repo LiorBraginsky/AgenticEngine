@@ -27,7 +27,7 @@ import {
   type MemoryActionResult,
   type MemoryActionTurnContext,
 } from "../memory/index.js";
-import { Unsaid } from "./unsaid.js";
+import { Unsaid, WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
@@ -413,6 +413,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const onlyReads = (name: string): boolean => name === "memory_search" || connectorTurn?.onlyReads(name) === true || enginePort?.onlyReads?.(name) === true;
       const tapText = hooks?.onReplyText;
       const unsaid = new Unsaid((text) => tapText?.({ type: "delta", text }));
+      const didWork = (): boolean => connectorTurn?.atWork === true && (rounds > 0 || settled?.kind === "ran");
       if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
         for (;;) {
@@ -446,7 +447,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               replyText = MEMORY_CORRECTION_TEXT;
               break;
             }
-            unsaid.beforeFailing();
+            if (didWork()) {
+              replyText = unsaid.interrupted();
+              tapText?.({ type: "round_end", toolUse: false });
+              break;
+            }
             tapText?.({ type: "done" });
             return fail(res.detail);
           }
@@ -548,11 +553,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           return takenBack();
         }
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);
-        unsaid.beforeFailing();
         tapText?.({ type: "done" });
         if ((await settleHeld()) === "taken back") return takenBack();
-        if (!toCorrect) return fail("provider unavailable");
-        replyText = MEMORY_CORRECTION_TEXT;
+        if (!toCorrect && !didWork()) return fail("provider unavailable");
+        replyText = toCorrect ? MEMORY_CORRECTION_TEXT : WORK_INTERRUPTED_TEXT;
       }
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();

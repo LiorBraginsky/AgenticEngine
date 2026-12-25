@@ -1,3 +1,5 @@
+export const WORK_INTERRUPTED_TEXT = "The work was interrupted, and I cannot tell how far it got. Please check the window before you ask me to go on.";
+
 export class Unsaid {
   private kept = "";
 
@@ -11,8 +13,8 @@ export class Unsaid {
     return text;
   }
 
-  beforeFailing(): void {
-    if (this.kept !== "") this.say(this.kept);
-    this.kept = "";
+  interrupted(): string {
+    this.say(WORK_INTERRUPTED_TEXT);
+    return WORK_INTERRUPTED_TEXT;
   }
 }

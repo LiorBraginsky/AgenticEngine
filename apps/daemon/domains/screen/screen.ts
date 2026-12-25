@@ -58,7 +58,7 @@ export interface SpokenCue {
 
 export interface Screen {
   tools: EngineToolPort;
-  cues: { settle(raw: string): string; take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
+  cues: { settle(raw: string, clientSessionId: string): string; take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
   speechBegan(): void;
   conversationOver(): void;
   controlled(state: "off" | "on" | "acting"): void;
@@ -86,7 +86,7 @@ interface Seen {
 
 class ScreenPointer implements Screen {
   private seen: Seen | undefined;
-  private marks: Known | undefined;
+  private readonly marks = new Map<string, Known>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private lost: (() => void) | undefined;
   private readonly lookedIn = new WeakMap<EngineToolTurn, Seen>();
@@ -121,7 +121,7 @@ class ScreenPointer implements Screen {
     readAhead: (turn) => this.readAhead(turn),
     finishReply: (raw, turn) => {
       const looked = this.lookedIn.get(turn);
-      const { text, blocks } = takeMarks(raw, looked?.ids ?? this.marks);
+      const { text, blocks } = takeMarks(raw, looked?.ids ?? this.marks.get(turn.clientSessionId ?? ""));
       if (!looked) return text;
       this.count(blocks, looked, turn);
       const aloud = turn.clientSessionId !== undefined && this.spoken(turn.clientSessionId);
@@ -132,7 +132,7 @@ class ScreenPointer implements Screen {
   };
 
   readonly cues: Screen["cues"] = {
-    settle: (raw) => settleMarks(raw, this.marks),
+    settle: (raw, clientSessionId) => settleMarks(raw, this.marks.get(clientSessionId)),
     take: (sentence) => {
       const { seen } = this;
       const { text, blocks } = liftMarks(sentence);
@@ -165,6 +165,7 @@ class ScreenPointer implements Screen {
     this.keep();
     this.watch(false);
     this.seen = undefined;
+    this.marks.clear();
     this.eyes.stop();
   }
 
@@ -186,7 +187,7 @@ class ScreenPointer implements Screen {
     if (turn.said) {
       if (this.framed) this.clearIn(0);
       this.seen = undefined;
-      this.marks = undefined;
+      this.marks.delete(turn.clientSessionId ?? "");
     }
     const { prepared } = this;
     this.prepared = undefined;
@@ -224,7 +225,7 @@ class ScreenPointer implements Screen {
 
   private told(seen: ScreenSeen, turn: EngineToolTurn): string {
     this.seen = { look: seen.id, ids: new Set(seen.nodes.map((n) => n.n)) };
-    this.marks = this.seen.ids;
+    this.marks.set(turn.clientSessionId ?? "", this.seen.ids);
     this.lookedIn.set(turn, this.seen);
     const { text, whole } = describeWindow(seen);
     const limits = [

@@ -100,7 +100,7 @@ async function speak(raw: string, step: number) {
   await screen.tools.call("screen_look", {}, turn);
   const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
   const timeline = new CueTimeline(screen.cues, () => Date.now(), () => {});
-  const stream = new SentenceStream(undefined, timeline.settle);
+  const stream = new SentenceStream(undefined, (raw) => timeline.settle(raw, "c"));
   const say = (sentences: string[]) => void job.said.push(...timeline.lift(job, sentences));
   for (let at = 0; at < raw.length; at += step) say(stream.push(raw.slice(at, at + step)));
   say(stream.endRound());
@@ -112,7 +112,7 @@ async function speak(raw: string, step: number) {
 }
 
 test("what is spoken, shown and framed is the same however a mark is written and wherever the stream cuts it", async () => {
-  const marks = ["{s12}", "⟦s12⟩", "[s12]", "<s12>", "s12", "s12.", "{S12}", "{s12.}", "**{s12}**", "`{s12}`"];
+  const marks = ["{s12}", "⟦s12⟩", "[s12]", "<s12>", "{s12}:", "{s12} –", "{s12},", "s12", "s12.", "{S12}", "{s12.}", "**{s12}**", "`{s12}`"];
   for (const mark of marks) {
     for (const step of [1, 2, 3, 50]) {
       const heard = await speak(`This is mail. ${mark} Here you send. Then wait.`, step);
@@ -120,4 +120,5 @@ test("what is spoken, shown and framed is the same however a mark is written and
     }
   }
   expect(await speak("Press Send {s12}. Look here.{s13} Then wait.", 2)).toEqual({ said: ["Press Send.", "Look here.", "Then wait."], text: "Press Send. Look here. Then wait.", again: [], framed: [[[12]], [[13]]] });
+  expect(await speak("The total is here. {s1,s12}: Two parts. {s13}, {s1} both.", 3)).toEqual({ said: ["The total is here.", "Two parts.", "both."], text: "The total is here. Two parts. both.", again: [], framed: [[[1, 12]], [[13], [1]]] });
 });

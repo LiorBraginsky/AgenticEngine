@@ -1,6 +1,8 @@
 import type { ColorDot, ColorPref, PanelKind, PanelPref, WindowFill, WindowKind } from "@agentic/contracts";
 
-const PLAIN_BELOW = 0.06;
+const GRAY_BELOW = 0.06;
+const FULL_FROM = 0.3;
+const GRAY_STRENGTH = 0.3125;
 const KEYS = [[315, 255], [405, 385], [495, 455], [585, 510], [675, 615]] as const;
 const ANGLE = 0;
 const HUE = 1;
@@ -56,13 +58,12 @@ function mixed(colors: readonly string[]): string {
 
 export const swatch = (dots: readonly ColorDot[]): string => mixed(dots.map((d) => oklch(0.74, 0.15 * d.s, d.h)));
 
-export const isGray = (dot: ColorDot): boolean => dot.s < PLAIN_BELOW;
-export const isPlain = (fill: WindowFill): boolean => fill.dots.every(isGray);
+export const isGray = (dot: ColorDot): boolean => dot.s < GRAY_BELOW;
 export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
 
 export function panelKind(color: ColorPref, kind: WindowKind): PanelKind {
   if (kind === "cards" || kind === "pill") return "off";
-  return color.panel.kind ?? (isPlain(fillFor(color, kind)) ? "off" : "glass");
+  return color.panel.kind ?? "glass";
 }
 
 export interface FillTones {
@@ -118,7 +119,14 @@ function brightRed(intensity: number): Pick<FillTones, "--ds-bad" | "--ds-bad-fg
   return { "--ds-bad": oklch(lightness, 0.62 * (1 - lightness), 27), "--ds-bad-fg": oklch(0.2, 0.03, 27), "--ds-bad-ctl": "transparent" };
 }
 
-function fillTones({ dots, intensity: i, grain }: WindowFill, solidPanel: boolean, dark: boolean): FillTones {
+function strength({ dots, intensity }: WindowFill): number {
+  const colour = Math.min(1, Math.max(...dots.map((d) => d.s)) / FULL_FROM);
+  return intensity * (GRAY_STRENGTH + (1 - GRAY_STRENGTH) * colour);
+}
+
+function fillTones(fill: WindowFill, solidPanel: boolean, dark: boolean): FillTones {
+  const { dots, grain } = fill;
+  const i = strength(fill);
   const first = dots[0]!;
   const tone = (d: ColorDot): string => (dark ? oklch(0.26 + 0.14 * i, 0.125 * i * d.s, d.h) : oklch(0.96 - 0.08 * i, 0.1 * i * d.s, d.h));
   const text = dark ? "#f3f2ef" : "#1c1b1a";
@@ -161,10 +169,9 @@ function solid(dot: ColorDot, dark: boolean): PanelTones {
 }
 
 export function tones(fill: WindowFill, panel: Panel, dark: boolean): Tones {
-  const plain = isPlain(fill);
-  if (panel.kind === "off") return plain ? {} : fillTones(fill, false, dark);
+  if (panel.kind === "off") return fillTones(fill, false, dark);
   return {
-    ...(plain ? secondText(0, dark) : fillTones(fill, panel.kind === "solid", dark)),
+    ...fillTones(fill, panel.kind === "solid", dark),
     ...(panel.kind === "glass" ? glass(panel.depth, dark) : solid(panel.dot, dark)),
   };
 }

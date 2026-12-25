@@ -179,7 +179,13 @@ const TOOLS_ON: Record<string, ToolShape> = {
   rituals_set: { args: { name: "string", purpose: "string", times: "array", days: "array", enabled: "boolean" }, required: ["name"], enums: {}, closed: false },
   rule_save: { args: { rule: "string", quote: "string" }, required: ["rule"], enums: {}, closed: true },
   task_message: { args: { task: "string", text: "string" }, required: ["task", "text"], enums: {}, closed: false },
-  task_read: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
+  task_read: { args: { task: "string", from_step: "integer", from_character: "integer" }, required: ["task"], enums: {}, closed: false },
+  task_find: {
+    args: { query: "string", state: "string", skip: "integer" },
+    required: [],
+    enums: { state: ["working", "waiting", "done", "failed", "stopped"] },
+    closed: false,
+  },
   task_start: { args: { title: "string", brief: "string", folder: "string" }, required: ["title", "brief"], enums: {}, closed: false },
   task_stop: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
 };

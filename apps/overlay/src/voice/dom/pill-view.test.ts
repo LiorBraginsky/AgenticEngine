@@ -115,3 +115,14 @@ test("voice only: no avatar and no mic glyph stand in; the sound wave leads the 
   const top = [...host.querySelector(".vp-top")!.children].map((n) => n.className);
   expect(top).toEqual(["vp-presence", "vp-wave", "vp-dots", "vp-spacer", "vp-stop"]);
 });
+
+test("the words that may still change are marked as a draft; the final phrase has none", () => {
+  const t = mount();
+  t.v.setState("hearing");
+  t.v.caption({ type: "partial", text: "what's on my plate", draft: "my plate".length });
+  const draft = () => [...t.host.querySelectorAll(".lw-draft")].map((n) => n.textContent!.trim());
+  expect(draft()).toEqual(["my", "plate"]);
+  t.v.caption({ type: "user", text: "What's on my plate?" });
+  expect(draft()).toEqual([]);
+  expect(t.lines()).toEqual(["0:What's on my plate?"]);
+});

@@ -27,6 +27,7 @@ export interface LoadConfig {
   stt: string;
   tts: Readonly<Partial<Record<SpokenLang, string>>>;
   added?: readonly SpokenLang[];
+  speakers?: Readonly<Record<string, string>>;
 }
 
 export type WorkerEvent =
@@ -232,7 +233,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
       this.emit({ ev: "warning", message: `${model} is not downloaded; using ${SYSTEM_VOICE} for ${lang}`, model, lang, fallback: SYSTEM_VOICE, why: "not downloaded", during: "loading" });
     }
     const added = [...(cfg.added ?? [])].sort();
-    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added });
+    const speakers = Object.fromEntries(Object.entries(cfg.speakers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, speakers });
     if (!opts.again && this.loadedKey === key) return Promise.resolve();
     const d = this.degraded;
     if (!opts.again && d?.key === key && this.now() - d.at < this.degradedRetryMs) return Promise.resolve();
@@ -240,7 +242,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     if (this.loading?.key === key) return this.loading.promise;
     this.loadedKey = undefined;
     this.degraded = undefined;
-    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added }).then(
+    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added, speakers }).then(
       (r) => {
         if (r.degraded !== true) {
           this.loadedKey = key;

@@ -298,6 +298,64 @@ test("a model that was swapped for another stops downloading; one that is here o
   expect(lib.stopped).toEqual(["kokoro-en"]);
 });
 
+test("a model swapped while its request is on the way is stopped once the answer comes; one still waiting is never asked for", async () => {
+  const host = makeHost();
+  const lib = library();
+  const held: (() => void)[] = [];
+  const download = lib.api.download;
+  lib.api.download = async (id) => {
+    await new Promise<void>((done) => { held.push(done); });
+    return download(id);
+  };
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-dlall");
+  await settle();
+  pickModel(host, "stt", "parakeet-tdt-0.6b-v3");
+  pickModel(host, "en", "qwen3-tts-ru");
+  await settle();
+  expect(lib.stopped).toEqual([]);
+  held.shift()!();
+  await settle();
+  await settle();
+  expect(lib.asked).toEqual(["whisper-large-v3-turbo"]);
+  expect(lib.stopped).toEqual(["whisper-large-v3-turbo"]);
+});
+
+test("a stop that got no answer is tried again on the next look", async () => {
+  const host = makeHost();
+  const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB } });
+  const stop = lib.api.stop!;
+  let down = true;
+  let tries = 0;
+  lib.api.stop = (id) => {
+    tries += 1;
+    return down ? Promise.resolve({ kind: "unreachable" }) : stop(id);
+  };
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-dlall");
+  await settle();
+  pickModel(host, "en", "qwen3-tts-ru");
+  await settle();
+  expect([tries, lib.stopped]).toEqual([1, []]);
+  down = false;
+  await lib.tick();
+  expect(lib.stopped).toEqual(["kokoro-en"]);
+});
+
+test("while Engine only looks whether the libraries are here, the row does not say they wait their turn", async () => {
+  const host = makeHost();
+  const lib = library({ "voice-libraries": { state: "queued", bytes: 0 } });
+  lib.view.helpers.push({ id: "voice-libraries", label: "Voice libraries", sizeMb: 450, license: "various" });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(host.querySelector(".ob-vextra .ob-vstate")?.textContent).toBe("");
+});
+
 test("removing a language stops its voice", async () => {
   const host = makeHost();
   const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB }, "kokoro-en": { state: "installed", bytes: 345 * MB } });

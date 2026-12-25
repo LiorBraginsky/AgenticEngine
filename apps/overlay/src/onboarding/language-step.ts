@@ -75,6 +75,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   let problem = "";
   const pending = new Set<string>();
   const requested = new Set<string>();
+  const stopping = new Set<string>();
   let timer: unknown = null;
   let onScreen = false;
   let seq = 0;
@@ -107,6 +108,8 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     const s = view?.states[id]?.state;
     return pending.has(id) && s !== "downloading" ? "queued" : (s ?? "unknown");
   };
+  const checkingLibraries = (id: string): boolean =>
+    id === VOICE_LIBRARIES.id && stateOf(id) === "queued" && !Object.keys(view?.states ?? {}).some((x) => x !== id && ["queued", "downloading"].includes(stateOf(x)));
   const rowLabel = (key: RowKey): string => (key === "stt" ? "Listening model" : `Voice for ${LANGUAGE_PACKS[key].name}`);
 
   function pick(key: RowKey, id: string): void {
@@ -229,7 +232,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function paint(): void {
     for (const { id, cell } of cells) paintCell(id, cell);
-    extrasRow?.paint(extras().filter((id) => mbOf(id) > 0).map((id) => ({ mb: mbOf(id), state: stateOf(id) })));
+    extrasRow?.paint(extras().filter((id) => mbOf(id) > 0).map((id) => ({ mb: mbOf(id), state: checkingLibraries(id) ? "unknown" : stateOf(id) })));
     paintBox();
     deps.onBlocked?.(blocked());
     if (problemEl !== undefined) {
@@ -452,6 +455,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     const n = ++seq;
     const r = await api.load();
     if (apply(n, r)) show(hadView);
+    await stopUnneeded();
   }
 
   async function downloadAll(): Promise<void> {
@@ -490,13 +494,19 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   async function stopUnneeded(): Promise<void> {
     if (api?.stop === undefined) return;
     for (const id of [...requested]) {
-      if (isNeeded(id) || pending.has(id)) continue;
-      requested.delete(id);
       const state = view?.states[id]?.state;
-      if (state !== "queued" && state !== "downloading") continue;
+      if (state === "installed") requested.delete(id);
+      if (isNeeded(id) || stopping.has(id) || (state !== "queued" && state !== "downloading")) continue;
+      stopping.add(id);
       const hadView = view !== null;
       const n = ++seq;
-      if (apply(n, await api.stop(id))) show(hadView);
+      const r = await api.stop(id);
+      stopping.delete(id);
+      const answered = r.kind === "ok" || r.kind === "refused";
+      if (answered) requested.delete(id);
+      if (!apply(n, r)) continue;
+      if (!answered) problem = "Engine did not answer. Try again.";
+      show(hadView);
     }
   }
 

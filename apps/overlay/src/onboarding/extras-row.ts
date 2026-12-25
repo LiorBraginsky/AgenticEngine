@@ -43,7 +43,8 @@ export function createExtrasRow(): ExtrasRow {
     paint(parts) {
       row.hidden = parts.length === 0;
       kind.textContent = `runs the voice · ${formatSize(parts.reduce((sum, p) => sum + p.mb, 0))}`;
-      cell.textContent = stateText(parts);
+      const text = stateText(parts);
+      if (cell.textContent !== text) cell.textContent = text;
       cell.classList.toggle("ob-vready", parts.every((p) => p.state === "installed"));
       cell.classList.toggle("ob-problem", parts.some((p) => p.state === "failed"));
     },

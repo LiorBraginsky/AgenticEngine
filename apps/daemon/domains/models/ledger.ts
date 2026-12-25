@@ -1,7 +1,7 @@
 import type { ModelActivity, UsageReply, UsageRow } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { billingOf, estimateUsd } from "./cost.js";
-import type { ModelClient, ModelRef, ModelUsage } from "./types.js";
+import { UNKNOWN_USAGE, type ModelClient, type ModelRef, type ModelUsage } from "./types.js";
 
 export type { ModelActivity } from "@agentic/contracts";
 
@@ -155,6 +155,20 @@ export class ModelLedger {
         }
       },
     };
+  }
+
+  async recordSpeech<T>(ref: ModelRef, run: () => Promise<T>): Promise<T> {
+    if (!this.on) return run();
+    const startedAt = this.now();
+    const id = this.open(ref, { activity: "conversation" }, startedAt);
+    let usage: ModelUsage | undefined;
+    try {
+      const result = await run();
+      usage = UNKNOWN_USAGE;
+      return result;
+    } finally {
+      if (id !== undefined) this.close(id, ref, startedAt, usage);
+    }
   }
 
   private open(ref: ModelRef, caller: ModelCaller, startedAt: number): number | undefined {

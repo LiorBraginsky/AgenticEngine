@@ -53,7 +53,7 @@ export interface EngineSettings {
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
-  tasks?: { mode: "manual" | "auto"; keepAwake?: boolean };
+  tasks?: { mode: "manual" | "auto" };
   proactivity: {
     prepare: Permission;
     speakFirst: Permission;
@@ -77,6 +77,7 @@ export type VoiceHelperView = Omit<VoiceHelper, "source">;
 const VoiceFallbackView = z.object({
   lang: z.string(),
   model: z.string(),
+  label: z.string().optional(),
   fallback: z.string().nullable(),
   why: z.string(),
   during: z.enum(["loading", "speaking"]),

@@ -105,7 +105,7 @@ test("S2: recording a quarantine marker twice for the same target stays at 1 row
   store.close();
 });
 
-test("forgetFact durably deletes the live machine row — NO forgotten_facts write, NO scrub, NO mutations", () => {
+test("forgetFact durably deletes the live machine row — NO fingerprint write, NO scrub, NO mutations", () => {
   const { store, gate } = fresh();
   const t = store.createThread();
   const [mid] = store.appendMessages(t, [{ role: "user", content: "source msg" }], "s");
@@ -116,7 +116,7 @@ test("forgetFact durably deletes the live machine row — NO forgotten_facts wri
   gate.forgetFact("favourite colour: blue", mid!, { actor: "user", authored_by: "human" }, "hatch-forget");
 
   expect(store.readDistilledFacts(50).some((f) => f.fact === "favourite colour: blue")).toBe(false);
-  expect(store.readForgottenFacts().length).toBe(0);
+  expect(store.forgottenCount()).toBe(0);
   const db = store.rawDb();
   expect((db.query("SELECT content FROM messages WHERE id=?").get(mid!) as { content: string }).content).toBe("source msg");
   expect(db.query("SELECT id FROM mutations WHERE target_message_id=?").get(mid!)).toBeNull();
@@ -154,7 +154,7 @@ test("durable delete: forgetFact deletes the distilled_facts row by id (row GONE
   const orphans = (db.query("SELECT COUNT(*) AS n FROM fact_topics WHERE fact_id NOT IN (SELECT id FROM distilled_facts)").get() as { n: number }).n;
   expect(orphans).toBe(0);
 
-  expect(store.readForgottenFacts().length).toBe(0);
+  expect(store.forgottenCount()).toBe(0);
 
   const msgRow = db.query("SELECT content FROM messages WHERE id = ?").get(mid!) as { content: string };
   expect(msgRow.content).toBe("source msg");
@@ -342,12 +342,12 @@ test("2A: human-ctx editFact path unchanged — still applies", () => {
   store.close();
 });
 
-test("2C: human editFact to text X clears a matching forgotten_facts row (D6c un-forget)", () => {
+test("2C: human editFact to text X clears a matching fingerprint (D6c un-forget)", () => {
   const store = new MemoryStore({ dataDir: mkdtempSync(join(tmpdir(), "fe-wg7-")) });
   const gate = new WriteGate(store, new RuleBasedScanner());
   const id = store.insertFact({ fact: "old text", canonical: "old text", provenance: "thread:t",
     scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [] }, "seed");
-  store.recordForgottenFact({ raw_text: "the new text", provenance: "thread:t", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("the new text");
   expect(store.isForgottenNormalizedText(normalizeFactText("the new text"))).toBe(true);
 
   expect(gate.editFact(id, "the new text", { actor: "user", authored_by: "human" })).toBe(true);
@@ -363,7 +363,7 @@ test("R2 D6c: a human editFact re-assertion clears a forgotten row on the displa
     fact: "placeholder", canonical: "placeholder", topics: [],
     provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine",
   }, "seed");
-  store.recordForgottenFact({ raw_text: "favorite color is blue", canonical: "favorite color blue", provenance: "thread:t", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("favorite color is blue", "favorite color blue");
   const applied = gate.editFact(id, "favorite color blue", { actor: "user", authored_by: "human" });
   expect(applied).toBe(true);
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite color is blue"))).toBe(false);

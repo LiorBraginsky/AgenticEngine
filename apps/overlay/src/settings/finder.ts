@@ -100,6 +100,7 @@ export function mountFinder(deps: FinderDeps): Finder {
     else if (e.key === "Escape") goBack();
     else return;
     e.preventDefault();
+    e.stopPropagation();
     if (searching()) select();
   });
   (deps.keyTarget ?? window).addEventListener("keydown", (ev: Event) => {

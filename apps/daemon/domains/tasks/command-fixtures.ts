@@ -33,6 +33,7 @@ export const unused = {
     away: () => undefined,
   },
   planConsent: () => undefined,
+  aiName: ({ model }) => model,
   savePlanConsent: () => false,
   serverLabel: () => undefined,
   saveMode: () => false,

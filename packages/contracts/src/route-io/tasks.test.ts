@@ -12,6 +12,7 @@ const ASKS: Record<TaskAsk["kind"], TaskAsk> = {
   change: { kind: "change", path: "/u/demo/a.md", folder: "/u/demo", action: "change", diff: { text: "-a\n+b", truncated: true } },
   command: { kind: "command", argv: ["bun", "test"], folder: "/u/demo", cwd: "/u/demo/web", internet: false },
   plan: { kind: "plan", plan: "Some AI" },
+  move: { kind: "move", to: "Some AI" },
 };
 const row = (over: Partial<TaskRow> = {}): TaskRow => ({
   id: "0b5c2f3e-8a3b-4c1d-9e2f-1a2b3c4d5e6f",

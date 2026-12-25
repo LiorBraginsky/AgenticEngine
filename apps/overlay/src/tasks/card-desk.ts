@@ -3,6 +3,7 @@ import { background } from "../lifecycle/background.js";
 import type { TasksApi } from "./api.js";
 import { renderTaskCard, type TaskCardView } from "./card.js";
 import type { AskingTask } from "./list.js";
+import { canWait } from "./words.js";
 
 const CHANGED = "This request changed. Please check it again.";
 const NOT_SENT = "Couldn’t send your answer. Try again.";
@@ -31,7 +32,7 @@ export function createCardDesk({ api, now, onAnswered, onLater, onOpen, refresh 
   const changed = new Set<string>();
 
   async function send(task: AskingTask, view: TaskCardView, answer: TaskAnswer): Promise<void> {
-    if (task.card.ask.kind === "plan" && answer === "deny") {
+    if (canWait(task.card.ask) && answer === "deny") {
       view.release();
       onLater();
       return;

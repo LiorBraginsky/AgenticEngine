@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
-import { localServerLabel, PROVIDERS } from "./catalog.js";
+import { aiName, localServerLabel, PROVIDERS } from "./catalog.js";
 
 test("a choice that has no sign-in button yet is marked as coming soon", () => {
   const signIn = PROVIDERS.filter((p) => p.connection === "sign-in").map((p) => [p.vendor, p.comingSoon]);
@@ -81,4 +81,15 @@ test("every suggested model a key provider offers has a name to show", () => {
 
 test("the first key provider without a server of its own is the default brain's, as the list of my models assumes", () => {
   expect(PROVIDERS.find((p) => p.connection === "api-key" && p.endpoint === undefined)?.vendor).toBe(DEFAULT_ROLE_MODELS.brain.provider);
+});
+
+test("an AI is named with the service that runs it", () => {
+  expect([
+    { provider: "anthropic", model: "claude-sonnet-5-5" },
+    { provider: "google", model: "gemini-new" },
+    { provider: "chatgpt", model: "gpt-6.2-sol" },
+    { provider: "openai-compat", model: "a/b", endpoint: "openrouter" },
+    { provider: "openai-compat", model: "m", endpoint: "studio" },
+    { provider: "openai-compat", model: "m" },
+  ].map(aiName)).toStrictEqual(["Claude Sonnet 5.5 from Anthropic", "gemini-new from Gemini", "gpt-6.2-sol from ChatGPT", "a/b from OpenRouter", "m from studio", "m"]);
 });

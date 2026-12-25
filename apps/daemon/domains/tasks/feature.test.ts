@@ -32,7 +32,7 @@ const mail = (callName: string): TaskConnectorTool => ({
 const say = (text: string): ModelEvent[] => [{ type: "text", delta: text }, { type: "done", stopReason: "end", usage }];
 const use = (name: string, input: unknown = {}): ModelEvent[] => [{ type: "tool_call", call: { id: "c", name, input } }, { type: "done", stopReason: "tool_use", usage }];
 
-function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["connectors"]> = {}, mode: TaskMode = "auto") {
+function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["connectors"]> = {}, mode: TaskMode = "auto", models?: Pick<TasksDeps, "model">) {
   const home = mkdtempSync(join(tmpdir(), "tasks-feature-"));
   mkdirSync(join(home, ".engine"));
   const db = openDb(join(home, "tasks.sqlite"));
@@ -54,13 +54,14 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     rules: () => [],
     mode: () => mode,
     saveMode: () => true,
-    model: () => client,
-    knowsModel: () => false,
+    model: models?.model ?? (() => client),
+    knowsModel: () => models !== undefined,
     serverLabel: () => undefined,
     toolSupport: () => Promise.resolve("no"),
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
+    aiName: ({ model }) => `The ${model}`,
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
       list: (_signal, forCall) => {
@@ -89,7 +90,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
       await new Promise((r) => setTimeout(r, 2));
     }
   };
-  const post = async (route: "tasks.answer" | "tasks.message", body: unknown): Promise<number> => {
+  const post = async (route: "tasks.answer" | "tasks.message" | "tasks.continue" | "tasks.stop", body: unknown): Promise<number> => {
     const handle = tasks.routes.routes[route] as (req: Request, ctx: { params: { id: string }; url: URL }) => Promise<Response>;
     return (await handle(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body) }), { params: { id }, url: new URL("http://127.0.0.1/") })).status;
   };
@@ -153,4 +154,77 @@ test("a removed connector closes the card about it", async () => {
   await t.until("the end", () => t.store.task(t.id)!.status === "done");
   expect(await t.post("tasks.answer", { n: 3, hash, answer: "once" })).toBe(409);
   expect(t.calls).toStrictEqual([]);
+});
+
+function twoModels(replies: ModelEvent[][]) {
+  const sent: string[] = [];
+  let main = "home";
+  const client = (model: string): ModelClient => ({
+    ref: { provider: "fake", model, ...(model === "home" ? { local: true } : {}) },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream() {
+      sent.push(model);
+      yield* replies.shift()!;
+    },
+  });
+  const t = setup([], "look", {}, "auto", { model: (ref) => client(ref?.replace("fake:", "") ?? main) });
+  const settled = (status: string): Promise<void> => t.until(status, () => t.store.task(t.id)!.status === status);
+  const card = async (): Promise<{ n: number; hash: string } | null> => {
+    const list = t.tasks.routes.routes["tasks.list"] as (req: Request) => Response | Promise<Response>;
+    return TasksReply.parse(await (await list(new Request("http://127.0.0.1/"))).json()).tasks[0]!.card;
+  };
+  const press = async (answer: "deny" | "task"): Promise<number> => {
+    const { n, hash } = (await card())!;
+    return t.post("tasks.answer", { n, hash, answer });
+  };
+  return { ...t, sent, settled, card, press, choose: (model: string) => { main = model; t.tasks.settingsChanged(); } };
+}
+
+test("a task that used a model on this Mac asks once, by name, before another service gets what it read", async () => {
+  const t = twoModels([say("one"), say("two"), say("three")]);
+  await t.settled("done");
+  t.choose("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("waiting");
+  expect(await t.card()).toMatchObject({ answers: ["deny", "task"], ask: { kind: "move", to: "The cloud" } });
+  expect(await t.press("deny")).toBe(200);
+  t.choose("cloud");
+  expect([t.sent, t.store.task(t.id)!.status]).toStrictEqual([["home"], "waiting"]);
+  expect(await t.press("task")).toBe(200);
+  await t.settled("done");
+  await t.post("tasks.message", { text: "and more" });
+  await t.until("the third answer", () => t.sent.length === 3);
+  await t.settled("done");
+  expect(t.sent).toStrictEqual(["home", "cloud", "cloud"]);
+});
+
+test("a Yes to one service is not a Yes to another, and the local model goes on without a question", async () => {
+  const t = twoModels([say("one"), say("two")]);
+  await t.settled("done");
+  t.choose("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("waiting");
+  const old = (await t.card())!;
+  t.choose("other");
+  expect(await t.post("tasks.answer", { n: old.n, hash: old.hash, answer: "task" })).toBe(409);
+  expect([t.sent, await t.card()]).toMatchObject([["home"], { ask: { to: "The other" } }]);
+  t.choose("home");
+  await t.settled("done");
+  expect(t.sent).toStrictEqual(["home", "home"]);
+});
+
+test("an AI picked for this very task needs no second question; Continue alone does", async () => {
+  const t = twoModels([say("one"), say("two")]);
+  await t.settled("done");
+  t.choose("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("waiting");
+  await t.post("tasks.stop", {});
+  await t.post("tasks.continue", {});
+  await t.settled("waiting");
+  expect(t.sent).toStrictEqual(["home"]);
+  await t.post("tasks.stop", {});
+  await t.post("tasks.continue", { model: "fake:cloud" });
+  await t.settled("done");
+  expect(t.sent).toStrictEqual(["home", "cloud"]);
 });

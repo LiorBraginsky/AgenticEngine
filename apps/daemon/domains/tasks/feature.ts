@@ -20,6 +20,7 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { MoveConsent } from "./move-consent.js";
 import { answerPlan } from "./plan-consent.js";
 import { TaskRunner } from "./runner.js";
 import { type EndedTask, TaskStore, type Task } from "./store.js";
@@ -42,6 +43,7 @@ export interface TasksDeps {
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
+  aiName: (ref: ModelRef) => string;
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -108,6 +110,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
+  const move = new MoveConsent({ store, wasLocal: (ref) => deps.model(ref)?.ref.local ?? ref.includes("@"), nameOf: deps.aiName });
   const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
     store,
@@ -134,6 +137,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     system: (task) => taskPrompt(now(), renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
+    move,
     overLimit: (task) => {
       const client = deps.overLimit && model(task);
       return client !== undefined && deps.overLimit?.(client) === true;
@@ -145,7 +149,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, home, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, move, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
@@ -171,7 +175,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
           row,
           onAnswered: (id) => runner.wake(id),
           plan: {
-            answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),
+            answer: (id, request) => {
+              const task = store.task(id);
+              return (task && move.answer(task, model(task), request)) ?? answerPlan({ store, model, save: deps.savePlanConsent }, id, request);
+            },
             changed: () => runner.planChanged(),
           },
           now,

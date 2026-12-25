@@ -162,6 +162,13 @@ export function localServerLabel(name: string): string | undefined {
   return name === ENGINE_SERVER.name ? undefined : (LOCAL_SERVERS.find((s) => s.name === name)?.label ?? name);
 }
 
+export function aiName({ provider, model, endpoint }: { provider: string; model: string; endpoint?: string }): string {
+  const entry = PROVIDERS.find((p) => (endpoint === undefined ? p.vendor === provider && p.endpoint === undefined : p.endpoint?.name === endpoint));
+  const service = endpoint !== undefined && entry === undefined ? localServerLabel(endpoint) : entry?.connection === "local" ? undefined : (entry?.name ?? entry?.label.replace(/ \(.*\)$/, "").replace(/^Sign in with /, ""));
+  const name = entry?.modelNames?.[model] ?? model;
+  return service === undefined ? name : `${name} from ${service}`;
+}
+
 export interface EngineModel {
   id: string;
   name: string;

@@ -282,7 +282,7 @@ const ONCE_RECOMMENDED: Readonly<Partial<Record<VoiceLanguage, string>>> = {
   ko: "qwen3-tts-ru", pt: "qwen3-tts-ru", ru: "qwen3-tts-ru", zh: "qwen3-tts-ru",
 };
 
-export const wasRecommended = (lang: VoiceLanguage, voice: string): boolean => voice === recommendedVoice(lang) || voice === (ONCE_RECOMMENDED[lang] ?? "macos-say");
+export const onceRecommendedVoice = (lang: VoiceLanguage): string => ONCE_RECOMMENDED[lang] ?? "macos-say";
 
 export interface VoiceHelper {
   id: string;

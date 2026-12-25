@@ -26,6 +26,13 @@ test("an added language gets its recommended voice, a stored voice is never repl
   expect(withLanguages(base, { add: [], remove: ["uk"] })).toEqual(base);
 });
 
+test("a changed language never switches the mode of a file that has none saved", () => {
+  const old: VoiceChoices = { stt: DEFAULT_STT, tts: { default: "macos-say", languages: { en: HAND } } };
+  expect(withLanguages(old, { add: ["uk"], remove: [] })).toEqual({ ...old, mode: "easy", tts: { default: "macos-say", languages: { en: HAND, uk: UK } } });
+  const picked: VoiceChoices = { ...old, tts: { default: "macos-say", languages: { en: HAND, uk: UK } } };
+  expect(withLanguages(picked, { add: [], remove: ["uk"] })).toEqual({ ...old, mode: "manual" });
+});
+
 test("parseVoiceChoice keeps known languages and refuses what is no choice", () => {
   expect(parseVoiceChoice({ add: ["xx", "uk", 7], remove: ["uk", "de"] })).toEqual({ add: ["uk"], remove: ["de"] });
   for (const bad of [null, "uk", {}, { add: ["uk"] }, { add: "uk", remove: [] }]) expect(parseVoiceChoice(bad)).toBeUndefined();

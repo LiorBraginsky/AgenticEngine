@@ -26,10 +26,11 @@ test("without a saved mode, recommended choices read as Easy and any other as Ma
   expect(voiceMode(voice({ en: "kokoro-en" }, { stt: "parakeet-tdt-0.6b-v3" }))).toBe("manual");
 });
 
-test("a file from before Pokka still reads as Easy, also after a language is added to it", () => {
+test("a file from before Pokka still reads as Easy, a mix of old and new voices as Manual", () => {
   expect(voiceMode(voice({ en: "pokka", uk: "pokka", ja: "macos-say" }))).toBe("easy");
   expect(voiceMode(voice({ en: "kokoro-en", de: "qwen3-tts-ru", ja: "qwen3-tts-ru", pl: "macos-say" }))).toBe("easy");
-  expect(voiceMode(voice({ en: "kokoro-en", uk: "pokka" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "kokoro-en", uk: "pokka" }))).toBe("manual");
+  expect(voiceMode(voice({ en: "kokoro-en", ja: "macos-say" }))).toBe("manual");
   expect(voiceMode(voice({ en: "pokka", uk: "zonos3-mini" }))).toBe("manual");
   expect(voiceMode(voice({ en: "pokka", ru: "macos-say" }))).toBe("manual");
 });

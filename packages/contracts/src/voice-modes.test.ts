@@ -13,7 +13,9 @@ test("every language has a recommended voice that speaks it", () => {
     expect(VOICE_MODELS.find((m) => m.id === recommendedVoice(l))).toMatchObject({ stage: "tts" });
     expect(VOICE_MODELS.find((m) => m.id === recommendedVoice(l))?.languages).toContain(l);
   }
-  expect([recommendedVoice("en"), recommendedVoice("uk"), recommendedVoice("pl")]).toEqual(["kokoro-en", "holos-uk", "macos-say"]);
+  const pokka = VOICE_MODELS.find((m) => m.id === "pokka")?.languages ?? [];
+  expect(pokka).toHaveLength(21);
+  for (const l of VOICE_LANGUAGES) expect(recommendedVoice(l)).toBe(pokka.includes(l) ? "pokka" : "macos-say");
 });
 
 test("without a saved mode, recommended choices read as Easy and any other as Manual", () => {
@@ -22,6 +24,14 @@ test("without a saved mode, recommended choices read as Easy and any other as Ma
   expect(voiceMode(voice({ en: "kokoro-en", uk: "macos-say" }))).toBe("manual");
   expect(voiceMode(voice({}))).toBe("manual");
   expect(voiceMode(voice({ en: "kokoro-en" }, { stt: "parakeet-tdt-0.6b-v3" }))).toBe("manual");
+});
+
+test("a file from before Pokka still reads as Easy, also after a language is added to it", () => {
+  expect(voiceMode(voice({ en: "pokka", uk: "pokka", ja: "macos-say" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "kokoro-en", de: "qwen3-tts-ru", ja: "qwen3-tts-ru", pl: "macos-say" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "kokoro-en", uk: "pokka" }))).toBe("easy");
+  expect(voiceMode(voice({ en: "pokka", uk: "zonos3-mini" }))).toBe("manual");
+  expect(voiceMode(voice({ en: "pokka", ru: "macos-say" }))).toBe("manual");
 });
 
 test("a saved mode wins over the choices", () => {

@@ -1,4 +1,4 @@
-import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage } from "./voice-catalog.js";
+import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, wasRecommended, type VoiceLanguage } from "./voice-catalog.js";
 
 export const VOICE_MODES = ["easy", "manual", "cloud"] as const;
 export type VoiceMode = (typeof VOICE_MODES)[number];
@@ -49,7 +49,7 @@ export function addedLanguages(voice: Pick<VoiceChoices, "tts">): VoiceLanguage[
 
 export function voiceMode(voice: VoiceChoices): VoiceMode {
   if (voice.mode !== undefined) return voice.mode;
-  const recommended = addedLanguages(voice).every((l) => (voice.tts.languages[l] ?? voice.tts.default) === recommendedVoice(l));
+  const recommended = addedLanguages(voice).every((l) => wasRecommended(l, voice.tts.languages[l] ?? voice.tts.default));
   return voice.stt === DEFAULT_STT && recommended ? "easy" : "manual";
 }
 

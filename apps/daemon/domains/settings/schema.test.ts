@@ -6,7 +6,7 @@ test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only d
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
   expect(s.voice.stt).toBe("whisper-large-v3-turbo");
-  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
+  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "pokka" } });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false);
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
@@ -25,7 +25,7 @@ test("a partial (older) file gets defaults for every missing section", () => {
   if (r.ok) {
     expect(r.value.voice.replyLanguage).toBe("uk");
     expect(r.value.voice.stt).toBe("whisper-large-v3-turbo");
-    expect(r.value.voice.tts.languages).toEqual({ en: "kokoro-en" });
+    expect(r.value.voice.tts.languages).toEqual({ en: "pokka" });
     expect(r.value.presence.mode).toBe("orb");
   }
 });

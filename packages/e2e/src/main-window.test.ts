@@ -876,18 +876,18 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
   }, T);
 
   test("the voice models of the picked languages are downloaded once the pick is saved", async () => {
-    const e = await start();
+    const e = await start({ settings: { voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en" } } } } });
     const main = await openMain(e);
     const asked: { model: string; saved: boolean }[] = [];
-    const saved = (): boolean => (e.readData("settings.json") ?? "").includes("holos-uk");
+    const saved = (): boolean => (e.readData("settings.json") ?? "").includes("pokka");
     await main.route((u) => u.pathname === "/settings/voice-models/download", async (route) => {
       asked.push({ model: (route.request().postDataJSON() as { model: string }).model, saved: saved() });
       await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
     });
     await deliver(main, "usage-chosen", { voice: { add: ["uk"], remove: [] } });
-    await waitFor("every model asked for", () => asked.length >= 5 || undefined);
+    await waitFor("every model asked for", () => asked.length >= 6 || undefined);
     expect(asked.every((a) => a.saved)).toBe(true);
-    expect(asked.map((a) => a.model).sort()).toEqual(["holos-uk", "kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
+    expect(asked.map((a) => a.model).sort()).toEqual(["kokoro-en", "macos-say", "pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
 
     const stopped: string[] = [];
     await main.route((u) => u.pathname === "/settings/voice-models/stop", async (route) => {
@@ -896,7 +896,7 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
     });
     await deliver(main, "usage-chosen", { voice: { add: [], remove: ["uk"] } });
     await waitFor("the voice of the language taken back stopped", () => stopped.length > 0 || undefined);
-    expect([stopped, saved()]).toEqual([["holos-uk"], false]);
+    expect([stopped, saved()]).toEqual([["pokka"], false]);
   }, T);
 
   test("Talk opens the voice window only after the last pick is saved", async () => {

@@ -845,6 +845,34 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
     await waitFor("voice listening again", listening);
     expect(await micOpened()).toBe(3);
   }, T);
+
+  test("the companion: a press on the crossed-out microphone opens the mic again; left alone, it goes and the mic stays closed", async () => {
+    const e = await start({
+      initScripts: [micShim()],
+      env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
+    });
+    twoMonitors(e);
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    const main = await e.open("main", "index.html");
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await waitFor("the mute state read", () => e.callsOf("voice_muted").length > 0 || undefined);
+    const companion = main.locator("#companion");
+    const micOff = companion.getByRole("button", { name: "Unmute microphone" });
+    const listening = async (): Promise<true | undefined> => /^(listening|hearing)$/.test((await companion.getAttribute("data-state")) ?? "") || undefined;
+    await settled(main);
+    await main.evaluate(() => (globalThis as unknown as { __e2eDeliver(e: string, p: unknown): void }).__e2eDeliver("voice-hotkey", null));
+    await companion.waitFor();
+    await waitFor("voice listening", listening);
+
+    await main.locator("#companion .cp-orb").click();
+    await micOff.click();
+    await waitFor("listening after the press on the microphone", listening);
+
+    await main.locator("#companion .cp-orb").click();
+    await micOff.waitFor();
+    await micOff.waitFor({ state: "hidden" });
+    expect(await companion.getAttribute("data-state")).toBe("muted");
+  }, T);
 });
 
 function findXY(v: unknown): { x: number; y: number } | undefined {

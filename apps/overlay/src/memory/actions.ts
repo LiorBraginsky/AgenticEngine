@@ -1,5 +1,6 @@
 const RELEASE_LABEL = "Release the reference? (the agent forgets this — your conversation stays)";
 const FORGET_LABEL = "Forget fact";
+const NOT_SAVED = "Engine did not save this. Change the text and try again.";
 
 export function disarmForget(btn: HTMLButtonElement): void {
   if (btn.disabled) return;
@@ -27,7 +28,7 @@ export function buildForgetControl(onConfirm: () => void): HTMLButtonElement {
   return btn;
 }
 
-export function buildEditControl(current: string, onSave: (newText: string) => void): HTMLButtonElement {
+export function buildEditControl(current: string, onSave: (newText: string, refused: () => void) => void): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "act-btn act-edit";
@@ -51,18 +52,35 @@ export function buildEditControl(current: string, onSave: (newText: string) => v
     cancel.className = "act-btn act-cancel";
     cancel.textContent = "Cancel";
 
+    const note = document.createElement("p");
+    note.className = "fact-meta";
+    note.setAttribute("role", "status");
+
+    const blank = (): boolean => ta.value.trim() === "";
+    const ready = (): void => { save.disabled = cancel.disabled || blank(); };
+    ready();
+    ta.addEventListener("input", ready);
+    const refused = (): void => {
+      cancel.disabled = false;
+      ready();
+      save.textContent = "Save";
+      note.textContent = NOT_SAVED;
+    };
     const close = (): void => { editor.remove(); btn.disabled = false; };
     cancel.addEventListener("click", close);
     save.addEventListener("click", () => {
+      if (blank()) { ready(); return; }
       save.disabled = true;
       cancel.disabled = true;
       save.textContent = "Saving…";
-      onSave(ta.value);
+      note.textContent = "";
+      onSave(ta.value, refused);
     });
 
     editor.appendChild(ta);
     editor.appendChild(save);
     editor.appendChild(cancel);
+    editor.appendChild(note);
     host.appendChild(editor);
   });
   return btn;

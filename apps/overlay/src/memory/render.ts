@@ -4,7 +4,7 @@ import { buildForgetControl, buildEditControl } from "./actions.js";
 
 export interface FactActions {
   onForget?: (factId: string) => void;
-  onEditFact?: (factId: string, newText: string) => void;
+  onEditFact?: (factId: string, newText: string, refused: () => void) => void;
 }
 
 export const NO_FACTS = "Engine does not know any facts about you yet.";
@@ -44,7 +44,7 @@ export function renderFacts(el: HTMLElement, facts: DistilledFactView[], actions
     const acts = div("fact-actions");
     if (actions?.onEditFact) {
       const onEditFact = actions.onEditFact;
-      acts.appendChild(buildEditControl(f.fact || "", (newText) => onEditFact(f.id, newText)));
+      acts.appendChild(buildEditControl(f.fact || "", (newText, refused) => onEditFact(f.id, newText, refused)));
     }
     if (actions?.onForget) {
       const onForget = actions.onForget;

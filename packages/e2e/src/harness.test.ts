@@ -129,7 +129,7 @@ test("an answer still being passed on while an engine stops fails no test", asyn
   expect(String(await passedOn.promise)).toMatch(/disposed|already handled/);
 }, T);
 
-test("a request still held while an engine stops is refused, not let through to the network", async () => {
+test("a page never reaches an Engine that really runs here, not even while its own test engine stops", async () => {
   const e = await start({ llmProvider: null });
   const held = Promise.withResolvers<void>();
   await e.context.route((u) => u.pathname === "/held", () => { held.resolve(); });
@@ -143,5 +143,5 @@ test("a request still held while an engine stops is refused, not let through to 
     await close();
   };
   await e.stop();
-  expect((await refused).failure()?.errorText).toBe("net::ERR_INTERNET_DISCONNECTED");
+  expect((await refused).failure()?.errorText).toBe("net::ERR_NAME_NOT_RESOLVED");
 }, T);

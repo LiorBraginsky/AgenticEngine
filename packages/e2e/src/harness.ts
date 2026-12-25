@@ -62,7 +62,7 @@ let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
   const headless = process.env.E2E_HEADED !== "1";
-  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
+  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required", `--host-resolver-rules=MAP ${OVERLAY_DAEMON} ~NOTFOUND`] }).catch((e: unknown) => {
     browser = undefined;
     const which = opts.executablePath ?? `channel ${opts.channel}`;
     throw new Error(`could not start Chromium (${which}). ${launchHint(e)} ${String(e)}`);
@@ -266,7 +266,6 @@ export class Engine {
 
   async stop(): Promise<void> {
     this.stopping = true;
-    await this.context.setOffline(true).catch(() => {});
     await this.context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
     await this.context.close().catch(() => {});
     const quit = await killAndWait(this.proc);

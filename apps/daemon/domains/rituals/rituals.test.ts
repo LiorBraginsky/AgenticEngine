@@ -393,6 +393,16 @@ describe("prep", () => {
     expect(model.requests).toHaveLength(0);
   });
 
+  test("when preparing is turned off half way, the drafts that are ready are still announced", async () => {
+    const { s, rec, model, run, ritualId } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    await new PrepWorker({ store: s, model: () => model.client, permission: () => (model.requests.length === 0 ? "armed" : "never"), proactivity: () => rec.port }).kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["none", "ready"]);
+    expect(rec.offers).toEqual([
+      { trigger: { kind: "handoff", id: run.id, label: "Close", muteKey: ritualId }, text: "1 draft is ready.", action: { kind: "open_commitments" } },
+    ]);
+  });
+
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {
     const { s, rec, model, worker, run, ritualId } = setup();
     s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);

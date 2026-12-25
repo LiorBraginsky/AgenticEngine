@@ -462,7 +462,7 @@ class PokkaTest(unittest.TestCase):
     def test_a_short_text_that_ran_too_long_is_made_again_and_only_the_good_one_is_heard(self) -> None:
         first, second = self.vw.Pokka.SEEDS[:2]
         p = self.pokka({first: 4.0, second: 0.5})
-        self.assertEqual([len(a) for a in p.stream("Да.", "ru")], [12000])
+        self.assertEqual([len(a) for a in p.stream("Да.", "ru") if len(a)], [12000])
         self.assertEqual([kw["seed"] for _, kw in p.made], [first, second])
 
     def test_a_short_text_that_never_comes_out_right_is_not_heard_at_all(self) -> None:
@@ -490,6 +490,53 @@ class PokkaTest(unittest.TestCase):
         self.assertGreater(seconds(4, "1998"), 1.6)
         self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
         self.assertLess(seconds(3, "Да."), 1.5)
+
+    def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
+        seconds = self.vw.spoken_seconds
+        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+
+    def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
+        vw = self.vw
+        p = self.pokka({})
+        said: list[str] = []
+        sent: list[dict[str, Any]] = []
+
+        class Say:
+            rate = 24000
+
+            def stream(self, text: str, lang: str) -> Any:
+                said.append(text)
+                yield [0.0]
+
+        class Out(_Events):
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+
+        m = vw.RealModels()
+        m.tts_by_model = {"pokka": vw.Locked.build(lambda: p), "macos-say": vw.Locked.build(Say)}
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        m.tts_by_lang = {"de": m.tts_by_model["pokka"]}
+
+        async def speak() -> None:
+            worker = vw.Worker(m, Out())
+            worker.tts_cancel["r"] = flag = threading.Event()
+            real = p.model.generate
+
+            def generate(text: str, **kw: Any) -> Any:
+                if len(p.made) == 1:
+                    flag.set()
+                return real(text, **kw)
+
+            with mock.patch.object(p.model, "generate", generate):
+                await worker.run_tts("r", "Ja.", "de")
+
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: bytes(2 * len(audio))):
+            asyncio.run(speak())
+        self.assertEqual(len(p.made), 2)
+        self.assertEqual(said, [])
+        self.assertEqual(sent, [{"id": "r", "done": True, "cancelled": True}])
 
     def test_a_text_without_words_is_silent(self) -> None:
         p = self.pokka({})

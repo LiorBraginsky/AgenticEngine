@@ -27,15 +27,15 @@ export interface VoiceModel {
   isDefault: boolean;
   note?: string;
   source?: HfSource;
-  voices?: readonly ReadyVoice[];
+  voices?: readonly BuiltInVoice[];
   defaultVoice?: string;
 }
 
-export interface ReadyVoice {
+export interface BuiltInVoice {
   id: string;
   label: string;
   lang: VoiceLanguage;
-  gender: "female" | "male";
+  gender: "female" | "male" | "neutral";
   license: string;
   credit?: string;
 }
@@ -45,7 +45,7 @@ export interface HfSource {
   include?: readonly string[];
 }
 
-const POKKA_VOICES: readonly ReadyVoice[] = [
+const POKKA_VOICES: readonly BuiltInVoice[] = [
   { id: "en-us-f", label: "English (US), female", lang: "en", gender: "female", license: "CC0-1.0" },
   { id: "en-us-f2", label: "English (US), female 2", lang: "en", gender: "female", license: "CC-BY-4.0", credit: "CSTR VCTK Corpus, University of Edinburgh" },
   { id: "en-us-m", label: "English (US), male", lang: "en", gender: "male", license: "CC-BY-4.0", credit: "LibriSpeech ASR Corpus, enhanced by Kyutai" },
@@ -67,8 +67,6 @@ const POKKA_VOICES: readonly ReadyVoice[] = [
   { id: "ru-f", label: "Russian, female", lang: "ru", gender: "female", license: "CC-BY-4.0", credit: "FLEURS-R corpus, Koizumi et al." },
   { id: "ar", label: "Arabic, female", lang: "ar", gender: "female", license: "CC-BY-4.0", credit: "FLEURS-R corpus, Koizumi et al." },
   { id: "zh", label: "Chinese, female", lang: "zh", gender: "female", license: "Apache-2.0", credit: "AISHELL-3, Beijing Shell Shell Technology" },
-  { id: "ja", label: "Japanese, male", lang: "ja", gender: "male", license: "CC-BY-4.0", credit: "FLEURS-R corpus, Koizumi et al." },
-  { id: "ja-f", label: "Japanese, female", lang: "ja", gender: "female", license: "CC-BY-4.0", credit: "Lux Japanese Speech Corpus, Lami" },
   { id: "ko", label: "Korean, male", lang: "ko", gender: "male", license: "CC-BY-4.0", credit: "FLEURS-R corpus, Koizumi et al." },
   { id: "ko-f", label: "Korean, female", lang: "ko", gender: "female", license: "CC-BY-4.0", credit: "FLEURS-R corpus, Koizumi et al." },
   { id: "hi", label: "Hindi, female", lang: "hi", gender: "female", license: "CC-BY-4.0", credit: "SYSPIN Hindi, SPIRE Lab, IISc Bangalore" },
@@ -173,10 +171,10 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
   {
     id: "pokka",
     stage: "tts",
-    label: "Pokka (one voice, 22 languages)",
+    label: "Pokka (one voice, 21 languages)",
     languages: [
       "uk", "en", "ru", "ar", "bn", "cs", "de", "es", "fr", "hi", "id",
-      "it", "ja", "ko", "nl", "pl", "pt", "sv", "th", "tr", "vi", "zh",
+      "it", "ko", "nl", "pl", "pt", "sv", "th", "tr", "vi", "zh",
     ],
     sizeMb: 497,
     license: "Apache-2.0",

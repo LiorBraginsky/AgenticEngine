@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.13" # pokka-tts needs 3.12
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "pokka-tts[cjk]>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
 #   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
@@ -142,7 +142,7 @@ CATALOG: dict[str, ModelSpec] = {
         "bgub/pokka",
         langs=(
             "uk", "en", "ru", "ar", "bn", "cs", "de", "es", "fr", "hi", "id",
-            "it", "ja", "ko", "nl", "pl", "pt", "sv", "th", "tr", "vi", "zh",
+            "it", "ko", "nl", "pl", "pt", "sv", "th", "tr", "vi", "zh",
         ),
         allow_patterns=("pokka-q8/*",),
     ),
@@ -599,19 +599,23 @@ class Zonos3:
 
 def spoken_seconds(tokens: int, text: str) -> float:
     """The longest a text may plausibly take to say, by its tokens or its letters, whichever is less.
-    A digit or a sign is a whole word aloud, and a wide letter (Chinese, Japanese, Korean) a syllable."""
+    A digit, a sign or a letter of an acronym is a word of its own aloud, and a wide letter (Chinese,
+    Korean) a syllable."""
     signs = sum(unicodedata.category(c)[0] in "NS" for c in text)
+    signs += sum(len(run) for run in re.findall(r"[^\W\d_]{2,}", text) if run.isupper())
     letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.12 for c in text)
     return 0.6 + min(0.13 * tokens, letters) + 0.4 * signs
 
 
 class Pokka:
-    """Pokka (Apache-2.0): one voice for all its languages, also inside a mixed sentence.
+    """Pokka (Apache-2.0): one voice for all its languages, also inside a mixed sentence. It knows
+    Japanese too, but only with 100 MB of dictionaries that every voice user would have to download.
 
     Asked for only a few words it sometimes adds words of its own, before or after them, and then
-    runs far longer than the text needs. So a short text is made whole and checked before anyone hears it, and tried
-    again with another seed; when no try fits, `Garbled` hands that text to another voice. A long
-    text is streamed, with a limit on how long each piece may run."""
+    runs far longer than the text needs. So a short text is made whole and checked before anyone
+    hears it, and tried again with another seed (an empty piece between tries lets a cancel
+    through); when no try fits, `Garbled` hands that text to another voice. A long text is
+    streamed, with a limit on how long each piece may run."""
 
     VOICE = "uk"
     SHORT_TOKENS = 25
@@ -649,6 +653,7 @@ class Pokka:
             if 0 < len(audio) <= limit_s * self.rate:
                 yield audio
                 return
+            yield ()
         raise Garbled
 
 
@@ -811,7 +816,7 @@ class RealModels:
                     out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang, why=why, during="loading")
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
-        for model_id, engine in self.tts_by_model.items():
+        for model_id, engine in list(self.tts_by_model.items()):
             if hasattr(engine.model, "use_voice"):
                 await asyncio.to_thread(engine.call, engine.model.use_voice, cfg.speakers.get(model_id))
         return degraded
@@ -902,6 +907,8 @@ class RealModels:
                 pcm = engine.call(step)
                 if pcm is None:
                     return
+                if not pcm:
+                    yield b""
                 for i in range(0, len(pcm), 2 * TTS_CHUNK):
                     yield pcm[i : i + 2 * TTS_CHUNK]
         finally:
@@ -1043,6 +1050,8 @@ class Worker:
                 pcm = await asyncio.to_thread(next, gen, None)
                 if pcm is None or flag.is_set():
                     break
+                if not pcm:
+                    continue
                 self.out.send({"id": rid, "pcm": base64.b64encode(pcm).decode("ascii")})
                 chunks += 1
         finally:

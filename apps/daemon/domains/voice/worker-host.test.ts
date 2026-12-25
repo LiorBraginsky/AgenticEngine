@@ -47,6 +47,12 @@ describe("ProcessVoiceWorker", () => {
     }
   });
 
+  test("without a choice the worker speaks with the voice the catalogue calls the default", async () => {
+    const script = await Bun.file(FAKE_WORKER).text();
+    const own = [...script.matchAll(/^ {4}VOICE = "([\w-]+)"$/gm)].map((m) => m[1]!);
+    expect(own).toEqual(VOICE_MODELS.flatMap((m) => m.defaultVoice ?? []));
+  });
+
   test("talks to the real worker in --fake mode: load once, vad, turn, stt, streamed tts", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     const events: WorkerEvent[] = [];

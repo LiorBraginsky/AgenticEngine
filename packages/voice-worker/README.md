@@ -81,7 +81,7 @@ while a reply is being spoken (barge-in depends on that).
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
 | `qwen3-tts-ru` | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16` | ~1.8 GB |
 | `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1.4 GB |
-| `pokka` (one voice for 22 languages) | `bgub/pokka` (`pokka-q8/` folder, its own Rust runtime on Metal) | ~0.5 GB |
+| `pokka` (one voice for 21 languages) | `bgub/pokka` (`pokka-q8/` folder, its own Rust runtime on Metal) | ~0.5 GB |
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 

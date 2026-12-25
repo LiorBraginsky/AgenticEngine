@@ -13,6 +13,8 @@ const PAGE: &str = "AXWebArea";
 const CHOOSES: [&str; 11] = ["AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
 const QUESTIONS: [&str; 3] = ["AXSheet", "AXSystemDialog", "AXApplicationAlertDialog"];
 const ROOTS: [&str; 3] = ["AXWindow", "AXSheet", "AXApplication"];
+const NEAR_BEFORE: usize = 16;
+const NEAR_AFTER: usize = 10;
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +160,29 @@ pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
     (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
 }
 
+pub fn needs_second_look(pressed: &Kind, above: &[Kind], link: Option<&str>, pressable: bool) -> bool {
+    let Some(page) = above.iter().position(|k| k.role == PAGE) else { return false };
+    if pressed.role != "AXMenuItem" && CHOOSES.contains(&pressed.role.as_str()) {
+        return false;
+    }
+    let first = std::iter::once(pressed).chain(&above[..page]).find(|k| ["AXButton", "AXLink"].contains(&k.role.as_str()));
+    match first {
+        Some(k) if k.role == "AXLink" => !link.is_some_and(|to| (to.starts_with("https://") || to.starts_with("http://")) && !to.contains('#')),
+        Some(_) => true,
+        None => pressed.role != "AXStaticText" || pressable,
+    }
+}
+
+pub fn around(nodes: &[Node], n: usize) -> Vec<String> {
+    let mut near: Vec<usize> = std::iter::successors(nodes[n].parent, |p| nodes[*p].parent).collect();
+    near.extend(n.saturating_sub(NEAR_BEFORE)..nodes.len().min(n + NEAR_AFTER));
+    near.sort_unstable();
+    near.dedup();
+    let mut words: Vec<String> = near.into_iter().filter(|m| *m != n).map(|m| own(&nodes[m])).filter(|w| !w.is_empty()).collect();
+    words.dedup();
+    words
+}
+
 pub fn only_goes_to_the_web(typed: &str) -> bool {
     let typed = typed.trim();
     if typed.is_empty() || has_hidden(typed) || typed.starts_with(['/', '\\', '~', '.', '%']) {
@@ -246,6 +271,34 @@ mod tests {
         );
         assert_eq!(element_id("7-2"), Some((7, 2)));
         assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn in_a_page_what_may_do_something_gets_a_second_look_and_what_only_leads_somewhere_does_not() {
+        let kinds = |roles: &[&str]| roles.iter().map(|r| Kind { role: (*r).into(), subrole: String::new() }).collect::<Vec<_>>();
+        let page = ["AXGroup", "AXWebArea", "AXWindow"];
+        for (role, above, link, pressable, expected) in [
+            ("AXButton", &page[..], None, true, true),
+            ("AXMenuItem", &page[..], None, true, true),
+            ("AXGroup", &page[..], None, true, true),
+            ("AXStaticText", &page[..], None, true, true),
+            ("AXStaticText", &page[..], None, false, false),
+            ("AXCheckBox", &page[..], None, true, false),
+            ("AXLink", &page[..], Some("https://shop.example/shoes"), true, false),
+            ("AXLink", &page[..], Some("https://shop.example/#"), true, true),
+            ("AXLink", &page[..], Some("javascript:buy()"), true, true),
+            ("AXLink", &page[..], None, true, true),
+            ("AXStaticText", &["AXLink", "AXWebArea", "AXWindow"][..], Some("https://shop.example/shoes"), true, false),
+            ("AXStaticText", &["AXButton", "AXLink", "AXWebArea"][..], Some("https://shop.example/shoes"), true, true),
+            ("AXButton", &["AXToolbar", "AXWindow"][..], None, true, false),
+        ] {
+            assert_eq!(needs_second_look(&kinds(&[role])[0], &kinds(above), link, pressable), expected, "{role} in {above:?} to {link:?}");
+        }
+    }
+
+    #[test]
+    fn a_second_look_gets_the_words_around_the_button_and_the_names_of_what_holds_it() {
+        assert_eq!(around(&mail(), 2), ["New message", "Send now", "To"]);
     }
 
     #[test]

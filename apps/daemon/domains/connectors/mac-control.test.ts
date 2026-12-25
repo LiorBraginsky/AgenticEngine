@@ -14,6 +14,7 @@ import { WORK_CALLS_MAX, WORK_IDLE_MS } from "./work.js";
 import { TaskConnectors } from "./task-connectors.js";
 
 const TOOLS = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/tools.json"), "utf8");
+const SECOND_LOOK = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/second-look.json"), "utf8");
 const SEND = { app: "Mail", name: "Send", element: "1-4" };
 const Heard = z.array(z.object({ name: z.string() }).passthrough());
 
@@ -42,6 +43,7 @@ for await (const line of console) {
     : method === "tools/list" ? { tools: ${TOOLS} }
     : params.arguments?.name === "Gone" ? { content: [{ type: "text", text: "The window has changed: private words" }], isError: true, _meta: { engine: { code: "window_changed" } } }
     : params.arguments?.name === "Odd" ? { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { on: "private words" } } }
+    : params.name === "press" && params.arguments?.name === "Buy now" ? ${SECOND_LOOK}
     : { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { code: null, on: "AXButton in page" } } };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
@@ -365,4 +367,43 @@ test("the log also tells how a press that was allowed on a card went", async () 
   } finally {
     log.mockRestore();
   }
+});
+
+const BUY = { app: "Safari", name: "Buy now", element: "1-2" };
+const atWork = async () => {
+  const id = store.list()[0]!.id;
+  manager.approvals.work.allow("t", id, store.instanceOf(id));
+  return open();
+};
+
+test("a press that needs a second look is done only when the look says that it can be taken back", async () => {
+  const looks: unknown[] = [];
+  const { turn, call } = await atWork();
+  expect(turn.tools.some((t) => t.name.includes("press_checked"))).toBe(false);
+  expect(JSON.parse(await call("press", BUY))).toMatchObject({ ok: false, content: "Nothing was pressed." });
+  for (const safe of [false, true]) {
+    manager.approvals.canBeTakenBack = async (look) => (looks.push(look), safe);
+    expect(JSON.parse(await call("press", BUY))).toMatchObject({ ok: safe });
+  }
+  expect(calls()).toEqual(["press", "press", "press", "press_checked"]);
+  expect(looks[0]).toMatchObject({ name: "Buy now", around: ["Total: 40 EUR"] });
+});
+
+test("nothing is pressed when the person says something new, or ends the work, during the second look", async () => {
+  for (const interrupt of [() => manager.approvals.work.userSpoke(), () => manager.approvals.work.end()]) {
+    writeFileSync(heard, "");
+    const { call } = await atWork();
+    manager.approvals.canBeTakenBack = async () => (interrupt(), true);
+    expect(JSON.parse(await call("press", BUY))).toMatchObject({ ok: false });
+    expect(calls()).toEqual(["press"]);
+    expect(await manager.readyWithin(store.list()[0]!.id, 10_000)).toBe(true);
+  }
+});
+
+test("the first press, allowed with the whole work on a card, gets its second look too", async () => {
+  manager.approvals.canBeTakenBack = async () => true;
+  const { turn, call } = await open();
+  await call("press", BUY);
+  expect((await allow(turn)).outcome.ok).toBe(true);
+  expect(calls()).toEqual(["press", "press_checked"]);
 });

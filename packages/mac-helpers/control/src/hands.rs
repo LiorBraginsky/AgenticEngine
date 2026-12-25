@@ -13,10 +13,10 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Answered, Call, Direction, Failed, Target};
+use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::input;
-use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
+use crate::listing::{around, best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, needs_second_look, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -73,6 +73,14 @@ pub struct Hands {
     last: u64,
     written: RefCell<Drafts<Element>>,
     on: RefCell<Option<String>>,
+    look: RefCell<Option<Look>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Press {
+    Asked,
+    Checked,
+    Allowed,
 }
 
 impl Field for Element {
@@ -195,6 +203,14 @@ fn page_of(element: &Element) -> Option<Element> {
     element.parents().filter(|e| e.text("AXRole").as_deref() == Some("AXWebArea")).last()
 }
 
+fn looks_final(element: &Element) -> bool {
+    let parents: Vec<Element> = element.parents().collect();
+    let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
+    let in_page = || std::iter::once(element).chain(parents.iter().zip(&above).take_while(|(_, k)| k.role != "AXWebArea").map(|(e, _)| e));
+    let link = in_page().find(|e| e.kind().role == "AXLink").and_then(Element::address);
+    needs_second_look(&element.kind(), &above, link.as_deref(), in_page().any(|e| e.can("AXPress")))
+}
+
 fn text_at_cursor_in_page(pid: i32) -> bool {
     let app = Element::app(pid);
     let Some(field) = app.get("AXFocusedUIElement").and_then(as_element) else { return app.holds("AXFocusedUIElement") == Holds::Silent };
@@ -205,13 +221,14 @@ fn text_at_cursor_in_page(pid: i32) -> bool {
 impl Hands {
     pub fn new() -> Self {
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default() }
     }
 
     pub fn act(&mut self, call: Call) -> Answered {
         self.on.take();
+        self.look.take();
         let result = self.done(call);
-        Answered { result, on: self.on.take() }
+        Answered { result, on: self.on.take(), look: self.look.take() }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {
@@ -219,7 +236,7 @@ impl Hands {
             return failed("no_permission", NOT_ALLOWED);
         }
         let held_in = match &call {
-            Call::Press(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
+            Call::Press(Target { element, .. }) | Call::PressChecked(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
                 element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
             }
             _ => None,
@@ -230,8 +247,9 @@ impl Hands {
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
-            Call::Press(target) => self.press(&target, false),
-            Call::PressFinal(target) => self.press(&target, true),
+            Call::Press(target) => self.press(&target, Press::Asked),
+            Call::PressChecked(target) => self.press(&target, Press::Checked),
+            Call::PressFinal(target) => self.press(&target, Press::Allowed),
             Call::PressEnter(target) => self.press_enter(&target, None),
             Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
@@ -446,14 +464,24 @@ impl Hands {
         may_send(&element.kind(), &above, &around)
     }
 
-    fn press(&self, target: &Target, allowed: bool) -> Done {
+    fn look_at(&self, held: &Held, target: &Target) -> Look {
+        let nodes = self.readings.iter().find(|r| std::ptr::eq(&r.sight, held.sight)).map(|r| around(&r.nodes, held.n)).unwrap_or_default();
+        let page = page_of(held.element).and_then(|p| p.address()).unwrap_or_default();
+        Look { app: target.app.clone(), window: title(held.sight.window()), page: shortened(page.split(['?', '#']).next().unwrap_or_default(), 200), role: held.element.kind().role, name: target.name.clone(), around: nodes }
+    }
+
+    fn press(&self, target: &Target, how: Press) -> Done {
         let held = self.held(target)?;
         self.touches(&held);
-        if !allowed && self.sends(&held) {
+        if how != Press::Allowed && self.sends(&held) {
             return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
         }
         let rect = self.rect(&held)?;
-        if allowed {
+        if how == Press::Asked && looks_final(held.element) {
+            self.look.replace(Some(self.look_at(&held, target)));
+            return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final, it asks the user.");
+        }
+        if how == Press::Allowed {
             self.written.borrow_mut().allowed_in(held.sight.window());
         }
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };

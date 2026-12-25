@@ -52,7 +52,6 @@ export interface AdvanceHooks {
   clientSessionId?: string;
   turnKept?: () => Promise<boolean>;
   input?: () => Promise<TurnInput>;
-  heardAway?: () => boolean;
 }
 
 export interface AgentProvider {

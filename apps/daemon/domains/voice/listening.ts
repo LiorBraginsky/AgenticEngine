@@ -4,7 +4,6 @@ import { identifyLang } from "./text.js";
 export interface Heard {
   text: string;
   lang: string;
-  away?: boolean;
 }
 
 export type ListenModels = Readonly<Partial<Record<SpokenLang, string>>>;

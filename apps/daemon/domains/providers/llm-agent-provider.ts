@@ -11,6 +11,7 @@ import type {
   ProviderSessionState,
   SessionMessage,
 } from "./provider.js";
+import { inTurns, takeUnanswered } from "./in-turns.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -34,11 +35,10 @@ import {
   ConnectorTurnBudget,
   goOnAfter,
   refusal,
-  resolveSpokenApproval,
+  answerNow,
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/index.js";
-import { inTurns } from "./in-turns.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
@@ -319,17 +319,14 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const input = inbound.trigger === "user" || goesOn ? await hooks?.input?.() : undefined;
+      const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" || goesOn ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" || goesOn ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
-      const answer = !gate || !connectorBudget
-        ? undefined
-        : goesOn
-          ? gate.takeAnswered(hooks?.threadId)
-          : await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown ? "" : inbound.text ?? "", yesOrNo(model), connectorBudget.remaining());
+      const words = inbound.trigger === "user" ? { said: afterUnknown ? "" : inbound.text ?? "" } : goesOn ? "card" : "none";
+      const answer = gate && connectorBudget ? await answerNow(gate, hooks?.threadId, words, yesOrNo(model), connectorBudget.remaining()) : undefined;
       if (goesOn && !answer) return takenBack();
       const settled = answer?.kind === "open" ? undefined : answer;
       if (settled) console.log(`[connectors] approval ${settled.kind}: ${settled.approval.connectorId}/${settled.approval.toolName}`);
@@ -372,9 +369,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const asked = !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer);
+      const past = inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m)));
+      const asked = takeUnanswered(past, !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer));
       const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, () => sawOutsideText("window"));
-      const convo: ModelMessage[] = [...inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m))), ahead.question];
+      const convo: ModelMessage[] = [...past, ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");

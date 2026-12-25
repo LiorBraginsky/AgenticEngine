@@ -4,6 +4,7 @@ import type { Page, Route } from "playwright-core";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor, type EngineOptions } from "./harness.js";
 import { micShim } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 
 const T = 60_000;
 const POLL_MS = 10_000;
@@ -13,7 +14,7 @@ const CONFIRMATION_MS = 1_200;
 const GLIDE_OVER_MS = 700;
 const WINDOWS = ["main", "widget", "settings", "memory"];
 const FAKE_VOICE: EngineOptions = {
-  initScripts: [micShim()],
+  initScripts: [micShim(), UNPAINTED_ORB],
   env: {
     AGENTIC_VOICE: "1",
     AGENTIC_VOICE_PREWARM: "0",

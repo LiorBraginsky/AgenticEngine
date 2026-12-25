@@ -96,3 +96,16 @@ export const withSpokenOutcome = (userText: string, answer: AnsweredApproval | O
 
 export const goOnAfter = (answer: AnsweredApproval): string =>
   block("The user answered the card with its button just now and wrote nothing. Go on with their last request, and speak the language of their last message. What happened:", answer);
+
+export async function answerNow(
+  gate: ApprovalGatePort,
+  threadId: string | undefined,
+  words: { said: string } | "card" | "none",
+  understand: Understand,
+  deadlineMs: number,
+): Promise<AnsweredApproval | OpenApproval | undefined> {
+  if (words === "card") return gate.takeAnswered(threadId);
+  if (words !== "none") return resolveSpokenApproval(gate, threadId, words.said, understand, deadlineMs);
+  const answer = await resolveSpokenApproval(gate, threadId, "", understand, deadlineMs);
+  return answer?.kind === "open" ? undefined : answer;
+}

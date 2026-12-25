@@ -102,7 +102,7 @@ export class ConnectionManager {
 
   runSession(text: string | undefined, options: RunSessionOptions = {}): Promise<SessionResult> {
     return new Promise<SessionResult>((resolve, reject) => {
-      const { msg, clientSessionId } = buildSessionStart(text);
+      const { msg, clientSessionId } = buildSessionStart(text, options.trigger);
       const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
       const turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
       let timer: ReturnType<typeof setTimeout> | undefined;

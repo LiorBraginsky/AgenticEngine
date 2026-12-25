@@ -22,3 +22,7 @@ test("buildSessionStart sends no thread_id: the daemon continues its one convers
   const { msg } = buildSessionStart("hello");
   expect(msg.thread_id).toBeUndefined();
 });
+
+test("buildSessionStart can say that the words are the app's, not the person's", () => {
+  expect(buildSessionStart("“Compare apps”?", "external").msg.trigger).toBe("external");
+});

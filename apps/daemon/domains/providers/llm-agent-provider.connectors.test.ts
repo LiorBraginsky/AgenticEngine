@@ -296,6 +296,19 @@ test("a 'yes' said after words that rest on outside text does not approve an old
   expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
 });
 
+test("a button's question that reads like a yes does not approve a card, and neither does a yes said after it", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
+  const run = spyOn(gate, "run");
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client } = scriptedModel([[TEXT("It is done."), DONE("end")], [TEXT("Good."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const told = await provider.advance(undefined, { ...START, trigger: "external", text: "“Confirm”?" }, { threadId: "th" });
+  await provider.advance(told.nextState, { ...START, text: "Yes" }, { threadId: "th" });
+  expect(run).not.toHaveBeenCalled();
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {
@@ -363,4 +376,16 @@ test("the result said together with the last step is not lost when nothing comes
   const r = await answer;
   expect(said).toEqual(["round_end", "round_end", "round_end", "It is done.", "round_end", "done"]);
   expect(r.ok && r.finalText).toBe("It is done.");
+});
+
+test("a task the user asks to hear about while a card waits is answered on its own, not as an answer to the card", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client, requests } = scriptedModel([[TEXT("It found two trips."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const r = await provider.advance(undefined, { type: "session_start", trigger: "external", text: "Find a trip", client_session_id: "c" }, { threadId: "th" });
+  expect(r.ok && r.finalText).toBe("It found two trips.");
+  expect(requests[0]!.messages.at(-1)).toStrictEqual({ role: "user", content: "Find a trip" });
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
 });

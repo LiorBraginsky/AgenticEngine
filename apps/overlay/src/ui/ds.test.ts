@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTheme, button, dsRoot, group, icon, keycaps, popup, row, segments, sidebar, status, textField, toggle } from "./ds.js";
+import { applyTheme, button, dsRoot, group, icon, keycaps, row, segments, sidebar, status, textField, toggle } from "./ds.js";
 
 function fire(target: EventTarget, type: string, init: Record<string, unknown> = {}): void {
   target.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true }) as unknown as Event, init));
@@ -151,17 +151,6 @@ describe("components", () => {
     sw.checked = true;
     fire(sw, "change");
     expect(seen).toEqual([true]);
-  });
-
-  test("popup is a select that reports the chosen value", () => {
-    const seen: string[] = [];
-    const s = popup({ options: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta", disabled: true }], value: "a", onChange: (v) => seen.push(v), label: "Pick" });
-    expect(s.value).toBe("a");
-    expect(s.options[1]?.disabled).toBe(true);
-    s.value = "b";
-    fire(s, "change");
-    expect(seen).toEqual(["b"]);
-    expect(s.getAttribute("aria-label")).toBe("Pick");
   });
 
   test("textField reports input", () => {

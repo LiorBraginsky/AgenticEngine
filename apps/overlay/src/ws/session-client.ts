@@ -30,16 +30,17 @@ export interface RunSessionOptions {
   handshakeTimeoutMs?: number;
   turnTimeoutMs?: number;
   onAck?: () => void;
+  trigger?: SessionStart["trigger"];
 }
 
-export function buildSessionStart(text: string | undefined): {
+export function buildSessionStart(text: string | undefined, trigger: SessionStart["trigger"] = "user"): {
   msg: SessionStart;
   clientSessionId: string;
 } {
   const clientSessionId = crypto.randomUUID();
   const msg: SessionStart = {
     type: "session_start",
-    ...(text === undefined ? { trigger: "external" as const } : { trigger: "user" as const, text }),
+    ...(text === undefined ? { trigger: "external" as const } : { trigger, text }),
     client_session_id: clientSessionId,
   };
   return { msg, clientSessionId };

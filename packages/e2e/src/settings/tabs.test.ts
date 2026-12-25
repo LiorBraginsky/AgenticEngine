@@ -202,6 +202,9 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
   await s.keyboard.type("teapot");
   expect(await s.locator(".st-found").innerText()).toContain("No setting called “teapot”.");
   expect(await status.textContent()).toBe("No setting called “teapot”.");
+  await s.locator('.ds-side-item[data-id="voice"]').click();
+  expect([await search.inputValue(), await s.locator(".st-found").isVisible(), await s.locator("#settings-title").innerText()]).toEqual(["", false, "Voice"]);
+  await search.fill("teapot");
   await s.keyboard.press("Control+7");
   expect([await search.inputValue(), await s.getByRole("heading", { level: 1 }).innerText()]).toEqual(["", "Tasks"]);
 }, T);
@@ -210,10 +213,36 @@ test("a setting that is not on the page now still leads to its page", async () =
   const e = (engine = await Engine.start());
   await e.context.route((u) => u.pathname === "/tasks", (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
   const s = await openSettings(e);
-  await s.getByPlaceholder("Find a setting").fill("keep awake");
+  await s.getByPlaceholder("Find a setting").fill("how tasks work");
   await s.keyboard.press("Enter");
   expect(await s.getByRole("heading", { level: 1 }).innerText()).toBe("Tasks");
   expect(await s.locator("#settings-title").evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
+}, T);
+
+test("a setting that is still loading is shown and focused as soon as it is there", async () => {
+  const e = (engine = await Engine.start());
+  const ready = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/tasks", async (route) => {
+    await ready.promise;
+    await route.fallback();
+  });
+  const s = await openSettings(e);
+  await s.getByPlaceholder("Find a setting").fill("how tasks work");
+  await s.keyboard.press("Enter");
+  expect(await s.locator("#settings-title").evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
+  ready.resolve();
+  await waitFor("the row that came late", async () => (await s.locator('.field[data-setting="task-mode"]').evaluate((n) => n.dataset["found"] === "" && n.contains(n.ownerDocument.activeElement))) || undefined);
+}, T);
+
+test("without a token Settings says so and leaves it on the screen", async () => {
+  const e = (engine = await Engine.start());
+  e.handlers.set("read_auth_token", () => "");
+  const s = await e.open("settings", "settings.html");
+  const card = s.locator('[data-section="status"]');
+  await card.waitFor();
+  await s.getByText("Version").first().waitFor();
+  expect(await card.innerText()).toContain("No auth token found");
+  expect(e.callsOf("apply_hotkeys")).toHaveLength(0);
 }, T);
 
 test("Advanced opens inside General and leads back; an old saved tab and a link from another window open the right page", async () => {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { MemoryStore } from "../domains/memory/index.js";
 import { runMigration } from "./migrate-distiller-v2.js";
 
-test("v2-05 migration: machine wiped, human preserved+reindexed, count-equality, resurrection report", () => {
+test("v2-05 migration: machine wiped, human preserved+reindexed, count-equality, forgotten fingerprints kept", () => {
   const dir = mkdtempSync(join(tmpdir(), "v2-05-migrate-"));
   const store = new MemoryStore({ dataDir: dir });
   store.rawDb().query(
@@ -13,7 +13,7 @@ test("v2-05 migration: machine wiped, human preserved+reindexed, count-equality,
   ).run();
   store.insertFact({ fact: "user likes tea", canonical: "user likes tea", provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: ["#preferences"] }, "v2b");
   store.insertFact({ fact: "user likes coffee", canonical: "user likes coffee", provenance: "thread:t", scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: ["#preferences"] }, "v2b");
-  store.recordForgottenFact({ raw_text: "user lives in Berlin", provenance: null, actor: "user", authored_by: "human" });
+  store.recordForgottenFact("user lives in Berlin");
 
   const report = runMigration(store, { quiet: true });
 
@@ -30,6 +30,6 @@ test("v2-05 migration: machine wiped, human preserved+reindexed, count-equality,
   expect(report.humanPreserved).toBe(1);
   expect(report.humanReindexed).toBe(1);
   expect(report.columnAdded).toBe(false);
-  expect(report.resurrectionRisk).toContainEqual(expect.objectContaining({ normalized_text: "user lives in berlin" }));
+  expect(report.forgottenKept).toBe(1);
   store.close();
 });

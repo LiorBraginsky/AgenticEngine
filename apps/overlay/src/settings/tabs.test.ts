@@ -158,7 +158,7 @@ test("search: every typed word starts a word of the setting, without case or acc
   const ids = (typed: string) => findSettings(typed).map((s) => s.id as string);
   const leads = {
     dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
-    "KÉEP  áwake": "keep-awake", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
+    "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
     "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "services",
   };
   for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });

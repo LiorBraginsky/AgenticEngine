@@ -49,7 +49,6 @@ export const SETTINGS = [
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
   { id: "task-mode", name: "How tasks work", page: "tasks", words: "manual auto bypass ask approve permission alone sandbox" },
-  { id: "keep-awake", name: "Keep this Mac awake", page: "tasks", words: "sleep power battery plugged" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
   { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },

@@ -55,7 +55,7 @@ test.each([
   ["listen: a model that does not hear the language", { listen: { ja: "parakeet-tdt-0.6b-v3" } }],
   ["listen: a voice, not a listening model", { listen: { en: "kokoro-en" } }],
   ["listen: an unknown language", { listen: { xx: "whisper-large-v3-turbo" } }],
-  ["speakers: a model without voices", { speakers: { "kokoro-en": "anna" } }],
+  ["speakers: a model without voices", { speakers: { "macos-say": "anna" } }],
   ["a service id that is not an id", { cloud: { services: ["../x"] } }],
   ["plain http away from this Mac", { cloud: { services: ["custom"], custom: { baseUrl: "http://speech.example" } } }],
   ["a key inside the address", { cloud: { services: ["custom"], custom: { baseUrl: "https://u:p@speech.example" } } }],

@@ -7,9 +7,11 @@ class FakeWorker implements TurnWorker {
   turnProb = 0.2;
   sttLang = "uk";
   sttText: string | undefined;
+  sttAway = false;
   vadCalls = 0;
   vadResets = 0;
   sttAudio: number[] = [];
+  sendsAudioAway = false;
   private leftover = new Int16Array(0);
 
   async vad(pcm: Int16Array): Promise<number[]> {
@@ -30,13 +32,13 @@ class FakeWorker implements TurnWorker {
   async turn(): Promise<number> {
     return this.turnProb;
   }
-  async stt(pcm: Int16Array): Promise<{ text: string; lang: string }> {
+  async stt(pcm: Int16Array): Promise<{ text: string; lang: string; away?: boolean }> {
     this.sttAudio.push(pcm.length);
-    return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang };
+    return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang, ...(this.sttAway ? { away: true } : {}) };
   }
 }
 
-type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
+type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number; away?: boolean };
 
 function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   const worker = new FakeWorker();
@@ -835,5 +837,42 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     const t = setup();
     await t.say(0.9, 300.2);
     expect(t.kept).toHaveLength(1);
+  });
+});
+
+describe("when the audio goes to a cloud service", () => {
+  test("a phrase is sent once, when it is judged finished: no captions, nothing at a short pause", async () => {
+    const t = setup({ interim: true });
+    t.worker.sendsAudioAway = true;
+    await t.say(0.9, 4);
+    await t.say(0, 0.3);
+    expect(t.worker.sttAudio).toHaveLength(0);
+    await t.say(0.9, 2);
+    expect(t.worker.sttAudio).toHaveLength(0);
+    await t.say(0, 1.5);
+    expect(t.worker.sttAudio).toHaveLength(1);
+    expect(t.turns.map((x) => x.text)).toEqual(["utterance 1"]);
+  });
+
+  test("a long phrase counts as heard away when only its first part was", async () => {
+    const t = setup();
+    t.worker.sttAway = true;
+    await t.say(0.9, 31);
+    t.worker.sttAway = false;
+    await t.say(0.9, 2);
+    await t.say(0, 6);
+    await t.say(0.9, 1);
+    await t.say(0, 6);
+    expect(t.turns.map((x) => x.away === true)).toEqual([true, false]);
+  });
+
+  test("a sure end of the phrase does not wait for the longer silence", async () => {
+    const t = setup();
+    t.worker.sendsAudioAway = true;
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 1);
+    await t.say(0, 0.3);
+    expect(t.turns).toHaveLength(1);
+    expect(t.worker.sttAudio).toHaveLength(1);
   });
 });

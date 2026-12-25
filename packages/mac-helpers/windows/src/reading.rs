@@ -1,4 +1,5 @@
-use std::collections::VecDeque;
+use std::cell::RefCell;
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -19,6 +20,7 @@ const MAX_DEPTH: usize = 60;
 const MAX_TEXT: usize = 600;
 const READ_FOR: Duration = Duration::from_millis(2500);
 const WAKE_FOR: Duration = Duration::from_millis(3000);
+const WAKE_AGAIN_FOR: Duration = Duration::from_millis(500);
 const WAKE_STEP: Duration = Duration::from_millis(250);
 const SMALLEST: (f64, f64) = (120.0, 80.0);
 const SAME_PLACE: f64 = 3.0;
@@ -54,6 +56,10 @@ const WITH_VALUE: [&str; 13] = [
     "AXIncrementor",
     "AXDisclosureTriangle",
 ];
+
+thread_local! {
+    static WOKEN: RefCell<HashSet<i32>> = RefCell::default();
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Front {
@@ -184,7 +190,8 @@ pub fn look(ignored: &[i32], closed: fn(&str) -> Option<Closed>) -> Result<Seen,
     let mut read = Reading::of(&window, &front);
     if read.blind() {
         app.turn_on("AXEnhancedUserInterface");
-        while read.blind() && started.elapsed() < WAKE_FOR {
+        let wait = if WOKEN.with_borrow_mut(|woken| woken.insert(front.pid)) { WAKE_FOR } else { WAKE_AGAIN_FOR };
+        while read.blind() && started.elapsed() < wait {
             sleep(WAKE_STEP);
             read = Reading::of(&window, &front);
         }

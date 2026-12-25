@@ -16,6 +16,22 @@ export const nothingRead = (issues: string[]): SettingsRead => ({
   dropped: Object.keys(defaultSettings()),
 });
 
+const rawModels = (models: unknown): Json => (isObject(models) ? models : { brain: "" });
+
+export function sameDamage(copy: string, models: unknown, memoryWasRead: boolean): boolean {
+  let file: unknown;
+  try {
+    file = JSON.parse(copy);
+  } catch {
+    file = undefined;
+  }
+  const [was, is] = [rawModels(isObject(file) ? file["models"] : undefined), rawModels(models)];
+  const same = (role: string): boolean => JSON.stringify(was[role] ?? null) === JSON.stringify(is[role] ?? null);
+  return same("brain") && same("fast") && (memoryWasRead || same("memory"));
+}
+
+export const unreadWith = (models: unknown, memory: string | null): unknown => (memory === null ? models : { ...rawModels(models), memory });
+
 export function readSections(file: unknown): SettingsRead {
   let r = parseSettingsFile(file);
   if (r.ok) return { settings: r.value, issues: [], dropped: [] };
@@ -28,7 +44,9 @@ export function readSections(file: unknown): SettingsRead {
     issues.push(...r.issues);
     if (bad.length === 0) return nothingRead(issues);
     for (const section of bad) {
-      delete left[section];
+      const memory = section === "models" && !dropped.has(section) && isObject(left[section]) ? left[section]["memory"] : undefined;
+      if (typeof memory === "string") left[section] = { memory };
+      else delete left[section];
       dropped.add(section);
     }
     r = parseSettingsFile(left);

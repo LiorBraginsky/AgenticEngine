@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
-import { nothingRead, readSections, type SettingsRead } from "./damaged-file.js";
+import { nothingRead, readSections, sameDamage, type SettingsRead, unreadWith } from "./damaged-file.js";
 import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
@@ -84,7 +84,7 @@ export class SettingsStore {
     r.value.memory.since = starts ? this.now() : was.since;
     try {
       this.keepDamagedCopy();
-      const file = unread ? { ...r.value, models: this.unreadModels } : r.value;
+      const file = unread ? { ...r.value, models: unreadWith(this.unreadModels, r.value.models.memory) } : r.value;
       writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
     } catch (err: unknown) {
       return { ok: false, issues: [`could not write ${SETTINGS_FILENAME}: ${err instanceof Error ? err.message : String(err)}`] };
@@ -109,9 +109,9 @@ export class SettingsStore {
 
   private keepDamagedCopy(): void {
     if (this.damaged === undefined) return;
-    const { text, dropped } = this.damaged;
+    const { text, dropped, models } = this.damaged;
     const copy = `${this.path}.bad`;
-    const onlyModelsStillWait = dropped.length === 1 && dropped[0] === "models" && pathExists(copy);
+    const onlyModelsStillWait = dropped.length === 1 && dropped[0] === "models" && pathExists(copy) && sameDamage(readText(copy), models, this.current.models.memory !== null);
     if (!onlyModelsStillWait) writeFileAtomic(copy, text, { mode: 0o600, temp: "fixed" });
     this.damaged = undefined;
   }

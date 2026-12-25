@@ -105,3 +105,28 @@ test("the damaged file is copied beside before the first save, for this person o
   h.save(h.get());
   expect(existsSync(healthy.bad)).toBe(false);
 });
+
+test("a later damage of the models alone is copied too, though an older copy is there", () => {
+  const f = folder({ usage: "nonsense", models: { brain: LOCAL } });
+  const s = new SettingsStore(f.dir);
+  s.save({ ...s.get(), usage: "voice" });
+  const later = JSON.stringify({ models: { brain: "my-old-choice" }, usage: "voice" });
+  writeFileSync(f.path, later);
+  const again = new SettingsStore(f.dir);
+  again.save({ ...again.get(), models: { brain: LOCAL, fast: null, memory: null } });
+  expect(readFileSync(f.bad, "utf8")).toBe(later);
+});
+
+for (const [name, file] of [...NO_MODEL, ["a model that is no reference, beside a good one for memory", { models: { brain: "nonsense", memory: "openai-compat:old@ollama" } }] as [string, unknown]]) {
+  test(`${name}: a model picked only for memory stays after a restart, and none is picked for answers`, () => {
+    const f = folder(file);
+    const s = new SettingsStore(f.dir);
+    s.save({ ...s.get(), models: { brain: null, fast: null, memory: LOCAL } });
+    const again = new SettingsStore(f.dir);
+    expect(again.get().models).toStrictEqual({ brain: null, fast: null, memory: LOCAL });
+    expect(brainOf(again).configError).toBe(CHOOSE_MODEL_AGAIN);
+    again.save({ ...again.get(), usage: "voice" });
+    expect(readFileSync(f.bad, "utf8")).toBe(f.text);
+    expect(new SettingsStore(f.dir).get().models.memory).toBe(LOCAL);
+  });
+}

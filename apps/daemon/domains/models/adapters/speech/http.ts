@@ -143,6 +143,8 @@ export function bytesOf(pcm: Int16Array): Uint8Array<ArrayBuffer> {
   return new Uint8Array(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength);
 }
 
+export const withSpeed = (speed: number): { speed?: number } => (speed === 1 ? {} : { speed });
+
 export function shortCode(tag: string | null | undefined): string {
   try {
     return new Intl.Locale(tag ?? "").language;

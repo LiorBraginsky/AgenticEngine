@@ -71,6 +71,8 @@ describe("the custom server", () => {
     await speech.speaking("custom", { voice: "anna" }, { custom: { baseUrl: server.baseUrl } })?.speak("hello", "en", (pcm) => got.push(...pcm));
     expect(got).toEqual([...PCM]);
     expect(JSON.parse(server.seen[0]?.body as string)).toEqual({ model: "tts-1", voice: "anna", input: "hello", response_format: "pcm" });
+    await speech.speaking("custom", { voice: "anna" }, { custom: { baseUrl: server.baseUrl } })?.speak("hello", "en", () => undefined, undefined, 1.2);
+    expect(JSON.parse(server.seen[1]?.body as string)).toMatchObject({ speed: 1.2 });
   });
 
   test("an answer that is not raw sound is a failure, not noise", async () => {

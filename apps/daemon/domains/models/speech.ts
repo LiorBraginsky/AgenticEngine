@@ -44,7 +44,7 @@ export interface SpeechAdapter {
   hearModel?(custom: CustomSpeech | undefined): string;
   hear?(pcm: Int16Array, opts: { model: string }, call: SpeechCall): Promise<HeardSpeech>;
   speakModel?(custom: CustomSpeech | undefined): string;
-  speak?(text: string, opts: { model: string; voice: string; lang: string }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
+  speak?(text: string, opts: { model: string; voice: string; lang: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
   speaks?(lang: string, opts: { model: string; voice: string }): boolean;
   voices?(q: string, cursor: string | undefined, call: SpeechCall): Promise<SpeechVoices>;
   sample?(voice: string, call: SpeechCall): Promise<SpeechSample>;
@@ -60,7 +60,7 @@ export interface CloudSpeaking {
   id: string;
   label: string;
   speaks(lang: string): boolean;
-  speak(text: string, lang: string, onPcm: OnPcm, signal?: AbortSignal): Promise<void>;
+  speak(text: string, lang: string, onPcm: OnPcm, signal?: AbortSignal, speed?: number): Promise<void>;
 }
 
 export interface SpeechConnection {
@@ -113,8 +113,8 @@ export class SpeechServices {
       id: speechName(id),
       label: adapter.label,
       speaks: (lang) => adapter.speaks?.(lang, { model, voice: choice.voice }) ?? true,
-      speak: (text, lang, onPcm, signal) =>
-        this.paid(adapter, model, at, signal, (call) => adapter.speak?.(text, { model, voice: choice.voice, lang }, onPcm, call) ?? failed()),
+      speak: (text, lang, onPcm, signal, speed = 1) =>
+        this.paid(adapter, model, at, signal, (call) => adapter.speak?.(text, { model, voice: choice.voice, lang, speed }, onPcm, call) ?? failed()),
     };
   }
 

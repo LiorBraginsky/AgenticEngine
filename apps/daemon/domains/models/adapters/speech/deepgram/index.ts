@@ -25,6 +25,9 @@ const Models = z.object({ tts: z.array(Voice).max(2_000).nullish() });
 
 const auth = (call: SpeechCall): Record<string, string> => ({ authorization: `Token ${call.key ?? ""}` });
 
+// https://developers.deepgram.com/docs/tts-voice-controls
+const SLOWEST: Readonly<Partial<Record<string, number>>> = { en: 0.7, es: 0.9 };
+
 async function allVoices(call: SpeechCall): Promise<z.infer<typeof Voice>[]> {
   return (await askJson(call, `${API}/models`, { headers: auth(call) }, Models, LIST_TIMEOUT_MS)).tts ?? [];
 }
@@ -47,9 +50,10 @@ export const deepgramSpeech: SpeechAdapter = {
   },
   speakModel: () => "aura-2",
   speaks: (lang, { voice }) => voice.endsWith(`-${lang}`),
-  async speak(text, { voice }, onPcm, call) {
+  async speak(text, { voice, lang, speed }, onPcm, call) {
     if (text.length > MAX_TEXT) throw new SpeechError("limit");
-    const ask = new URLSearchParams({ model: voice, encoding: "linear16", container: "none", sample_rate: "24000" });
+    const slowest = SLOWEST[lang];
+    const ask = new URLSearchParams({ model: voice, encoding: "linear16", container: "none", sample_rate: "24000", ...(speed === 1 || slowest === undefined || !voice.startsWith("aura-2-") ? {} : { speed: String(Math.max(speed, slowest)) }) });
     await streamPcm(call, `${API}/speak?${ask}`, { method: "POST", headers: { ...auth(call), "content-type": "application/json" }, body: JSON.stringify({ text }) }, onPcm);
   },
   async voices(q, _cursor, call) {

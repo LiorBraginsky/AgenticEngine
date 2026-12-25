@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { HeardSpeech, OnPcm, SpeechCall } from "../../speech.js";
-import { askJson, HEAR_TIMEOUT_MS, streamPcm, wavOf } from "./http.js";
+import { askJson, HEAR_TIMEOUT_MS, streamPcm, wavOf, withSpeed } from "./http.js";
 
 const Transcript = z.object({
   text: z.string().max(100_000),
@@ -24,7 +24,7 @@ export async function transcribe(baseUrl: string, pcm: Int16Array, model: string
   return { text: reply.text, lang: languageOf(reply) };
 }
 
-export function say(baseUrl: string, text: string, opts: { model: string; voice: string }, onPcm: OnPcm, call: SpeechCall): Promise<void> {
-  const body = JSON.stringify({ model: opts.model, voice: opts.voice, input: text, response_format: "pcm" });
+export function say(baseUrl: string, text: string, opts: { model: string; voice: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void> {
+  const body = JSON.stringify({ model: opts.model, voice: opts.voice, input: text, response_format: "pcm", ...withSpeed(opts.speed) });
   return streamPcm(call, `${baseUrl}/audio/speech`, { method: "POST", headers: { ...auth(call), "content-type": "application/json" }, body }, onPcm);
 }

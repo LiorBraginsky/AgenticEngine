@@ -139,7 +139,7 @@ export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
     await s.getByText("Engine connected").waitFor();
     await tab(s, "Look");
     await ctx.shot(s, "1-look-before");
-    await s.locator('select[name="pill-position"]').selectOption("bottom-left");
+    await s.getByRole("button", { name: "Bottom left" }).click();
     const saved = await until("the change saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined), 10_000);
     ctx.check("the change is in settings.json", saved);
     const view = await engineApi<{ settings: { appearance?: { pill?: { position?: string } } } }>(h.engine, "GET", "/settings");
@@ -147,7 +147,8 @@ export async function f4Settings(run: Run, ctx: FlowCtx): Promise<void> {
     await s.reload();
     await s.getByText("Engine connected").waitFor();
     await tab(s, "Look");
-    const shown = await s.locator('select[name="pill-position"]').inputValue();
+    await s.locator('[data-place][aria-pressed="true"]').waitFor();
+    const shown = await s.locator('[data-place][aria-pressed="true"]').getAttribute("data-place");
     ctx.check("Settings opened again shows it", shown === "bottom-left", shown);
     await ctx.shot(s, "2-look-after-reopen");
     const before = h.engine.readData("settings.json");
@@ -290,7 +291,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await s.keyboard.press("Alt+KeyJ");
     await until("the Talk shortcut saved", () => ((settingsOf(h.engine).hotkeys as { voice?: string } | undefined)?.voice === "Alt+J" ? true : undefined));
     await tab(s, "Look");
-    await s.locator('select[name="pill-position"]').selectOption("bottom-left");
+    await s.getByRole("button", { name: "Bottom left" }).click();
     await until("pill position saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined));
     await tab(s, "Voice");
     await ctx.shot(s, "4-settings-voice-tab");

@@ -86,7 +86,7 @@ test("every control on every Settings page has a name tied to it", async () => {
     await s.locator('input[name="custom-tools"]').waitFor();
     await check("models, another server");
   }
-  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "pill-position", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "tts-uk"]) expect(seen).toContain(name);
+  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "tts-uk"]) expect(seen).toContain(name);
 }, T);
 
 const STRAY = `(() => {

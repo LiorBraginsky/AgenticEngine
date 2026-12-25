@@ -47,7 +47,7 @@ test("the sidebar lists the eight pages in order as a vertical nav", () => {
 });
 
 const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
-  ["general", ["shortcuts"]], ["look", ["look", "presence", "pill"]], ["voice", ["voice"]], ["models", ["keys"]],
+  ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice"]], ["models", ["keys"]],
   ["memory", ["memory"]], ["tasks", ["proactivity"]], ["advanced", ["models", "endpoints", "assistant"]],
 ];
 

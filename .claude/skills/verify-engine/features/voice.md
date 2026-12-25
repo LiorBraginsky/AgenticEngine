@@ -38,7 +38,7 @@ Steps:
 - **Voice off (`F13.*`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F13`.
   - It delivers `panel-shown`, then `voice-hotkey` (resent only while the page has not taken it), then reloads the page and clicks `#voice-toggle`.
-  - In Settings it records `⌥J` on `[data-hotkey="voice"]` and sets `select[name="pill-position"]` to `bottom-left`. Last, as the control, it checks the switch `input[name="voice-enabled"]`.
+  - In Settings it records `⌥J` on `[data-hotkey="voice"]` and clicks the dashed spot `Bottom left` on the Look page. Last, as the control, it checks the switch `input[name="voice-enabled"]`.
   - Observe: the mic colour equals panel.css's off colour, each action shows `off: turn voice on in Settings` on a page that showed only `off`, and no `/voice` frame is sent. `__e2eMic.opened` is 0, and `voice.enabled` stays false until the switch.
   - Evidence: `F13/1-mic-off.png`, `F13/2-after-voice-hotkey.png`, `F13/3-mic-clicked.png`, `F13/4-settings-voice-tab.png`.
 - **Goodbye (`F15.goodbye`).**

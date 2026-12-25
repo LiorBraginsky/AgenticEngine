@@ -77,6 +77,8 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "proactive.offer": { path: "/proactive/offer", body: {} },
   "tasks.list": { path: "/tasks" },
   "tasks.mode": { path: "/tasks/mode", body: {} },
+  "tasks.folders": { path: "/tasks/folders" },
+  "tasks.folders-remove": { path: "/tasks/folders/remove", body: {} },
   "tasks.view": { path: (m) => `/tasks/${m.taskId}` },
   "tasks.answer": { path: (m) => `/tasks/${m.taskId}/answer`, body: {} },
   "tasks.stop": { path: (m) => `/tasks/${m.taskId}/stop`, body: {} },

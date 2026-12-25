@@ -63,6 +63,11 @@ function speakRows(s: Screen): HTMLElement[] {
   ];
 }
 
+function approveNote(s: Screen): HTMLElement | null {
+  if (cloudOf(s.voice).hear === undefined) return null;
+  return h("p", { className: "hint", attrs: { "data-note": "approve" }, text: "To approve something, press the button on its card. A spoken yes is not enough while a service hears you." });
+}
+
 export function cloud(s: Screen): (Node | null)[] {
-  return [block("For every language", [hearRow(s), ...speakRows(s)]), services(s)];
+  return [block("For every language", [hearRow(s), approveNote(s), ...speakRows(s)]), services(s)];
 }

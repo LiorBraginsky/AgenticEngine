@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
+import { AtPause } from "./at-pause.js";
 import { ANNOUNCE_BUSY, speakableText, splitSentences } from "../voice/index.js";
 import { ProactiveOfferSchema, type Delivery, type ProactiveOffer, type ProactivityPort } from "./types.js";
 
@@ -76,6 +77,8 @@ function localMinutes(now: number): number {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+const TASK_WHY = "You gave Engine this task. It tells you aloud only while a voice conversation is open and the microphone is on.";
+
 const LEVEL_WHY: Record<EngineSettings["proactivity"]["speakFirst"], string> = {
   never: "Speak first is off (Settings → Tasks)",
   once: "Speak first is set to ask each time",
@@ -89,9 +92,11 @@ export class Proactivity implements ProactivityPort {
   private readonly ignores = new Map<string, number>();
   private stopped = false;
   private readonly d: Required<ProactivityDeps>;
+  private readonly atPause: AtPause;
 
   constructor(deps: ProactivityDeps) {
     this.d = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t), ...deps };
+    this.atPause = new AtPause(this.d);
   }
 
   private p(): EngineSettings["proactivity"] {
@@ -142,7 +147,12 @@ export class Proactivity implements ProactivityPort {
     const text = o.trigger.kind === "task" ? clean(o.text) : oneSentence(o.text);
     if (text.length === 0) return { delivered: "dropped", reason: "empty_text" };
     const muteKey = `${o.trigger.kind}:${o.trigger.muteKey ?? o.trigger.id}`;
-    const decision = decide(await this.input(muteKey));
+    const ended = o.trigger.kind === "task" && !(o.action?.kind === "open_task" && o.action.asks === true);
+    if (ended) {
+      onQueued?.();
+      if (await this.atPause.say(text, () => this.mayTell(muteKey))) return { delivered: "spoken", reason: "allowed" };
+    }
+    const decision = ended ? { action: "card" as const, reason: "voice_open" as const } : decide(await this.input(muteKey));
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
     const now = this.d.now();
     const level = this.p().speakFirst;
@@ -155,7 +165,7 @@ export class Proactivity implements ProactivityPort {
       ...(o.action ? { action: o.action } : {}),
       state: decision.action === "speak" ? "waiting_cue" : "card",
       canSay: level !== "never",
-      why: this.why(level, o.trigger.label, decision.reason),
+      why: ended ? TASK_WHY : this.why(level, o.trigger.label, decision.reason),
       muteKey,
       expiresAt: now + ITEM_TTL_MS,
       interacted: false,
@@ -170,6 +180,12 @@ export class Proactivity implements ProactivityPort {
       this.awaitCue(item);
       onQueued?.();
     });
+  }
+
+  private async mayTell(muteKey: string): Promise<boolean> {
+    const p = this.p();
+    if (this.mutedToday(p) || p.silenced.some((s) => s.key === muteKey)) return false;
+    return (await this.d.signals.read()).locked !== "blocked";
   }
 
   private awaitCue(item: Item): void {
@@ -348,6 +364,7 @@ export class Proactivity implements ProactivityPort {
 
   stop(): void {
     this.stopped = true;
+    this.atPause.stop();
     for (const it of this.items) this.finish(it, "card", "stopping");
   }
 }

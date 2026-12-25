@@ -107,12 +107,30 @@ test("a language the first model does not know is named, with the model that doe
   expect(p.voice().stt).toBe("whisper-large-v3-turbo");
 });
 
+test("an added language is heard by a chosen model that knows it, never by one that left the table", async () => {
+  const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "pokka", de: "pokka" } } } });
+  await p.choose("listen en", "whisper-large-v3-turbo");
+  expect(p.voice()).toMatchObject({ stt: "parakeet-tdt-0.6b-v3", listen: { en: "whisper-large-v3-turbo" } });
+  const add = async (name: string): Promise<void> => { await p.click("add-language"); await p.type("find-language", name); p.main().querySelector<HTMLElement>("[data-add]")!.click(); await p.c.flush(); };
+  await add("Japanese");
+  expect(p.voice()).toMatchObject({ stt: "whisper-large-v3-turbo", listen: { de: "parakeet-tdt-0.6b-v3" } });
+  p.main().querySelector<HTMLElement>('[data-remove-voice="de"]')!.click();
+  await p.c.flush();
+  expect(p.voice()).not.toHaveProperty("listen");
+});
+
+test("a saved model that does not know its language is named, with the one that hears instead", async () => {
+  const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", listen: { en: "whisper-large-v3-turbo" }, tts: { default: "macos-say", languages: { en: "pokka", ja: "macos-say" } } } });
+  expect(p.main().querySelector('[data-note="unfit"]')?.textContent).toMatch(/^The listening model of Japanese does not know that language, so Whisper/);
+  expect(p.main().querySelector('[data-note="heard-twice"]')).toBeNull();
+});
+
 test("a saved Automatic choice shows as the model of every language it served, and its voice for other languages is gone", async () => {
   const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", listen: { uk: "parakeet-tdt-0.6b-v3-uk" }, tts: { default: "zonos3-mini", languages: { en: "pokka", uk: "pokka", pl: "macos-say" } } } });
   const label = (id: string) => VOICE_MODELS.find((m) => m.id === id)?.label;
   expect(["en", "pl", "uk"].map((l) => tile(p, `listen ${l}`))).toEqual([label("parakeet-tdt-0.6b-v3"), label("parakeet-tdt-0.6b-v3"), label("parakeet-tdt-0.6b-v3-uk")]);
   expect(p.main().querySelector(".v-table")?.textContent).not.toMatch(/Automatic|ZONOS/);
-  expect(p.main().querySelector('[data-note="other-languages"]')?.textContent).toContain("The voice you are talking with answers in it");
+  expect(p.main().querySelector('[data-note="other-languages"]')?.textContent).toContain("the voice you are talking with says it when it can");
 });
 
 test("a menu closes on Escape and on a press outside, and its last item opens All voice models", async () => {

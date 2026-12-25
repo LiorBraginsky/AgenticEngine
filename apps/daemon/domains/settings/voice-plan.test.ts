@@ -70,4 +70,6 @@ test("the first to hear is a model chosen in the table: the one that knows most 
   expect(first(tuned, { en: whisper }, "uk")).toBe(tuned);
   expect(first(parakeet, { ja: whisper }, "ja")).toBe(whisper);
   expect(voicePlan(voice).listen).toEqual({ en: parakeet });
+  expect(first(parakeet, { en: whisper }, "ja")).toBe(whisper);
+  expect(voicePlan(voice).listen).toEqual({});
 });

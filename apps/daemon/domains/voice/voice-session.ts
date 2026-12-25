@@ -13,7 +13,7 @@ import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang,
 import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
-import { voiceOf } from "./leading-voice.js";
+import { speakerFor, voiceOf, type Talk } from "./leading-voice.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
@@ -442,14 +442,14 @@ export class VoiceSession {
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
         const voice = lang;
-        const like = voiceOf(voice, { tts: this.ttsByLang, added: this.added, recent: this.langs });
+        const like = voiceOf(voice, this.talk);
         job.stream = worker.tts(sentence, voice, (pcm) => {
           if (job.cancelled || this.closed) return;
           if (traced !== voice) {
             traced = voice;
-            const tts = worker.speaksWith?.(voice) ?? this.ttsByLang?.[like];
+            const { lang: own, model: tts } = speakerFor(voice, this.talk, worker);
             if (tts) {
-              const fallback = this.deps.fallbackFor?.(like, tts);
+              const fallback = this.deps.fallbackFor?.(own, tts);
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
             }
           }
@@ -467,7 +467,7 @@ export class VoiceSession {
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
-        const tts = worker.speaksWith?.(lang) ?? (lang ? this.ttsByLang?.[lang] : undefined);
+        const tts = lang === undefined ? worker.speaksWith?.() : speakerFor(lang, this.talk, worker).model;
         const what = traced === undefined ? "reply not spoken" : "reply cut short";
         this.deps.trace?.record({ kind: "voice-warning", message: `${what}: speech with ${tts ?? "the voice"} failed (lang ${lang ?? "?"})` });
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
@@ -488,6 +488,10 @@ export class VoiceSession {
         }
       }
     }
+  }
+
+  private get talk(): Talk {
+    return { tts: this.ttsByLang, added: this.added, recent: this.langs };
   }
 
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {

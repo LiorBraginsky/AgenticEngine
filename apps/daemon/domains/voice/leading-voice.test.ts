@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { voiceOf } from "./leading-voice.js";
+import { speakerFor, voiceOf } from "./leading-voice.js";
+import type { VoiceWorker } from "./worker-host.js";
 
 const tts = { en: "kokoro-en", uk: "pokka", ja: "macos-say", ru: "macos-say", bg: "macos-say", de: "qwen3-tts-ru" };
 const talk = (...recent: SpokenLang[]) => ({ tts, added: ["en", "uk", "ja", "de"] as const, recent });
@@ -19,4 +20,11 @@ test("an added language, and one that has a voice of its own, keep it", () => {
   expect(voiceOf("en", talk("uk"))).toBe("en");
   expect(voiceOf("ru", { tts: { ...tts, ru: "pokka" }, added: ["en"], recent: ["en"] })).toBe("ru");
   expect(voiceOf("ru", { tts, added: [], recent: ["uk"] })).toBe("ru");
+});
+
+test("who spoke: the service when it knows the language, else the local voice under the language it belongs to", () => {
+  const worker = (service?: string) => ({ speaksWith: () => service }) as unknown as VoiceWorker;
+  expect(speakerFor("ru", talk("uk"), worker("speech:x"))).toEqual({ lang: "ru", model: "speech:x" });
+  expect(speakerFor("ru", talk("uk"), worker())).toEqual({ lang: "uk", model: "pokka" });
+  expect(speakerFor("bg", talk("uk"), worker())).toEqual({ lang: "bg", model: "macos-say" });
 });

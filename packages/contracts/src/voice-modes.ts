@@ -49,10 +49,12 @@ export function addedLanguages(voice: Pick<VoiceChoices, "tts">): VoiceLanguage[
 
 export const listensWith = (voice: Pick<VoiceChoices, "stt" | "listen">, lang: VoiceLanguage): string => voice.listen?.[lang] ?? voice.stt;
 
+export const modelKnows = (id: string, lang: VoiceLanguage): boolean => VOICE_MODELS.find((m) => m.id === id)?.languages.includes(lang) ?? false;
+
 export function hearsFirst(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">): string {
   const languages = addedLanguages(voice);
   const chosen = new Set(languages.map((l) => listensWith(voice, l)));
-  const knows = (id: string): number => languages.filter((l) => VOICE_MODELS.find((m) => m.id === id)?.languages.includes(l)).length;
+  const knows = (id: string): number => languages.filter((l) => modelKnows(id, l)).length;
   const ranked = [voice.stt, listensWith(voice, DEFAULT_VOICE_LANGUAGE), ...chosen].filter((id) => chosen.has(id)).map((id) => ({ id, known: knows(id) }));
   return ranked.reduce((best, next) => (next.known > best.known ? next : best)).id;
 }

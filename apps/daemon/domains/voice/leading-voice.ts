@@ -1,6 +1,6 @@
 import { DEFAULT_VOICE_LANGUAGE, VOICE_MODELS } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
-import { SYSTEM_VOICE, type LoadConfig } from "./worker-host.js";
+import { SYSTEM_VOICE, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export interface Talk {
   tts: LoadConfig["tts"] | undefined;
@@ -13,4 +13,10 @@ export function voiceOf(lang: SpokenLang, { tts, added, recent }: Talk): SpokenL
   const leading = recent.find((l) => added.includes(l)) ?? DEFAULT_VOICE_LANGUAGE;
   const model = VOICE_MODELS.find((m) => m.id === tts?.[leading]);
   return model?.languages.includes(lang) ? leading : lang;
+}
+
+export function speakerFor(lang: SpokenLang, talk: Talk, worker: VoiceWorker): { lang: SpokenLang; model: string | undefined } {
+  const cloud = worker.speaksWith?.(lang);
+  const like = voiceOf(lang, talk);
+  return cloud === undefined ? { lang: like, model: talk.tts?.[like] } : { lang, model: cloud };
 }

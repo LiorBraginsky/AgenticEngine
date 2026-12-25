@@ -1,5 +1,5 @@
 import { betterListening, offered, rankFor, unheard } from "../../onboarding/model-rank.js";
-import { hearsFirst, listensWith } from "@agentic/contracts";
+import { hearsFirst, listensWith, modelKnows } from "@agentic/contracts";
 import { formatSize } from "../../onboarding/language.js";
 import { button, icon } from "../../ui/ds.js";
 import { block, h, setting } from "../dom.js";
@@ -92,13 +92,15 @@ function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElem
   const first = hearsFirst(s.voice);
   const ears = modelOf(s, first);
   const deaf = ears === undefined ? [] : unheard(ears, languages);
-  const twice = languages.filter((l) => listensWith(s.voice, l) !== first);
+  const others = languages.filter((l) => listensWith(s.voice, l) !== first);
+  const twice = others.filter((l) => modelKnows(listensWith(s.voice, l), l));
+  const unfit = others.filter((l) => !twice.includes(l) && !deaf.includes(l));
   const better = betterListening(s.view.catalog.voiceModels, languages, first);
   const names = listed(deaf.map(languageName));
   const them = deaf.length === 1 ? "it" : "them";
   const swap = better === undefined ? null : button(`Use ${better.label}`, {
     onClick: () => {
-      s.edit((voice) => { pin(voice); pickListening(voice, languages.filter((l) => deaf.includes(l) || !twice.includes(l)), better.id); }, "menu listen en");
+      s.edit((voice) => { pin(voice); pickListening(voice, languages.filter((l) => deaf.includes(l) || !others.includes(l)), better.id); }, "menu listen en");
       s.fetch([better.id]);
     },
   });
@@ -107,6 +109,10 @@ function hearingNotes(s: Screen, languages: readonly VoiceLanguage[]): (HTMLElem
       h("p", { className: "hint", text: `${ears?.label ?? ""} hears you first and does not know ${names}, so Engine may not notice when you speak ${them}.` }),
       swap,
     ]),
+    unfit.length === 0 ? null : h("p", {
+      className: "hint", attrs: { "data-note": "unfit" },
+      text: `The listening model of ${listed(unfit.map(languageName))} does not know ${unfit.length === 1 ? "that language" : "those languages"}, so ${ears?.label ?? "the first model"} hears ${unfit.length === 1 ? "it" : "them"} instead.`,
+    }),
     twice.length === 0 ? null : h("p", {
       className: "hint", attrs: { "data-note": "heard-twice" },
       text: `${listed(twice.map(languageName))} ${twice.length === 1 ? "has" : "have"} a different listening model. Engine hears those phrases twice, so answers start a little later.`,
@@ -124,7 +130,7 @@ export function manual(s: Screen): HTMLElement {
   return block("Languages", [
     h("div", { className: "v-table", attrs: { role: "table", "aria-label": "Languages" } }, [head, ...languages.map((row) => tableRow(s, row))]),
     addLanguageRow(s, languages),
-    h("p", { className: "hint", attrs: { "data-note": "other-languages" }, text: "Another language is heard too. The voice you are talking with answers in it, if it can speak it." }),
+    h("p", { className: "hint", attrs: { "data-note": "other-languages" }, text: "If an answer is in another language, the voice you are talking with says it when it can. Otherwise the macOS voice does." }),
     ...hearingNotes(s, languages),
     h("p", { className: "hint", attrs: { "data-note": "downloads" }, text: DOWNLOADS_NOTE }),
   ]);

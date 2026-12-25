@@ -393,6 +393,19 @@ describe("prep", () => {
     expect(model.requests).toHaveLength(0);
   });
 
+  test("while a spending limit holds the work, drafts wait and are written afterwards", async () => {
+    const { s, rec, model, run } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    let held = true;
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => "armed", waits: () => held && model.requests.length > 0, proactivity: () => rec.port });
+    await worker.kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["queued", "ready"]);
+    held = false;
+    await worker.kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus)).toEqual(["ready", "ready"]);
+    expect(rec.offers).toHaveLength(1);
+  });
+
   test("when preparing is turned off half way, the drafts that are ready are still announced", async () => {
     const { s, rec, model, run, ritualId } = setup();
     for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);

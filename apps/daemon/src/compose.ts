@@ -105,7 +105,8 @@ export function startDaemon(
         return undefined;
       }
     },
-    permission: () => (tasksWait(brainRef()) ? "never" : settingsStore.get().proactivity.prepare),
+    permission: () => settingsStore.get().proactivity.prepare,
+    waits: () => tasksWait(brainRef()),
     proactivity,
     now: ritualsNow,
   });

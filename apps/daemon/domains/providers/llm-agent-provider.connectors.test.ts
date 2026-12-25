@@ -386,7 +386,7 @@ test("the result said together with the last step is not lost when nothing comes
 });
 
 test("what was said between steps is heard when the next model call fails", async () => {
-  const { said, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [{ type: "error", kind: "timeout", detail: "late" }]]);
+  const { said, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [{ type: "error", kind: "unavailable", detail: "late" }]]);
   expect((await answer).ok).toBe(false);
   expect(said).toEqual(["round_end", "round_end", "The order is placed.", "done"]);
 });

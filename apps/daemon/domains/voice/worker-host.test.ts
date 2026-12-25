@@ -142,6 +142,23 @@ describe("ProcessVoiceWorker", () => {
     expect(samples).toBeGreaterThan(0);
   });
 
+  test("another voice of the same model is a new load that names it; the same one is not", async () => {
+    const script = [
+      "import json, sys",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    print(json.dumps({'ev': 'loading', 'model': json.dumps(m.get('speakers'))}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const asked: string[] = [];
+    w.onEvent((e) => {
+      if (e.ev === "loading") asked.push(e.model);
+    });
+    for (const voice of ["uk", "uk", "pl"]) await w.ensureLoaded({ stt: CFG.stt, tts: { uk: "pokka" }, speakers: { pokka: voice } });
+    expect(asked).toEqual(['{"pokka": "uk"}', '{"pokka": "pl"}']);
+  });
+
   test("a degraded load (a voice fell back to say) is asked again next time; a full load is not", async () => {
     const script = [
       "import json, sys",

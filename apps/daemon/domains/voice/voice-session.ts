@@ -292,7 +292,7 @@ export class VoiceSession {
     });
     this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
     this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}) };
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}), ...(settings.speakers ? { speakers: settings.speakers } : {}) };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);

@@ -7,7 +7,7 @@ import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
+import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, parseDaemonPort } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
 
 import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -258,6 +258,7 @@ export function startDaemon(
     },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
+    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
   };
 
   const replyTap = new ReplyTap();
@@ -275,7 +276,13 @@ export function startDaemon(
       const plan = voicePlan(v);
       const gone = voiceServices.speaking() && voiceModels.canDownload ? voiceModels.absent(Object.values(plan.tts)) : [];
       const tts = Object.fromEntries(Object.entries(plan.tts).map(([lang, id]) => [lang, gone.includes(id) ? "macos-say" : id]));
-      return { ...plan, tts, added: addedLanguages(v), replyLang: v.replyLanguage, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
+      const speakers = Object.fromEntries(
+        Object.values(tts).flatMap((model) => {
+          const voice = speakerOf(v, model);
+          return voice === undefined ? [] : [[model, voice]];
+        }),
+      );
+      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge

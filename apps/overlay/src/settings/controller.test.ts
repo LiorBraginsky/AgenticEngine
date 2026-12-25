@@ -1,11 +1,16 @@
 import { test, expect, afterEach } from "bun:test";
 import { createSettingsController, SAVE_DELAY_TYPING_MS, TOAST_MS, type Timers } from "./controller.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
-import { DOWNLOADS_NOTE, REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
+import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
+import { DOWNLOADS_NOTE } from "./voice/manual.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
+import type { SettingsApiDeps } from "./api.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 type Put = { body: EngineSettings };
 let root: HTMLElement | null = null;
+
+const withVoice = (api: SettingsApiDeps) => ({ api, voice: voiceLive(api) });
 
 function fakeTimers() {
   let now = 0;
@@ -52,7 +57,7 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
   const copied: string[] = [];
   const timers = fakeTimers();
   const c = createSettingsController({
-    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     copy: (t) => { copied.push(t); return Promise.resolve(); },
     onSaved: opts.onSaved,
@@ -188,7 +193,7 @@ test("Undo restores only the fields that save changed, keeping a change made els
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk");
   await c.flush();
@@ -256,18 +261,19 @@ test("a missing key shows its keychain-set command with Copy; a present key does
 
 test("the reply-language note says input is never locked", async () => {
   const { root: r } = await loaded();
-  expect(q<HTMLElement>(r, '[data-note="reply-language"]').textContent).toBe(REPLY_LANGUAGE_NOTE);
+  expect(q<HTMLElement>(r, '[data-setting="reply-language"] .hint').textContent).toBe(REPLY_LANGUAGE_NOTE);
 });
 
 test("each language row lists only voices that speak that language", async () => {
   const { root: r } = await loaded();
-  const ids = [...r.querySelectorAll<HTMLOptionElement>('[name="tts-en"] option')].map((o) => o.value);
+  q<HTMLElement>(r, '[name="menu speak en"]').click();
+  const ids = [...r.querySelectorAll<HTMLElement>("[data-popover] .v-scroll [data-pick]")].map((o) => o.dataset["pick"]);
   expect(ids).toEqual(["kokoro-en", "zonos3-mini", "macos-say"]);
 });
 
-test("the form only chooses models; downloads live in the Voice models panel", async () => {
+test("the page says that picking a model downloads it, and offers no download before the engine told what is here", async () => {
   const { root: r } = await loaded();
-  expect(r.querySelector("[data-download]")).toBeNull();
+  expect(r.querySelector('[data-load="missing"]')).toBeNull();
   expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
 });
 
@@ -314,7 +320,7 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk");
   const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
@@ -353,7 +359,7 @@ test("Save keeps a presence change made elsewhere while another field was being 
   document.body.appendChild(root);
   const saved: EngineSettings[] = [];
   const c = createSettingsController({
-    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     onSaved: (s) => saved.push(s),
     timers: fakeTimers(),
@@ -382,7 +388,7 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   failGet = true;
   change(root, "replyLanguage", "uk");
@@ -406,7 +412,7 @@ test("a rejected merged save shows the merged settings, including the field chan
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
   q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
@@ -470,7 +476,7 @@ test("a focus reload whose GET left before a save does not put the old copy back
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   slowNext = true;
   const reload = c.load();
@@ -508,7 +514,7 @@ function withEngine(e: ReturnType<typeof revisioned>) {
   document.body.appendChild(root);
   const saved: EngineSettings[] = [];
   const c = createSettingsController({
-    api: { fetchFn: e.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn: e.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     onSaved: (s) => saved.push(s),
     timers: fakeTimers(),

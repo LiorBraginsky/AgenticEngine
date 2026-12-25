@@ -12,7 +12,7 @@ export interface PageContext {
 }
 
 export interface PageHooks {
-  controls?: Pick<SettingsControllerDeps, "proactive" | "voiceFallback">;
+  controls?: Pick<SettingsControllerDeps, "proactive" | "voice">;
   onDraft?(draft: EngineSettings): void;
   onSaved?(settings: EngineSettings): void;
   onLoaded?(draft: EngineSettings): void;

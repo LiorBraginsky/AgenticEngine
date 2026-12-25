@@ -10,7 +10,10 @@ export const TABS = [
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
-const INNER = [{ id: "advanced", label: "Advanced", inside: "general" }] as const satisfies readonly { id: string; label: string; inside: TabId }[];
+const INNER = [
+  { id: "advanced", label: "Advanced", inside: "general" },
+  { id: "voice-models", label: "All voice models", inside: "voice" },
+] as const satisfies readonly { id: string; label: string; inside: TabId }[];
 export type PageId = TabId | (typeof INNER)[number]["id"];
 
 export interface PageInfo {

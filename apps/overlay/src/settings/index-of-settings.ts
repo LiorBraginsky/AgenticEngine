@@ -26,11 +26,14 @@ export const SETTINGS = [
   { id: "inner-panel", name: "Inner panel", page: "look", words: "glass solid transparent depth color colour" },
 
   { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
+  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud service provider connect key api custom" },
   { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
   { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
   { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
   { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
-  { id: "voice-models", name: "Voice models", page: "voice", words: "download remove delete disk space storage" },
+  { id: "voice-models", name: "All voice models", page: "voice", words: "disk space storage size" },
+
+  { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
 
   { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },

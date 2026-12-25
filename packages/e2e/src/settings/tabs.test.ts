@@ -62,7 +62,7 @@ test("every control on every Settings page has a name tied to it", async () => {
   const e = (engine = await Engine.start({ savedAnthropicKey: true, settings: {
     version: 1, agent: "llm", models: { brain: null, fast: null, memory: null },
     endpoints: { studio: { baseUrl: "http://127.0.0.1:9/v1", profile: "generic", tools: true } },
-    voice: { tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } },
+    voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } },
   } }));
   const cors = { "access-control-allow-origin": "*" };
   await e.context.route((u) => u.pathname === "/connectors", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { connectors: [
@@ -86,7 +86,7 @@ test("every control on every Settings page has a name tied to it", async () => {
     await s.locator('input[name="custom-tools"]').waitFor();
     await check("models, another server");
   }
-  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "pill-position", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "tts-uk"]) expect(seen).toContain(name);
+  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "pill-position", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
 }, T);
 
 const STRAY = `(() => {
@@ -162,6 +162,8 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
   const e = (engine = await startFull());
   const s = await openSettings(e);
   await s.setViewportSize({ width: 720, height: 520 });
+  await show(s, "voice");
+  await s.locator(".v-orb .has-gl").waitFor();
   await show(s, "look");
   const search = s.getByPlaceholder("Find a setting");
   const status = s.locator(".st-find-said");

@@ -5,6 +5,7 @@ import { findSettings } from "./search.js";
 import { mountTabs, mountTitle } from "./tabs.js";
 import { createSettingsController } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -55,7 +56,8 @@ test("every form card sits on its own page; nothing in the form is a Save/Revert
   const { main, side, root, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 }, root });
+  const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
+  const c = createSettingsController({ api, voice: voiceLive(api), root });
   await c.load();
   const sections = (id: PageId) => [...root.querySelectorAll<HTMLElement>(`.st-page[data-tab="${id}"] section[data-section]`)].map((x) => x.dataset["section"] ?? "");
   expect(PAGE_IDS.map((id) => [id, sections(id)] as const).filter(([, found]) => found.length > 0)).toEqual(CARDS.map(([id, found]) => [id, [...found]]));
@@ -134,7 +136,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 1);
+  expect(PAGE_IDS.length).toBe(TABS.length + 2);
 });
 
 test("settings.css shows one page at a time, for every page", () => {

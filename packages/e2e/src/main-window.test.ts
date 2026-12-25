@@ -467,6 +467,15 @@ describe("with two monitors, what is called comes to the pointer, and what is op
     expect(ownWindow(e, "show")).toBe(shown);
   }, T);
 
+  test("Hide Engine during a talk closes the palette: the talk goes on with the orb", async () => {
+    const { main } = await paletteInTalk();
+    await main.locator('.pl-item[data-id="hide"]').click();
+    await main.locator("#companion").waitFor();
+    await settled(main);
+    await listening(main);
+    expect(await main.locator("#query-input").isVisible()).toBe(false);
+  }, T);
+
   test("a click outside the voice pill does not close it", async () => {
     const e = await start(FAKE_VOICE);
     e.handlers.set("plugin:window|is_visible", () => true);

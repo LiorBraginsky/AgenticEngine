@@ -44,6 +44,7 @@ export const SETTINGS = [
   { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
   { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
 
+  { id: "see-screen", name: "See the screen", page: "connectors", words: "watch look window read privacy private accessibility mac highlight frame turn off" },
   { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },

@@ -14,7 +14,7 @@ use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Call, Direction, Failed, Target};
 use crate::input;
-use crate::listing::{best_match, element_id, listing, names, same_name, Match, Name};
+use crate::listing::{best_match, change, element_id, listing, names, same_name, Change, Match, Name};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -37,7 +37,7 @@ type Done = Result<Did, Failed>;
 
 enum Did {
     Said(String),
-    Acted(&'static str),
+    Acted(&'static str, i32),
 }
 
 fn failed<T>(code: &'static str, why: impl Into<String>) -> Result<T, Failed> {
@@ -58,7 +58,7 @@ struct Reading {
     sight: Sight,
     nodes: Vec<Node>,
     names: Vec<Name>,
-    plain: String,
+    whole: bool,
 }
 
 pub struct Hands {
@@ -92,10 +92,14 @@ fn allowed(pid: i32) -> Result<(), Failed> {
     app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map_or(Ok(()), |why| Err(off_limits(why)))
 }
 
-fn installed(name: &str) -> Result<String, Failed> {
+fn installed_as(name: &str) -> Option<String> {
     #[allow(deprecated, reason = "no other call finds an app by its name")]
-    if let Some(path) = NSWorkspace::sharedWorkspace().fullPathForApplication(&NSString::from_str(name)) {
-        return Ok(path.to_string());
+    NSWorkspace::sharedWorkspace().fullPathForApplication(&NSString::from_str(name)).map(|path| path.to_string())
+}
+
+fn installed(name: &str) -> Result<String, Failed> {
+    if let Some(path) = installed_as(name) {
+        return Ok(path);
     }
     let own = std::env::var("HOME").map(|home| format!("{home}/Applications"));
     let apps: Vec<(String, String)> = APP_FOLDERS
@@ -108,7 +112,7 @@ fn installed(name: &str) -> Result<String, Failed> {
         .collect();
     let names: Vec<String> = apps.iter().map(|(name, _)| name.clone()).collect();
     match best_match(name, &names) {
-        Match::One(n) => Ok(apps[n].1.clone()),
+        Match::One(n) | Match::Like(n) => Ok(apps[n].1.clone()),
         Match::Many(found) => failed("several_apps", format!("Several apps fit this name: {}. Give one of them.", listed(&names, &found))),
         Match::None => failed("no_such_app", NO_APP),
     }
@@ -167,6 +171,12 @@ impl Hands {
         if !is_allowed(true) {
             return failed("no_permission", NOT_ALLOWED);
         }
+        let held_in = match &call {
+            Call::Press(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
+                element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
+            }
+            _ => None,
+        };
         let done = match call {
             Call::ListWindows(_) => Ok(Did::Said(self.list())),
             Call::ReadWindow(_) => return self.read(),
@@ -179,31 +189,40 @@ impl Hands {
         };
         match done {
             Ok(Did::Said(text)) => Ok(text),
-            Ok(Did::Acted(what)) => Ok(format!("{what} {}", self.after())),
+            Ok(Did::Acted(what, pid)) => Ok(format!("{what} {}", self.after(pid))),
             Err(Failed { code: "window_changed", why }) => {
-                let now = self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}"));
+                let same_app = held_in.is_some() && front(&self.ignored).map(|f| f.pid) == held_in;
+                let now = if same_app { self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}")) } else { "Call read_window to see what is in front now.".into() };
                 failed("window_changed", format!("{why} {now}"))
             }
             Err(why) => Err(why),
         }
     }
 
-    fn after(&mut self) -> String {
-        let before = self.readings.back().map(|r| r.plain.clone());
+    fn after(&mut self, pid: i32) -> String {
+        let before = self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone());
         let since = Instant::now();
         sleep(SETTLE);
         loop {
+            if let Some(other) = front(&self.ignored).filter(|f| f.pid != pid) {
+                let name = app_of(other.pid).map(|(_, name, _)| name).unwrap_or_default();
+                return format!("Another app is in front now: {name:?}. Call read_window if you need to see it, or switch_to to go back.");
+            }
             let (reading, text) = match self.see() {
                 Ok(seen) => seen,
                 Err(e) => return format!("The window cannot be read after it: {}", e.why),
             };
-            let same = before.as_ref() == Some(&reading.plain);
-            if same && since.elapsed() < CHANGE_FOR {
+            let changed = before.as_ref().map_or(Change::Seen, |b| change(b, &reading.nodes, reading.whole));
+            if changed != Change::Seen && since.elapsed() < CHANGE_FOR {
                 sleep(SETTLE);
                 continue;
             }
             self.keep(reading);
-            let what = if same { "Nothing in the window has changed so far. This is how it looks." } else { "This is how the window looks now; if it is still loading, call read_window a little later." };
+            let what = match changed {
+                Change::Seen => "This is how the window looks now; if it is still loading, call read_window a little later.",
+                Change::Nothing => "Nothing in the window has changed so far. This is how it looks.",
+                Change::Unsure => "A part of the window cannot be read, so it is not known whether something changed there. Do not do the same again. This is how it looks.",
+            };
             return format!("{what}\n{text}");
         }
     }
@@ -236,8 +255,7 @@ impl Hands {
         let text = listing(self.last, &nodes, &names);
         let limits = if blind || partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };
         let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{limits}", window.app, window.title);
-        let plain = listing(0, &nodes, &names);
-        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, plain }, out))
+        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial) }, out))
     }
 
     fn keep(&mut self, reading: Reading) {
@@ -247,10 +265,12 @@ impl Hands {
         }
     }
 
-    fn find(&self, app: &str, window: Option<&str>) -> Result<(i32, Option<Element>), Failed> {
+    fn find(&self, app: &str, window: Option<&str>, loosely: bool) -> Result<(i32, Option<Element>), Failed> {
         let (pids, names): (Vec<i32>, Vec<String>) = owners(&self.ignored).into_iter().filter_map(|pid| Some((pid, app_of(pid)?.1))).unzip();
         let pid = match best_match(app, &names) {
             Match::One(n) => pids[n],
+            Match::Like(n) if loosely => pids[n],
+            Match::Like(n) => return failed("app_not_open", format!("No open app has exactly this name. Did you mean {:?}? If so, give that name.", names[n])),
             Match::Many(found) => return failed("several_apps", format!("Several open apps fit this name: {}. Give one of them.", listed(&names, &found))),
             Match::None => return failed("app_not_open", "No open app has this name. Use a name from list_windows, or open_app."),
         };
@@ -261,7 +281,7 @@ impl Hands {
     }
 
     fn close(&self, app: &str, window: Option<&str>) -> Done {
-        let (pid, chosen) = self.find(app, window)?;
+        let (pid, chosen) = self.find(app, window, false)?;
         allowed(pid)?;
         let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
         let window = chosen.or_else(last_used).ok_or_else(|| Failed::new("no_such_window", "This app has no window to close."))?;
@@ -270,18 +290,22 @@ impl Hands {
             return failed("press_refused", "Nothing was closed. The window did not take the press.");
         }
         let gone = wait_until(COME_FORWARD, || window.rect().is_none());
-        Ok(if gone { Did::Said("The window is closed.".into()) } else { Did::Acted("The window is still open. The app may be asking whether to save.") })
+        Ok(if gone { Did::Said("The window is closed.".into()) } else { Did::Acted("The window is still open. The app may be asking whether to save.", pid) })
     }
 
     fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
-        let (pid, chosen) = match self.find(app, window) {
-            Err(Failed { code: "app_not_open", .. }) if window.is_none() => return self.open(app),
+        let (pid, chosen) = match self.find(app, window, false) {
+            Err(Failed { code: "app_not_open", .. }) if window.is_none() && installed_as(app).is_some() => return self.open(app),
+            Err(Failed { code: "app_not_open", .. }) => match self.find(app, window, true) {
+                Err(Failed { code: "app_not_open", .. }) if window.is_none() => return self.open(app),
+                found => found?,
+            },
             found => found?,
         };
         allowed(pid)?;
         bring_forward(pid, chosen.as_ref());
         let there = wait_until(COME_FORWARD, || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
-        if there { Ok(Did::Acted("It is in front now.")) } else { failed("not_in_front", "The window did not come to the front.") }
+        if there { Ok(Did::Acted("It is in front now.", pid)) } else { failed("not_in_front", "The window did not come to the front.") }
     }
 
     fn open(&self, app: &str) -> Done {
@@ -293,8 +317,12 @@ impl Hands {
         if !Command::new("/usr/bin/open").args(["-a", &path]).output().is_ok_and(|o| o.status.success()) {
             return failed("not_opened", "The app did not open.");
         }
-        let there = wait_until(OPEN_FOR, || front(&self.ignored).and_then(|f| app_of(f.pid)).is_some_and(|(_, _, b)| b == bundle));
-        Ok(if there { Did::Acted("The app is open and in front.") } else { Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into()) })
+        let mut pid = None;
+        wait_until(OPEN_FOR, || {
+            pid = front(&self.ignored).map(|f| f.pid).filter(|pid| app_of(*pid).is_some_and(|(_, _, b)| b == bundle));
+            pid.is_some()
+        });
+        Ok(pid.map_or_else(|| Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into()), |pid| Did::Acted("The app is open and in front.", pid)))
     }
 
     fn held(&self, target: &Target) -> Result<Held<'_>, Failed> {
@@ -340,12 +368,12 @@ impl Hands {
         let rect = self.rect(&held)?;
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
         if pressed == Performed::Unsure {
-            return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed."));
+            return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
         }
         if pressed == Performed::Unsupported {
             click(&held, &rect)?;
         }
-        Ok(Did::Acted("Pressed. Look at what changed before you say that it worked."))
+        Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
 
     fn type_text(&self, target: &Target, text: &str, replace: bool) -> Done {
@@ -376,7 +404,7 @@ impl Hands {
         input::type_text(pid, text);
         let first = text.lines().next().unwrap_or_default().trim();
         let there = held.element.text("AXValue").is_some_and(|v| v.contains(first));
-        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }))
+        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }
 
     fn has_focus(&self, held: &Held) -> bool {
@@ -395,6 +423,6 @@ impl Hands {
         let pixels = if direction == Direction::Down { -view } else { view };
         reachable(&held, &rect)?;
         input::wheel(&rect, pixels as i32, pages);
-        Ok(Did::Acted("Scrolled."))
+        Ok(Did::Acted("Scrolled.", held.sight.front.pid))
     }
 }

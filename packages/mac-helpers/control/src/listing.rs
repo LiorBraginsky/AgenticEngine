@@ -4,6 +4,7 @@ use mac_windows::window::Node;
 const MAX_NAME: usize = 100;
 const MAX_VALUE: usize = 200;
 const MAX_CHARS: usize = 12_000;
+const CUT_FROM: usize = 500;
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,13 +87,30 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
 
 pub fn same_name(given: &str, name: &str) -> bool {
     let plain = |text: &str| flat(&text.replace("\\\"", "\"")).trim_matches(['"', '…', ' ']).to_lowercase();
-    let (given, name) = (plain(given), plain(name));
-    given == name && !name.is_empty()
+    let (short, whole) = (plain(given), plain(name));
+    !name.is_empty() && (given == name || (short == whole && !whole.is_empty()))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Change {
+    Seen,
+    Nothing,
+    Unsure,
+}
+
+pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
+    let same = |a: &Node, b: &Node| a.role == b.role && a.label == b.label && a.value == b.value && a.marks == b.marks && a.rect == b.rect;
+    if before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| same(a, b)) {
+        return Change::Seen;
+    }
+    let cut = |text: &str| text.ends_with('…') && text.chars().count() > CUT_FROM;
+    if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Match {
     One(usize),
+    Like(usize),
     Many(Vec<usize>),
     None,
 }
@@ -110,7 +128,7 @@ pub fn best_match(wanted: &str, names: &[String]) -> Match {
     let found: Vec<usize> = names.iter().enumerate().filter(|(_, name)| has_all(name)).map(|(n, _)| n).collect();
     match found[..] {
         [] => Match::None,
-        [n] => Match::One(n),
+        [n] => Match::Like(n),
         _ => Match::Many(found),
     }
 }
@@ -171,13 +189,29 @@ mod tests {
             assert!(!same_name(given, "Send now"), "{given}");
         }
         assert!(!same_name("", ""));
+        assert!(same_name("…", "…") && same_name("\"", "\""));
+        assert!(!same_name("\"", "…"));
+    }
+
+    #[test]
+    fn says_that_nothing_changed_only_when_all_of_it_was_seen() {
+        let before = mail();
+        let mut now = mail();
+        assert_eq!(change(&before, &now, true), Change::Nothing);
+        assert_eq!(change(&before, &now, false), Change::Unsure);
+        now[5].value = "ann@example.com, bob@example.com".into();
+        assert_eq!(change(&before, &now, true), Change::Seen);
+        now[5].value = "Search…".into();
+        assert_eq!(change(&now, &now, true), Change::Nothing);
+        now[5].value = format!("{}…", "word ".repeat(119));
+        assert_eq!(change(&now, &now, true), Change::Unsure);
     }
 
     #[test]
     fn an_app_is_found_by_a_part_of_its_name_only_when_no_other_fits() {
         let apps = ["Safari", "Google Chrome", "Google Drive", "Notes"].map(str::to_string);
         assert_eq!(best_match("safari", &apps), Match::One(0));
-        assert_eq!(best_match("Chrome", &apps), Match::One(1));
+        assert_eq!(best_match("Chrome", &apps), Match::Like(1));
         assert_eq!(best_match("Google", &apps), Match::Many(vec![1, 2]));
         assert_eq!(best_match("Note", &apps), Match::None);
         assert_eq!(best_match(" ", &apps), Match::None);

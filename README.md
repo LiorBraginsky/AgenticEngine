@@ -39,7 +39,7 @@ flowchart LR
 - **The architecture is a test.** Dependencies point one way: apps, domains, kernel, contracts. A [test](packages/e2e/src/arch) fails the build when new code breaks that, and the [map](ARCHITECTURE.md) is generated from the code.
 - **Tested as a user would use it.** End-to-end tests drive the app's real pages in Chromium against a real daemon and a scripted model.
 
-Decisions and their reasons are in the [ADRs](orchestration/docs/adr/README.md). Hard-won lessons are in [GOTCHAS.md](GOTCHAS.md).
+See it step by step in [How Engine works](docs/how-it-works.md). Decisions and their reasons are in the [ADRs](orchestration/docs/adr/README.md). Hard-won lessons are in [GOTCHAS.md](GOTCHAS.md).
 
 ## Run it
 You need a Mac with Apple silicon, [Bun](https://bun.sh) 1.4, Rust, the Xcode command line tools and `uv` for voice.

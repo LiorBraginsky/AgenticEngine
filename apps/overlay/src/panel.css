@@ -194,6 +194,18 @@ body {
 #companion .cp-bubble[data-kind="user"] { color: var(--ds-text-2); }
 #companion .cp-bubble[data-kind="error"] { color: var(--ds-bad); }
 #companion .cp-words { display: block; flex: none; overflow-wrap: anywhere; }
+#companion .cp-bubble[data-kind="muted"] {
+  left: 50%;
+  right: auto;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ds-text-2);
+}
+#companion .cp-bubble[data-kind="muted"] .cp-clip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#companion .cp-bubble[data-kind="muted"] .ds-icon { position: absolute; inset: 0; margin: auto; }
 @media (prefers-reduced-motion: reduce) {
   #companion .cp-orb { transition: none; }
 }

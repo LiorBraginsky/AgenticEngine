@@ -137,3 +137,15 @@ test("the bubble's text can be turned off: words are hidden, a state line still 
   t.v.setState("speaking");
   expect(t.text()).toBe("Two things.");
 });
+
+test("muted is a crossed-out microphone, its word only for screen readers; it goes when the mic is back", () => {
+  const t = mount();
+  t.v.setState("muted");
+  expect(t.bubble.dataset["kind"]).toBe("muted");
+  expect(t.bubble.querySelectorAll("svg")).toHaveLength(1);
+  expect(t.text()).toBe("Muted");
+  t.v.setState("speaking");
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.bubble.dataset["kind"]).toBe("engine");
+  expect(t.bubble.querySelector("svg")).toBeNull();
+});

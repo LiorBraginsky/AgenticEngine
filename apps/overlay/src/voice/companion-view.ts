@@ -1,6 +1,7 @@
 import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
+import { icon } from "../ui/ds.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
@@ -45,6 +46,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   words.className = "cp-words";
   clip.appendChild(words);
   bubble.appendChild(clip);
+  const micOff = icon("micOff", 18);
 
   el.append(orb, bubble);
   host.appendChild(el);
@@ -91,7 +93,9 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     const text = tucked ? "" : bubbleText(state, detail, captions, wordsOn);
     const next = text !== "";
     words.textContent = text;
-    bubble.dataset["kind"] = state === "error" ? "error" : state === "speaking" ? "engine" : "user";
+    bubble.dataset["kind"] = state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
+    if (state === "muted") bubble.appendChild(micOff);
+    else micOff.remove();
     const last = captions.lines.at(-1);
     if (next && last?.live === true) bubble.setAttribute("aria-busy", "true");
     else bubble.removeAttribute("aria-busy");

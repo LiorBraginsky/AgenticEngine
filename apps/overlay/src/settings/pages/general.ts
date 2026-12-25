@@ -11,10 +11,10 @@ export const general: SettingsPage = {
   worksAlone: true,
   cards: (_view, draft, ui, cb) => [shortcutsSection(draft, ui, cb)],
   mount(host, ctx) {
-    const about = panelRoot("about-root", "About");
-    const reset = panelRoot("reset-root", "Reset Engine");
-    host.append(about, reset);
-    background(mountAbout(about, { version: getVersion, openAdvanced: () => ctx.open("advanced") }), "settings");
+    const about = panelRoot("about-root", "This app");
+    const reset = document.createElement("div");
+    host.append(about);
+    background(mountAbout(about, { version: getVersion, openAdvanced: () => ctx.open("advanced"), more: reset }), "settings");
     mountReset(reset, {
       reset: () => invoke<unknown>("reset_engine"),
       clearLocal: () => localStorage.clear(),

@@ -28,9 +28,9 @@ const PROACTIVE: ProactiveStatus = {
   silenced: [{ key: "reminder:plants", label: "Water the plants", why: "never" }],
   checks: [
     { id: "level", state: "clear", label: "Speaking first is allowed" },
-    { id: "quiet", state: "clear", label: "Outside quiet hours" },
-    { id: "muted", state: "blocked", label: "Not muted today" },
-    { id: "place", state: "unknown", label: "Headphones or a private place" },
+    { id: "quiet_hours", state: "clear", label: "Outside quiet hours" },
+    { id: "muted_today", state: "blocked", label: "Not muted for today" },
+    { id: "private_audio", state: "unknown", label: "Headphones on, or this place is marked private" },
   ],
 };
 

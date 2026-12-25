@@ -11,7 +11,7 @@ export interface Setting {
 const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
 
 export const SETTINGS = [
-  { id: "open-engine", name: "Open Engine", page: "general", words: "keyboard shortcut hotkey keys palette command window" },
+  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
   { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
@@ -47,7 +47,7 @@ export const SETTINGS = [
   { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
-  { id: "task-mode", name: "How tasks work", page: "tasks", words: "manual auto bypass ask approve permission alone sandbox" },
+  { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
   { id: "keep-awake", name: "Keep this Mac awake", page: "tasks", words: "sleep power battery plugged" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },

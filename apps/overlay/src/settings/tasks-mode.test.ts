@@ -165,5 +165,10 @@ test("a no to Bypass, or another choice, takes the warning away and saves no Byp
 
 test("the words about the modes name the questions that stay in Bypass", async () => {
   const m = await mounted({ mode: "auto" });
-  expect(describedBy(m.root.querySelector("[role=radiogroup]"))?.textContent).toEndWith("Bypass doesn’t ask, except for tools set to Ask first and requests that came from outside text.");
+  const about = ["manual", "auto", "bypass"].map((mode) => describedBy(m.root.querySelector(`input[value="${mode}"]`))?.textContent);
+  expect(about).toEqual([
+    "Asks before every change and command.",
+    "Works alone in folders you allowed. Can change and delete files there.",
+    "Runs without protection and doesn’t ask, except for tools set to Ask first and requests that came from outside text.",
+  ]);
 });

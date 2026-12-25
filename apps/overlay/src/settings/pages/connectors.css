@@ -12,9 +12,17 @@
 #connectors-root .cx-status, #connectors-root .cx-summary { min-height: 0; margin: 0; padding: 0 0 11px; }
 #connectors-root .cx-status:empty, #connectors-root .cx-summary:empty { display: none; }
 #connectors-root .cx-list { margin: 0; padding: 0; }
-#connectors-root .cx-connector { background: none; border: 0; border-top: 1px solid var(--ds-line); border-radius: 0; margin: 0; padding: 14px 0; }
+#connectors-root .cx-connector { background: none; border: 0; border-top: 1px solid var(--ds-line); border-radius: 0; margin: 0; padding: 0; }
+#connectors-root .cx-connector > .cx-connector-head { flex-wrap: nowrap; gap: var(--ds-space-4); min-height: var(--ds-row-min); padding: 11px 0; }
+#connectors-root .cx-about { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#connectors-root .cx-about > * { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 #connectors-root .cx-name { font-weight: 400; }
-#connectors-root .cx-enable-label { margin-left: auto; gap: 10px; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
+#connectors-root .cx-about > .cx-name { line-height: 1.35; }
+#connectors-root .cx-state { flex: none; background: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
+#connectors-root .cx-state[data-status="error"] { color: var(--ds-bad); }
+#connectors-root .cx-connector .cx-signin { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
+#connectors-root .cx-more { margin-bottom: 14px; padding-left: 20px; }
+#connectors-root .cx-server { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line); }
 #connectors-root .cx-controls { flex-wrap: wrap; margin-top: 10px; }
 #connectors-root .cx-add { display: flex; flex-direction: column; gap: var(--ds-space-7); margin-top: var(--ds-space-7); }
 #connectors-root .cx-add[hidden] { display: none; }
@@ -22,7 +30,7 @@
 #connectors-root .cx-field { margin-bottom: 12px; }
 #connectors-root .cx-field-label { font-size: var(--ds-text-body); color: var(--ds-text); margin-bottom: 6px; }
 #connectors-root .cx-input { width: 100%; }
-#connectors-root .cx-tools { margin-top: 12px; border-top-color: var(--ds-line); }
+#connectors-root .cx-tools { margin: 0; border-top-color: var(--ds-line); }
 #connectors-root .cx-tool { min-height: 44px; border-bottom-color: var(--ds-line); }
 #connectors-root .cx-tool:last-child { border-bottom: 0; }
 #connectors-root .cx-tool-name { font-size: var(--ds-text-ctl); }

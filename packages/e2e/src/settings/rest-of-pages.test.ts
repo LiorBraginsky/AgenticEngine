@@ -1,0 +1,82 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import type { Page } from "playwright-core";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
+import { startFull } from "./full-settings.js";
+
+const T = 60_000;
+let engine: Engine | undefined;
+
+afterEach(async () => {
+  const e = engine;
+  engine = undefined;
+  if (e) {
+    const errors = [...e.pageErrors.values()].flat();
+    await e.stop();
+    expect(errors).toStrictEqual([]);
+  }
+}, CLEANUP_LIMIT_MS);
+afterAll(async () => { await closeBrowser(); });
+
+async function openPage(e: Engine, name: string): Promise<Page> {
+  const s = await e.open("settings", "settings.html");
+  await s.getByText("Engine connected").waitFor();
+  await s.locator("#settings-sidebar").getByRole("button", { name, exact: true }).click();
+  return s;
+}
+
+const focused = (s: Page): Promise<string> => s.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.tagName");
+
+test("the keyboard stays on a connector's switch after Space turns it off", async () => {
+  const e = (engine = await startFull());
+  const notes = { id: "notes", name: "Notes", source: "manual", transport: { type: "http", url: "https://notes.invalid/mcp" }, tools: [] };
+  await e.context.route((u) => u.pathname === "/connectors/notes", (route) => route.fulfill({ json: { connector: { ...notes, enabled: false, status: "disabled" } } }));
+  const s = await openPage(e, "Connectors");
+  await s.getByRole("button", { name: "Open Notes" }).press("Enter");
+  await s.getByRole("switch", { name: "Enabled: Notes" }).press("Space");
+  await s.locator('[data-id="notes"]').getByText("Disabled", { exact: true }).waitFor();
+  expect(await focused(s)).toBe("Enabled: Notes");
+  expect(await s.getByRole("switch", { name: "Enabled: Notes" }).isChecked()).toBe(false);
+}, T);
+
+test("See why shows the checks and stays open, with the keyboard on it, when another setting changes", async () => {
+  const e = (engine = await startFull());
+  const s = await openPage(e, "Tasks");
+  await s.getByText("Right now Engine stays quiet").waitFor();
+  await s.getByText("You muted it for today.").waitFor();
+  const check = s.getByText("Not muted for today");
+  expect(await check.isVisible()).toBe(false);
+  await s.getByRole("button", { name: "See why" }).press("Enter");
+  expect(await check.isVisible()).toBe(true);
+  await s.locator('input[name="private-place"]').evaluate((n) => (n as unknown as { click(): void }).click());
+  await s.getByText("Saved", { exact: true }).waitFor();
+  expect(await check.isVisible()).toBe(true);
+  expect(await s.evaluate("document.activeElement.textContent")).toBe("See why");
+}, T);
+
+test("both shortcuts are recorded from the big keys, and a taken one is said under them", async () => {
+  const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
+  e.handlers.set("apply_hotkeys", () => ({ voice: { accelerator: "Alt+J", problem: "taken" } }));
+  const s = await openPage(e, "General");
+  for (const [name, keys, shown] of [["Type to Engine", "Alt+KeyK", "⌥K"], ["Talk to Engine", "Alt+KeyJ", "⌥J"]] as const) {
+    await s.getByRole("button", { name: `${name}: change shortcut` }).click();
+    await s.keyboard.press(keys);
+    await s.getByRole("button", { name: `${name}: change shortcut, now ${shown}` }).waitFor();
+  }
+  await s.locator('[data-setting="talk-to-engine"]').getByText("⌥J is used by another app or by macOS. Pick another.").waitFor();
+  await waitFor("both saved", async () => (await s.getByText("Saved", { exact: true }).count()) > 0 || undefined);
+}, T);
+
+test("the pages fit a small window: nothing is wider than the page", async () => {
+  const e = (engine = await startFull());
+  const s = await openPage(e, "General");
+  for (const [width, height] of [[720, 520], [640, 480]] as const) {
+    await s.setViewportSize({ width, height });
+    for (const page of ["Connectors", "Memory", "Tasks", "Usage", "General"]) {
+      await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
+      if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
+      expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
+    }
+    await s.locator('[data-setting="advanced"]').getByRole("button").click();
+    expect({ page: "Advanced", width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page: "Advanced", width, over: 0 });
+  }
+}, T);

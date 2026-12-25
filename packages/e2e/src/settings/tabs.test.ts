@@ -78,7 +78,8 @@ test("every control on every Settings page has a name tied to it", async () => {
   };
   for (const id of PAGE_IDS) {
     await show(s, id);
-    if (id === "connectors") await s.locator(".cx-enable").waitFor();
+    if (id === "connectors") await s.getByRole("button", { name: "Open Notes" }).click();
+    if (id === "advanced") await s.getByRole("button", { name: "Edit: studio" }).click();
     await check(id);
     if (id !== "models") continue;
     await s.getByRole("button", { name: "Connect another service" }).click();
@@ -120,7 +121,7 @@ test("every control in Settings belongs to a setting the search knows, and every
     expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: SETTINGS.filter((x) => x.page === page).map((x) => x.id).toSorted() });
   }
   await show(s, "connectors");
-  await s.getByRole("button", { name: "+ Add connector" }).click();
+  await s.getByRole("button", { name: "Add a connector" }).click();
   await show(s, "models");
   await s.getByRole("button", { name: "Connect another service" }).click();
   await s.locator('[data-choice="custom"]').click();

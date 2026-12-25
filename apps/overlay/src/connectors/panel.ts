@@ -2,36 +2,18 @@ import {
   listConnectors, addConnector, updateConnector, deleteConnector, previewClaudeDesktopImport,
   confirmClaudeDesktopImport, startOAuth, openLink, checkConnector, describeFailure, isHttpUrl, listCatalog, addFromCatalog,
   type ApiResult, type CatalogAddRequest, type CatalogEntryView, type ConnectorPatch, type ConnectorsApiDeps,
-  type ConnectorView, type ImportCandidate, type Policy, type TransportView,
+  type ConnectorView, type ImportCandidate,
 } from "./connectors-api.js";
 import { background } from "../lifecycle/background.js";
+import { connectorRow, h, transportSummary } from "./connector-row.js";
+import { keepFocus } from "./keep-focus.js";
 import { setting } from "../settings/dom.js";
+import { nameOf } from "../settings/index-of-settings.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
   now?: () => number;
   scheduleSettle?: (fn: () => void) => () => void;
-}
-
-export const ERROR_HINTS: Record<string, string> = {
-  not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
-  missing_secret: "A key or token for this connector is missing. Remove it and add it again with the key.",
-  auth: "Sign in to connect your account.",
-  key_rejected: "The server refused the key or token. Remove this connector and add it again with a new token.",
-  timeout: "The server did not answer in time. Check again; if it keeps happening, the server may be down.",
-  network: "The server could not be reached. Check your internet connection and the server address.",
-  closed: "The server stopped after connecting. Check again to restart it.",
-  server: "The server reported an error. Check again, or remove and re-add it.",
-};
-
-export function describeChecked(checkedAt: number, now: number): string {
-  const s = Math.max(0, Math.round((now - checkedAt) / 1000));
-  if (s < 60) return "checked just now";
-  const m = Math.round(s / 60);
-  if (m < 60) return `checked ${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 48) return `checked ${h} h ago`;
-  return `checked ${Math.round(h / 24)} d ago`;
 }
 
 export function summarize(connectors: ConnectorView[]): string {
@@ -53,24 +35,6 @@ const MAX_SETTLE_RELISTS = 10;
 export interface ConnectorsPanel {
   refresh(): Promise<void>;
   destroy(): void;
-}
-
-const CHOICE_LABELS: Record<Policy | "default", string> = { default: "Default", auto: "Auto", ask: "Ask first", off: "Off" };
-const PLAIN_SIGN_IN = "sign-in required";
-const STATUS_LABELS: Record<ConnectorView["status"], string> = {
-  disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
-  error: "Error", needs_auth: "Needs sign-in",
-};
-
-export function transportSummary(t: TransportView): string {
-  return t.type === "http" ? t.url : [t.command, ...t.args].join(" ");
-}
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className !== undefined) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 function labelled(labelText: string, control: HTMLElement): HTMLLabelElement {
@@ -97,6 +61,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let settleCount = 0;
   let destroyed = false;
   let shown: ConnectorView[] = [];
+  const opened = new Set<string>();
 
   const catalogSection = h("section", "cx-section cx-catalog");
   catalogSection.appendChild(h("h2", undefined, "Catalog"));
@@ -146,13 +111,13 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   const addArea = setting("add-connector", h("div", "cx-add"));
   addArea.hidden = true;
   addArea.append(catalogSection, importSection, urlForm, localForm);
-  const addBtn = setting("add-connector", h("button", "cx-btn cx-add-toggle", "+ Add connector"));
+  const addBtn = setting("add-connector", h("button", "cx-btn cx-add-toggle", nameOf("add-connector")));
   addBtn.type = "button";
   addBtn.setAttribute("aria-expanded", "false");
   addBtn.addEventListener("click", () => {
     addArea.hidden = !addArea.hidden;
     addBtn.setAttribute("aria-expanded", String(!addArea.hidden));
-    addBtn.textContent = addArea.hidden ? "+ Add connector" : "Done adding";
+    addBtn.textContent = addArea.hidden ? nameOf("add-connector") : "Done";
   });
   const head = h("div", "cx-head");
   head.append(heading, addBtn);
@@ -163,6 +128,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     status.textContent = text;
     status.dataset.kind = kind;
   };
+
+  const focus = keepFocus(list, addBtn);
 
   let listSeq = 0;
   async function reload(): Promise<boolean> {
@@ -211,7 +178,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
     if (row === undefined) return;
-    row.replaceWith(renderConnector(v));
+    focus.redraw(() => row.replaceWith(renderConnector(v)));
     shown = shown.map((x) => (x.id === v.id ? v : x));
     settleCount = 0;
     afterRender();
@@ -230,7 +197,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   function renderList(connectors: ConnectorView[]): void {
     if (destroyed) return;
     shown = connectors;
-    list.replaceChildren(...connectors.map(renderConnector));
+    focus.redraw(() => list.replaceChildren(...connectors.map(renderConnector)));
     afterRender();
   }
 
@@ -267,99 +234,16 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   function renderConnector(c: ConnectorView): HTMLLIElement {
-    const li = h("li", "cx-connector");
-    li.dataset.id = c.id;
-
-    const head = h("div", "cx-connector-head");
-    head.appendChild(h("strong", "cx-name", c.name));
-    const badge = h("span", "cx-badge cx-state", STATUS_LABELS[c.status]);
-    badge.dataset.status = c.status;
-    head.appendChild(badge);
-    if (c.source === "claude-desktop") head.appendChild(h("span", "cx-badge cx-source", "from Claude Desktop"));
-    li.appendChild(head);
-
-    li.appendChild(h("div", "cx-transport", transportSummary(c.transport)));
-    const plainSignIn = c.status === "needs_auth" && c.error === PLAIN_SIGN_IN;
-    if (c.error !== undefined && c.error.length > 0 && !plainSignIn) li.appendChild(h("div", "cx-error", c.error));
-    const kind = c.error_kind ?? (c.status === "needs_auth" ? "auth" : "server");
-    const hint = c.status === "error" || c.status === "needs_auth" ? (Object.hasOwn(ERROR_HINTS, kind) ? ERROR_HINTS[kind] : ERROR_HINTS["server"]) : undefined;
-    if (hint !== undefined) li.appendChild(h("div", "cx-hint", hint));
-    if (c.enabled && c.checked_at !== undefined) li.appendChild(h("div", "cx-checked", describeChecked(c.checked_at, now())));
-
-    const controls = h("div", "cx-controls");
-    const enable = h("input", "cx-enable ds-switch");
-    enable.type = "checkbox";
-    enable.setAttribute("role", "switch");
-    enable.checked = c.enabled;
-    enable.addEventListener("change", () => {
-      enable.disabled = true;
-      background(patchConnector(c, { enabled: enable.checked }), "connectors/panel");
+    return connectorRow(c, {
+      now: now(),
+      open: opened.has(c.id),
+      ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
+      onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
+      patch: (patch) => background(patchConnector(c, patch), "connectors/panel"),
+      signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
+      check: (btn) => background(checkAgain(c, btn), "connectors/panel"),
+      remove: () => background(mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`), "connectors/panel"),
     });
-    const enableLabel = h("label", "cx-enable-label");
-    enableLabel.append(h("span", undefined, "Enabled"), enable);
-    head.appendChild(enableLabel);
-
-    if (c.status === "needs_auth") {
-      const signIn = h("button", "cx-btn cx-signin", "Sign in");
-      signIn.type = "button";
-      signIn.addEventListener("click", () => { background(startSignIn(c.id, c.name, signIn), "connectors/panel"); });
-      controls.appendChild(signIn);
-    }
-
-    if (c.enabled && c.status !== "connecting") {
-      const checkBtn = h("button", "cx-btn cx-check", c.status === "ready" ? "Check" : "Check again");
-      checkBtn.type = "button";
-      checkBtn.addEventListener("click", () => { background(checkAgain(c, checkBtn), "connectors/panel"); });
-      controls.appendChild(checkBtn);
-    }
-
-    const del = h("button", "cx-btn cx-delete", "Delete");
-    del.type = "button";
-    let armed = false;
-    del.addEventListener("click", () => {
-      if (!armed) {
-        armed = true;
-        del.textContent = "Confirm delete";
-        del.classList.add("armed");
-        return;
-      }
-      del.disabled = true;
-      background(mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`), "connectors/panel");
-    });
-    controls.appendChild(del);
-    li.appendChild(controls);
-
-    if (c.tools.length > 0) {
-      const tools = setting("connector-tools", h("ul", "cx-tools"));
-      for (const t of c.tools) {
-        const row = h("li", "cx-tool");
-        row.dataset.tool = t.name;
-        const name = h("span", "cx-tool-name", t.title ?? t.name);
-        if (t.description !== undefined) name.title = t.description;
-        row.appendChild(name);
-        if (t.read_only) row.appendChild(h("span", "cx-badge cx-readonly", "read-only"));
-        if (t.has_app) row.appendChild(h("span", "cx-badge cx-hasapp", "app"));
-        const select = h("select", "cx-policy");
-        select.setAttribute("aria-label", `Permission for ${t.title ?? t.name}`);
-        const chosen = c.default_tools?.includes(t.name) ? "default" : t.policy;
-        for (const p of ["default", "auto", "ask", "off"] as const) {
-          const opt = h("option", undefined, CHOICE_LABELS[p]);
-          opt.value = p;
-          select.appendChild(opt);
-        }
-        select.value = chosen;
-        select.addEventListener("change", () => {
-          const value = select.value;
-          if (value !== "default" && value !== "auto" && value !== "ask" && value !== "off") return;
-          select.disabled = true;
-          background(patchConnector(c, value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } }), "connectors/panel");
-        });
-        row.appendChild(select);
-        tools.appendChild(row);
-      }
-      li.appendChild(tools);
-    }
-    return li;
   }
 
   let catalogOpen = false;
@@ -574,7 +458,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { destroyed = true; cancelSettle?.(); cancelSettle = undefined; root.remove(); },
+    destroy: () => { destroyed = true; focus.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }
 

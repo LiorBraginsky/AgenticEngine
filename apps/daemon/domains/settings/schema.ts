@@ -21,6 +21,7 @@ import {
   type VoiceLanguage,
   type WindowKind,
 } from "./catalog.js";
+import { dropBadVoiceFields, VoiceFields } from "./voice-fields.js";
 
 export const SETTINGS_VERSION = 1;
 
@@ -191,6 +192,7 @@ export const EngineSettingsSchema = z
         stt: voiceId("stt").default(DEFAULT_STT),
         tts: TtsVoices,
         replyLanguage: z.enum(REPLY_LANGUAGES).default("auto"),
+        ...VoiceFields,
       })
       .default({}),
     presence: z
@@ -311,6 +313,10 @@ export function neverRemembers(file: unknown): boolean {
 }
 
 export type SettingsParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[] };
+
+export function parseSettingsFile(file: unknown): SettingsParse {
+  return parseSettings(dropBadVoiceFields(file));
+}
 
 export function parseSettings(input: unknown): SettingsParse {
   const r = EngineSettingsSchema.safeParse(input);

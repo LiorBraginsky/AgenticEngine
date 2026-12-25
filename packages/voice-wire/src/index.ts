@@ -47,10 +47,24 @@ export const TurnLink = z.object({
 });
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
 
+const Count = z.number().int().min(0).max(86_400_000);
+export const PlaybackReport = z.object({
+  type: z.literal("playback_report"),
+  played_ms: Count,
+  gaps: Count,
+  gap_ms: Count,
+  stalls: Count,
+  stall_ms: Count,
+  page_late_ms: Count,
+  sample_rate: Count,
+  mic: z.boolean(),
+});
+export type PlaybackReport = z.infer<typeof PlaybackReport>;
+
 export const VoiceTarget = z.object({ type: z.literal("voice_target"), target: z.enum(["engine", "claude_code"]) });
 export type VoiceTargetName = z.infer<typeof VoiceTarget>["target"];
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, VoiceTarget]);
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, PlaybackReport, VoiceTarget]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const VoiceStateMsg = z.object({

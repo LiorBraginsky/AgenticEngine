@@ -3,6 +3,7 @@ export type TraceEntry =
   | { kind: "answered"; agent: string; model: string | null; ok: boolean; ms: number; calls?: number; error?: string }
   | { kind: "routed"; to: "claude-code" }
   | { kind: "spoke"; tts: string; lang: string; fallback?: string }
+  | { kind: "played"; ms: number; gaps: number; gapMs: number; stalls: number; stallMs: number; pageLateMs: number; sampleRate: number; mic: boolean }
   | { kind: "voice-warning"; message: string };
 
 export interface TraceSink {

@@ -72,9 +72,9 @@ test("counters taken in the middle cover what has played; the rest goes to the n
   t.pass(SAMPLE_MS, SAMPLE_MS - 100);
   expect(t.meter.take(4000)).toMatchObject({ played_ms: 1000, stalls: 1 });
   expect(t.sampling()).toBe(true);
+  t.pass(1000, 0);
   t.pass(SAMPLE_MS);
-  t.pass(SAMPLE_MS);
-  expect(t.meter.take()).toMatchObject({ played_ms: 4000, stalls: 0 });
+  expect(t.meter.take()).toMatchObject({ played_ms: 4000, stalls: 1, stall_ms: 1000 });
 });
 
 test("counters are given once, and sampling stops with them", () => {

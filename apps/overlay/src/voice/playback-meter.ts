@@ -18,6 +18,7 @@ export class PlaybackMeter {
   private lag = 0;
   private sampledAt = 0;
   private silentAt: number | undefined;
+  private started = false;
 
   constructor(private readonly clock: MeterClock) {}
 
@@ -55,8 +56,9 @@ export class PlaybackMeter {
 
   private begin(queuedMs: number, sampleRate: number): void {
     this.counted = { played_ms: queuedMs, gaps: 0, gap_ms: 0, stalls: 0, stall_ms: 0, page_late_ms: 0, sample_rate: sampleRate };
-    this.silentAt = this.clock.audio();
-    this.lag = this.clock.wall() - this.silentAt;
+    const audio = this.clock.audio();
+    if (!this.started) this.silentAt ??= audio;
+    this.lag = this.clock.wall() - audio;
     this.sampledAt = this.clock.wall();
     this.stopSampling = this.clock.repeat(() => this.sample(), SAMPLE_MS);
   }
@@ -69,8 +71,8 @@ export class PlaybackMeter {
     this.sampledAt = wall;
     const audio = this.clock.audio();
     const lag = wall - audio;
-    if (this.silentAt !== undefined) {
-      if (audio > this.silentAt) this.silentAt = undefined;
+    if (!this.started) {
+      this.started = this.silentAt !== undefined && audio > this.silentAt;
       this.lag = lag;
       return;
     }

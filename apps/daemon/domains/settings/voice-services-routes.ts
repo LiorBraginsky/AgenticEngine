@@ -1,10 +1,14 @@
 import type { VoiceSampleReply, VoiceServiceView, VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { HttpSurfaceBinding } from "@agentic/kernel";
+import type { ApiKeyName } from "../secrets/index.js";
 
 export interface VoiceServices {
   list(): VoiceServiceView[];
   voices(service: string, q: string, cursor: string | undefined): Promise<VoiceServiceVoicesReply>;
   sample(service: string, voice: string): Promise<VoiceSampleReply>;
+  keyName(provider: string): ApiKeyName | undefined;
+  hearing(): { label: string } | undefined;
+  speaking(): { label: string } | undefined;
 }
 
 export interface VoiceServicesDeps {

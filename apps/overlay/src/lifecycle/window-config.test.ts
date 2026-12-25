@@ -83,3 +83,17 @@ test("Settings and Memory are ordinary windows: they stay on their Space and are
     expect(byLabel(label)?.visibleOnAllWorkspaces).toBeUndefined();
   }
 });
+
+test("everything the Mac shows about the app calls it Engine: windows, the microphone question, the menu bar tooltips", () => {
+  const overlay = join(import.meta.dir, "../..");
+  const read = (path: string): string => readFileSync(join(overlay, path), "utf8");
+  expect(byLabel("memory")?.title).toBe("Engine \u2014 Memory");
+  expect(byLabel("settings")?.title).toBe("Engine \u2014 Settings");
+  for (const [page, title] of [["memory.html", "Engine — Memory"], ["settings.html", "Engine — Settings"]] as const) {
+    expect(/<title>([^<]*)<\/title>/.exec(read(page))?.[1]).toBe(title);
+  }
+  expect(read("src-tauri/Info.plist")).toContain("<string>Engine listens only while voice is on");
+  const shown = ["src-tauri/tauri*.json", "src-tauri/Info.plist", "src-tauri/src/**/*.rs", "*.html"].flatMap((glob) => [...new Bun.Glob(glob).scanSync({ cwd: overlay })]);
+  expect(shown).toEqual(expect.arrayContaining(["src-tauri/tauri.conf.json", "src-tauri/Info.plist", "src-tauri/src/lib.rs", "settings.html"]));
+  expect(shown.filter((path) => /agentic ?engine/i.test(read(path)))).toEqual([]);
+});

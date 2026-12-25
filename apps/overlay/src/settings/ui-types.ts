@@ -1,5 +1,5 @@
 import type { ProactiveStatus } from "../proactive/api.js";
-import type { EngineSettings, HotkeyId } from "./types.js";
+import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
 
@@ -10,7 +10,12 @@ export interface UiState {
   issues: string[];
   toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean } | null;
   keyNotes: Record<string, string>;
+  keyEntry?: { name: string; input: HTMLInputElement } | undefined;
   hotkeyNotes: Partial<Record<HotkeyId, string>>;
+}
+
+export interface VoicePages {
+  show(part: "main" | "library", view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
 }
 
 export interface Callbacks {
@@ -20,7 +25,7 @@ export interface Callbacks {
   copy(text: string): void;
   storeKey(name: string, provider: string, value: string): void;
   proactive?: ProactiveSettingsCallbacks;
-  voiceFallback?(lang: string): HTMLElement;
+  voice?: VoicePages;
 }
 
 export interface ProactiveSettingsApi {

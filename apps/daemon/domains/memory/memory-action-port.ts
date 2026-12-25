@@ -5,6 +5,7 @@ import { normalizeFactText } from "./normalize-fact-text.js";
 import { applyFactOp } from "./apply-fact-op.js";
 import { parsePeriod } from "./calendar.js";
 import { searchPeriod, type DatedSources } from "./dated-search.js";
+import { REDACTION_MARKER } from "./schema.js";
 import { capped } from "./action-records.js";
 import { localDate } from "./local-day.js";
 
@@ -33,7 +34,7 @@ export interface SearchHit {
 export type MemoryActionResult =
   | { ok: true; action: "forget" | "remember" | "reassert"; factId?: string; message: string }
   | { ok: true; action: "search"; results: SearchHit[] }
-  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "not_asked"; message: string };
+  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "switched_off"; message: string };
 
 type WriteActionResult = Exclude<MemoryActionResult, { action: "search" }>;
 
@@ -93,15 +94,14 @@ export class MemoryActionPort {
       }));
   }
 
-  refuseUnasked(ctx: MemoryActionTurnContext): MemoryActionResult {
+  refuseSwitchedOff(ctx: MemoryActionTurnContext): MemoryActionResult {
     return this.allOrNothing("rejected_by_scan", () =>
       this.audit(ctx, "remember", "", {
         ok: false,
-        code: "not_asked",
+        code: "switched_off",
         message:
-          "NOT saved. The user turned automatic memory off, so a fact is saved only with their own words that ask for it. " +
-          "If they did ask, in their latest message or the one before, call this again and copy only the asking words, exactly as written, into `request`; if that fails too, tell them it was not saved. " +
-          "If they only mentioned it, just answer their message and say nothing about saving or remembering.",
+          "NOT saved. The user turned remembering facts off in Settings, so nothing is saved, also when they ask for it. Do not try again. " +
+          "If they asked, say that remembering facts is off and that they can turn it on in Settings, on the Memory page. If they only mentioned it, just answer their message and say nothing about remembering.",
       }));
   }
 
@@ -129,7 +129,7 @@ export class MemoryActionPort {
 
   private forgetInTransaction(ctx: MemoryActionTurnContext, input: MemoryForgetInput): MemoryActionResult {
     if (ctx.actionsUsed >= MEMORY_ACTIONS_MAX_PER_TURN) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "cap_exceeded",
         message: "Memory action limit reached for this turn.",
@@ -139,7 +139,7 @@ export class MemoryActionPort {
 
     const factId = ctx.ordinalMap.get(input.ordinal);
     if (factId === undefined) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "not_in_view",
         message: "That fact isn't in this turn's view — I can't target it here. Use the Memory window.",
@@ -148,7 +148,7 @@ export class MemoryActionPort {
 
     const row = this.store.readFactById(factId);
     if (row === null) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact no longer exists — it may already have been changed or removed.",
@@ -156,7 +156,7 @@ export class MemoryActionPort {
     }
 
     if (normalizeExpectedText(input.expected_text) !== normalizeFactText(row.fact)) {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact has changed since I last saw it — I won't forget it based on stale text.",
@@ -164,35 +164,24 @@ export class MemoryActionPort {
     }
 
     if (row.authored_by === "human") {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "refused_human_fact",
         message: "That's a fact you pinned — only you can remove it, via the Memory window.",
       });
     }
 
-    const canonical = this.store.readCanonicalForFact(factId);
-
     this.gate.forgetFactById(factId, { actor: "agent", authored_by: "machine" }, input.reason);
 
     if (this.store.readFactById(factId) !== null) {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact couldn't be forgotten — it may have changed.",
       });
     }
 
-    this.store.recordForgottenFact({
-      raw_text: row.fact,
-      canonical,
-      provenance: row.provenance,
-      actor: "agent",
-      authored_by: "machine",
-      reason: input.reason,
-    });
-
-    return this.audit(ctx, "forget", row.fact, {
+    return this.audit(ctx, "forget", "", {
       ok: true,
       action: "forget",
       factId,
@@ -370,7 +359,7 @@ export class MemoryActionPort {
       thread_id: ctx.threadId,
       action,
       outcome: result.ok ? "applied" : `refused-${result.code}`,
-      fact_text: factText,
+      fact_text: action === "forget" && result.ok ? REDACTION_MARKER : factText,
       actor: "agent",
     });
     return result;

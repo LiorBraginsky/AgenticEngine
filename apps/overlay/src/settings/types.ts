@@ -1,12 +1,13 @@
 import type { HotkeyId, Role, UsageMode } from "@agentic/contracts";
 
-export { USAGE_MODES, VOICE_LANGUAGES } from "@agentic/contracts";
+export { SPEECH_SPEEDS, USAGE_MODES, VOICE_LANGUAGES } from "@agentic/contracts";
 export type {
   AgentChoice,
   EndpointProfile,
   EngineSettings,
   HotkeyId,
   KeyState,
+  KeyStatus,
   MemorySwitches,
   LocalServerEntry,
   ModelState,
@@ -16,6 +17,7 @@ export type {
   ReplyLanguage,
   Role,
   SettingsView,
+  SpeechSpeed,
   UsageMode,
   VoiceLanguage,
   VoiceModel,

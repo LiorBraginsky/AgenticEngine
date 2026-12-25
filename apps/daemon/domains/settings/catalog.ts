@@ -1,7 +1,7 @@
-import { VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
-import { MODEL_SERVER_URL } from "../models/index.js";
+import { addedLanguages, DEFAULT_STT, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, voiceMode, type VoiceChoices, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
+import { MODEL_SERVER_URL, SPEECH_ADAPTERS } from "../models/index.js";
 
-export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
+export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, SPEECH_SPEEDS, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
 export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel, WindowKind } from "@agentic/contracts";
 
 export function voiceModel(id: string): VoiceModel | undefined {
@@ -31,6 +31,31 @@ export interface TtsChoice {
 export function resolveTts(t: TtsChoice): Record<VoiceLanguage, string> {
   const speaks = (id: string, l: VoiceLanguage): boolean => voiceModel(id)?.languages.includes(l) ?? false;
   return Object.fromEntries(VOICE_LANGUAGES.map((l) => [l, t.languages[l] ?? (speaks(t.default, l) ? t.default : defaultTts())])) as Record<VoiceLanguage, string>;
+}
+
+export interface VoicePlan {
+  stt: string;
+  tts: Record<VoiceLanguage, string>;
+  listen: Partial<Record<VoiceLanguage, string>>;
+}
+
+export function usesCloud(voice: VoiceChoices, part: "hear" | "speak"): boolean {
+  const { mode, cloud } = voice;
+  const service = cloud?.[part]?.service;
+  return mode === "cloud" && service !== undefined && cloud?.services.includes(service) === true && SPEECH_ADAPTERS.some((a) => a.id === service && a[part] !== undefined);
+}
+
+export function voicePlan(voice: VoiceChoices): VoicePlan {
+  const added = addedLanguages(voice);
+  if (voiceMode(voice) === "easy") {
+    const languages = Object.fromEntries(added.map((l) => [l, recommendedVoice(l)]));
+    return { stt: DEFAULT_STT, tts: resolveTts({ default: voice.tts.default, languages }), listen: {} };
+  }
+  const listen = Object.fromEntries(added.flatMap((l) => {
+    const model = voice.listen?.[l];
+    return model === undefined || model === voice.stt ? [] : [[l, model]];
+  }));
+  return { stt: voice.stt, tts: resolveTts(voice.tts), listen };
 }
 
 export type ConnectionKind = "api-key" | "local" | "sign-in";

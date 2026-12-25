@@ -30,7 +30,6 @@ export interface TaskRunnerOptions {
   planConsent?: () => string | undefined;
   onChange?: (task: Task) => void;
   onEnd?: (taskId: string) => void;
-  onWork?: (working: boolean) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -47,11 +46,11 @@ export class TaskRunner {
   private readonly log: RunLog;
   private readonly runs = new Map<string, Run>();
   private readonly pauses = new Map<string, { by: TaskPause; count: number; name?: string | undefined }>();
+  private readonly naps = new Map<string, AbortController>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly gaveUpTool = new Set<string>();
   private closed = false;
-  private working = false;
 
   constructor(private readonly opts: TaskRunnerOptions) {
     this.log = new RunLog(opts.store, opts.gate);
@@ -88,7 +87,6 @@ export class TaskRunner {
       this.cancel(taskId);
       this.opts.onEnd?.(taskId);
     }
-    this.tellWork();
     return stopped;
   }
 
@@ -103,7 +101,11 @@ export class TaskRunner {
 
   message(taskId: string, said: StepText, afterCard = false): boolean {
     const added = this.log.message(taskId, said, this.now(), afterCard);
-    if (added) this.wake(taskId);
+    if (added) {
+      if (!afterCard) this.pauses.delete(taskId);
+      this.wake(taskId);
+      this.naps.get(taskId)?.abort();
+    }
     return added;
   }
 
@@ -119,7 +121,6 @@ export class TaskRunner {
     this.closed = true;
     const runs = [...this.runs.values()];
     for (const run of runs) run.abort.abort();
-    this.tellWork();
     await Promise.all(runs.map((run) => run.ended));
   }
 
@@ -134,7 +135,6 @@ export class TaskRunner {
     const before = this.runs.get(taskId)?.ended ?? Promise.resolve();
     const run: Run = { abort: new AbortController(), again: false, ended: Promise.resolve() };
     this.runs.set(taskId, run);
-    this.tellWork();
     run.ended = before.then(() => this.drive(taskId, run));
   }
 
@@ -143,33 +143,53 @@ export class TaskRunner {
     try {
       do {
         run.again = false;
-        while (!signal.aborted && (await this.advance(taskId, signal)));
+        try {
+          while (!signal.aborted && (await this.advance(taskId, signal)));
+        } catch (err) {
+          console.error(`[tasks] a task stopped on an unexpected error: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+          await this.failAfterCrash(taskId, run);
+        }
       } while (run.again && !signal.aborted);
-    } catch (err) {
-      console.error(`[tasks] a task stopped on an unexpected error: ${err instanceof Error ? err.name : "non-Error thrown"}`);
-      if (!signal.aborted) this.failAfterCrash(taskId);
     } finally {
       if (this.runs.get(taskId) === run) this.runs.delete(taskId);
-      this.tellWork();
     }
   }
 
-  private tellWork(): void {
-    const working = [...this.runs.values()].some((run) => !run.abort.signal.aborted);
-    if (working === this.working) return;
-    this.working = working;
-    try {
-      this.opts.onWork?.(working);
-    } catch (err) {
-      console.error(`[tasks] the news about work was not taken: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+  private async failAfterCrash(taskId: string, run: Run): Promise<void> {
+    const { signal } = run.abort;
+    run.again = false;
+    for (let tries = 0; !signal.aborted && !run.again; tries++) {
+      if (this.savedCrash(taskId)) return this.tellCrash(taskId);
+      await this.rest(taskId, RETRY_MS[tries] ?? LONGEST_NAP_MS, signal);
     }
   }
 
-  private failAfterCrash(taskId: string): void {
+  private savedCrash(taskId: string): boolean {
     try {
-      this.fail(taskId, "crashing");
+      this.log.fail(taskId, "crashing", this.now());
+      this.pauses.delete(taskId);
+      return true;
     } catch (err) {
       console.error(`[tasks] the failure could not be saved: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+      return false;
+    }
+  }
+
+  private tellCrash(taskId: string): void {
+    try {
+      this.tell(taskId);
+    } catch (err) {
+      console.error(`[tasks] the news about a failure was not taken: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+    }
+  }
+
+  private async rest(taskId: string, ms: number, signal: AbortSignal): Promise<void> {
+    const woken = new AbortController();
+    this.naps.set(taskId, woken);
+    try {
+      await this.nap(Math.min(ms, LONGEST_NAP_MS), AbortSignal.any([signal, woken.signal]));
+    } finally {
+      this.naps.delete(taskId);
     }
   }
 
@@ -179,7 +199,7 @@ export class TaskRunner {
     const step = this.log.openStep(taskId);
     const wait = step === undefined || step.kind === "tool" ? (task.retryAt ?? 0) - this.now() : 0;
     if (wait > 0) {
-      await this.nap(Math.min(wait, LONGEST_NAP_MS), signal);
+      await this.rest(taskId, wait, signal);
       return true;
     }
     const plan = this.planOf(task);

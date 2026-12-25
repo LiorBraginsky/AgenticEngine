@@ -63,7 +63,7 @@ fn set_pill_mode(window: tauri::Window, state: tauri::State<'_, PillMode>, on: b
 #[tauri::command]
 fn set_window_bare(window: tauri::Window, bare: bool) -> Result<(), String> {
     use tauri::window::{Effect, EffectState, EffectsBuilder};
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "widget") {
         return Err("not allowed".into());
     }
     let effects = if bare {
@@ -166,8 +166,8 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
         return;
     };
     let (glyph, tip) = match status {
-        "connected" => ("●", "AgenticEngine — connected"),
-        _ => ("○", "AgenticEngine — daemon unreachable"),
+        "connected" => ("●", "Engine — connected"),
+        _ => ("○", "Engine — daemon unreachable"),
     };
     let _ = tray.set_title(Some(glyph));
     let _ = tray.set_tooltip(Some(tip));
@@ -404,7 +404,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("AgenticEngine — connecting…")
+                .tooltip("Engine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id.as_ref() {

@@ -1,0 +1,36 @@
+import type { SpeechCues } from "./speech-cues.js";
+import type { SpeechSpeed } from "@agentic/contracts";
+import type { TraceSink } from "@agentic/kernel";
+import type { ReplyLang, ServerMessage } from "@agentic/voice-wire";
+import type { ReplyTap } from "./reply-tap.js";
+import type { LoadConfig, VoiceWorker } from "./worker-host.js";
+
+export interface VoiceSettings extends LoadConfig {
+  replyLang: ReplyLang;
+  speed?: SpeechSpeed;
+}
+
+export interface VoiceSessionDeps {
+  send(msg: ServerMessage): void;
+  sendAudio(pcm: Uint8Array): void;
+  acquireWorker(): VoiceWorker;
+  settings(): VoiceSettings;
+  now?: () => number;
+  bargeIn?: boolean;
+  newId?: () => string;
+  replies?: ReplyTap;
+  interim?: boolean;
+  bridge?: BridgeLink;
+  trace?: TraceSink;
+  fallbackFor?: (lang: string, model: string) => string | undefined;
+  onLinked?: (clientSessionId: string) => void;
+  cues?: SpeechCues;
+}
+
+export interface BridgeLink {
+  readonly connected: boolean;
+  readonly unavailableReason?: string | undefined;
+  consumeAnswer?(text: string, startedAt: number): boolean;
+  questionWaiting?(): boolean;
+  forward(text: string): boolean;
+}

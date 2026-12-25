@@ -1,6 +1,6 @@
 import type { VoiceModelsResult } from "../settings/api.js";
 import { VOICE_LANGUAGES, type ModelState, type VoiceLanguage, type VoiceModel, type VoiceModelsView } from "../settings/types.js";
-import { isBusy } from "../settings/voice-models-panel.js";
+import { isBusy } from "../settings/voice/load.js";
 import { button, icon } from "../ui/ds.js";
 import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, type VoiceChoice } from "./language.js";
 import { renderCatalogue } from "./language-catalogue.js";

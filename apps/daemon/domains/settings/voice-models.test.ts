@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
@@ -15,6 +15,7 @@ import {
   uvDownloader,
   uvLibraries,
   VoiceModelLibrary,
+  voiceModelsInUse,
   RECHECK_LIBRARIES_MS,
   type VoiceModelDownloader,
 } from "./voice-models.js";
@@ -85,6 +86,11 @@ const REAL_REPO_FILES: Record<string, readonly string[]> = {
   "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk": [...PARAKEET_UK_ROOT_FILES, "coreml/fp16/parakeet-tdt-0.6b-v3/config.json", "coreml/fp16/parakeet-tdt-0.6b-v3/parakeet_vocab.json"],
   "nvidia/parakeet-tdt-0.6b-v3": [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "parakeet-tdt-0.6b-v3.nemo", "parakeet-tdt-0.6b-v3.q8_0.gguf", "processor_config.json", "tokenizer.json", "tokenizer_config.json"],
   "patriotyk/HolosTTS": ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"],
+  "bgub/pokka": [
+    "README.md", "pokka-mini-q8/config.json", "pokka-mini-q8/model.safetensors", "pokka-q8/assets/en_us.json.gz", "pokka-q8/config.json",
+    "pokka-q8/frontend-pin.json", "pokka-q8/model.safetensors", "pokka-q8/tokenizer-v5.json", "pokka-q8/voices/ATTRIBUTION.md",
+    "pokka-q8/voices/presets/uk.safetensors", "pokka-q8/voices/voices.json",
+  ],
 };
 
 test("every include pattern matches a file the real repo has", () => {
@@ -95,6 +101,20 @@ test("every include pattern matches a file the real repo has", () => {
     const fetched = files!.filter((f) => m.source!.include!.some((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(f)));
     expect(snapshotComplete(fetched, m.source)).toBe(true);
     expect(fetched.some((f) => f.startsWith("coreml/") || f.endsWith(".nemo") || f.endsWith(".gguf"))).toBe(false);
+  }
+});
+
+test("a model with ready voices has its default among them, each voice once, and names the source of every voice whose licence asks for it", () => {
+  const withVoices = VOICE_MODELS.filter((m) => m.voices);
+  expect(withVoices.map((m) => m.id)).toContain("pokka");
+  for (const m of withVoices) {
+    const ids = m.voices!.map((v) => v.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(m.voices!.map((v) => v.label)).size).toBe(ids.length);
+    expect(ids).toContain(m.defaultVoice!);
+    expect(m.voices!.filter((v) => !m.languages.includes(v.lang))).toEqual([]);
+    expect(m.voices!.filter((v) => !["CC0-1.0", "CC-BY-4.0", "Apache-2.0"].includes(v.license))).toEqual([]);
+    expect(m.voices!.filter((v) => v.license !== "CC0-1.0" && !v.credit)).toEqual([]);
   }
 });
 
@@ -143,9 +163,12 @@ function manualDownloader(): VoiceModelDownloader & { calls: HfSource[]; finish:
   const calls: HfSource[] = [];
   return {
     calls,
-    download(source) {
+    download(source, signal) {
       calls.push(source);
-      return new Promise<void>((resolve, reject) => pending.push({ resolve, reject }));
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject });
+        signal?.addEventListener("abort", () => { pending.shift(); reject(new Error("stopped")); }, { once: true });
+      });
     },
     finish(err) {
       const p = pending.shift();
@@ -266,6 +289,33 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
   next.voice.stt = "parakeet-tdt-0.6b-v3";
   next.voice.tts.languages["ru"] = "zonos3-mini";
   expect(newlyChosenModels(next, prev)).toEqual(["parakeet-tdt-0.6b-v3", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
+});
+
+test("newlyChosenModels: going back to a recommended model fetches it, though the choices read as Easy then", () => {
+  const prev = defaultSettings();
+  prev.voice.stt = "parakeet-tdt-0.6b-v3";
+  prev.voice.tts.languages.uk = "macos-say";
+  const next = defaultSettings();
+  next.voice.tts.languages.uk = "holos-uk";
+  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "holos-uk", ...VOICE_HELPERS.map((h) => h.id)]);
+});
+
+test("the models in use follow the mode; switching the mode downloads nothing by itself", () => {
+  const manual = defaultSettings();
+  manual.voice.mode = "manual";
+  manual.voice.stt = "parakeet-tdt-0.6b-v3";
+  manual.voice.tts.languages = { en: "zonos3-mini", uk: "macos-say" };
+  manual.voice.listen = { uk: "parakeet-tdt-0.6b-v3-uk", pl: "whisper-large-v3-turbo" };
+  expect(voiceModelsInUse(manual).sort()).toEqual(["macos-say", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v3-uk", "zonos3-mini"]);
+
+  const easy = structuredClone(manual);
+  easy.voice.mode = "easy";
+  expect(voiceModelsInUse(easy).sort()).toEqual(["holos-uk", "kokoro-en", "macos-say", "whisper-large-v3-turbo"]);
+  expect(newlyChosenModels(easy, manual)).toEqual([]);
+
+  const ownEars = structuredClone(manual);
+  ownEars.voice.listen = { uk: "whisper-large-v3-turbo" };
+  expect(newlyChosenModels(ownEars, manual)).toEqual(["whisper-large-v3-turbo", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
 const LIBRARIES = "voice-libraries";
@@ -392,4 +442,195 @@ test("uvLibraries runs the worker's own script: --prepare may use the network, -
   const bad = uvLibraries(env, "/w/voice_worker.py", fakeUv(2));
   expect(await bad.ready([])).toBe(false);
   await expect(bad.prepare([])).rejects.toThrow("exit 2");
+});
+
+test("stop: a running download ends and reads as missing, not failed; the next one starts; asking again fetches it again", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.calls.length === 1);
+  expect(lib.stop("kokoro-en")).toBe(true);
+  expect(lib.state("kokoro-en").state).toBe("missing");
+  lib.request("kokoro-en");
+  expect(lib.state("kokoro-en").state).toBe("queued");
+  await until(() => d.calls.length === 2);
+  expect(lib.state("holos-uk").state).toBe("downloading");
+  d.finish(new Error("no network"));
+  await until(() => d.calls.length === 3);
+  expect(d.calls[2]?.repo).toBe("mlx-community/Kokoro-82M-bf16");
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "missing", bytes: 0 });
+});
+
+test("stop: a waiting model leaves the queue; an idle one is left alone; an unknown id is refused", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.calls.length === 1);
+  expect(lib.stop("holos-uk")).toBe(true);
+  expect(lib.state("holos-uk").state).toBe("missing");
+  expect(lib.stop("qwen3-tts-ru")).toBe(true);
+  expect(lib.stop("nope")).toBe(false);
+  expect(lib.state("kokoro-en").state).toBe("downloading");
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(d.calls).toHaveLength(1);
+});
+
+function hubLikeDownloader(): VoiceModelDownloader & { runs: number; finish: () => void } {
+  let finish = (): void => undefined;
+  const d = {
+    runs: 0,
+    finish: () => finish(),
+    download(source: HfSource, signal?: AbortSignal): Promise<void> {
+      d.runs += 1;
+      const at = repoDir(dir, source.repo);
+      for (const sub of ["blobs", "refs", `snapshots/${SHA}/voices`]) mkdirSync(join(at, sub), { recursive: true });
+      writeFileSync(join(at, "refs", "main"), SHA);
+      writeFileSync(join(at, "snapshots", SHA, "voices", "small.safetensors"), "v");
+      const part = join(at, "blobs", `big.${d.runs}.incomplete`);
+      writeFileSync(part, "x".repeat(100));
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
+        finish = () => {
+          renameSync(part, join(at, "blobs", "big"));
+          writeFileSync(join(at, "snapshots", SHA, "model.safetensors"), "w");
+          resolve();
+        };
+      });
+    },
+  };
+  return d;
+}
+
+test("a stopped download never reads as installed, leaves no part files, and downloading again succeeds", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "missing", bytes: 0 });
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).absent(["kokoro-en"])).toEqual(["kokoro-en"]);
+  lib.request("kokoro-en");
+  await until(() => d.runs === 2);
+  d.finish();
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "installed", bytes: 100 });
+  expect(lib.absent(["kokoro-en"])).toEqual([]);
+});
+
+test("part files of a download that died with the daemon do not spoil the next one", async () => {
+  const d = hubLikeDownloader();
+  const first = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  first.request("kokoro-en");
+  await until(() => d.runs === 1);
+  const next = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  next.request("kokoro-en");
+  await until(() => d.runs === 2);
+  d.finish();
+  await next.settled();
+  expect(next.state("kokoro-en").state).toBe("installed");
+  await first.close();
+});
+
+test("fresh part files left by another program do not spoil a download that succeeds", async () => {
+  const d = hubLikeDownloader();
+  fakeRepo(dir, "mlx-community/Kokoro-82M-bf16", { incomplete: true });
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  d.finish();
+  await lib.settled();
+  expect(lib.state("kokoro-en").state).toBe("installed");
+});
+
+test("deleting right after Stop is accepted, and nothing is left once the download has ended", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  expect(lib.remove("kokoro-en")).toEqual({ ok: false, error: "busy" });
+  lib.stop("kokoro-en");
+  expect(lib.remove("kokoro-en")).toEqual({ ok: true });
+  await lib.settled();
+  expect(existsSync(repoDir(dir, "mlx-community/Kokoro-82M-bf16"))).toBe(false);
+});
+
+test("close stops the running download and forgets the waiting ones", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.runs === 1);
+  await lib.close();
+  expect(lib.request("kokoro-en")).toBe(false);
+  expect(d.runs).toBe(1);
+  expect(lib.state("holos-uk").state).toBe("missing");
+});
+
+test("stopping the only model does not go on to fetch the voice libraries", async () => {
+  const d = manualDownloader();
+  let prepared = 0;
+  const lib = new VoiceModelLibrary({
+    env: { HF_HUB_CACHE: dir },
+    downloader: d,
+    libraries: { ready: () => Promise.resolve(false), prepare: () => { prepared += 1; return Promise.resolve(); } },
+  });
+  lib.request("kokoro-en");
+  await until(() => d.calls.length === 1);
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(prepared).toBe(0);
+});
+
+test("stop ends the real download process and everything it started", async () => {
+  const uv = join(dir, "uv");
+  const child = join(dir, "child.pid");
+  writeFileSync(uv, `#!/bin/sh\nsleep 60 &\necho $! > "${child}.new"\nmv "${child}.new" "${child}"\nwait\n`);
+  chmodSync(uv, 0o755);
+  const stopper = new AbortController();
+  const run = uvDownloader({ PATH: process.env["PATH"] }, uv).download({ repo: "org/slow" }, stopper.signal);
+  run.catch(() => undefined);
+  await until(() => existsSync(child));
+  const pid = Number(readFileSync(child, "utf8"));
+  stopper.abort();
+  await expect(run).rejects.toThrow("download failed");
+  await until(() => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+});
+
+test("absent lists the models whose files are not all here; usedBytes adds up models and helpers, partial ones too", () => {
+  fakeRepo(dir, "mlx-community/Kokoro-82M-bf16");
+  fakeRepo(dir, "mlx-community/silero-vad", { incomplete: true });
+  fakeRepo(dir, "someone/else");
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  expect(lib.absent(["kokoro-en", "silero-vad", "whisper-large-v3-turbo", "macos-say"])).toEqual(["silero-vad", "whisper-large-v3-turbo"]);
+  expect(lib.usedBytes()).toBe(2500);
+});
+
+test("a cloud service that listens or speaks needs no local models for it; one that is not connected or not known changes nothing", () => {
+  const s = defaultSettings();
+  const helpers = VOICE_HELPERS.map((h) => h.id);
+  const cloud = (over: object) => ({ ...s, voice: { ...s.voice, mode: "cloud" as const, cloud: { services: ["custom"], ...over } } });
+  const hear = { service: "custom" };
+  const speak = { service: "custom", voice: "a", name: "A" };
+  expect([...voiceModelsInUse(cloud({ hear, speak })), ...helpers]).toEqual(helpers);
+  expect(voiceModelsInUse(cloud({ hear }))).not.toContain(s.voice.stt);
+  expect(voiceModelsInUse(cloud({ hear }))).toContain("kokoro-en");
+  expect(voiceModelsInUse(cloud({ speak }))).toEqual([s.voice.stt]);
+  const local = voiceModelsInUse(cloud({}));
+  expect(local).toContain(s.voice.stt);
+  expect(voiceModelsInUse(cloud({ hear, speak, services: [] }))).toEqual(local);
+  expect(voiceModelsInUse(cloud({ hear: { service: "nobody" }, services: ["nobody"] }))).toEqual(local);
+  expect(voiceModelsInUse({ ...cloud({ hear, speak }), voice: { ...cloud({ hear, speak }).voice, mode: "manual" } })).toEqual(local);
 });

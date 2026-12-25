@@ -1,28 +1,21 @@
 import { DEFAULT_STT } from "@agentic/contracts";
-import { background, type TraceSink } from "@agentic/kernel";
+import { background } from "@agentic/kernel";
 import {
   parseClientMessage,
   SPEECH_SAMPLE_RATE,
   type ReplyLang,
-  type ServerMessage,
   SpokenLang,
   type VoiceState,
   type VoiceTargetName,
 } from "@agentic/voice-wire";
-import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
-import { CueTimeline, type SpeechCues } from "./speech-cues.js";
-import { heard, type SpeechJob } from "./speech-job.js";
+import type { ReplyTextEvent } from "./reply-tap.js";
+import { CueTimeline } from "./speech-cues.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
+import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
-
-export interface VoiceSettings {
-  stt: string;
-  tts: Readonly<Partial<Record<SpokenLang, string>>>;
-  added?: readonly SpokenLang[];
-  replyLang: ReplyLang;
-}
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: DEFAULT_STT,
@@ -33,46 +26,10 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 export const MAX_MIC_FRAME_BYTES = 64 * 1024;
 const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
-export interface VoiceSessionDeps {
-  send(msg: ServerMessage): void;
-  sendAudio(pcm: Uint8Array): void;
-  acquireWorker(): VoiceWorker;
-  settings(): VoiceSettings;
-  now?: () => number;
-  bargeIn?: boolean;
-  newId?: () => string;
-  replies?: ReplyTap;
-  interim?: boolean;
-  bridge?: BridgeLink;
-  trace?: TraceSink;
-  fallbackFor?: (lang: string, model: string) => string | undefined;
-  onLinked?: (clientSessionId: string) => void;
-  cues?: SpeechCues;
-}
-
-export interface BridgeLink {
-  readonly connected: boolean;
-  readonly unavailableReason?: string | undefined;
-  consumeAnswer?(text: string, startedAt: number): boolean;
-  questionWaiting?(): boolean;
-  forward(text: string): boolean;
-}
-
 export const BRIDGE_SPEECH_PREFIX = "cc-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
 
 type Phase = "off" | "loading" | "active" | "error";
-
-export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
-export interface AnnounceOptions {
-  exclusive?: boolean;
-  onHeard?: (heardAt: number | undefined) => void;
-  polite?: boolean;
-  requireUnmuted?: boolean;
-  langFromText?: boolean;
-}
-
-export const ANNOUNCE_BUSY = "busy";
 
 type ReplyLink = { turnId: string; clientSessionId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
 
@@ -285,9 +242,9 @@ export class VoiceSession {
         this.fail(new VoiceWorkerError("worker_crashed", "voice worker exited"), "worker_crashed");
       }
     });
-    this.sendState("loading", settings.stt);
+    this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
     this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added };
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}), ...(settings.speakers ? { speakers: settings.speakers } : {}) };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -311,7 +268,7 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
-          this.deps.trace?.record({ kind: "heard", stt: cfg.stt, lang: t.lang });
+          this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);
@@ -344,7 +301,7 @@ export class VoiceSession {
       },
     });
     this.phase = "active";
-    console.log(`[voice] session started (stt ${settings.stt}${this.muted ? ", muted" : ""})`);
+    console.log(`[voice] session started (stt ${worker.hearsWith?.() ?? settings.stt}${this.muted ? ", muted" : ""})`);
     if (this.muted) this.sendState("idle", "muted");
     else this.sendState("listening");
   }
@@ -497,7 +454,7 @@ export class VoiceSession {
           began = true;
           if (traced !== voice) {
             traced = voice;
-            const tts = this.ttsByLang?.[voice];
+            const tts = worker.speaksWith?.(voice) ?? this.ttsByLang?.[voice];
             if (tts) {
               const fallback = this.deps.fallbackFor?.(voice, tts);
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
@@ -509,7 +466,7 @@ export class VoiceSession {
           }
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
-        });
+        }, this.deps.settings().speed);
         await job.stream.done;
       }
     } catch (err) {
@@ -517,7 +474,7 @@ export class VoiceSession {
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
-        const tts = lang ? this.ttsByLang?.[lang] : undefined;
+        const tts = worker.speaksWith?.(lang) ?? (lang ? this.ttsByLang?.[lang] : undefined);
         const what = traced === undefined ? "reply not spoken" : "reply cut short";
         this.deps.trace?.record({ kind: "voice-warning", message: `${what}: speech with ${tts ?? "the voice"} failed (lang ${lang ?? "?"})` });
         this.deps.send({ type: "voice_error", code: "tts_failed", message });

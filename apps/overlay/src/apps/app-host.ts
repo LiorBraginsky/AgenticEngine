@@ -73,6 +73,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const textEl = document.createElement("div");
   textEl.className = "app-text";
   textEl.hidden = true;
+  textEl.dir = "auto";
   card.appendChild(textEl);
 
   const iframe = document.createElement("iframe");
@@ -115,7 +116,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
 
   const b = new AppBridge(
     null,
-    { name: "AgenticEngine", version: deps.hostVersion ?? "0.1.0" },
+    { name: "Engine", version: deps.hostVersion ?? "0.1.0" },
     { openLinks: {}, serverTools: {} },
     { hostContext: hostContext(deps, firstParty) },
   );

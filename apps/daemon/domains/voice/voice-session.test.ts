@@ -2,11 +2,13 @@ import { afterEach, beforeAll, describe, expect, jest, spyOn, test } from "bun:t
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
-import type { AnnounceResult } from "./voice-session.js";
+import type { AnnounceResult } from "./speech-job.js";
+import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
-import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
+import type { CloudVoice } from "./cloud-worker.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 class FakeWorker implements VoiceWorker {
@@ -17,6 +19,7 @@ class FakeWorker implements VoiceWorker {
   ttsCancelled = 0;
   ttsTexts: string[] = [];
   ttsLangs: SpokenLang[] = [];
+  ttsSpeeds: (string | undefined)[] = [];
   ttsBroken = false;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
@@ -47,8 +50,9 @@ class FakeWorker implements VoiceWorker {
     this.sttPriors.push(prior);
     return this.heard;
   }
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: string): TtsStream {
     this.ttsTexts.push(text);
+    this.ttsSpeeds.push(speed);
     this.ttsLangs.push(lang);
     if (this.ttsBroken) {
       const done = Promise.reject(new VoiceWorkerError("worker_error", "voice worker tts failed: tts failed (RuntimeError)"));
@@ -606,6 +610,21 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
+  test("a speed chosen in the middle of a reply is heard from its next sentence, without another load", async () => {
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, speed: "slow" };
+    const t = setup(undefined, settings);
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(t.session.announce("First sentence. Second sentence.")).toEqual({ spoken: true });
+    settings.speed = "fast";
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["First sentence.", "Second sentence."]);
+    expect(t.worker.ttsSpeeds).toEqual(["slow", "fast"]);
+    expect(t.worker.loads).toHaveLength(1);
+    t.worker.finishTts();
+  });
+
   async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added }, tap);
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
@@ -827,13 +846,27 @@ describe("VoiceHub — prewarm", () => {
   test("loads the chosen models at start and then idles out", async () => {
     const worker = new FakeWorker();
     let built = 0;
-    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3" };
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3", speakers: { pokka: "pl" } };
     const hub = new VoiceHub({ createWorker: () => (built++, worker), idleMs: 0, settings: () => settings });
     try {
       await hub.prewarm();
       expect(built).toBe(1);
-      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts }]);
+      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" } }]);
       expect(hub.stats().workerPid).toBeUndefined();
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("a conversation asks for the same voices as the load before it", async () => {
+    const worker = new FakeWorker();
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, added: ["en"], speakers: { pokka: "pl" } };
+    const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings });
+    try {
+      await hub.prewarm();
+      hub.message({ data: {}, send: () => 1 }, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      expect(worker.loads).toHaveLength(2);
+      expect(worker.loads[1]).toEqual(worker.loads[0]!);
     } finally {
       hub.stop();
     }
@@ -1409,6 +1442,120 @@ describe("turn trace — who heard and who spoke", () => {
     } finally {
       hub.close(ws);
       hub.stop();
+    }
+  });
+});
+
+describe("VoiceHub in Cloud", () => {
+  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink) {
+    const worker = new FakeWorker();
+    const cloud: CloudVoice = {
+      hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
+      speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
+    };
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}) });
+    const sent: ServerMessage[] = [];
+    const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+    const until = async (ok: () => boolean) => {
+      const deadline = Date.now() + 2000;
+      while (!ok() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
+      expect(ok()).toBe(true);
+    };
+    const turns = () => sent.filter((m) => m.type === "user_turn");
+    const phrase = () => {
+      hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+      hub.message(ws, new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+    };
+    const hear = async () => {
+      const before = turns().length;
+      phrase();
+      await until(() => turns().length > before);
+    };
+    const say = async () => {
+      const done = sent.filter((m) => m.type === "speak_done").length;
+      await hear();
+      const spoken = worker.ttsTexts.length;
+      hub.message(ws, JSON.stringify({ type: "speak", turn_id: (turns().at(-1) as { turn_id: string }).turn_id, text: "Hello there." }));
+      await until(() => worker.ttsTexts.length > spoken);
+      worker.chunk(240);
+      worker.finishTts();
+      await until(() => sent.filter((m) => m.type === "speak_done").length > done);
+    };
+    const start = async () => {
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
+    };
+    const stop = () => (hub.close(ws), hub.stop());
+    return { hub, ws, cloud, worker, sent, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+  }
+
+  test("a yes heard by a cloud service approves a Claude Code request, like one heard on this Mac", async () => {
+    const approvals = new VoiceApprovals({ speak: (_text, opts) => (opts.onHeard?.(0), { spoken: true }), timeoutMs: 60_000 });
+    const t = cloudHub(() => Promise.resolve(), { connected: false, forward: () => false, consumeAnswer: (...heard) => approvals.answer(...heard) });
+    try {
+      await t.start();
+      const decision = approvals.ask("Bash", JSON.stringify({ command: "git push" }));
+      t.phrase();
+      expect(await decision).toEqual({ allow: true });
+    } finally {
+      approvals.cancel();
+      t.stop();
+    }
+  });
+
+  test("a cloud voice that still fails after Try again is reported again", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = cloudHub(() => Promise.reject(new Error("down")));
+    try {
+      await t.start();
+      await t.say();
+      expect(t.told()).toBe(1);
+      await t.say();
+      expect(t.told()).toBe(1);
+      expect(t.hub.retryFallback("speech:x", Promise.resolve())).toBe(true);
+      await t.say();
+      expect(t.told()).toBe(2);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+
+  test.each(["cloud first", "local first"])("when the local stand-in fails too, the voice that speaks now is named, whatever fails first: %s", async (order) => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = cloudHub(() => Promise.reject(new Error("down")));
+    try {
+      await t.start();
+      const kokoro = DEFAULT_VOICE_SETTINGS.tts.en ?? "";
+      const localFails = () => t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: kokoro, lang: "en", fallback: "macos-say" });
+      if (order === "local first") localFails();
+      await t.say();
+      if (order === "cloud first") localFails();
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: "speech:x", fallback: "macos-say" }]);
+      t.worker.emit({ ev: "loaded", model: kokoro });
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: "speech:x", fallback: kokoro }]);
+      localFails();
+      t.cloud.speaking = () => undefined;
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: kokoro, fallback: "macos-say" }]);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+
+  test("while a cloud voice speaks, a local voice that did not load is not shown as replaced", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = cloudHub(() => Promise.resolve());
+    try {
+      await t.start();
+      t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: DEFAULT_VOICE_SETTINGS.tts.en ?? "", lang: "en", fallback: "macos-say" });
+      expect(t.hub.voiceHealth().fallbacks).toEqual([]);
+      const uk = DEFAULT_VOICE_SETTINGS.tts.uk ?? "";
+      t.worker.emit({ ev: "warning", message: "the Ukrainian voice failed", model: uk, lang: "uk", fallback: "macos-say" });
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "uk", model: uk, fallback: "macos-say" }]);
+    } finally {
+      t.stop();
+      error.mockRestore();
     }
   });
 });

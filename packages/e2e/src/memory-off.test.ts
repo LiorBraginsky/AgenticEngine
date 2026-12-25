@@ -44,7 +44,7 @@ async function factsKept(e: Engine): Promise<string[]> {
   return ((await r.json()) as { facts: { fact: string }[] }).facts.map((f) => f.fact);
 }
 
-test("memory switched off in Settings: from the next message on, only what the person asks to remember is saved and shown", async () => {
+test("memory switched off in Settings: from the next message on nothing is saved or shown, also not on request", async () => {
   const { e, main, ask } = await start("on", {
     "my cat is Rudy": { fact: "Cat: Rudy" },
     "my dog is Rex": { fact: "Dog: Rex" },
@@ -53,18 +53,18 @@ test("memory switched off in Settings: from the next message on, only what the p
   await ask("my cat is Rudy");
   expect(await factsKept(e)).toEqual(["Cat: Rudy"]);
   const settings = await e.open("settings", "settings.html");
-  await settings.locator("#settings-sidebar").getByText("Privacy", { exact: true }).click();
+  await settings.locator("#settings-sidebar").getByText("Memory", { exact: true }).click();
   await settings.locator('input[name="memory-facts"]').uncheck();
   await waitFor("the switch saved", () => (JSON.parse(e.readData("settings.json")!) as { memory: { facts: string } }).memory.facts === "off" || undefined);
 
   await ask("my dog is Rex");
   expect(await factsKept(e)).toEqual(["Cat: Rudy"]);
   await ask("remember my bird is Kiki");
-  expect((await factsKept(e)).sort()).toEqual(["Bird: Kiki", "Cat: Rudy"]);
+  expect(await factsKept(e)).toEqual(["Cat: Rudy"]);
   const row = (text: string) => main.locator(".pl-chat .feed-engine", { hasText: `Answer to ${text}` }).locator(".feed-acts");
-  await row("remember my bird is Kiki").waitFor();
   expect(await row("my cat is Rudy").innerText()).toContain("Remembered 1 fact");
   expect(await row("my dog is Rex").count()).toBe(0);
+  expect(await row("remember my bird is Kiki").count()).toBe(0);
   await e.shot(main, "memory-off");
 }, T);
 

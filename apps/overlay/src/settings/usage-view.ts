@@ -1,5 +1,7 @@
 import type { ModelActivity, UsageRow } from "@agentic/contracts";
-import { el, group } from "../ui/ds.js";
+import { el } from "../ui/ds.js";
+import { block, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 
 export interface UsageSum {
   calls: number;
@@ -11,6 +13,7 @@ export interface UsageSum {
 
 const KINDS: Record<ModelActivity, string> = { conversation: "Conversation", task: "Tasks", memory: "Memory", ritual: "Rituals" };
 const COLUMNS = ["Model", "Calls", "Sent", "From cache", "Saved to cache", "Received", "Cost"] as const;
+const UNITS = ["calls", "sent", "from cache", "saved to cache", "received"] as const;
 
 const plus = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : a + b);
 
@@ -63,9 +66,7 @@ function grouped<K>(rows: readonly UsageRow[], keyOf: (r: UsageRow) => K): [Usag
 }
 
 function total(sum: UsageSum): HTMLElement {
-  return group({}, [
-    el("div", "us-total", [el("strong", undefined, [costOf(sum)]), el("span", undefined, [[missingCost(sum), calls(sum.calls), tokensOf(sum)].filter(Boolean).join(" · ")])]),
-  ]);
+  return el("div", "us-total", [el("strong", undefined, [costOf(sum)]), el("span", undefined, [[missingCost(sum), calls(sum.calls), tokensOf(sum)].filter(Boolean).join(" · ")])]);
 }
 
 function kinds(rows: readonly UsageRow[]): HTMLElement {
@@ -88,13 +89,14 @@ function kinds(rows: readonly UsageRow[]): HTMLElement {
     item.setAttribute("aria-describedby", tip.id);
     return item;
   }));
-  return group({ title: "What it went on" }, [list]);
+  return setting("usage-activity", block(nameOf("usage-activity"), [list]));
 }
 
 function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement {
   const head = el("tr", undefined, COLUMNS.map((name) => {
     const th = el("th", undefined, [name]);
     th.scope = "col";
+    th.setAttribute("role", "columnheader");
     return th;
   }));
   const lines = grouped(rows, (r) => JSON.stringify([r.provider, r.endpoint, r.model, r.billing])).map(([row, s]) => {
@@ -102,17 +104,25 @@ function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): H
     const missing = [missingCost(s), missingTokens(s)].filter((m) => m !== null);
     const name = el("th", undefined, [row.model, el("small", undefined, [sourceOf(row)])]);
     name.scope = "row";
-    return el("tr", undefined, [
-      name,
-      ...[s.calls, input, cacheRead, cacheWrite, output].map((n) => el("td", undefined, [n === null ? "unknown" : count(n)])),
-      el("td", undefined, [costOf(s), ...missing.map((m) => el("small", undefined, [m]))]),
-    ]);
+    name.setAttribute("role", "rowheader");
+    const numbers = [s.calls, input, cacheRead, cacheWrite, output].map((n, i) => {
+      const cell = el("td", undefined, [n === null ? "unknown" : count(n)]);
+      cell.dataset["unit"] = i === 0 && n === 1 ? "call" : (UNITS[i] ?? "");
+      return cell;
+    });
+    const cells = [...numbers, el("td", undefined, [costOf(s), ...missing.map((m) => el("small", undefined, [m]))])];
+    for (const cell of cells) cell.setAttribute("role", "cell");
+    return el("tr", undefined, [name, ...cells]);
   });
-  const scroll = el("div", "us-scroll", [el("table", "us-models", [el("thead", undefined, [head]), el("tbody", undefined, lines)])]);
+  const table = el("table", "us-models", [el("thead", undefined, [head]), el("tbody", undefined, lines)]);
+  table.setAttribute("role", "table");
+  for (const part of table.querySelectorAll("thead, tbody")) part.setAttribute("role", "rowgroup");
+  for (const line of table.querySelectorAll("tr")) line.setAttribute("role", "row");
+  const scroll = el("div", "us-scroll", [table]);
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", "By model");
-  return group({ title: "By model" }, [scroll]);
+  return setting("usage-models", block("By model", [scroll]));
 }
 
 export function renderUsage(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement[] {

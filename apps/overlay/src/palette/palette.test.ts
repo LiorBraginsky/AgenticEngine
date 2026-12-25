@@ -193,6 +193,16 @@ test("popToRoot returns to the command list", () => {
   expect(p.view()).toBe("root");
 });
 
+test("a question half written in the chat is still there when the person comes back", () => {
+  const { p } = setup();
+  p.requestStarted("q");
+  p.answer("a");
+  p.input.value = "a long question, not sent";
+  p.popToRoot();
+  expect(p.view()).toBe("chat");
+  expect(p.input.value).toBe("a long question, not sent");
+});
+
 test("a failure from the root view (no request started) is still shown", () => {
   const { p } = setup();
   expect(p.view()).toBe("root");

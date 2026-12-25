@@ -59,6 +59,7 @@ interface View {
   inUse: string[];
   helpers: { id: string }[];
   states: Record<string, { state: string; bytes?: number }>;
+  usedBytes: number;
 }
 
 test("GET needs the token; a foreign Origin is refused", async () => {
@@ -113,7 +114,19 @@ test("POST download queues it: 202, the state turns downloading, the downloader 
   expect(downloads[0]?.include).toContain("model.safetensors");
 });
 
-test("remove: needs the token, refuses a model in use, a helper and an unknown id, deletes only that model's folder", async () => {
+test("stop: needs the token, unknown id 400, a download that runs reads as missing at once; the space line counts what is on disk", async () => {
+  const stop = (model: unknown, headers: Record<string, string> = auth()) =>
+    fetch(`${base()}/stop`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model }) });
+  expect((await stop("parakeet-tdt-0.6b-v3-uk", {})).status).toBe(401);
+  expect((await stop("../../etc")).status).toBe(400);
+  const res = await stop("parakeet-tdt-0.6b-v3-uk");
+  expect(res.status).toBe(200);
+  const v = (await res.json()) as View;
+  expect(v.states["parakeet-tdt-0.6b-v3-uk"]?.state).toBe("missing");
+  expect(v.usedBytes).toBe("weights".length);
+});
+
+test("remove: needs the token, refuses a helper and an unknown id, deletes only that model's folder, also when the model is in use", async () => {
   const remove = (model: unknown, headers: Record<string, string> = { ...auth(), origin: "tauri://localhost" }) =>
     fetch(`${base()}/remove`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ model }) });
   expect((await remove("parakeet-tdt-0.6b-v3", {})).status).toBe(401);
@@ -127,9 +140,14 @@ test("remove: needs the token, refuses a model in use, a helper and an unknown i
 
   const view = (await (await fetch(base(), { headers: auth() })).json()) as View;
   const sttInUse = view.inUse[0]!;
+  const used = repoDir(cache, "mlx-community/whisper-large-v3-turbo");
+  mkdirSync(join(used, "blobs"), { recursive: true });
+  writeFileSync(join(used, "blobs", "w"), "weights");
   const r1 = await remove(sttInUse);
-  expect(r1.status).toBe(409);
-  expect(((await r1.json()) as { error: string }).error).toBe("in_use");
+  expect(r1.status).toBe(200);
+  const after = (await r1.json()) as View;
+  expect(after.inUse).toEqual(view.inUse);
+  expect(after.states[sttInUse]).toEqual({ state: "missing", bytes: 0 });
   expect((await remove("silero-vad")).status).toBe(409);
   expect((await remove("macos-say")).status).toBe(409);
   expect((await remove("../../etc")).status).toBe(400);

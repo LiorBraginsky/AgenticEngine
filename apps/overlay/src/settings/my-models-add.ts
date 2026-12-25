@@ -1,6 +1,6 @@
 import type { MyModel } from "@agentic/contracts";
 import type { SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading, setting } from "./dom.js";
 import { findLocalModels } from "./local-servers.js";
 import { modelList, type ListModel, type ModelList } from "./model-list.js";
 import { serviceMark, serviceOf } from "./model-service.js";
@@ -62,14 +62,14 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
   const done = h("button", { text: "Done", attrs: { type: "button", "data-action": "done" } });
   for (const b of [back, done]) b.addEventListener("click", deps.onClose);
   said.hidden = true;
-  const el = h("div", { className: "mm-add" }, [
+  const el = setting("my-models", h("div", { className: "mm-add" }, [
     back,
-    h("h2", { className: "card-title", text: "Add a model" }),
+    heading("Add a model"),
     h("p", { className: "hint", text: "From the services you connected. Tick as many as you like." }),
     body,
     said,
     h("div", { className: "row mm-end" }, [done]),
-  ]);
+  ]));
   const waiting = new Map<string, boolean>();
   let tail: Promise<void> = Promise.resolve();
   let list: ModelList | undefined;
@@ -110,7 +110,7 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
         },
       });
       const silent = offer.silent.length > 0 ? h("p", { className: "hint", text: `The full list from ${offer.silent.join(" and ")} didn't load, so here are the suggested ones.` }) : null;
-      const own = Object.hasOwn(view.settings.endpoints, CUSTOM_ENDPOINT) ? h("p", { className: "hint", text: "To add a model from your own server, use Connect another service, then Other…" }) : null;
+      const own = Object.hasOwn(view.settings.endpoints, CUSTOM_ENDPOINT) ? h("p", { className: "hint", text: "To add a model from your own server, use Connect a service, then Other…" }) : null;
       const none = h("p", { className: "hint", text: "No connected service has a model to add. Connect one first." });
       body.replaceChildren(...(offer.models.length === 0 ? [none] : list.nodes), ...(silent !== null ? [silent] : []), ...(own !== null ? [own] : []));
     },

@@ -12,6 +12,7 @@ import {
   PRESENCE_MODES,
   THEMES,
   REPLY_LANGUAGES,
+  SPEECH_SPEEDS,
   VOICE_LANGUAGES,
   WINDOW_KINDS,
   defaultColor,
@@ -21,6 +22,7 @@ import {
   type VoiceLanguage,
   type WindowKind,
 } from "./catalog.js";
+import { dropBadVoiceFields, VoiceFields } from "./voice-fields.js";
 
 export const SETTINGS_VERSION = 1;
 
@@ -191,6 +193,8 @@ export const EngineSettingsSchema = z
         stt: voiceId("stt").default(DEFAULT_STT),
         tts: TtsVoices,
         replyLanguage: z.enum(REPLY_LANGUAGES).default("auto"),
+        speed: z.enum(SPEECH_SPEEDS).default("normal"),
+        ...VoiceFields,
       })
       .default({}),
     presence: z
@@ -237,8 +241,8 @@ export const EngineSettingsSchema = z
       })
       .default({}),
     tasks: z
-      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto"), keepAwake: z.boolean().catch(false).default(false) })
-      .catch({ mode: "manual", keepAwake: false })
+      .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto") })
+      .catch({ mode: "manual" })
       .default({}),
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
@@ -311,6 +315,10 @@ export function neverRemembers(file: unknown): boolean {
 }
 
 export type SettingsParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[] };
+
+export function parseSettingsFile(file: unknown): SettingsParse {
+  return parseSettings(dropBadVoiceFields(file));
+}
 
 export function parseSettings(input: unknown): SettingsParse {
   const r = EngineSettingsSchema.safeParse(input);

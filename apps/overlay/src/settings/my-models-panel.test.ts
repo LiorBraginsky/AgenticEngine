@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
+import { ENGINE_LOCAL_SERVER } from "./local-servers.js";
+import type { AnswersNow } from "./answers-now.js";
 import { mountMyModels, type MyModelsPanel } from "./my-models-panel.js";
 import { A, B, DEFAULT, OURS, fakeEngine, flush, routerView, type FakeEngine } from "./my-models.test-util.js";
 
 let host: HTMLElement;
+let now: AnswersNow | undefined;
 let panel: MyModelsPanel;
 let calls: string[];
 afterEach(() => host.remove());
@@ -11,8 +14,13 @@ async function mount(e: FakeEngine): Promise<void> {
   host = document.createElement("section");
   document.body.appendChild(host);
   calls = [];
-  panel = mountMyModels(host, { api: e.api, onSaved: () => calls.push("saved"), onConnect: () => calls.push("connect") });
+  now = undefined;
+  const mine = document.createElement("div");
+  const memory = document.createElement("div");
+  host.append(mine, memory);
+  panel = mountMyModels(mine, { api: e.api, memory, onSaved: () => calls.push("saved"), onAnswer: (a) => { now = a; } });
   await panel.refresh();
+  await flush();
 }
 
 const q = <T extends HTMLElement>(sel: string): T => {
@@ -113,14 +121,53 @@ test("Add a model: when a full list does not load, the suggested ones are offere
   expect(host.textContent).toContain("The full list from Router didn't load");
 });
 
+test("the band names the model picked last and how it is connected, and only that row says Answers you", async () => {
+  await mount(fakeEngine(two()));
+  expect(now).toMatchObject({ ok: true, title: "Model A", line: "Answers you now. Router, with your API key." });
+  await click(row(OURS));
+  expect(now?.title).toBe("Ours");
+  expect([...host.querySelectorAll('[role="radio"]')].map((r) => [r.querySelector(".ml-name")?.textContent, r.querySelector(".mm-now")?.textContent ?? ""])).toEqual([["Model A", ""], ["Ours", "Answers you"]]);
+});
+
+const onThisMac = (server: string, label: string) => {
+  const v = routerView({ models: { brain: `openai-compat:small@${server}`, fast: null, memory: null }, myModels: [{ ref: `openai-compat:small@${server}`, name: "Small" }] });
+  v.catalog.localServers = [{ name: server, label, baseUrl: "http://127.0.0.1:1/v1", profile: "generic" }];
+  return v;
+};
+
+test("a model of an app that is not running can't answer: the band says so, and Check again finds it once the app runs", async () => {
+  const e = fakeEngine(onThisMac("shelf", "Shelf"));
+  let local: unknown = { reachable: false, reason: "unreachable" };
+  const real = e.api.fetchFn;
+  e.api.fetchFn = (u, i) => (new URL(u).pathname === "/settings/local-models" ? Promise.resolve(new Response(JSON.stringify(local))) : real(u, i));
+  await mount(e);
+  expect(now).toMatchObject({ ok: false, title: "Small", line: "Shelf is not running. Open it, then check again.", fix: "check" });
+  expect(q(".mm-problem").textContent).toBe("Can't answer now");
+  const again = async (reply: unknown): Promise<void> => {
+    local = reply;
+    await panel.refresh();
+    await flush();
+  };
+  await again({ reachable: true, models: ["other"] });
+  expect(now).toMatchObject({ ok: false, line: "Shelf no longer has this model.", fix: "mac-models" });
+  await again({ reachable: true, models: ["small:latest"] });
+  expect(now).toMatchObject({ ok: true, line: "Answers you now. Shelf, on this Mac." });
+  expect(q(".mm-now").textContent).toBe("Answers you");
+});
+
+test("Engine's own model server that is still starting is not called an app to open", async () => {
+  const e = fakeEngine(onThisMac(ENGINE_LOCAL_SERVER, "Engine"));
+  await mount(e);
+  expect(now).toMatchObject({ ok: false, line: "Engine's own models are not running yet. Wait a moment, then check again.", fix: "check" });
+});
+
 test("nothing connected: no list, one way forward", async () => {
   const v = routerView({ models: { brain: null, fast: null, memory: null } }, "missing");
   v.status.keys = v.status.keys.map((k) => ({ ...k, state: "missing" as const }));
   await mount(fakeEngine(v));
   expect(panel.empty()).toBe(true);
   expect(host.querySelector('[role="radiogroup"]')).toBeNull();
-  await click('[data-action="connect"]');
-  expect(calls).toEqual(["connect"]);
+  expect(now).toMatchObject({ ok: false, title: "No model yet", line: "Connect a service first.", fix: "connect" });
 });
 
 test("Done before the saves finish: the list still shows them, and a save that failed is said", async () => {

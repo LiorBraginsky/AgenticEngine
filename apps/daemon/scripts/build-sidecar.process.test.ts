@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { modelServerReleaseFor, UV_VERSION, uvReleaseFor, VOICE_WORKER_SCRIPT } from "./build-sidecar-lib.js";
+import { modelServerReleaseFor, UV_VERSION, uvReleaseFor, VOICE_SAMPLES_DIR, VOICE_WORKER_SCRIPT } from "./build-sidecar-lib.js";
 
 const TRIPLE = "aarch64-apple-darwin";
 const SERVED = "not the pinned archive";
@@ -35,6 +35,8 @@ function copiedRepo(editLib: (source: string) => string = (s) => s) {
   writeFileSync(join(scripts, "build-sidecar-lib.ts"), editLib(readFileSync(join(import.meta.dir, "build-sidecar-lib.ts"), "utf8")));
   writeFileSync(join(worker, VOICE_WORKER_SCRIPT), "the worker");
   writeFileSync(join(worker, `${VOICE_WORKER_SCRIPT}.lock`), "its locked versions");
+  mkdirSync(join(worker, VOICE_SAMPLES_DIR, "model"), { recursive: true });
+  writeFileSync(join(worker, VOICE_SAMPLES_DIR, "model", "voice.mp3"), "a recording");
   const unpacked = join(root, "unpacked.txt");
   writeFileSync(unpacked, "");
   program(bin, "rustc", `echo "host: ${TRIPLE}"`);
@@ -79,9 +81,10 @@ test("a model server archive whose bytes do not match the pinned SHA-256 stops t
   expect(existsSync(repo.modelServerArchive)).toBe(false);
 }, 30_000);
 
-test("the bundled voice worker comes with its locked library versions", async () => {
+test("the bundled voice worker comes with its locked library versions and the recordings of its voices", async () => {
   const repo = copiedRepo();
   await repo.build();
   expect(readFileSync(join(repo.bundledWorker, VOICE_WORKER_SCRIPT), "utf8")).toBe("the worker");
   expect(readFileSync(join(repo.bundledWorker, `${VOICE_WORKER_SCRIPT}.lock`), "utf8")).toBe("its locked versions");
+  expect(readFileSync(join(repo.bundledWorker, VOICE_SAMPLES_DIR, "model", "voice.mp3"), "utf8")).toBe("a recording");
 }, 30_000);

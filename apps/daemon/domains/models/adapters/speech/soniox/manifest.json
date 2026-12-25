@@ -1,0 +1,6 @@
+{
+  "id": "soniox",
+  "kind": "model-connection",
+  "summary": "Listens and speaks through Soniox with the person's own API key.",
+  "uses": []
+}

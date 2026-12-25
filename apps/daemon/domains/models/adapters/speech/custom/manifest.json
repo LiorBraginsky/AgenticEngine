@@ -1,0 +1,6 @@
+{
+  "id": "custom",
+  "kind": "model-connection",
+  "summary": "Listens and speaks through any server with the common transcription and speech API.",
+  "uses": []
+}

@@ -12,9 +12,8 @@ import type {
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
-import { latestWords, unaskedSave, type AutomaticFacts } from "./asked-to-save.js";
 import { personWords } from "./person-words.js";
-import { composeSystemPrompt, renderRules } from "./system-prompt.js";
+import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
 import { renderThisTurn, REPLY_LANGUAGE_SECTION } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
@@ -305,7 +304,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       outsideTurn = outside;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
-      const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart === "on");
+      const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart);
       let engineSection = "";
       try {
         engineSection = opts.engineToolPort?.promptSection?.(hooks?.threadId, enginePort !== undefined) ?? "";
@@ -313,10 +312,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
       const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
-      const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
@@ -333,7 +332,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const connectorTools = connectorTurn?.tools ?? [];
       const engineTools = enginePort?.tools() ?? [];
       const useTools = useMemory || connectorTools.length > 0 || engineTools.length > 0;
-      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart === "off") : []), ...connectorTools, ...engineTools];
+      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart !== "off") : []), ...connectorTools, ...engineTools];
       const roundBackstop =
         MEMORY_ACTIONS_MAX_PER_TURN +
         MEMORY_SEARCH_MAX_PER_TURN +
@@ -349,7 +348,6 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };
-      const askedIn = latestWords(engineTurn.said ?? "", conversation);
       const sawOutsideText = (): void => {
         engineTurn.untrustedSeen = true;
         outside.read();
@@ -368,11 +366,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       let rounds = 0;
       let requestTools = useTools;
 
-      const isUnasked = (tu: ModelToolCall): boolean => unaskedSave(tu.name, tu.input, askedIn, automaticFacts());
+      const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
       const writeMemory = (tu: ModelToolCall, refused: boolean, memory: MemoryActionPort, ctx: MemoryActionTurnContext): MemoryWrite => {
         const call = { callId: tu.id, name: tu.name };
-        if (refused || isUnasked(tu)) {
-          const result = memory.refuseUnasked(ctx);
+        if (refused || switchedOff(tu)) {
+          const result = memory.refuseSwitchedOff(ctx);
           return { ...call, input: tu.input, result, content: serializeToolResult(result) };
         }
         const allowed = tu.name === "memory_remember" ? inPersonWords(tu.input, engineTurn) : tu.input;
@@ -444,7 +442,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
-          const unsaved = res.toolCalls.filter(isUnasked);
+          const unsaved = res.toolCalls.filter(switchedOff);
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }

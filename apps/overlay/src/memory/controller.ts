@@ -141,7 +141,15 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (r.kind !== "ok") { renderState(els.facts, stateText(r)); refocusFact(); return; }
     renderFacts(els.facts, r.data.facts, {
       onForget: (factId) => { touch(factId); background(forgetFact(deps.api, factId).then(handleWriteResult), "memory/controller"); },
-      onEditFact: (factId, newText) => { touch(factId); background(editFact(deps.api, factId, newText).then(handleWriteResult), "memory/controller"); },
+      onEditFact: (factId, newText, refused) => {
+        touch(factId);
+        background(editFact(deps.api, factId, newText).then((r) => {
+          if (r.kind !== "bad_request") { handleWriteResult(r); return; }
+          touched = undefined;
+          refused();
+          if (current === "facts") refocus(factRows().find((row) => row.dataset.factId === factId)?.querySelector("textarea"));
+        }), "memory/controller");
+      },
     });
     showPendingFact();
     refocusFact();

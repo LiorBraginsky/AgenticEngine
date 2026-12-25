@@ -8,6 +8,7 @@ export interface EngineModelsPanelDeps {
   api: SettingsApiDeps;
   onInstalled: () => void;
   onResize?: () => void;
+  onView?: (view: EngineModelsView) => void;
   manage?: boolean;
   intro?: string;
   schedule?: (run: () => void) => () => void;
@@ -43,6 +44,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   const take = (next: EngineModelsView): void => {
     const before = view;
     view = next;
+    deps.onView?.(next);
     const finished = before !== null && next.models.some((m) => before.states[m.id]?.state === "downloading" && next.states[m.id]?.state === "installed");
     draw();
     if (finished) deps.onInstalled();

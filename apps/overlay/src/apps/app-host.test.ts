@@ -127,7 +127,7 @@ test("bridge: ui/initialize from the iframe gets host info + context; tool input
   fromFrame(initialize);
   await waitFor(() => posted().some((m) => m.id === 1));
   const reply = posted().find((m) => m.id === 1)!;
-  expect(reply.result!["hostInfo"]).toEqual({ name: "AgenticEngine", version: "0.1.0" });
+  expect(reply.result!["hostInfo"]).toEqual({ name: "Engine", version: "0.1.0" });
   const ctx = reply.result!["hostContext"] as Record<string, unknown>;
   expect(ctx["theme"]).toBe("dark");
   expect(ctx["displayMode"]).toBe("inline");

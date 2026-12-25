@@ -45,7 +45,7 @@ step() {
   fi
 }
 
-echo "${B}AgenticEngine morning smoke${N}  ($(git rev-parse --short HEAD 2>/dev/null) on $(git rev-parse --abbrev-ref HEAD 2>/dev/null))"
+echo "${B}Engine morning smoke${N}  ($(git rev-parse --short HEAD 2>/dev/null) on $(git rev-parse --abbrev-ref HEAD 2>/dev/null))"
 echo "logs: $LOGDIR"
 echo
 

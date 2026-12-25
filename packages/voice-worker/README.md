@@ -2,7 +2,7 @@
 
 The local voice worker: the Engine's ears and mouth on the Mac. It is one Python script that runs
 the speech models (Silero VAD, Smart Turn v3, Parakeet or Whisper for speech-to-text, Holos / Kokoro
-/ Qwen3-TTS / macOS `say` for speech). It has no brain and does no turn-taking: the daemon decides
+/ Qwen3-TTS / Pokka / macOS `say` for speech). It has no brain and does no turn-taking: the daemon decides
 when a turn ends and what to say, and asks the worker for single model calls.
 
 ## How the daemon runs it
@@ -45,12 +45,12 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 
 | Request | Reply |
 | --- | --- |
-| `load {stt, tts:{uk,en,ru}}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. |
+| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. |
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
 | `stt {pcm, prior}` | `{id, text, lang}` |
-| `tts {text, lang}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}` |
+| `tts {text, lang, speed}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |
 | `ping` | `{id, ok}` |
@@ -81,6 +81,7 @@ while a reply is being spoken (barge-in depends on that).
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
 | `qwen3-tts-ru` | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16` | ~1.8 GB |
 | `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1.4 GB |
+| `pokka` (one voice for 21 languages) | `bgub/pokka` (`pokka-q8/` folder, its own Rust runtime on Metal) | ~0.5 GB |
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
@@ -89,10 +90,15 @@ The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.
 
-Voices can be chosen with `AGENTIC_HOLOS_VOICE`, `AGENTIC_KOKORO_VOICE` (default `af_heart`) and
-`AGENTIC_QWEN_SPEAKER` (default `serena`). `zonos3-mini` clones `AGENTIC_ZONOS_REF_AUDIO` (a few
+`kokoro-en`, `qwen3-tts-ru` and `pokka` have ready voices, chosen with `speakers` in `load`. The Holos
+voice can be set with `AGENTIC_HOLOS_VOICE`. `zonos3-mini` clones `AGENTIC_ZONOS_REF_AUDIO` (a few
 seconds of a speaker who agreed, no transcript needed) or else uses the English preset
 `AGENTIC_ZONOS_VOICE` (default `jett`; for tests only, its rights for shipping are unclear).
+
+Pokka sometimes adds words of its own to a text of a few words ("Yes."). So a short text is made
+whole, its length is checked against the text, and it is tried again with other seeds; when no try
+fits, `say` speaks that one text. Longer texts are streamed with a limit on their length.
+Its ready voices and their licences are in `packages/contracts/src/voice-catalog.ts` and `NOTICE`.
 
 ## Smoke test (real models, on the Mac)
 
@@ -115,8 +121,8 @@ with your own voice shows the real error rate. Record a 16-bit WAV with QuickTim
 ## Tests
 
 ```
-cd packages/voice-worker && python3 -m unittest test_protocol -v
+cd packages/voice-worker && python3 -m unittest test_protocol test_speed -v
 ```
 
 The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers. `bun test` runs them too (`apps/daemon/domains/voice/worker-python.test.ts`), so CI
-covers them.
+covers them. `test_speed` listens to the slower and faster speech itself and needs numpy; `bun test` runs it where `python3` has numpy.

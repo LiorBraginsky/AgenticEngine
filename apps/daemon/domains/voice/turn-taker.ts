@@ -1,5 +1,6 @@
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
-import { identifyLang } from "./text.js";
+import { identifyLang, joinText } from "./text.js";
+import { AudioLog } from "./audio-log.js";
 import { ContinuationWindow } from "./continuation.js";
 import { VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
 
@@ -42,7 +43,7 @@ export interface TurnTakerEvents {
   onPartial?(text: string): void;
 }
 
-export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
+export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt" | "sendsAudioAway">;
 
 export interface TurnTakerOptions {
   worker: TurnWorker;
@@ -70,41 +71,7 @@ type TurnRecord = {
   text?: string;
 };
 
-type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
-
-class AudioLog {
-  private chunks: { start: number; pcm: Int16Array }[] = [];
-  end = 0;
-
-  append(pcm: Int16Array): void {
-    this.chunks.push({ start: this.end, pcm });
-    this.end += pcm.length;
-  }
-
-  slice(from: number, to: number): Int16Array {
-    const a = Math.max(from, this.chunks[0]?.start ?? this.end);
-    const b = Math.min(to, this.end);
-    const out = new Int16Array(Math.max(0, b - a));
-    for (const c of this.chunks) {
-      const s = Math.max(a, c.start);
-      const e = Math.min(b, c.start + c.pcm.length);
-      if (e > s) out.set(c.pcm.subarray(s - c.start, e - c.start), s - a);
-    }
-    return out;
-  }
-
-  trimBefore(sample: number): void {
-    while (this.chunks.length > 0) {
-      const c = this.chunks[0]!;
-      if (c.start + c.pcm.length > sample) break;
-      this.chunks.shift();
-    }
-  }
-
-  clear(): void {
-    this.chunks = [];
-  }
-}
+type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined };
 
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
 const MAX_TURN_RECORDS = 32;
@@ -342,12 +309,12 @@ export class TurnTaker {
 
   private speculate(end: number): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
-    const stt = this.worker.stt(audio, this.prior());
-    stt.catch(() => undefined);
+    const stt = this.worker.sendsAudioAway === true ? undefined : this.worker.stt(audio, this.prior());
+    stt?.catch(() => undefined);
     const spec: Speculation = { audio, stt };
     this.spec = spec;
     const gen = this.gen;
-    if (this.events.onPartial) {
+    if (stt && this.events.onPartial) {
       const utterance = this.utterance;
       stt.then(
         (r) => {
@@ -361,7 +328,8 @@ export class TurnTaker {
       this.worker.turn(audio).then(
         (prob) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-          if (prob >= TURN.TURN_DONE) {
+          if (prob >= TURN.TURN_DONE && !spec.stt) this.endTurn();
+          else if (prob >= TURN.TURN_DONE && spec.stt) {
             this.track(spec.stt.then(
               (r) => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
@@ -434,13 +402,13 @@ export class TurnTaker {
     this.partsStartedAt ??= this.carry ? Math.min(this.carryStartedAt, this.speechStartWall) : this.speechStartWall;
     this.carry = undefined;
     const utterance = this.utterance;
-    const text = this.worker.stt(audio, this.prior()).then((r) => {
+    const part = this.worker.stt(audio, this.prior()).then((r) => {
       const t = r.text.trim();
       if (this.utterance === utterance) this.partsText = joinText(this.partsText, t);
       return t;
     });
-    text.catch(() => undefined);
-    this.parts.push(text);
+    part.catch(() => undefined);
+    this.parts.push(part);
     this.partFrom = cut;
     this.spec = undefined;
   }
@@ -448,10 +416,7 @@ export class TurnTaker {
   private endTurn(forced = false): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, this.lastFrameEnd));
     const parts = this.parts;
-    let stt = this.spec?.stt;
-    if (!stt) {
-      stt = this.worker.stt(audio, this.prior());
-    }
+    const stt = this.spec?.stt ?? this.worker.stt(audio, this.prior());
     const rec: TurnRecord = {
       id: this.newId(),
       audio,
@@ -504,7 +469,7 @@ export class TurnTaker {
   }
 
   private maybeInterim(end: number): void {
-    if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
+    if (!this.interim || this.worker.sendsAudioAway === true || !this.events.onPartial || this.interimBusy || this.paused) return;
     if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
     this.interimAt = end;
     this.interimBusy = true;
@@ -514,7 +479,7 @@ export class TurnTaker {
     const close = sec(end - from) >= TURN.CAPTION_WINDOW_S;
     const to = close ? this.quietFrameEnd(from, end) : end;
     this.track(
-      this.worker.stt(this.audio.slice(from, to), this.prior()).then(
+      this.worker.stt(this.audio.slice(from, to), this.prior(), { caption: true }).then(
         (r) => {
           this.interimBusy = false;
           if (gen !== this.gen || this.disposed || this.utterance !== utterance || !this.inSpeech) return;
@@ -618,10 +583,6 @@ export class TurnTaker {
     const t = p.finally(() => this.inflight.delete(t));
     this.inflight.add(t);
   }
-}
-
-function joinText(...parts: string[]): string {
-  return parts.filter((p) => p !== "").join(" ");
 }
 
 function isFatal(err: unknown): err is VoiceWorkerError {

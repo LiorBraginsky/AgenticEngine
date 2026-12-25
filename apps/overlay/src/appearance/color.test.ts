@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultColor, WINDOW_KINDS, type ColorDot, type ColorPref, type PanelKind, type WindowFill } from "@agentic/contracts";
-import { angleOf, dotAt, hueOf, isPlain, panelKind, posOf, PRESETS, tones, type Panel, type Tones } from "./color.js";
+import { angleOf, dotAt, hueOf, panelKind, posOf, PRESETS, tones, type Panel, type Tones } from "./color.js";
 import { lowestContrast } from "./contrast.test-util.js";
 
 const READABLE = 4.5;
@@ -28,7 +28,6 @@ const PANELS: Panel[] = [
 
 function unreadable(dots: readonly ColorDot[], intensity: number, panel: Panel, dark: boolean): string[] {
   const painted = tones({ dots: [...dots], intensity, grain: 0 }, panel, dark);
-  if (Object.keys(painted).length === 0) return [];
   const token = (name: keyof Tones): string => painted[name] ?? TODAY[dark ? "dark" : "light"][name]!;
   const fill = [painted["--ds-fill"] ?? token("--ds-win")];
   const inner = panel.kind === "off" ? fill : [...fill, token("--ds-sheet")];
@@ -69,11 +68,19 @@ describe("text stays readable on every colour", () => {
   }
 });
 
-test("only a dark coloured window has its own red", () => {
+test("Graphite is a quiet grey at the strength a new install has, and a dot leaving grey changes the fill without a jump", () => {
+  const graphite = defaultColor().fills.windows;
+  const fillOf = (s: number, dark: boolean): string => tones({ ...graphite, dots: [{ h: 255, s }] }, PANELS[0]!, dark)["--ds-fill"]!;
+  const lightness = (s: number, dark: boolean): number => Number(/oklch\((\S+)/.exec(fillOf(s, dark))![1]);
+  expect([fillOf(0, false), fillOf(0, true)]).toEqual(["oklch(0.940 0.000 255.0)", "oklch(0.295 0.000 255.0)"]);
+  for (const dark of [false, true]) for (let s = 0; s < 1; s += 0.02) expect(Math.abs(lightness(s + 0.02, dark) - lightness(s, dark))).toBeLessThan(0.01);
+});
+
+test("only a dark window has its own red", () => {
   const panel = PANELS[0]!;
   const red = (s: number, dark: boolean): string | undefined => tones({ dots: [{ h: 150, s }], intensity: 0.8, grain: 0 }, panel, dark)["--ds-bad"];
-  expect(red(0.7, true)).toBeString();
-  expect([red(0.7, false), red(0, true), red(0, false)]).toStrictEqual([undefined, undefined, undefined]);
+  expect([red(0.7, true), red(0, true)]).toEqual([expect.any(String), expect.any(String)]);
+  expect([red(0.7, false), red(0, false)]).toStrictEqual([undefined, undefined]);
 });
 
 test("the corners of the colour field are orange, yellow, green and blue, and a dot returns to where it was", () => {
@@ -94,10 +101,9 @@ describe("the inner panel", () => {
   };
   const kinds = (pref: ColorPref): PanelKind[] => WINDOW_KINDS.map((kind) => panelKind(pref, kind));
 
-  test("nobody chose one: a plain window has none, a coloured one has glass", () => {
-    expect(isPlain({ dots: [{ h: 80, s: 0.05 }], intensity: 1, grain: 1 })).toBe(true);
-    expect(kinds(color([{ h: 80, s: 0.05 }], null))).toEqual(["off", "off", "off", "off"]);
-    expect(kinds(color([{ h: 80, s: 0.05 }, { h: 80, s: 0.06 }], null))).toEqual(["glass", "glass", "off", "off"]);
+  test("nobody chose one: it is glass, in Graphite as in a colour", () => {
+    expect(kinds(color([{ h: 80, s: 0 }], null))).toEqual(["glass", "glass", "off", "off"]);
+    expect(kinds(color([{ h: 80, s: 0.8 }], null))).toEqual(["glass", "glass", "off", "off"]);
   });
 
   test("a chosen one holds for every fill, and the pill and the cards never have one", () => {

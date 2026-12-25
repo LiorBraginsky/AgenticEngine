@@ -221,7 +221,26 @@ const TRANSACTION_MESSAGE = "A rolled back transaction cannot take this back. Co
 const START_PROGRAM = "CallExpression:matches([callee.name=/^(runProcess|startProcess)$/], [callee.property.name=/^(spawn|spawnSync)$/])";
 const FULL_PATH_MESSAGE = "PATH decides which program this runs. Write the full path, for example /usr/bin/open.";
 
+const SHELL_MESSAGE = "A shell reads its text as a program, so a quote in a value runs as a command. Start the program itself with a list of arguments: runProcess([\"/usr/bin/open\", path]).";
+const SHELL_SYNTAX = [
+  { selector: "ArrayExpression:has(> Literal.elements[value=/(^|\\/)(sh|bash|zsh|dash|ksh|fish|csh|tcsh)$/]):has(> Literal.elements[value=/^-[a-z]*c$/])", message: SHELL_MESSAGE },
+  { selector: "Property[key.name='shell']:matches([value.value=true], [value.value=/./])", message: SHELL_MESSAGE },
+  { selector: "TaggedTemplateExpression:matches([tag.name='$'], [tag.object.name='Bun'][tag.property.name='$'])", message: SHELL_MESSAGE },
+  { selector: "CallExpression[callee.name=/^(exec|execSync)$/]", message: SHELL_MESSAGE },
+];
+
+const HTML_MESSAGE = "Text put in as HTML can carry a script. Use textContent, or build the elements with h().";
+const FIXED = (at) => `:not([${at}.type='Literal']):not([${at}.type='TemplateLiteral'][${at}.expressions.length=0])`;
+const HTML_SYNTAX = [
+  { selector: `AssignmentExpression:matches([left.property.name=/^(innerHTML|outerHTML)$/], [left.property.value=/^(innerHTML|outerHTML)$/])${FIXED("right")}`, message: HTML_MESSAGE },
+  { selector: `Property[key.name=/^(innerHTML|outerHTML)$/][parent.type='ObjectExpression']${FIXED("value")}`, message: HTML_MESSAGE },
+  { selector: `CallExpression[callee.property.name='insertAdjacentHTML']${FIXED("arguments.1")}`, message: HTML_MESSAGE },
+  { selector: `CallExpression:matches([callee.property.name=/^(setHTMLUnsafe|createContextualFragment)$/], [callee.object.name='document'][callee.property.name=/^write(ln)?$/])${FIXED("arguments.0")}`, message: HTML_MESSAGE },
+];
+
 const PRODUCT_SYNTAX = [
+  ...SHELL_SYNTAX,
+  ...HTML_SYNTAX,
   { selector: `${START_PROGRAM} > ArrayExpression.arguments:first-child > Literal.elements:first-child[value=/^[^/]/]`, message: FULL_PATH_MESSAGE },
   { selector: `${IN_TRANSACTION} CallExpression[callee.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
   { selector: `${IN_TRANSACTION} CallExpression[callee.property.name=${FILE_OR_NETWORK_CALL}]`, message: TRANSACTION_MESSAGE },
@@ -251,6 +270,7 @@ const TEST_SYNTAX = [
 export default tseslint.config(
   ...tseslint.configs.recommended,
   { ignores: ["node_modules", "dist", "**/dist", "**/*.d.ts", "**/src-tauri/target"] },
+  { languageOptions: { globals: { setTimeout: "readonly", setInterval: "readonly" } }, rules: { "no-eval": "error", "no-implied-eval": "error", "no-new-func": "error" } },
   {
     files: ["apps/daemon/domains/**/*.ts", "apps/daemon/src/**/*.ts"],
     ignores: ["apps/daemon/domains/models/adapters/**"],
@@ -283,7 +303,7 @@ export default tseslint.config(
   },
   { ...PRODUCT, rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX, ...DATA_DIR_SYNTAX] } },
   { files: ["packages/kernel/src/platform/data-dir.ts"], rules: { "no-restricted-syntax": ["error", ...PRODUCT_SYNTAX] } },
-  { files: ["**/scripts/**/*.ts"], ignores: ["**/*.test.ts"], rules: { "no-restricted-syntax": ["error", ...DATA_DIR_SYNTAX] } },
+  { files: ["**/scripts/**/*.ts"], ignores: ["**/*.test.ts"], rules: { "no-restricted-syntax": ["error", ...SHELL_SYNTAX, ...DATA_DIR_SYNTAX] } },
   {
     files: ["**/*.test.ts"],
     ignores: ["packages/e2e/src/safety-net/**"],

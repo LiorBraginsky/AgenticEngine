@@ -263,3 +263,73 @@ describe("tests start the daemon in one environment", () => {
     expect(await launches(`${ENTRY}const env = daemonEnv(place, { A: "1" });\nBun.spawn(["bun", ENTRY], { env });\nBun.spawn(["bun", ENTRY], { env: daemonEnv(place) });\nBun.spawnSync(["bun", "build", ENTRY]);\nBun.spawn(["bun", "other/index.ts"]);\n`)).toEqual([]);
   });
 });
+
+describe("text never becomes code", () => {
+  test("text run as a program is reported, in tests too", async () => {
+    const code = `export function run(text: string): unknown {
+  eval(text);
+  setTimeout("run()", 1);
+  return new Function(text);
+}
+`;
+    for (const file of [PRODUCT_FILE, "packages/kernel/src/platform/db.test.ts"]) {
+      expect([await found("no-eval", code, file), await found("no-implied-eval", code, file), await found("no-new-func", code, file)]).toEqual([[2], [3], [4]]);
+    }
+  });
+
+  test("a command given to a shell is reported, in product code and in scripts", async () => {
+    const code = `declare const Bun: { $: (t: TemplateStringsArray, ...v: string[]) => void };
+declare function start(argv: string[], opts?: object): void;
+declare function execSync(command: string): void;
+export function run(path: string): void {
+  start(["sh", "-c", path]);
+  start(["/bin/zsh", "-lc", "ls"]);
+  start(["/usr/bin/env", "bash", "-c", path]);
+  start(["/bin/ls"], { shell: true });
+  Bun.$\`ls \${path}\`;
+  execSync(path);
+}
+`;
+    for (const file of [PRODUCT_FILE, "apps/daemon/scripts/build-app.ts"]) expect(await syntax(code, file)).toEqual([5, 6, 7, 8, 9, 10]);
+  });
+
+  test("a program started with a list of arguments is not", async () => {
+    expect(
+      await syntax(`declare function start(argv: string[], opts?: object): void;
+declare const db: { exec(sql: string): void };
+export function run(path: string): void {
+  start(["/usr/bin/python3", "-c", path]);
+  start(["/bin/sh", path], { shell: false });
+  db.exec("PRAGMA user_version");
+}
+`),
+    ).toEqual([]);
+  });
+
+  test("text put into the page as HTML is reported", async () => {
+    expect(
+      await syntax(`export function show(el: HTMLElement, text: string): void {
+  el.innerHTML = text;
+  el.outerHTML = \`<b>\${text}</b>\`;
+  el["innerHTML"] += text;
+  Object.assign(el, { innerHTML: text });
+  el.insertAdjacentHTML("beforeend", text);
+  document.write(text);
+}
+`, "apps/overlay/src/ui/ds.ts"),
+    ).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+
+  test("fixed HTML, reading it and textContent are not", async () => {
+    expect(
+      await syntax(`export function show(el: HTMLElement, text: string): string {
+  el.innerHTML = "";
+  el.innerHTML = \`<br>\`;
+  el.insertAdjacentHTML("beforeend", "<hr>");
+  el.textContent = text;
+  return el.innerHTML;
+}
+`, "apps/overlay/src/ui/ds.ts"),
+    ).toEqual([]);
+  });
+});

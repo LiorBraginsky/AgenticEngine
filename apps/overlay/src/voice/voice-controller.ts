@@ -1,4 +1,4 @@
-import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
+import { ASKED_TURN, type ReplyLang, type ServerMessage, type VoiceState, type VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 import type { PlaybackCounters } from "./playback-meter.js";
@@ -36,7 +36,7 @@ export interface VoiceControllerDeps {
   token: string;
   createCapture(): MicCaptureLike;
   createPlayer(): SpeechPlayerLike;
-  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
+  askBrain(text: string, onSent?: (clientSessionId: string) => void, asked?: boolean): Promise<string | undefined>;
   onState(state: VoiceIndicatorState, detail?: string): void;
   onCaption?(ev: CaptionEvent): void;
   onLevel?(level: number): void;
@@ -68,6 +68,9 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
   error: "error",
 };
 
+const QUIET: ReadonlySet<VoiceState> = new Set(["listening", "idle"]);
+const ASKED_LIVES_MS = 60_000;
+
 interface Session {
   gen: number;
   client: VoiceClient;
@@ -88,6 +91,7 @@ interface Session {
 export class VoiceController {
   private session: Session | undefined;
   private muted = false;
+  private asked: { text: string; until: number } | undefined;
   private gen = 0;
   private target: VoiceTargetName = "engine";
   private readonly levelOf = createMicLevel();
@@ -109,6 +113,21 @@ export class VoiceController {
   setTarget(target: VoiceTargetName): void {
     this.target = target;
     this.session?.client.send({ type: "voice_target", target });
+  }
+
+  ask(text: string): void {
+    if (this.session?.ending === true) this.stop();
+    this.asked = { text, until: Date.now() + ASKED_LIVES_MS };
+    this.hush();
+    this.runAsked();
+  }
+
+  private runAsked(): void {
+    const s = this.session;
+    const asked = this.asked;
+    if (s === undefined || asked === undefined || s.brainBusy || !QUIET.has(s.lastState.state)) return;
+    this.asked = undefined;
+    if (Date.now() < asked.until) background(this.runTurn(s, `${ASKED_TURN}${crypto.randomUUID()}`, asked.text), "voice/voice-controller");
   }
 
   start(replyLang: ReplyLang): void {
@@ -262,6 +281,7 @@ export class VoiceController {
 
   private teardown(): void {
     const s = this.session;
+    this.asked = undefined;
     if (s === undefined) return;
     this.reportCut(s);
     this.session = undefined;
@@ -300,6 +320,7 @@ export class VoiceController {
         }
         s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
         if (!this.muted) this.deps.onState(msg.state, msg.detail);
+        this.runAsked();
         return;
       case "voice_error":
         this.deps.onState("error", msg.message);
@@ -393,7 +414,7 @@ export class VoiceController {
         if (this.isLive(s)) {
           s.client.send({ type: "turn_link", turn_id: turnId, client_session_id: clientSessionId });
         }
-      });
+      }, turnId.startsWith(ASKED_TURN));
     } catch {
       reply = undefined;
     }
@@ -405,5 +426,6 @@ export class VoiceController {
     const next = s.pending;
     s.pending = undefined;
     if (next !== undefined) await this.runTurn(s, next.turn_id, next.text);
+    else this.runAsked();
   }
 }

@@ -2,7 +2,7 @@ import type { TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
-import { helpText, lineText } from "../tasks/words.js";
+import { fileWords, helpText, lineText } from "../tasks/words.js";
 import type { OutboxItem, ProactiveAction } from "./api.js";
 import { cardParts, type CardHandlers } from "./card.js";
 
@@ -49,15 +49,35 @@ export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHan
     card.dataset["status"] = task.status;
     state.textContent = task.status === "done" ? "Ready" : "Didn’t finish";
     title.textContent = lineText(task.title);
-    line.textContent = task.status === "failed" ? helpText(task) ?? "" : lineText(task.resultLine ?? "");
-    line.hidden = line.textContent === "";
+    line.textContent = item.text;
+    line.hidden = false;
+    const help = task.status === "failed" ? helpText(task) : undefined;
+    if (help !== undefined) line.after(freeText(el("p", "proactive-text", [help])));
+    actions.prepend(tellButton(task.title, h, say));
     if (task.status === "done" && reply?.file !== undefined) actions.prepend(fileButton(item.action.taskId, reply.file, h, say));
     h.onLayoutChange?.();
   }), "proactive/task-card");
 }
 
+function tellButton(title: string, h: TaskCardHandlers, say: (text: string) => void): HTMLButtonElement {
+  const tell = button("Tell me", { onClick: () => {
+    tell.disabled = true;
+    background(h.action({ kind: "tell_task", title: lineText(title) }).then((ok) => {
+      if (ok) {
+        background(h.event("opened"), "proactive/task-card");
+        h.close();
+        return;
+      }
+      tell.disabled = false;
+      say("Engine is busy. Try again in a moment.");
+    }), "proactive/task-card");
+  } });
+  tell.dataset["proactive"] = "tell";
+  return tell;
+}
+
 function fileButton(taskId: string, { name, opens }: NonNullable<TaskViewReply["file"]>, h: TaskCardHandlers, say: (text: string) => void): HTMLButtonElement {
-  const open = button(opens ? "Open file" : "Show in Finder", { onClick: () => {
+  const open = button(fileWords(opens), { onClick: () => {
     open.disabled = true;
     background(h.openFile(taskId).then((ok) => {
       if (ok) {

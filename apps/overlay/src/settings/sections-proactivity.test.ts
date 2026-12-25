@@ -135,3 +135,19 @@ test("preparing has no 'Ask each time', because nothing asks: a saved one shows 
   expect(buttons("prepare")).toEqual([["never", true], ["armed", false]]);
   expect(buttons("speakFirst")).toEqual([["never", false], ["once", true], ["armed", false]]);
 });
+
+test("while a check can't be done, a sentence says that Engine can't speak first at all, whatever else is in the way", async () => {
+  const sentence = async (checks: ProactiveStatus["checks"]): Promise<string | null> => {
+    host?.remove();
+    mount(status({ checks }));
+    await until(() => host!.querySelector("[data-check]") !== null, "the checks");
+    const p = host!.querySelector<HTMLElement>("[data-cannot-speak]")!;
+    return p.hidden ? null : p.textContent;
+  };
+  const mic = { id: "mic_in_use", state: "unknown", label: "Microphone is not in use" } as const;
+  const quiet = { id: "quiet_hours", state: "blocked", label: "Outside quiet hours" } as const;
+  expect(await sentence([mic])).toStartWith("Engine can't speak first on this Mac yet");
+  expect(await sentence([quiet, mic])).toStartWith("Engine can't speak first on this Mac yet");
+  expect(await sentence([{ ...mic, state: "clear" }, quiet])).toBeNull();
+  expect(await sentence([{ id: "private_audio", state: "unknown", label: "Headphones on" }])).toBeNull();
+});

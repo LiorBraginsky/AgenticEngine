@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { recommendedVoice, type SettingsView } from "@agentic/contracts";
-import type { Locator, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import { PAGE_IDS, tabOf, type PageId } from "../../../../apps/overlay/src/settings/page-list.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
@@ -33,13 +33,14 @@ async function show(s: Page, id: PageId): Promise<void> {
 
 const replyLanguage = async (e: Engine): Promise<string> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice.replyLanguage;
 const reaches = (e: Engine, language: string): Promise<true> => waitFor(`${language} saved`, async () => (await replyLanguage(e)) === language || undefined);
-const focused = (at: Locator): Promise<boolean> => at.evaluate((n) => n === n.ownerDocument.activeElement);
+const focused = (s: Page, selector: string): Promise<boolean> => s.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
 
 test("the reply language is picked by keyboard and by mouse, reaches the engine, and the keyboard stays on it", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
   await show(s, "voice");
-  const reply = s.locator('button[name="replyLanguage"]');
+  const control = 'button[name="replyLanguage"]';
+  const reply = s.locator(control);
   const list = s.getByRole("listbox", { name: "Reply language" });
 
   await reply.focus();
@@ -50,13 +51,13 @@ test("the reply language is picked by keyboard and by mouse, reaches the engine,
   await reaches(e, "uk");
   await s.getByText("Saved", { exact: true }).waitFor();
   expect(await reply.getAttribute("aria-label")).toBe("Reply language: Ukrainian");
-  expect([await focused(reply), await list.isVisible()]).toEqual([true, false]);
+  expect([await focused(s, control), await list.isVisible()]).toEqual([true, false]);
 
   await reply.click();
   await list.getByRole("option", { name: "Polish" }).click();
   await reaches(e, "pl");
   await waitFor("the list to show Polish", async () => (await reply.getAttribute("aria-label")) === "Reply language: Polish" || undefined);
-  expect([await focused(reply), await list.isVisible()]).toEqual([true, false]);
+  expect([await focused(s, control), await list.isVisible()]).toEqual([true, false]);
 
   await s.locator('[data-setting="reply-language"] .field-label').click();
   expect([await list.isVisible(), await replyLanguage(e)]).toEqual([false, "pl"]);

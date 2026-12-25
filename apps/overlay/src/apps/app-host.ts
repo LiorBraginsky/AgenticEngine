@@ -17,6 +17,7 @@ const APP_FRAME_WIDTH = 304;
 export interface AppHostDeps {
   api: AppRouterApi;
   onDismiss: () => void;
+  onAnswered?: (tool: string) => void;
   onLayoutChange: () => void;
   screenHeight: () => number;
   prefersDark: () => boolean;
@@ -122,7 +123,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   );
   bridge = b;
 
-  const routerDeps = { connectorId: app.connector_id, api: deps.api };
+  const routerDeps = { connectorId: app.connector_id, api: deps.api, ...(firstParty && deps.onAnswered ? { onDone: deps.onAnswered } : {}) };
   b.oncalltool = (params) => routeAppToolCall(routerDeps, params);
   b.onopenlink = (params) => routeOpenLink(routerDeps, params);
   b.onmessage = async () => refuseAppRequest("ui/message");

@@ -2,12 +2,35 @@ use serde::{Deserialize, Serialize};
 
 use mac_windows::window::{Node, Unseen, Window};
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    #[default]
+    Off,
+    On,
+    Bright,
+}
+
+pub type Rgb = [f64; 3];
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+pub struct Paint {
+    pub light: Option<Rgb>,
+    pub dark: Option<Rgb>,
+}
+
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Ask {
-    Look { id: u64 },
+    Look { id: u64, ahead: bool },
     Frame { id: u64, look: u64, blocks: Vec<Vec<usize>> },
     Clear { id: u64 },
+    Glow { id: u64, glow: Level },
+    Paint {
+        id: u64,
+        #[serde(flatten)]
+        paint: Paint,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
@@ -61,7 +84,13 @@ mod tests {
     fn reads_what_the_daemon_sends() {
         assert_eq!(
             asks(),
-            vec![Ask::Look { id: 1 }, Ask::Frame { id: 2, look: 1, blocks: vec![vec![3, 4], vec![7]] }, Ask::Clear { id: 3 }]
+            vec![
+                Ask::Look { id: 1, ahead: false },
+                Ask::Frame { id: 2, look: 1, blocks: vec![vec![3, 4], vec![7]] },
+                Ask::Clear { id: 3 },
+                Ask::Glow { id: 4, glow: Level::Bright },
+                Ask::Paint { id: 5, paint: Paint { light: None, dark: Some([0.5, 0.25, 1.0]) } },
+            ]
         );
     }
 

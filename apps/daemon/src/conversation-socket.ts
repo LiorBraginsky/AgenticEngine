@@ -205,6 +205,8 @@ export function createSocketHandlers(deps: SocketDeps) {
         console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
       }
       for (const out of result.outbound) send(ws, out);
+      const wentOn = inbound.type === "session_start" && inbound.trigger === "external" && inbound.text === undefined;
+      if (wentOn && result.ok && result.finalText) voiceHub.announce(result.finalText, { langFromText: true });
     },
     async close(ws: DaemonSocket) {
       ws.data.closed = true;

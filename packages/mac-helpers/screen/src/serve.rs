@@ -4,22 +4,28 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mac_windows::reading::{look, Place, Sight};
-use objc2::rc::autoreleasepool;
+use objc2::rc::{autoreleasepool, Retained};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
 
 use crate::frames::Frames;
-use crate::wire::{Answer, Ask, Problem};
+use crate::glow::Glow;
+use crate::panel::color_now;
+use crate::wire::{Answer, Ask, Paint, Problem};
 
 const FOLLOW_EVERY_S: f64 = 0.06;
 const CHECK_PAGE_EVERY: Duration = Duration::from_millis(250);
 const SURE_AFTER: u32 = 2;
 
 struct Helper {
+    app: Retained<NSApplication>,
     ignored: Vec<i32>,
     frames: Frames,
+    glow: Glow,
+    paint: Paint,
     sight: Option<(u64, Sight)>,
+    ahead: Option<(u64, Sight)>,
     framed: Vec<Vec<usize>>,
     checked: Instant,
     doubts: u32,
@@ -28,18 +34,29 @@ struct Helper {
 impl Helper {
     fn answer(&mut self, ask: Ask) -> Answer {
         match ask {
-            Ask::Look { id } => {
-                self.clear();
-                self.sight = None;
-                match look(&self.ignored) {
+            Ask::Look { id, ahead } => {
+                if !ahead {
+                    self.clear();
+                    self.sight = None;
+                }
+                self.ahead = None;
+                let color = color_now(&self.app, self.paint);
+                self.glow.flash(&color);
+                let looked = look(&self.ignored);
+                self.glow.settle(&color);
+                match looked {
                     Ok(seen) => {
-                        self.sight = Some((id, seen.sight));
+                        *(if ahead { &mut self.ahead } else { &mut self.sight }) = Some((id, seen.sight));
                         Answer::Seen { id, ok: true, window: seen.window, nodes: seen.nodes, partial: seen.partial, blind: seen.blind }
                     }
                     Err(why) => Answer::failed(id, why.into()),
                 }
             }
             Ask::Frame { id, look, blocks } => {
+                if self.ahead.as_ref().is_some_and(|(ahead, _)| *ahead == look) {
+                    self.clear();
+                    self.sight = self.ahead.take();
+                }
                 if !self.sight.as_ref().is_some_and(|(id, sight)| *id == look && sight.knows(&blocks)) {
                     return Answer::failed(id, Problem::Stale);
                 }
@@ -48,6 +65,15 @@ impl Helper {
             }
             Ask::Clear { id } => {
                 self.clear();
+                Answer::done(id, 0)
+            }
+            Ask::Glow { id, glow } => {
+                self.glow.set(glow, &color_now(&self.app, self.paint));
+                Answer::done(id, 0)
+            }
+            Ask::Paint { id, paint } => {
+                self.paint = paint;
+                self.glow.settle(&color_now(&self.app, paint));
                 Answer::done(id, 0)
             }
         }
@@ -73,7 +99,7 @@ impl Helper {
         let Some((_, sight)) = self.sight.as_ref().filter(|_| !self.framed.is_empty()) else { return 0 };
         match sight.place(&self.framed, &self.ignored) {
             Place::At(rects) => {
-                self.frames.show(&rects);
+                self.frames.show(&rects, &color_now(&self.app, self.paint));
                 rects.len()
             }
             Place::Covered => {
@@ -96,7 +122,15 @@ pub fn run() {
 
     let lines = read_lines();
     let ignored = std::env::args().skip(1).filter_map(|a| a.parse().ok()).chain([std::process::id() as i32]).collect();
-    let mut helper = Helper { ignored, frames: Frames::new(mtm), sight: None, framed: Vec::new(), checked: Instant::now(), doubts: 0 };
+    let mut helper = Helper {
+        app: app.clone(),
+        ignored,
+        frames: Frames::new(mtm),
+        glow: Glow::new(mtm),
+        paint: Paint::default(),
+        sight: None,
+        ahead: None,
+        framed: Vec::new(), checked: Instant::now(), doubts: 0 };
     loop {
         let line = if helper.framed.is_empty() { lines.recv().map_err(|_| TryRecvError::Disconnected) } else { lines.try_recv() };
         let go_on = autoreleasepool(|_| {

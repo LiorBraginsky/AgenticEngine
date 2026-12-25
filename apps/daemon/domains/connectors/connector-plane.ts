@@ -6,7 +6,7 @@ import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
 import type { AnsweredApproval } from "./answers.js";
 import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } from "./approvals.js";
-import { approvalCardApp } from "./approval-card.js";
+import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
@@ -102,6 +102,13 @@ function turnOnTool(offers: readonly ConnectorOffer[]): ModelToolDef {
     inputSchema: { type: "object", properties: { connector: { type: "string", enum: offers.map((o) => o.id) } }, required: ["connector"], additionalProperties: false },
   };
 }
+
+const STOP_WORK: ModelToolDef = {
+  name: STOP_WORK_TOOL,
+  description:
+    "Ends the user's permission for the work you are doing for them right now; after it you must ask again. Call it when the user says that it is enough, tells you to stop, or that they will go on by themselves. Do NOT call it only because one step is finished.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+};
 
 const TurnOnInput = z.object({ connector: z.string() }).strict();
 
@@ -303,7 +310,8 @@ export class ConnectorTurn {
   private lastApp: { entry: Entry; input: Record<string, unknown>; result: unknown } | undefined;
   private approval: PendingApproval | undefined;
   private readonly offers: readonly ConnectorOffer[];
-  private readonly startedAt: number | undefined;
+  private readonly stoppable: boolean;
+  private startedAt: number | undefined;
   readonly maxCalls: number;
 
   private constructor(
@@ -329,6 +337,8 @@ export class ConnectorTurn {
     this.offers = (gate?.offers() ?? []).filter(() => !taken.has(TURN_ON_TOOL));
     if (this.offers.length > 0) this.tools.push(turnOnTool(this.offers));
     this.startedAt = gate?.work.turn;
+    this.stoppable = gate?.work.active === true && !taken.has(STOP_WORK_TOOL);
+    if (this.stoppable) this.tools.push(STOP_WORK);
     const works = goesOn || sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
     this.maxCalls = works ? WORK_CALLS_MAX : CONNECTOR_CALLS_MAX_PER_TURN;
     if (works) budget.extendTo(WORK_BUDGET_MS);
@@ -350,7 +360,7 @@ export class ConnectorTurn {
   }
 
   handles(name: string): boolean {
-    return this.entries.has(name) || (name === TURN_ON_TOOL && this.offers.length > 0);
+    return this.entries.has(name) || (name === TURN_ON_TOOL && this.offers.length > 0) || (name === STOP_WORK_TOOL && this.stoppable);
   }
 
   onlyReads(name: string): boolean {
@@ -373,6 +383,7 @@ export class ConnectorTurn {
 
   async dispatch(name: string, input: unknown): Promise<string> {
     if (name === TURN_ON_TOOL) return this.offerToTurnOn(input);
+    if (name === STOP_WORK_TOOL && this.stoppable) return this.stopWork();
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
     if (this.overtaken) return refusal(OVERTAKEN);
@@ -416,6 +427,13 @@ export class ConnectorTurn {
     const { connectorId, connectorName, connectorInstance, tool, wholeWork } = e;
     const kind = wholeWork === undefined ? {} : tool.destructive ? { kind: "final" as const, card: { ask: `${tool.title ?? tool.name}?`, note: "" } } : { kind: "work" as const, card: wholeWork };
     return this.ask({ connectorId, connectorName, connectorInstance, toolName: tool.name, arguments: input, ...kind });
+  }
+
+  private stopWork(): string {
+    const work = this.port.approvals?.work;
+    work?.end();
+    this.startedAt = work?.turn;
+    return JSON.stringify({ ok: true, note: "The permission has ended. Say so in a few words." });
   }
 
   private offerToTurnOn(input: unknown): string {

@@ -18,6 +18,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
+import { stopWork, untilFree } from "./conversation/go-on.js";
 import { forgetFact } from "./memory/memory-write.js";
 import { joinMarkers } from "./conversation/feed-markers.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
@@ -33,7 +34,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_CARD_ALLOWED, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
@@ -301,6 +302,7 @@ function closeAfterReply(): void {
 let sessionToken = 0;
 
 function hostKey(e: KeyboardEvent): boolean {
+  if (e.key === "Escape" && inFlight) background(stopWork(memoryApi), "main");
   if (e.key === "Escape" && voiceRef.current?.active === true) {
     voiceRef.current.stop();
     e.preventDefault();
@@ -316,13 +318,13 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 document.addEventListener("pointerdown", () => closeScheduler.cancelPending());
 
 function submitText(
-  raw: string,
+  raw: string | undefined,
   onSent?: (clientSessionId: string) => void,
   spoken = false,
 ): Promise<string | undefined> {
   if (inFlight) return Promise.resolve(undefined);
-  const text = raw.trim();
-  if (!text) return Promise.resolve(undefined);
+  const text = raw?.trim();
+  if (text === "") return Promise.resolve(undefined);
 
   if (lastRenderKind !== undefined) {
     widgetWindow.hide().catch(() => {});
@@ -343,7 +345,7 @@ function submitText(
       pillVisible: quick?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
-  if (viaPalette) palette.requestStarted(text, spoken); else palette.turnStartedElsewhere();
+  if (viaPalette) palette.requestStarted(text, spoken || text === undefined); else palette.turnStartedElsewhere();
 
   let shown: string | undefined;
   let recorded = false;
@@ -380,7 +382,7 @@ function submitText(
       if (viaPalette) return;
       if (inPill()) return;
       lastRenderKind = "loader";
-      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {});
+      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text, goesOn: text === undefined }).catch(() => {});
       widgetWindow.show().catch(() => {});
     },
   })
@@ -499,6 +501,7 @@ window.addEventListener("blur", () => {
   hidePanel().catch(() => {});
 });
 
+background(listen(EV_CARD_ALLOWED, () => background(untilFree(() => inFlight).then((free) => (free ? submitText(undefined, undefined, voiceRef.current?.active === true) : undefined)), "main")), "main");
 const voiceButton = document.createElement("button");
 voiceButton.id = "voice-toggle";
 voiceButton.type = "button";
@@ -518,10 +521,7 @@ voiceRef.current = mountVoice({
   label: voiceLabel,
   token: authToken,
   askBrain: async (text, onSent) => {
-    const deadline = Date.now() + 35_000;
-    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    if (inFlight) return undefined;
-    return submitText(text, onSent, true);
+    return (await untilFree(() => inFlight)) ? submitText(text, onSent, true) : undefined;
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),

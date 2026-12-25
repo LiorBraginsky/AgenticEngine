@@ -1,6 +1,6 @@
+import { accentTone, fillFor, isGrayDot, type Oklch } from "@agentic/contracts";
 import type { ColorDot, ColorPref, PanelKind, PanelPref, WindowFill, WindowKind } from "@agentic/contracts";
 
-const GRAY_BELOW = 0.06;
 const FULL_FROM = 0.3;
 const GRAY_STRENGTH = 0.3125;
 const KEYS = [[315, 255], [405, 385], [495, 455], [585, 510], [675, 615]] as const;
@@ -58,8 +58,9 @@ function mixed(colors: readonly string[]): string {
 
 export const swatch = (dots: readonly ColorDot[]): string => mixed(dots.map((d) => oklch(0.74, 0.15 * d.s, d.h)));
 
-export const isGray = (dot: ColorDot): boolean => dot.s < GRAY_BELOW;
-export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
+const css = ({ l, c, h }: Oklch): string => oklch(l, c, h);
+
+export { fillFor, isGrayDot as isGray };
 
 export function panelKind(color: ColorPref, kind: WindowKind): PanelKind {
   if (kind === "cards" || kind === "pill") return "off";
@@ -141,7 +142,7 @@ function fillTones(fill: WindowFill, solidPanel: boolean, dark: boolean): FillTo
     "--ds-text": text,
     ...secondText(i, dark),
     "--ds-sel": dark ? white(0.12) : ink(0.09),
-    "--ds-accent": dark ? oklch(0.82, 0.12 * first.s, first.h) : oklch(0.46, 0.13 * first.s, first.h),
+    "--ds-accent": css(accentTone(first, dark)),
     "--ds-accent-fg": dark ? oklch(0.2, 0.03, first.h) : "#ffffff",
     "--ds-ctl": dark ? white(0.13) : solidPanel ? "#e3e2df" : "#ffffff",
     "--ds-key": dark ? white(0.16) : ink(0.16),
@@ -165,7 +166,7 @@ function glass(e: number, dark: boolean): PanelTones {
 function solid(dot: ColorDot, dark: boolean): PanelTones {
   const plain = dark ? "#1f1f1e" : "#ffffff";
   const tinted = dark ? oklch(0.235, 0.06 * dot.s, dot.h) : oklch(0.975, 0.03 * dot.s, dot.h);
-  return { "--ds-sheet": isGray(dot) ? plain : tinted, "--ds-sheet-shadow": "none" };
+  return { "--ds-sheet": isGrayDot(dot) ? plain : tinted, "--ds-sheet-shadow": "none" };
 }
 
 export function tones(fill: WindowFill, panel: Panel, dark: boolean): Tones {

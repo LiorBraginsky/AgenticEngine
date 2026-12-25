@@ -60,3 +60,17 @@ test("the helper says by itself that the framed page was left, and answers go on
   expect(await left).toBe(id);
   expect((await h.look()).ok).toBe(true);
 });
+
+test("colours wait for the helper to start, and the glow comes back when the helper had to be started anew", async () => {
+  const fake = fakeHelper({ ok: false, error: "no_window" });
+  const h = helper(fake.program);
+  await h.paint({ light: null, dark: [0.5, 0.5, 1] });
+  await h.glow("off");
+  expect(fake.heard().starts).toBe(0);
+  await h.glow("on");
+  expect(fake.heard().asks.map((a) => a.do)).toEqual(["paint", "glow"]);
+  await h.look();
+  await h.glow("on");
+  expect(fake.heard().starts).toBe(2);
+  expect(fake.heard().asks.slice(3).map((a) => a.do)).toEqual(["paint", "glow", "glow"]);
+});

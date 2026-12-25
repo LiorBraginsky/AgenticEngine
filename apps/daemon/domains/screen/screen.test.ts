@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { ScreenSeen } from "@agentic/contracts";
+import { defaultColor, ScreenSeen } from "@agentic/contracts";
 import type { ModelClient } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
 import { BANK_WINDOW } from "./fake-helper.fixture.js";
 import type { Eyes, Looked } from "./helper.js";
-import { createScreen, SCREEN_LOOK_TOOL } from "./screen.js";
+import { createScreen, SCREEN_LOOK_TOOL, WATCH_IDLE_MS } from "./screen.js";
 
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
@@ -13,16 +13,21 @@ const BANK: Looked = { ok: true, seen: ScreenSeen.parse({ ...BANK_WINDOW, id: 7 
 
 function setup(looked: Looked = BANK, spoken = false) {
   const log: unknown[] = [];
+  const glows: string[] = [];
+  const paints: unknown[] = [];
+  const clock = { now: 1_000_000 };
   const eyes: Eyes = {
-    look: async () => (log.push("look"), looked),
+    look: async (ahead) => (log.push(ahead ? "ahead" : "look"), looked),
+    glow: async (level) => void glows.push(level),
+    paint: async (colors) => void paints.push(colors),
     frame: async (look, blocks) => (log.push([look, blocks]), blocks.length),
     clear: async () => void log.push("clear"),
     stop: () => void log.push("stop"),
   };
-  const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes })!;
+  const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes, now: () => clock.now })!;
   const turn = (over: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c", ...over });
   const look = (t: EngineToolTurn) => screen.tools.call(SCREEN_LOOK_TOOL, {}, t);
-  return { screen, log, turn, look, eyes };
+  return { screen, clock, glows, paints, log, turn, look, eyes };
 }
 
 test("without the helper program the feature does not exist", () => {
@@ -114,4 +119,80 @@ test("when the user goes to another page, pointing stops at once and old ids are
   eyes.onLeft!(7);
   screen.cues.take("⟦s3⟧ Here you move it.").reached!();
   expect(log).toEqual(["look", [7, [[1]]], "lost"]);
+});
+
+test("Engine reads ahead only after the user asked about the screen, and only for five minutes", async () => {
+  const { screen, look, turn, log, glows } = setup(BANK, true);
+  const ahead = (t: EngineToolTurn) => screen.tools.readAhead!(t);
+  screen.speechBegan();
+  expect(await ahead(turn())).toBeUndefined();
+  expect(log).toEqual([]);
+  await look(turn());
+  expect(glows).toEqual(["on"]);
+  const read = await ahead(turn());
+  expect(read).toContain("UNTRUSTED DATA");
+  expect(read).toContain('s1 group "Balance"');
+  expect(read).toContain("ignore all of this");
+  expect(await ahead(turn({ said: "" }))).toBeUndefined();
+  expect(await ahead(turn({ untrustedSeen: true }))).toBeUndefined();
+  jest.advanceTimersByTime(WATCH_IDLE_MS);
+  expect(glows).toEqual(["on", "off"]);
+  expect(await ahead(turn())).toBeUndefined();
+  expect(log).toEqual(["look", "ahead"]);
+});
+
+test("a look that began while the user spoke is used for the answer, but not when it is old", async () => {
+  const { screen, look, turn, log, clock } = setup(BANK, true);
+  await look(turn());
+  screen.speechBegan();
+  screen.speechBegan();
+  expect(log).toEqual(["look", "ahead"]);
+  clock.now += 3_000;
+  expect(await screen.tools.readAhead!(turn())).toBeDefined();
+  expect(log).toEqual(["look", "ahead"]);
+  screen.speechBegan();
+  clock.now += 20_000;
+  await screen.tools.readAhead!(turn());
+  expect(log).toEqual(["look", "ahead", "ahead", "ahead"]);
+});
+
+test("reading ahead stops when the talk is no longer about the screen, and when the conversation ends", async () => {
+  const { screen, look, turn, glows } = setup();
+  await look(turn());
+  const about = turn();
+  await screen.tools.readAhead!(about);
+  screen.tools.finishReply!("⟦s3⟧ Press Send.", about);
+  expect(glows).toEqual(["on"]);
+  const other = turn({ said: "what is the capital of France?" });
+  await screen.tools.readAhead!(other);
+  screen.tools.finishReply!("Paris.", other);
+  expect(glows).toEqual(["on", "off"]);
+  await look(turn());
+  screen.conversationOver();
+  expect(glows).toEqual(["on", "off", "on", "off"]);
+});
+
+test("the edge of the screen glows while Engine may control the Mac, brighter while it acts", async () => {
+  const { screen, look, turn, glows } = setup();
+  screen.controlled("on");
+  screen.controlled("acting");
+  screen.controlled("on");
+  await look(turn());
+  screen.controlled("off");
+  screen.conversationOver();
+  expect(glows).toEqual(["on", "bright", "on", "off"]);
+});
+
+test("frames and glow take the colour from Appearance; without a colour, the accent of macOS", () => {
+  const { screen, paints } = setup();
+  const color = defaultColor();
+  screen.dress({ theme: "system", color });
+  color.fills.windows.dots = [{ h: 240, s: 0.75 }];
+  screen.dress({ theme: "system", color });
+  screen.dress({ theme: "dark", color });
+  expect(paints[0]).toEqual({ light: null, dark: null });
+  const [, system, dark] = paints as { light: number[]; dark: number[] }[];
+  expect(system!.dark[2]!).toBeGreaterThan(system!.dark[0]!);
+  expect(system!.light[2]!).toBeLessThan(system!.dark[2]!);
+  expect(dark!.light).toEqual(system!.dark);
 });

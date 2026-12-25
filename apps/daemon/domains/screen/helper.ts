@@ -1,13 +1,15 @@
-import { ScreenAnswer, ScreenLeft, type ScreenAsk, type ScreenSeen } from "@agentic/contracts";
+import { ScreenAnswer, type ScreenGlow, ScreenLeft, type ScreenAsk, type ScreenPaint, type ScreenSeen } from "@agentic/contracts";
 import { background, type ChildProcess, lineSplitter, startProcess } from "@agentic/kernel";
 
 export type Trouble = Extract<ScreenAnswer, { ok: false }>["error"] | "helper_failed";
 export type Looked = { ok: true; seen: ScreenSeen } | { ok: false; error: Trouble };
 
 export interface Eyes {
-  look(): Promise<Looked>;
+  look(ahead?: boolean): Promise<Looked>;
   frame(look: number, blocks: number[][]): Promise<number>;
   clear(): Promise<void>;
+  glow(level: ScreenGlow): Promise<void>;
+  paint(colors: ScreenPaint): Promise<void>;
   stop(): void;
   onLeft?: (look: number) => void;
 }
@@ -23,14 +25,17 @@ export class ScreenHelper implements Eyes {
   onLeft?: (look: number) => void;
   private child: Child | undefined;
   private nextId = 1;
+  private glowing: ScreenGlow = "off";
+  private colors: ScreenPaint | undefined;
   private readonly waiting = new Map<number, (answer: ScreenAnswer | undefined) => void>();
 
   constructor(private readonly command: readonly string[]) {}
 
-  async look(): Promise<Looked> {
-    const answer = await this.ask({ do: "look" }, LOOK_TIMEOUT_MS);
+  async look(ahead = false): Promise<Looked> {
+    const answer = await this.ask({ do: "look", ahead }, LOOK_TIMEOUT_MS);
     if (answer?.ok && "nodes" in answer) return { ok: true, seen: answer };
     this.stop();
+    if (this.glowing !== "off") background(this.glow(this.glowing), "screen");
     return { ok: false, error: answer && !answer.ok ? answer.error : "helper_failed" };
   }
 
@@ -41,6 +46,16 @@ export class ScreenHelper implements Eyes {
 
   async clear(): Promise<void> {
     if (this.child) await this.ask({ do: "clear" }, FRAME_TIMEOUT_MS);
+  }
+
+  async glow(level: ScreenGlow): Promise<void> {
+    this.glowing = level;
+    if (this.child || level !== "off") await this.ask({ do: "glow", glow: level }, FRAME_TIMEOUT_MS);
+  }
+
+  async paint(colors: ScreenPaint): Promise<void> {
+    this.colors = colors;
+    if (this.child) await this.ask({ do: "paint", ...colors }, FRAME_TIMEOUT_MS);
   }
 
   stop(): void {
@@ -57,15 +72,23 @@ export class ScreenHelper implements Eyes {
         resolve(answer);
       });
       try {
-        const { stdin } = (this.child ??= this.start());
-        const sent = [stdin.write(`${JSON.stringify({ ...order, id } satisfies ScreenAsk)}\n`), stdin.flush()];
-        background(Promise.all(sent), "screen");
+        if (!this.child) {
+          this.child = this.start();
+          if (this.colors) this.send({ do: "paint", ...this.colors, id: this.nextId++ });
+        }
+        this.send({ ...order, id });
       } catch (err) {
         console.error("[screen] the helper cannot be reached:", err instanceof Error ? err.name : "error");
         this.stop();
         this.settle(id, undefined);
       }
     });
+  }
+
+  private send(ask: ScreenAsk): void {
+    if (!this.child) return;
+    const { stdin } = this.child;
+    background(Promise.all([stdin.write(`${JSON.stringify(ask)}\n`), stdin.flush()]), "screen");
   }
 
   private settle(id: number, answer: ScreenAnswer | undefined): void {

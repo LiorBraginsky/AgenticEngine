@@ -44,6 +44,10 @@ export class Work {
     }
   }
 
+  get active(): boolean {
+    return [...this.grants.values()].some((g) => this.now() - g.usedAt < WORK_IDLE_MS);
+  }
+
   get turn(): number {
     return this.said;
   }

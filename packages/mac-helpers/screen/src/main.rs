@@ -4,6 +4,10 @@ mod wire;
 #[cfg(target_os = "macos")]
 mod frames;
 #[cfg(target_os = "macos")]
+mod glow;
+#[cfg(target_os = "macos")]
+mod panel;
+#[cfg(target_os = "macos")]
 mod serve;
 
 #[cfg(target_os = "macos")]

@@ -1,7 +1,9 @@
 import { background } from "@agentic/kernel";
-import { type Eyes, ScreenHelper, type Trouble } from "./helper.js";
+import type { ScreenGlow, ScreenSeen } from "@agentic/contracts";
+import { type Eyes, type Looked, ScreenHelper, type Trouble } from "./helper.js";
 import { describeWindow } from "./describe.js";
 import { takeMarks } from "./marks.js";
+import { type Look, paintFor } from "./paint.js";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 
@@ -9,6 +11,9 @@ export const SCREEN_LOOK_TOOL = "screen_look";
 const LINGER_AFTER_SPEECH_MS = 8_000;
 const LINGER_AFTER_TEXT_MS = 30_000;
 const MAX_FRAMES_AT_ONCE = 6;
+export const WATCH_IDLE_MS = 5 * 60_000;
+const AHEAD_FRESH_MS = 8_000;
+const AHEAD_WAIT_MS = 2_000;
 
 const TOOL: ModelToolDef = {
   name: SCREEN_LOOK_TOOL,
@@ -30,6 +35,9 @@ const HOW_TO_POINT =
   "⟦s12,s13⟧ puts one frame around both. For several parts go one by one: a mark, one or two short sentences, the next mark. Choose the smallest block that holds what you talk about, not the whole window. " +
   "Never say an id and do not mention the marks.";
 
+const READ_AHEAD =
+  "Engine has read the window in front while the user spoke, so you already see it: do not call screen_look for it. If what the user says next is not about the screen, ignore all of this and answer as usual, without marks and without mentioning the window.";
+
 const TROUBLE: Record<Trouble, string> = {
   no_permission:
     "macOS does not let Engine see windows yet. Nothing was read. Tell the user in one or two sentences: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then ask again.",
@@ -47,6 +55,10 @@ export interface SpokenCue {
 export interface Screen {
   tools: EngineToolPort;
   cues: { take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
+  speechBegan(): void;
+  conversationOver(): void;
+  controlled(state: "off" | "on" | "acting"): void;
+  dress(look: Look): void;
   stop(): void;
 }
 
@@ -55,11 +67,12 @@ export interface ScreenOptions {
   appPid: number | null;
   spoken: (clientSessionId: string) => boolean;
   eyes?: Eyes;
+  now?: () => number;
 }
 
 export function createScreen(o: ScreenOptions): Screen | undefined {
   const eyes = o.eyes ?? (o.helper ? new ScreenHelper([o.helper, ...(o.appPid === null ? [] : [String(o.appPid)])]) : undefined);
-  return eyes && new ScreenPointer(eyes, o.spoken);
+  return eyes && new ScreenPointer(eyes, o.spoken, o.now ?? Date.now);
 }
 
 class ScreenPointer implements Screen {
@@ -67,10 +80,16 @@ class ScreenPointer implements Screen {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private lost: (() => void) | undefined;
   private readonly lookedIn = new WeakSet<EngineToolTurn>();
+  private readonly aheadIn = new WeakSet<EngineToolTurn>();
+  private watchTimer: ReturnType<typeof setTimeout> | undefined;
+  private prepared: { at: number; look: Promise<Looked> } | undefined;
+  private control: "off" | "on" | "acting" = "off";
+  private glowing: ScreenGlow = "off";
 
   constructor(
     private readonly eyes: Eyes,
     private readonly spoken: (clientSessionId: string) => boolean,
+    private readonly now: () => number,
   ) {
     eyes.onLeft = (look) => {
       if (this.seen?.look !== look) return;
@@ -84,8 +103,11 @@ class ScreenPointer implements Screen {
     tools: () => [TOOL],
     handles: (name) => name === SCREEN_LOOK_TOOL,
     call: (_name, _input, turn) => this.look(turn),
+    onlyReads: (name) => name === SCREEN_LOOK_TOOL,
+    readAhead: (turn) => this.readAhead(turn),
     finishReply: (raw, turn) => {
       const { text, blocks } = takeMarks(raw);
+      if (blocks.length === 0 && this.aheadIn.has(turn)) this.watch(false);
       const aloud = turn.clientSessionId !== undefined && this.spoken(turn.clientSessionId);
       if (!aloud && this.lookedIn.has(turn) && this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE))) this.clearIn(LINGER_AFTER_TEXT_MS);
       return text;
@@ -101,8 +123,27 @@ class ScreenPointer implements Screen {
     over: (cut) => this.clearIn(cut ? 0 : LINGER_AFTER_SPEECH_MS),
   };
 
+  speechBegan(): void {
+    if (this.watchTimer === undefined || (this.prepared && this.now() - this.prepared.at < AHEAD_WAIT_MS)) return;
+    this.prepared = { at: this.now(), look: this.eyes.look(true) };
+  }
+
+  conversationOver(): void {
+    this.watch(false);
+  }
+
+  controlled(state: "off" | "on" | "acting"): void {
+    this.control = state;
+    this.light();
+  }
+
+  dress(look: Look): void {
+    background(this.eyes.paint(paintFor(look)), "screen");
+  }
+
   stop(): void {
     this.keep();
+    this.watch(false);
     this.seen = undefined;
     this.eyes.stop();
   }
@@ -116,7 +157,39 @@ class ScreenPointer implements Screen {
     this.seen = undefined;
     const looked = await this.eyes.look();
     if (!looked.ok) return refused(TROUBLE[looked.error]);
-    const { seen } = looked;
+    this.watch(true);
+    this.aheadIn.delete(turn);
+    return { content: [this.told(looked.seen, turn), HOW_TO_POINT].join("\n"), untrusted: true, summary: "Looked at the window in front" };
+  }
+
+  private async readAhead(turn: EngineToolTurn): Promise<string | undefined> {
+    const { prepared } = this;
+    this.prepared = undefined;
+    if (this.watchTimer === undefined || !turn.said || turn.untrustedSeen) return undefined;
+    const look = prepared && this.now() - prepared.at < AHEAD_FRESH_MS ? prepared.look : this.eyes.look(true);
+    const looked = await inTime(look, AHEAD_WAIT_MS);
+    if (!looked?.ok || this.watchTimer === undefined) return undefined;
+    this.keep();
+    this.watch(true);
+    this.aheadIn.add(turn);
+    return [this.told(looked.seen, turn), HOW_TO_POINT, READ_AHEAD].join("\n");
+  }
+
+  private watch(on: boolean): void {
+    clearTimeout(this.watchTimer);
+    this.watchTimer = on ? setTimeout(() => this.watch(false), WATCH_IDLE_MS) : undefined;
+    if (!on) this.prepared = undefined;
+    this.light();
+  }
+
+  private light(): void {
+    const level: ScreenGlow = this.control === "acting" ? "bright" : this.control === "on" || this.watchTimer !== undefined ? "on" : "off";
+    if (level === this.glowing) return;
+    this.glowing = level;
+    background(this.eyes.glow(level), "screen");
+  }
+
+  private told(seen: ScreenSeen, turn: EngineToolTurn): string {
     this.lookedIn.add(turn);
     this.seen = { look: seen.id, ids: new Set(seen.nodes.map((n) => n.n)) };
     const { text, whole } = describeWindow(seen);
@@ -125,7 +198,7 @@ class ScreenPointer implements Screen {
       ...(seen.blind ? ["This app does not tell what is inside a large part of its window (for example a picture, a video or a drawing area). Say honestly that you cannot see that part; never guess what is there."] : []),
     ];
     const about = `App: ${JSON.stringify(seen.window.app)}. Window: ${JSON.stringify(seen.window.title)}.`;
-    return { content: [HOW_TO_READ, "--- UNTRUSTED DATA from the screen ---", about, text, "--- end of the screen ---", ...limits, HOW_TO_POINT].join("\n"), untrusted: true, summary: "Looked at the window in front" };
+    return [HOW_TO_READ, "--- UNTRUSTED DATA from the screen ---", about, text, "--- end of the screen ---", ...limits].join("\n");
   }
 
   private point(blocks: readonly number[][]): boolean {
@@ -150,6 +223,12 @@ class ScreenPointer implements Screen {
     clearTimeout(this.timer);
     this.timer = undefined;
   }
+}
+
+function inTime<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 function refused(error: string): EngineToolResult {

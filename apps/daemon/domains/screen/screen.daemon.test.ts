@@ -116,7 +116,8 @@ test("'what is on my screen?' by voice and then typed: the window is read, each 
   await until(() => (framed().length === 3 ? true : undefined), "the button framed");
   expect(framed()[2]).toEqual([[3]]);
   expect(JSON.stringify([...session.frames, ...voice.frames])).not.toContain("⟦");
-  expect(JSON.stringify(requests[2]!.messages)).not.toContain("$ 1,204");
+  expect(JSON.stringify(requests[2]!.messages.slice(0, -1))).not.toContain("$ 1,204");
+  expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("$ 1,204");
   voice.ws.close();
   session.ws.close();
 });

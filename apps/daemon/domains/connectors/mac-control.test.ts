@@ -125,6 +125,20 @@ test("the permission is for this conversation only and ends after five minutes w
   expect(calls()).toEqual(["press"]);
 });
 
+test("'that is enough' ends the permission: the tool for it exists only while there is something to end", async () => {
+  const id = store.list()[0]!.id;
+  const before = await open();
+  expect(before.turn.tools.map((t) => t.name)).not.toContain("stop_control");
+  expect(await before.call("stop_control", {})).toContain("unknown tool");
+  manager.approvals.work.allow("t", id, store.instanceOf(id));
+  const { turn, call } = await open();
+  expect(turn.tools.map((t) => t.name)).toContain("stop_control");
+  expect(await call("stop_control", {})).toContain('"ok":true');
+  expect(manager.approvals.work.active).toBe(false);
+  expect(await call("press", NEXT)).toContain("needs_approval");
+  expect(calls()).toEqual([]);
+});
+
 test("a long work stops when the user says something new, and never takes more than its number of steps", async () => {
   const id = store.list()[0]!.id;
   manager.approvals.work.allow("t", id, store.instanceOf(id));

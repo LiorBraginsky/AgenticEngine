@@ -32,15 +32,14 @@ export interface RunSessionOptions {
   onAck?: () => void;
 }
 
-export function buildSessionStart(text: string): {
+export function buildSessionStart(text: string | undefined): {
   msg: SessionStart;
   clientSessionId: string;
 } {
   const clientSessionId = crypto.randomUUID();
   const msg: SessionStart = {
     type: "session_start",
-    trigger: "user",
-    text,
+    ...(text === undefined ? { trigger: "external" as const } : { trigger: "user" as const, text }),
     client_session_id: clientSessionId,
   };
   return { msg, clientSessionId };

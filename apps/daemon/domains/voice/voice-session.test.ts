@@ -22,6 +22,7 @@ class FakeWorker implements VoiceWorker {
   ttsSpeeds: (string | undefined)[] = [];
   ttsVoices: (SpokenLang | undefined)[] = [];
   ttsBroken = false;
+  warm?: (lang: SpokenLang) => void;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -853,6 +854,52 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
 });
 
 describe("VoiceHub — prewarm", () => {
+  test("the voice loaded ahead is the one Engine will speak with: the fixed reply language, else the last language heard, else the one of the conversation", async () => {
+    const worker = new FakeWorker();
+    const warmed: string[] = [];
+    worker.warm = (lang) => warmed.push(lang);
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, added: ["uk", "en"] };
+    let words: string | undefined;
+    const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings, lastWords: () => words });
+    const waitUntil = async (ok: () => boolean): Promise<void> => {
+      for (let i = 0; i < 200 && !ok(); i++) await new Promise<void>((r) => setImmediate(r));
+      expect(ok()).toBe(true);
+    };
+    const first = async (): Promise<unknown> => {
+      await hub.prewarm();
+      return worker.loads.at(-1)!.speakFirst;
+    };
+    try {
+      expect(await first()).toEqual(["uk"]);
+      words = "What is the weather like tomorrow?";
+      expect(await first()).toEqual(["en"]);
+      const ws = { data: {}, send: () => 0 };
+      hub.opened(ws);
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+      await waitUntil(() => hub.canSpeak);
+      expect(worker.loads.at(-1)!.speakFirst).toEqual(["en"]);
+      worker.heard = { text: "Яка завтра погода?", lang: "uk" };
+      const mic = (amp: number, frames: number) => hub.message(ws, new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+      mic(9000, 20);
+      mic(0, 40);
+      await waitUntil(() => warmed.length > 0);
+      expect(warmed).toEqual(["uk"]);
+      expect(await first()).toEqual(["uk"]);
+      settings.replyLang = "pl";
+      expect(await first()).toEqual(["pl"]);
+      settings.tts = { ...settings.tts, en: "pokka", pl: "macos-say" };
+      expect(await first()).toEqual(["en"]);
+      const again = { data: {}, send: () => 0 };
+      hub.opened(again);
+      const before = worker.loads.length;
+      hub.message(again, JSON.stringify({ type: "voice_start", reply_lang: "pl" }));
+      await waitUntil(() => worker.loads.length > before);
+      expect(worker.loads.at(-1)!.speakFirst).toEqual(["en"]);
+    } finally {
+      hub.stop();
+    }
+  });
+
   test("loads the chosen models at start and then idles out", async () => {
     const worker = new FakeWorker();
     let built = 0;
@@ -861,7 +908,7 @@ describe("VoiceHub — prewarm", () => {
     try {
       await hub.prewarm();
       expect(built).toBe(1);
-      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" } }]);
+      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" }, speakFirst: ["en"] }]);
       expect(hub.stats().workerPid).toBeUndefined();
     } finally {
       hub.stop();
@@ -1470,13 +1517,13 @@ describe("turn trace — who heard and who spoke", () => {
 });
 
 describe("VoiceHub in Cloud", () => {
-  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink) {
+  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink, settings?: VoiceSettings) {
     const worker = new FakeWorker();
     const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
       speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
     };
-    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}) });
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}), ...(settings ? { settings: () => settings } : {}) });
     const sent: ServerMessage[] = [];
     const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
     const until = async (ok: () => boolean) => {
@@ -1509,8 +1556,22 @@ describe("VoiceHub in Cloud", () => {
       await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
     };
     const stop = () => (hub.close(ws), hub.stop());
-    return { hub, ws, cloud, worker, sent, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+    return { hub, ws, cloud, worker, sent, until, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
   }
+
+  test("leaving Cloud during a talk loads the model that hears and one voice, not every voice", async () => {
+    const t = cloudHub(() => Promise.resolve(), undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["uk", "en"], replyLang: "uk", cloudHears: true });
+    try {
+      await t.start();
+      const before = t.worker.loads.length;
+      t.cloud.hearing = () => undefined;
+      t.phrase();
+      await t.until(() => t.worker.loads.length > before);
+      expect(t.worker.loads.at(-1)!.speakFirst).toEqual(["uk"]);
+    } finally {
+      t.stop();
+    }
+  });
 
   test("a yes heard by a cloud service approves a Claude Code request, like one heard on this Mac", async () => {
     const approvals = new VoiceApprovals({ speak: (_text, opts) => (opts.onHeard?.(0), { spoken: true }), timeoutMs: 60_000 });

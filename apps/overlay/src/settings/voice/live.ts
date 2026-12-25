@@ -1,6 +1,7 @@
 import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
-import { controlAt, h } from "../dom.js";
+import { controlOf } from "../../ui/index.js";
+import { h } from "../dom.js";
 import type { EngineSettings, SettingsView } from "../types.js";
 import type { Callbacks } from "../ui-types.js";
 import type { VoiceSettings } from "./choices.js";
@@ -77,7 +78,7 @@ const byName = (host: HTMLElement, name: string): Named | undefined =>
 
 function keepingFocus(host: HTMLElement, redraw: () => void): void {
   const holder = document.activeElement;
-  const active = controlAt(holder) as Named | null;
+  const active = controlOf(holder) as Named | null;
   const name = active !== null && host.contains(active) ? active.getAttribute("name") : null;
   const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
   const scroll = host.querySelector(`${POPOVER} [data-scroll]`)?.scrollTop ?? 0;

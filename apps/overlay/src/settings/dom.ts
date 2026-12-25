@@ -1,4 +1,4 @@
-import { dropdown, segments, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
+import { controlOf, dropdown, segments, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -25,8 +25,6 @@ export function select<T extends string>({ options, ...rest }: SelectOptions<T>)
   return box;
 }
 
-export const controlAt = (node: Element | null): Element | null => node?.closest(".dd")?.querySelector(".dd-trigger") ?? node;
-
 export function textInput(name: string, value: string, onInput: (v: string) => void, type = "text"): HTMLInputElement {
   const i = h("input", { attrs: { name, type } });
   i.value = value;
@@ -37,7 +35,8 @@ export function textInput(name: string, value: string, onInput: (v: string) => v
 let rows = 0;
 
 function nameControl(control: HTMLElement, name: string, help: string | undefined): void {
-  const targets = control.matches("input, textarea, [role=radiogroup]") ? [control] : [...control.querySelectorAll(".dd-trigger, input:not(.dd-input), textarea")];
+  const inside = [...control.querySelectorAll("button[aria-haspopup], input, textarea")].filter((node) => controlOf(node) === node);
+  const targets = control.matches("input, textarea, [role=radiogroup]") ? [control] : inside;
   if (targets[0]?.hasAttribute("aria-label") === false) targets[0].setAttribute("aria-labelledby", name);
   if (help !== undefined) for (const t of targets) t.setAttribute("aria-describedby", help);
 }

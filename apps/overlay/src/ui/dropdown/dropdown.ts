@@ -60,6 +60,9 @@ function set(node: HTMLElement, attrs: Record<string, string | null>): void {
 
 let uid = 0;
 
+export const controlOf = (node: Element | null): Element | null => node?.closest(".dd")?.querySelector(".dd-trigger") ?? node;
+export const hasOpenList = (page: Element): boolean => page.querySelector(".dd-panel[data-open]") !== null;
+
 export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T> {
   const id = `dd-${++uid}`;
   const shown = el("span", "dd-value");

@@ -36,7 +36,7 @@ test("after a choice the keyboard is on the same list again, and its hint and na
   expect(s.root.querySelector(".dd-input[aria-describedby]")).toBeNull();
 });
 
-test("a redraw from the engine closes an open list, chooses nothing and leaves the keyboard on it, also from its search", async () => {
+test("a reload without news leaves an open list alone; one with news closes it, chooses nothing and leaves the keyboard on it, also from its search", async () => {
   const view = sampleView();
   view.catalog.replyLanguages = ["auto", "uk", "en", "ru", "cs", "da", "nl", "fr", "de", "it", "pl", "pt", "es"];
   view.catalog.providers.push(...Array.from({ length: 9 }, (_, i) => ({ vendor: `lab-${i}`, label: `Lab ${i}`, connection: "api-key" as const, keyProvider: `lab-${i}`, suggestedModels: [] })));
@@ -46,6 +46,9 @@ test("a redraw from the engine closes an open list, chooses nothing and leaves t
     before.open();
     pressKey("ArrowDown");
     expect(document.activeElement?.className).toBe("dd-input");
+    await s.c.load();
+    expect([listOn(s.root, name).trigger === before.trigger, before.isOpen()]).toEqual([true, true]);
+    view.status.restartRequired = !view.status.restartRequired;
     await s.c.load();
     const after = listOn(s.root, name);
     expect([after.trigger === before.trigger, document.activeElement === after.trigger]).toEqual([false, true]);

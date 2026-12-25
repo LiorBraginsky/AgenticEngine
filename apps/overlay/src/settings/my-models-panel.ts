@@ -1,7 +1,8 @@
+import { controlOf, hasOpenList } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { controlAt, h, heading, row, select, setting, yesNo } from "./dom.js";
+import { h, heading, row, select, setting, yesNo } from "./dom.js";
 import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem } from "./answers-now.js";
 import { connectedBy, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, chooseMemoryModel, listModel, modelName, switchModel, type ListChange } from "./my-models.js";
@@ -52,7 +53,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   const note = (memory: boolean): HTMLElement | null => (failed?.memory === memory ? h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: failed.text }) : null);
 
   const focused = (): string | undefined => {
-    const active = controlAt(document.activeElement);
+    const active = controlOf(document.activeElement);
     return active instanceof HTMLElement && parts.some((p) => p.contains(active)) ? active.dataset["focus"] : undefined;
   };
 
@@ -138,7 +139,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       disabled: busy,
       onChange: (ref) => guard(() => chooseMemoryModel(deps.api, ref === "" ? null : ref), true)(),
     });
-    controlAt(pick)?.setAttribute("data-focus", "memory");
+    controlOf(pick)?.setAttribute("data-focus", "memory");
     return h("div", { className: "mm-part" }, [heading("Memory"), row("memory-model", pick, "Writes down what to remember, if you turned that on."), note(true)]);
   }
 
@@ -200,8 +201,9 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       const mine = ++seq;
       const r = await loadSettings(deps.api);
       if (mine !== seq || busy || r.kind !== "ok") return;
+      const quiet = hasOpenList(deps.memory) && JSON.stringify(view) === JSON.stringify(r.view);
       look(r.view);
-      draw();
+      if (!quiet) draw();
     },
     empty: () => view !== undefined && modelRows(view).length === 0,
   };

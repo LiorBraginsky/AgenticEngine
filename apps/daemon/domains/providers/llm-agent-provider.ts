@@ -1,4 +1,5 @@
 import { background } from "@agentic/kernel";
+import type { AnswerProblem } from "@agentic/contracts";
 import { ShowTextArgs, type ShowAppArgs } from "@agentic/protocol";
 import type { Envelope } from "@agentic/protocol";
 import type {
@@ -11,6 +12,9 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
+import { problemOf } from "./answer-problem.js";
+import { HistoryBudget } from "./history-cut.js";
+import { ConnectorOffers, makeShorter } from "./offered-connectors.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
@@ -63,11 +67,11 @@ export function formatShowTextEnvelopes(
   return envelopes;
 }
 
-export function formatErrorEnd(ids: { client_session_id: string | undefined; session_id: string }): Envelope[] {
+export function formatErrorEnd(ids: { client_session_id: string | undefined; session_id: string }, reason: AnswerProblem | "error" = "error"): Envelope[] {
   const { client_session_id, session_id } = ids;
   return [
     { type: "session_ack", session_id, client_session_id },
-    { type: "session_end", session_id, reason: "error" },
+    { type: "session_end", session_id, reason },
   ];
 }
 
@@ -220,6 +224,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
   const connectorPort = model.capabilities.tools ? opts.connectorToolPort : undefined;
   const enginePort = model.capabilities.tools ? opts.engineToolPort : undefined;
   const outsideText = opts.outsideText ?? new OutsideText();
+  const historyBudget = new HistoryBudget(model.ref);
+  const connectorOffers = new ConnectorOffers(model.ref);
   const automaticFacts = opts.automaticFacts ?? ((): AutomaticFacts => "on");
 
   return {
@@ -264,7 +270,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       let connectorTurn: ConnectorTurn | undefined = undefined;
       let outsideTurn: OutsideTurn | undefined = undefined;
       let modelCalls = 0;
-      const fail = (detail: string): ProviderResult => {
+      const fail = (detail: string, reason?: AnswerProblem): ProviderResult => {
         connectorTurn?.abandon();
         outsideTurn?.dropped();
         const error: ProviderError = { kind: "provider_failure", detail };
@@ -272,7 +278,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           ok: false,
           error,
           nextState: doneState,
-          outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id })),
+          outbound: withoutEarlyAck(formatErrorEnd({ client_session_id, session_id }, reason)),
           modelCalls,
         };
       };
@@ -332,14 +338,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })
         : undefined;
-      const connectorTools = connectorTurn?.tools ?? [];
+      const offered = connectorOffers.open(connectorTurn, userMessage.content, conversation);
       const engineTools = enginePort?.tools() ?? [];
-      const useTools = useMemory || connectorTools.length > 0 || engineTools.length > 0;
-      const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart !== "off") : []), ...connectorTools, ...engineTools];
+      const memoryTools = useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart !== "off") : [];
       const roundBackstop =
         MEMORY_ACTIONS_MAX_PER_TURN +
         MEMORY_SEARCH_MAX_PER_TURN +
-        (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0) +
+        (offered.tools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0) +
         (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
       const engineTurn: EngineToolTurn = {
         model,
@@ -361,13 +366,18 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
-      if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
+      const convo: ModelMessage[] = [{ role: "user", content: spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content }];
+      let rounds = 0;
+      const convoChars = (): number => JSON.stringify(convo).length;
+      const requestSystem = (): string => [systemPromptText, offered.promptSection()].filter((x) => x.length > 0).join("\n\n");
+      const requestedTools = () => [...memoryTools, ...offered.tools, ...engineTools];
+      const fixedChars = (): number => requestSystem().length + JSON.stringify(requestedTools()).length;
+      const history = historyBudget.open(conversation, fixedChars() + convoChars());
+      const sendLess = (): boolean => makeShorter(history, rounds === 0 ? offered : undefined, convoChars(), fixedChars() + convoChars());
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
-      let rounds = 0;
-      let requestTools = useTools;
+      let requestTools = true;
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
       const writeMemory = (tu: ModelToolCall, refused: boolean, memory: MemoryActionPort, ctx: MemoryActionTurnContext): MemoryWrite => {
@@ -412,24 +422,30 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       try {
         for (;;) {
           modelCalls++;
+          let streamed = false;
+          const tools = requestedTools();
+          const useTools = tools.length > 0;
           const res = await complete(
             model,
             {
-              system: systemPromptText,
+              system: requestSystem(),
               cacheSystem: true,
-              messages: convo,
-              ...(useTools ? { tools: toolsParam } : {}),
+              messages: [...history.messages, ...convo],
+              ...(useTools ? { tools } : {}),
               ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
               maxTokens: useTools ? 1024 : 512,
             },
             phraseWentOn.signal,
-            tapText ? (delta) => tapText({ type: "delta", text: delta }) : undefined,
+            tapText
+              ? (delta) => { streamed = true; tapText({ type: "delta", text: delta }); }
+              : undefined,
           );
 
           if (phraseWentOn.signal.aborted) {
             tapText?.({ type: "done" });
             return takenBack();
           }
+          if (!res.ok && !streamed && (res.kind === "too_long" ? sendLess() : rounds === 0 && res.kind === "bad_request" && offered.leaveOut("refused"))) continue;
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
             if ((await settleHeld()) === "taken back") {
@@ -445,10 +461,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               break;
             }
             tapText?.({ type: "done" });
-            return fail(res.detail);
+            return fail(res.detail, problemOf(res.kind, model.ref.local));
           }
 
-          const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
+          history.accepted(fixedChars() + convoChars());
+          offered.accepted();
+          const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
           tapText?.(
             lastRound
@@ -555,6 +573,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       });
       replyText = marked.text;
       if (!replyText) replyText = EMPTY_REPLY_FALLBACK_TEXT;
+      replyText += offered.notice();
 
       const textEnvelopes = formatShowTextEnvelopes(client_session_id, session_id, call_id, replyText);
       if (!textEnvelopes) {

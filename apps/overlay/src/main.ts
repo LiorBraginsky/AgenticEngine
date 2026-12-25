@@ -33,7 +33,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_OPEN_MODELS, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, modelsSection, type ModelsSection, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
@@ -213,7 +213,7 @@ async function leavePalette(): Promise<void> {
   if (voiceRef.current?.active === true) quick?.open();
   else await hidePanel().catch(() => {});
 }
-const openOutside = (label: "settings" | "memory"): void => background(leavePalette().then(() => invoke("open_window", { label })), "main");
+const openOutside = (label: "settings" | "memory", section?: ModelsSection): void => background(leavePalette().then(() => invoke("open_window", { label, ...(section !== undefined ? { section } : {}) })), "main");
 
 let activeCtx: ToolCallContext | undefined;
 let pickerSettled = false;
@@ -262,6 +262,7 @@ background(listen(EV_CANCEL, () => {
   hideScheduler.scheduleHide(1200, () => { widgetWindow.hide().catch(() => {}); });
 }), "main");
 
+background(listen<unknown>(EV_OPEN_MODELS, (e) => { hideScheduler.cancelPending(); widgetWindow.hide().catch(() => {}); openOutside("settings", modelsSection(e.payload)); }), "main");
 background(listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
   widgetWindow.hide().catch(() => {});
@@ -391,7 +392,8 @@ function submitText(
         closeAfterReply();
       }
       if (viaPalette && !answeredInline && lastRenderKind === undefined) {
-        palette.failed(endStatus?.message ?? "No answer this time. Try again.");
+        const fixIn = endStatus?.fixIn;
+        palette.failed(endStatus?.message ?? "No answer this time. Try again.", fixIn && (() => openOutside("settings", fixIn)));
       }
       if (outcomeInline(route())) {
         inFlight = false;
@@ -404,10 +406,7 @@ function submitText(
         (lastRenderKind === "loader" || lastRenderKind === undefined)
       ) {
         lastRenderKind = endStatus.variant;
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-          variant: endStatus.variant satisfies StatusVariant,
-          message: endStatus.message,
-        }).catch(() => {});
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, endStatus).catch(() => {});
         widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});

@@ -141,6 +141,8 @@
   font: 400 var(--ds-text-body)/1.4 var(--ds-font);
 }
 
+.pl-error .ds-btn { display: block; margin-top: var(--ds-space-2); }
+
 .pl-footer {
   display: flex;
   align-items: center;

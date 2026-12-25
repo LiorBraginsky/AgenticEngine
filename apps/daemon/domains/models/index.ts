@@ -22,6 +22,7 @@ export {
   SUPPORTED_PROVIDERS,
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
+export { contextBudget, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS } from "./context-budget.js";
 export { withCostRecording } from "./cost.js";
 export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
@@ -32,5 +33,5 @@ export { faultOf, SpeechError, SpeechServices } from "./speech.js";
 export type { CloudHearing, CloudSpeaking, SpeechAdapter, SpeechFault } from "./speech.js";
 export { BrainToolDetector, type ToolSupport } from "./tool-support.js";
 export { UNKNOWN_USAGE } from "./types.js";
-export type { ModelClient, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelResult, ModelRole, ModelSource, ModelToolCall, ModelToolDef, TaskPlan } from "./types.js";
+export type { ModelClient, ModelErrorKind, ModelEvent, ModelMessage, ModelRef, ModelRequest, ModelResult, ModelRole, ModelSource, ModelToolCall, ModelToolDef, TaskPlan } from "./types.js";
 export { MODEL_FILE_SUFFIX, MODEL_SERVER_PORT, MODEL_SERVER_URL, ModelServer, modelServerArgv, type ModelServerOptions } from "./model-server.js";

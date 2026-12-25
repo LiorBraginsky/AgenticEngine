@@ -439,6 +439,192 @@ class TtsStreamTest(unittest.TestCase):
             self.vw.TTS_MODELS["macos-say"] = saved
 
 
+class PokkaTest(unittest.TestCase):
+    """Pokka may add words of its own to a short text. What it made is checked before anyone hears it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def pokka(self, seconds_by_seed: dict[int, float]) -> Any:
+        made: list[tuple[str, dict[str, Any]]] = []
+
+        class Model:
+            class frontend:
+                @staticmethod
+                def encode(lang: str, text: str) -> list[int]:
+                    return [0] * (len(text) // 2 + 1)
+
+            @staticmethod
+            def generate(text: str, **kw: Any) -> tuple[list[float], dict[str, Any]]:
+                made.append((text, kw))
+                return [0.0] * int(24000 * seconds_by_seed.get(kw["seed"], 9.0)), {}
+
+            @staticmethod
+            def stream(text: str, **kw: Any) -> Any:
+                made.append((text, kw))
+                yield from ([0.0] * 240, [0.0] * 240)
+
+        p = object.__new__(self.vw.Pokka)
+        p.model, p.rate, p.voices, p.voice, p.made = Model, 24000, frozenset({"uk", "en-us-m"}), "uk", made
+        return p
+
+    def test_a_short_text_that_ran_too_long_is_made_again_and_only_the_good_one_is_heard(self) -> None:
+        first, second = self.vw.Pokka.SEEDS[:2]
+        p = self.pokka({first: 4.0, second: 0.5})
+        self.assertEqual([len(a) for a in p.stream("Да.", "ru") if len(a)], [12000])
+        self.assertEqual([kw["seed"] for _, kw in p.made], [first, second])
+
+    def test_a_short_text_that_never_comes_out_right_is_not_heard_at_all(self) -> None:
+        p = self.pokka({})
+        with self.assertRaises(self.vw.Garbled):
+            list(p.stream("Ja.", "de"))
+        self.assertEqual(len(p.made), len(self.vw.Pokka.SEEDS))
+
+    def test_silence_instead_of_a_short_text_counts_as_a_miss(self) -> None:
+        with self.assertRaises(self.vw.Garbled):
+            list(self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 0.0)).stream("Ja.", "de"))
+
+    def test_a_long_text_is_streamed_whole_with_a_limit_that_grows_with_it(self) -> None:
+        p = self.pokka({})
+        mixed = "Я задеплоїв новий build на staging, але pull request ще чекає на review."
+        self.assertEqual(len(list(p.stream(mixed, "uk"))), 2)
+        list(p.stream(mixed * 9, "uk"))
+        self.assertEqual([text for text, _ in p.made], [mixed, mixed * 9])
+        short, long = (kw["max_steps"] for _, kw in p.made)
+        self.assertLess(short, 200)
+        self.assertEqual(long, 300)
+
+    def test_numbers_get_the_time_they_need_aloud(self) -> None:
+        seconds = self.vw.spoken_seconds
+        self.assertGreater(seconds(4, "1998"), 1.6)
+        self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
+        self.assertLess(seconds(3, "Да."), 1.5)
+
+    def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
+        seconds = self.vw.spoken_seconds
+        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+
+    def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
+        vw = self.vw
+        p = self.pokka({})
+        said: list[str] = []
+        sent: list[dict[str, Any]] = []
+
+        class Say:
+            rate = 24000
+
+            def stream(self, text: str, lang: str) -> Any:
+                said.append(text)
+                yield [0.0]
+
+        class Out(_Events):
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+
+        m = vw.RealModels()
+        m.tts_by_model = {"pokka": vw.Locked.build(lambda: p), "macos-say": vw.Locked.build(Say)}
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        m.tts_by_lang = {"de": m.tts_by_model["pokka"]}
+
+        async def speak() -> None:
+            worker = vw.Worker(m, Out())
+            worker.tts_cancel["r"] = flag = threading.Event()
+            real = p.model.generate
+
+            def generate(text: str, **kw: Any) -> Any:
+                if len(p.made) == 1:
+                    flag.set()
+                return real(text, **kw)
+
+            with mock.patch.object(p.model, "generate", generate):
+                await worker.run_tts("r", "Ja.", "de")
+
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: bytes(2 * len(audio))):
+            asyncio.run(speak())
+        self.assertEqual(len(p.made), 2)
+        self.assertEqual(said, [])
+        self.assertEqual(sent, [{"id": "r", "done": True, "cancelled": True}])
+
+    def test_a_text_without_words_is_silent(self) -> None:
+        p = self.pokka({})
+        self.assertEqual(list(p.stream("…", "uk")), [])
+        self.assertEqual(p.made, [])
+
+    def test_an_unknown_voice_is_replaced_by_the_usual_one(self) -> None:
+        p = self.pokka({})
+        p.use_voice("en-us-m")
+        self.assertEqual(p.voice, "en-us-m")
+        with self.assertLogs("voice-worker", level="WARNING"):
+            p.use_voice("nobody")
+        self.assertEqual(p.voice, "uk")
+        p.use_voice("en-us-m")
+        p.use_voice(None)
+        self.assertEqual(p.voice, "uk")
+
+    def test_say_speaks_one_garbled_text_and_the_voice_stays(self) -> None:
+        vw = self.vw
+
+        class Voice:
+            rate = 24000
+
+            def stream(self, text: str, lang: str) -> Any:
+                if text == "Ja.":
+                    raise vw.Garbled
+                yield [0.0] * 10
+
+        class Say(Voice):
+            def stream(self, text: str, lang: str) -> Any:
+                yield [0.0] * 77
+
+        m = vw.RealModels()
+        m.tts_by_model = {"pokka": vw.Locked.build(Voice), "macos-say": vw.Locked.build(Say)}
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        m.tts_by_lang, m.tts_ids = {"de": m.tts_by_model["pokka"]}, {"de": "pokka"}
+        out = _Events()
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: bytes(2 * len(audio))), self.assertLogs("voice-worker", level="WARNING") as logs:
+            heard = [len(b"".join(m.tts(text, "de", out))) // 2 for text in ("Ja.", "Alles ist fertig.")]
+        self.assertEqual(heard, [77, 10])
+        self.assertEqual(out.seen, [])
+        self.assertNotIn("Ja.", "".join(logs.output))
+
+    def test_a_new_voice_is_used_without_loading_the_model_again(self) -> None:
+        vw = self.vw
+        built: list[Any] = []
+
+        class Voice:
+            voice: str | None = "unset"
+
+            def __init__(self) -> None:
+                built.append(self)
+
+            def use_voice(self, voice: str | None) -> None:
+                self.voice = voice
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "whisper-large-v3-turbo", object()
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        ask = {"stt": "whisper-large-v3-turbo", "tts": {"uk": "pokka", "en": "pokka"}}
+        with mock.patch.dict(vw.TTS_MODELS, {"pokka": Voice}):
+            seen = []
+            for speakers in ({"pokka": "uk"}, {"pokka": "en-us-m"}, None):
+                cfg = vw.parse_load(ask if speakers is None else {**ask, "speakers": speakers})
+                asyncio.run(m.load(cfg, _Events()))
+                seen.append(built[0].voice)
+        self.assertEqual(seen, ["uk", "en-us-m", None])
+        self.assertEqual(len(built), 1)
+
+    def test_a_voice_choice_that_is_not_one_is_refused(self) -> None:
+        for speakers in ([], {"nobody": "uk"}, {"whisper-large-v3-turbo": "uk"}, {"pokka": 1}, {"pokka": "../../etc/passwd"}, {"pokka": ""}):
+            with self.subTest(speakers=speakers), self.assertRaises(self.vw.BadRequest):
+                self.vw.parse_load({"stt": "whisper-large-v3-turbo", "tts": {}, "speakers": speakers})
+
+
 class QuietLibrariesTest(unittest.TestCase):
     """Library chatter stays out of the log; the worker's own lines and library errors stay in."""
 

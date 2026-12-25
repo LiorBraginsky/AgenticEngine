@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { statSync } from "node:fs";
 import { TokenStore } from "./token-store.js";
@@ -186,15 +186,25 @@ test.each([["empty", ""], ["blank", " \n"], ["cut short", "a1b2c3d4"], ["not a t
   }
 });
 
+function onDisk(path: string): { ino: number; text: string } {
+  const fd = openSync(path, "r");
+  try {
+    return { ino: fstatSync(fd).ino, text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 test("a good token file is left as it is, a line end included", () => {
   const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
   try {
     const path = join(dir, "auth-token");
     const saved = `${"a1b2c3d4".repeat(8)}\n`;
     writeFileSync(path, saved, { mode: 0o600 });
-    const before = statSync(path).ino;
+    const before = onDisk(path);
+    expect(before.text).toBe(saved);
     expect(new TokenStore(dir).token()).toBe(saved.trim());
-    expect([readFileSync(path, "utf8"), statSync(path).ino]).toEqual([saved, before]);
+    expect(onDisk(path)).toEqual(before);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

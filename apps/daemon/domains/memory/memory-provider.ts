@@ -5,6 +5,7 @@ export interface SessionMessage {
   content: string;
   actions?: readonly TurnAction[];
   usedUnknownTools?: true;
+  saved?: string;
   recalled?: readonly string[];
   remembered?: readonly RememberedFact[];
   replaced?: readonly string[];

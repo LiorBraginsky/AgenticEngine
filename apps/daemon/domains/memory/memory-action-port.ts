@@ -1,3 +1,4 @@
+import { withoutSavedMark } from "./fact-dates.js";
 import { cutFact } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
@@ -81,7 +82,7 @@ export class MemoryActionPort {
   }
 
   remember(ctx: MemoryActionTurnContext, input: MemoryRememberInput): MemoryActionResult {
-    return this.allOrNothing("rejected_by_scan", () => this.rememberInTransaction(ctx, input));
+    return this.allOrNothing("rejected_by_scan", () => this.rememberInTransaction(ctx, { ...input, fact: withoutSavedMark(input.fact) }));
   }
 
   refuseUnquoted(ctx: MemoryActionTurnContext, fact: string): MemoryActionResult {
@@ -156,7 +157,7 @@ export class MemoryActionPort {
       });
     }
 
-    if (![row.fact, cutFact(row.fact)].map(normalizeFactText).includes(normalizeExpectedText(input.expected_text))) {
+    if (!wasShownAs(row.fact, input.expected_text)) {
       return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
@@ -250,8 +251,7 @@ export class MemoryActionPort {
       return { ok: false, code: "stale_target", message: "That fact no longer exists — it may already have been changed or removed." };
     }
 
-    const expectedNorm = normalizeExpectedText(input.expected_text ?? "");
-    if (![row.fact, cutFact(row.fact)].map(normalizeFactText).includes(expectedNorm)) {
+    if (!wasShownAs(row.fact, input.expected_text ?? "")) {
       return { ok: false, code: "stale_target", message: "That fact has changed since I last saw it — I won't replace it based on stale text." };
     }
 
@@ -367,6 +367,8 @@ export class MemoryActionPort {
   }
 }
 
-function normalizeExpectedText(text: string): string {
-  return normalizeFactText(text.replace(/^\s*\d+\.\s+/, ""));
+function wasShownAs(fact: string, expected: string): boolean {
+  const shown = [fact, cutFact(fact)].map(normalizeFactText);
+  const text = expected.replace(/^\s*\d+\.\s+/, "");
+  return [text, withoutSavedMark(text)].some((t) => shown.includes(normalizeFactText(t)));
 }

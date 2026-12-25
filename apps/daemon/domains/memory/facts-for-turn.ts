@@ -1,4 +1,5 @@
 import { memDebug } from "./debug-log.js";
+import { savedMonths } from "./fact-dates.js";
 import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import { REMEMBERED_LABEL, type RetrievedSlice } from "./memory-provider.js";
 import type { MemoryStore } from "./store.js";
@@ -113,8 +114,12 @@ export async function factsForTurn(store: MemoryStore, forThreadId: string, said
     forThreadId,
     injected: facts.map((f, i) => ({ id: f.id, factLen: f.fact.length, order: i })),
   });
+  const months = savedMonths(store);
   return {
-    messages: facts.map((f) => ({ role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}` })),
+    messages: facts.map((f) => {
+      const saved = months.get(f.id);
+      return { role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}`, ...(saved !== undefined ? { saved } : {}) };
+    }),
     injectedFactIds: facts.map((f) => f.id),
   };
 }

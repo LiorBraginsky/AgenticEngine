@@ -17,3 +17,15 @@ test("tools already used keep their places before anything else", () => {
   const chosen = fittingTools([...["a", "b", "c", "d"].flatMap((id) => named(id, 3)), ...mine], "", new Set(mine.map((t) => t.def.name)), Infinity, 8);
   expect(chosen).toEqual(mine);
 });
+
+test("tools already used leave a quarter of the room to the ones the person names now", () => {
+  const named = (names: string[]) => names.map((name) => ({ def: { name, description: "Does it", inputSchema: { type: "object" } } }));
+  const mail = named(Array.from({ length: 10 }, (_, i) => `mail__t${i}`));
+  const calendar = named(["calendar__add_event", "calendar__list_events", "calendar__drop_event"]);
+  const used = new Set(mail.map((t) => t.def.name));
+  const chars = JSON.stringify(mail[0]!.def).length * 8;
+  for (const chosen of [fittingTools([...mail, ...calendar], "please add a calendar event", used, chars), fittingTools([...mail, ...calendar], "please add a calendar event", used, Infinity, 8)]) {
+    expect(chosen).toContain(calendar[0]!);
+    expect(chosen.filter((t) => used.has(t.def.name)).length).toBeGreaterThanOrEqual(5);
+  }
+});

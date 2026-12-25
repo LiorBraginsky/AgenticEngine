@@ -31,7 +31,8 @@ export function fittingTools<T extends { def: ModelToolDef }>(tools: readonly T[
       left -= chars;
     }
   };
-  take(best.filter((tool) => used.has(tool.def.name)), 0, maxTools);
+  const othersMeant = best.some((tool) => !used.has(tool.def.name) && rank(tool) >= NAME_WEIGHT);
+  take(best.filter((tool) => used.has(tool.def.name)), othersMeant ? maxChars / 4 : 0, othersMeant ? (maxTools * 3) / 4 : maxTools);
   take(best.filter((tool) => rank(tool) > 0), maxChars / 2, maxTools / 2);
   take(inTurns(best, (tool) => tool.def.name), 0, maxTools);
   return tools.filter((tool) => chosen.has(tool));

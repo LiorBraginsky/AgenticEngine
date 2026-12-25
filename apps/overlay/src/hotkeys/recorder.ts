@@ -12,6 +12,14 @@ export interface RecorderOptions {
 }
 
 let activeStop: (() => void) | null = null;
+let activeButton: HTMLButtonElement | null = null;
+let waiting: (() => void) | null = null;
+
+export function whenNotRecording(repaint: () => void): void {
+  waiting = null;
+  if (activeStop && activeButton?.isConnected) waiting = repaint;
+  else repaint();
+}
 
 export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): void {
   let recording = false;
@@ -30,7 +38,10 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
   };
   const stop = (): void => {
     recording = false;
-    if (activeStop === stop) activeStop = null;
+    if (activeStop === stop) {
+      activeStop = null;
+      queueMicrotask(() => { if (waiting) whenNotRecording(waiting); });
+    }
     b.ownerDocument.removeEventListener("keydown", onKey, true);
     b.classList.remove("recording");
     b.replaceChildren(...idle);
@@ -40,6 +51,7 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     if (recording) return;
     activeStop?.();
     activeStop = stop;
+    activeButton = b;
     recording = true;
     idle = [...b.childNodes];
     opts.onStart?.();

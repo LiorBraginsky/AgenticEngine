@@ -271,7 +271,7 @@ test("the reply-language note says input is never locked", async () => {
 test("each language row lists only voices that speak that language", async () => {
   const { root: r } = await loaded();
   q<HTMLElement>(r, '[name="menu speak en"]').click();
-  const ids = [...r.querySelectorAll<HTMLElement>("[data-popover] .v-scroll [data-pick]")].map((o) => o.dataset["pick"]);
+  const ids = [...r.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-list:not(.dd-pinned) [data-pick]")].map((o) => o.dataset["pick"]);
   expect(ids).toEqual(["kokoro-en", "zonos3-mini", "macos-say"]);
 });
 

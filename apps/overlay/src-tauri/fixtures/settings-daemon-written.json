@@ -18,7 +18,7 @@
     "tts": {
       "default": "macos-say",
       "languages": {
-        "en": "kokoro-en"
+        "en": "pokka"
       }
     },
     "replyLanguage": "auto",

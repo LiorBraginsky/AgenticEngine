@@ -38,6 +38,7 @@ import {
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/index.js";
+import { inTurns } from "./in-turns.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
@@ -178,20 +179,12 @@ interface HeldWrites {
   done: Promise<MemoryWrite[] | undefined>;
 }
 
-function inTurns(conversation: readonly SessionMessage[]): ModelMessage[] {
-  const out: { role: "user" | "assistant"; content: string }[] = [];
-  for (const { role, content } of conversation) {
-    const last = out.at(-1);
-    if (role === "assistant" && last?.role === "assistant") last.content += `\n\n${content}`;
-    else out.push({ role, content });
-  }
-  return out;
-}
-
 const outcomeOf = ({ result }: MemoryWrite): string => (result.ok && result.action === "search" ? result.action : result.message);
 
+const lastReply = (conversation: readonly SessionMessage[]): SessionMessage | undefined => conversation.findLast((m) => m.role === "assistant");
+
 function lastReplyOwnWords(conversation: readonly SessionMessage[], port: EngineToolPort): boolean {
-  const last = conversation.findLast((m) => m.role === "assistant");
+  const last = lastReply(conversation);
   if (last?.usedUnknownTools) return false;
   return (last?.actions ?? []).every(
     ({ tool, label }) => label?.kind !== "connector" && (ENGINE_MEMORY_TOOLS.has(tool) || port.returnsOwnWords?.(tool) === true),
@@ -316,6 +309,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       );
       const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
       outsideTurn = outside;
+      const afterUnknown = lastReply(conversation)?.usedUnknownTools === true;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart);
@@ -335,7 +329,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? undefined
         : goesOn
           ? gate.takeAnswered(hooks?.threadId)
-          : await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", yesOrNo(model), connectorBudget.remaining());
+          : await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown ? "" : inbound.text ?? "", yesOrNo(model), connectorBudget.remaining());
       if (goesOn && !answer) return takenBack();
       const settled = answer?.kind === "open" ? undefined : answer;
       if (settled) console.log(`[connectors] approval ${settled.kind}: ${settled.approval.connectorId}/${settled.approval.toolName}`);
@@ -363,7 +357,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         used: new Set(),
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
-        outsideBefore: outside.before,
+        outsideBefore: outside.before || afterUnknown,
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };

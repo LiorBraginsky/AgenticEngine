@@ -1,5 +1,5 @@
 import { CONNECTOR_SHARE, type ConnectorTurn, fittingTools, hiddenToolNames } from "../connectors/index.js";
-import { contextBudget, type ModelRef, type ModelToolDef } from "../models/index.js";
+import { contextBudget, LOCAL_BUDGET_CHARS, type ModelRef, type ModelToolDef } from "../models/index.js";
 import type { HistoryCut } from "./history-cut.js";
 import type { SessionMessage } from "./provider.js";
 
@@ -17,7 +17,9 @@ export class ConnectorOffers {
     const all = (turn?.tools ?? []).map((def) => ({ def }));
     const earlier = conversation.filter((m) => m.role === "user").slice(-EARLIER_MESSAGES).map((m) => m.content);
     const used = new Set(conversation.flatMap((m) => m.actions ?? []).map((a) => a.tool));
-    const fitting = fittingTools(all, [said, ...earlier].join("\n"), used, contextBudget(this.ref) / CONNECTOR_SHARE, MAX_CONNECTOR_TOOLS).map((t) => t.def);
+    const allFit = JSON.stringify(turn?.tools ?? []).length <= LOCAL_BUDGET_CHARS;
+    const room = allFit ? Infinity : contextBudget(this.ref) / CONNECTOR_SHARE;
+    const fitting = fittingTools(all, [said, ...earlier].join("\n"), used, room, MAX_CONNECTOR_TOOLS).map((t) => t.def);
     const hidden = all.filter(({ def }) => !fitting.includes(def)).map(({ def }) => def.name);
     const names = [...new Set(all.flatMap(({ def }) => turn?.describe(def.name)?.connectorName ?? []))];
     const print = JSON.stringify(all);

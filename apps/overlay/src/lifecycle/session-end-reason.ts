@@ -9,7 +9,7 @@ export interface EndReasonStatus {
   fixIn?: ModelsSection;
 }
 
-const PROBLEM_MS = 12_000;
+const PROBLEM_MS = 8_000;
 
 const PROBLEMS: Readonly<Record<AnswerProblem, { message: string; fixIn?: ModelsSection }>> = {
   key: { message: "Your AI key or sign-in is missing or was refused. Check it in Settings.", fixIn: "quick-setup" },

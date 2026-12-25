@@ -101,8 +101,8 @@ function stepLine(step: TaskStep): TaskStepLine {
 }
 
 function sourcesOf(steps: readonly TaskStep[]): string[] {
-  const found = steps.filter((s) => s.name === "web_search").flatMap((s) => readStepText(s.output)?.urls ?? []);
-  const addresses = found.flatMap((raw) => pageAddress(raw)?.href ?? []);
+  const opened = steps.filter((s) => s.name === "read_page").flatMap((s) => readStepText(s.output)?.urls?.[0] ?? []);
+  const addresses = opened.flatMap((raw) => pageAddress(raw)?.href ?? []);
   return [...new Set(addresses)].slice(0, SOURCES_MAX);
 }
 

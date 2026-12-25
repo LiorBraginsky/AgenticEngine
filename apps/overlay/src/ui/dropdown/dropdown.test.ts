@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dropdown, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions } from "../index.js";
+import { dropdown, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "../index.js";
 
 const CSS = readFileSync(join(import.meta.dir, "dropdown.css"), "utf8");
 const DS_CSS = readFileSync(join(import.meta.dir, "../ds.css"), "utf8");
@@ -19,7 +19,7 @@ afterEach(() => {
   setSystemTime();
 });
 
-function mount(opts: Partial<DropdownOptions> = {}) {
+function mount(opts: Partial<DropdownOptions & SavingDropdownOptions> = {}) {
   const changes: string[] = [];
   const d = dropdown({ label: "Permission", value: "ask", groups: PERMISSIONS, onChange: (v) => changes.push(v), ...opts });
   mounted.push(d);
@@ -472,6 +472,115 @@ describe("update", () => {
 test("text is set as text, never parsed as HTML", () => {
   const m = mount({ groups: [{ name: "<img>", options: [{ value: "ask", label: "<img>", note: "<img>", aside: "<img>" }] }] });
   expect([m.d.el.querySelector("img"), m.shown()]).toEqual([null, "<img>"]);
+});
+
+describe("a control that stands beside a field and saves", () => {
+  const lead = (): Element => Object.assign(document.createElement("i"), { className: "mark" });
+  const groups = (): DropdownGroup[] => [{ options: [{ value: "a", label: "Venus", lead: lead() }, { value: "b", label: "Mars", lead: lead() }, { value: "c", label: "Pluto" }] }];
+  const settle = async (): Promise<void> => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+  function waiting() {
+    const calls: string[] = [];
+    let last = Promise.withResolvers<string | undefined>();
+    const m = mount({ value: "a", groups: groups(), save: (v) => {
+      calls.push(v);
+      last = Promise.withResolvers();
+      return last.promise;
+    } });
+    const alert = m.get('[role="alert"]');
+    return {
+      m, calls,
+      busy: () => m.get(".dd-list").getAttribute("aria-busy") === "true",
+      alert: () => (alert.hidden ? null : alert.textContent),
+      choose: (label: string) => { m.d.open(); fire(m.row(label), "click", { detail: 0 }); },
+      saved: (problem?: string) => { last.resolve(problem); return settle(); },
+      threw: () => { last.reject(new Error("no")); return settle(); },
+    };
+  }
+
+  test("an element can lead a row; a chip shows the one of the chosen row, a field does not", () => {
+    const m = mount({ value: "a", groups: groups(), look: "chip" });
+    const has = (e: HTMLElement): boolean => e.querySelector(".mark") !== null;
+    expect([has(m.row("Venus")), has(m.row("Mars")), has(m.trigger)]).toEqual([true, true, true]);
+    m.d.update(groups(), "c");
+    expect(has(m.trigger)).toBe(false);
+    expect(has(mount({ value: "a", groups: groups() }).trigger)).toBe(false);
+  });
+
+  test("shows a placeholder without a value, and a foot note outside the listbox", () => {
+    const m = mount({ value: "gone", placeholder: "Pick one", foot: "Works at once." });
+    expect([m.shown(), m.trigger.getAttribute("aria-label")]).toEqual(["Pick one", "Permission: Pick one"]);
+    expect([m.get(".dd-foot:not(.dd-alert)").textContent, m.get(".dd-list").querySelector(".dd-foot")]).toEqual(["Works at once.", null]);
+    expect(mount().get(".dd-foot:not(.dd-alert)").hidden).toBe(true);
+  });
+
+  test("with a place to return to, it is no tab stop and every way out leads there", () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    const m = mount({ returnTo: field });
+    expect(m.trigger.tabIndex).toBe(-1);
+    for (const out of ["Escape", "Tab", "Enter"]) {
+      m.d.open();
+      expect([document.activeElement === m.trigger, press(out).defaultPrevented, m.isOpen(), document.activeElement === field]).toEqual([true, true, false, true]);
+    }
+    m.d.open();
+    m.trigger.blur();
+    m.d.close();
+    expect(document.activeElement === field).toBe(true);
+    field.remove();
+  });
+
+  test("saving, it stays open and busy, takes no second choice, and closes with the new value once saved", async () => {
+    const { m, calls, busy, choose, saved } = waiting();
+    choose("Mars");
+    choose("Pluto");
+    expect([calls, m.isOpen(), busy(), m.shown()]).toEqual([["b"], true, true, "Venus"]);
+    await saved();
+    expect([m.isOpen(), busy(), m.shown(), m.d.value]).toEqual([false, false, "Mars", "b"]);
+  });
+
+  test("a save that failed keeps the list open and the value, and says why until it is closed", async () => {
+    const { m, busy, alert, choose, saved } = waiting();
+    choose("Mars");
+    expect(alert()).toBe(null);
+    await saved("No connection.");
+    expect([m.isOpen(), busy(), m.shown(), alert()]).toEqual([true, false, "Venus", "No connection."]);
+    choose("Mars");
+    expect(alert()).toBe(null);
+    await saved("Still none.");
+    press("Escape");
+    m.d.open();
+    expect(alert()).toBe(null);
+  });
+
+  test("a save that threw leaves the list usable", async () => {
+    const { m, calls, busy, choose, threw } = waiting();
+    choose("Mars");
+    await threw();
+    expect([m.isOpen(), busy(), m.shown()]).toEqual([true, false, "Venus"]);
+    choose("Pluto");
+    expect(calls).toEqual(["b", "c"]);
+  });
+
+  test("closed while saving, it stays closed and keeps no old problem", async () => {
+    const { m, alert, choose, saved } = waiting();
+    choose("Mars");
+    press("Escape");
+    await saved("No connection.");
+    expect(m.isOpen()).toBe(false);
+    m.d.open();
+    expect([alert(), m.shown()]).toEqual([null, "Venus"]);
+  });
+
+  test("a standing alert comes with an update, survives closing and goes with the next update", () => {
+    const { m, alert } = waiting();
+    m.d.update(groups(), "a", "Restart first.");
+    m.d.open();
+    press("Escape");
+    m.d.open();
+    expect(alert()).toBe("Restart first.");
+    m.d.update(groups(), "a");
+    expect(alert()).toBe(null);
+  });
 });
 
 describe("dropdown.css", () => {

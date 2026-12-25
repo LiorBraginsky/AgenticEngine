@@ -1,5 +1,5 @@
 import { el, icon, type IconName } from "../ds.js";
-import { surface } from "./surface.js";
+import { composing, focusLost, surface } from "./surface.js";
 
 const SEARCH_FROM = 12;
 const SEARCH_WIDTH = 240;
@@ -107,8 +107,13 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
       press = null;
       arrange();
     },
+    onReturn: () => {
+      setActive(active, { jump: true });
+      regain();
+    },
   });
   const holder = (): HTMLElement => (searchable ? input : trigger);
+  const regain = (): void => { if (focusLost()) holder().focus({ preventScroll: true }); };
   const visible = (): Row<T>[] => rows.filter((r) => !r.node.hidden);
   const chosen = (): Row<T> | undefined => rows.find((r) => r.option?.value === value);
   const under = (e: Event): Row<T> | undefined => rows.find((r) => e.target instanceof Node && r.node.contains(e.target));
@@ -193,10 +198,15 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     return left;
   }
 
+  function say(count: number): void {
+    const text = count === 0 ? none.textContent : `${count} ${count === 1 ? "result" : "results"}`;
+    if (said.textContent !== text) said.textContent = text;
+  }
+
   function search(): void {
     const query = plain(input.value);
     const left = filter();
-    said.textContent = left.length === 0 ? none.textContent : `${left.length} ${left.length === 1 ? "result" : "results"}`;
+    say(left.length);
     pop.place();
     setActive(left.find((r) => r.label.startsWith(query)) ?? left[0] ?? null, { jump: true });
   }
@@ -282,16 +292,17 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     render();
     if (!pop.isOpen()) return arrange();
     const left = filter();
+    if (said.textContent !== "") say(left.length);
     list.scrollTop = scrolled;
     pop.place();
     if (!pop.isOpen()) return;
     const same = was === null ? undefined : left.find((r) => r.option?.value === was.option?.value);
     setActive(same ?? left[Math.min(Math.max(index, 0), left.length - 1)] ?? null, { jump: true, scroll: scrolled === 0 });
-    if (document.activeElement === null || document.activeElement === document.body) holder().focus({ preventScroll: true });
+    regain();
   }
 
   root.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.metaKey || e.ctrlKey) return;
+    if (composing(e) || e.metaKey || e.ctrlKey) return;
     const printable = e.key.length === 1 && !e.altKey;
     if (!(pop.isOpen() ? keyOpen(e, printable) : keyClosed(e, printable))) return;
     e.preventDefault();

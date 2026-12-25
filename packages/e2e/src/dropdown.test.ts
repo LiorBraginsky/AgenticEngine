@@ -26,7 +26,7 @@ async function componentCode(): Promise<string> {
   return code.text();
 }
 
-const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(({ dropdown }) => {
+const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(({ dropdown, row }) => {
   globalThis.changes = [];
   const options = (n) => Array.from({ length: n }, (_, i) => ({ value: "v" + i, label: "Option " + i, note: "Second line" }));
   globalThis.mount = ({ into = "main", at, n = 4, value = "v0", ...rest }) => {
@@ -36,6 +36,11 @@ const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "te
     globalThis.dd = dropdown({ label: "Sample", value, groups: [{ options: options(n) }], onChange: (v) => changes.push(v), ...rest });
     host.append(dd.el);
     document.querySelector(into).append(host);
+  };
+  globalThis.mountRow = (opts, label) => {
+    mount(opts);
+    host.classList.add("ds");
+    host.append(row({ label, control: dd.el }));
   };
   globalThis.redraw = (n, value) => {
     const old = host;
@@ -202,4 +207,88 @@ test("with a real pointer: hover, click, drag and a click outside; a redraw of t
   await page.mouse.click(from.x + 20, 630);
   expect([await panel.isVisible(), await page.evaluate("changes")]).toEqual([false, ["v3", "v1"]]);
   expect((await styles(page, "main", ".dd-tile"))["transition-duration"]).toBe("0s");
+}, T);
+
+const focused = (page: Page): Promise<string> => page.evaluate("document.activeElement.className || document.activeElement.localName");
+const SEARCHED = { at: { left: "300px", top: "60px" }, n: 40 };
+
+test("a window that loses focus and a control that scrolls away give the focus back to the control, a click outside does not", async () => {
+  const page = await openSettings();
+  const [trigger, panel] = [page.locator(".dd-trigger"), page.locator(".dd-panel")];
+  await openAt(page, SEARCHED);
+  expect(await focused(page)).toBe("dd-input");
+  await page.evaluate("window.dispatchEvent(new Event('blur'))");
+  expect([await panel.isVisible(), await focused(page)]).toEqual([false, "dd-trigger"]);
+
+  await trigger.press("Enter");
+  await page.evaluate("host.style.top = '-200px'; window.dispatchEvent(new Event('scroll'))");
+  expect([await panel.isVisible(), await focused(page)]).toEqual([false, "dd-trigger"]);
+
+  await openAt(page, SEARCHED);
+  await page.evaluate("globalThis.returns = 0; host.querySelector('.dd-trigger').addEventListener('focus', () => { returns += 1; })");
+  await page.mouse.click(320, 630);
+  expect([await panel.isVisible(), await focused(page) === "dd-trigger", await page.evaluate("returns")]).toEqual([false, false, 0]);
+}, T);
+
+for (const n of [4, 40]) {
+  test(`with ${n} options: the list closes when the page under it is switched, and when the focus goes elsewhere`, async () => {
+    const page = await openSettings();
+    await page.keyboard.press("Meta+1");
+    const panel = page.locator(".dd-panel");
+    await page.evaluate("[...document.querySelectorAll('main .card')].find((c) => c.checkVisibility()).parentElement.id = 'shown'");
+    await openAt(page, { ...SEARCHED, n, into: "#shown" });
+    await page.keyboard.press("Meta+2");
+    expect(await page.locator("#shown .dd-trigger").isVisible()).toBe(false);
+    await waitFor("the list to close", async () => await page.locator(".dd-trigger").getAttribute("aria-expanded") === "false" || undefined);
+    await page.keyboard.press("Meta+1");
+    expect([await page.locator(".dd-trigger").isVisible(), await panel.isVisible()]).toEqual([true, false]);
+
+    await page.locator(".dd-trigger").press("Enter");
+    expect(await panel.isVisible()).toBe(true);
+    await page.keyboard.press("Meta+f");
+    expect([await panel.isVisible(), await page.evaluate("document.activeElement.localName === 'input' && !host.contains(document.activeElement)")]).toEqual([false, true]);
+  }, T);
+}
+
+for (const [name, scripts] of [["in the top layer", []], ["without the Popover API", [NO_POPOVER]]] as const) {
+  test(`${name}: an open list that is moved works on, and one that is removed is closed and lets Escape through`, async () => {
+    const page = await openSettings([...scripts]);
+    const panel = page.locator(".dd-panel");
+    await openAt(page, { ...SEARCHED, value: "v30" });
+    await page.evaluate("document.querySelector('.st-shell').append(host)");
+    await still(page);
+    expect([await panel.isVisible(), await focused(page)]).toEqual([true, "dd-input"]);
+    expect(await placed(page)).toMatchObject({ gap: 5, inside: true, onTop: true, activeInView: true });
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    expect([await panel.isVisible(), await page.evaluate("dd.value")]).toEqual([false, "v31"]);
+
+    await page.locator(".dd-trigger").press("Enter");
+    await page.evaluate("globalThis.escapes = 0; window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) escapes += 1; }); host.remove()");
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate("escapes")).toBe(1);
+    await page.evaluate("document.querySelector('main').append(host)");
+    expect([await panel.isVisible(), await page.locator(".dd-trigger").getAttribute("aria-expanded")]).toEqual([false, "false"]);
+  }, T);
+}
+
+test("a very long name stays inside its row, and right-to-left text keeps its order", async () => {
+  const page = await openSettings();
+  const label = "A very long model name ".repeat(8);
+  await page.evaluate(`mountRow(${JSON.stringify({ at: { left: "300px", top: "60px", width: "380px" }, groups: [{ options: [{ value: "v0", label }] }] })}, "Model")`);
+  const [row, trigger, name] = await page.evaluate<{ left: number; right: number; width: number }[]>("['.ds-row', '.dd-trigger', '.ds-row-label'].map((s) => host.querySelector(s).getBoundingClientRect().toJSON())");
+  expect(trigger!.right).toBeLessThanOrEqual(row!.right);
+  expect(trigger!.left).toBeGreaterThanOrEqual(name!.right);
+  expect(name!.width).toBeGreaterThan(30);
+
+  const text = "עברית (Hebrew)!";
+  await openAt(page, { at: { left: "300px", top: "60px" }, groups: [{ options: [{ value: "v0", label: text, note: text, aside: text }, { value: "v1", label: "English" }] }] });
+  const ends = await page.evaluate<Record<string, boolean>>(`Object.fromEntries([".dd-value", ".dd-label", ".dd-note", ".dd-aside"].map((s) => {
+    const text = host.querySelector(s).firstChild;
+    const at = (i) => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect().left; };
+    return [s, at(text.length - 1) < at(0)];
+  }))`);
+  expect(ends).toEqual({ ".dd-value": true, ".dd-label": true, ".dd-note": true, ".dd-aside": true });
+  const [first, second] = await page.evaluate<number[]>("[...host.querySelectorAll('.dd-label')].map((l) => { const r = document.createRange(); r.selectNodeContents(l); return Math.round(r.getBoundingClientRect().left); })");
+  expect(first).toBe(second!);
 }, T);

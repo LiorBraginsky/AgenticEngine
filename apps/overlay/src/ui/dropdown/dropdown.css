@@ -1,6 +1,7 @@
 .dd {
   --dd-text: var(--ds-text-ctl, var(--ds-text-body));
   --dd-ctl-h: var(--ds-ctl-h);
+  --dd-ctl-max-w: 240px;
   --dd-row-h: max(28px, var(--ds-ctl-h));
   --dd-note-h: calc(var(--dd-row-h) + 14px);
   --dd-pad: 4px;
@@ -24,7 +25,7 @@
 
 .dd > .dd-trigger {
   display: inline-flex; align-items: center; justify-content: space-between; gap: var(--dd-gap);
-  min-width: 0; max-width: 100%; height: var(--dd-ctl-h); box-sizing: border-box; margin: 0; padding: 0 9px 0 12px;
+  min-width: 0; max-width: var(--dd-ctl-max-w); height: var(--dd-ctl-h); box-sizing: border-box; margin: 0; padding: 0 9px 0 12px;
   border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text);
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), var(--ds-ctl-drop);
@@ -36,6 +37,7 @@
 .dd > .dd-trigger:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 .dd > .dd-trigger[aria-expanded="true"] { outline: none; }
 .dd > .dd-trigger:disabled { opacity: 0.45; }
+.dd-value, .dd-label, .dd-note, .dd-aside { unicode-bidi: plaintext; }
 .dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dd-trigger > .ds-icon { color: var(--ds-text-2); }
 
@@ -43,7 +45,7 @@
   position: fixed; inset: auto; z-index: 1000; display: none; flex-direction: column;
   box-sizing: border-box; margin: 0; padding: 0; border: 0; overflow: hidden;
   border-radius: var(--dd-panel-radius); background: var(--dd-panel-bg); box-shadow: var(--ds-shadow);
-  color: var(--ds-text); font: 400 var(--dd-text)/1.3 var(--ds-font); text-align: start; white-space: normal;
+  color: var(--ds-text); font: 400 var(--dd-text)/1.3 var(--ds-font); text-align: left; white-space: normal;
   cursor: default; user-select: none; -webkit-user-select: none;
 }
 .dd-panel[data-open] { display: flex; animation: dd-in var(--ds-fast) var(--ds-ease); }

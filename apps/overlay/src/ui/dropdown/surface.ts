@@ -10,6 +10,7 @@ export interface SurfaceOptions {
   scroller: HTMLElement;
   minWidth?: () => number;
   onClose?: () => void;
+  onReturn?: () => void;
 }
 
 export interface Surface {
@@ -19,18 +20,23 @@ export interface Surface {
   place(): void;
 }
 
+export const composing = (e: KeyboardEvent): boolean => e.isComposing || Reflect.get(e, "keyCode") === 229;
+export const focusLost = (): boolean => document.activeElement === null || document.activeElement === document.body;
+
 let current: Surface | null = null;
 
-export function surface({ root, anchor, panel, scroller, minWidth, onClose }: SurfaceOptions): Surface {
+export function surface({ root, anchor, panel, scroller, minWidth, onClose, onReturn }: SurfaceOptions): Surface {
   const topLayer = typeof panel.showPopover === "function";
   if (topLayer) panel.popover = "manual";
   let listening: AbortController | null = null;
   let width = 0;
+  let hadBox = false;
 
   function place(): void {
     if (listening === null) return;
     const at = anchor.getBoundingClientRect();
-    if (!root.isConnected || at.bottom < 0 || at.top > window.innerHeight) return close(false);
+    if (!root.isConnected || (hadBox && at.width === 0) || at.bottom < 0 || at.top > window.innerHeight) return close();
+    hadBox ||= at.width > 0;
     if (topLayer && !panel.matches(":popover-open")) panel.showPopover();
     const scrolled = scroller.scrollTop;
     const widest = Math.min(window.innerWidth - 2 * EDGE, Math.max(MAX_WIDTH, at.width));
@@ -53,17 +59,30 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose }: Su
     scroller.scrollTop = scrolled;
   }
 
+  function redrawn(): void {
+    if (root.isConnected && root.contains(document.activeElement)) return;
+    if (!root.isConnected || !focusLost()) return close(false);
+    place();
+    if (listening !== null) onReturn?.();
+  }
+
   function listen(signal: AbortSignal): void {
     window.addEventListener("pointerdown", (e) => { if (!(e.target instanceof Node && root.contains(e.target))) close(false); }, { capture: true, signal });
-    window.addEventListener("blur", () => close(false), { signal });
+    window.addEventListener("blur", () => close(), { signal });
     window.addEventListener("resize", () => { width = 0; place(); }, { signal });
     window.addEventListener("scroll", (e) => { if (!(e.target instanceof Node && panel.contains(e.target))) place(); }, { capture: true, signal });
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || e.isComposing) return;
+      if (e.key !== "Escape" || composing(e)) return;
       e.preventDefault();
       e.stopPropagation();
       close();
     }, { capture: true, signal });
+    root.addEventListener("focusout", (e) => { if (e.relatedTarget instanceof Node && !root.contains(e.relatedTarget)) close(false); }, { signal });
+    const redraws = new window.MutationObserver(redrawn);
+    redraws.observe(document, { childList: true, subtree: true });
+    const boxes = "ResizeObserver" in window ? new window.ResizeObserver(place) : null;
+    boxes?.observe(anchor);
+    signal.addEventListener("abort", () => { redraws.disconnect(); boxes?.disconnect(); });
   }
 
   function open(): boolean {
@@ -75,6 +94,7 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose }: Su
     if (topLayer) panel.showPopover();
     panel.setAttribute("data-open", "");
     width = 0;
+    hadBox = false;
     place();
     return listening !== null;
   }

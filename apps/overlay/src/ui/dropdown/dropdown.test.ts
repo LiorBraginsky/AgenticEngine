@@ -171,6 +171,25 @@ describe("the open list", () => {
     expect(m.active()).toBe("Default");
   });
 
+  test("closing forgets the letters typed", () => {
+    const m = mount();
+    m.trigger.focus();
+    setSystemTime(1_000_000);
+    press("a");
+    press("Escape");
+    press("o");
+    expect(m.active()).toBe("Off");
+  });
+
+  test.each([["Enter", {}], ["Enter", { search: true }], ["Escape", {}], ["Escape", { search: true }]] as const)("%p that ends a word in an input method does nothing here, %p", (key, opts) => {
+    const m = mount(opts);
+    m.trigger.focus();
+    press("Enter");
+    press("Home");
+    expect(press(key, { keyCode: 229 }).defaultPrevented).toBe(false);
+    expect([m.isOpen(), m.changes]).toEqual([true, []]);
+  });
+
   test("a disabled option can be reached but not chosen", () => {
     const m = mount({ groups: [{ options: [{ value: "ask", label: "Ask first" }, { value: "x", label: "Mars", note: "No key yet", disabled: true }] }] });
     m.trigger.focus();
@@ -232,6 +251,15 @@ describe("the pointer", () => {
     pointer(m.trigger, "pointerdown", 50, 20);
     pointer(m.row("Default"), "pointerup", 50, 60);
     expect([m.isOpen(), m.changes]).toEqual([false, ["off", "default"]]);
+  });
+
+  test("closing forgets a press that was not released", () => {
+    const m = mount();
+    pointer(m.trigger, "pointerdown", 50, 20);
+    press("Escape");
+    m.d.open();
+    pointer(m.row("Default"), "pointerup", 50, 60);
+    expect([m.isOpen(), m.changes]).toEqual([true, []]);
   });
 
   test("only real movement moves the active row", () => {
@@ -340,6 +368,30 @@ describe("update", () => {
     expect([m.isOpen(), m.input.value, document.activeElement === m.input, m.active(), m.rows().length, m.chosen()]).toEqual([true, "sh", true, "English", 4, ["Polish"]]);
     press("Enter");
     expect(m.changes).toEqual(["en"]);
+  });
+
+  test("open, it counts the results again, and says nothing when nothing was searched for", () => {
+    const m = mount({ value: "en", groups: [{ options: LANGUAGES }] });
+    const said = (): string | null => m.get(".dd-said").textContent;
+    m.d.open();
+    m.d.update([{ options: LANGUAGES }], "en");
+    expect(said()).toBe("");
+    m.write("sh");
+    expect(said()).toBe("5 results");
+    m.d.update([{ options: LANGUAGES.filter((l) => l.value !== "da") }], "en");
+    expect(said()).toBe("4 results");
+    m.d.update([{ options: LANGUAGES.filter((l) => l.value === "fr") }], "en");
+    expect(said()).toBe("No match for “sh”");
+  });
+
+  test("open, the active row is there at once, without a slide", () => {
+    const m = mount();
+    m.trigger.focus();
+    press("Enter");
+    press("ArrowUp");
+    expect(m.get(".dd-tile").hasAttribute("data-jump")).toBe(false);
+    m.d.update(PERMISSIONS, "ask");
+    expect(m.get(".dd-tile").hasAttribute("data-jump")).toBe(true);
   });
 
   test("open, a row that went away hands over to the one in its place", () => {

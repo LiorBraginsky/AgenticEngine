@@ -215,7 +215,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         title: `Go on with ${nameText(ask.to)}?`,
         lines: [],
         forTask: true,
-        notes: ["So far this task used a model on this Mac. Now what it has read, files included, would leave the Mac.", "To keep it here, choose the local model again in Settings."],
+        notes: ["This task used a model on this Mac. Now what it has read, files included, would leave the Mac.", "To keep it here, choose the local model again in Settings."],
       };
   }
 }

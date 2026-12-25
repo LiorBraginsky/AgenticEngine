@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
@@ -16,6 +16,18 @@ let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let hub: VoiceHub;
 const asked: string[] = [];
+let arrive: () => void = () => undefined;
+const arrived = new Promise<void>((r) => {
+  arrive = r;
+});
+
+function putOnDisk(repo: string): void {
+  const at = join(dataDir, "hub", `models--${repo.replace("/", "--")}`);
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  for (const sub of ["refs", `snapshots/${sha}/mlx`]) mkdirSync(join(at, sub), { recursive: true });
+  writeFileSync(join(at, "refs", "main"), sha);
+  for (const f of ["model.safetensors", "mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"]) writeFileSync(join(at, "snapshots", sha, f), "x");
+}
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "voice-switch-"));
@@ -36,7 +48,11 @@ beforeAll(async () => {
     keyStatus: () => "missing",
     voiceModels: new VoiceModelLibrary({
       env: { HF_HUB_CACHE: join(dataDir, "hub") },
-      downloader: { download: (source) => { asked.push(source.repo); return Promise.reject(new Error("no network")); } },
+      downloader: { download: async (source) => {
+        asked.push(source.repo);
+        await arrived;
+        putOnDisk(source.repo);
+      }  },
     }),
   });
   token = new TokenStore(dataDir).token();
@@ -93,7 +109,7 @@ async function upgrade(o: { token?: string; origin?: string }): Promise<number> 
   return res.status;
 }
 
-async function setVoice(enabled: boolean): Promise<void> {
+async function setVoice(enabled: boolean, more: Record<string, unknown> = {}): Promise<void> {
   const call = (method: "GET" | "PUT", body?: unknown) =>
     fetch(`http://127.0.0.1:${daemon.port}/settings`, {
       method,
@@ -101,7 +117,7 @@ async function setVoice(enabled: boolean): Promise<void> {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const view = (await (await call("GET")).json()) as { settings: { voice: Record<string, unknown> } & Record<string, unknown> };
-  const res = await call("PUT", { ...view.settings, voice: { ...view.settings.voice, enabled } });
+  const res = await call("PUT", { ...view.settings, voice: { ...view.settings.voice, ...more, enabled } });
   await res.arrayBuffer();
   expect(res.status).toBe(200);
 }
@@ -156,7 +172,14 @@ describe("/voice follows Settings → Voice", () => {
   test("switched on: accepted, no restart; switched off with a session open: socket closed, worker gone, no voice_disabled; refused again; on again: accepted", async () => {
     expect(asked).toEqual([]);
     await setVoice(true);
-    await waitFor("the missing models to be asked for", () => asked.length === 4);
+    await waitFor("the first missing model to be asked for", () => asked.length === 1);
+    const early = await openVoice();
+    early.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await waitFor("the error that a model is missing", () => early.frames.some((m) => m.type === "voice_error" && m.code === "model_missing"));
+    early.ws.close();
+    await early.closed;
+    arrive();
+    await waitFor("the other missing models to be asked for", () => asked.length === 4);
     expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "mlx-community/Kokoro-82M-bf16", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
     expect(await upgrade({ token, origin: ORIGIN })).toBe(101);
 
@@ -165,6 +188,10 @@ describe("/voice follows Settings → Voice", () => {
     await waitFor("listening", () => v.frames.some((m) => m.type === "voice_state" && m.state === "listening"), 15_000);
     const pid = hub.stats().workerPid;
     expect(pid).toBeDefined();
+
+    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("holos-uk"));
+    expect(asked).toHaveLength(5);
 
     await setVoice(false);
     const { code } = await v.closed;

@@ -359,7 +359,7 @@ export class VoiceHub {
 
   warmAfter(filesReady: Promise<void>): void {
     background(
-      filesReady.then(() => (this.opts.prewarm && this.sessions.size === 0 ? this.prewarm() : undefined)),
+      filesReady.then(() => (this.opts.prewarm || this.sessions.size > 0 ? this.prewarm() : undefined)),
       "voice",
     );
   }

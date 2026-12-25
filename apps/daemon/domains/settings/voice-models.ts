@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { resolveTts, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, type HfSource, type VoiceHelper } from "./catalog.js";
@@ -92,6 +92,14 @@ export function snapshotComplete(files: readonly string[], source: HfSource): bo
   });
 }
 
+const UNFINISHED = ".engine-unfinished";
+
+function dropPartFiles(dir: string): void {
+  const blobs = join(dir, "blobs");
+  if (!existsSync(blobs)) return;
+  for (const f of readdirSync(blobs)) if (f.endsWith(".incomplete")) rmSync(join(blobs, f), { force: true });
+}
+
 const STALE_INCOMPLETE_MS = 10 * 60 * 1000;
 
 function blobBytes(dir: string, now = Date.now()): { bytes: number; incomplete: boolean } {
@@ -117,7 +125,7 @@ function blobBytes(dir: string, now = Date.now()): { bytes: number; incomplete: 
 export function isInstalled(cacheRoot: string, source: HfSource): { installed: boolean; bytes: number } {
   const dir = repoDir(cacheRoot, source.repo);
   const { bytes, incomplete } = blobBytes(dir);
-  if (!existsSync(dir) || incomplete) return { installed: false, bytes };
+  if (!existsSync(dir) || incomplete || existsSync(join(dir, UNFINISHED))) return { installed: false, bytes };
   let ref: string;
   try {
     ref = readFileSync(join(dir, "refs", "main"), "utf8").trim();
@@ -142,6 +150,7 @@ export class VoiceModelLibrary {
   private active: string | null = null;
   private stopper = new AbortController();
   private working = false;
+  private removeOnceStopped = false;
   private readonly failures = new Map<string, string>();
   private idle: Promise<void> = Promise.resolve();
   private librariesWanted = false;
@@ -273,11 +282,19 @@ export class VoiceModelLibrary {
     const source = this.sources.get(id);
     if (source === undefined) return { ok: false, error: "unknown_model" };
     if (source === null || VOICE_HELPERS.some((h) => h.id === id)) return { ok: false, error: "not_removable" };
-    if (this.active === id || this.queue.includes(id)) return { ok: false, error: "busy" };
+    if (this.fetching(id) || this.queue.includes(id)) return { ok: false, error: "busy" };
+    if (this.active === id) this.removeOnceStopped = true;
     rmSync(repoDir(hfCacheRoot(this.deps.env), source.repo), { recursive: true, force: true });
     this.failures.delete(id);
     this.deps.log?.(`[voice-models] ${id} removed`);
     return { ok: true };
+  }
+
+  close(): Promise<void> {
+    this.queue.length = 0;
+    this.librariesWanted = false;
+    this.stopper.abort();
+    return this.idle;
   }
 
   settled(): Promise<void> {
@@ -302,7 +319,19 @@ export class VoiceModelLibrary {
   }
 
   private async fetchModel(downloader: VoiceModelDownloader, source: HfSource, signal: AbortSignal): Promise<void> {
-    await downloader.download(source, signal);
+    const dir = repoDir(hfCacheRoot(this.deps.env), source.repo);
+    const unfinished = join(dir, UNFINISHED);
+    if (existsSync(unfinished)) dropPartFiles(dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(unfinished, "");
+    try {
+      await downloader.download(source, signal);
+    } catch (e) {
+      dropPartFiles(dir);
+      if (this.removeOnceStopped) rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
+    rmSync(unfinished, { force: true });
     if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
       throw new Error("download finished but some model files are missing");
     }
@@ -329,6 +358,7 @@ export class VoiceModelLibrary {
       this.deps.log?.(`[voice-models] ${id} failed: ${detail}`);
     } finally {
       this.active = null;
+      this.removeOnceStopped = false;
     }
   }
 }
@@ -358,12 +388,18 @@ async function runUv(argv: string[], env: Record<string, string | undefined>, ti
   } catch {
     throw new Error("uv is not installed (brew install uv)");
   }
-  const stop = (): void => background(group.stop(), "voice-models");
+  let stopped: Promise<boolean> | undefined;
+  const stop = (): void => {
+    stopped = group.stop();
+    background(stopped, "voice-models");
+  };
   const timer = setTimeout(stop, timeoutMs);
   signal?.addEventListener("abort", stop, { once: true });
   if (signal?.aborted) stop();
   try {
-    return await group.process.exited;
+    const code = await group.process.exited;
+    await stopped;
+    return code;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);

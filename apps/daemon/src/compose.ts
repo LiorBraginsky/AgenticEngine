@@ -235,7 +235,8 @@ export function startDaemon(
     voiceHealth: () => voiceHub.voiceHealth(),
     retryVoice: (model: string) => {
       const retried = voiceHub.retryFallback(model, voiceModels.settled());
-      if (!retried) voiceHub.warmAfter(voiceModels.settled());
+      const needed = [...voiceModelsNeeded(settingsStore.get()), ...voiceModels.helpers().map((h) => h.id)];
+      if (!retried && needed.includes(model)) voiceHub.warmAfter(voiceModels.settled());
       return retried;
     },
     tokenStore,
@@ -256,7 +257,7 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
-    ...(voiceModels.canDownload && voiceOpts.workerCommand === undefined ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
+    ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
@@ -288,7 +289,7 @@ export function startDaemon(
     if (chosen.length > 0 && voiceModels.canDownload) {
       for (const id of chosen) voiceModels.request(id);
       console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
-      if (turnedOn) voiceHub.warmAfter(voiceModels.settled());
+      voiceHub.warmAfter(voiceModels.settled());
     }
     const changed = relayerSettings(next, prev, baseEnv, env);
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
@@ -384,12 +385,14 @@ export function startDaemon(
     speakFirst.stop();
     voiceHub.stop();
     modelServer.stop();
+    const downloadsDone = voiceModels.close();
     replyTap.clear();
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
     await tasksDone;
+    await downloadsDone;
     ritualStore.close();
   };
   return server;

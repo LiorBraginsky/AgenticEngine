@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
@@ -431,6 +431,86 @@ test("stop: a waiting model leaves the queue; an idle one is left alone; an unkn
   lib.stop("kokoro-en");
   await lib.settled();
   expect(d.calls).toHaveLength(1);
+});
+
+function hubLikeDownloader(): VoiceModelDownloader & { runs: number; finish: () => void } {
+  let finish = (): void => undefined;
+  const d = {
+    runs: 0,
+    finish: () => finish(),
+    download(source: HfSource, signal?: AbortSignal): Promise<void> {
+      d.runs += 1;
+      const at = repoDir(dir, source.repo);
+      for (const sub of ["blobs", "refs", `snapshots/${SHA}/voices`]) mkdirSync(join(at, sub), { recursive: true });
+      writeFileSync(join(at, "refs", "main"), SHA);
+      writeFileSync(join(at, "snapshots", SHA, "voices", "small.safetensors"), "v");
+      const part = join(at, "blobs", `big.${d.runs}.incomplete`);
+      writeFileSync(part, "x".repeat(100));
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
+        finish = () => {
+          renameSync(part, join(at, "blobs", "big"));
+          writeFileSync(join(at, "snapshots", SHA, "model.safetensors"), "w");
+          resolve();
+        };
+      });
+    },
+  };
+  return d;
+}
+
+test("a stopped download never reads as installed, leaves no part files, and downloading again succeeds", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  lib.stop("kokoro-en");
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "missing", bytes: 0 });
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).absent(["kokoro-en"])).toEqual(["kokoro-en"]);
+  lib.request("kokoro-en");
+  await until(() => d.runs === 2);
+  d.finish();
+  await lib.settled();
+  expect(lib.state("kokoro-en")).toEqual({ state: "installed", bytes: 100 });
+  expect(lib.absent(["kokoro-en"])).toEqual([]);
+});
+
+test("part files of a download that died with the daemon do not spoil the next one", async () => {
+  const d = hubLikeDownloader();
+  const first = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  first.request("kokoro-en");
+  await until(() => d.runs === 1);
+  const next = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  next.request("kokoro-en");
+  await until(() => d.runs === 2);
+  d.finish();
+  await next.settled();
+  expect(next.state("kokoro-en").state).toBe("installed");
+  await first.close();
+});
+
+test("deleting right after Stop is accepted, and nothing is left once the download has ended", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  expect(lib.remove("kokoro-en")).toEqual({ ok: false, error: "busy" });
+  lib.stop("kokoro-en");
+  expect(lib.remove("kokoro-en")).toEqual({ ok: true });
+  await lib.settled();
+  expect(existsSync(repoDir(dir, "mlx-community/Kokoro-82M-bf16"))).toBe(false);
+});
+
+test("close stops the running download and forgets the waiting ones", async () => {
+  const d = hubLikeDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  lib.request("holos-uk");
+  await until(() => d.runs === 1);
+  await lib.close();
+  expect(d.runs).toBe(1);
+  expect(lib.state("holos-uk").state).toBe("missing");
 });
 
 test("stopping the only model does not go on to fetch the voice libraries", async () => {

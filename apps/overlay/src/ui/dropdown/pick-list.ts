@@ -80,6 +80,7 @@ export function pickList(first: PickListOptions): PickList {
   let rows: Row[] = [];
   let groups: readonly PickGroup[] = [];
   let isWaiting = false;
+  let wantsStart = false;
 
   const ctl = listControl<Row>({
     id,
@@ -116,10 +117,11 @@ export function pickList(first: PickListOptions): PickList {
 
   function isFound({ group }: Row): boolean {
     const from = groups[group];
-    return from !== undefined && from.isProblem !== true && (from.isUnfiltered !== true || ctl.input.value === "");
+    return from !== undefined && from.isProblem !== true && (from.isUnfiltered !== true || (ctl.input.value === "" && groups.every((g) => g.isProblem !== true)));
   }
 
   function start(): Row | null {
+    wantsStart = isWaiting;
     if (isWaiting) return null;
     const chosen = ctl.input.value === "" ? rows.find((r) => r.row.isChosen) : undefined;
     return chosen ?? rows.find(isFound) ?? null;
@@ -171,13 +173,14 @@ export function pickList(first: PickListOptions): PickList {
   function refresh(): void {
     if (!ctl.isOpen()) return;
     const was = ctl.active;
-    const at = rows.findIndex((r) => r === was);
+    const known = new Set(rows.map((r) => r.row.id));
     ctl.forgetPress();
     draw();
-    const same = was === null || was.row.staysOpen === true ? undefined : rows.find((r) => r.row.id === was.row.id);
-    const inPlace = was?.row.staysOpen === true && rows[at]?.group === was.group ? rows[at] : undefined;
-    const next = same ?? inPlace ?? (was?.row.staysOpen === true ? null : start());
-    ctl.redrawn(next ?? null, same !== undefined);
+    const added = was?.row.staysOpen === true ? rows.find((r) => r.group === was.group && !known.has(r.row.id)) : undefined;
+    const same = was === null || added !== undefined ? undefined : rows.find((r) => r.row.id === was.row.id);
+    if (was !== null) wantsStart = false;
+    const next = added ?? same ?? (wantsStart ? start() : null);
+    ctl.redrawn(next, same !== undefined);
     report();
   }
 

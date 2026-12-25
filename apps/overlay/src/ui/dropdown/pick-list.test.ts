@@ -229,7 +229,7 @@ describe("while it is open", () => {
     expect([m.at(), m.get("[role=status]").textContent]).toEqual(["Zed", "1 result"]);
   });
 
-  test("an answer without the row the arrows were on starts again at the first one found", () => {
+  test("an answer without the row the arrows were on leaves nothing ready for Enter, and the arrows start at the top", () => {
     let names = ["Ada", "Bruno", "Clio"];
     const m = mount({ find: { label: "Find" }, content: () => ({ groups: [{ rows: names.map((n) => m.row(n)) }] }) });
     m.open();
@@ -238,6 +238,10 @@ describe("while it is open", () => {
     expect(m.at()).toBe("Bruno");
     names = ["Xa", "Xb", "Xc"];
     m.list.refresh();
+    m.list.refresh();
+    pressKey("Enter");
+    expect([m.done, m.isOpen()]).toEqual([[], true]);
+    pressKey("ArrowDown");
     expect(m.at()).toBe("Xa");
   });
 
@@ -250,6 +254,7 @@ describe("while it is open", () => {
     pressKey("Enter");
     more = false;
     m.list.refresh();
+    m.list.refresh();
     pressKey("Enter");
     expect([m.done, m.isOpen()]).toEqual([[], true]);
   });
@@ -259,6 +264,30 @@ describe("while it is open", () => {
     m.open();
     pressKey("Enter");
     expect([m.done, m.isOpen()]).toEqual([[], true]);
+  });
+
+  test("on the row for more of one group, news of a group above does not move the place", () => {
+    let above = ["Ada"];
+    const more = (id: string): PickRow => m.row(id, { staysOpen: true });
+    const m = mount({ content: () => ({ groups: [{ rows: [...above.map((n) => m.row(n)), more("more north")] }, { rows: ["L1", "L2", "L3"].map((n) => m.row(n)).concat(more("more lark")) }] }) });
+    m.open();
+    pressKey("End");
+    expect(m.at()).toBe("more lark");
+    above = ["Ada", "Bruno", "Clio"];
+    m.list.refresh();
+    expect(m.at()).toBe("more lark");
+  });
+
+  test("beside a group that failed, a choice of another one is not where the list starts", () => {
+    let failed = true;
+    const m = mount({ content: () => ({ groups: [{ rows: [], status: "It did not work.", isProblem: failed }, { rows: [m.row("Own")], isUnfiltered: true }] }) });
+    m.open();
+    pressKey("Enter");
+    expect([m.done, m.isOpen()]).toEqual([[], true]);
+    m.list.close();
+    failed = false;
+    m.open();
+    expect(m.at()).toBe("Own");
   });
 
   test("a row for more keeps the list open, waits, and hands its place to the first new row", () => {

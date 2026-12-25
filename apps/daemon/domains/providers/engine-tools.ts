@@ -27,6 +27,8 @@ export interface EngineToolPort {
   handles(name: string): boolean;
   returnsOwnWords?(name: string): boolean;
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
+  onlyReads?(name: string): boolean;
+  readAhead?(turn: EngineToolTurn): Promise<string | undefined>;
   promptSection?(threadId: string | undefined, tools: boolean): string;
   finishReply?(text: string, turn: EngineToolTurn): string;
 }

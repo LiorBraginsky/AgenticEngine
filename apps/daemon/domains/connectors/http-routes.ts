@@ -251,6 +251,7 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   }
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
+  gate.allowedOnCard(approval, r);
   if (r.ok && always && !isToolError(r.result)) {
     const saved = deps.manager.allowAlways(approval);
     return Response.json({ result: withLeadingNote(boundAppToolResult(r.result), saved ? ALWAYS_SAVED_NOTE : ALWAYS_NOT_SAVED_NOTE) });

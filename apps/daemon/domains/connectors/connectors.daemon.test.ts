@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnvelope } from "@agentic/protocol";
@@ -11,7 +11,7 @@ import { ConnectorManager } from "./manager.js";
 import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
 import { ALWAYS_SAVED_NOTE } from "./http-routes.js";
 import { ConnectorStore } from "./store.js";
-import { createMemoryConnectorSecrets } from "./secrets.js";
+import { createMemoryConnectorSecrets, type ConnectorSecrets } from "./secrets.js";
 import { FIXTURE_APP_HTML, FIXTURE_SERVER_PATH } from "./fixtures/stdio-fixture-server.js";
 
 const ORIGIN = "tauri://localhost";
@@ -21,17 +21,17 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-async function boot(opts: { rounds?: ModelEvent[][]; claudeConfig?: string } = {}) {
+async function boot(opts: { rounds?: ModelEvent[][]; claudeConfig?: string; secrets?: ConnectorSecrets } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "connectors-daemon-"));
   const daemon = await startConnectorDaemon(dataDir, (port) => {
-    const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: opts.claudeConfig ?? join(dataDir, "none.json") });
+    const store = new ConnectorStore({ dataDir, secrets: opts.secrets ?? createMemoryConnectorSecrets(), claudeDesktopConfigPath: opts.claudeConfig ?? join(dataDir, "none.json") });
     return { store, manager: new ConnectorManager({ store, port, toolsDeadlineMs: 10_000 }) };
   }, opts.rounds);
   cleanups.push(async () => {
     await daemon.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
-  return daemon;
+  return { ...daemon, dataDir };
 }
 
 const FIXTURE_BODY = { name: "Fixture", transport: { type: "stdio", command: process.execPath, args: [FIXTURE_SERVER_PATH] } };
@@ -137,6 +137,61 @@ test("add → list (tools appear) → policy → apps/call auto 200 / ask 403 / 
   expect((await d.api("/connectors/fixture", { method: "DELETE" })).status).toBe(404);
   expect(d.store.secretStore.get("connector.fixture.env.FIXTURE_KEY")).toBeUndefined();
   expect(await (await d.api("/connectors")).json()).toEqual({ connectors: [] });
+});
+
+test("DELETE that cannot be saved is an error reply; the daemon goes on and the connector stays listed", async () => {
+  const d = await boot();
+  expect((await d.api("/connectors", { method: "POST", json: FIXTURE_BODY })).status).toBe(201);
+  expect(await d.manager.ensureConnected("fixture")).toBe(true);
+  const file = join(d.dataDir, "connectors.json");
+  rmSync(file);
+  mkdirSync(join(file, "in-the-way"), { recursive: true });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown): void => void unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  const err = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect((await d.api("/connectors/fixture", { method: "DELETE" })).status).toBe(500);
+    expect(unhandled).toEqual([]);
+  } finally {
+    err.mockRestore();
+    process.off("unhandledRejection", onUnhandled);
+  }
+  expect(((await (await d.api("/connectors")).json()) as { connectors: Array<{ id: string }> }).connectors.map((c) => c.id)).toEqual(["fixture"]);
+  rmSync(file, { recursive: true });
+  expect((await d.api("/connectors/fixture", { method: "DELETE" })).status).toBe(204);
+});
+
+test("a connector added again under the same name while its removal is finishing gets its own connection", async () => {
+  const memory = createMemoryConnectorSecrets();
+  const deleting = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const d = await boot({
+    secrets: {
+      ...memory,
+      delete: async (account) => {
+        deleting.resolve();
+        await finish.promise;
+        await memory.delete(account);
+      },
+    },
+  });
+  expect((await d.api("/connectors", { method: "POST", json: FIXTURE_BODY })).status).toBe(201);
+  expect(await d.manager.ensureConnected("fixture")).toBe(true);
+  const before = d.manager.childPid("fixture");
+  const removal = d.api("/connectors/fixture", { method: "DELETE" });
+  try {
+    await deleting.promise;
+    expect((await d.api("/connectors", { method: "POST", json: FIXTURE_BODY })).status).toBe(201);
+    expect(await d.manager.ensureConnected("fixture")).toBe(true);
+    expect(d.manager.childPid("fixture")).not.toBe(before);
+  } finally {
+    finish.resolve();
+  }
+  const added = d.manager.childPid("fixture");
+  expect((await removal).status).toBe(204);
+  expect(d.manager.status("fixture")).toEqual({ status: "ready" });
+  expect(d.manager.childPid("fixture")).toBe(added);
 });
 
 test("the daemon's HTTP idle timeout outlives the slowest route's own deadline (Bun's default 10 s would cut them)", async () => {

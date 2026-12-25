@@ -204,9 +204,7 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.remove": async (_req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        const removed = store.remove(id);
-        await manager.disconnect(id);
-        await removed;
+        await Promise.all([store.remove(id), manager.disconnect(id)]);
         return new Response(null, { status: 204 });
       },
     },

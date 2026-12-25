@@ -224,9 +224,16 @@ export class ConnectorStore {
   async remove(id: string): Promise<boolean> {
     const idx = this.connectors.findIndex((x) => x.id === id);
     if (idx < 0) return false;
-    const [c] = this.connectors.splice(idx, 1);
+    const before = this.connectors;
+    const c = before[idx];
+    this.connectors = before.filter((x) => x !== c);
+    try {
+      this.save();
+    } catch (err: unknown) {
+      this.connectors = before;
+      throw err;
+    }
     this.instances.delete(id);
-    this.save();
     this.removed?.(id);
     const values = c!.transport.type === "stdio" ? Object.values(c!.transport.env) : Object.values(c!.transport.headers);
     for (const v of values) if (typeof v !== "string") await this.secrets.delete(v.$secret);

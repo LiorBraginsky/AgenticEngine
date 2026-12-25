@@ -100,6 +100,7 @@ interface Answer {
   note?: string;
   error?: string;
   recent?: { task: string; title: string; state: string }[];
+  tasks?: { task: string; title: string; state: string; started: string }[];
 }
 
 const own = (said = ""): EngineToolTurn => ({ model: client(true), untrustedSeen: false, onlyOwnWords: true, said, used: new Set(), threadId: "th" });
@@ -361,4 +362,30 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
   expect(off).toBeUndefined();
   expect(newer.query("SELECT name FROM sqlite_master").all()).toStrictEqual([]);
   newer.close();
+});
+
+test("a title shared with an ended task means the open one, to stop it and to write to it", async () => {
+  answer = () => "ready";
+  const finished = await begin("Check mail");
+  await ended(finished);
+  answer = undefined;
+  const running = await begin("Check mail");
+  db.query("UPDATE tasks SET updated_at = updated_at + 1000 WHERE id = ?").run(finished);
+  expect(await use("task_message", { task: "check mail", text: "only today" })).toMatchObject({ ok: true, task: running.slice(0, 8) });
+  expect(await use("task_stop", { task: "Check mail" })).toStrictEqual({ ok: true, task: running.slice(0, 8) });
+  expect(store.task(running)!.status).toBe("stopped");
+});
+
+test("when a title fits several tasks nothing is changed and each is named with its id", async () => {
+  const ids = [await begin("Check mail"), await begin("Check mail")];
+  const short = ids.map((id) => id.slice(0, 8)).sort();
+  for (const [name, input] of [["task_stop", {}], ["task_message", { text: "only today" }]] as const) {
+    const reply = await use(name, { task: "Check mail", ...input });
+    expect([reply.ok, reply.tasks?.map((t) => t.task).sort(), reply.tasks?.[0]?.state]).toStrictEqual([false, short, "working"]);
+  }
+  expect(ids.map((id) => [store.task(id)!.status, store.steps(id).length])).toStrictEqual([["working", 1], ["working", 1]]);
+  expect(await use("task_stop", { task: short[0]! })).toMatchObject({ ok: true, task: short[0]! });
+  expect(await use("task_stop", { task: "Check mail" })).toMatchObject({ ok: true, task: short[1]! });
+  expect((await use("task_stop", { task: "Check mail" })).error).toContain("not running: stopped");
+  expect((await use("task_message", { task: "Check mail", text: "go on" })).tasks).toHaveLength(2);
 });

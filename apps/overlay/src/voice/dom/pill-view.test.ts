@@ -82,7 +82,7 @@ test("the state line's detail is set as text, never parsed as HTML", () => {
   t.v.setState("error", markup);
   expect(t.status()).toBe(markup);
   t.v.setState("loading", markup);
-  expect(t.status()).toBe(`Loading ${markup}…`);
+  expect(t.status()).toBe("Getting my voice ready…");
   expect(t.host.querySelector("img")).toBeNull();
 });
 

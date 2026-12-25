@@ -77,6 +77,7 @@ export type VoiceHelperView = Omit<VoiceHelper, "source">;
 const VoiceFallbackView = z.object({
   lang: z.string(),
   model: z.string(),
+  label: z.string().optional(),
   fallback: z.string().nullable(),
   why: z.string(),
   during: z.enum(["loading", "speaking"]),

@@ -598,3 +598,20 @@ test("absent lists the models whose files are not all here; usedBytes adds up mo
   expect(lib.absent(["kokoro-en", "silero-vad", "whisper-large-v3-turbo", "macos-say"])).toEqual(["silero-vad", "whisper-large-v3-turbo"]);
   expect(lib.usedBytes()).toBe(2500);
 });
+
+test("a cloud service that listens or speaks needs no local models for it; one that is not connected or not known changes nothing", () => {
+  const s = defaultSettings();
+  const helpers = VOICE_HELPERS.map((h) => h.id);
+  const cloud = (over: object) => ({ ...s, voice: { ...s.voice, mode: "cloud" as const, cloud: { services: ["custom"], ...over } } });
+  const hear = { service: "custom" };
+  const speak = { service: "custom", voice: "a", name: "A" };
+  expect([...voiceModelsInUse(cloud({ hear, speak })), ...helpers]).toEqual(helpers);
+  expect(voiceModelsInUse(cloud({ hear }))).not.toContain(s.voice.stt);
+  expect(voiceModelsInUse(cloud({ hear }))).toContain("kokoro-en");
+  expect(voiceModelsInUse(cloud({ speak }))).toEqual([s.voice.stt]);
+  const local = voiceModelsInUse(cloud({}));
+  expect(local).toContain(s.voice.stt);
+  expect(voiceModelsInUse(cloud({ hear, speak, services: [] }))).toEqual(local);
+  expect(voiceModelsInUse(cloud({ hear: { service: "nobody" }, services: ["nobody"] }))).toEqual(local);
+  expect(voiceModelsInUse({ ...cloud({ hear, speak }), voice: { ...cloud({ hear, speak }).voice, mode: "manual" } })).toEqual(local);
+});

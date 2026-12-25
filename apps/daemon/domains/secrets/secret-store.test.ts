@@ -204,3 +204,9 @@ describe("secretNameForProvider (keychain-set argument)", () => {
     },
   );
 });
+
+test("a voice service has a key name of its own", () => {
+  expect(secretNameForProvider("speech:some-voice")).toEqual({ ok: true, name: "SPEECH_SOME_VOICE_API_KEY" });
+  expect(secretNameForProvider("speech:")).toMatchObject({ ok: false });
+  expect(resolveSecret("SPEECH_SOME_VOICE_API_KEY", { keychainGet: () => ({ ok: false, reason: "missing" }) })).toMatchObject({ fixHint: expect.stringContaining("speech:some-voice") });
+});

@@ -290,9 +290,9 @@ export class VoiceSession {
         this.fail(new VoiceWorkerError("worker_crashed", "voice worker exited"), "worker_crashed");
       }
     });
-    this.sendState("loading", settings.stt);
+    this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
     this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}) };
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}) };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -316,7 +316,7 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
-          this.deps.trace?.record({ kind: "heard", stt: cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
+          this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);
@@ -349,7 +349,7 @@ export class VoiceSession {
       },
     });
     this.phase = "active";
-    console.log(`[voice] session started (stt ${settings.stt}${this.muted ? ", muted" : ""})`);
+    console.log(`[voice] session started (stt ${worker.hearsWith?.() ?? settings.stt}${this.muted ? ", muted" : ""})`);
     if (this.muted) this.sendState("idle", "muted");
     else this.sendState("listening");
   }
@@ -496,7 +496,7 @@ export class VoiceSession {
           if (job.cancelled || this.closed) return;
           if (traced !== voice) {
             traced = voice;
-            const tts = this.ttsByLang?.[voice];
+            const tts = worker.speaksWith?.() ?? this.ttsByLang?.[voice];
             if (tts) {
               const fallback = this.deps.fallbackFor?.(voice, tts);
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
@@ -516,7 +516,7 @@ export class VoiceSession {
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
-        const tts = lang ? this.ttsByLang?.[lang] : undefined;
+        const tts = worker.speaksWith?.() ?? (lang ? this.ttsByLang?.[lang] : undefined);
         const what = traced === undefined ? "reply not spoken" : "reply cut short";
         this.deps.trace?.record({ kind: "voice-warning", message: `${what}: speech with ${tts ?? "the voice"} failed (lang ${lang ?? "?"})` });
         this.deps.send({ type: "voice_error", code: "tts_failed", message });

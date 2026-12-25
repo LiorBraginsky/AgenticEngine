@@ -100,8 +100,9 @@ async function keyRoute(req: Request, deps: SettingsHttpDeps): Promise<Response>
   if (typeof provider !== "string" || typeof value !== "string") {
     return Response.json({ error: "bad_body" }, { status: 400 });
   }
-  const listed = keysFor(deps.settings.get()).some((k) => k.provider === provider);
-  const name = secretNameForProvider(provider);
+  const speech = deps.voiceServices?.keyName(provider);
+  const listed = speech !== undefined || keysFor(deps.settings.get()).some((k) => k.provider === provider);
+  const name = speech !== undefined ? { ok: true as const, name: speech } : secretNameForProvider(provider);
   if (!listed || !name.ok) return Response.json({ error: "unknown_provider", detail: "unknown provider" }, { status: 400 });
   const run = keyWrites.then(() => deps.setKey?.(name.name, value) ?? Promise.resolve({ ok: false, detail: "off" } as SetResult));
   keyWrites = run.then(() => undefined, () => undefined);
@@ -154,6 +155,7 @@ async function downloadRoute(req: Request, deps: SettingsHttpDeps): Promise<Resp
   if (!read.ok) return read.res;
   const b = read.body;
   const model = typeof b === "object" && b !== null ? (b as Record<string, unknown>)["model"] : undefined;
+  if (typeof model === "string" && !lib.knows(model) && deps.retryVoice?.(model) === true) return Response.json(voiceModelsView(lib, deps), { status: 202 });
   if (typeof model !== "string" || !lib.knows(model)) {
     return Response.json({ error: "unknown_model", detail: "unknown voice model" }, { status: 400 });
   }
@@ -173,9 +175,10 @@ const REMOVE_REFUSED = {
 function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
   const plan = voicePlan(v);
+  const cloudVoice = deps.voiceServices?.speaking()?.label;
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: plan.stt, tts: plan.tts },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: cloudVoice ? Object.fromEntries(Object.keys(plan.tts).map((l) => [l, cloudVoice])) : plan.tts },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }

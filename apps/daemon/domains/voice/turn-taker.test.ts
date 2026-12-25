@@ -10,6 +10,7 @@ class FakeWorker implements TurnWorker {
   vadCalls = 0;
   vadResets = 0;
   sttAudio: number[] = [];
+  sendsAudioAway = false;
   private leftover = new Int16Array(0);
 
   async vad(pcm: Int16Array): Promise<number[]> {
@@ -835,5 +836,30 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     const t = setup();
     await t.say(0.9, 300.2);
     expect(t.kept).toHaveLength(1);
+  });
+});
+
+describe("when the audio goes to a cloud service", () => {
+  test("a phrase is sent once, when it is judged finished: no captions, nothing at a short pause", async () => {
+    const t = setup({ interim: true });
+    t.worker.sendsAudioAway = true;
+    await t.say(0.9, 4);
+    await t.say(0, 0.3);
+    expect(t.worker.sttAudio).toHaveLength(0);
+    await t.say(0.9, 2);
+    expect(t.worker.sttAudio).toHaveLength(0);
+    await t.say(0, 1.5);
+    expect(t.worker.sttAudio).toHaveLength(1);
+    expect(t.turns.map((x) => x.text)).toEqual(["utterance 1"]);
+  });
+
+  test("a sure end of the phrase does not wait for the longer silence", async () => {
+    const t = setup();
+    t.worker.sendsAudioAway = true;
+    t.worker.turnProb = 0.95;
+    await t.say(0.9, 1);
+    await t.say(0, 0.3);
+    expect(t.turns).toHaveLength(1);
+    expect(t.worker.sttAudio).toHaveLength(1);
   });
 });

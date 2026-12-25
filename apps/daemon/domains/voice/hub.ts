@@ -5,6 +5,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
+import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export interface VoiceHubOptions {
@@ -20,6 +21,7 @@ export interface VoiceHubOptions {
   trace?: TraceSink;
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
+  cloud?: CloudVoice;
 }
 
 export interface VoiceSocket {
@@ -257,7 +259,8 @@ export class VoiceHub {
   private spawnWorker(): VoiceWorker {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
-      const worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd, this.opts.absent ? { absent: this.opts.absent } : {});
+      const local = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd, this.opts.absent ? { absent: this.opts.absent } : {});
+      const worker = this.opts.cloud ? new CloudVoiceWorker(local, this.opts.cloud, () => this.loadConfig()) : local;
       this.worker = worker;
       this.forgetVoices((f) => !f.trying);
       worker.onEvent((ev) => {
@@ -265,7 +268,7 @@ export class VoiceHub {
         if (ev.ev === "warning") {
           console.error("[voice] worker warning:", ev.message);
           this.opts.trace?.record({ kind: "voice-warning", message: ev.message });
-          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
+          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, ...(ev.label ? { label: ev.label } : {}), fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
           if (ev.model) this.loaded.delete(ev.model);
         } else if (ev.ev === "loaded") {
           this.loaded.add(ev.model);
@@ -286,7 +289,7 @@ export class VoiceHub {
 
   voiceHealth(): { fallbacks: VoiceFallbackView[]; loaded: string[] } {
     const { tts } = this.voiceSettings();
-    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => (tts[lang as SpokenLang] === f.model ? [{ lang, ...f }] : []));
+    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => ([tts[lang as SpokenLang], this.opts.cloud?.speaking()?.id].includes(f.model) ? [{ lang, ...f }] : []));
     return { fallbacks, loaded: [...this.loaded] };
   }
 
@@ -294,6 +297,11 @@ export class VoiceHub {
     const failed = [...this.fallbacks.values()].filter((f) => f.model === model);
     if (failed.length === 0) return false;
     if (this.isTrying(model)) return true;
+    if (this.worker?.speaksWith?.() === model) {
+      this.worker.retryCloud?.();
+      for (const [lang, f] of [...this.fallbacks]) if (f.model === model) this.fallbacks.delete(lang);
+      return true;
+    }
     for (const f of failed) f.trying = true;
     background(this.loadAgain(model, filesReady), "voice");
     return true;
@@ -340,7 +348,7 @@ export class VoiceHub {
 
   private loadConfig(): LoadConfig {
     const s = this.voiceSettings();
-    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}) };
+    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}) };
   }
 
   async prewarm(): Promise<void> {
@@ -365,8 +373,8 @@ export class VoiceHub {
   }
 
   private allHere(): boolean {
-    const { stt, tts, listen } = this.loadConfig();
-    return (this.opts.absent?.([stt, ...Object.values(listen ?? {}), ...Object.values(tts)]) ?? []).length === 0;
+    const { stt, tts, listen, cloudHears } = this.loadConfig();
+    return (this.opts.absent?.([...(cloudHears ? [] : [stt, ...Object.values(listen ?? {})]), ...Object.values(tts)]) ?? []).length === 0;
   }
 
   private armIdle(): void {

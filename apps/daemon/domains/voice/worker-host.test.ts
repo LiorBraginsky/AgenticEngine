@@ -57,6 +57,21 @@ describe("ProcessVoiceWorker", () => {
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
   });
 
+  test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {
+    const gone = new Set([CFG.stt]);
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const loaded: string[] = [];
+    w.onEvent((e) => e.ev === "loaded" && loaded.push(e.model));
+    await w.ensureLoaded({ ...CFG, cloudHears: true });
+    expect(loaded).toContain("holos-uk");
+    expect(loaded).not.toContain(CFG.stt);
+    await expect(w.ensureLoaded(CFG)).rejects.toThrow("not downloaded");
+    gone.clear();
+    await w.ensureLoaded(CFG);
+    expect(loaded).toContain(CFG.stt);
+  });
+
   test("when the second listening fails, what the automatic model heard stays", async () => {
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
     workers.push(w);

@@ -3,15 +3,15 @@ import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } fro
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
+import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
-import { homeDir, TurnTrace } from "@agentic/kernel";
+import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -43,6 +43,7 @@ export interface DaemonOptions {
   bootLayer?: LayerResult;
   env?: Record<string, string | undefined>;
   keyStatus?: (name: ApiKeyName) => KeyState;
+  speechFetch?: FetchFn;
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
   connectors?: { store: ConnectorStore; manager: ConnectorManager };
   openLink?: OpenLinkFn;
@@ -224,7 +225,14 @@ export function startDaemon(
     opts.modelServer ?? new ModelServer({ program: Bun.env["AGENTIC_MODEL_SERVER"] || undefined, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
   modelServer.ensure();
   const engineModels = new EngineModelLibrary({ server: modelServer, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
+  const keyStatus = opts.keyStatus ?? keychainStatus;
+  const voiceServices = new VoiceConnections({
+    speech: new SpeechServices({ adapters: SPEECH_ADAPTERS, ledger, ...(opts.speechFetch ? { fetch: opts.speechFetch } : {}) }),
+    settings: () => settingsStore.get(),
+    keyStatus,
+  });
   const settingsDeps = {
+    voiceServices,
     settings: settingsStore,
     rules: ruleBook,
     engineModels,
@@ -240,7 +248,7 @@ export function startDaemon(
       return retried;
     },
     tokenStore,
-    keyStatus: opts.keyStatus ?? keychainStatus,
+    keyStatus,
     bootLayer,
     appliedSettings: () => appliedSettings,
     env,
@@ -258,9 +266,13 @@ export function startDaemon(
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
+    cloud: voiceServices,
     settings: () => {
       const v = settingsStore.get().voice;
-      return { ...voicePlan(v), added: addedLanguages(v), replyLang: v.replyLanguage };
+      const plan = voicePlan(v);
+      const gone = voiceServices.speaking() && voiceModels.canDownload ? voiceModels.absent(Object.values(plan.tts)) : [];
+      const tts = Object.fromEntries(Object.entries(plan.tts).map(([lang, id]) => [lang, gone.includes(id) ? "macos-say" : id]));
+      return { ...plan, tts, added: addedLanguages(v), replyLang: v.replyLanguage, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge

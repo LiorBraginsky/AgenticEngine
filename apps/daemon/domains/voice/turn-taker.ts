@@ -43,7 +43,7 @@ export interface TurnTakerEvents {
   onPartial?(text: string): void;
 }
 
-export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
+export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt" | "sendsAudioAway">;
 
 export interface TurnTakerOptions {
   worker: TurnWorker;
@@ -71,7 +71,7 @@ type TurnRecord = {
   text?: string;
 };
 
-type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
+type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> | undefined };
 
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
 const MAX_TURN_RECORDS = 32;
@@ -309,12 +309,12 @@ export class TurnTaker {
 
   private speculate(end: number): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
-    const stt = this.worker.stt(audio, this.prior());
-    stt.catch(() => undefined);
+    const stt = this.worker.sendsAudioAway === true ? undefined : this.worker.stt(audio, this.prior());
+    stt?.catch(() => undefined);
     const spec: Speculation = { audio, stt };
     this.spec = spec;
     const gen = this.gen;
-    if (this.events.onPartial) {
+    if (stt && this.events.onPartial) {
       const utterance = this.utterance;
       stt.then(
         (r) => {
@@ -328,7 +328,8 @@ export class TurnTaker {
       this.worker.turn(audio).then(
         (prob) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-          if (prob >= TURN.TURN_DONE) {
+          if (prob >= TURN.TURN_DONE && !spec.stt) this.endTurn();
+          else if (prob >= TURN.TURN_DONE && spec.stt) {
             this.track(spec.stt.then(
               (r) => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
@@ -415,10 +416,7 @@ export class TurnTaker {
   private endTurn(forced = false): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, this.lastFrameEnd));
     const parts = this.parts;
-    let stt = this.spec?.stt;
-    if (!stt) {
-      stt = this.worker.stt(audio, this.prior());
-    }
+    const stt = this.spec?.stt ?? this.worker.stt(audio, this.prior());
     const rec: TurnRecord = {
       id: this.newId(),
       audio,
@@ -471,7 +469,7 @@ export class TurnTaker {
   }
 
   private maybeInterim(end: number): void {
-    if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
+    if (!this.interim || this.worker.sendsAudioAway === true || !this.events.onPartial || this.interimBusy || this.paused) return;
     if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
     this.interimAt = end;
     this.interimBusy = true;

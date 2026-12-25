@@ -1,70 +1,97 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { DEFAULT_APPEARANCE } from "../appearance/prefs.js";
 import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
-import { lookSection, pillSection } from "./sections-appearance.js";
+import { pillSection } from "./sections-appearance.js";
+import { look } from "./pages/look.js";
 import { sampleView } from "./fixtures.test-util.js";
+import type { SettingsController } from "./controller.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
+const shared = globalThis as { localStorage?: Pick<Storage, "getItem"> };
+const realStorage = shared.localStorage;
 let host: HTMLElement | null = null;
-afterEach(() => { host?.remove(); host = null; });
+beforeEach(() => { shared.localStorage = { getItem: () => null }; });
+afterEach(() => {
+  if (realStorage === undefined) delete shared.localStorage;
+  else shared.localStorage = realStorage;
+  host?.remove();
+  host = null;
+  delete document.documentElement.dataset["theme"];
+  document.getElementById("window-look")?.remove();
+});
 
-function mount(draft: EngineSettings) {
+function mount(settings: EngineSettings) {
   const view = sampleView();
-  const edits: EngineSettings[] = [];
-  const cb: Callbacks = {
-    edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+  const saved = structuredClone(settings);
+  let draft = settings;
+  const edit = (m: (d: EngineSettings) => void): void => {
+    draft = structuredClone(draft);
+    m(draft);
+    paint();
   };
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  host.append(lookSection(view, draft, cb), pillSection(view, draft, cb));
-  const sel = (name: string) => host!.querySelector<HTMLSelectElement>(`select[name=${name}]`)!;
-  const radio = (name: string) => host!.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value;
-  const pick = (name: string, value: string) => {
-    const input = host!.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!;
-    input.checked = true;
-    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const cb: Callbacks = { edit, undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined };
+  const page = host = document.createElement("div");
+  const cards = document.createElement("div");
+  page.append(cards);
+  document.body.appendChild(page);
+  const controller = { edit, draft: () => draft, unsaved: () => !Bun.deepEquals(draft, saved) } as unknown as SettingsController;
+  const hooks = look.mount!(page, { api: { fetchFn: () => Promise.reject(new Error("not asked")), baseUrl: "", token: "" }, head: page, open: () => undefined, controller: () => controller });
+  function paint(): void {
+    hooks.onDraft!(draft);
+    cards.replaceChildren(pillSection(view, draft, cb));
+  }
+  paint();
+  return {
+    draft: () => draft,
+    radio: (name: string) => page.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value,
+    pick(name: string, value: string): void {
+      const input = page.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!;
+      input.checked = true;
+      input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    },
+    spots: () => [...page.querySelectorAll<HTMLButtonElement>("button[data-place]")],
+    spot: (name: string) => page.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!,
+    chosen: () => [...page.querySelectorAll('[data-place][aria-pressed="true"]')].map((s) => s.getAttribute("aria-label")),
+    pill: () => page.querySelector<HTMLElement>("#voice-pill")!,
+    at: () => ["--lk-x", "--lk-y"].map((name) => page.querySelector<HTMLElement>("#voice-pill")!.style.getPropertyValue(name)),
+    hint: () => page.querySelector("#look-place-hint")!.textContent,
   };
-  const choose = (name: string, value: string) => {
-    sel(name).value = value;
-    sel(name).dispatchEvent(new window.Event("change", { bubbles: true }));
-  };
-  return { edits, sel, choose, radio, pick };
 }
 
-const values = (s: HTMLSelectElement) => [...s.options].map((o) => o.value);
-
-test("no saved appearance: system theme, pill top right with captions, no dragged place offered", () => {
+test("no saved appearance: like macOS, the pill top right with two lines, six places offered and one of them chosen", () => {
   const m = mount(sampleView().settings);
-  expect(m.radio("theme")).toBe("system");
-  expect(m.sel("pill-position").value).toBe("top-right");
-  expect(m.radio("pill-style")).toBe("captions");
-  expect(values(m.sel("pill-position"))).not.toContain("custom");
-  expect(values(m.sel("pill-position"))).toHaveLength(6);
+  expect([m.radio("theme"), m.radio("pill-style")]).toEqual(["system", "captions"]);
+  expect(m.spots().map((s) => s.title)).toEqual(["Top left", "Top centre", "Top right", "Bottom left", "Bottom centre", "Bottom right"]);
+  expect([m.chosen(), m.at(), m.hint()]).toEqual([["Top right"], ["1", "0"], "Click a dashed spot to move the voice pill there. Or drag it on the screen."]);
 });
 
-test("picking a point puts the whole appearance object in the draft", () => {
-  const m = mount(sampleView().settings);
-  m.choose("pill-position", "bottom-left");
-  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "system", pill: { position: "bottom-left", custom: null, style: "captions" }, color: DEFAULT_APPEARANCE.color });
-  m.pick("theme", "dark");
-  expect(m.edits.at(-1)?.appearance?.theme).toBe("dark");
+test("a spot puts that place in the draft and nothing else, and the pill of the preview goes there", () => {
+  const s = sampleView().settings;
+  s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR };
+  const before = structuredClone(s);
+  const m = mount(s);
+  m.spot("Bottom centre").focus();
+  m.spot("Bottom centre").click();
+  expect(m.draft()).toEqual({ ...before, appearance: { ...before.appearance!, pill: { position: "bottom-center", custom: { x: 0.25, y: 0.5 }, style: "compact" } } });
+  expect([m.chosen(), m.at(), document.activeElement === m.spot("Bottom centre")]).toEqual([["Bottom centre"], ["0.5", "1"], true]);
 });
 
-test("after a drag the dragged place is offered and kept when the style changes", () => {
+test("a dragged place shows where it stands, with no spot chosen, and stays when the text changes", () => {
   const s = sampleView().settings;
   s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "captions" }, color: CHOSEN_COLOR };
   const m = mount(s);
-  expect(m.sel("pill-position").value).toBe("custom");
+  expect([m.chosen(), m.at(), m.hint()]).toEqual([[], ["0.25", "0.5"], "You dragged the voice pill here. Click a dashed spot to move it there."]);
   m.pick("pill-style", "compact");
-  expect(m.edits.at(-1)?.appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
+  expect(m.draft().appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
+  expect([m.at(), m.pill().dataset["style"]]).toEqual([["0.25", "0.5"], "compact"]);
 });
 
-test("changing the theme keeps the chosen colour", () => {
+test("changing the theme keeps the chosen colour and shows before it is saved", () => {
   const s = sampleView().settings;
   s.appearance = { ...DEFAULT_APPEARANCE, color: CHOSEN_COLOR };
   const m = mount(s);
   m.pick("theme", "dark");
-  expect(m.edits.at(-1)?.appearance).toEqual({ ...DEFAULT_APPEARANCE, theme: "dark", color: CHOSEN_COLOR });
+  expect(m.draft().appearance).toEqual({ ...DEFAULT_APPEARANCE, theme: "dark", color: CHOSEN_COLOR });
+  expect(document.documentElement.dataset["theme"]).toBe("dark");
 });

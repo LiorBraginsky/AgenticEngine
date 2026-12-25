@@ -33,8 +33,9 @@
 
   --ds-accent: var(--ds-accent-base);
 }
+:where([data-window]) { --ds-accent: var(--ds-accent-base); }
 
-:root, :root[data-theme="light"] {
+:where([data-window]), :root, :root[data-theme="light"] {
   --ds-win:        #f5f5f4;
   --ds-side:       #ecebe9;
   --ds-group:      #ffffff;
@@ -59,7 +60,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]) :where([data-window]), :root:not([data-theme="light"]) {
     --ds-win:        #1f1f1e;
     --ds-side:       #191918;
     --ds-group:      #2a2a29;
@@ -86,7 +87,7 @@
 
 :root[data-theme="light"] { color-scheme: light; }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"] :where([data-window]), :root[data-theme="dark"] {
   color-scheme: dark;
   --ds-win:        #1f1f1e;
   --ds-side:       #191918;
@@ -113,6 +114,7 @@
 
 @supports (color: -apple-system-control-accent) {
   :root { --ds-accent: -apple-system-control-accent; }
+  :where([data-window]) { --ds-accent: -apple-system-control-accent; }
 }
 
 :root {

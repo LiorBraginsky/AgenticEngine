@@ -145,14 +145,15 @@ test("search finds every setting by its name and leads to it", async () => {
   await show(s, "usage");
   await loaded(s);
   const search = s.getByPlaceholder("Find a setting");
+  await s.evaluate(`new MutationObserver(() => { const now = ${FOUND}; if (now.id !== undefined) globalThis.lastFound = now; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-found"] })`);
   for (const { id, name, page } of SETTINGS) {
     await search.fill(name.toUpperCase());
     const result = s.locator(`[data-find="${id}"]`);
     expect({ id, text: await result.innerText() }).toEqual({ id, text: `${name}\n${whereIs(page)}` });
     await result.click();
     const at = await waitFor(`the row of ${id}`, async () => {
-      const found = (await s.evaluate(FOUND)) as { page: string; id?: string; seen: boolean; inside: boolean };
-      return found.id === id && found.seen ? found : undefined;
+      const found = (await s.evaluate("globalThis.lastFound")) as { page: string; id: string; seen: boolean; inside: boolean } | undefined;
+      return found?.id === id && found.seen ? found : undefined;
     });
     expect(at).toEqual({ page, id, seen: true, inside: true });
     expect(await search.inputValue()).toBe("");

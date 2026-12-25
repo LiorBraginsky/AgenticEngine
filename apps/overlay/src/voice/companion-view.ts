@@ -5,6 +5,7 @@ import { icon } from "../ui/ds.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
+import { createLiveWords } from "./live-words.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 export const MIC_OFF_SHOWN_MS = 5000;
@@ -97,6 +98,8 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     opts.onMenu?.();
   });
 
+  const live = createLiveWords(words);
+  let liveId: number | undefined;
   let captions: Captions = EMPTY_CAPTIONS;
   let state: VoiceIndicatorState = "idle";
   let detail: string | undefined;
@@ -126,11 +129,18 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     el.dataset["state"] = state;
     const text = tucked || (state === "muted" && micOffOver) ? "" : bubbleText(state, detail, captions, wordsOn);
     const next = text !== "";
-    words.textContent = text;
     bubble.dataset["kind"] = state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
     if (state !== "muted" || !next) micOff.remove();
     else if (micOff.parentElement !== bubble) bubble.appendChild(micOff);
     const last = captions.lines.at(-1);
+    if (last?.kind === "user" && last.text === text) {
+      if (last.id !== liveId) live.set("");
+      liveId = last.id;
+      live.set(text, last.draft);
+    } else {
+      liveId = undefined;
+      words.textContent = text;
+    }
     if (next && last?.live === true) bubble.setAttribute("aria-busy", "true");
     else bubble.removeAttribute("aria-busy");
     bubble.hidden = !next;

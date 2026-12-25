@@ -1,15 +1,11 @@
-import type { TaskAsk, TaskCard } from "@agentic/contracts";
+import { VISIBLE_MARK, visibleName, visibleText, type TaskAsk, type TaskCard } from "@agentic/contracts";
 import { readAsk } from "./saved.js";
 import type { TaskStep } from "./store.js";
 
-const HIDDEN_IN_TEXT = /(?![\n\t]|\r\n|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)[\u200D\uFE0F])[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\u2028\u2029\u2800\u{1D159}]/gu;
-const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800\u{1D159}]/gu;
 const HIDDEN_IN_ARGUMENT = /(?![\n\t ])[\p{Cc}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Z}\u2800\u{1D159}]/gu;
-const VISIBLE = "\uFFFD";
 
-export const visibleText = (s: string): string => s.replace(HIDDEN_IN_TEXT, VISIBLE);
-export const visibleName = (s: string): string => s.replace(HIDDEN_IN_NAME, VISIBLE);
-const argument = (s: string): string => s.replace(HIDDEN_IN_ARGUMENT, VISIBLE);
+export { visibleName, visibleText };
+const argument = (s: string): string => s.replace(HIDDEN_IN_ARGUMENT, VISIBLE_MARK);
 const exact = <T extends { text: string }>(value: T): T => ({ ...value, text: visibleText(value.text) });
 
 function shown(ask: TaskAsk): TaskAsk {

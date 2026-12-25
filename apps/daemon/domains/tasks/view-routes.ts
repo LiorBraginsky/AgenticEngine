@@ -15,7 +15,7 @@ import { writtenFile } from "./written-file.js";
 
 export const ENDED_TASKS_MAX = 50;
 const OPEN_TASKS_MAX = 500;
-const LINE_CHARS_MAX = 200;
+export const LINE_CHARS_MAX = 200;
 const STEP_CHARS_MAX = 8000;
 export const SOURCES_MAX = 50;
 
@@ -28,14 +28,14 @@ export interface ViewRoutesDeps {
   model?: (task: Task) => Pick<ModelClient, "taskPlan"> | undefined;
 }
 
-const Targets = z.object({
+export const Targets = z.object({
   path: z.string().optional().catch(undefined),
   url: z.string().optional().catch(undefined),
   query: z.string().optional().catch(undefined),
   argv: z.array(z.string()).optional().catch(undefined),
 });
 
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).toWellFormed()}…` : text);
+export const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).toWellFormed()}…` : text);
 
 function targetOf(step: TaskStep): string | null {
   const { path, url, query, argv } = readCall(Targets, step) ?? {};

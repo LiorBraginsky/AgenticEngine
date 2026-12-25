@@ -29,6 +29,17 @@ export interface VoiceModel {
   isDefault: boolean;
   note?: string;
   source?: HfSource;
+  voices?: readonly BuiltInVoice[];
+  defaultVoice?: string;
+}
+
+export interface BuiltInVoice {
+  id: string;
+  label: string;
+  lang: VoiceLanguage;
+  gender: "female" | "male" | "neutral";
+  license: string;
+  credit?: string;
 }
 
 export interface HfSource {
@@ -140,6 +151,16 @@ function defaultListening(): string {
 }
 
 export const DEFAULT_STT = defaultListening();
+
+export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
+  (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
+
+export function recommendedVoice(lang: VoiceLanguage): string {
+  const voices = VOICE_MODELS.filter((m) => m.stage === "tts" && m.languages.includes(lang));
+  const best = voices.find((m) => madeFor(m, lang)) ?? voices.find((m) => m.isDefault);
+  if (best === undefined) throw new Error(`the catalog has no voice for ${lang}`);
+  return best.id;
+}
 
 export interface VoiceHelper {
   id: string;

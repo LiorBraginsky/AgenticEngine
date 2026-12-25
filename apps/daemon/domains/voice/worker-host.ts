@@ -2,11 +2,13 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
+import { VOICE_HELPERS } from "@agentic/contracts";
 import { background, hostEnv, startProcess, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
   | "worker_unavailable"
+  | "model_missing"
   | "worker_crashed"
   | "worker_stopped"
   | "worker_timeout"
@@ -133,6 +135,11 @@ function spawnWorker(cmd: string[]) {
   return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
 }
 
+export type AbsentModels = (ids: readonly string[]) => readonly string[];
+
+const SYSTEM_VOICE = "macos-say";
+const HELPER_IDS = VOICE_HELPERS.map((h) => h.id);
+
 export const DEGRADED_RETRY_MS = 120_000;
 
 export class ProcessVoiceWorker implements VoiceWorker {
@@ -148,16 +155,19 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private degraded: { key: string; at: number } | undefined;
   private readonly degradedRetryMs: number;
   private readonly now: () => number;
+  private readonly absent: AbsentModels | undefined;
+  private readonly stoodIn = new Set<string>();
   private dead = false;
   private stopReason: string | undefined;
   private readonly exitPromise: Promise<void>;
 
   constructor(
     command: readonly string[] = DEFAULT_WORKER_COMMAND,
-    opts: { path?: string; degradedRetryMs?: number; now?: () => number; repairCommand?: readonly string[] } = {},
+    opts: { path?: string; degradedRetryMs?: number; now?: () => number; repairCommand?: readonly string[]; absent?: AbsentModels } = {},
   ) {
     this.degradedRetryMs = opts.degradedRetryMs ?? DEGRADED_RETRY_MS;
     this.now = opts.now ?? Date.now;
+    this.absent = opts.absent;
     this.repair = opts.repairCommand ?? repairCommandFor(command);
     const exe = command[0];
     if (!exe) throw new VoiceWorkerError("worker_unavailable", "empty voice worker command");
@@ -210,7 +220,18 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return () => this.listeners.delete(listener);
   }
 
-  ensureLoaded(cfg: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
+  ensureLoaded(wanted: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
+    const absent = this.absent?.([...HELPER_IDS, wanted.stt, ...Object.values(wanted.tts)]) ?? [];
+    const needed = [...HELPER_IDS, wanted.stt].find((id) => absent.includes(id));
+    if (needed !== undefined) {
+      return Promise.reject(new VoiceWorkerError("model_missing", `${needed} is not downloaded: download it in Settings → Voice`));
+    }
+    const silent = Object.entries(wanted.tts).filter(([, model]) => absent.includes(model));
+    const cfg = { ...wanted, tts: { ...wanted.tts, ...Object.fromEntries(silent.map(([lang]) => [lang, SYSTEM_VOICE])) } };
+    for (const [lang, model] of silent) {
+      this.stoodIn.add(model);
+      this.emit({ ev: "warning", message: `${model} is not downloaded; using ${SYSTEM_VOICE} for ${lang}`, model, lang, fallback: SYSTEM_VOICE, why: "not downloaded", during: "loading" });
+    }
     const added = [...(cfg.added ?? [])].sort();
     const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added });
     if (!opts.again && this.loadedKey === key) return Promise.resolve();
@@ -225,6 +246,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
         if (r.degraded !== true) {
           this.loadedKey = key;
           this.degraded = undefined;
+          this.backOnDisk(Object.values(cfg.tts));
         } else this.degraded = { key, at: this.now() };
         if (this.loading?.key === key) this.loading = undefined;
       },
@@ -235,6 +257,12 @@ export class ProcessVoiceWorker implements VoiceWorker {
     );
     this.loading = { key, promise };
     return promise;
+  }
+
+  private backOnDisk(speaking: readonly string[]): void {
+    for (const model of this.stoodIn) {
+      if (speaking.includes(model) && this.stoodIn.delete(model)) this.emit({ ev: "loaded", model });
+    }
   }
 
   async vad(pcm: Int16Array): Promise<number[]> {

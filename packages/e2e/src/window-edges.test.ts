@@ -117,7 +117,11 @@ test("the first run is glass that macOS blurs, like the palette: put on before i
   expect(await widget.locator("#widget-host").getAttribute("data-glass")).toBeNull();
 }, T);
 
-test("a card that comes while the first run is still hiding is measured again once the glass is off", async () => {
+const LATE = [
+  { event: "show-status", payload: { variant: "error", message: "No answer" }, card: ".status-card" },
+  { event: "rule-notes", payload: { notices: [{ id: crypto.randomUUID(), kind: "saved", text: "Always include prices." }] }, card: ".rule-note" },
+];
+test.each(LATE)("$event: a card that comes while the first run is still hiding is measured again once the glass is off", async ({ event, payload, card }) => {
   const e = (engine = await Engine.start({ llmProvider: null }));
   const main = await e.open("main", "index.html");
   const widget = await e.open("widget", "widget.html");
@@ -129,8 +133,9 @@ test("a card that comes while the first run is still hiding is measured again on
   });
   await widget.locator(".ob-skip").click();
   await waitFor("the first run hiding", () => hiding || undefined);
-  await main.evaluate((payload) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "widget" }, event: "show-status", payload }), { variant: "error", message: "No answer" });
-  await widget.locator(".status-card").waitFor();
+  await widget.setViewportSize({ width: 360, height: 640 });
+  await main.evaluate(({ event, payload }) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "widget" }, event, payload }), { event, payload });
+  await widget.locator(card).waitFor();
   hidden();
   await waitFor("the window around the whole card", async () => {
     const host = await widget.locator("#widget-host[data-glass]").count() === 0 ? await widget.locator("#widget-host").boundingBox() : null;

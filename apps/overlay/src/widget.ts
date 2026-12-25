@@ -555,7 +555,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       background(getCurrentWindow().hide().finally(() => {
         if (currentMode === "onboarding") return;
         const off = wearGlass(false);
-        if (currentMode !== undefined) resizeToContent();
+        if (currentMode !== undefined || !ruleNotes.empty) resizeToContent();
         return off;
       }), "widget");
       if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});

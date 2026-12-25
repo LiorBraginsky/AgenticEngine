@@ -305,8 +305,10 @@ export class VoiceSession {
           this.deps.send({ type: "turn_retracted", turn_id: id });
           if (this.speech?.turnId === id) { this.cancelSpeech(); this.deps.send({ type: "barge_in" }); }
         },
-        onPartial: (text) => {
-          if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
+        onPartial: (text, draft) => {
+          if (this.muted) return;
+          const shown = captionText(text);
+          this.deps.send({ type: "user_partial", text: shown, ...(draft > 0 ? { draft_chars: Math.min(draft, shown.length) } : {}) });
         },
         onBargeIn: () => {
           this.endTurnId = undefined;

@@ -112,13 +112,29 @@ test("normalizeAnswer: NFKC, lowercase, punctuation and symbols dropped, apostro
   expect(normalizeAnswer("ｙｅｓ")).toBe("yes");
 });
 
-test("summarizeArguments: key: value lines, long values and the total cut, plain text", () => {
+test("summarizeArguments: key: value lines, plain text, long values whole", () => {
   expect(summarizeArguments({})).toBe("(no arguments)");
   expect(summarizeArguments({ path: "/tmp/x", n: 3, deep: { a: [1, 2] } })).toBe('path: /tmp/x\nn: 3\ndeep: {"a":[1,2]}');
-  const long = summarizeArguments({ body: "x".repeat(1000) });
-  expect(long.length).toBeLessThanOrEqual(200);
-  expect(long.endsWith("…")).toBe(true);
-  const many = summarizeArguments(Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, "v".repeat(100)])));
-  expect(many.length).toBeLessThanOrEqual(ARGS_SUMMARY_MAX_CHARS);
   expect(summarizeArguments({ html: "<img src=x onerror=alert(1)>" })).toBe("html: <img src=x onerror=alert(1)>");
+  const body = `${"word ".repeat(2000)}the end`;
+  const letter = summarizeArguments({ to: "ana@example.com", body, bcc: "bo@example.com" });
+  expect(letter.split("\n")[0]).toBe("3 arguments, 10,045 characters: to, body, bcc");
+  expect(letter).toContain(`\nbody: ${body}\nbcc: bo@example.com`);
+});
+
+test("summarizeArguments: over the limit every name stays and the first line counts what is missing", () => {
+  const args = { to: "ana@example.com", body: "x".repeat(ARGS_SUMMARY_MAX_CHARS), bcc: "bo@example.com" };
+  const text = summarizeArguments(args);
+  const kept = /x{2,}/.exec(text)![0].length;
+  const missing = (ARGS_SUMMARY_MAX_CHARS - kept).toLocaleString("en-US");
+  expect(text.split("\n").slice(0, 2)).toEqual([`Too long to show in full: ${missing} characters not shown.`, "3 arguments, 100,038 characters: to, body, bcc"]);
+  expect(text).toContain(`x… (${missing} more characters not shown)`);
+  expect(text.endsWith("\nbcc: bo@example.com")).toBe(true);
+  expect(text.length).toBeLessThan(ARGS_SUMMARY_MAX_CHARS);
+});
+
+test("summarizeArguments: hidden and direction-changing characters show, and a value cannot look like another argument", () => {
+  expect(summarizeArguments({ "na\u200Bme": "a\u202Eb\u0000c", deep: { x: "\u2066" } })).toBe('na\uFFFDme: a\uFFFDb\uFFFDc\ndeep: {"x":"\uFFFD"}');
+  expect(summarizeArguments({ body: "Hello\nto: ana@example.com" })).toBe("body: Hello\n  to: ana@example.com");
+  expect(summarizeArguments({ note: "Привіт 👩‍💻 ❤️" })).toBe("note: Привіт 👩‍💻 ❤️");
 });

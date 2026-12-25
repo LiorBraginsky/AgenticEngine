@@ -29,6 +29,9 @@ Keychain key) and the real overlay in Chromium, with phrases a macOS voice speak
 microphone. It uses a temp data dir and its own port, only reads `~/.agentic-engine`, makes a few
 real model calls (a few cents at most) and exits 0 when all pass.
 
+`bun run diagrams` redraws the pictures of `docs/how-it-works.md` from `docs/diagrams`. It needs Node 22.24 or newer and
+downloads LikeC4 and a headless Chromium on first use.
+
 ## Run in development
 
 ```bash
@@ -42,6 +45,8 @@ cd apps/overlay && bun run tauri dev     # terminal 2
 - Voice: turn it on in Settings → Voice (or `AGENTIC_VOICE=1 bun run dev`). The first use downloads
   the models (several GB).
 - Hotkeys: ⌘⇧Space opens Engine, ⌃⌘O talks (both editable in Settings).
+- The overlay's dev server is pinned to port 1420: only a dev daemon accepts that origin (`packages/kernel/src/http/origin.ts`).
+  Starting it stops whatever already uses that port.
 - Is the daemon up? `lsof -nP -iTCP:7777 -sTCP:LISTEN`. A stuck one: `kill <pid>` from that list.
 - `bun run --cwd apps/daemon test-client` sends one turn to a running daemon.
 

@@ -1,7 +1,7 @@
 import type { TaskAnswer, TaskFailure, TaskStatus, TaskStepKind, TaskStepStatus } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { prepareTaskTables } from "./schema.js";
-import { writeStepText, type StepText } from "./texts.js";
+import { DONE_BEFORE_CRASH, writeStepText, type StepText } from "./texts.js";
 
 export interface EndedTask {
   title: string;
@@ -41,6 +41,8 @@ export interface TaskStep {
   createdAt: number;
   endedAt: number | null;
 }
+
+export type MadeStep = Pick<TaskStep, "taskId" | "kind" | "status" | "name" | "input" | "output">;
 
 interface PersonStep {
   kind: "user";
@@ -87,10 +89,28 @@ export class TaskStore {
     return (this.db.query(`SELECT ${TASK_COLUMNS} FROM tasks WHERE id = ?`).get(id) as Task | null) ?? undefined;
   }
 
-  tasks(statuses: readonly TaskStatus[], limit: number): Task[] {
+  tasks(statuses: readonly TaskStatus[], limit: number, skip = 0): Task[] {
     return this.db
-      .query(`SELECT ${TASK_COLUMNS} FROM tasks WHERE status IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC, id LIMIT ?`)
-      .all(JSON.stringify(statuses), limit) as Task[];
+      .query(`SELECT ${TASK_COLUMNS} FROM tasks WHERE status IN (SELECT value FROM json_each(?)) ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`)
+      .all(JSON.stringify(statuses), limit, skip) as Task[];
+  }
+
+  count(statuses: readonly TaskStatus[]): number {
+    return (this.db.query("SELECT count(*) AS n FROM tasks WHERE status IN (SELECT value FROM json_each(?))").get(JSON.stringify(statuses)) as { n: number }).n;
+  }
+
+  names(): Pick<Task, "id" | "title">[] {
+    return this.db.query("SELECT id, title FROM tasks ORDER BY updated_at DESC, id").all() as Pick<Task, "id" | "title">[];
+  }
+
+  madeBy(taskIds: readonly string[]): Map<string, MadeStep[]> {
+    const steps = this.db
+      .query(
+        `SELECT task_id AS taskId, kind, status, name, output, CASE WHEN kind = 'user' OR output = ? THEN input END AS input FROM task_steps
+         WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind IN ('user','model') OR name = 'write_file') ORDER BY task_id, n`,
+      )
+      .all(writeStepText({ text: DONE_BEFORE_CRASH }), JSON.stringify(taskIds)) as MadeStep[];
+    return Map.groupBy(steps, (s) => s.taskId);
   }
 
   endedBetween(fromMs: number, toMs: number): EndedTask[] {

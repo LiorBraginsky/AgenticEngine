@@ -42,17 +42,16 @@ test("choiceFromPayload keeps only a main way and string hotkeys; nothing valid 
   }
 });
 
-test("choiceFromPayload keeps a voice choice; withChoice applies only the models picked in it", () => {
-  const voice = { languages: ["uk" as const], stt: "parakeet-tdt-0.6b-v3-uk", voices: { uk: "holos-uk" } };
+test("choiceFromPayload keeps a voice choice; withChoice applies its languages and turns voice on only for Talk", () => {
+  const voice = { add: ["uk" as const], remove: [] };
   expect(choiceFromPayload({ voice })).toEqual({ voice });
-  expect(choiceFromPayload({ voice: { stt: "x" } })).toBeUndefined();
+  expect(choiceFromPayload({ voice: { add: "uk" } })).toBeUndefined();
   expect(choiceFromPayload({ usage: "voice", voice: "uk" })).toEqual({ usage: "voice" });
   const s = withChoice(base, { voice });
-  expect(s.voice).toEqual({ enabled: false, stt: "parakeet-tdt-0.6b-v3-uk", tts: { default: "a", languages: { uk: "holos-uk" } }, replyLanguage: "auto" });
-  expect(s.hotkeys).toEqual(base.hotkeys);
-  expect(s.usage).toBeUndefined();
-  expect(withChoice(base, { voice: { languages: ["en", "uk"], voices: {} } })).toEqual(base);
-  expect(withChoice(base, { usage: "voice", voice: { languages: ["en"], stt: "parakeet-tdt-0.6b-v3", voices: {} } })).toMatchObject({ usage: "voice", voice: { enabled: true, stt: "parakeet-tdt-0.6b-v3" } });
+  expect(s.voice).toEqual({ enabled: false, stt: "s", tts: { default: "a", languages: { uk: "holos-uk" } }, replyLanguage: "auto" });
+  expect(withChoice(s, { voice: { add: [], remove: ["uk"] } })).toEqual(base);
+  expect(withChoice(base, { voice: { add: [], remove: [] } })).toEqual(base);
+  expect(withChoice(base, { usage: "voice", voice })).toMatchObject({ usage: "voice", voice: { enabled: true, tts: { languages: { uk: "holos-uk" } } } });
 });
 
 test("a memory answer changes only the switches it names", () => {
@@ -149,7 +148,7 @@ test("persistUsage asks for the choice's voice models once stored, even when the
     wait: () => Promise.resolve(),
     download: (v: unknown) => { asked.push(v); },
   });
-  const voice = { languages: ["en" as const], voices: {} };
+  const voice = { add: ["uk" as const], remove: [] };
   expect(await persistUsage(deps("ok"), { voice })).toBe(true);
   expect(asked).toEqual([voice]);
   await persistUsage(deps("ok"), { usage: "voice" });

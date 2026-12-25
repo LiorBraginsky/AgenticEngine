@@ -71,7 +71,7 @@ export const SpeakDone = z.object({ type: z.literal("speak_done"), turn_id: z.st
 export const VoiceErrorCode = z.enum(["worker_unavailable", "worker_crashed", "model_load_failed", "stt_failed", "tts_failed"]).or(z.string());
 export const VoiceError = z.object({ type: z.literal("voice_error"), code: VoiceErrorCode, message: z.string() });
 
-export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)) });
+export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)), draft_chars: z.number().int().min(1).max(4_000).optional() });
 export const SpeakText = z.object({
   type: z.literal("speak_text"),
   turn_id: z.string(),

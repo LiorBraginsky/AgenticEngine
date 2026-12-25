@@ -65,6 +65,12 @@ export class WriteGate {
     return ids;
   }
 
+  appendQuarantined(threadId: string, message: SessionMessage, sessionId: string, rule: string): void {
+    this.store.rawDb().transaction(() => {
+      for (const id of this.store.appendMessages(threadId, [message], sessionId)) this.store.recordQuarantine({ target_id: id, rule });
+    })();
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- ctx and reason are positional (Hatch calls with all 4 args); argsIgnorePattern not configured
   forgetFact(factText: string, provenance: string, ctx: WriteContext, reason?: string): void {
     const norm = normalizeFactText(factText);

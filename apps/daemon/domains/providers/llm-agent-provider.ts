@@ -178,8 +178,10 @@ interface HeldWrites {
 
 const outcomeOf = ({ result }: MemoryWrite): string => (result.ok && result.action === "search" ? result.action : result.message);
 
+const lastReply = (conversation: readonly SessionMessage[]): SessionMessage | undefined => conversation.findLast((m) => m.role === "assistant");
+
 function lastReplyOwnWords(conversation: readonly SessionMessage[], port: EngineToolPort): boolean {
-  const last = conversation.findLast((m) => m.role === "assistant");
+  const last = lastReply(conversation);
   if (last?.usedUnknownTools) return false;
   return (last?.actions ?? []).every(
     ({ tool, label }) => label?.kind !== "connector" && (ENGINE_MEMORY_TOOLS.has(tool) || port.returnsOwnWords?.(tool) === true),
@@ -303,6 +305,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       );
       const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
       outsideTurn = outside;
+      const afterUnknown = lastReply(conversation)?.usedUnknownTools === true;
       const memorySection = renderMemorySection(facts);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart);
@@ -320,7 +323,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, inbound.text ?? "", connectorBudget.remaining())
+          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown ? "" : inbound.text ?? "", connectorBudget.remaining())
           : undefined;
       if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       connectorTurn = connectorPort
@@ -345,7 +348,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         used: new Set(),
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
-        outsideBefore: outside.before,
+        outsideBefore: outside.before || afterUnknown,
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };

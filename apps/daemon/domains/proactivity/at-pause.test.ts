@@ -3,7 +3,7 @@ import { defaultSettings, type EngineSettings } from "../settings/index.js";
 import { ANNOUNCE_BUSY } from "../voice/index.js";
 import { PAUSE_LOOK_MS, PAUSE_WITHIN_MS } from "./at-pause.js";
 import { unknownSignals, type CheckState } from "./policy.js";
-import { IGNORE_AFTER_MS, Proactivity } from "./service.js";
+import { IGNORE_AFTER_MS, Proactivity, type SpeakerPort } from "./service.js";
 import type { ProactiveOffer } from "./types.js";
 
 const WORDS = "Bear is the cheapest. The table is in Documents.";
@@ -15,6 +15,7 @@ let refusal: string | undefined;
 let locked: CheckState;
 let said: string[];
 let heard: ((at: number | undefined) => void)[];
+let asked: Parameters<SpeakerPort["announce"]>[1];
 let value: EngineSettings;
 let p: Proactivity;
 
@@ -45,6 +46,7 @@ beforeEach(() => {
       announce: (text, opts) => {
         if (refusal !== undefined) return { spoken: false, reason: refusal };
         said.push(text);
+        asked = opts;
         if (opts?.onHeard) heard.push(opts.onHeard);
         return { spoken: true };
       },
@@ -56,16 +58,18 @@ beforeEach(() => {
 });
 afterEach(() => { p.stop(); });
 
-const cards = (): string[] => p.list(null, 0).items.map((i) => `${i.state}: ${i.text}`);
+const cards = (): string[] => p.list(null, 0).items.filter((i) => i.state !== "spoken").map((i) => `${i.state}: ${i.text}`);
 
 test("in an open conversation an ended task is told whole, with Speak first off, at night, and leaves no card", async () => {
   expect(value.proactivity.speakFirst).toBe("never");
   const result = p.offer(ended());
   await settle();
   expect(said).toEqual([WORDS]);
+  expect(asked).toMatchObject({ polite: true, requireUnmuted: true, langFromText: true });
   heard[0]!(now);
+  await advance(1);
   expect(await result).toEqual({ delivered: "spoken", reason: "allowed" });
-  expect(cards()).toEqual([]);
+  expect(p.list(null, 0).items.map((i) => i.state)).toEqual(["spoken"]);
 });
 
 test("it waits for a pause", async () => {
@@ -81,6 +85,7 @@ test("it waits for a pause", async () => {
 test("no pause in time: a silent card, and nothing is said later", async () => {
   refusal = ANNOUNCE_BUSY;
   void p.offer(ended());
+  expect(PAUSE_WITHIN_MS).toBe(120_000);
   await advance(PAUSE_WITHIN_MS + PAUSE_LOOK_MS);
   refusal = undefined;
   await advance(PAUSE_LOOK_MS * 5);
@@ -100,6 +105,50 @@ test("words cut before their end stay as a card", async () => {
   heard[0]!(undefined);
   expect((await result).delivered).toBe("card");
   expect(cards()).toEqual([`card: ${WORDS}`]);
+});
+
+test("words cut while they are still playing stay as a card, although their speech was ready", async () => {
+  const result = p.offer(ended());
+  await settle();
+  heard[0]!(now + 4000);
+  await advance(1000);
+  asked?.onCut?.();
+  expect((await result).delivered).toBe("card");
+  expect(cards()).toEqual([`card: ${WORDS}`]);
+});
+
+test("words longer than Engine says aloud also stay as a card", async () => {
+  const result = p.offer({ ...ended(), text: "A is ready. B is ready. C is ready. D did not finish." });
+  await settle();
+  heard[0]!(now);
+  await advance(1);
+  expect((await result).delivered).toBe("card");
+  expect(cards()).toEqual(["card: A is ready. B is ready. C is ready. D did not finish."]);
+});
+
+test("the conversation learns of the words at once, before the pause", async () => {
+  refusal = ANNOUNCE_BUSY;
+  let queued = false;
+  void p.offer(ended(), () => { queued = true; });
+  await settle();
+  expect(queued).toBe(true);
+  expect(p.list(null, 0).items.map((i) => i.state)).toEqual(["spoken"]);
+});
+
+test("Mute today pressed while the screen lock is being read still counts", async () => {
+  const read = Promise.withResolvers<void>();
+  const slow = new Proactivity({
+    settings: { get: () => structuredClone(value), save: (next) => { value = next as EngineSettings; return { ok: true, settings: value }; } },
+    signals: { read: async () => { await read.promise; return unknownSignals(); } },
+    voice: { canSpeakFirst: true, announce: (text) => { said.push(text); return { spoken: true }; } },
+    now: () => now,
+  });
+  const result = slow.offer(ended());
+  await settle();
+  slow.event("gone", "mute_today");
+  read.resolve();
+  expect((await result).delivered).toBe("card");
+  expect(said).toEqual([]);
 });
 
 test("a locked screen, Mute today and Never keep it silent, also when they come during the wait", async () => {
@@ -124,6 +173,7 @@ test("told twice with no answer, tasks are not silenced", async () => {
     const told = p.offer(ended(id));
     await settle();
     heard.at(-1)!(now);
+    await advance(1);
     await told;
     await advance(IGNORE_AFTER_MS);
   }

@@ -1,3 +1,4 @@
+import { background } from "@agentic/kernel";
 import { ANNOUNCE_BUSY } from "../voice/index.js";
 import type { SpeakerPort } from "./service.js";
 
@@ -20,10 +21,16 @@ export class AtPause {
     const until = this.d.now() + PAUSE_WITHIN_MS;
     while (this.d.now() < until && (await allowed()) && !this.stopping.signal.aborted) {
       const heard = Promise.withResolvers<boolean>();
-      const r = this.d.voice.announce(text, { polite: true, requireUnmuted: true, langFromText: true, onHeard: (at) => heard.resolve(at !== undefined) });
+      const r = this.d.voice.announce(text, {
+        polite: true,
+        requireUnmuted: true,
+        langFromText: true,
+        onHeard: (at) => (at === undefined ? heard.resolve(false) : background(this.wait(at - this.d.now()).then(() => heard.resolve(true)), "proactivity")),
+        onCut: () => heard.resolve(false),
+      });
       if (r.spoken) return this.orStopped(heard.promise);
       if (r.reason !== ANNOUNCE_BUSY) return false;
-      await this.wait();
+      await this.wait(PAUSE_LOOK_MS);
     }
     return false;
   }
@@ -38,14 +45,14 @@ export class AtPause {
     return Promise.race([heard, stopped.promise]);
   }
 
-  private wait(): Promise<void> {
+  private wait(ms: number): Promise<void> {
     return new Promise((resolve) => {
       const done = (): void => {
         this.d.clearTimer(timer);
         this.stopping.signal.removeEventListener("abort", done);
         resolve();
       };
-      const timer = this.d.setTimer(done, PAUSE_LOOK_MS);
+      const timer = this.d.setTimer(done, ms);
       this.stopping.signal.addEventListener("abort", done, { once: true });
     });
   }

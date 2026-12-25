@@ -15,6 +15,7 @@ import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type S
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
+import { Played } from "./played.js";
 import { TurnGate } from "./continuation.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -59,6 +60,7 @@ export class VoiceSession {
   private awaitsReply: string | undefined;
   private readonly silence: SilenceTimer;
   readonly gate = new TurnGate(() => this.taker, () => this.now());
+  private readonly played = new Played(() => this.now());
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -211,7 +213,7 @@ export class VoiceSession {
       said: [],
       ended: false,
       wake: undefined,
-      onHeard: opts.onHeard,
+      onHeard: this.played.follow(opts),
       exclusive: opts.exclusive === true,
     };
     if (opts.langFromText) job.langFromText = sentences.join(" ");
@@ -558,6 +560,7 @@ export class VoiceSession {
   }
 
   private cancelSpeech(): void {
+    this.played.cut();
     const job = this.speech;
     if (!job) return;
     if (this.link?.turnId === job.turnId) this.unlink();

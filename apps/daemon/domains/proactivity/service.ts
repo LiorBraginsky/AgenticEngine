@@ -5,7 +5,7 @@ import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
 import { AtPause } from "./at-pause.js";
-import { ANNOUNCE_BUSY, speakableText, splitSentences } from "../voice/index.js";
+import { ANNOUNCE_BUSY, MAX_SPOKEN_SENTENCES, speakableText, splitSentences } from "../voice/index.js";
 import { ProactiveOfferSchema, type Delivery, type ProactiveOffer, type ProactivityPort } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;
@@ -41,7 +41,7 @@ interface Item extends OutboxItemView {
 
 export interface SpeakerPort {
   readonly canSpeakFirst: boolean;
-  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void }): { spoken: boolean; reason?: string };
+  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void; onCut?: () => void }): { spoken: boolean; reason?: string };
 }
 
 export interface SettingsPort {
@@ -147,33 +147,42 @@ export class Proactivity implements ProactivityPort {
     const text = o.trigger.kind === "task" ? clean(o.text) : oneSentence(o.text);
     if (text.length === 0) return { delivered: "dropped", reason: "empty_text" };
     const muteKey = `${o.trigger.kind}:${o.trigger.muteKey ?? o.trigger.id}`;
-    const ended = o.trigger.kind === "task" && !(o.action?.kind === "open_task" && o.action.asks === true);
-    if (ended) {
-      onQueued?.();
-      if (await this.atPause.say(text, () => this.mayTell(muteKey))) return { delivered: "spoken", reason: "allowed" };
-    }
-    const decision = ended ? { action: "card" as const, reason: "voice_open" as const } : decide(await this.input(muteKey));
-    if (this.stopped) return { delivered: "dropped", reason: "stopping" };
-    const now = this.d.now();
     const level = this.p().speakFirst;
-    const item: Item = {
-      id: randomUUID(),
-      seq: ++this.seq,
-      createdAt: new Date(now).toISOString(),
-      text,
-      trigger: { kind: o.trigger.kind, label: o.trigger.label },
-      ...(o.action ? { action: o.action } : {}),
-      state: decision.action === "speak" ? "waiting_cue" : "card",
-      canSay: level !== "never",
-      why: ended ? TASK_WHY : this.why(level, o.trigger.label, decision.reason),
-      muteKey,
-      expiresAt: now + ITEM_TTL_MS,
-      interacted: false,
-      handled: false,
-      timer: undefined,
-      settle: undefined,
+    const push = (state: ItemState, why: string): Item => {
+      const now = this.d.now();
+      const item: Item = {
+        id: randomUUID(),
+        seq: ++this.seq,
+        createdAt: new Date(now).toISOString(),
+        text,
+        trigger: { kind: o.trigger.kind, label: o.trigger.label },
+        ...(o.action ? { action: o.action } : {}),
+        state,
+        canSay: level !== "never",
+        why,
+        muteKey,
+        expiresAt: now + ITEM_TTL_MS,
+        interacted: false,
+        handled: false,
+        timer: undefined,
+        settle: undefined,
+      };
+      this.push(item);
+      return item;
     };
-    this.push(item);
+    if (o.trigger.kind === "task" && !(o.action?.kind === "open_task" && o.action.asks === true)) {
+      onQueued?.();
+      const notice = push("spoken", TASK_WHY);
+      const told = await this.atPause.say(text, () => this.mayTell(muteKey));
+      if (told && splitSentences(text).length <= MAX_SPOKEN_SENTENCES) return { delivered: "spoken", reason: "allowed" };
+      if (this.stopped) return { delivered: "dropped", reason: "stopping" };
+      notice.handled = true;
+      push("card", TASK_WHY);
+      return { delivered: "card", reason: told ? "too_long" : "voice_open" };
+    }
+    const decision = decide(await this.input(muteKey));
+    if (this.stopped) return { delivered: "dropped", reason: "stopping" };
+    const item = push(decision.action === "speak" ? "waiting_cue" : "card", this.why(level, o.trigger.label, decision.reason));
     if (decision.action === "card") return { delivered: "card", reason: decision.reason };
     return new Promise<Delivery>((resolve) => {
       item.settle = resolve;
@@ -183,9 +192,9 @@ export class Proactivity implements ProactivityPort {
   }
 
   private async mayTell(muteKey: string): Promise<boolean> {
+    const { locked } = await this.d.signals.read();
     const p = this.p();
-    if (this.mutedToday(p) || p.silenced.some((s) => s.key === muteKey)) return false;
-    return (await this.d.signals.read()).locked !== "blocked";
+    return locked !== "blocked" && !this.mutedToday(p) && !p.silenced.some((s) => s.key === muteKey);
   }
 
   private awaitCue(item: Item): void {

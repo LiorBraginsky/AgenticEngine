@@ -21,14 +21,14 @@ export async function startTestDaemon(dataDir: string, env: TestEnv, load: () =>
   return { server, port: server.port!, token };
 }
 
-export async function startSettingsDaemon(dataDir: string, saved: Record<string, unknown>, env: Record<string, string | undefined>, opts: DaemonOptions): Promise<TestDaemon> {
+export async function startSettingsDaemon(dataDir: string, saved: Record<string, unknown>, env: Record<string, string | undefined>, opts: DaemonOptions, provider?: Parameters<StartDaemon>[1]): Promise<TestDaemon> {
   const { SettingsStore, applySettingsUnderEnv } = await import("../domains/settings/index.js");
   const store = new SettingsStore(dataDir);
   if (!store.save(saved).ok) throw new Error("could not save the test settings");
   const token = seedTestToken(dataDir);
   const bootLayer = applySettingsUnderEnv(store.get(), env);
   const startDaemon = await loadDaemon();
-  const server = startDaemon(0, undefined, undefined, null, { ...opts, env, settings: store, bootLayer });
+  const server = startDaemon(0, provider, undefined, null, { ...opts, env, settings: store, bootLayer });
   return { server, port: server.port!, token };
 }
 

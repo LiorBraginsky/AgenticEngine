@@ -33,7 +33,7 @@ function startsAlone(folders: number): string {
   return `Tasks now work without asking in ${folders} ${folders === 1 ? "folder" : "folders"} you allowed.`;
 }
 
-export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps, more: readonly HTMLElement[] = []): TasksModePanel {
+export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksModePanel {
   let shown: TaskMode | undefined;
   let wanted: Choice | undefined;
   let saving = false;
@@ -57,7 +57,6 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps, more: re
     ])));
   root.replaceChildren(
     setting("task-mode", h("div", {}, [head, choices, warning, said])),
-    ...more,
   );
 
   function picked(mode: Choice): void {

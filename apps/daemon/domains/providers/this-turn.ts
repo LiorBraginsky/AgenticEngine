@@ -6,9 +6,10 @@ const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
   text: "The user TYPED their latest message.",
 };
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined): string {
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, cardNeedsButton = false): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
   if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
+  if (cardNeedsButton) lines.push("A card waits for the user's permission. A cloud service heard this message, so spoken words cannot answer the card: nothing was approved or declined. If they meant to answer it, ask them to press a button on the card.");
   return `# Right now\n${lines.join("\n")}`;
 }
 

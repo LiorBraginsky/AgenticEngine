@@ -382,13 +382,10 @@ describe("delta distill contract (v2-03 incremental)", () => {
     store.close();
   });
 
-  test("D6c soft nudge: only the most-recent FORGOTTEN_NUDGE_MAX forgotten facts are nudged into the prompt", async () => {
+  test("nothing of a forgotten fact goes to the model", async () => {
     const store = freshStore();
     const threadId = store.createThread();
-
-    for (let i = 0; i < 15; i++) {
-      store.recordForgottenFact({ raw_text: `forgotten-fact-${i}`, provenance: "thread:x", actor: "agent", authored_by: "machine" });
-    }
+    store.recordForgottenFact("owns a canary", "owns canary");
     store.appendMessages(threadId, [{ role: "user", content: "I like coffee" }], "s1");
 
     const { client, getCalls } = capturingClient("[]");
@@ -399,10 +396,8 @@ describe("delta distill contract (v2-03 incremental)", () => {
     const messages = params["messages"] as Array<{ content: string }>;
     const userContent = wireText(messages[messages.length - 1]?.content);
 
-    const mentioned = Array.from({ length: 15 }, (_, i) => i)
-      .filter((i) => new RegExp(`forgotten-fact-${i}(?!\\d)`).test(userContent));
-
-    expect(mentioned).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(userContent).toContain("I like coffee");
+    expect(userContent).not.toMatch(/canary|forg[eo]t|[0-9a-f]{64}/i);
 
     store.close();
   });

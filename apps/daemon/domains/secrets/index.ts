@@ -7,6 +7,7 @@ export {
   keychainGetMacOS,
   resolveAnthropicKey,
   resolveSecret,
+  speechSecretName,
   testKeychain,
 } from "./cloud-secrets.js";
 export type { ApiKeyName, KeychainBackend, KeychainGetFn, KeychainResult, ResolveOpts } from "./cloud-secrets.js";

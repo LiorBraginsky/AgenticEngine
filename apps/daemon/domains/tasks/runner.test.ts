@@ -909,3 +909,21 @@ test("a listener that throws at the news of a failure hears it once more and no 
     said.mockRestore();
   }
 });
+
+test("a message to a paused task makes it try at once, and the waits begin again from the shortest", async () => {
+  const waits: number[] = [];
+  const held = (ms: number, signal: AbortSignal): Promise<void> => {
+    waits.push(ms);
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+  };
+  const t = setup([failure("unavailable"), failure("unavailable"), text("the report")], { nap: held });
+  const id = t.start();
+  await until(() => waits.length === 1);
+  expect(t.runner.message(id, { text: "I am online again" })).toBe(true);
+  expect([t.store.task(id)!.retryAt, t.runner.pausedBy(id)]).toEqual([null, null]);
+  await until(() => waits.length === 2);
+  expect(t.requests[1]!.messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("I am online again") });
+  t.runner.message(id, { text: "go on" });
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(waits).toEqual([5_000, 5_000]);
+});

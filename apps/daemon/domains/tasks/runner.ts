@@ -46,6 +46,7 @@ export class TaskRunner {
   private readonly log: RunLog;
   private readonly runs = new Map<string, Run>();
   private readonly pauses = new Map<string, { by: TaskPause; count: number; name?: string | undefined }>();
+  private readonly naps = new Map<string, AbortController>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly gaveUpTool = new Set<string>();
@@ -100,7 +101,11 @@ export class TaskRunner {
 
   message(taskId: string, said: StepText, afterCard = false): boolean {
     const added = this.log.message(taskId, said, this.now(), afterCard);
-    if (added) this.wake(taskId);
+    if (added) {
+      if (!afterCard) this.pauses.delete(taskId);
+      this.wake(taskId);
+      this.naps.get(taskId)?.abort();
+    }
     return added;
   }
 
@@ -155,7 +160,7 @@ export class TaskRunner {
     run.again = false;
     for (let tries = 0; !signal.aborted && !run.again; tries++) {
       if (this.savedCrash(taskId)) return this.tellCrash(taskId);
-      await this.nap(Math.min(RETRY_MS[tries] ?? LONGEST_NAP_MS, LONGEST_NAP_MS), signal);
+      await this.rest(taskId, RETRY_MS[tries] ?? LONGEST_NAP_MS, signal);
     }
   }
 
@@ -178,13 +183,23 @@ export class TaskRunner {
     }
   }
 
+  private async rest(taskId: string, ms: number, signal: AbortSignal): Promise<void> {
+    const woken = new AbortController();
+    this.naps.set(taskId, woken);
+    try {
+      await this.nap(Math.min(ms, LONGEST_NAP_MS), AbortSignal.any([signal, woken.signal]));
+    } finally {
+      this.naps.delete(taskId);
+    }
+  }
+
   private async advance(taskId: string, signal: AbortSignal): Promise<boolean> {
     const task = this.opts.store.task(taskId);
     if (task?.status !== "working") return false;
     const step = this.log.openStep(taskId);
     const wait = step === undefined || step.kind === "tool" ? (task.retryAt ?? 0) - this.now() : 0;
     if (wait > 0) {
-      await this.nap(Math.min(wait, LONGEST_NAP_MS), signal);
+      await this.rest(taskId, wait, signal);
       return true;
     }
     const plan = this.planOf(task);

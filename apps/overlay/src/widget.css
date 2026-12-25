@@ -19,6 +19,10 @@ html, body {
   box-sizing: border-box;
 }
 
+#widget-host[data-glass] { display: flow-root; padding: 0; }
+#widget-host[data-glass] #presence-strip { margin: 12px 12px 8px; }
+#widget-host[data-glass] .rule-note { margin: var(--ds-space-2) 12px 12px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
 .color-picker-widget {
   position: relative;
   color-scheme: light dark;
@@ -293,6 +297,9 @@ html, body {
   flex-direction: column;
   gap: 18px;
   padding: 18px;
+  box-shadow: inset 0 0 0 0.5px var(--ds-glass-line);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .ob-top { display: flex; justify-content: flex-end; margin: -4px -4px 0 0; }
 .ob-top .ob-skip { color: var(--ds-text-2); font-weight: 400; }

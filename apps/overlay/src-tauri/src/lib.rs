@@ -63,7 +63,7 @@ fn set_pill_mode(window: tauri::Window, state: tauri::State<'_, PillMode>, on: b
 #[tauri::command]
 fn set_window_bare(window: tauri::Window, bare: bool) -> Result<(), String> {
     use tauri::window::{Effect, EffectState, EffectsBuilder};
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "widget") {
         return Err("not allowed".into());
     }
     let effects = if bare {

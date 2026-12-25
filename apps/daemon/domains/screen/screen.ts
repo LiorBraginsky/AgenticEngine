@@ -225,7 +225,8 @@ class ScreenPointer implements Screen {
     console.log(`[screen] answer about a window: ${blocks.length} marks, ${known} of them known`);
   }
 
-  private watch(on: boolean): void {
+  private watch(wanted: boolean): void {
+    const on = wanted && this.sees;
     clearTimeout(this.watchTimer);
     this.watchTimer = on ? setTimeout(() => this.watch(false), WATCH_IDLE_MS) : undefined;
     if (!on) this.prepared = undefined;

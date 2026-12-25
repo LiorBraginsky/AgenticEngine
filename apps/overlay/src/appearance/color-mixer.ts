@@ -1,11 +1,10 @@
 import type { WindowFill } from "@agentic/contracts";
 import { el } from "../ui/ds.js";
 import { colorField } from "./color-field.js";
-import { isPlain } from "./color.js";
 
 export interface ShareSlider {
   readonly el: HTMLElement;
-  show(share: number, on?: boolean): void;
+  show(share: number): void;
 }
 
 export function shareSlider(label: string, { onPreview, onSettle }: { onPreview(share: number): void; onSettle(): void }): ShareSlider {
@@ -25,11 +24,10 @@ export function shareSlider(label: string, { onPreview, onSettle }: { onPreview(
   input.addEventListener("blur", release);
   return {
     el: el("label", "wc-slider", [el("span", undefined, [label]), input]),
-    show(at, on = true) {
+    show(at) {
       const percent = String(Math.round(at * 100));
       if (input.value !== percent) input.value = percent;
       input.setAttribute("aria-valuetext", `${percent}%`);
-      input.disabled = !on;
     },
   };
 }
@@ -60,8 +58,8 @@ export function colorMixer({ onPreview, onSettle, onCancel }: ColorMixerEvents):
     el: el("div", "wc-mixer", [field.el, el("div", "wc-sliders", [intensity.el, grain.el])]),
     show(fill) {
       field.show(fill.dots);
-      intensity.show(fill.intensity, !isPlain(fill));
-      grain.show(fill.grain, !isPlain(fill));
+      intensity.show(fill.intensity);
+      grain.show(fill.grain);
     },
   };
 }

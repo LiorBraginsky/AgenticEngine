@@ -86,7 +86,7 @@ while a reply is being spoken (barge-in depends on that).
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
-The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
+The default set (Whisper + Pokka) is roughly **2 GB of models**, plus about
 1-2 GB of Python packages (torch, MLX) that uv caches on the first run. These sizes are estimates;
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.

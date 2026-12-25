@@ -162,6 +162,7 @@ function wear(stored: AppearancePref): void {
   appearance = stored;
   onboarding?.setSettings({ fill: stored.color.fills.windows });
   paint();
+  if (currentMode === "onboarding") resizeToContent();
 }
 followAppearance(wear);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => activeApp?.refreshLook());

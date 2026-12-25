@@ -9,6 +9,9 @@ import type { TaskTool } from "./tool.js";
 const MAX_ATTEMPTS = 3;
 const MAX_PROBLEMS = 3;
 const MAX_SAME_CALLS = 5;
+const ROUND_CALLS = 20;
+const ROUND_REPEATS = 4;
+const ROUND_WORK_MS = 60_000;
 const NOT_RUN = "Not run: the person stopped the task before this and then wrote a new message.";
 
 export type Begun = ({ do: "run"; targetChanged: boolean } & Prepared) | { do: "closed" } | { do: "left" };
@@ -26,6 +29,7 @@ export type StepGate = Pick<Gate, "start" | "startAgain">;
 
 export class RunLog {
   private readonly db: Database;
+  private readonly resumedAfter = new Map<string, number>();
 
   constructor(
     private readonly store: TaskStore,
@@ -105,7 +109,7 @@ export class RunLog {
       this.db.query("UPDATE task_steps SET n = ? - n WHERE task_id = ? AND n < 0").run(1 + calls.length, taskId);
       this.db.query("UPDATE tasks SET retry_at = NULL, updated_at = ? WHERE id = ?").run(now, taskId);
 
-      if (this.isStuck(taskId, answer.problem ? "model" : calls.length > 0 ? "tool" : undefined)) this.end(taskId, "failed", "model", now);
+      if (this.isStuck(taskId, answer.problem ? "model" : calls.length > 0 ? "tool" : undefined) || this.goesRound(taskId, calls.length)) this.end(taskId, "failed", "model", now);
       else if (!answer.problem && calls.length === 0 && !late) {
         this.db.query("UPDATE tasks SET result = ? WHERE id = ?").run(answer.text, taskId);
         this.end(taskId, "done", null, now);
@@ -152,6 +156,7 @@ export class RunLog {
         if (task?.status !== "stopped" && task?.status !== "failed" && !(task?.status === "working" && task.retryAt !== null)) return false;
         if (this.store.step(taskId, 1)?.answer === "deny") return false;
         this.reopen(taskId, now);
+        this.resumedAfter.set(taskId, this.store.steps(taskId).at(-1)?.n ?? 0);
         if (modelRef !== undefined) this.db.query("UPDATE tasks SET model_ref = ?, context_chars = NULL WHERE id = ?").run(modelRef, taskId);
         return true;
       })
@@ -201,9 +206,26 @@ export class RunLog {
   }
 
   private end(taskId: string, status: "done" | "failed", reason: TaskFailure | null, now: number): void {
+    this.resumedAfter.delete(taskId);
     this.db
       .query("UPDATE tasks SET status = ?1, reason = ?2, retry_at = NULL, updated_at = ?3, ended_at = ?3 WHERE id = ?4")
       .run(status, reason, now, taskId);
+  }
+
+  private goesRound(taskId: string, added: number): boolean {
+    if (added === 0) return false;
+    const resumedAfter = this.resumedAfter.get(taskId) ?? 0;
+    const steps = this.store.steps(taskId);
+    const calls = steps.slice(steps.findLastIndex((s) => s.kind === "user") + 1).filter((s) => s.kind === "tool" && s.n > resumedAfter);
+    const latest = calls.slice(0, -added).slice(-ROUND_CALLS);
+    if (latest.length < ROUND_CALLS || workMs(latest) >= ROUND_WORK_MS) return false;
+    const seen = new Map<string, { output: string | null; times: number }>();
+    for (const step of latest) {
+      const call = seen.get(callKey(step)) ?? { output: step.output, times: 0 };
+      if (step.output === null || step.output !== call.output) return false;
+      seen.set(callKey(step), { ...call, times: call.times + 1 });
+    }
+    return [...seen.values()].every(({ times }) => times >= ROUND_REPEATS) && calls.slice(-added).every((s) => seen.has(callKey(s)));
   }
 
   private isStuck(taskId: string, added: "model" | "tool" | undefined): boolean {
@@ -215,6 +237,11 @@ export class RunLog {
     return latest.every((s) => s.name === latest[0]!.name && s.input === latest[0]!.input);
   }
 }
+
+const workMs = (steps: readonly TaskStep[]): number =>
+  steps.reduce((sum, s, i) => sum + Math.max(0, (s.endedAt ?? s.createdAt) - Math.max(s.createdAt, steps[i - 1]?.endedAt ?? 0)), 0);
+
+const callKey = (step: TaskStep): string => JSON.stringify([step.name, step.input]);
 
 const afterOutsideText =
   (starts: "task" | "message", text: string, folder: string | null): Prepare =>

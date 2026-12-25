@@ -174,6 +174,70 @@ test("the same call five times in a row fails the task; Continue lets the model 
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report", reason: null });
 });
 
+const round = (...paths: string[]): ModelEvent[][] => Array.from({ length: 60 }, (_, i) => call("read", { path: paths[i % paths.length]! }));
+
+test.each([[["a", "b"]], [["a", "b", "c"]], [["a", "b", "b", "c", "a"]]])("going round the calls %j with the same results fails the task", async (paths) => {
+  const t = setup(round(...paths));
+  const id = t.start();
+  expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "model" });
+  expect(t.requests).toHaveLength(21);
+});
+
+test("after a round that failed, Continue lets the model go on with another call", async () => {
+  const t = setup([...round("a", "b").slice(0, 21), call("read", { path: "c" }), text("the report")]);
+  const id = t.start();
+  expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "model" });
+  expect(t.runner.resume(id)).toBe(true);
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+});
+
+test("after a round that failed, Continue gives the same calls a full new round", async () => {
+  const t = setup([...round("a", "b").slice(0, 21), ...round("a", "b").slice(0, 21), ...round("a", "b").slice(0, 15), text("the report")]);
+  const id = t.start();
+  for (let i = 0; i < 2; i++) {
+    expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "model" });
+    expect(t.runner.resume(id)).toBe(true);
+  }
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.requests).toHaveLength(58);
+});
+
+test("a task that waits between the same checks is not a round, however long nothing changes", async () => {
+  let clock = 1_800_000_000_000;
+  const wait = tool("wait", () => {
+    clock += 10_000;
+    return Promise.resolve({ text: "waited" });
+  });
+  const replies = Array.from({ length: 80 }, (_, i) => call(i % 2 === 0 ? "check" : "wait"));
+  const t = setup([...replies, text("the report")], { tools: () => [tool("check", says("in_progress")), wait], now: () => clock });
+  expect(await t.settled(t.start())).toMatchObject({ status: "done", result: "the report" });
+});
+
+test("a round is found also when the model is slow to answer", async () => {
+  let clock = 1_800_000_000_000;
+  const slow = round("a", "b").map((events): Reply => async function* () {
+    clock += 60_000;
+    yield* events;
+  });
+  const t = setup(slow, { now: () => clock });
+  expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "model" });
+  expect(t.requests).toHaveLength(21);
+});
+
+test("a call that repeats while its result changes is not a round, also when the change is slow", async () => {
+  let checks = 0;
+  const check = tool("check", () => Promise.resolve({ text: `${Math.floor(checks++ / 5) * 10}% ready` }));
+  const wait = tool("wait", says("waited"));
+  const t = setup([...Array.from({ length: 80 }, (_, i) => call(i % 2 === 0 ? "check" : "wait")), text("the report")], { tools: () => [check, wait] });
+  expect(await t.settled(t.start())).toMatchObject({ status: "done", result: "the report" });
+});
+
+test("a task that reads the same files again between new steps is not a round", async () => {
+  const replies = Array.from({ length: 60 }, (_, i) => call("read", { path: i % 6 === 5 ? `new-${i}` : ["a", "b"][i % 2]! }));
+  const t = setup([...replies, text("the report")]);
+  expect(await t.settled(t.start())).toMatchObject({ status: "done", result: "the report" });
+});
+
 test("Stop during a model call, then Continue: one loop, and nothing of the stopped call is written", async () => {
   const called = gate();
   const late = gate();

@@ -221,7 +221,11 @@ export function startDaemon(
 
   const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
-  screen?.dress(settingsStore.get().appearance);
+  const tellScreen = (now: ReturnType<typeof settingsStore.get>): void => {
+    screen?.see(now.seeScreen !== false);
+    screen?.dress(now.appearance);
+  };
+  tellScreen(settingsStore.get());
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };
   let appliedSettings = settingsStore.get();
@@ -327,7 +331,7 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
-    screen?.dress(next.appearance);
+    tellScreen(next);
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {

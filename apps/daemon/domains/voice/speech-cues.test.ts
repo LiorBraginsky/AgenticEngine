@@ -94,7 +94,7 @@ const SEEN = ScreenSeen.parse({ id: 1, ok: true, window: { app: "Mail", title: "
 
 async function speak(raw: string, step: number) {
   const framed: unknown[] = [];
-  const eyes = { look: async () => ({ ok: true as const, seen: SEEN }), frame: async (_: number, blocks: unknown) => framed.push(blocks), clear: async () => {}, glow: async () => {}, paint: async () => {}, stop: () => {} };
+  const eyes = { look: async () => ({ ok: true as const, seen: SEEN }), frame: async (_: number, blocks: unknown) => framed.push(blocks), clear: async () => {}, glow: async () => {}, paint: async () => {}, rest: () => undefined, stop: () => {} };
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => true, eyes })!;
   const turn: EngineToolTurn = { model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c" };
   await screen.tools.call("screen_look", {}, turn);

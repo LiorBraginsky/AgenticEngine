@@ -54,6 +54,7 @@ export interface EngineSettings {
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
   tasks?: { mode: "manual" | "auto" };
+  seeScreen?: boolean;
   proactivity: {
     prepare: Permission;
     speakFirst: Permission;

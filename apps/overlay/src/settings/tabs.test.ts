@@ -49,7 +49,7 @@ test("the sidebar lists the eight pages in order as a vertical nav", () => {
 
 const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
   ["general", ["shortcuts"]], ["look", ["pill"]], ["voice", ["voice"]], ["models", ["services"]],
-  ["memory", ["memory"]], ["tasks", ["proactivity"]], ["advanced", ["models", "endpoints", "assistant"]],
+  ["connectors", ["screen"]], ["memory", ["memory"]], ["tasks", ["proactivity"]], ["advanced", ["models", "endpoints", "assistant"]],
 ];
 
 test("every form card sits on its own page; nothing in the form is a Save/Revert bar", async () => {

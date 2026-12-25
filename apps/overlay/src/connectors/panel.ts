@@ -146,7 +146,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const superseded = seq !== listSeq;
     if (superseded) return true;
     if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
-    if (r.kind !== "ok" && keepRows) return false;
+    if (r.kind !== "ok" && keepRows) {
+      say(describeFailure(r), "error");
+      return false;
+    }
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
@@ -241,7 +244,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
     if (pending && settleCount < MAX_SETTLE_RELISTS) {
       settleCount++;
-      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(), "connectors/panel"); });
+      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(true), "connectors/panel"); });
     } else if (!pending) {
       settleCount = 0;
     }

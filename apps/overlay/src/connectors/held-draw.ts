@@ -1,3 +1,5 @@
+import { hasOpenList } from "../ui/index.js";
+
 export interface HeldDraw {
   pressed(): boolean;
   hold(): void;
@@ -23,7 +25,7 @@ export function heldDraw(list: HTMLElement, busy: () => boolean, draw: () => voi
     afterThisClick();
   }
 
-  window.addEventListener("pointerdown", (e) => { pressed = e.target instanceof Node && list.contains(e.target); }, { capture: true, signal });
+  window.addEventListener("pointerdown", (e) => { pressed = hasOpenList(list) || (e.target instanceof Node && list.contains(e.target)); }, { capture: true, signal });
   for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, lifted, { capture: true, signal });
   window.addEventListener("blur", lifted, { signal });
 

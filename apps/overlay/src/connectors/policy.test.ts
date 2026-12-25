@@ -157,3 +157,16 @@ test("a refresh that lands while a control in the list is pressed waits for the 
   pointer("pointerup");
   await until(() => s.list("notes").trigger.value === "auto");
 });
+
+test("a press below the list that closes it lands before the held news moves the page", async () => {
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")]);
+  s.list("notes").open();
+  s.engine.connectors = [connector("notes", "ask")];
+  await s.panel.refresh();
+  const press = (type: string): unknown => document.body.dispatchEvent(new window.Event(type, { bubbles: true }) as unknown as Event);
+  press("pointerdown");
+  await afterClick();
+  expect([s.list("notes").isOpen(), s.el.querySelectorAll(".cx-connector").length]).toEqual([false, 2]);
+  press("pointerup");
+  await until(() => s.el.querySelectorAll(".cx-connector").length === 1);
+});

@@ -32,6 +32,7 @@ const MOUNT = `(code) => import(URL.createObjectURL(new Blob([code], { type: "te
   globalThis.mount = ({ into = "main", at, n = 4, value = "v0", ...rest }) => {
     globalThis.host?.remove();
     globalThis.host = document.createElement("div");
+    host.id = "sample";
     Object.assign(host.style, { position: "fixed", zIndex: "3", ...at });
     globalThis.dd = dropdown({ label: "Sample", value, groups: [{ options: options(n) }], onChange: (v) => changes.push(v), ...rest });
     host.append(dd.el);
@@ -80,7 +81,7 @@ const placed = (page: Page): Promise<Placed> => page.evaluate(`(() => {
 const still = (page: Page): Promise<void> => page.evaluate("Promise.all(host.querySelector('.dd-panel').getAnimations({ subtree: true }).map((a) => a.finished)).then(() => undefined)");
 async function openAt(page: Page, opts: Record<string, unknown>, key = "Enter"): Promise<Placed> {
   await mount(page, opts);
-  await page.locator(".dd-trigger").focus();
+  await page.locator("#sample .dd-trigger").focus();
   await page.keyboard.press(key);
   await still(page);
   return placed(page);
@@ -121,8 +122,8 @@ test("the open list follows its control when the page scrolls or the window shri
   await page.setViewportSize({ width: 700, height: 320 });
   await waitFor("the list to fit the smaller window", async () => { const now = await placed(page); return now.inside && now.gap === 5 ? true : undefined; });
   await page.evaluate("document.getElementById('scroller').scrollTop = 1500");
-  await page.locator(".dd-panel").waitFor({ state: "hidden" });
-  expect(await page.locator(".dd-trigger").getAttribute("aria-expanded")).toBe("false");
+  await page.locator("#sample .dd-panel").waitFor({ state: "hidden" });
+  expect(await page.locator("#sample .dd-trigger").getAttribute("aria-expanded")).toBe("false");
 }, T);
 
 test("nothing behind the list shows through it, in light and in dark", async () => {
@@ -172,7 +173,7 @@ test("the css Settings writes for bare buttons and fields does not reach it", as
   expect(await looks("main")).toEqual(free);
 
   await mount(page, { at: { left: "300px", top: "60px" } });
-  await page.locator(".dd-trigger").hover();
+  await page.locator("#sample .dd-trigger").hover();
   await page.mouse.down();
   expect(await styles(page, "main", ".dd-trigger")).toMatchObject({ filter: "none" });
   await page.mouse.up();
@@ -185,21 +186,21 @@ test("with a real pointer: hover, click, drag and a click outside; a redraw of t
   const page = await openSettings();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mount(page, { at: { left: "300px", top: "60px" }, n: 40 });
-  const [trigger, panel] = [page.locator(".dd-trigger"), page.locator(".dd-panel")];
+  const [trigger, panel] = [page.locator("#sample .dd-trigger"), page.locator("#sample .dd-panel")];
   const active = (): Promise<string | null> => page.locator("[data-active] .dd-label").textContent();
   await trigger.click();
-  await page.locator(".dd-option").nth(2).hover();
+  await page.locator("#sample .dd-option").nth(2).hover();
   expect(await active()).toBe("Option 2");
   await page.evaluate("redraw(30, 'v1')");
   expect([await panel.isVisible(), await active(), await page.evaluate("document.activeElement === host.querySelector('.dd-input')")]).toEqual([true, "Option 2", true]);
   expect(await placed(page)).toMatchObject({ gap: 5, inside: true, onTop: true });
-  await page.locator(".dd-option").nth(3).click();
+  await page.locator("#sample .dd-option").nth(3).click();
   expect([await panel.isVisible(), await page.evaluate("dd.value")]).toEqual([false, "v3"]);
 
   const from = (await trigger.boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
-  await page.mouse.move(from.x + 20, (await page.locator(".dd-option").nth(1).boundingBox())!.y + 10, { steps: 4 });
+  await page.mouse.move(from.x + 20, (await page.locator("#sample .dd-option").nth(1).boundingBox())!.y + 10, { steps: 4 });
   await page.mouse.up();
   expect([await panel.isVisible(), await page.evaluate("dd.value")]).toEqual([false, "v1"]);
 
@@ -214,7 +215,7 @@ const SEARCHED = { at: { left: "300px", top: "60px" }, n: 40 };
 
 test("a window that loses focus and a control that scrolls away give the focus back to the control, a click outside does not", async () => {
   const page = await openSettings();
-  const [trigger, panel] = [page.locator(".dd-trigger"), page.locator(".dd-panel")];
+  const [trigger, panel] = [page.locator("#sample .dd-trigger"), page.locator("#sample .dd-panel")];
   await openAt(page, SEARCHED);
   expect(await focused(page)).toBe("dd-input");
   await page.evaluate("window.dispatchEvent(new Event('blur'))");
@@ -234,16 +235,16 @@ for (const n of [4, 40]) {
   test(`with ${n} options: the list closes when the page under it is switched, and when the focus goes elsewhere`, async () => {
     const page = await openSettings();
     await page.keyboard.press("Meta+1");
-    const panel = page.locator(".dd-panel");
+    const panel = page.locator("#sample .dd-panel");
     await page.evaluate("[...document.querySelectorAll('main .card')].find((c) => c.checkVisibility()).parentElement.id = 'shown'");
     await openAt(page, { ...SEARCHED, n, into: "#shown" });
     await page.keyboard.press("Meta+2");
     expect(await page.locator("#shown .dd-trigger").isVisible()).toBe(false);
-    await waitFor("the list to close", async () => await page.locator(".dd-trigger").getAttribute("aria-expanded") === "false" || undefined);
+    await waitFor("the list to close", async () => await page.locator("#sample .dd-trigger").getAttribute("aria-expanded") === "false" || undefined);
     await page.keyboard.press("Meta+1");
-    expect([await page.locator(".dd-trigger").isVisible(), await panel.isVisible()]).toEqual([true, false]);
+    expect([await page.locator("#sample .dd-trigger").isVisible(), await panel.isVisible()]).toEqual([true, false]);
 
-    await page.locator(".dd-trigger").press("Enter");
+    await page.locator("#sample .dd-trigger").press("Enter");
     expect(await panel.isVisible()).toBe(true);
     await page.keyboard.press("Meta+f");
     expect([await panel.isVisible(), await page.evaluate("document.activeElement.localName === 'input' && !host.contains(document.activeElement)")]).toEqual([false, true]);
@@ -253,7 +254,7 @@ for (const n of [4, 40]) {
 for (const [name, scripts] of [["in the top layer", []], ["without the Popover API", [NO_POPOVER]]] as const) {
   test(`${name}: an open list that is moved works on, and one that is removed is closed and lets Escape through`, async () => {
     const page = await openSettings([...scripts]);
-    const panel = page.locator(".dd-panel");
+    const panel = page.locator("#sample .dd-panel");
     await openAt(page, { ...SEARCHED, value: "v30" });
     await page.evaluate("document.querySelector('.st-shell').append(host)");
     await still(page);
@@ -263,12 +264,12 @@ for (const [name, scripts] of [["in the top layer", []], ["without the Popover A
     await page.keyboard.press("Enter");
     expect([await panel.isVisible(), await page.evaluate("dd.value")]).toEqual([false, "v31"]);
 
-    await page.locator(".dd-trigger").press("Enter");
+    await page.locator("#sample .dd-trigger").press("Enter");
     await page.evaluate("globalThis.escapes = 0; window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) escapes += 1; }); host.remove()");
     await page.keyboard.press("Escape");
     expect(await page.evaluate("escapes")).toBe(1);
     await page.evaluate("document.querySelector('main').append(host)");
-    expect([await panel.isVisible(), await page.locator(".dd-trigger").getAttribute("aria-expanded")]).toEqual([false, "false"]);
+    expect([await panel.isVisible(), await page.locator("#sample .dd-trigger").getAttribute("aria-expanded")]).toEqual([false, "false"]);
   }, T);
 }
 
@@ -278,8 +279,8 @@ for (const [name, scripts] of [["in the top layer", []], ["without the Popover A
     const list = (): Promise<{ top: number; fades: number; open: boolean }> => page.evaluate("(() => { const p = host.querySelector('.dd-panel'); return { top: p.querySelector('.dd-list').scrollTop, fades: p.getAnimations().length, open: p.checkVisibility() }; })()");
     for (const again of ["redraw(40, 'v0')", "document.querySelector('.st-shell').append(host)", "host.remove(); dd.update([{ options: Array.from({ length: 40 }, (_, i) => ({ value: 'v' + i, label: 'Option ' + i, note: 'Second line' })) }], 'v0'); document.querySelector('main').append(host)"]) {
       await openAt(page, SEARCHED);
-      await page.locator(".dd-option").nth(16).scrollIntoViewIfNeeded();
-      await page.locator(".dd-option").nth(16).hover();
+      await page.locator("#sample .dd-option").nth(16).scrollIntoViewIfNeeded();
+      await page.locator("#sample .dd-option").nth(16).hover();
       await page.evaluate("host.querySelector('.dd-list').scrollTop += 7; new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
       const { top } = await list();
       expect(top).toBeGreaterThan(100);
@@ -290,7 +291,7 @@ for (const [name, scripts] of [["in the top layer", []], ["without the Popover A
       expect([(await list()).open, await page.evaluate("changes"), await focused(page)]).toEqual([true, [], "dd-input"]);
       expect(await placed(page)).toMatchObject({ gap: 5, onTop: true });
     }
-    await page.locator(".dd-option").nth(16).click();
+    await page.locator("#sample .dd-option").nth(16).click();
     expect(await page.evaluate("changes")).toEqual(["v16"]);
   }, T);
 
@@ -319,8 +320,8 @@ test("the list closes when its control is scrolled out of its own box, still ins
   await page.evaluate("document.getElementById('scroller').scrollTop = 80");
   await waitFor("the list to follow", async () => (await placed(page)).gap === 5 || undefined);
   await page.evaluate("document.getElementById('scroller').scrollTop = 180");
-  await page.locator(".dd-panel").waitFor({ state: "hidden" });
-  expect([(await page.locator(".dd-trigger").boundingBox())!.y > 0, await focused(page)]).toEqual([true, "dd-trigger"]);
+  await page.locator("#sample .dd-panel").waitFor({ state: "hidden" });
+  expect([(await page.locator("#sample .dd-trigger").boundingBox())!.y > 0, await focused(page)]).toEqual([true, "dd-trigger"]);
 }, T);
 
 test("a very long name stays inside its row, and right-to-left text keeps its order", async () => {

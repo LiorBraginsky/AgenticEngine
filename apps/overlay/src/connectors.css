@@ -26,7 +26,6 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; font-size: 
 .cx-tools { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid #eee; }
 .cx-tool { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid #f3f3f3; }
 .cx-tool-name { flex: 1; font-size: 13px; }
-.cx-policy { font-size: 12px; }
 .cx-btn { font-size: 12px; padding: 3px 10px; border: 1px solid #c8c8c8; border-radius: 4px; background: #fff; color: #333; cursor: pointer; }
 .cx-btn:hover { background: #f0f0f0; }
 .cx-btn[disabled] { color: #aaa; border-color: #e0e0e0; cursor: default; }

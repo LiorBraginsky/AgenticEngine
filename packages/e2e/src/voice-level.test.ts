@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 
 const T = 90_000;
 const FAKE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -30,8 +31,7 @@ afterAll(async () => {
 interface Page {
   __e2eDeliver(e: string, p: unknown): void;
   __e2eMic: { play(b: string, r: number): Promise<void> };
-  __levels: { state: string; level: number; at: number }[];
-  performance: { now(): number };
+  __levels: { state: string; level: number }[];
   document: { querySelector(s: string): { dataset: Record<string, string>; style: { getPropertyValue(n: string): string } } };
   requestAnimationFrame(cb: () => void): void;
 }
@@ -39,7 +39,7 @@ interface Page {
 test("the orb moves with the voice in the mic: more for a louder one, and rests when it stops", async () => {
   engine = await Engine.start({
     llmProvider: "llm",
-    initScripts: [micShim()],
+    initScripts: [micShim(), UNPAINTED_ORB],
     env: {
       AGENTIC_VOICE: "1",
       AGENTIC_VOICE_PREWARM: "0",
@@ -67,7 +67,7 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
       const look = (): void => {
         if (page.__levels !== seen) return;
         const el = page.document.querySelector("#companion .presence");
-        seen.push({ state: el.dataset["state"] ?? "", level: Number(el.style.getPropertyValue("--p-level")), at: page.performance.now() });
+        seen.push({ state: el.dataset["state"] ?? "", level: Number(el.style.getPropertyValue("--p-level")) });
         page.requestAnimationFrame(look);
       };
       look();
@@ -75,22 +75,12 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
     const clip = pcmToBase64(toneBurst(16_000, 900, 1_400, amp));
     await main.evaluate(([b64]) => (globalThis as unknown as Page).__e2eMic.play(b64!, 16_000), [clip] as const);
     await resting();
-    return main.evaluate(() => {
-      const page = globalThis as unknown as Page;
-      return [...page.__levels, { state: "", level: 0, at: page.performance.now() }];
-    });
+    return main.evaluate(() => (globalThis as unknown as Page).__levels);
   };
   const peak = (seen: Page["__levels"]): number => Math.max(...seen.filter((s) => s.state === "listening").map((s) => s.level));
 
-  const drawnAllAlong = (seen: Page["__levels"]): boolean => seen.every((s, i) => i === 0 || s.at - seen[i - 1]!.at < 200);
-  const drawnPeak = async (amp: number): Promise<number> => {
-    let seen = await speak(amp);
-    for (let again = 0; again < 3 && !drawnAllAlong(seen); again++) seen = await speak(amp);
-    return peak(seen);
-  };
-
-  const quiet = await drawnPeak(1_500);
-  const loud = await drawnPeak(9_000);
+  const quiet = peak(await speak(1_500));
+  const loud = peak(await speak(9_000));
   expect(quiet).toBeGreaterThan(0.2);
   expect(loud).toBeGreaterThan(quiet + 0.2);
 }, T);

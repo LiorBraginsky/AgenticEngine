@@ -1,4 +1,4 @@
-import { listensWith, voiceMode } from "@agentic/contracts";
+import { hearsAtLast, voiceMode } from "@agentic/contracts";
 import { formatAccelerator } from "../../hotkeys/accelerator.js";
 import { h, setting, yesNo } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
@@ -21,7 +21,7 @@ export function readyToTalk(s: Screen): boolean {
 function spoken(s: Screen): string {
   const mode = voiceMode(s.voice);
   if (mode === "easy" || (mode === "cloud" && s.voice.cloud?.hear !== undefined)) return ANY;
-  const languages = tableLanguages(s.voice).filter((l) => modelOf(s, listensWith(s.voice, l))?.languages.includes(l) !== false);
+  const languages = tableLanguages(s.voice).filter((l) => modelOf(s, hearsAtLast(s.voice, l))?.languages.includes(l) !== false);
   return languages.length === 0 ? "" : `Speak ${listed(languages.map(languageName), "or")}.${languages.length > 1 ? " Switch whenever you like." : ""}`;
 }
 

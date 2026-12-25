@@ -59,6 +59,11 @@ export function hearsFirst(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">):
   return ranked.reduce((best, next) => (next.known > best.known ? next : best)).id;
 }
 
+export function hearsAtLast(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">, lang: VoiceLanguage): string {
+  const own = listensWith(voice, lang);
+  return modelKnows(own, lang) ? own : hearsFirst(voice);
+}
+
 export function voiceMode(voice: VoiceChoices): VoiceMode {
   if (voice.mode !== undefined) return voice.mode;
   const all = (pick: (l: VoiceLanguage) => string): boolean => addedLanguages(voice).every((l) => (voice.tts.languages[l] ?? voice.tts.default) === pick(l));

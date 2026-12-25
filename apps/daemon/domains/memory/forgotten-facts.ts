@@ -45,6 +45,7 @@ export class ForgottenFacts {
 
   private eraseEventTexts(texts: readonly string[]): void {
     const keys = new Set(texts.map(matchKey));
+    for (const live of this.db.query("SELECT fact FROM distilled_facts").all() as { fact: string }[]) keys.delete(matchKey(live.fact));
     const events = this.db.query("SELECT id, fact_text FROM memory_action_events WHERE fact_text NOT IN ('', ?)").all(REDACTION_MARKER) as { id: string; fact_text: string }[];
     const erase = this.db.query("UPDATE memory_action_events SET fact_text = ? WHERE id = ?");
     for (const e of events) if (keys.has(matchKey(e.fact_text))) erase.run(REDACTION_MARKER, e.id);
@@ -61,7 +62,8 @@ export class ForgottenFacts {
     this.db.transaction(() => {
       const old = this.db.query("SELECT * FROM forgotten_facts").all() as OldRow[];
       for (const row of old) this.insert(row.normalized_text, row.canonical, row.created_at);
-      this.eraseEventTexts(old.map((row) => row.normalized_text));
+      const earlier = this.db.query("DELETE FROM replaced_facts WHERE fact_id NOT IN (SELECT id FROM distilled_facts) RETURNING replaced_text").all() as { replaced_text: string }[];
+      this.eraseEventTexts([...old.map((row) => row.normalized_text), ...earlier.map((row) => row.replaced_text)]);
       this.db.query("UPDATE memory_action_events SET fact_text = ? WHERE action = 'forget' AND fact_text <> ''").run(REDACTION_MARKER);
       this.db.exec("DROP TABLE forgotten_facts;");
     })();
@@ -76,7 +78,8 @@ function fingerprint(text: string, canonical: string | null | undefined): Finger
 }
 
 function matchKey(text: string): string {
-  return dedupConnectorKey(text) || normalizeFactText(text);
+  const once = normalizeFactText(text);
+  return once === text ? dedupConnectorKey(once) || once : matchKey(once);
 }
 
 function hash(key: string): string {

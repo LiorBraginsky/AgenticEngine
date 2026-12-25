@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -87,7 +88,7 @@ test("said in the conversation, in force at once, undone with the button, and no
   expect(await turn("hello again")).toBe("rules seen: none");
   const db = new Database(join(dataDir, "memory.sqlite"), { readonly: true });
   try {
-    expect(db.query("SELECT text_print FROM forgotten_fingerprints").all()).toStrictEqual([{ text_print: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    expect(db.query("SELECT text_print FROM forgotten_fingerprints").all()).toStrictEqual([{ text_print: createHash("sha256").update("always include prices when you compare apps").digest("hex") }]);
   } finally {
     db.close();
   }

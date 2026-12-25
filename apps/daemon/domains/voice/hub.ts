@@ -71,7 +71,7 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
-  private readonly spokenLinks = new Set<string>();
+  private readonly spokenLinks = new Map<string, boolean>();
   private readonly sockets = new Map<object, VoiceSocket>();
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
@@ -183,11 +183,15 @@ export class VoiceHub {
     return this.spokenLinks.has(clientSessionId);
   }
 
-  private noteSpoken(clientSessionId: string): void {
+  heardAway(clientSessionId: string): boolean {
+    return this.spokenLinks.get(clientSessionId) ?? [...this.sessions.values()].some((s) => s.gate.awayUnlinked);
+  }
+
+  private noteSpoken(clientSessionId: string, away: boolean): void {
     this.spokenLinks.delete(clientSessionId);
-    this.spokenLinks.add(clientSessionId);
+    this.spokenLinks.set(clientSessionId, away);
     if (this.spokenLinks.size > SPOKEN_LINKS_MAX) {
-      const oldest = this.spokenLinks.values().next().value;
+      const oldest = this.spokenLinks.keys().next().value;
       if (oldest !== undefined) this.spokenLinks.delete(oldest);
     }
   }
@@ -236,7 +240,7 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
-      onLinked: (id) => this.noteSpoken(id),
+      onLinked: (id, away) => this.noteSpoken(id, away),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);
@@ -260,7 +264,7 @@ export class VoiceHub {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
       const local = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd, this.opts.absent ? { absent: this.opts.absent } : {});
-      const worker = this.opts.cloud ? new CloudVoiceWorker(local, this.opts.cloud, () => this.loadConfig()) : local;
+      const worker: VoiceWorker = this.opts.cloud ? new CloudVoiceWorker(local, this.opts.cloud, () => this.loadConfig()) : local;
       this.worker = worker;
       this.forgetVoices((f) => !f.trying);
       worker.onEvent((ev) => {
@@ -268,7 +272,9 @@ export class VoiceHub {
         if (ev.ev === "warning") {
           console.error("[voice] worker warning:", ev.message);
           this.opts.trace?.record({ kind: "voice-warning", message: ev.message });
-          if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, ...(ev.label ? { label: ev.label } : {}), fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
+          const away = ev.lang ? this.fallbacks.get(ev.lang) : undefined;
+          if (away && away.model === worker.speaksWith?.() && ev.model !== away.model) away.fallback = ev.fallback ?? null;
+          else if (ev.lang && ev.model) this.fallbacks.set(ev.lang, { model: ev.model, ...(ev.label ? { label: ev.label } : {}), fallback: ev.fallback ?? null, why: ev.why ?? "error", during: ev.during ?? "loading", trying: this.isTrying(ev.model) });
           if (ev.model) this.loaded.delete(ev.model);
         } else if (ev.ev === "loaded") {
           this.loaded.add(ev.model);

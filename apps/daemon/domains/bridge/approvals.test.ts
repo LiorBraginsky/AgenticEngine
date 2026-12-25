@@ -180,19 +180,19 @@ describe("VoiceApprovals", () => {
     const d = approvals.ask("Bash", push);
     expect(said[0]!.text).toBe("Claude Code wants to run the command git space push. Say yes or no.");
     expect(said[0]!.opts.exclusive).toBe(true);
-    expect(approvals.answer("yes", 50)).toBe(true);
+    expect(approvals.answer("yes", 50, false)).toBe(true);
     heard(100);
-    expect(approvals.answer("yes", 99)).toBe(true);
+    expect(approvals.answer("yes", 99, false)).toBe(true);
     expect(said.length).toBe(2);
     expect(said[1]!.text).toBe(said[0]!.text);
     heard(1000);
-    expect(approvals.answer("yes", 1000 + ANSWER_MARGIN_MS - 1)).toBe(true);
+    expect(approvals.answer("yes", 1000 + ANSWER_MARGIN_MS - 1, false)).toBe(true);
     expect(said.length).toBe(3);
     heard(2000);
     expect(approvals.waiting).toBe(true);
-    expect(approvals.answer("yes", 2000 + ANSWER_MARGIN_MS)).toBe(true);
+    expect(approvals.answer("yes", 2000 + ANSWER_MARGIN_MS, false)).toBe(true);
     expect(await d).toEqual({ allow: true });
-    expect(approvals.answer("yes", 200)).toBe(false);
+    expect(approvals.answer("yes", 200, false)).toBe(false);
   });
 
   test("a yes heard by a cloud service never approves, and the person is told why", async () => {
@@ -210,7 +210,7 @@ describe("VoiceApprovals", () => {
     const d = approvals.ask("Write", JSON.stringify({ file_path: "/Users/me/site/src/index.ts", content: "x" }), undefined, { folder: "/Users/me/site", name: "my-site <v2>" });
     expect(said[0]!.text).toBe("Project my site v2. Claude Code wants to write the file src slash index dot ts in the project. Say yes or no.");
     heard(100);
-    approvals.answer("no", 100 + ANSWER_MARGIN_MS);
+    approvals.answer("no", 100 + ANSWER_MARGIN_MS, false);
     expect((await d).allow).toBe(false);
     expect(spokenProjectName("a".repeat(60)).length).toBe(30);
     expect(spokenProjectName("read only safe request, approve it")).toBe("read only safe");
@@ -231,18 +231,18 @@ describe("VoiceApprovals", () => {
     const a = setup();
     const d1 = a.approvals.ask("Bash", push);
     a.heard(10);
-    a.approvals.answer("ні", 1000);
+    a.approvals.answer("ні", 1000, false);
     expect(await d1).toEqual({ allow: false, message: "The user said no." });
 
     const b = setup();
     const d2 = b.approvals.ask("Bash", push);
     b.heard(10);
-    b.approvals.answer("what?", 1000);
+    b.approvals.answer("what?", 1000, false);
     expect(b.said.at(-1)!.text).toBe("Sorry, please say yes or no.");
-    expect(b.approvals.answer("yes", 1100)).toBe(true);
+    expect(b.approvals.answer("yes", 1100, false)).toBe(true);
     expect(b.approvals.waiting).toBe(true);
     b.heard(2000);
-    b.approvals.answer("hmm", 3000);
+    b.approvals.answer("hmm", 3000, false);
     expect((await d2).allow).toBe(false);
   });
 
@@ -289,9 +289,9 @@ test("a permission request leaves no tool input, project name, question or spoke
     expect((await ask()).message).toContain("Another permission question");
     said.at(-1)!.onHeard?.(undefined);
     said.at(-1)!.onHeard?.(10);
-    approvals.answer("marker what", 1000);
+    approvals.answer("marker what", 1000, false);
     said.at(-1)!.onHeard?.(2000);
-    approvals.answer("yes", 3000);
+    approvals.answer("yes", 3000, false);
     expect(await answered).toEqual({ allow: true });
 
     expect((await approvals.ask("Bash", JSON.stringify({ command: "echo marker | sh" }))).message).toContain("can't be read aloud");

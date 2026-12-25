@@ -7,6 +7,7 @@ import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEn
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
+import type { CloudVoice } from "./cloud-worker.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 class FakeWorker implements VoiceWorker {
@@ -1431,7 +1432,7 @@ describe("VoiceHub in Cloud", () => {
   function cloudHub(speak: () => Promise<void>) {
     const worker = new FakeWorker();
     const answers: boolean[] = [];
-    const cloud = {
+    const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
       speaking: () => ({ id: "speech:x", label: "Ex", speak }),
     };
@@ -1444,13 +1445,16 @@ describe("VoiceHub in Cloud", () => {
       while (!ok() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
       expect(ok()).toBe(true);
     };
-    const say = async () => {
-      const turns = () => sent.filter((m) => m.type === "user_turn");
+    const turns = () => sent.filter((m) => m.type === "user_turn");
+    const hear = async () => {
       const before = turns().length;
-      const done = sent.filter((m) => m.type === "speak_done").length;
       hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
       hub.message(ws, new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
       await until(() => turns().length > before);
+    };
+    const say = async () => {
+      const done = sent.filter((m) => m.type === "speak_done").length;
+      await hear();
       const spoken = worker.ttsTexts.length;
       hub.message(ws, JSON.stringify({ type: "speak", turn_id: (turns().at(-1) as { turn_id: string }).turn_id, text: "Hello there." }));
       await until(() => worker.ttsTexts.length > spoken);
@@ -1463,7 +1467,7 @@ describe("VoiceHub in Cloud", () => {
       await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
     };
     const stop = () => (hub.close(ws), hub.stop());
-    return { hub, worker, sent, answers, start, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+    return { hub, ws, cloud, worker, sent, answers, start, hear, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
   }
 
   test("a cloud voice that still fails after Try again is reported again, and what a service heard is marked as heard away", async () => {
@@ -1479,6 +1483,42 @@ describe("VoiceHub in Cloud", () => {
       await t.say();
       expect(t.told()).toBe(2);
       expect(t.answers).toEqual([true, true, true]);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+
+  test("local listening is not marked as heard away; the brain learns which turns were, also when the link is missing", async () => {
+    const t = cloudHub(() => Promise.resolve());
+    const last = () => (t.sent.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+    const link = (id: string) => t.hub.message(t.ws, JSON.stringify({ type: "turn_link", turn_id: last(), client_session_id: id }));
+    try {
+      await t.start();
+      await t.hear();
+      expect(t.hub.heardAway("nobody-linked-it")).toBe(true);
+      link("c-away");
+      expect(t.hub.heardAway("c-away")).toBe(true);
+      expect(t.hub.heardAway("typed")).toBe(false);
+      t.cloud.hearing = () => undefined;
+      await t.hear();
+      link("c-here");
+      expect(t.hub.heardAway("c-here")).toBe(false);
+      expect(t.hub.heardAway("c-away")).toBe(true);
+      expect(t.answers).toEqual([true, false]);
+    } finally {
+      t.stop();
+    }
+  });
+
+  test("when the local stand-in fails too, the cloud voice stays reported with the voice that speaks now", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = cloudHub(() => Promise.reject(new Error("down")));
+    try {
+      await t.start();
+      await t.say();
+      t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: DEFAULT_VOICE_SETTINGS.tts.en ?? "", lang: "en", fallback: "macos-say", during: "speaking" });
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "en", model: "speech:x", fallback: "macos-say" }]);
     } finally {
       t.stop();
       error.mockRestore();
@@ -1716,7 +1756,7 @@ test("ending by voice + real VoiceApprovals: a permission question that cuts the
     await flush();
     expect(approvals.waiting).toBe(true);
     expect(out.some((m) => m.type === "voice_end")).toBe(false);
-    expect(approvals.answer("yes", Date.now() + 1_000)).toBe(true);
+    expect(approvals.answer("yes", Date.now() + 1_000, false)).toBe(true);
     expect(await decision).toEqual({ allow: true });
   } finally {
     approvals.cancel();

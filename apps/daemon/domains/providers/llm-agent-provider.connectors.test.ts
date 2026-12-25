@@ -304,3 +304,29 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
   expect(runs).toBe(1);
 });
+
+test("a yes heard by a cloud service does not run the waiting call, and the model is told to ask for the button", async () => {
+  let runs = 0;
+  const gate: ApprovalGatePort = {
+    pending: new PendingApprovals(),
+    run: async () => {
+      runs++;
+      return { ok: true, result: { content: [] } };
+    },
+  };
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const connectors: ConnectorToolPort = {
+    hasEnabledConnectors: () => false,
+    listTools: async () => [],
+    callTool: async () => ({ content: [] }),
+    readResource: async (_id, uri) => ({ contents: [{ uri, text: "" }] }),
+    approvals: gate,
+  };
+  const { client, requests } = scriptedModel([[TEXT("Sent."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: connectors });
+  await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", input: async () => "voice", heardAway: () => true });
+  expect(runs).toBe(0);
+  expect(gate.pending.forThread("th").map((x) => x.id)).toEqual([approval.id]);
+  expect(requests[0]?.system).toContain("ask them to press a button on the card");
+});

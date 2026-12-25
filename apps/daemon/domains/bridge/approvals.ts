@@ -195,7 +195,7 @@ export class VoiceApprovals {
     });
   }
 
-  answer(text: string, startedAt: number, heardAway = false): boolean {
+  answer(text: string, startedAt: number, heardAway: boolean): boolean {
     const p = this.pending;
     if (!p) return false;
     if (p.armedAt === undefined) return true;

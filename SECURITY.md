@@ -20,7 +20,7 @@ Please report it privately through GitHub's private vulnerability reporting on t
   packaged app reads them from nowhere else. A dev daemon (`AGENTIC_ENV=dev`) also accepts a key
   from the environment or `.env`. Daemon log lines pass through a redactor before they are written.
   Limits of the redactor: it does not catch a secret that its sender splits, encodes or re-cases,
-  and it does not cover `console.dir` and `console.table`. Voice in Cloud sends what the microphone hears as speech, or everything Engine says aloud, to the service chosen in Settings, over https only (http on this Mac), without following redirects. A spoken yes heard by such a service never approves a request. The key of a custom service is bound to its address; one at 127.0.0.1 or [::1] gets none.
+  and it does not cover `console.dir` and `console.table`. Voice in Cloud sends what the microphone hears as speech, or everything Engine says aloud, to the service chosen in Settings, over https only (http on this Mac), without following redirects. Words heard by such a service never approve a permission request or card. The key of a custom service is bound to its address; one at 127.0.0.1 or [::1] gets none.
 - External agents (Claude Code bridge and workers) are off unless the daemon starts with
   `AGENTIC_EXTERNAL_AGENTS=1`. Off, they register nothing. On, their `/bridge` socket needs the
   token and refuses any Origin.

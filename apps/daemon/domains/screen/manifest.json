@@ -1,0 +1,6 @@
+{
+  "id": "screen",
+  "kind": "feature",
+  "summary": "Reads the window in front when asked and frames the part Engine talks about.",
+  "uses": ["models", "providers"]
+}

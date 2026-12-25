@@ -25,6 +25,7 @@ import {
   type MemoryActionResult,
   type MemoryActionTurnContext,
 } from "../memory/index.js";
+import { ReadAhead } from "./read-ahead.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
@@ -358,8 +359,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
-      if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
+      const asked = spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content;
+      const ahead = new ReadAhead(await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
+      const convo: ModelMessage[] = [...conversation.map((m) => ({ role: m.role, content: m.content })), ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
@@ -404,6 +406,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         return "changed";
       };
 
+      const onlyReads = (name: string): boolean => name === "memory_search" || enginePort?.onlyReads?.(name) === true;
       const tapText = hooks?.onReplyText;
       if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
@@ -448,6 +451,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const settled = await settleHeld();
           if (settled === "taken back") {
             tapText?.({ type: "done" });
@@ -474,7 +478,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             continue;
           }
 
-          if (res.toolCalls.some((tu) => tu.name !== "memory_search") && !(await kept())) {
+          if (!res.toolCalls.every((tu) => onlyReads(tu.name)) && !(await kept())) {
             tapText?.({ type: "done" });
             return takenBack();
           }
@@ -540,6 +544,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();
 
+      replyText = enginePort?.finishReply?.(replyText, engineTurn) ?? replyText;
       const marked = takeMemoryMarks(replyText, facts.length);
       const ordinalMap = state?.memoryActionSlice?.ordinalMap;
       const recalled = (marked.used ? markedOrdinals(replyText, facts.length) : []).flatMap((n) => {

@@ -24,6 +24,7 @@ reused, so gaps in the sequence are expected.
 | [0026](0026-tasks-saved-steps-policy-permissions.md) | Tasks are saved steps, one policy function and permissions that do not expire | proposed |
 | [0027](0027-commands-run-in-a-sandbox.md) | A task's commands run in the allowed folder, inside a sandbox | proposed |
 | [0028](0028-period-records-switches-and-rules.md) | Period records, two background switches, and rules as a plain file | proposed |
+| [0029](0029-seeing-the-screen-and-controlling-the-mac.md) | Seeing the screen and controlling the Mac: two separate parts, text instead of pictures, one yes per piece of work | proposed |
 
 New ADRs copy the front matter and sections of the latest one. Product decisions are the owner's; an
 agent may draft an ADR as `proposed`, never mark it `accepted` itself.

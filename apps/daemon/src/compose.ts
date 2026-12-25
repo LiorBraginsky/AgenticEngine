@@ -7,10 +7,11 @@ import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
+import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, type VoiceMoment, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
+import { createScreen, type Screen } from "../domains/screen/index.js";
 import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -153,6 +154,15 @@ export function startDaemon(
     proactivity,
     openSandbox: () => openSandbox({ dataDir, enginePort: boundPort }),
   });
+  const screen: Screen | undefined = createScreen({
+    helper: env["AGENTIC_SCREEN_HELPER"],
+    appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
+    spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
+  });
+  const voiceMoment = (moment: VoiceMoment): void => {
+    if (moment === "began") return screen?.speechBegan();
+    if (moment === "over") screen?.conversationOver();
+  };
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
@@ -160,6 +170,7 @@ export function startDaemon(
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
     ...(tasks ? [tasks.tools] : []),
+    ...(screen ? [screen.tools] : []),
     ritualTools,
     ruleTool,
   ];
@@ -170,8 +181,11 @@ export function startDaemon(
       enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
       Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
     returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
+    onlyReads: (name) => enginePlanes().some((p) => p.onlyReads?.(name) === true),
+    readAhead: (turn) => screen?.tools.readAhead?.(turn) ?? Promise.resolve(undefined),
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
+    finishReply: (text, turn) => enginePlanes().reduce((t, p) => p.finishReply?.(t, turn) ?? t, text),
   };
   const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
@@ -202,6 +216,7 @@ export function startDaemon(
 
   const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
+  screen?.dress(settingsStore.get().appearance);
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };
   let appliedSettings = settingsStore.get();
@@ -268,6 +283,8 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    onMoment: voiceMoment,
+    ...(screen ? { cues: screen.cues } : {}),
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
     settings: () => {
@@ -301,6 +318,7 @@ export function startDaemon(
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
+    screen?.dress(next.appearance);
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
@@ -371,6 +389,7 @@ export function startDaemon(
       trace,
       providerModel,
       conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
+      conversationOver: () => voiceMoment("over"),
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),
@@ -406,6 +425,7 @@ export function startDaemon(
     external?.stop();
     speakFirst.stop();
     voiceHub.stop();
+    screen?.stop();
     modelServer.stop();
     const downloadsDone = voiceModels.close();
     replyTap.clear();

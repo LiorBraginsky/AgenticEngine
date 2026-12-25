@@ -46,7 +46,7 @@ function initializeReply(id: number) {
     id,
     result: {
       protocolVersion: "2026-01-26",
-      hostInfo: { name: "AgenticEngine", version: "0.1.0" },
+      hostInfo: { name: "Engine", version: "0.1.0" },
       hostCapabilities: { openLinks: {}, serverTools: {} },
       hostContext: { theme: "dark", displayMode: "inline" },
     },

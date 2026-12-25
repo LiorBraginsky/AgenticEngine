@@ -14,7 +14,7 @@
 # # Archives, not git: a Mac without Apple's developer tools has no git. ukrainian-word-stress asks for this one through git.
 # override-dependencies = ["ukrainian-accentor @ https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz"]
 # ///
-"""Local voice worker: ears and mouth for the AgenticEngine daemon. No brain, no turn-taking.
+"""Local voice worker: ears and mouth for the Engine daemon. No brain, no turn-taking.
 
 The Bun daemon spawns it as `uv run --script packages/voice-worker/voice_worker.py [--fake]` and
 talks one JSON object per line over stdin/stdout (spec: orchestration/docs/specs/voice-in-app-v1.md,
@@ -1280,7 +1280,7 @@ def quiet_libraries() -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="AgenticEngine local voice worker (JSON lines on stdin/stdout)")
+    ap = argparse.ArgumentParser(description="Engine local voice worker (JSON lines on stdin/stdout)")
     ap.add_argument("--fake", action="store_true", help="deterministic stdlib-only models for tests")
     ap.add_argument("--prepare", nargs="*", metavar="VOICE", help="download the libraries and these voices' text data, then exit")
     ap.add_argument("--check", nargs="*", metavar="VOICE", help="exit 0 when --prepare has nothing left to download")

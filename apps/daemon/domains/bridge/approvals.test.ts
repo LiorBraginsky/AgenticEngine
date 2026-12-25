@@ -3,7 +3,7 @@ import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnnounceOptions } from "../voice/index.js";
-import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, describeRequest, quietWhileAsking, speakCommand, spokenProjectName, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
+import { ANSWER_MARGIN_MS, ApprovalHost, approveServerArgs, CLOUD_ANSWER, describeRequest, quietWhileAsking, speakCommand, spokenProjectName, parseYesNo, VoiceApprovals, writeApproveMcpConfig, type Decision } from "./approvals.js";
 import { APPROVE_SECRET_ENV, APPROVE_SERVER_FLAG, APPROVE_SOCKET_ENV, ApproveServer, socketAsk } from "./approve-server.js";
 
 function captureOutput(): { text(): string; restore(): void } {
@@ -193,6 +193,16 @@ describe("VoiceApprovals", () => {
     expect(approvals.answer("yes", 2000 + ANSWER_MARGIN_MS)).toBe(true);
     expect(await d).toEqual({ allow: true });
     expect(approvals.answer("yes", 200)).toBe(false);
+  });
+
+  test("a yes heard by a cloud service never approves, and the person is told why", async () => {
+    const { approvals, said, heard } = setup();
+    const d = approvals.ask("Bash", push);
+    heard(100);
+    expect(approvals.answer("yes", 100 + ANSWER_MARGIN_MS, true)).toBe(true);
+    expect(await d).toMatchObject({ allow: false });
+    expect(said.at(-1)!.text).toBe(CLOUD_ANSWER);
+    expect(approvals.waiting).toBe(false);
   });
 
   test("with several projects the question names the project, and paths are said relative to its folder", async () => {

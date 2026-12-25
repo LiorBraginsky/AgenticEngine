@@ -289,7 +289,8 @@ export class VoiceHub {
 
   voiceHealth(): { fallbacks: VoiceFallbackView[]; loaded: string[] } {
     const { tts } = this.voiceSettings();
-    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => ([tts[lang as SpokenLang], this.opts.cloud?.speaking()?.id].includes(f.model) ? [{ lang, ...f }] : []));
+    const away = this.opts.cloud?.speaking()?.id;
+    const fallbacks = [...this.fallbacks].flatMap(([lang, f]) => ((away ?? tts[lang as SpokenLang]) === f.model ? [{ lang, ...f }] : []));
     return { fallbacks, loaded: [...this.loaded] };
   }
 
@@ -309,6 +310,7 @@ export class VoiceHub {
   retryCloud(): void {
     this.worker?.retryCloud?.();
     const id = this.worker?.speaksWith?.();
+    if (id) this.toldFallbacks.delete(id);
     for (const [lang, f] of [...this.fallbacks]) if (f.model === id) this.fallbacks.delete(lang);
   }
 

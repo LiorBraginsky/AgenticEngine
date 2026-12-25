@@ -47,7 +47,7 @@ export interface VoiceSessionDeps {
 export interface BridgeLink {
   readonly connected: boolean;
   readonly unavailableReason?: string | undefined;
-  consumeAnswer?(text: string, startedAt: number): boolean;
+  consumeAnswer?(text: string, startedAt: number, heardAway: boolean): boolean;
   questionWaiting?(): boolean;
   forward(text: string): boolean;
 }
@@ -317,7 +317,7 @@ export class VoiceSession {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
-          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
+          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt, worker.sendsAudioAway === true) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);
           if (this.target === "claude_code") {

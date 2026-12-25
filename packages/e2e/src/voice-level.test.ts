@@ -36,7 +36,7 @@ interface Page {
   requestAnimationFrame(cb: () => void): void;
 }
 
-test("the orb moves with the voice in the mic: more for a louder one, and rests when it stops", async () => {
+for (const round of [1, 2, 3, 4, 5]) test(`the orb moves with the voice in the mic ${round}`, async () => {
   engine = await Engine.start({
     llmProvider: "llm",
     initScripts: [micShim()],
@@ -83,14 +83,23 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
   const peak = (seen: Page["__levels"]): number => Math.max(...seen.filter((s) => s.state === "listening").map((s) => s.level));
 
   const drawnAllAlong = (seen: Page["__levels"]): boolean => seen.every((s, i) => i === 0 || s.at - seen[i - 1]!.at < 200);
+  const frames = `new Promise((r) => { const t0 = performance.now(); let last = t0, n = 0, gap = 0; const f = () => { const t = performance.now(); n++; gap = Math.max(gap, t - last); last = t; t - t0 > 2000 ? r(Math.round(n / 2) + "fps gap " + Math.round(gap)) : requestAnimationFrame(f); }; requestAnimationFrame(f); })`;
+  const lag = `new Promise((r) => { const t0 = performance.now(); let last = t0, gap = 0; const h = setInterval(() => { const t = performance.now(); gap = Math.max(gap, t - last); last = t; if (t - t0 > 2000) { clearInterval(h); r("timer gap " + Math.round(gap)); } }, 10); })`;
+  await resting();
+  console.log("DIAG", round, e.context.browser()!.version(), "main", await main.evaluate(frames), await main.evaluate(lag), "widget", await e.context.pages()[0]!.evaluate(frames));
+  const said: string[] = [];
   const drawnPeak = async (amp: number): Promise<number> => {
     let seen = await speak(amp);
     for (let again = 0; again < 3 && !drawnAllAlong(seen); again++) seen = await speak(amp);
+    said.push(`${amp}: ${seen.length} frames, gaps ${seen.slice(1).map((x, i) => Math.round(x.at - seen[i]!.at)).sort((a, b) => b - a).slice(0, 4).join("/")}, states ${[...new Set(seen.map((x) => x.state))].join()}, levels ${seen.filter((x) => x.level > 0).slice(0, 5).map((x) => x.level).join("/")}`);
     return peak(seen);
   };
 
   const quiet = await drawnPeak(1_500);
   const loud = await drawnPeak(9_000);
+  console.log("DIAG", round, "peaks", quiet, loud, said.join(" | "));
+  await main.bringToFront();
+  console.log("DIAG", round, "after front: main", await main.evaluate(frames));
   expect(quiet).toBeGreaterThan(0.2);
   expect(loud).toBeGreaterThan(quiet + 0.2);
 }, T);

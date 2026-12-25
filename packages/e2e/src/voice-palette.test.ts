@@ -146,7 +146,7 @@ interface Pose { at: number; values: number[] }
 const posesTo = (calls: Engine["calls"], event: string): Pose[] =>
   calls.filter((c) => c.args["event"] === event).flatMap((c) => (c.args["payload"] as { pose?: Pose }).pose ?? []);
 
-test("the window has the palette's glass only at the palette's size and place, and the orb goes on from the same frame both ways", async () => {
+for (const round of [1, 2, 3, 4]) test(`${round} the window has the palette's glass only at the palette's size and place, and the orb goes on from the same frame both ways`, async () => {
   const { e, main } = await talking();
   const orbShownIn = (): Promise<{ companion: boolean; palette: boolean }> => main.evaluate(() => {
     const doc = (globalThis as unknown as { document: { querySelector(s: string): { checkVisibility(): boolean } } }).document;
@@ -169,6 +169,9 @@ test("the window has the palette's glass only at the palette's size and place, a
   watching = false;
   expect(mainWindowSteps(e.calls.slice(mark)).slice(0, 3)).toEqual(["bare true", "set_size", "set_position"]);
   const [back] = posesTo(e.calls.slice(mark), "orb-pose");
+  const seenThen = e.calls.slice(mark).map((c) => String(c.args["event"] ?? c.cmd.split("|").at(-1)));
+  await new Promise((r) => setTimeout(r, 3000));
+  console.log("DIAG palette", back !== undefined, "then", seenThen.join(","), "|| 3 s later", e.calls.slice(mark).map((c) => String(c.args["event"] ?? c.cmd.split("|").at(-1))).join(","));
   const motionTime = (p: Pose | undefined): number => p?.values[1] ?? Number.NaN;
   expect(motionTime(back)).toBeGreaterThan(motionTime(there));
   expect(motionTime(back) - motionTime(there)).toBeLessThan((back!.at - there!.at) / 1_000 + 0.1);

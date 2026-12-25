@@ -38,7 +38,7 @@ export interface VoiceModeSettings {
   cloud?: CloudVoice | undefined;
 }
 
-interface VoiceChoices extends VoiceModeSettings {
+export interface VoiceChoices extends VoiceModeSettings {
   stt: string;
   tts: { default: string; languages: Partial<Record<VoiceLanguage, string>> };
 }

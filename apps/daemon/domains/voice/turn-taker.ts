@@ -481,7 +481,7 @@ export class TurnTaker {
     const close = sec(end - from) >= TURN.CAPTION_WINDOW_S;
     const to = close ? this.quietFrameEnd(from, end) : end;
     this.track(
-      this.worker.stt(this.audio.slice(from, to), this.prior()).then(
+      this.worker.stt(this.audio.slice(from, to), this.prior(), { caption: true }).then(
         (r) => {
           this.interimBusy = false;
           if (gen !== this.gen || this.disposed || this.utterance !== utterance || !this.inSpeech) return;

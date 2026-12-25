@@ -351,7 +351,7 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(this.timeline.plain(opening), this.timeline.plain(next), [...this.langs, ...this.added]), this.timeline.settle), unsubscribe: () => undefined, dead: false };
+    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(this.timeline.plain(opening), this.timeline.plain(next), [...this.langs, ...this.added]), (raw) => this.timeline.settle(raw, clientSessionId)), unsubscribe: () => undefined, dead: false };
     this.link = link;
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }

@@ -11,6 +11,8 @@ test("a mark names one block or several parts of one block, and never reaches th
   });
   expect(take("Press Send {s12}.")).toEqual({ text: "Press Send.", blocks: [[12]] });
   expect(take("Look here.{s12} Then wait.")).toEqual({ text: "Look here. Then wait.", blocks: [[12]] });
+  expect(take("Press {s1}, {s2} and {s3}.").text).toBe("Press, and.");
+  expect(take("Here. {12, 13} Two.")).toEqual({ text: "Here. Two.", blocks: [[12, 13]] });
   expect(take("{s99} Nothing.")).toEqual({ text: "Nothing.", blocks: [[99]] });
 });
 
@@ -20,7 +22,7 @@ test("only the space around a mark changes: lists and code keep their shape", ()
 });
 
 const BROKEN = [
-  ...["{s12}", "{{s12}}", "{ s12 }", "{s12", "{s12)", "{S12}", "{#s12}", "{12}", "{id: s12}", '{"s12"}', "{s12.}", "**{s12}**", "`{s12}`", "*[s12]*"],
+  ...["{s12}", "{{s12}}", "{ s12 }", "{s12", "{s12)", "{S12}", "{#s12}", "{id: s12}", '{"s12"}', "{s12.}", "**{s12}**", "`{s12}`", "*[s12]*"],
   ...["⟦s12⟧", "⟦s12⟩", "⟦s12〛", "⟦s12]", "⟦s12>", "⟦s12⟦", "⟦s12", "⟪s12⟫", "【s12】", "《s12》", "「s12」", "[s12]", "(s12)", "<s12>"],
 ];
 
@@ -32,7 +34,7 @@ test("a mark written wrong still frames its block and is hidden", () => {
 
 const PLAIN = [
   ...["Two  spaces , here", "You like tea ⟦2⟧", "", "The set {a, b} and arr[0]", "Files (s and m) are here", "Use [strong] words", "Amazon S3 is storage", "Press {", "12} ok"],
-  ...["def f(s1, s2):\n    if len(s1) != len(s2):\n        return False", "arr[s1] = 3", "[s1 + s2]", "Galaxy (s24) phone", "Bucket [s30] is", "Series [s01e02]", "s99 is a train.", "It costs {70} now"],
+  ...["def f(s1, s2):\n    if len(s1) != len(s2):\n        return False", "arr[s1] = 3", "[s1 + s2]", "Galaxy (s24) phone", "Bucket [s30] is", "Series [s01e02]", "s99 is a train.", "x^{2} + y^{12} and 10^{3}", "a{2,3}", "Set {1, 2, 3} has", "{Item 12}", "{a:1}", "It costs {70} now"],
 ];
 
 test("text that only looks like a mark stays as it is", () => {

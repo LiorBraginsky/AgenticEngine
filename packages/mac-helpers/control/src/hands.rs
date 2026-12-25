@@ -501,6 +501,9 @@ impl Hands {
         }
         let pid = held.sight.front.pid;
         self.touches(&held);
+        if !EDITABLE.contains(&held.element.kind().role.as_str()) && held.element.get("AXHighestEditableAncestor").is_none() {
+            return failed("not_a_field", "Nothing was typed. This is not a field that takes text: take the id of a text field.");
+        }
         self.focus(&held)?;
         if replace {
             input::select_all(pid);

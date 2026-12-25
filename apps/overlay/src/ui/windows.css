@@ -9,7 +9,7 @@
 }
 
 :root[data-tinted~="windows"] :is(.us-tip, .st-toast, .ob-menu),
-:root[data-tinted~="palette"] .pl-actions {
+:root[data-tinted~="palette"] :is(.pl-actions, .ms-menu) {
   background: linear-gradient(var(--ds-group), var(--ds-group)), var(--ds-win);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

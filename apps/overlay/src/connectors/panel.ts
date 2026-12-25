@@ -136,15 +136,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let listSeq = 0;
   let rowSeq = 0;
   let saving = 0;
+  let unsaved = false;
   let saves: Promise<void> = Promise.resolve();
-  const later = heldDraw(() => saving > 0 || hasOpenList(list), drawAll);
-  async function reload(): Promise<boolean> {
+  const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
+  async function reload(keepRows = false): Promise<boolean> {
     const seq = ++listSeq;
     const rowsThen = rowSeq;
     const r = await listConnectors(api);
     const superseded = seq !== listSeq;
     if (superseded) return true;
-    if (r.kind === "ok" && rowsThen !== rowSeq) return reload();
+    if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
+    if (r.kind !== "ok" && keepRows) return false;
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
@@ -172,16 +174,22 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   }
 
   function save(c: ConnectorView, patch: ConnectorPatch): void {
+    if (saving === 0) unsaved = false;
     saving++;
-    const mine = saves.then(() => patchConnector(c, patch)).finally(() => { later.release(); });
+    const mine = saves.then(() => patchConnector(c, patch)).finally(() => {
+      later.release();
+      if (saving === 0 && unsaved) background(reload(true), "connectors/panel");
+    });
     saves = mine.catch(() => undefined);
     background(mine, "connectors/panel");
   }
 
   async function patchConnector(c: ConnectorView, patch: ConnectorPatch): Promise<void> {
     const r = await updateConnector(api, c.id, patch).finally(() => { saving--; });
-    if (r.kind === "ok") say("");
-    else say(describeFailure(r), "error");
+    if (r.kind !== "ok") {
+      unsaved = true;
+      say(describeFailure(r), "error");
+    } else if (!unsaved) say("");
     replaceRow(r.kind === "ok" ? r.data : latest(c));
   }
 
@@ -195,7 +203,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (row === undefined) return;
     rowSeq++;
     shown = shown.map((x) => (x.id === v.id ? v : x));
-    if (saving > 0 || hasOpenList(row)) later.hold();
+    if (saving > 0 || later.pressed() || hasOpenList(row)) later.hold();
     else focus.redraw(() => row.replaceWith(renderConnector(v)));
     settleCount = 0;
     afterRender();
@@ -215,7 +223,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     const news = JSON.stringify(connectors) !== JSON.stringify(shown);
     shown = connectors;
-    if (saving === 0 && !hasOpenList(list)) drawAll();
+    if (saving === 0 && !later.pressed() && !hasOpenList(list)) drawAll();
     else if (news) later.hold();
     afterRender();
   }

@@ -1,4 +1,5 @@
 export interface HeldDraw {
+  pressed(): boolean;
   hold(): void;
   done(): void;
   listClosed(): void;
@@ -6,7 +7,7 @@ export interface HeldDraw {
   stop(): void;
 }
 
-export function heldDraw(busy: () => boolean, draw: () => void): HeldDraw {
+export function heldDraw(list: HTMLElement, busy: () => boolean, draw: () => void): HeldDraw {
   const listening = new AbortController();
   const { signal } = listening;
   let held = false;
@@ -22,11 +23,12 @@ export function heldDraw(busy: () => boolean, draw: () => void): HeldDraw {
     afterThisClick();
   }
 
-  window.addEventListener("pointerdown", () => { pressed = true; }, { capture: true, signal });
+  window.addEventListener("pointerdown", (e) => { pressed = e.target instanceof Node && list.contains(e.target); }, { capture: true, signal });
   for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, lifted, { capture: true, signal });
   window.addEventListener("blur", lifted, { signal });
 
   return {
+    pressed: () => pressed,
     hold: () => { held = true; },
     done: () => { held = false; },
     listClosed: afterThisClick,

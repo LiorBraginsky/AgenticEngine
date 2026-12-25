@@ -131,3 +131,29 @@ test("a press that closes the list reaches the control under it, and the held ne
   pointer("pointerup");
   await until(() => s.list("notes").trigger.value === "auto");
 });
+
+test("a save that got no answer though the engine kept it is shown as stored, and its failure is not wiped by the next save", async () => {
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")], {
+    patch: ({ path }) => {
+      if (path !== "/connectors/notes") return json({ connector: connector("mail", "off") });
+      s.engine.connectors = [connector("notes", "off"), connector("mail", "off")];
+      return json({ error: "internal", message: "no answer" }, 500);
+    },
+  });
+  s.list("notes").pick("Off");
+  s.list("mail").pick("Off");
+  await until(() => !s.list("notes").trigger.disabled && s.list("notes").trigger.value === "off");
+  expect([s.list("mail").trigger.value, s.el.querySelector<HTMLElement>(".cx-status")?.dataset["kind"]]).toEqual(["off", "error"]);
+});
+
+test("a refresh that lands while a control in the list is pressed waits for the click", async () => {
+  const s = await open([connector("notes", "ask")]);
+  const enable = s.el.querySelector<HTMLInputElement>(".cx-enable");
+  const pointer = (type: string): unknown => enable?.dispatchEvent(new window.Event(type, { bubbles: true }) as unknown as Event);
+  pointer("pointerdown");
+  s.engine.connectors = [connector("notes", "auto")];
+  await s.panel.refresh();
+  expect(enable?.isConnected).toBe(true);
+  pointer("pointerup");
+  await until(() => s.list("notes").trigger.value === "auto");
+});

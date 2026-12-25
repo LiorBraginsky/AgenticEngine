@@ -1,6 +1,7 @@
 use std::io::{stdin, stdout, BufRead, Write};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use mac_windows::reading::{look, Place, Sight};
 use objc2::rc::autoreleasepool;
@@ -12,12 +13,16 @@ use crate::frames::Frames;
 use crate::wire::{Answer, Ask, Problem};
 
 const FOLLOW_EVERY_S: f64 = 0.06;
+const CHECK_PAGE_EVERY: Duration = Duration::from_millis(250);
+const SURE_AFTER: u32 = 2;
 
 struct Helper {
     ignored: Vec<i32>,
     frames: Frames,
     sight: Option<(u64, Sight)>,
     framed: Vec<Vec<usize>>,
+    checked: Instant,
+    doubts: u32,
 }
 
 impl Helper {
@@ -53,6 +58,17 @@ impl Helper {
         self.frames.hide();
     }
 
+    fn left(&mut self) -> Option<u64> {
+        let (id, sight) = self.sight.as_ref().filter(|_| !self.framed.is_empty() && self.checked.elapsed() >= CHECK_PAGE_EVERY)?;
+        self.checked = Instant::now();
+        self.doubts = if sight.was_left(&self.framed) { self.doubts + 1 } else { 0 };
+        let id = (self.doubts >= SURE_AFTER).then_some(*id)?;
+        self.doubts = 0;
+        self.clear();
+        self.sight = None;
+        Some(id)
+    }
+
     fn follow(&mut self) -> usize {
         let Some((_, sight)) = self.sight.as_ref().filter(|_| !self.framed.is_empty()) else { return 0 };
         match sight.place(&self.framed, &self.ignored) {
@@ -80,16 +96,19 @@ pub fn run() {
 
     let lines = read_lines();
     let ignored = std::env::args().skip(1).filter_map(|a| a.parse().ok()).chain([std::process::id() as i32]).collect();
-    let mut helper = Helper { ignored, frames: Frames::new(mtm), sight: None, framed: Vec::new() };
+    let mut helper = Helper { ignored, frames: Frames::new(mtm), sight: None, framed: Vec::new(), checked: Instant::now(), doubts: 0 };
     loop {
         let line = if helper.framed.is_empty() { lines.recv().map_err(|_| TryRecvError::Disconnected) } else { lines.try_recv() };
         let go_on = autoreleasepool(|_| {
             match line {
                 Ok(line) => write(&serde_json::from_str(&line).map_or_else(|_| Answer::failed(0, Problem::BadRequest), |ask| helper.answer(ask))),
                 Err(TryRecvError::Disconnected) => return false,
-                Err(TryRecvError::Empty) => {
-                    helper.follow();
-                }
+                Err(TryRecvError::Empty) => match helper.left() {
+                    Some(left) => write(&Answer::Left { left }),
+                    None => {
+                        helper.follow();
+                    }
+                },
             }
             draw(&app);
             true

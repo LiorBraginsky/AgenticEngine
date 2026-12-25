@@ -59,7 +59,7 @@ export class VoiceSession {
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
-    this.timeline = new CueTimeline(deps.cues, this.now);
+    this.timeline = new CueTimeline(deps.cues, this.now, () => this.hush());
   }
 
   handleText(raw: string): void {
@@ -287,12 +287,7 @@ export class VoiceSession {
         onPartial: (text) => {
           if (!this.muted) this.deps.send({ type: "user_partial", text: captionText(text) });
         },
-        onBargeIn: () => {
-          this.endTurnId = undefined;
-          this.cancelSpeech();
-          this.unlink();
-          this.deps.send({ type: "barge_in" });
-        },
+        onBargeIn: () => this.hush(),
         onError: (code, message) => this.fail(new Error(message), code),
         onTurnError: (code, message) => {
           console.error("[voice] turn dropped:", code);
@@ -509,6 +504,13 @@ export class VoiceSession {
       else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)];
     }
     return lang;
+  }
+
+  private hush(): void {
+    this.endTurnId = undefined;
+    this.cancelSpeech();
+    this.unlink();
+    this.deps.send({ type: "barge_in" });
   }
 
   private cancelSpeech(): void {

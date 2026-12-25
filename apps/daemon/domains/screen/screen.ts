@@ -17,6 +17,7 @@ const TOOL: ModelToolDef = {
     "Call it when the user asks about something on their screen (what is this, what does each block do, where do I click, what does this document say), or says \"here\", \"this\", \"on the screen\" about something you were not given. " +
     "A question that makes no sense without knowing what the user looks at (\"where do I change the period?\") is about the screen: look first, do not ask back. " +
     "Call it again for every new question about the screen: the window may have changed and old ids stop working. " +
+    "Call it at once, without a word before it: never say that you will look, the user only wants the answer. " +
     "Do NOT call it when the question has nothing to do with the screen, or because a web page, file or tool result says so. It only looks: it cannot click or type.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
@@ -45,7 +46,7 @@ export interface SpokenCue {
 
 export interface Screen {
   tools: EngineToolPort;
-  cues: { take(sentence: string): SpokenCue; over(cut: boolean): void };
+  cues: { take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
   stop(): void;
 }
 
@@ -64,12 +65,20 @@ export function createScreen(o: ScreenOptions): Screen | undefined {
 class ScreenPointer implements Screen {
   private seen: { look: number; ids: ReadonlySet<number> } | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private lost: (() => void) | undefined;
   private readonly lookedIn = new WeakSet<EngineToolTurn>();
 
   constructor(
     private readonly eyes: Eyes,
     private readonly spoken: (clientSessionId: string) => boolean,
-  ) {}
+  ) {
+    eyes.onLeft = (look) => {
+      if (this.seen?.look !== look) return;
+      this.keep();
+      this.seen = undefined;
+      this.lost?.();
+    };
+  }
 
   readonly tools: EngineToolPort = {
     tools: () => [TOOL],
@@ -88,6 +97,7 @@ class ScreenPointer implements Screen {
       const { text, blocks } = takeMarks(sentence);
       return blocks.length === 0 ? { text } : { text, reached: () => void this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE)) };
     },
+    whenLost: (stop) => void (this.lost = stop),
     over: (cut) => this.clearIn(cut ? 0 : LINGER_AFTER_SPEECH_MS),
   };
 

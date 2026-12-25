@@ -8,6 +8,7 @@ export interface SpeechCue {
 export interface SpeechCues {
   take(sentence: string): SpeechCue;
   over(cut: boolean): void;
+  whenLost(stop: () => void): void;
 }
 
 export class CueTimeline {
@@ -17,7 +18,12 @@ export class CueTimeline {
   constructor(
     private readonly cues: SpeechCues | undefined,
     private readonly now: () => number,
-  ) {}
+    stopTalking: () => void,
+  ) {
+    cues?.whenLost(() => {
+      if (this.open) stopTalking();
+    });
+  }
 
   readonly plain = (sentence: string): string => this.cues?.take(sentence).text ?? sentence;
 

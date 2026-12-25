@@ -13,9 +13,9 @@ afterEach(() => {
   open = [];
   rmSync(dir, { recursive: true, force: true });
 });
-const fakeHelper = (look?: object) => {
+const fakeHelper = (look?: object, leaveAfterFrame?: number) => {
   const [program, heard] = [join(dir, "screen-helper"), join(dir, "heard.jsonl")];
-  writeFileSync(program, helperScript(process.execPath, heard, look), { mode: 0o755 });
+  writeFileSync(program, helperScript(process.execPath, heard, look, leaveAfterFrame), { mode: 0o755 });
   return { program, heard: () => heardBy(existsSync(heard) ? readFileSync(heard, "utf8") : "") };
 };
 const helper = (program: string): ScreenHelper => {
@@ -49,4 +49,14 @@ test("without permission the helper is started anew next time, so a permission g
 test("a program that is missing, dies or talks nonsense is a failed look, not a hanging one", async () => {
   expect(await helper(join(dir, "nothing-here")).look()).toEqual({ ok: false, error: "helper_failed" });
   expect(await helper("/bin/false").look()).toEqual({ ok: false, error: "helper_failed" });
+});
+
+test("the helper says by itself that the framed page was left, and answers go on as before", async () => {
+  const h = helper(fakeHelper(undefined, 1).program);
+  const left = new Promise<number>((resolve) => void (h.onLeft = resolve));
+  const looked = await h.look();
+  const id = looked.ok ? looked.seen.id : -1;
+  expect(await h.frame(id, [[1]])).toBe(1);
+  expect(await left).toBe(id);
+  expect((await h.look()).ok).toBe(true);
 });

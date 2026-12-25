@@ -34,6 +34,9 @@ export const ScreenAnswer = z.union([
 ]);
 export type ScreenAnswer = z.infer<typeof ScreenAnswer>;
 
+export const ScreenLeft = z.object({ left: z.number().int() });
+export type ScreenLeft = z.infer<typeof ScreenLeft>;
+
 export const ScreenAsk = z.discriminatedUnion("do", [
   z.object({ do: z.literal("look"), id: z.number().int() }),
   z.object({ do: z.literal("frame"), id: z.number().int(), look: z.number().int(), blocks: z.array(z.array(z.number().int())) }),

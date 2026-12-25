@@ -1,4 +1,4 @@
-import { ScreenAnswer, type ScreenAsk, type ScreenSeen } from "@agentic/contracts";
+import { ScreenAnswer, ScreenLeft, type ScreenAsk, type ScreenSeen } from "@agentic/contracts";
 import { background, type ChildProcess, lineSplitter, startProcess } from "@agentic/kernel";
 
 export type Trouble = Extract<ScreenAnswer, { ok: false }>["error"] | "helper_failed";
@@ -9,6 +9,7 @@ export interface Eyes {
   frame(look: number, blocks: number[][]): Promise<number>;
   clear(): Promise<void>;
   stop(): void;
+  onLeft?: (look: number) => void;
 }
 
 const LOOK_TIMEOUT_MS = 10_000;
@@ -19,6 +20,7 @@ type Order<T = ScreenAsk> = T extends ScreenAsk ? Omit<T, "id"> : never;
 type Child = ChildProcess<"pipe", "pipe", "ignore">;
 
 export class ScreenHelper implements Eyes {
+  onLeft?: (look: number) => void;
   private child: Child | undefined;
   private nextId = 1;
   private readonly waiting = new Map<number, (answer: ScreenAnswer | undefined) => void>();
@@ -93,6 +95,8 @@ export class ScreenHelper implements Eyes {
     } catch {
       raw = undefined;
     }
+    const left = ScreenLeft.safeParse(raw);
+    if (left.success) return this.onLeft?.(left.data.left);
     const answer = ScreenAnswer.safeParse(raw);
     if (answer.success) this.settle(answer.data.id, answer.data);
     else console.error("[screen] the helper sent a line that does not match the contract");

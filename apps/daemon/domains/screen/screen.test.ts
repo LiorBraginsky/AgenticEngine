@@ -22,7 +22,7 @@ function setup(looked: Looked = BANK, spoken = false) {
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes })!;
   const turn = (over: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c", ...over });
   const look = (t: EngineToolTurn) => screen.tools.call(SCREEN_LOOK_TOOL, {}, t);
-  return { screen, log, turn, look };
+  return { screen, log, turn, look, eyes };
 }
 
 test("without the helper program the feature does not exist", () => {
@@ -102,4 +102,16 @@ test("no permission, and a window that does not tell what is in it, are said hon
   expect(r.untrusted).toBeUndefined();
   const blind = setup({ ok: true, seen: ScreenSeen.parse({ ...BANK_WINDOW, id: 1, blind: true }) });
   expect((await blind.look(blind.turn())).content).toContain("cannot see that part");
+});
+
+test("when the user goes to another page, pointing stops at once and old ids are not framed on the new page", async () => {
+  const { screen, look, turn, log, eyes } = setup(BANK, true);
+  screen.cues.whenLost(() => void log.push("lost"));
+  await look(turn());
+  screen.cues.take("⟦s1⟧ This is your money.").reached!();
+  eyes.onLeft!(3);
+  expect(log).toEqual(["look", [7, [[1]]]]);
+  eyes.onLeft!(7);
+  screen.cues.take("⟦s3⟧ Here you move it.").reached!();
+  expect(log).toEqual(["look", [7, [[1]]], "lost"]);
 });

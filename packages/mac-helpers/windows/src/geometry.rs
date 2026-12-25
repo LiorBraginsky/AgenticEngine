@@ -81,6 +81,11 @@ pub fn paragraphs(text: &str, start: usize) -> Vec<Paragraph> {
     out
 }
 
+pub fn same_page(before: &str, now: &str) -> bool {
+    let page = |address: &str| address.split('#').next().unwrap_or_default().to_string();
+    page(before) == page(now)
+}
+
 pub fn shortened(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {
@@ -136,6 +141,13 @@ mod tests {
                 Paragraph { start: 27, len: 3, text: "end".into() },
             ]
         );
+    }
+
+    #[test]
+    fn a_jump_inside_a_page_is_not_another_page() {
+        assert!(same_page("https://a.test/doc", "https://a.test/doc#part-2"));
+        assert!(!same_page("https://a.test/doc", "https://a.test/other"));
+        assert!(!same_page("https://a.test/watch?v=1", "https://a.test/watch?v=2"));
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::ptr::{null, NonNull};
 
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType, kAXTrustedCheckOptionPrompt};
-use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 
 use crate::geometry::Rect;
 
@@ -64,6 +64,20 @@ impl Element {
 
     pub fn text(&self, attribute: &str) -> Option<String> {
         self.get(attribute).and_then(|v| as_text(&v))
+    }
+
+    pub fn address(&self) -> Option<String> {
+        self.get("AXURL")?.downcast_ref::<CFURL>().map(|u| u.string().to_string())
+    }
+
+    pub fn at(&self, x: f64, y: f64) -> Option<Element> {
+        let mut found: *const AXUIElement = null();
+        let err = unsafe { self.0.copy_element_at_position(x as f32, y as f32, NonNull::from(&mut found)) };
+        owned(err, found).map(Element)
+    }
+
+    pub fn is(&self, other: &Element) -> bool {
+        self.0 == other.0
     }
 
     pub fn rect(&self) -> Option<Rect> {

@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -7,12 +8,13 @@ use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType
 use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
-use crate::geometry::{is_blind, paragraphs, shortened, union, Leaf, Rect};
+use crate::geometry::{is_blind, paragraphs, same_page, shortened, union, Leaf, Rect};
 use crate::window::{Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
 const MAX_CHILDREN: usize = 400;
 const MAX_PARAGRAPHS: usize = 120;
+const MAX_DEPTH: usize = 60;
 const MAX_TEXT: usize = 600;
 const READ_FOR: Duration = Duration::from_millis(2500);
 const WAKE_FOR: Duration = Duration::from_millis(3000);
@@ -63,11 +65,41 @@ struct Part {
     element: Element,
     range: Option<(usize, usize)>,
     viewport: Option<Element>,
+    page: Option<Rc<Page>>,
+}
+
+struct Page {
+    element: Element,
+    address: Option<String>,
+}
+
+impl Page {
+    fn was_left(&self) -> bool {
+        match (&self.address, self.element.address()) {
+            (Some(before), Some(now)) => !same_page(before, &now),
+            (Some(_), None) => true,
+            (None, _) => self.element.rect().is_none(),
+        }
+    }
+
+    fn is_under(&self, app: &Element, rect: &Rect) -> bool {
+        let mut here = app.at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        let mut top = None;
+        for _ in 0..MAX_DEPTH {
+            let Some(element) = here else { break };
+            here = element.get("AXParent").and_then(as_element);
+            if element.text("AXRole").as_deref() == Some("AXWebArea") {
+                top = Some(element);
+            }
+        }
+        top.map_or(true, |t| t.is(&self.element))
+    }
 }
 
 pub struct Sight {
     pub front: Front,
     window: Element,
+    title: String,
     parts: Vec<Part>,
 }
 
@@ -153,9 +185,10 @@ pub fn look(ignored: &[i32]) -> Result<Seen, Unseen> {
     }
     let name = NSRunningApplication::runningApplicationWithProcessIdentifier(front.pid).and_then(|a| a.localizedName()).map(|n| n.to_string());
     let blind = read.blind();
+    let title = shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT);
     Ok(Seen {
-        window: Window { app: name.unwrap_or_default(), title: shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT), rect: front.rect },
-        sight: Sight { front, window, parts: read.parts },
+        window: Window { app: name.unwrap_or_default(), title: title.clone(), rect: front.rect },
+        sight: Sight { front, window, title, parts: read.parts },
         nodes: read.nodes,
         partial: read.partial,
         blind,
@@ -174,6 +207,7 @@ struct Next {
     parent: Option<usize>,
     clip: Rect,
     viewport: Option<Element>,
+    page: Option<Rc<Page>>,
 }
 
 impl Reading {
@@ -181,7 +215,7 @@ impl Reading {
         let mut read = Reading { window: front.rect, nodes: Vec::new(), parts: Vec::new(), partial: false };
         let attributes = names(&ATTRIBUTES);
         let until = Instant::now() + READ_FOR;
-        let mut queue = VecDeque::from([Next { element: window.clone(), parent: None, clip: front.rect, viewport: None }]);
+        let mut queue = VecDeque::from([Next { element: window.clone(), parent: None, clip: front.rect, viewport: None, page: None }]);
         while let Some(next) = queue.pop_front() {
             if read.nodes.len() >= MAX_NODES || Instant::now() > until {
                 read.partial = true;
@@ -199,6 +233,7 @@ impl Reading {
                 continue;
             }
             let mut parent = next.parent;
+            let page = next.page.clone().or_else(|| (role == "AXWebArea").then(|| Rc::new(Page { element: next.element.clone(), address: next.element.address() })));
             if let Some(rect) = visible {
                 let label = [2, 3, 8, 12].iter().map(|i| v.text(*i)).find(|t| !t.trim().is_empty()).unwrap_or_default();
                 let marks = [("focused", v.is_true(9)), ("selected", v.is_true(10)), ("disabled", v.is_false(11))];
@@ -213,7 +248,7 @@ impl Reading {
                     rect,
                     marks: marks.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect(),
                 });
-                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone() });
+                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone(), page: page.clone() });
                 if !secret && WITH_VALUE.contains(&role.as_str()) {
                     read.text_of(at, &role, &next.clip);
                 }
@@ -225,7 +260,7 @@ impl Reading {
             let rows = v.elements(7);
             let children = if rows.is_empty() { v.elements(6) } else { rows };
             read.partial |= children.len() > MAX_CHILDREN;
-            queue.extend(children.into_iter().take(MAX_CHILDREN).map(|element| Next { element, parent, clip, viewport: viewport.clone() }));
+            queue.extend(children.into_iter().take(MAX_CHILDREN).map(|element| Next { element, parent, clip, viewport: viewport.clone(), page: page.clone() }));
         }
         read
     }
@@ -233,6 +268,7 @@ impl Reading {
     fn text_of(&mut self, at: usize, role: &str, clip: &Rect) {
         let element = self.parts[at].element.clone();
         let viewport = self.parts[at].viewport.clone();
+        let page = self.parts[at].page.clone();
         let seen = if role == "AXTextArea" { element.visible_text() } else { None };
         let Some((start, text)) = seen.or_else(|| element.text("AXValue").map(|t| (0, t))) else { return };
         let found = paragraphs(&text, start);
@@ -242,7 +278,7 @@ impl Reading {
                 let Some(whole) = element.rect_of_text(p.start, p.len) else { break };
                 let Some(rect) = whole.meet(clip) else { continue };
                 self.nodes.push(Node { n: self.nodes.len(), parent: Some(at), role: "paragraph".into(), label: String::new(), value: shortened(&p.text, MAX_TEXT), rect, marks: vec![] });
-                self.parts.push(Part { element: element.clone(), range: Some((p.start, p.len)), viewport: viewport.clone() });
+                self.parts.push(Part { element: element.clone(), range: Some((p.start, p.len)), viewport: viewport.clone(), page: page.clone() });
             }
             self.partial |= found.len() > MAX_PARAGRAPHS;
             if self.nodes.len() > before {
@@ -283,6 +319,16 @@ impl Sight {
 
     pub fn element(&self, n: usize) -> Option<&Element> {
         self.parts.get(n).map(|p| &p.element)
+    }
+
+    pub fn was_left(&self, blocks: &[Vec<usize>]) -> bool {
+        let parts: Vec<&Part> = blocks.iter().flatten().filter_map(|n| self.parts.get(*n)).collect();
+        let Some(window) = self.window.rect() else { return true };
+        let Some(page) = parts.iter().find_map(|p| p.page.as_ref()) else {
+            return shortened(&self.window.text("AXTitle").unwrap_or_default(), MAX_TEXT) != self.title && parts.iter().all(|p| p.rect(&window).is_none());
+        };
+        let shown = parts.iter().filter(|p| p.page.is_some()).find_map(|p| p.rect(&window));
+        page.was_left() || shown.is_some_and(|r| !page.is_under(&Element::app(self.front.pid), &r))
     }
 
     pub fn place(&self, blocks: &[Vec<usize>], ignored: &[i32]) -> Place {

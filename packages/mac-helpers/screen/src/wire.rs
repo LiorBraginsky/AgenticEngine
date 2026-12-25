@@ -34,6 +34,7 @@ pub enum Answer {
     Seen { id: u64, ok: bool, window: Window, nodes: Vec<Node>, partial: bool, blind: bool },
     Done { id: u64, ok: bool, shown: usize },
     Failed { id: u64, ok: bool, error: Problem },
+    Left { left: u64 },
 }
 
 impl Answer {
@@ -81,6 +82,7 @@ mod tests {
             },
             Answer::done(2, 1),
             Answer::failed(3, Problem::NoPermission),
+            Answer::Left { left: 1 },
         ];
         let lines: Vec<serde_json::Value> = answers.iter().map(|a| serde_json::to_value(a).expect("json")).collect();
         let expected: Vec<serde_json::Value> =

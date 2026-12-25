@@ -17,16 +17,18 @@ export const BANK_WINDOW = {
   blind: false,
 };
 
-export function helperScript(bun: string, heard: string, look: object = BANK_WINDOW): string {
+export function helperScript(bun: string, heard: string, look: object = BANK_WINDOW, leaveAfterFrame = 0): string {
   return `#!${bun}
 import { appendFileSync } from "node:fs";
 const note = (line) => appendFileSync(${JSON.stringify(heard)}, line + "\\n");
 note("start");
+let frames = 0;
 for await (const line of console) {
   note(line);
   const ask = JSON.parse(line);
   const answer = ask.do === "look" ? ${JSON.stringify(look)} : { ok: true, shown: ask.do === "frame" ? ask.blocks.length : 0 };
   console.log(JSON.stringify({ ...answer, id: ask.id }));
+  if (ask.do === "frame" && ++frames === ${leaveAfterFrame}) console.log(JSON.stringify({ left: ask.look }));
 }
 `;
 }

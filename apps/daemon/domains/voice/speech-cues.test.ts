@@ -7,17 +7,19 @@ afterEach(() => void jest.useRealTimers());
 
 function setup() {
   const log: string[] = [];
+  let lose = (): void => {};
   const cues: SpeechCues = {
     take: (s) => {
       const mark = /<(\w+)>\s*/.exec(s);
       return mark ? { text: s.replace(mark[0], ""), reached: () => void log.push(mark[1]!) } : { text: s };
     },
     over: (cut) => void log.push(cut ? "cut" : "finished"),
+    whenLost: (stop) => void (lose = stop),
   };
   const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
-  const timeline = new CueTimeline(cues, () => Date.now());
+  const timeline = new CueTimeline(cues, () => Date.now(), () => void log.push("hush"));
   const say = (...sentences: string[]): void => void job.said.push(...timeline.lift(job, sentences));
-  return { log, job, timeline, say, now: Date.now() };
+  return { log, job, timeline, say, now: Date.now(), lose: () => lose() };
 }
 
 test("a cue is reached when its sentence starts to play, not when it is made", () => {
@@ -67,4 +69,16 @@ test("speech without cues is left alone", () => {
   timeline.cut();
   jest.advanceTimersByTime(1000);
   expect(log).toEqual([]);
+});
+
+test("when what is pointed at is gone, a reply that points stops, and one that does not point goes on", () => {
+  const { log, job, timeline, say, now, lose } = setup();
+  say("Hello.", "<a> First.");
+  timeline.starts(job, 0, now);
+  lose();
+  expect(log).toEqual([]);
+  timeline.starts(job, 1, now);
+  jest.advanceTimersByTime(0);
+  lose();
+  expect(log).toEqual(["a", "hush"]);
 });

@@ -119,6 +119,7 @@ class ModelSpec:
     repo: str | None
     langs: tuple[str, ...] | None = None
     allow_patterns: tuple[str, ...] | None = None
+    revision: str | None = None
 
 
 CATALOG: dict[str, ModelSpec] = {
@@ -131,6 +132,12 @@ CATALOG: dict[str, ModelSpec] = {
         "stt",
         "nvidia/parakeet-tdt-0.6b-v3",
         allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
+    ),
+    "engine-parakeet": ModelSpec(
+        "stt",
+        "libradev/engine-parakeet",
+        allow_patterns=("config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"),
+        revision="0c228916894a41b4d7436f8c15f9da16f8da30a8",
     ),
     "whisper-large-v3-turbo": ModelSpec("stt", "mlx-community/whisper-large-v3-turbo"),
     "holos-uk": ModelSpec(
@@ -450,19 +457,22 @@ class SmartTurn:
 
 class Parakeet:
     """Parakeet TDT v3 through transformers on the Mac GPU (MPS): ~0.06-0.15 s per utterance.
-    Two checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
-    keeps English words in Ukrainian speech, no Russian in its training data) and NVIDIA's
-    multilingual base (nvidia/parakeet-tdt-0.6b-v3). Both CC-BY-4.0. No language id: the daemon tells the language from the transcript."""
+    Three checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
+    keeps English words in Ukrainian speech, no Russian in its training data), NVIDIA's
+    multilingual base (nvidia/parakeet-tdt-0.6b-v3) and Engine's own for nine
+    languages, merged from these two and Parakeet Ultra (libradev/engine-parakeet). All CC-BY-4.0. No language id: the daemon tells the language from the transcript."""
 
-    def __init__(self, repo: str) -> None:
-        self.repo = repo
+    def __init__(self, model: str) -> None:
         import numpy as np
         import torch
+        from huggingface_hub import snapshot_download
         from transformers import AutoProcessor, ParakeetForTDT
 
+        spec = CATALOG[model]
+        source = snapshot_download(spec.repo, revision=spec.revision, allow_patterns=list(spec.allow_patterns or ()), local_files_only=True) if spec.revision else spec.repo
         self.torch = torch
-        self.proc = AutoProcessor.from_pretrained(self.repo)
-        self.model = ParakeetForTDT.from_pretrained(self.repo, dtype=torch.float16).to("mps").eval()
+        self.proc = AutoProcessor.from_pretrained(source)
+        self.model = ParakeetForTDT.from_pretrained(source, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
 
     def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "") -> tuple[str, str]:
@@ -508,8 +518,9 @@ class WhisperMLX:
 
 
 STT_MODELS: dict[str, Callable[[], Any]] = {
-    "parakeet-tdt-0.6b-v3-uk": lambda: Parakeet("ihnatov-yuri/parakeet-tdt-0.6b-v3-uk"),
-    "parakeet-tdt-0.6b-v3": lambda: Parakeet("nvidia/parakeet-tdt-0.6b-v3"),
+    "parakeet-tdt-0.6b-v3-uk": lambda: Parakeet("parakeet-tdt-0.6b-v3-uk"),
+    "parakeet-tdt-0.6b-v3": lambda: Parakeet("parakeet-tdt-0.6b-v3"),
+    "engine-parakeet": lambda: Parakeet("engine-parakeet"),
     "whisper-large-v3-turbo": lambda: WhisperMLX("mlx-community/whisper-large-v3-turbo"),
 }
 
@@ -1066,7 +1077,7 @@ class RealModels:
             return False
         from huggingface_hub import snapshot_download
 
-        snapshot_download(spec.repo, allow_patterns=list(spec.allow_patterns) if spec.allow_patterns else None)
+        snapshot_download(spec.repo, revision=spec.revision, allow_patterns=list(spec.allow_patterns) if spec.allow_patterns else None)
         return True
 
 

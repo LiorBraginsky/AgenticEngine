@@ -39,6 +39,8 @@
 :root[data-panels~="windows"] .onboarding-card { gap: 12px; padding: 12px; }
 :root[data-panels~="windows"] .ob-top { margin: 0; }
 :root[data-panels~="windows"] .ob-body { box-sizing: border-box; margin-inline: 0; padding: 20px; }
+:root[data-panels~="windows"] .ob-body:has(.ob-band) { padding-top: 0; }
+:root[data-panels~="windows"] .ob-body .ob-band { margin-inline: -20px; padding-inline: 20px; border-radius: 8px 8px 0 0; }
 :root[data-panels~="windows"] .ob-look-stage { margin-top: -12px; }
 :root[data-panels~="windows"] .ob-nav { padding-left: 6px; }
 :root[data-panels~="palette"] .pl-search { border-bottom-color: transparent; }

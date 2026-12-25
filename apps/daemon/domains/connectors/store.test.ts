@@ -186,6 +186,22 @@ test("Keychain secrets: a write that reports success but did not store the value
   }
 });
 
+test("Keychain secrets: a refused read is not remembered; the key is found once the Keychain answers", () => {
+  const account = "connector.x.env.API_KEY";
+  for (const reason of ["acl_denied", "cli_not_found"] as const) {
+    let locked = true;
+    const s = createKeychainConnectorSecrets({
+      service: "agentic-engine-test",
+      keychainGet: () => (locked ? { ok: false, reason } : { ok: true, value: Buffer.from("sk-ant-test-x").toString("base64") }),
+      keychainSet: async () => ({ ok: true }),
+      keychainDelete: async () => {},
+    });
+    expect(s.get(account)).toBeUndefined();
+    locked = false;
+    expect(s.get(account)).toBe("sk-ant-test-x");
+  }
+});
+
 test("(B) Keychain secrets: a missing account is looked up once (cached miss), cleared by set and delete", async () => {
   const kc = new Map<string, string>();
   let lookups = 0;

@@ -48,7 +48,7 @@ export function createKeychainConnectorSecrets(opts: KeychainConnectorSecretsOpt
       if (hit !== undefined) return hit ?? undefined;
       const r = get(service, account);
       const value = r.ok ? Buffer.from(r.value, "base64").toString("utf8") : null;
-      cache.set(account, value);
+      if (r.ok || r.reason === "missing") cache.set(account, value);
       return value ?? undefined;
     },
     async set(account, value) {

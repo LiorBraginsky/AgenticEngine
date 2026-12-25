@@ -137,3 +137,15 @@ test("the bubble's text can be turned off: words are hidden, a state line still 
   t.v.setState("speaking");
   expect(t.text()).toBe("Two things.");
 });
+
+test("the bubble marks the user's draft words, and shows what Engine says as plain text", () => {
+  const t = mount();
+  t.v.setState("hearing");
+  t.v.caption({ type: "partial", text: "what's on my plate", draft: "plate".length });
+  expect([...t.bubble.querySelectorAll(".lw-draft")].map((n) => n.textContent)).toEqual(["plate"]);
+  t.v.caption({ type: "user", text: "What's on my plate?" });
+  t.v.setState("speaking");
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.text()).toBe("Two things.");
+  expect(t.bubble.querySelector(".lw")).toBeNull();
+});

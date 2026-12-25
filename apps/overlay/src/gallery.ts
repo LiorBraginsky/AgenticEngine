@@ -84,7 +84,7 @@ if (params.get("view") === "ds") {
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
   const script: Record<string, CaptionEvent[]> = {
-    hearing: [{ type: "partial", text: "what's on my plate this after…" }],
+    hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
     speaking: [
       { type: "user", text: "What's on my plate this afternoon?" },
@@ -115,7 +115,7 @@ if (params.get("view") === "ds") {
   });
   view.setState(state, params.get("detail") ?? undefined);
   const script: Record<string, CaptionEvent[]> = {
-    hearing: [{ type: "partial", text: "what's on my plate this after…" }],
+    hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
     speaking: [
       { type: "user", text: "What's on my plate this afternoon?" },

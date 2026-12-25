@@ -133,6 +133,10 @@ body {
 #voice-pill .vp-line:not([data-age="0"]) { color: var(--ds-text-3); }
 #voice-pill .vp-line[data-kind="activity"][data-age="0"] { color: var(--ds-text-2); }
 #voice-pill .vp-status { color: var(--ds-text-2); }
+.lw { transition: opacity var(--ds-med) var(--ds-ease); }
+.lw-draft { opacity: 0.55; }
+.lw-new { animation: lw-in 320ms ease-out backwards; }
+@keyframes lw-in { from { opacity: 0; } }
 #voice-pill .vp-status[hidden] { display: none; }
 #voice-pill[data-state="error"] .vp-status { color: var(--ds-bad); }
 
@@ -140,6 +144,8 @@ body {
   #voice-pill .vp-dots > span { animation: none; opacity: 0.6; }
   #voice-pill .vp-wave > span,
   #voice-pill .vp-line { transition: none; }
+  .lw { transition: none; }
+  .lw-new { animation: none; }
 }
 
 :root[data-layout="companion"] #palette-host { display: none; }

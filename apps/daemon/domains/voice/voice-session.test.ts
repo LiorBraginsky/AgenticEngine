@@ -977,9 +977,10 @@ describe("VoiceSession — captions for the voice pill", () => {
 
   test("interim on: the user's words so far arrive as user_partial while they talk, before user_turn", async () => {
     const t = await started({ interim: true });
+    t.worker.heard = { text: "hello there Engine", lang: "en" };
     t.mic(9000, 40);
     await t.flush();
-    expect(t.out).toContainEqual({ type: "user_partial", text: "hello" });
+    expect(t.out).toContainEqual({ type: "user_partial", text: "hello there", draft_chars: "hello there".length });
     expect(t.out.some((m) => m.type === "user_turn")).toBe(false);
     t.mic(0, 10);
     await t.flush();

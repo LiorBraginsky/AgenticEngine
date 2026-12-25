@@ -2,7 +2,7 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { resolveTts, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -172,9 +172,10 @@ const REMOVE_REFUSED = {
 
 function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
+  const plan = voicePlan(v);
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: v.stt, tts: resolveTts(v.tts) },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: plan.stt, tts: plan.tts },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }
@@ -247,9 +248,7 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
-  const tasks = (body as Record<string, unknown>)["tasks"];
-  const chosen = tasks !== null && typeof tasks === "object" && !Array.isArray(tasks) ? tasks : {};
-  return { ...body, planConsent: current.planConsent, tasks: { ...current.tasks, ...chosen, mode: current.tasks.mode }, proactivity: { ...(p ?? {}), ...own } };
+  return { ...body, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {

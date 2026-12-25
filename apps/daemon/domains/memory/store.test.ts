@@ -380,24 +380,14 @@ test("replaceProjection: readInjectableFacts LIMIT 20 returns the NEWEST facts i
 
 test("recordForgottenFact inserts a row keyed on normalized text", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "Favourite Colour: Blue.", provenance: "m1,m2", actor: "user", reason: "hatch-forget", authored_by: "human" });
+  store.recordForgottenFact("Favourite Colour: Blue.");
   expect(store.isForgottenNormalizedText(normalizeFactText("favourite colour: blue"))).toBe(true);
-  store.close();
-});
-
-test("readForgottenFacts returns normalized + raw + provenance for the layers", () => {
-  const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "X", provenance: "p", actor: "u", authored_by: "human" });
-  const rows = store.readForgottenFacts();
-  expect(rows[0]!.normalized_text).toBe(normalizeFactText("X"));
-  expect(rows[0]!.raw_text).toBe("X");
-  expect(rows[0]!.provenance).toBe("p");
   store.close();
 });
 
 test("clearForgottenByNormalizedText removes the un-forget row(s)", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "likes tea", provenance: "p", actor: "u", authored_by: "human" });
+  store.recordForgottenFact("likes tea");
   const removed = store.clearForgottenByNormalizedText(normalizeFactText("likes tea"));
   expect(removed).toBeGreaterThan(0);
   expect(store.isForgottenNormalizedText(normalizeFactText("likes tea"))).toBe(false);
@@ -439,45 +429,9 @@ test("hasHumanFactWithNormalizedText returns true only when a human fact matches
   store.close();
 });
 
-test("R2: fresh store has forgotten_facts.canonical; recordForgottenFact round-trips it", () => {
-  const { store } = freshStore();
-  const cols = store.rawDb().query("PRAGMA table_info(forgotten_facts)").all() as { name: string }[];
-  expect(cols.some((c) => c.name === "canonical")).toBe(true);
-  store.recordForgottenFact({
-    raw_text: "мій улюблений колір синій", canonical: "favorite color blue",
-    provenance: "thread:x", actor: "agent", authored_by: "machine",
-  });
-  const row = store.rawDb().query("SELECT canonical FROM forgotten_facts").get() as { canonical: string | null };
-  expect(row.canonical).toBe("favorite color blue");
-  store.close();
-});
-
-test("R2: an existing pre-R2 store gains canonical on construction (PRAGMA-guarded, idempotent, no backfill)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "hr02-legacy-"));
-  const legacy = new Database(join(dir, "memory.sqlite"));
-  legacy.exec(`CREATE TABLE forgotten_facts (
-    id TEXT PRIMARY KEY, normalized_text TEXT NOT NULL, raw_text TEXT NOT NULL,
-    provenance TEXT, actor TEXT, reason TEXT, authored_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
-  legacy.query("INSERT INTO forgotten_facts (id, normalized_text, raw_text, provenance, actor, reason, authored_by, created_at) VALUES (?,?,?,?,?,?,?,?)")
-    .run(crypto.randomUUID(), normalizeFactText("legacy fact"), "legacy fact", "thread:x", "agent", null, "machine", Date.now());
-  legacy.close();
-
-  const store = new MemoryStore({ dataDir: dir });
-  const cols = store.rawDb().query("PRAGMA table_info(forgotten_facts)").all() as { name: string }[];
-  expect(cols.filter((c) => c.name === "canonical").length).toBe(1);
-  const row = store.rawDb().query("SELECT canonical FROM forgotten_facts WHERE raw_text = 'legacy fact'").get() as { canonical: string | null };
-  expect(row.canonical).toBeNull();
-  store.close();
-
-  const store2 = new MemoryStore({ dataDir: dir });
-  const cols2 = store2.rawDb().query("PRAGMA table_info(forgotten_facts)").all() as { name: string }[];
-  expect(cols2.filter((c) => c.name === "canonical").length).toBe(1);
-  store2.close();
-});
-
 test("FIX1: isForgottenNormalizedText matches a connector-word rephrase (relaxed key)", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "favorite color is blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("favorite color is blue");
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite color is blue"))).toBe(true);
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite color blue"))).toBe(true);
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite food is pizza"))).toBe(false);
@@ -495,7 +449,7 @@ test("FIX1: hasHumanFactWithNormalizedText matches a connector-word rephrase (re
 
 test("FIX1: clearForgottenByNormalizedText removes a row via connector-word rephrase (relaxed key)", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "favorite color is blue", provenance: "p", actor: "u", authored_by: "human" });
+  store.recordForgottenFact("favorite color is blue");
   const removed = store.clearForgottenByNormalizedText(normalizeFactText("favorite color blue"));
   expect(removed).toBe(1);
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite color is blue"))).toBe(false);
@@ -504,7 +458,7 @@ test("FIX1: clearForgottenByNormalizedText removes a row via connector-word reph
 
 test("R2: canonical axis — every SAME_CANONICAL rephrase is forgotten-matched against a UK-display/EN-canonical row", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: ANCHOR.display, canonical: ANCHOR.canonical, provenance: "thread:x", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact(ANCHOR.display, ANCHOR.canonical);
   for (const c of SAME_CANONICAL) {
     expect(store.isForgottenNormalizedText(normalizeFactText(c.text), c.canonical)).toBe(true);
   }
@@ -517,7 +471,7 @@ test("R2: canonical axis — every SAME_CANONICAL rephrase is forgotten-matched 
 
 test("R2: display axis byte-carried — EN display variants match with canonical OMITTED (display-only unchanged)", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "favorite color is blue", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("favorite color is blue", "favorite color blue");
   for (const c of SAME_CANONICAL.filter((x) => x.axis === "display")) {
     expect(store.isForgottenNormalizedText(normalizeFactText(c.text))).toBe(true);
   }
@@ -526,7 +480,7 @@ test("R2: display axis byte-carried — EN display variants match with canonical
 
 test("R2: legacy NULL-canonical row matches display-only (honest, no over-reach) even when a canonical is passed", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: "favorite color is blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("favorite color is blue");
   expect(store.isForgottenNormalizedText(normalizeFactText("мій улюблений колір синій"), "favorite color blue")).toBe(false);
   expect(store.isForgottenNormalizedText(normalizeFactText("favorite color blue"), "favorite color blue")).toBe(true);
   store.close();
@@ -545,7 +499,7 @@ test("R2: hasHumanFactWithNormalizedText matches a human fact via the CANONICAL 
 
 test("R2: clearForgottenByNormalizedText clears a cross-language row via the CANONICAL axis", () => {
   const { store } = freshStore();
-  store.recordForgottenFact({ raw_text: ANCHOR.display, canonical: ANCHOR.canonical, provenance: "thread:x", actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact(ANCHOR.display, ANCHOR.canonical);
   const removed = store.clearForgottenByNormalizedText(normalizeFactText("favorite color is blue"), "favorite color blue");
   expect(removed).toBe(1);
   expect(store.isForgottenNormalizedText(normalizeFactText(ANCHOR.display), ANCHOR.canonical)).toBe(false);
@@ -1091,16 +1045,6 @@ test("readFactById: returns the row for a known id, null for unknown", () => {
   store.close();
 });
 
-test("FIX3: readForgottenFacts(limit) returns at most `limit` rows; unbounded call is unaffected", () => {
-  const { store } = freshStore();
-  for (let i = 0; i < 15; i++) {
-    store.recordForgottenFact({ raw_text: `forgotten-${i}`, provenance: "thread:x", actor: "agent", authored_by: "machine" });
-  }
-  expect(store.readForgottenFacts().length).toBe(15);
-  expect(store.readForgottenFacts(10).length).toBe(10);
-  store.close();
-});
-
 test("FIX7: readMemoryActionEvents breaks same-created_at ties by insertion order (rowid)", () => {
   const { store } = freshStore();
   const t = store.createThread();
@@ -1115,22 +1059,6 @@ test("FIX7: readMemoryActionEvents breaks same-created_at ties by insertion orde
 
   const events = store.readMemoryActionEvents(t);
   expect(events.map((e) => e.fact_text)).toEqual(["first", "second", "third"]);
-  store.close();
-});
-
-test("R3: readForgottenFacts breaks same-created_at ties by insertion order (rowid DESC)", () => {
-  const { store } = freshStore();
-  const db = store.rawDb();
-  const now = Date.now();
-  const insert = db.query(
-    "INSERT INTO forgotten_facts (id, normalized_text, raw_text, provenance, actor, reason, authored_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-  insert.run(crypto.randomUUID(), "first", "first", "thread:x", "agent", null, "machine", now);
-  insert.run(crypto.randomUUID(), "second", "second", "thread:x", "agent", null, "machine", now);
-  insert.run(crypto.randomUUID(), "third", "third", "thread:x", "agent", null, "machine", now);
-
-  const rows = store.readForgottenFacts(2);
-  expect(rows.map((r) => r.raw_text)).toEqual(["third", "second"]);
   store.close();
 });
 

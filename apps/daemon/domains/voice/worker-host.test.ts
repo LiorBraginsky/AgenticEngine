@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
+import { VOICE_MODELS } from "@agentic/contracts";
 import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -37,6 +38,44 @@ describe("ProcessVoiceWorker", () => {
     expect(err).toBeInstanceOf(VoiceWorkerError);
     expect((err as VoiceWorkerError).code).toBe("worker_unavailable");
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
+  });
+
+  test("a language with its own listening model is heard a second time by that model; captions and other languages are not", async () => {
+    const gone = new Set<string>();
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const cfg = { ...CFG, listen: { en: "whisper-large-v3-turbo" } };
+    const pcm = new Int16Array(160);
+    await w.ensureLoaded(cfg);
+    expect(await w.stt(pcm, "uk")).toEqual({ text: "whisper-large-v3-turbo heard 160 samples", lang: "en" });
+    expect(await w.stt(pcm, "uk", { caption: true })).toEqual({ text: "fake transcript 160 samples", lang: "en" });
+
+    await w.ensureLoaded({ ...CFG, listen: { uk: "whisper-large-v3-turbo" } });
+    expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+
+    gone.add("whisper-large-v3-turbo");
+    await w.ensureLoaded(cfg);
+    expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+  });
+
+  test("when the second listening fails, what the automatic model heard stays", async () => {
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
+    workers.push(w);
+    await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("fake transcript 160 samples");
+  });
+
+  test("the worker knows every voice of the catalogue, in every language the catalogue gives it", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    for (const m of VOICE_MODELS.filter((v) => v.stage === "tts")) {
+      await w.ensureLoaded({ stt: CFG.stt, tts: Object.fromEntries(m.languages.map((l) => [l, m.id])) });
+    }
+  });
+
+  test("without a choice the worker speaks with the voice the catalogue calls the default", async () => {
+    const script = await Bun.file(FAKE_WORKER).text();
+    const own = [...script.matchAll(/^ {4}VOICE = "([\w-]+)"$/gm)].map((m) => m[1]!);
+    expect(own).toEqual(VOICE_MODELS.flatMap((m) => m.defaultVoice ?? []));
   });
 
   test("a model whose files are gone is never fetched by the worker: no listening model is an error, a missing voice is the system one until it is back", async () => {
@@ -86,6 +125,23 @@ describe("ProcessVoiceWorker", () => {
     const s = w.tts("Hello there.", "en", (pcm) => (samples += pcm.length));
     await s.done;
     expect(samples).toBeGreaterThan(0);
+  });
+
+  test("another voice of the same model is a new load that names it; the same one is not", async () => {
+    const script = [
+      "import json, sys",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    print(json.dumps({'ev': 'loading', 'model': json.dumps(m.get('speakers'))}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const asked: string[] = [];
+    w.onEvent((e) => {
+      if (e.ev === "loading") asked.push(e.model);
+    });
+    for (const voice of ["uk", "uk", "pl"]) await w.ensureLoaded({ stt: CFG.stt, tts: { uk: "pokka" }, speakers: { pokka: voice } });
+    expect(asked).toEqual(['{"pokka": "uk"}', '{"pokka": "pl"}']);
   });
 
   test("a degraded load (a voice fell back to say) is asked again next time; a full load is not", async () => {

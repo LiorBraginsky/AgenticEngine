@@ -107,7 +107,7 @@ test("MEMORY_DEBUG=1 logs distilling, recalling and forgetting without the messa
       "seed",
     );
     const forgotten = `Hates ${SECRET}`;
-    store.recordForgottenFact({ raw_text: forgotten, provenance: null, actor: "user", authored_by: "human" });
+    store.recordForgottenFact(forgotten);
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: `I went back to ${SECRET}` }], "s1");
     const ops = [

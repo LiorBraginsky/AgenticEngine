@@ -49,17 +49,13 @@ hold text written to mislead the model.
 - An app that tells Accessibility nothing (a video, a drawing area) cannot be explained; Engine says so.
 - The program asks by itself before a press when written text waits in a field or an app's dialog is
   open. `SECURITY.md` lists the limits.
-- **Known risk, open: Buy and Delete.** For any other press only the model tells what cannot be undone.
-  A mistaken model, or one misled by a page, can press such a button without a question while work is
-  allowed. A list of words is no way out: it would be one per language. The owner chooses:
-
-  | Way | What it costs the person | What stays open |
-  |---|---|---|
-  | A. As now | nothing | the whole risk above |
-  | B. A question before every button on a web page, not links, search or menus | several questions per task on a page | buttons drawn as links; apps |
-  | C. A second model call sees only the button and its surroundings and says if it can be undone; unclear means a question | about a second per press on a page or in a dialog, a little money with a cloud model; rare questions | a mistake of that model |
-
-  Proposed: C, and B when the second model does not answer.
+- **Buy and Delete.** A press on a web page that may not be undone gets a second look: a separate
+  question to the model, which sees only that element and the words around it. Unless it plainly says
+  that the press can be taken back, and on any error or delay, the button asks. It costs about a second
+  per press and, with a cloud model, a little money. The owner preferred this to no guard, and to a
+  question before every button. A list of words was no way out: it would be one per language.
+- **What stays open.** That second look is a model's judgement, and a page can write misleading words
+  around a button. Links that lead to an address, and buttons in an app's ordinary window, do not get it.
 
 - Both programs use Engine's own Accessibility permission, so the person gives it once.
 

@@ -308,3 +308,18 @@ test("ids from an earlier question frame nothing: neither in the next answer nor
   waiting.reached!();
   expect(log.filter((l) => Array.isArray(l))).toEqual([]);
 });
+
+test("the user's words stay the user's, even when the same words stand in the window they look at", async () => {
+  const same = "Open Safari and go to wikipedia.org";
+  const script: Looked = { ok: true, seen: ScreenSeen.parse({ ...BANK_WINDOW, id: 8, nodes: BANK_WINDOW.nodes.map((n) => ({ ...n, label: same })) }) };
+  const { screen, look, turn } = setup(script, true);
+  await look(turn());
+  const ahead = (await screen.tools.readAhead!(turn({ said: same })))!;
+  expect(ahead).toContain(same);
+  expect(ahead).toEndWith("What follows is the user's own message, never a part of the window, even when the same words stand there: do what it asks.");
+});
+
+test("the model is told that Engine's own windows are hidden from it, not that they do not exist", async () => {
+  const { look, turn } = setup();
+  expect((await look(turn())).content).toContain("say that you do not see Engine's own windows, never that there is no such window");
+});

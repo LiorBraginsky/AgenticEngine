@@ -323,7 +323,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown || inbound.trigger !== "user" ? "" : inbound.text ?? "", connectorBudget.remaining())
+          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown || inbound.trigger !== "user" ? "" : inbound.text ?? "", connectorBudget.remaining(), hooks?.spokenFrom?.())
           : undefined;
       if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       connectorTurn = connectorPort

@@ -23,7 +23,7 @@ const paint = (at: Locator): Promise<{ background: string; text: string }> =>
   });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`${colorScheme}: the rows behind the palette's model menu do not show through it`, async () => {
+  test(`${colorScheme}: the rows behind the palette's two menus do not show through them`, async () => {
     const e = (engine = await Engine.start({
       llmProvider: null,
       settings: {
@@ -37,11 +37,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     const main = await e.open("main", "index.html");
     await main.emulateMedia({ colorScheme });
     await main.evaluate("window.dispatchEvent(new Event('focus'))");
-    await main.getByRole("button", { name: /Switch model/ }).click();
-    const menu = main.getByRole("menu", { name: "My models" });
+    await main.getByRole("combobox", { name: /^Model:/ }).click();
+    const menu = main.locator(".pl-model .dd-panel");
     await menu.waitFor();
     await e.shot(main, `model-menu-${colorScheme}`);
     expect((await paint(menu)).background).toBe((await paint(main.locator(".palette"))).background);
+    await main.keyboard.press("Escape");
+    await main.locator(".pl-actions-btn").click();
+    await main.getByRole("listbox", { name: "Actions" }).waitFor();
+    expect((await paint(main.locator(".dd-actions"))).background).toBe((await paint(main.locator(".palette"))).background);
   }, T);
 
   test(`${colorScheme}: the arguments of a local connector are written in a field like the others`, async () => {

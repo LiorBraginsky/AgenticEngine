@@ -150,16 +150,26 @@ pub struct Around {
     pub pressable: bool,
 }
 
-pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    Free,
+    Looks,
+    Asks,
+}
+
+pub fn hold(pressed: &Kind, above: &[Kind], around: &Around) -> Hold {
     let inside = |roles: &[&str]| std::iter::once(pressed).chain(above).take_while(|k| k.role != PAGE).any(|k| roles.contains(&k.role.as_str()));
     let whole = above.iter().any(|k| ROOTS.contains(&k.role.as_str()));
     let is_button = inside(&["AXButton"]);
     if CHOOSES.contains(&pressed.role.as_str()) {
-        return false;
+        return Hold::Free;
     }
     let asked = around.asked || above.iter().any(|k| QUESTIONS.contains(&k.role.as_str()) || QUESTIONS.contains(&k.subrole.as_str()));
     let is_text = pressed.role == "AXStaticText" && !around.pressable && !inside(&["AXButton", "AXLink"]);
-    (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
+    if (is_button && (!whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text) {
+        return Hold::Asks;
+    }
+    if is_button && asked { Hold::Looks } else { Hold::Free }
 }
 
 pub fn needs_second_look(pressed: &Kind, above: &[Kind], link: Option<&str>, pressable: bool) -> bool {
@@ -411,8 +421,12 @@ mod tests {
     const IN_PAGE: [&str; 3] = ["AXGroup", "AXWebArea", "AXWindow"];
     const IN_APP: [&str; 2] = ["AXToolbar", "AXWindow"];
 
+    fn held(pressed: &str, above: &[&str], around: &Around) -> Hold {
+        hold(&kinds(&[pressed])[0], &kinds(above), around)
+    }
+
     fn asks(pressed: &str, above: &[&str], around: &Around) -> bool {
-        may_send(&kinds(&[pressed])[0], &kinds(above), around)
+        held(pressed, above, around) == Hold::Asks
     }
 
     #[test]
@@ -438,12 +452,18 @@ mod tests {
     }
 
     #[test]
-    fn a_button_that_answers_a_question_of_the_app_asks() {
-        assert!(asks("AXButton", &["AXSheet", "AXWindow"], &QUIETLY));
-        assert!(asks("AXButton", &["AXWindow/AXDialog"], &ASKED) && !asks("AXButton", &["AXWindow/AXDialog"], &QUIETLY));
-        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY));
-        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY));
-        assert!(!asks("AXRow", &["AXSheet", "AXWindow"], &QUIETLY));
+    fn a_button_that_answers_a_question_of_the_app_gets_a_second_look_and_asks_while_text_waits() {
+        for (pressed, above, around, expected) in [
+            ("AXButton", &["AXSheet", "AXWindow"][..], &QUIETLY, Hold::Looks),
+            ("AXButton", &["AXSheet", "AXWindow"], &WRITTEN, Hold::Asks),
+            ("AXButton", &["AXWindow/AXDialog"], &ASKED, Hold::Looks),
+            ("AXButton", &["AXWindow/AXDialog"], &QUIETLY, Hold::Free),
+            ("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY, Hold::Looks),
+            ("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY, Hold::Free),
+            ("AXRow", &["AXSheet", "AXWindow"], &QUIETLY, Hold::Free),
+        ] {
+            assert_eq!(held(pressed, above, around), expected, "{pressed} in {above:?}");
+        }
     }
 
     #[test]

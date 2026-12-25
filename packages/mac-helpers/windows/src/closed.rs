@@ -3,6 +3,7 @@ pub enum Closed {
     Passwords,
     Settings,
     Commands,
+    Engine,
     Unknown,
 }
 
@@ -21,6 +22,8 @@ const PASSWORDS: [&str; 13] = [
     "com.markmcguill.strongbox",
     "com.apple.LocalAuthentication",
 ];
+
+const ENGINE: [&str; 1] = ["com.agentic.overlay"];
 
 const SETTINGS: [&str; 1] = ["com.apple.systempreferences"];
 
@@ -60,7 +63,10 @@ pub fn to_hands(bundle: &str) -> Option<Closed> {
     if bundle.is_empty() {
         return Some(Closed::Unknown);
     }
-    to_eyes(bundle).or_else(|| is(&SETTINGS, bundle).then_some(Closed::Settings)).or_else(|| is(&COMMANDS, bundle).then_some(Closed::Commands))
+    to_eyes(bundle)
+        .or_else(|| is(&ENGINE, bundle).then_some(Closed::Engine))
+        .or_else(|| is(&SETTINGS, bundle).then_some(Closed::Settings))
+        .or_else(|| is(&COMMANDS, bundle).then_some(Closed::Commands))
 }
 
 impl Closed {
@@ -69,6 +75,7 @@ impl Closed {
             Closed::Passwords => "Engine does not work in this app: it holds passwords. The user has to do this step.",
             Closed::Settings => "Engine does not work in this app: it holds the Mac's own settings. The user has to do this step.",
             Closed::Commands => "Engine does not work in this app: it can run commands. The user has to do this step.",
+            Closed::Engine => "Engine never presses or types in its own windows: its permission cards are there. The user has to do this step.",
             Closed::Unknown => "Engine does not work in this app: macOS does not say which app it is. The user has to do this step.",
         }
     }
@@ -85,6 +92,7 @@ mod tests {
         assert_eq!(to_hands("com.apple.systempreferences"), Some(Closed::Settings));
         assert_eq!(to_hands("com.apple.Terminal"), Some(Closed::Commands));
         assert_eq!(to_hands("com.jetbrains.WebStorm"), Some(Closed::Commands));
+        assert_eq!(to_hands("com.agentic.overlay"), Some(Closed::Engine));
         assert_eq!(to_hands(""), Some(Closed::Unknown));
         assert_eq!(to_hands("com.apple.Notes"), None);
     }
@@ -94,5 +102,6 @@ mod tests {
         assert_eq!(to_eyes("com.bitwarden.desktop"), Some(Closed::Passwords));
         assert_eq!(to_eyes("com.apple.systempreferences"), None);
         assert_eq!(to_eyes("com.apple.Terminal"), None);
+        assert_eq!(to_eyes("com.agentic.overlay"), None);
     }
 }

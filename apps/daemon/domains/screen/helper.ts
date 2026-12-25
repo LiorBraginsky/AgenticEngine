@@ -5,7 +5,7 @@ export type Trouble = Extract<ScreenAnswer, { ok: false }>["error"] | "helper_fa
 export type Looked = { ok: true; seen: ScreenSeen } | { ok: false; error: Trouble };
 
 export interface Eyes {
-  look(ahead?: boolean): Promise<Looked>;
+  look(at?: { ahead?: boolean; engine?: boolean }): Promise<Looked>;
   frame(look: number, blocks: number[][]): Promise<number>;
   clear(): Promise<void>;
   glow(level: ScreenGlow): Promise<void>;
@@ -35,11 +35,11 @@ export class ScreenHelper implements Eyes {
 
   constructor(private readonly command: readonly string[]) {}
 
-  async look(ahead = false): Promise<Looked> {
-    const answer = await this.ask({ do: "look", ahead }, LOOK_TIMEOUT_MS);
+  async look({ ahead = false, engine = false }: { ahead?: boolean; engine?: boolean } = {}): Promise<Looked> {
+    const answer = await this.ask({ do: "look", ahead, engine }, LOOK_TIMEOUT_MS);
     if (answer?.ok && "nodes" in answer) return { ok: true, seen: answer };
     const error = answer && !answer.ok ? answer.error : "helper_failed";
-    if (error === "closed") return { ok: false, error };
+    if (error === "closed" || (engine && error === "no_window")) return { ok: false, error };
     this.kill();
     if (this.glowing !== "off") background(this.glow(this.glowing), "screen");
     return { ok: false, error };

@@ -72,6 +72,7 @@ pub struct Leaf {
 }
 
 const MUTE_SHARE: f64 = 0.3;
+const SAME_WINDOW: f64 = 3.0;
 
 pub fn is_blind(window: &Rect, leaves: &[Leaf]) -> bool {
     let whole = window.area();
@@ -121,6 +122,14 @@ pub fn shortened(text: &str, max: usize) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
     }
+}
+
+pub fn real_window(shown: &[Rect], windows: impl FnOnce() -> Vec<Rect>) -> usize {
+    if shown.len() < 2 {
+        return 0;
+    }
+    let windows = windows();
+    shown.iter().position(|r| windows.iter().any(|w| w.close_to(r, SAME_WINDOW))).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -194,5 +203,15 @@ mod tests {
     fn long_text_is_cut_on_a_whole_letter() {
         assert_eq!(shortened("  їжак і кіт ", 4), "їжак…");
         assert_eq!(shortened("кіт", 4), "кіт");
+    }
+
+    #[test]
+    fn a_list_of_suggestions_over_a_window_is_not_the_window_in_front() {
+        let at = |x, y, w, h| Rect { x, y, w, h };
+        let (list, safari, other) = (at(300.0, 60.0, 500.0, 240.0), at(100.0, 25.0, 1200.0, 800.0), at(50.0, 50.0, 900.0, 700.0));
+        assert_eq!(real_window(&[list, safari, other], || vec![other, safari]), 1);
+        assert_eq!(real_window(&[other, safari], || vec![safari, other]), 0);
+        assert_eq!(real_window(&[list, safari], Vec::new), 0);
+        assert_eq!(real_window(&[safari], || panic!("one window needs no question")), 0);
     }
 }

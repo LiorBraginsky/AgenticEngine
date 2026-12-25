@@ -18,9 +18,14 @@ export interface ConnectorGateOpts {
   now: () => number;
 }
 
+export interface EngineSwitch extends ConnectorOffer {
+  turnOn: () => boolean;
+}
+
 export class ConnectorGate implements ApprovalGatePort {
   readonly pending: PendingApprovals;
   readonly work: Work;
+  switches: () => EngineSwitch[] = () => [];
   canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
@@ -70,7 +75,9 @@ export class ConnectorGate implements ApprovalGatePort {
 
   offers(): ConnectorOffer[] {
     const on = new Set(this.o.store.list().filter((r) => r.enabled).map((r) => r.name));
-    return this.o.catalog.flatMap(({ id, name, offer }) => (offer === undefined || on.has(name) ? [] : [{ id, name, ...offer }]));
+    const own = this.switches().map(({ id, name, ask, note, when }) => ({ id, name, ask, note, when }));
+    const known = this.o.catalog.flatMap(({ id, name, offer }) => (offer === undefined || on.has(name) ? [] : [{ id, name, ...offer }]));
+    return [...own, ...known];
   }
 
   allowedOnCard(approval: PendingApproval, outcome: ApprovedCallOutcome): void {
@@ -84,6 +91,8 @@ export class ConnectorGate implements ApprovalGatePort {
   }
 
   private async turnOn(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
+    const own = this.switches().find((s) => s.id === call.toolName);
+    if (own) return own.turnOn() ? { ok: true, result: { content: [{ type: "text", text: `${own.name} is on. Its tool can be used now.` }] } } : { ok: false, error: "call_failed", message: `${own.name} could not be turned on` };
     const { store, connectors } = this.o;
     const entry = this.o.catalog.find((e) => e.id === call.toolName && e.offer !== undefined);
     if (!entry) return { ok: false, error: "not_found", message: "this connector is not in the catalog" };

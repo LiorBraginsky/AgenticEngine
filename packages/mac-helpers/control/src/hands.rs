@@ -9,22 +9,21 @@ use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::{shortened, Rect};
 use mac_windows::reading::{front, look, owners, text_now, Place, Seen, Sight};
 use mac_windows::window::{Holds, Kind, Node, Unseen};
-use objc2::rc::Retained;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
 use crate::drafts::{Drafts, Field, Place as Spot};
+use crate::forward::{app_of, comes_forward, goes_to_its_space, is_ready, running, wait_until};
 use crate::input;
 use crate::second_look::{clickable_between, look_at, looks_final, page_of};
-use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
+use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, hold, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Hold, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(250);
 const CHANGE_FOR: Duration = Duration::from_millis(1000);
-const STEP: Duration = Duration::from_millis(50);
 const FOCUS_WAIT: Duration = Duration::from_millis(600);
 const PAGE_SHARE: f64 = 0.8;
 const SAME_FIELD: f64 = 12.0;
@@ -32,6 +31,8 @@ const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
 const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
+const READY_FOR: Duration = Duration::from_millis(2000);
+const ELSEWHERE: &str = "Nothing was done. The app is open, but its window did not come to the front: it is on another desktop or hidden, and macOS did not switch to it. Say that to the user and ask them to click the app in the Dock; then go on. macOS switches by itself when \"When switching to an application, switch to a Space with open windows for the application\" is on in System Settings, Desktop & Dock.";
 const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
 const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 const LISTED_CHARS: usize = 200;
@@ -108,13 +109,6 @@ fn parent_of(pid: i32) -> Option<i32> {
     (read == size && info.pbi_ppid > 1).then_some(info.pbi_ppid as i32)
 }
 
-fn app_of(pid: i32) -> Option<(Retained<NSRunningApplication>, String, String)> {
-    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-    let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
-    let bundle = app.bundleIdentifier().map(|b| b.to_string()).unwrap_or_default();
-    Some((app, name, bundle))
-}
-
 fn allowed(pid: i32) -> Result<(), Failed> {
     app_of(pid).and_then(|(_, _, bundle)| to_hands(&bundle)).map_or(Ok(()), |why| Err(off_limits(why)))
 }
@@ -147,43 +141,6 @@ fn installed(name: &str) -> Result<String, Failed> {
 
 fn listed(names: &[String], which: &[usize]) -> String {
     which.iter().map(|n| format!("{:?}", names[*n])).collect::<Vec<_>>().join(", ")
-}
-
-fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let until = Instant::now() + limit;
-    loop {
-        if done() {
-            return true;
-        }
-        if Instant::now() > until {
-            return false;
-        }
-        sleep(STEP);
-    }
-}
-
-fn bring_forward(pid: i32, window: Option<&Element>) {
-    if let Some(window) = window {
-        window.set("AXMinimized", false);
-        window.perform("AXRaise");
-    }
-    Element::app(pid).turn_on("AXFrontmost");
-    if let Some((app, ..)) = app_of(pid) {
-        app.activateWithOptions(NSApplicationActivationOptions::empty());
-    }
-}
-
-fn comes_forward(pid: i32, window: Option<&Element>, there: impl Fn() -> bool) -> bool {
-    bring_forward(pid, window);
-    if wait_until(COME_FORWARD, &there) {
-        return true;
-    }
-    let Some((_, _, bundle)) = app_of(pid).filter(|(_, _, bundle)| !bundle.is_empty()) else { return false };
-    let opened = Command::new("/usr/bin/open").args(["-b", &bundle]).output().is_ok_and(|o| o.status.success());
-    if let Some(window) = window {
-        window.perform("AXRaise");
-    }
-    opened && wait_until(COME_FORWARD, &there)
 }
 
 fn title(window: &Element) -> String {
@@ -245,7 +202,7 @@ impl Hands {
             Call::PressFinal(target) => self.press(&target, Press::Allowed),
             Call::PressEnter(target) => self.press_enter(&target, None),
             Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
-            Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
+            Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take),
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
         };
         match done {
@@ -374,11 +331,24 @@ impl Hands {
                 Err(Failed { code: "app_not_open", .. }) if window.is_none() => return self.open(app),
                 found => found?,
             },
+            Err(Failed { code: "no_such_window", .. }) => {
+                let (pid, _) = self.find(app, None, false, true)?;
+                allowed(pid)?;
+                comes_forward(pid, None, || front(&self.ignored).is_some_and(|f| f.pid == pid));
+                self.find(app, window, false, true)?
+            }
             found => found?,
         };
         allowed(pid)?;
-        let there = comes_forward(pid, chosen.as_ref(), || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD))));
-        if there { Ok(Did::Acted("It is in front now.", pid)) } else { failed("not_in_front", "The window did not come to the front.") }
+        let is_used = |w: &Element| ["AXFocusedWindow", "AXMainWindow"].iter().filter_map(|name| Element::app(pid).get(name).and_then(as_element)).any(|used| used.is(w));
+        let there = || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().map_or(true, |w| w.rect().is_some_and(|r| r.close_to(&f.rect(), SAME_FIELD)) || is_used(w)));
+        if comes_forward(pid, chosen.as_ref(), there) {
+            return Ok(Did::Acted("It is in front now.", pid));
+        }
+        if front(&self.ignored).is_some_and(|f| f.pid == pid) {
+            return Ok(Did::Acted("The app is in front, but with another of its windows. If this one will do, go on here.", pid));
+        }
+        failed("not_in_front", ELSEWHERE)
     }
 
     fn open(&self, app: &str) -> Done {
@@ -390,12 +360,14 @@ impl Hands {
         if !Command::new("/usr/bin/open").args(["-a", &path]).output().is_ok_and(|o| o.status.success()) {
             return failed("not_opened", "The app did not open.");
         }
-        let mut pid = None;
-        wait_until(OPEN_FOR, || {
-            pid = front(&self.ignored).map(|f| f.pid).filter(|pid| app_of(*pid).is_some_and(|(_, _, b)| b == bundle));
-            pid.is_some()
-        });
-        Ok(pid.map_or_else(|| Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into()), |pid| Did::Acted("The app is open and in front.", pid)))
+        let there = || front(&self.ignored).is_some_and(|f| app_of(f.pid).is_some_and(|(_, _, b)| b == bundle));
+        let asked = Instant::now();
+        wait_until(OPEN_FOR, || there() || (asked.elapsed() > READY_FOR && running(&bundle).is_some_and(is_ready)));
+        match running(&bundle) {
+            Some(pid) if there() || (is_ready(pid) && goes_to_its_space(pid, there)) => Ok(Did::Acted("The app is open and in front.", pid)),
+            Some(pid) if is_ready(pid) => failed("not_in_front", ELSEWHERE),
+            _ => Ok(Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into())),
+        }
     }
 
     fn held(&self, target: &Target) -> Result<Held<'_>, Failed> {
@@ -413,7 +385,7 @@ impl Hands {
         self.check_same(reading, name)?;
         let there = || reading.sight.is_in_front(&self.ignored);
         if !there() && !comes_forward(reading.sight.front.pid, Some(reading.sight.window()), there) {
-            return failed("not_in_front", "Nothing was done. The window did not come to the front.");
+            return failed("not_in_front", ELSEWHERE);
         }
         Ok(Held { element, node, sight: &reading.sight, n })
     }
@@ -439,14 +411,14 @@ impl Hands {
         self.on.replace(Some(if is_in_page(&held.element.above()) { format!("{role} in page") } else { role }));
     }
 
-    fn sends(&self, held: &Held) -> bool {
+    fn hold(&self, held: &Held) -> Hold {
         let element = held.element;
         let parents: Vec<Element> = element.parents().collect();
         let leaves = |e: &Element| ["AXCancelButton", "AXCloseButton"].iter().filter_map(|b| e.get(b).and_then(as_element)).any(|b| b.is(element));
         let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
         let panel = parents.iter().zip(&above).find(|(_, k)| ["AXSheet", "AXWindow"].contains(&k.role.as_str())).and_then(|(e, _)| e.text("AXIdentifier"));
         if panel.is_some_and(|id| FILE_PANELS.contains(&id.as_str())) || parents.iter().any(leaves) {
-            return false;
+            return Hold::Free;
         }
         let around = Around {
             written: self.written.borrow_mut().wait_at(&Spot { window: held.sight.window(), page: page_of(element).as_ref(), in_toolbar: above.iter().any(|k| k.role == "AXToolbar") }),
@@ -454,17 +426,18 @@ impl Hands {
             asked: parents.iter().zip(&above).any(|(e, k)| k.subrole == "AXDialog" && e.is_on("AXModal")),
             pressable: parents.iter().zip(&above).take_while(|(_, k)| !["AXWebArea", "AXWindow"].contains(&k.role.as_str())).any(|(e, _)| e.can("AXPress")),
         };
-        may_send(&element.kind(), &above, &around)
+        hold(&element.kind(), &above, &around)
     }
 
     fn press(&self, target: &Target, how: Press) -> Done {
         let held = self.held(target)?;
         self.touches(&held);
-        if how != Press::Allowed && self.sends(&held) {
-            return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
+        let hold = if how == Press::Allowed { Hold::Free } else { self.hold(&held) };
+        if hold == Hold::Asks {
+            return failed("may_send", "Nothing was pressed. Text is waiting in a field, so this press may send it: use press_final, it asks the user.");
         }
         let rect = self.rect(&held)?;
-        if how != Press::Allowed && looks_final(held.element) {
+        if how == Press::Checked || hold == Hold::Looks || (how == Press::Asked && looks_final(held.element)) {
             let look = look_at(held.element, &target.app, &self.ignored);
             let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
             if !same {
@@ -486,7 +459,7 @@ impl Hands {
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
 
-    fn type_text(&self, target: &Target, text: &str, replace: bool) -> Done {
+    fn type_text(&self, target: &Target, text: &str, replace: bool, take: bool) -> Done {
         let held = self.held(target)?;
         if held.node.role == PASSWORD {
             return failed("password_field", "Nothing was typed. This is a password field: ask the user to type it.");
@@ -514,7 +487,11 @@ impl Hands {
             self.written.borrow_mut().wrote(held.element.clone(), window.clone(), page_of(held.element), is_document);
         }
         let there = value.is_some_and(|v| v.contains(first));
-        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
+        if take {
+            input::tab(pid);
+            return Ok(Did::Acted("Typed, and the field was asked to take it, as Tab does. Nothing was sent. Check that it did.", pid));
+        }
+        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: its card asks them. Never ask with words instead." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }
 
     fn press_enter(&self, target: &Target, shown: Option<&str>) -> Done {
@@ -524,7 +501,7 @@ impl Hands {
         }
         self.touches(&held);
         if shown.is_none() && !only_looks_up(&held.element.kind(), &held.element.above()) {
-            return failed("may_send", "Nothing was pressed. Enter in this field may send something: use press_enter_final, it asks the user.");
+            return failed("may_send", "Nothing was pressed. Enter in this field may send something: use press_enter_final, it asks the user. If the field only has to take what is typed, such as a recipient, type it again with replace and take.");
         }
         self.focus(&held)?;
         let typed = held.element.text("AXValue").ok_or_else(|| Failed::new("unreadable", "Nothing was pressed. The field does not tell what is in it: the user has to press Enter."))?;

@@ -4,7 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mac_windows::closed::{to_eyes, to_hands};
-use mac_windows::reading::{look, Place, Sight};
+use mac_windows::reading::{look, look_at_engine, Place, Sight};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
@@ -21,6 +21,7 @@ const SURE_AFTER: u32 = 2;
 
 struct Helper {
     app: Retained<NSApplication>,
+    engine: Vec<i32>,
     ignored: Vec<i32>,
     frames: Frames,
     glow: Glow,
@@ -35,7 +36,7 @@ struct Helper {
 impl Helper {
     fn answer(&mut self, ask: Ask) -> Answer {
         match ask {
-            Ask::Look { id, ahead } => {
+            Ask::Look { id, ahead, engine } => {
                 if !ahead {
                     self.clear();
                     self.sight = None;
@@ -43,7 +44,7 @@ impl Helper {
                 self.ahead = None;
                 let color = color_now(&self.app, self.paint);
                 self.glow.flash(&color);
-                let looked = look(&self.ignored, if ahead { to_hands } else { to_eyes });
+                let looked = if engine { look_at_engine(&self.engine) } else { look(&self.ignored, if ahead { to_hands } else { to_eyes }) };
                 self.glow.settle(&color);
                 match looked {
                     Ok(seen) => {
@@ -122,9 +123,11 @@ pub fn run() {
     app.finishLaunching();
 
     let lines = read_lines();
-    let ignored = std::env::args().skip(1).filter_map(|a| a.parse().ok()).chain([std::process::id() as i32]).collect();
+    let engine: Vec<i32> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
+    let ignored = engine.iter().copied().chain([std::process::id() as i32]).collect();
     let mut helper = Helper {
         app: app.clone(),
+        engine,
         ignored,
         frames: Frames::new(mtm),
         glow: Glow::new(mtm),

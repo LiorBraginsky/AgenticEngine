@@ -8,6 +8,8 @@ mod listing;
 mod rpc;
 
 #[cfg(target_os = "macos")]
+mod forward;
+#[cfg(target_os = "macos")]
 mod hands;
 #[cfg(target_os = "macos")]
 mod input;

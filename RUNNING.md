@@ -46,6 +46,7 @@ cd apps/overlay && bun run tauri dev     # terminal 2
   the models (several GB).
 - Hotkeys: ⌘⇧Space opens Engine, ⌃⌘O talks (both editable in Settings).
 - The overlay's dev server is pinned to port 1420: only a dev daemon accepts that origin (`packages/kernel/src/http/origin.ts`).
+  Starting it stops whatever already uses that port.
 - Is the daemon up? `lsof -nP -iTCP:7777 -sTCP:LISTEN`. A stuck one: `kill <pid>` from that list.
 - `bun run --cwd apps/daemon test-client` sends one turn to a running daemon.
 

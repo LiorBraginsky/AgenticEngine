@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 import { requestOfTurn } from "../../../test-setup/turn-request.js";
 
@@ -711,7 +712,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the voice surface (the companion) opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);
@@ -796,7 +797,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the companion: a click closes and reopens the mic; it tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);
@@ -848,7 +849,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the companion: a press on the crossed-out microphone opens the mic again; left alone, it goes and the mic stays closed", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);

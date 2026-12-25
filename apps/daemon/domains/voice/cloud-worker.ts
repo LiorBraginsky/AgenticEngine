@@ -69,6 +69,10 @@ export class CloudVoiceWorker implements VoiceWorker {
     if (load === this.loads) this.loadedWithoutEars = cfg.cloudHears === true;
   }
 
+  warm(lang: SpokenLang): void {
+    this.local.warm?.(lang);
+  }
+
   vad(pcm: Int16Array): Promise<number[]> {
     return this.local.vad(pcm);
   }

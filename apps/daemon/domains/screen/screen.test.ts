@@ -4,12 +4,14 @@ import type { ModelClient } from "../models/index.js";
 import type { EngineToolTurn } from "../providers/index.js";
 import { BANK_WINDOW } from "./fake-helper.fixture.js";
 import type { Eyes, Looked } from "./helper.js";
-import { createScreen, SCREEN_LOOK_TOOL, WATCH_IDLE_MS } from "./screen.js";
+import { createScreen, type Screen, SCREEN_LOOK_TOOL, WATCH_IDLE_MS } from "./screen.js";
 
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
 
 const BANK: Looked = { ok: true, seen: ScreenSeen.parse({ ...BANK_WINDOW, id: 7 }) };
+
+const say = (screen: Screen, words: string) => screen.cues.take(screen.cues.settle(words));
 
 function setup(looked: Looked = BANK, spoken = false) {
   const log: unknown[] = [];
@@ -59,8 +61,8 @@ test("a spoken answer frames block by block as the sentences are reached, and st
   const { screen, look, turn, log } = setup(BANK, true);
   const t = turn();
   await look(t);
-  const first = screen.cues.take("{s1} This is your money.");
-  const second = screen.cues.take("{s3} Here you send it.");
+  const first = say(screen, "{s1} This is your money.");
+  const second = say(screen, "{s3} Here you send it.");
   expect(screen.tools.finishReply!("{s1} This is your money. {s3} Here you send it.", t)).toBe("This is your money. Here you send it.");
   expect(log).toEqual(["look"]);
   expect(first.text).toBe("This is your money.");
@@ -73,7 +75,7 @@ test("a spoken answer frames block by block as the sentences are reached, and st
 test("after a finished answer the frame stays a little, and a new look keeps it from clearing the new one", async () => {
   const { screen, look, turn, log } = setup(BANK, true);
   await look(turn());
-  screen.cues.take("{s1} Money.").reached!();
+  say(screen, "{s1} Money.").reached!();
   screen.cues.over(false);
   jest.advanceTimersByTime(1000);
   expect(log).not.toContain("clear");
@@ -87,6 +89,28 @@ test("marks in a turn that did not look never frame anything", async () => {
   await look(turn());
   expect(screen.tools.finishReply!("{s1} Old.", turn())).toBe("Old.");
   expect(log).toEqual(["look"]);
+});
+
+test("an answer frames only parts of the window it was given, also when another answer has looked since", async () => {
+  const { screen, look, turn, log } = setup();
+  const first = turn();
+  await look(first);
+  await look(turn());
+  expect(screen.tools.finishReply!("{s1} Money.", first)).toBe("Money.");
+  expect(log).toEqual(["look", "look"]);
+});
+
+test("without a look nothing in an answer is taken for a mark", async () => {
+  const { screen, look, turn } = setup();
+  await look(turn());
+  const next = turn({ said: "write a function" });
+  await screen.tools.readAhead!(next);
+  screen.conversationOver();
+  const later = turn({ said: "write a function" });
+  await screen.tools.readAhead!(later);
+  const code = "def same(s1, s2):\n    return f\"{s1} {s2}\"";
+  expect(screen.tools.finishReply!(code, later)).toBe(code);
+  expect(screen.tools.withoutMarks!(code)).toBe(code);
 });
 
 test("the screen is read only for the user: not in Engine's own turn, not after outside text", async () => {
@@ -113,11 +137,11 @@ test("when the user goes to another page, pointing stops at once and old ids are
   const { screen, look, turn, log, eyes } = setup(BANK, true);
   screen.cues.whenLost(() => void log.push("lost"));
   await look(turn());
-  screen.cues.take("{s1} This is your money.").reached!();
+  say(screen, "{s1} This is your money.").reached!();
   eyes.onLeft!(3);
   expect(log).toEqual(["look", [7, [[1]]]]);
   eyes.onLeft!(7);
-  screen.cues.take("{s3} Here you move it.").reached!();
+  say(screen, "{s3} Here you move it.").reached!();
   expect(log).toEqual(["look", [7, [[1]]], "lost"]);
 });
 
@@ -204,11 +228,11 @@ test("frames and glow take the colour from Appearance; without a colour, the acc
 test("a frame of the last answer goes away before the window is read ahead anew, and when the conversation ends", async () => {
   const { screen, look, turn, log } = setup(BANK, true);
   await look(turn());
-  screen.cues.take("{s1} Money.").reached!();
+  say(screen, "{s1} Money.").reached!();
   screen.cues.over(false);
   await screen.tools.readAhead!(turn());
   expect(log).toEqual(["look", [7, [[1]]], "clear", "ahead"]);
-  screen.cues.take("{s3} Send.").reached!();
+  say(screen, "{s3} Send.").reached!();
   screen.conversationOver();
   expect(log.slice(4)).toEqual([[7, [[3]]], "clear"]);
 });
@@ -254,16 +278,25 @@ test("an answer that framed nothing is told to the model with the next window, a
   const second = turn();
   expect((await look(second)).content).toMatch(told);
   screen.tools.finishReply!("⟦s1⟩ This is your money.", second);
-  expect((await look(turn())).content).not.toMatch(told);
+  const third = turn();
+  expect((await look(third)).content).not.toMatch(told);
+  screen.tools.finishReply!("{s99} Nothing of the window.", third);
+  const fourth = turn();
+  expect((await look(fourth)).content).toMatch(told);
+  screen.tools.finishReply!("{s1} Money.", fourth);
+  const other = turn({ said: "what is the weather?" });
+  await screen.tools.readAhead!(other);
+  screen.tools.finishReply!("It is sunny.", other);
+  expect(await screen.tools.readAhead!(turn())).not.toMatch(told);
 });
 
 test("ids from an earlier question frame nothing: neither in the next answer nor in words still waiting to be said", async () => {
   const { screen, look, turn, log } = setup(BANK, true);
   await look(turn());
-  const waiting = screen.cues.take("{s1} Money.");
+  const waiting = say(screen, "{s1} Money.");
   screen.conversationOver();
   await screen.tools.readAhead!(turn());
-  screen.cues.take("{s3} Send.").reached!();
+  say(screen, "{s3} Send.").reached?.();
   await look(turn());
   waiting.reached!();
   expect(log.filter((l) => Array.isArray(l))).toEqual([]);

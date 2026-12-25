@@ -6,6 +6,7 @@ export interface SpeechCue {
 }
 
 export interface SpeechCues {
+  settle(raw: string): string;
   take(sentence: string): SpeechCue;
   over(cut: boolean): void;
   whenLost(stop: () => void): void;
@@ -24,6 +25,8 @@ export class CueTimeline {
       if (this.open) stopTalking();
     });
   }
+
+  readonly settle = (raw: string): string => this.cues?.settle(raw) ?? raw;
 
   readonly plain = (sentence: string): string => this.cues?.take(sentence).text ?? sentence;
 

@@ -130,7 +130,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     toolAway: (name) => deps.connectors.away(name),
     serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
-    system: (task) => taskPrompt(now(), task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
+    system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
     onChange: tell,

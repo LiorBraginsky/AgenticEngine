@@ -234,6 +234,16 @@ describe("refusal log", () => {
       ["[daemon] WS upgrade rejected:", { origin: OVERLAY, reason: "bad-or-missing-token" }],
     ]);
   });
+
+  test("stays one short line, however long the path or the Origin is", async () => {
+    logged.length = 0;
+    const long = "x".repeat(8_000);
+    await http(`/connectors/${long}`, { token: null });
+    await http(`/memory/thread/${long}`, { token: null });
+    await http("/", { subprotocol: null, origin: `https://${long}` });
+    expect(logged.map((l) => (JSON.parse(l) as [string])[0])).toEqual(["[connectors-http] rejected:", "[memory-http] read rejected:", "[daemon] WS upgrade rejected:"]);
+    expect(Math.max(...logged.map((l) => l.length))).toBeLessThan(200);
+  });
 });
 
 describe("socket paths", () => {

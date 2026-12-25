@@ -131,9 +131,7 @@ describe("the period", () => {
     const { panel, body, period, asked } = page((from) => (from === String(periodStart("month", NOW)) && asked.length > 1 ? first.promise : Response.json({ since: 1, rows: [row({ model: from === null ? "ever" : "recent" })] })));
     await panel.refresh();
     const late = panel.refresh();
-    const picker = period.querySelector("select")!;
-    picker.value = "all";
-    picker.dispatchEvent(new window.Event("change") as unknown as Event);
+    period.querySelector<HTMLInputElement>('input[value="all"]')!.click();
     expect(body.getAttribute("aria-busy")).toBe("true");
     while (cells(body)[0]?.[0] !== "everAnthropic") await new Promise((r) => setTimeout(r, 0));
     first.resolve(Response.json({ since: 1, rows: [row({ model: "late" })] }));
@@ -147,7 +145,7 @@ describe("the period", () => {
     const { panel, body, period } = page(() => Response.json({ since: new Date(2026, 11, 24).getTime(), rows: [] }));
     await panel.refresh();
     expect(body.textContent).toBe("Nothing in this time.Counted on this Mac since 24 December 2026. Costs are estimates from public prices, so your bill may differ.");
-    expect(period.querySelector("select")?.value).toBe("month");
+    expect(period.querySelector<HTMLInputElement>("input:checked")?.value).toBe("month");
   });
 });
 

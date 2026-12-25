@@ -1,6 +1,6 @@
 import type { TaskViewReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
-import { button, el } from "../ui/ds.js";
+import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
 import { helpText, lineText } from "../tasks/words.js";
 import type { OutboxItem, ProactiveAction } from "./api.js";
@@ -19,8 +19,8 @@ export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHan
   const dot = el("span", "proactive-dot");
   dot.setAttribute("aria-hidden", "true");
   const state = el("span", "proactive-kind", ["Task"]);
-  const title = el("p", "proactive-title", [item.text]);
-  const line = el("p", "proactive-text");
+  const title = freeText(el("p", "proactive-title", [item.text]));
+  const line = freeText(el("p", "proactive-text"));
   line.hidden = true;
   links.hidden = true;
   const more = button("⋯", { kind: "plain", onClick: () => {

@@ -115,6 +115,7 @@ test("a card that leaves during onboarding is told to the main window, and the o
 test("the rules in Settings: the empty text, a rule from the conversation, edit and remove", async () => {
   const { e, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
   const settings = await e.open("settings", "settings.html");
+  await settings.getByRole("button", { name: "Memory", exact: true }).click();
   const rules = settings.locator("#rules-root");
   await rules.getByText("No rules yet.").waitFor();
   await ask(WORDS);

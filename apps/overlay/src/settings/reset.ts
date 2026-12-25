@@ -1,4 +1,5 @@
-import { button, group, row } from "../ui/ds.js";
+import { button } from "../ui/ds.js";
+import { h, row, setting } from "./dom.js";
 import { background } from "../lifecycle/background.js";
 
 export interface ResetDeps {
@@ -25,11 +26,12 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
   const note = document.createElement("p");
   note.className = "hint";
   note.dataset["resetNote"] = "";
+  setting("reset", host);
 
   const idle = (): void => {
     const start = button("Reset Engine…", { kind: "danger", onClick: confirm });
     start.dataset["action"] = "reset-start";
-    host.replaceChildren(group({ title: "Start over" }, [row({ label: "Reset Engine", sub: `${GOES} ${STAYS}`, control: start })]), note);
+    host.replaceChildren(row("reset", start, `Erases settings, memory, conversations and connectors. ${STAYS}`), note);
   };
 
   function confirm(): void {
@@ -39,13 +41,11 @@ export function mountReset(host: HTMLElement, deps: ResetDeps): void {
     go.dataset["action"] = "reset-confirm";
     const cancel = button("Cancel", { onClick: idle });
     cancel.dataset["action"] = "reset-cancel";
-    const box = document.createElement("div");
-    box.className = "row";
-    box.append(go, cancel);
-    const warn = document.createElement("p");
-    warn.className = "warn";
-    warn.textContent = `This erases everything Engine knows about you on this Mac: ${GOES} ${STAYS} Engine restarts with onboarding.`;
-    host.replaceChildren(group({ title: "Start over" }, [warn, box]), note);
+    host.replaceChildren(h("div", { className: "reset-ask" }, [
+      h("h3", { text: "Reset Engine?" }),
+      h("p", { className: "warn", text: `This erases everything Engine knows about you on this Mac: ${GOES} ${STAYS} Engine restarts with onboarding.` }),
+      h("div", { className: "row" }, [go, cancel]),
+    ]), note);
     cancel.focus();
   }
 

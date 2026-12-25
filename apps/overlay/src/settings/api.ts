@@ -165,6 +165,10 @@ export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Pr
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-remove", { body: { model } }, timeoutOf(deps))));
 }
 
+export async function stopVoiceModel(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
+  return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-stop", { body: { model } }, timeoutOf(deps))));
+}
+
 export type EngineModelsResult =
   | { kind: "ok"; view: EngineModelsView }
   | { kind: "unauthorized" }
@@ -174,7 +178,7 @@ export type EngineModelsResult =
 function isEngineModelsView(x: unknown): x is EngineModelsView {
   if (typeof x !== "object" || x === null) return false;
   const o = x as Record<string, unknown>;
-  return typeof o["canDownload"] === "boolean" && Array.isArray(o["inUse"]) && typeof o["server"] === "string" && Array.isArray(o["models"]) && typeof o["states"] === "object" && o["states"] !== null;
+  return typeof o["canDownload"] === "boolean" && Array.isArray(o["inUse"]) && typeof o["server"] === "string" && Array.isArray(o["models"]) && typeof o["states"] === "object" && o["states"] !== null && ["undefined", "number"].includes(typeof o["usedBytes"]);
 }
 
 async function toEngineModels(res: Response | null): Promise<EngineModelsResult> {

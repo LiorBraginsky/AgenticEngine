@@ -48,7 +48,7 @@ test("the page is empty at first and counts a turn the engine really took", asyn
     });
     expect(await line.innerText()).toContain("Free, on this Mac");
     await s.getByText("What it went on").waitFor();
-    expect(await s.getByLabel("Period").inputValue()).toBe("month");
+    expect(await s.getByRole("radio", { name: "30 days" }).isChecked()).toBe(true);
     await s.locator("#settings-sidebar").getByText("General", { exact: true }).click();
     expect([await s.getByLabel("Period").isVisible(), await s.getByText("What it went on").isVisible()]).toStrictEqual([false, false]);
   } finally {
@@ -99,7 +99,7 @@ test("the overview fits the window, says more on a bar, and follows the period",
   await s.locator("#settings-main").evaluate((n) => { n.scrollTop = n.scrollHeight; });
   await e.shot(s, "usage-table");
 
-  await s.getByLabel("Period").selectOption("all");
+  await s.getByRole("radio", { name: "All time" }).click();
   await s.locator(".us-total").getByText("In your plan or free").waitFor();
   expect([typeof asked[0], asked.at(-1)]).toStrictEqual(["string", null]);
   await e.shot(s, "usage-free");

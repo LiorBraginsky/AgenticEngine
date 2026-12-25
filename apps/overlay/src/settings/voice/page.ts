@@ -1,0 +1,17 @@
+import { voiceMode } from "@agentic/contracts";
+import { answers } from "./answers.js";
+import { cloud } from "./cloud.js";
+import { disk, modelsProblem, unused } from "./disk.js";
+import { easy } from "./easy.js";
+import { library } from "./library.js";
+import type { DrawVoice, VoicePart } from "./live.js";
+import { manual } from "./manual.js";
+import { setup } from "./setup.js";
+import { stage } from "./stage.js";
+
+const MODES = { easy: (s) => [easy(s)], manual: (s) => [manual(s)], cloud } satisfies Record<string, DrawVoice>;
+
+export const VOICE_PARTS: Readonly<Record<VoicePart, DrawVoice>> = {
+  main: (s) => [stage(s), setup(s), modelsProblem(s), ...MODES[voiceMode(s.voice)](s), answers(s), unused(s), disk(s)],
+  library,
+};

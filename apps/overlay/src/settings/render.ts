@@ -1,12 +1,8 @@
 import { h, section } from "./dom.js";
-import { assistantSection, endpointsSection, keysSection, modelsSection } from "./sections-models.js";
-import { presenceSection, proactivitySection, voiceSection } from "./sections-voice.js";
-import { memorySection } from "./sections-memory.js";
-import { shortcutsSection } from "./sections-shortcuts.js";
-import { lookSection, pillSection } from "./sections-appearance.js";
+import { PAGE_IDS, type PageId } from "./page-list.js";
+import { PAGES } from "./pages/index.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks, ConnState, UiState } from "./ui-types.js";
-import { SECTION_TAB } from "./tabs.js";
 
 const CONN_TEXT: Record<ConnState, string> = {
   connecting: "Connecting to the engine…",
@@ -22,13 +18,6 @@ function statusSection(view: SettingsView | null, ui: UiState): HTMLElement | nu
   if (view?.status.loadError) children.push(h("p", { className: "error", text: `Settings file problem: ${view.status.loadError}` }));
   if (view?.status.restartRequired) children.push(h("p", { className: "warn", attrs: { "data-note": "restart" }, text: "Some saved changes are not in use yet. Quit Engine from the menu bar icon and open it again." }));
   return children.length ? section("status", "Needs attention", children) : null;
-}
-
-function envSection(view: SettingsView): HTMLElement | null {
-  if (!view.status.overriddenByEnv.length) return null;
-  return section("env", "Set by the environment", [
-    h("p", { className: "hint", text: `These win over the settings here: ${view.status.overriddenByEnv.join(", ")}` }),
-  ]);
 }
 
 export function connText(conn: ConnState): string {
@@ -66,31 +55,21 @@ export function updateToast(root: HTMLElement, ui: UiState, cb: Callbacks): void
   else root.appendChild(next);
 }
 
+export function pageHost(root: HTMLElement, id: PageId): HTMLElement {
+  if (root.querySelector("[data-cards]") === null) {
+    root.replaceChildren(
+      h("div", { attrs: { "data-cards": "status" } }),
+      ...PAGE_IDS.map((page) => h("div", { className: "st-page", attrs: { "data-tab": page } }, [h("div", { attrs: { "data-cards": page } })])),
+    );
+  }
+  return root.querySelector<HTMLElement>(`.st-page[data-tab="${id}"]`)!;
+}
+
 export function render(root: HTMLElement, view: SettingsView | null, draft: EngineSettings | null, ui: UiState, cb: Callbacks): void {
-  root.replaceChildren();
-  const status = statusSection(view, ui);
-  if (status) root.appendChild(status);
-  if (!view || !draft) {
-    root.appendChild(toast(ui, cb));
-    return;
+  const put = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => host?.replaceChildren(...cards.filter((c) => c !== null));
+  for (const id of PAGE_IDS) {
+    put(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
   }
-  const cards = [
-    shortcutsSection(draft, ui, cb),
-    keysSection(view, ui, cb),
-    voiceSection(view, draft, cb),
-    presenceSection(view, draft, cb),
-    pillSection(view, draft, cb),
-    lookSection(view, draft, cb),
-    memorySection(draft, cb),
-    proactivitySection(view, draft, cb),
-    modelsSection(view, draft, cb),
-    endpointsSection(draft, cb),
-    assistantSection(view, draft, cb),
-    envSection(view),
-  ].filter((c): c is HTMLElement => c !== null);
-  for (const c of cards) {
-    const tab = SECTION_TAB[c.dataset["section"] ?? ""];
-    if (tab) c.dataset["tab"] = tab;
-  }
-  root.append(...cards, toast(ui, cb));
+  put(root.querySelector('[data-cards="status"]'), [statusSection(view, ui)]);
+  updateToast(root, ui, cb);
 }

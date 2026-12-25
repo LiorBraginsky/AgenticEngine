@@ -3,15 +3,15 @@ import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } fro
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
+import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
+import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
-import { homeDir, TurnTrace } from "@agentic/kernel";
+import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
 
@@ -23,9 +23,9 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { DAEMON_PORT, DEFAULT_VOICE_LANGUAGE, parseDaemonPort, VOICE_LANGUAGES } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
 
-import { resolveDataDir } from "@agentic/kernel";
+import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
 
 const envWithBrain = (env: Record<string, string | undefined>, modelRef: string | null): Record<string, string | undefined> =>
@@ -43,6 +43,7 @@ export interface DaemonOptions {
   bootLayer?: LayerResult;
   env?: Record<string, string | undefined>;
   keyStatus?: (name: ApiKeyName) => KeyState;
+  speechFetch?: FetchFn;
   setKey?: (name: ApiKeyName, value: string) => Promise<SetResult>;
   connectors?: { store: ConnectorStore; manager: ConnectorManager };
   openLink?: OpenLinkFn;
@@ -65,7 +66,7 @@ export function startDaemon(
   embeddingProvider?: EmbeddingProvider | null,
   opts: DaemonOptions = {},
 ) {
-  const dataDir = resolveDataDir();
+  const dataDir = openDataDir();
   const store = new MemoryStore({ dataDir });
   const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
@@ -117,7 +118,7 @@ export function startDaemon(
   });
   const ruleBook = new RuleBook({
     dataDir,
-    onRemoved: (text) => store.recordForgottenFact({ raw_text: text, canonical: null, provenance: "rules", actor: "user", authored_by: "human" }),
+    onRemoved: (text) => store.recordForgottenFact(text),
   });
   const ruleTool = new RuleTool(ruleBook);
   const outsideText = new OutsideText();
@@ -144,7 +145,6 @@ export function startDaemon(
     },
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
-    keepAwake: { wanted: () => settingsStore.get().tasks.keepAwake },
     planConsent: () => settingsStore.get().planConsent,
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),
@@ -224,7 +224,14 @@ export function startDaemon(
     opts.modelServer ?? new ModelServer({ program: Bun.env["AGENTIC_MODEL_SERVER"] || undefined, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
   modelServer.ensure();
   const engineModels = new EngineModelLibrary({ server: modelServer, modelsDir: `${dataDir}/models/engine`, log: (l) => console.log(l) });
+  const keyStatus = opts.keyStatus ?? keychainStatus;
+  const voiceServices = new VoiceConnections({
+    speech: new SpeechServices({ adapters: SPEECH_ADAPTERS, ledger, ...(opts.speechFetch ? { fetch: opts.speechFetch } : {}) }),
+    settings: () => settingsStore.get(),
+    keyStatus,
+  });
   const settingsDeps = {
+    voiceServices,
     settings: settingsStore,
     rules: ruleBook,
     engineModels,
@@ -233,15 +240,24 @@ export function startDaemon(
     usage: (from: number) => ledger.usage(from),
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
-    retryVoice: (model: string) => voiceHub.retryFallback(model, voiceModels.settled()),
+    retryVoice: (model: string) => {
+      const retried = voiceHub.retryFallback(model, voiceModels.settled());
+      const needed = [...voiceModelsNeeded(settingsStore.get()), ...voiceModels.helpers().map((h) => h.id)];
+      if (!retried && needed.includes(model)) voiceHub.warmAfter(voiceModels.settled());
+      return retried;
+    },
     tokenStore,
-    keyStatus: opts.keyStatus ?? keychainStatus,
+    keyStatus,
     bootLayer,
     appliedSettings: () => appliedSettings,
     env,
-    onKeyStored: rebuildModels,
+    onKeyStored: () => {
+      rebuildModels();
+      voiceHub.retryCloud();
+    },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
+    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
   };
 
   const replyTap = new ReplyTap();
@@ -252,9 +268,20 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
+    cloud: voiceServices,
     settings: () => {
       const v = settingsStore.get().voice;
-      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
+      const plan = voicePlan(v);
+      const gone = voiceServices.speaking() && voiceModels.canDownload ? voiceModels.absent(Object.values(plan.tts)) : [];
+      const tts = Object.fromEntries(Object.entries(plan.tts).map(([lang, id]) => [lang, gone.includes(id) ? "macos-say" : id]));
+      const speakers = Object.fromEntries(
+        Object.values(tts).flatMap((model) => {
+          const voice = speakerOf(v, model);
+          return voice === undefined ? [] : [[model, voice]];
+        }),
+      );
+      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge
@@ -278,10 +305,13 @@ export function startDaemon(
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
-    const chosen = newlyChosenModels(next, prev);
+    if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
+    const turnedOn = next.voice.enabled && !prev.voice.enabled;
+    const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {
       for (const id of chosen) voiceModels.request(id);
       console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
+      voiceHub.warmAfter(voiceModels.settled());
     }
     const changed = relayerSettings(next, prev, baseEnv, env);
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
@@ -377,12 +407,14 @@ export function startDaemon(
     speakFirst.stop();
     voiceHub.stop();
     modelServer.stop();
+    const downloadsDone = voiceModels.close();
     replyTap.clear();
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
     await tasksDone;
+    await downloadsDone;
     ritualStore.close();
   };
   return server;
@@ -394,15 +426,16 @@ export function main(): void {
   } else if (Bun.argv.includes(ENGINE_EXAMPLES_FLAG)) {
     runEngineExamplesServer();
   } else {
+    const dataDir = openDataDir();
     installLogGuard({
-      dataDir: resolveDataDir(),
+      dataDir,
       appendMode: Bun.env.AGENTIC_DAEMON_LOG_APPEND === "1",
       onlyIfFd: 1,
       maxLogBytes: maxLogBytesFromEnv(Bun.env.AGENTIC_DAEMON_LOG_MAX_BYTES),
       stamp: () => new Date().toISOString(),
     });
     installCrashHandlers();
-    const settings = new SettingsStore(resolveDataDir());
+    const settings = new SettingsStore(dataDir);
     const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
     if (bootLayer.overriddenByEnv.length > 0) {
       console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);

@@ -1,0 +1,76 @@
+import { LANGUAGE_PACKS } from "../onboarding/language.js";
+import type { PageId } from "./page-list.js";
+
+export interface Setting {
+  id: string;
+  name: string;
+  page: PageId;
+  words?: string;
+}
+
+const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
+
+export const SETTINGS = [
+  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
+  { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
+  { id: "version", name: "Version", page: "general", words: "about update number" },
+  { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
+  { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
+
+  { id: "theme", name: "Theme", page: "look", words: "appearance dark light mode night" },
+  { id: "presence", name: "How Engine appears", page: "look", words: "appearance presence orb voice only character animation" },
+  { id: "pill-position", name: "Voice pill position", page: "look", words: "place corner move drag screen" },
+  { id: "pill-text", name: "Voice pill text", page: "look", words: "captions subtitles lines compact" },
+  { id: "same-colour", name: "Same colour everywhere", page: "look", words: "color window windows palette cards" },
+  { id: "window-colour", name: "Window colour", page: "look", words: "color background gradient tint grain preset" },
+  { id: "inner-panel", name: "Inner panel", page: "look", words: "glass solid transparent depth color colour" },
+
+  { id: "voice-on", name: "Voice conversation", page: "voice", words: "turn on off microphone mic talk speak listen" },
+  { id: "voice-setup", name: "Voice setup", page: "voice", words: "easy manual cloud service provider connect key api custom" },
+  { id: "reply-language", name: "Reply language", page: "voice", words: "answer translate" },
+  { id: "speaking-speed", name: "Speaking speed", page: "voice", words: "slow normal fast faster slower tempo rate speech" },
+  { id: "listens-with", name: "Listens with", page: "voice", words: "hears speech recognition microphone transcription dictation model" },
+  { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
+  { id: "voice-unused", name: "Not used", page: "voice", words: "unused voice models delete remove free up disk space storage" },
+  { id: "voice-models", name: "All voice models", page: "voice", words: "disk space storage size" },
+
+  { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
+
+  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
+  { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
+  { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
+  { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
+  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
+  { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
+
+  { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
+  { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },
+  { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
+
+  { id: "memory-facts", name: "Remember facts about me", page: "memory", words: "private privacy personal learn" },
+  { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
+  { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
+
+  { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
+  { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
+  { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
+  { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },
+  { id: "private-place", name: "This place is private", page: "tasks", words: "privacy home office headphones aloud" },
+  { id: "speak-first-now", name: "Can Engine speak first right now?", page: "tasks", words: "why quiet muted unmute checks restore never for" },
+
+  { id: "usage-period", name: "Period", page: "usage", words: "today week month all time days" },
+  { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
+  { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
+
+  { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
+  { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },
+  { id: "test-agent", name: "Test agent", page: "advanced", words: "developer who answers mock offline real model default" },
+  { id: "activity-log", name: "Activity log", page: "advanced", words: "who answers you history turns which model time" },
+] as const satisfies readonly Setting[];
+
+export type SettingId = (typeof SETTINGS)[number]["id"];
+
+const NAMES = Object.fromEntries(SETTINGS.map((s) => [s.id, s.name])) as Readonly<Record<SettingId, string>>;
+
+export const nameOf = (id: SettingId): string => NAMES[id];

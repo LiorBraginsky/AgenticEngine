@@ -22,6 +22,12 @@ test("two rows; without an answer both show off", () => {
   expect([...el.querySelectorAll<HTMLInputElement>(".ds-switch")].map((s) => s.checked)).toStrictEqual([false, false]);
 });
 
+test("each switch says what it does", () => {
+  const { el } = mount({ facts: null, summaries: null });
+  const help = [...el.querySelectorAll(".ds-switch")].map((s) => el.querySelector(`#${s.getAttribute("aria-describedby")}`)?.textContent);
+  expect(help).toEqual([expect.stringContaining("your name or your plans"), expect.stringContaining("Your AI gets your conversations")]);
+});
+
 test("a switch changes only its own answer", () => {
   const { el, edits } = mount({ facts: "on", summaries: null });
   el.querySelector<HTMLInputElement>('input[name="memory-summaries"]')!.click();

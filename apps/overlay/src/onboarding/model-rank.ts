@@ -1,3 +1,4 @@
+import { madeFor } from "@agentic/contracts";
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 
 export type RowKey = "stt" | VoiceLanguage;
@@ -7,9 +8,6 @@ export function tunedCount(m: VoiceModel, languages: readonly VoiceLanguage[]): 
 }
 
 export const isForOthers = (m: VoiceModel, languages: readonly VoiceLanguage[]): boolean => m.fineTune === true && tunedCount(m, languages) === 0;
-
-export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
-  (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
 
 export const unheard = (m: VoiceModel, languages: readonly VoiceLanguage[]): VoiceLanguage[] => languages.filter((l) => !m.languages.includes(l));
 
@@ -40,13 +38,6 @@ export function rankFor(models: readonly VoiceModel[], key: RowKey, languages: r
 
 export function offered(ranked: readonly VoiceModel[], languages: readonly VoiceLanguage[], current: string): VoiceModel[] {
   return ranked.filter((m) => m.id === current || !isForOthers(m, languages));
-}
-
-export function suggestions(ranked: readonly VoiceModel[], current: string, n = 3): VoiceModel[] {
-  const top = ranked.slice(0, n);
-  const used = ranked.find((m) => m.id === current);
-  if (used !== undefined && !top.includes(used)) top[top.length - 1] = used;
-  return top;
 }
 
 export function betterListening(models: readonly VoiceModel[], languages: readonly VoiceLanguage[], current: string): VoiceModel | undefined {

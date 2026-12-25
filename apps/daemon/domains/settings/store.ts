@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
-import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
+import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, parseSettingsFile, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
 
@@ -17,7 +17,7 @@ function revisionOf(s: EngineSettings): string {
   return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
 }
 
-const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual", keepAwake: false } });
+const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual" } });
 
 export class SettingsStore {
   private readonly path: string;
@@ -43,7 +43,7 @@ export class SettingsStore {
     } catch {
       return { settings: unreadable(), error: `${SETTINGS_FILENAME} is not valid JSON` };
     }
-    const r = parseSettings(json);
+    const r = parseSettingsFile(json);
     if (!r.ok) return { settings: unreadable(), error: `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}` };
     if (r.value.memory.facts === null && neverRemembers(json)) r.value.memory.facts = "off";
     return { settings: listAllowedModel(r.value), error: null };

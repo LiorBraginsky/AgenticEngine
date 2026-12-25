@@ -20,6 +20,7 @@ const ENDED_IN_PROMPT_MAX = 5;
 const ENDED_IN_PROMPT_MS = 24 * 60 * 60_000;
 const SEARCHED_MAX = 500;
 const SHORT_ID = 8;
+const OPEN: readonly TaskStatus[] = ["working", "waiting"];
 const ALL: readonly TaskStatus[] = ["working", "waiting", "done", "failed", "stopped"];
 
 const taskField = { type: "string", description: "The task's id or its exact title." } as const;
@@ -166,7 +167,9 @@ export class ConversationTools implements EngineToolPort {
   private message(input: unknown, turn: EngineToolTurn): EngineToolResult {
     const asked = MessageInput.safeParse(input);
     if (!asked.success) return fail(`Give the task and a text of at most ${TASK_MESSAGE_MAX_CHARS} characters.`);
-    const task = this.find(asked.data.task);
+    const matches = this.toChange(asked.data.task);
+    if (matches.length > 1) return this.several(matches);
+    const [task] = matches;
     if (task === undefined) return this.unknown();
     if (this.deps.store.step(task.id, 1)?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
     const needsCard = this.deps.mode() === "bypass" && afterOutsideText(turn);
@@ -176,13 +179,17 @@ export class ConversationTools implements EngineToolPort {
   }
 
   private stop(input: unknown): EngineToolResult {
-    const task = this.named(input);
+    const asked = TaskInput.safeParse(input);
+    const matches = asked.success ? this.toChange(asked.data.task) : [];
+    const [task] = matches;
     if (task === undefined) return this.unknown();
+    if (matches.length > 1 && OPEN.includes(task.status)) return this.several(matches);
     return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }, "Stopped a task") : fail(`This task is not running: ${STATE_WORDS[task.status]}.`);
   }
 
   private read(input: unknown): EngineToolResult {
-    const task = this.named(input);
+    const asked = TaskInput.safeParse(input);
+    const task = asked.success ? this.find(asked.data.task)[0] : undefined;
     if (task === undefined) return this.unknown();
     const { title, status, reason, result } = task;
     const cut = result !== null && result.length > RESULT_CHARS_MAX;
@@ -200,19 +207,25 @@ export class ConversationTools implements EngineToolPort {
     };
   }
 
-  private named(input: unknown): Task | undefined {
-    const asked = TaskInput.safeParse(input);
-    return asked.success ? this.find(asked.data.task) : undefined;
+  private toChange(name: string): Task[] {
+    const matches = this.find(name);
+    const open = matches.filter((t) => OPEN.includes(t.status));
+    return open.length > 0 ? open : matches;
   }
 
-  private find(name: string): Task | undefined {
+  private find(name: string): Task[] {
     const exact = this.deps.store.task(name);
-    if (exact !== undefined) return exact;
+    if (exact !== undefined) return [exact];
     const tasks = this.deps.store.tasks(ALL, SEARCHED_MAX);
     const byId = name.length >= SHORT_ID ? tasks.filter((t) => t.id.startsWith(name.toLowerCase())) : [];
-    if (byId.length === 1) return byId[0];
+    if (byId.length === 1) return byId;
     const title = name.toLowerCase();
-    return tasks.find((t) => t.title.toLowerCase() === title);
+    return tasks.filter((t) => t.title.toLowerCase() === title);
+  }
+
+  private several(matches: readonly Task[]): EngineToolResult {
+    const tasks = matches.slice(0, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: STATE_WORDS[t.status], started: new Date(t.createdAt).toString() }));
+    return reply({ ok: false, error: "Several tasks have this title. Nothing was changed. Use the id of the one the user means; if that is not clear, ask the user.", tasks });
   }
 
   private unknown(): EngineToolResult {

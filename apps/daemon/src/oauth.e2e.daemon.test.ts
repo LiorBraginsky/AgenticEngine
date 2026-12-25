@@ -271,6 +271,7 @@ test("dcr-public (Linear/Notion/Sentry/Atlassian): needs sign-in → start → c
   const signIn = await browserSignIn(authorization_url);
   expect(signIn).toMatchObject({ status: 200 });
   expect(signIn.page).toContain("Signed in");
+  expect(signIn.page).toContain("<title>Engine</title>");
   expect(mock.seen.rejected).toEqual([]);
   expect(mock.seen.resources).toEqual([mock.url]);
   const stored = JSON.parse(secrets.get(`connector.${id}.oauth`)!) as { tokens: { access_token: string; refresh_token: string } };

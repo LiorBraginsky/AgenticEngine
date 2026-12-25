@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mergeEdits } from "./merge.js";
 import { allowTools, chooseMemoryModel, forgetTools, listModel, myModels, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { connectedServices, modelRows } from "./model-service.js";
+import { connectedBy, modelRows, serviceRows } from "./model-service.js";
 import { A, B, DEFAULT, LOCAL, OURS, ROUTER, fakeEngine, routerView } from "./my-models.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -165,9 +165,9 @@ test("another address under the same server name takes the tools away from its m
   expect(same.myModels?.[0]).toEqual({ ref: A, name: "A" });
 });
 
-test("connected services: every key, and the servers that need none", () => {
+test("services and keys: every key once, the servers that need none, and what is not connected at the end", () => {
   const v = routerView({ ...brain(LOCAL), myModels: [{ ref: LOCAL, name: "qwen" }] });
-  expect(connectedServices(v).map((s) => [s.name, s.note])).toEqual([["Claude", "Key in your Keychain"], ["Router", "Key in your Keychain"], ["Local app", "No key needed"]]);
+  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Local app", "On this Mac, no key needed"], ["Google", "Not connected"]]);
 });
 
 test("one ChatGPT, two ways: a model by key and a model by subscription say which one they use", () => {
@@ -176,5 +176,6 @@ test("one ChatGPT, two ways: a model by key and a model by subscription say whic
   v.status.keys.push({ name: "OPENAI_API_KEY", label: "OpenAI", provider: "openai", setCommand: "", state: "present" });
   v.settings = { ...v.settings, agent: "llm", models: { brain: "openai:gpt-a", fast: null, memory: null }, myModels: [{ ref: "openai:gpt-a", name: "A" }, { ref: "chatgpt:gpt-a", name: "A" }] };
   expect(modelRows(v).map((r) => r.service.name)).toEqual(["ChatGPT · API key", "ChatGPT · Subscription"]);
-  expect(connectedServices(v).map((s) => [s.name, s.note])).toEqual([["Claude", "Key in your Keychain"], ["ChatGPT · API key", "Key in your Keychain"], ["ChatGPT · Subscription", "No key needed"]]);
+  expect(modelRows(v).map((r) => connectedBy(v, r.ref))).toEqual(["ChatGPT, with your API key", "ChatGPT, in your subscription"]);
+  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["ChatGPT · API key", "API key in the Mac Keychain"], ["ChatGPT · Subscription", "Your subscription"], ["Google", "Not connected"]]);
 });

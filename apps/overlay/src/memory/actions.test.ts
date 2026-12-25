@@ -50,3 +50,38 @@ test("edit: does not open a second editor on repeated Edit clicks", () => {
   btn.click();
   expect(parent.querySelectorAll(".inline-editor").length).toBe(1);
 });
+
+test("edit: Save waits for text", () => {
+  const saved: string[] = [];
+  const btn = buildEditControl("old", (t) => { saved.push(t); });
+  const parent = host(btn);
+  btn.click();
+  const ta = parent.querySelector("textarea")!;
+  const save = parent.querySelector<HTMLButtonElement>(".act-save")!;
+  for (const blank of ["", "  \n "]) {
+    ta.value = blank;
+    ta.dispatchEvent(new window.Event("input") as unknown as Event);
+    expect(save.disabled).toBe(true);
+    save.click();
+  }
+  expect(saved).toEqual([]);
+  ta.value = "new";
+  ta.dispatchEvent(new window.Event("input") as unknown as Event);
+  save.click();
+  expect(saved).toEqual(["new"]);
+});
+
+test("edit: typing while a fact is being saved does not save it twice", () => {
+  const saved: string[] = [];
+  const btn = buildEditControl("old", (t) => { saved.push(t); });
+  const parent = host(btn);
+  btn.click();
+  const ta = parent.querySelector("textarea")!;
+  const save = parent.querySelector<HTMLButtonElement>(".act-save")!;
+  ta.value = "first";
+  save.click();
+  ta.value = "first and more";
+  ta.dispatchEvent(new window.Event("input") as unknown as Event);
+  save.click();
+  expect(saved).toEqual(["first"]);
+});

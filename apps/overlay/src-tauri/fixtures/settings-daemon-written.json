@@ -21,7 +21,8 @@
         "en": "kokoro-en"
       }
     },
-    "replyLanguage": "auto"
+    "replyLanguage": "auto",
+    "speed": "normal"
   },
   "presence": {
     "mode": "orb",
@@ -102,8 +103,7 @@
     "since": null
   },
   "tasks": {
-    "mode": "auto",
-    "keepAwake": false
+    "mode": "auto"
   },
   "proactivity": {
     "prepare": "armed",

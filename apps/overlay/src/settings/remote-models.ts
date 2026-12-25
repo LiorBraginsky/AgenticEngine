@@ -2,6 +2,7 @@ import type { RemoteModelEntry } from "@agentic/contracts";
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
 import { h } from "./dom.js";
+import type { SetupFields } from "./setup-fields.js";
 import { modelList, type ModelList } from "./model-list.js";
 
 export type RemoteModel = RemoteModelEntry;
@@ -33,6 +34,7 @@ export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string):
 }
 
 export interface RemotePickerOptions {
+  fields: SetupFields;
   models: readonly RemoteModel[];
   suggested: readonly string[];
   selected?: string | undefined;
@@ -43,9 +45,7 @@ export interface RemotePickerOptions {
 }
 
 export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; picked: () => { model: string; tools: boolean | undefined } } {
-  const box = h("input", { attrs: { type: "checkbox", name: "remote-tools" } });
-  box.checked = o.tools === true;
-  const check = h("label", { className: "check" }, [box, h("span", { text: "This model can use Engine's tools" })]);
+  const { row: check, box } = o.fields.yes("remote-tools", "This model can use Engine's tools", o.tools === true);
   const warning = h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING });
   const free = h("p", { className: "hint", attrs: { "data-note": "free" }, text: "Free models may keep what you send them." });
   const sync = (id: string): void => {

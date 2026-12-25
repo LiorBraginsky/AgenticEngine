@@ -5,7 +5,7 @@ import { ALLOWED_ORIGIN, Installation, localModelSettings, type Daemon } from ".
 import { ScriptedModel } from "../safety-net/scripted-model.js";
 
 const PUBLIC_ROUTES: readonly RouteId[] = ["connectors.oauth-callback"];
-const TOKEN_ROUTE_COUNT = 57;
+const TOKEN_ROUTE_COUNT = 61;
 
 const TOKEN_REFUSAL: Record<string, string> = {
   connectors: '{"error":"unauthorized"}',
@@ -21,6 +21,7 @@ const BODIES: Partial<Record<RouteId, unknown>> = {
   "settings.save": { version: 999 },
   "settings.key": { provider: "no-such-provider", value: "x" },
   "settings.voice-models-download": { model: "no-such-model" },
+  "settings.voice-models-stop": { model: "no-such-model" },
   "settings.voice-models-remove": { model: "no-such-model" },
 };
 

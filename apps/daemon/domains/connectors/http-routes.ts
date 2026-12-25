@@ -33,14 +33,14 @@ export const CHECK_DEADLINE_MS = 20_000;
 const catalogAddsInFlight = new Set<string>();
 
 const CALLBACK_OK_HTML =
-  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Engine</title></head>" +
   "<body><p>Signed in. You can close this tab.</p></body></html>";
 const CALLBACK_FAIL_HTML =
-  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
-  "<body><p>Sign-in did not complete. You can close this tab and try again from the Engine.</p></body></html>";
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Engine</title></head>" +
+  "<body><p>Sign-in did not complete. You can close this tab and try again from Engine.</p></body></html>";
 
 const CALLBACK_CANCELLED_HTML =
-  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Agentic Engine</title></head>" +
+  "<!doctype html><html><head><meta charset=\"utf-8\"><title>Engine</title></head>" +
   "<body><p>Sign-in was cancelled. You can close this tab.</p></body></html>";
 
 const ImportBody = z.object({ confirm: z.boolean(), names: z.array(z.string().min(1).max(100)).max(200).optional() });
@@ -204,9 +204,7 @@ export function connectorsRoutes(deps: ConnectorsHttpDeps): HttpSurfaceBinding<"
       "connectors.remove": async (_req, { params }) => {
         const id = storedId(deps, params.id);
         if (id === undefined) return notFound();
-        const removed = store.remove(id);
-        await manager.disconnect(id);
-        await removed;
+        await Promise.all([store.remove(id), manager.disconnect(id)]);
         return new Response(null, { status: 204 });
       },
     },

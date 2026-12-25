@@ -68,7 +68,7 @@ afterAll(async () => {
 
 test("an empty file reads as the defaults with a load error; an empty object as the defaults", () => {
   expect(read["no file"].loadError).toBeNull();
-  expect(read["empty file"]).toEqual({ settings: { ...(read["no file"].settings as object), tasks: { mode: "manual", keepAwake: false } }, loadError: "settings.json is not valid JSON" });
+  expect(read["empty file"]).toEqual({ settings: { ...(read["no file"].settings as object), tasks: { mode: "manual" } }, loadError: "settings.json is not valid JSON" });
   expect(read["empty object"]).toEqual({ settings: read["no file"].settings, loadError: null });
 });
 
@@ -81,8 +81,8 @@ test("a complete file from an older install is kept, its voices in today's shape
       proactivity,
       appearance: { ...OLDER_INSTALL.appearance, color: GRAPHITE },
       memory: { facts: null, summaries: null, since: null },
-      tasks: { mode: "auto", keepAwake: false },
-      voice: { ...OLDER_INSTALL.voice, tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },
+      tasks: { mode: "auto" },
+      voice: { ...OLDER_INSTALL.voice, speed: "normal", tts: { default: "macos-say", languages: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } } },
     },
     loadError: null,
   });

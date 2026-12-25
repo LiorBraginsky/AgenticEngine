@@ -109,7 +109,8 @@ function sourcesOf(steps: readonly TaskStep[]): string[] {
 export function listRoute(deps: ViewRoutesDeps): Handler {
   return () => {
     const open = deps.store.tasks(["working", "waiting"], OPEN_TASKS_MAX);
-    const ended = deps.store.tasks(["done", "failed", "stopped"], ENDED_TASKS_MAX);
+    const failed = deps.store.tasks(["failed"], OPEN_TASKS_MAX);
+    const ended = [...failed, ...deps.store.tasks(["done", "stopped"], ENDED_TASKS_MAX)].sort((a, b) => b.updatedAt - a.updatedAt);
     return Response.json({ mode: deps.mode(), tasks: [...open, ...ended].map((t) => taskRow(deps, t)) } satisfies TasksReply);
   };
 }

@@ -18,6 +18,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
   return node;
 }
 
+export function freeText<E extends HTMLElement>(node: E): E {
+  node.dir = "auto";
+  return node;
+}
+
 export function dsRoot(kind: "window" | "glass" | "plain" = "plain", children: Children = []): HTMLElement {
   const cls = kind === "window" ? "ds ds-window" : kind === "glass" ? "ds ds-glass" : "ds";
   return el("div", cls, children);
@@ -29,6 +34,7 @@ const ICONS = {
   gear: [["circle", { cx: "12", cy: "12", r: "3" }], p("M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1")],
   brain: [p("M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1")],
   mic: [["rect", { x: "9", y: "3", width: "6", height: "11", rx: "3" }], p("M5 11a7 7 0 0 0 14 0M12 18v3")],
+  micOff: [p("M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 3l16 18")],
   wave: [p("M3 12h1.5M7 9v6M10.5 5v14M14 8v8M17.5 10v4M19.5 12h1.5")],
   eye: [p("M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"), ["circle", { cx: "12", cy: "12", r: "3" }]],
   plug: [p("M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4")],
@@ -45,6 +51,9 @@ const ICONS = {
   chat: [p("M4 5h16v11H9l-5 4z")],
   copy: [["rect", { x: "8", y: "8", width: "12", height: "12", rx: "2" }], p("M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3")],
   back: [p("M15 6l-6 6 6 6")],
+  palette: [p("M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.8H18a3 3 0 0 0 3-3.2C20.7 7 16.9 3 12 3z"), p("M7.5 12h.01M10 7.8h.01M15 7.8h.01")],
+  checklist: [p("M4 6.5l1.5 1.5L8.5 5M4 13.5L5.5 15l3-3M12 7h8M12 14h8M12 19.5h5")],
+  next: [p("M9 6l6 6-6 6")],
   book: [p("M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"), p("M5 17a3 3 0 0 1 3-3h11")],
   down: [p("M6 9l6 6 6-6")],
   send: [p("M5 12h14M13 6l6 6-6 6")],
@@ -147,8 +156,7 @@ export interface Segments<T extends string> {
   show(value: T): void;
 }
 
-export function segments<T extends string>(label: string, options: readonly Segment<T>[], onChange: (value: T) => void): Segments<T> {
-  const name = nextId("ds-segments");
+export function segments<T extends string>(label: string, options: readonly Segment<T>[], onChange: (value: T) => void, name = nextId("ds-segments")): Segments<T> {
   const inputs = options.map(({ value }) => {
     const input = el("input");
     input.type = "radio";
@@ -256,6 +264,7 @@ export interface SidebarOptions {
   items: readonly SidebarItem[];
   selected: string;
   onSelect?: (id: string) => void;
+  header?: Node;
   footer?: Node;
 }
 
@@ -310,6 +319,7 @@ export function sidebar(opts: SidebarOptions): Sidebar {
     choose(target.id, true);
   });
 
+  if (opts.header) nav.appendChild(opts.header);
   for (const b of buttons) nav.appendChild(b);
   if (opts.footer) nav.appendChild(el("div", "ds-side-foot", [opts.footer]));
   paint();

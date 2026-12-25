@@ -11,8 +11,6 @@ export const SMART_MAX_TOKENS = 4096;
 
 const RETRIEVE_SLICE_N = 20;
 
-const FORGOTTEN_NUDGE_MAX = 10;
-
 export const SMART_DELTA_SYSTEM_PROMPT = `You are an incremental memory distiller. You will receive:
 1. A NEW TAIL: the recent messages from a conversation thread.
 2. A CANDIDATE POOL: numbered existing facts from the memory store (ordinals 1..K).
@@ -199,13 +197,7 @@ export class SmartDistillerProvider implements MemoryProvider {
       })),
     });
 
-    const forgotten = store.readForgottenFacts(FORGOTTEN_NUDGE_MAX);
-    const forgottenSection =
-      forgotten.length > 0
-        ? `\n\nDo NOT re-emit facts the user asked to forget: ${forgotten.map((f) => f.raw_text).join("; ")}.`
-        : "";
-
-    const userContent = `NEW TAIL:\n${tailText}${poolSection}${forgottenSection}`;
+    const userContent = `NEW TAIL:\n${tailText}${poolSection}`;
 
     const response = await complete(this._model, {
       system: SMART_DELTA_SYSTEM_PROMPT,

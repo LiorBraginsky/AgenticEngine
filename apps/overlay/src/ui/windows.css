@@ -26,7 +26,7 @@
 
 :root[data-panels~="windows"] .st-shell main,
 :root[data-panels~="windows"] .mem-shell,
-:root[data-panels~="windows"] .onboarding-card::before,
+:root[data-panels~="windows"] .ob-body,
 :root[data-panels~="palette"] .pl-body {
   border-radius: 8px;
   background: var(--ds-sheet);
@@ -36,8 +36,13 @@
 :root[data-panels~="windows"] .st-sidebar .ds-sidebar { border-right-color: transparent; }
 :root[data-panels~="windows"] body:has(> .mem-shell) { box-sizing: border-box; padding: 8px; }
 :root[data-panels~="windows"] .mem-shell { height: 100%; }
-:root[data-panels~="windows"] .onboarding-card { position: relative; isolation: isolate; padding: 26px; }
-:root[data-panels~="windows"] .onboarding-card::before { content: ""; position: absolute; inset: 8px; z-index: -1; }
+:root[data-panels~="windows"] .onboarding-card { gap: 12px; padding: 12px; }
+:root[data-panels~="windows"] .ob-top { margin: 0; }
+:root[data-panels~="windows"] .ob-body { box-sizing: border-box; margin-inline: 0; padding: 20px; }
+:root[data-panels~="windows"] .ob-body:has(.ob-band) { padding-top: 0; }
+:root[data-panels~="windows"] .ob-body .ob-band { margin-inline: -20px; padding-inline: 20px; border-radius: 8px 8px 0 0; }
+:root[data-panels~="windows"] .ob-look-stage { margin-top: -12px; }
+:root[data-panels~="windows"] .ob-nav { padding-left: 6px; }
 :root[data-panels~="palette"] .pl-search { border-bottom-color: transparent; }
 :root[data-panels~="palette"] .pl-footer { border-top-color: transparent; }
 :root[data-panels~="palette"] .pl-body { margin: 0 8px; overflow: hidden; }

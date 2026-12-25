@@ -15,7 +15,7 @@ A model key typed into Settings is stored in the Keychain and never written to d
 ## How to get to it (user POV)
 
 - Start Engine with an empty data dir. The onboarding card opens in the widget window.
-- Use Settings → Model → Custom model servers to add a server and paste its key.
+- Use Settings → General → Advanced → Custom model servers to add a server and paste its key.
 
 ## Driving it with verify.ts
 
@@ -27,7 +27,7 @@ Steps:
 
 - **Onboarding (`F2.onboarding`, `F2.languages`, `F2.nothing-implied`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F2`.
-  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-choose`, `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step and leaves the colour step without a pick.
+  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step and leaves the colour step without a pick.
   - Observe: `settings.json` has the languages `uk` and `en`, and voice is not enabled. Zero models are picked.
   - Evidence: `F2/1-welcome.png` … `F2/6-colour.png`, `F2/settings-after-onboarding.json`.
 - **A key (`F2.key`).**

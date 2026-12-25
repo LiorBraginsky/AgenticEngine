@@ -134,8 +134,7 @@
   },
   "R5": {
     "apps/daemon/domains/connectors/manager.ts": 727,
-    "apps/daemon/domains/memory/store.ts": 1084,
-    "apps/daemon/domains/voice/turn-taker.ts": 636
+    "apps/daemon/domains/memory/store.ts": 1084
   },
   "R6": {
     "outside": [],
@@ -181,9 +180,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 731,
-    "overlayTsconfig": 199,
-    "tests": 490
+    "rootTsconfig": 756,
+    "overlayTsconfig": 253,
+    "tests": 518
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

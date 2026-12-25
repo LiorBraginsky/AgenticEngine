@@ -1,11 +1,16 @@
 import { test, expect, afterEach } from "bun:test";
 import { createSettingsController, SAVE_DELAY_TYPING_MS, TOAST_MS, type Timers } from "./controller.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
-import { DOWNLOADS_NOTE, REPLY_LANGUAGE_NOTE } from "./sections-voice.js";
+import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
+import { DOWNLOADS_NOTE } from "./voice/manual.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
+import type { SettingsApiDeps } from "./api.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
 type Put = { body: EngineSettings };
 let root: HTMLElement | null = null;
+
+const withVoice = (api: SettingsApiDeps) => ({ api, voice: voiceLive(api) });
 
 function fakeTimers() {
   let now = 0;
@@ -52,7 +57,7 @@ function setup(opts: { putStatus?: number; putIssues?: string[]; view?: Settings
   const copied: string[] = [];
   const timers = fakeTimers();
   const c = createSettingsController({
-    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     copy: (t) => { copied.push(t); return Promise.resolve(); },
     onSaved: opts.onSaved,
@@ -68,7 +73,19 @@ function q<T extends Element>(r: HTMLElement, sel: string): T {
 }
 function change(r: HTMLElement, name: string, value: string): void {
   const s = q<HTMLSelectElement | HTMLInputElement>(r, `[name="${name}"]`);
+  if (s.type === "radio") return pick(r, name, value);
   s.value = value;
+  s.dispatchEvent(new window.Event("change") as unknown as Event);
+}
+function pick(r: HTMLElement, name: string, value: string): void {
+  const s = q<HTMLInputElement>(r, `[name="${name}"][value="${value}"]`);
+  s.checked = true;
+  s.dispatchEvent(new window.Event("change") as unknown as Event);
+}
+const picked = (r: HTMLElement, name: string): string | undefined => r.querySelector<HTMLInputElement>(`[name="${name}"]:checked`)?.value;
+function flip(r: HTMLElement, name: string, on: boolean): void {
+  const s = q<HTMLInputElement>(r, `input[type="checkbox"][role="switch"][name="${name}"]`);
+  s.checked = on;
   s.dispatchEvent(new window.Event("change") as unknown as Event);
 }
 function type(r: HTMLElement, name: string, value: string): void {
@@ -176,7 +193,7 @@ test("Undo restores only the fields that save changed, keeping a change made els
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk");
   await c.flush();
@@ -229,14 +246,15 @@ test("coming-soon providers are shown but not selectable", async () => {
 test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
   const { root: r } = await loaded();
   expect(r.querySelector('[name="presence-character"]')).toBeNull();
-  const opts = [...q<HTMLSelectElement>(r, '[name="presence-mode"]').options].map((o) => o.value);
+  const opts = [...r.querySelectorAll<HTMLInputElement>('[name="presence-mode"]')].map((o) => o.value);
   expect(opts).toEqual(["orb", "voice-only"]);
 });
 
-test("a missing key shows its keychain-set command with Copy; a present key does not", async () => {
+test("keys can't be typed here (not macOS): a missing key shows its Terminal command with Copy; a present key does not", async () => {
   const { root: r, copied } = await loaded();
   const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
   expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
+  expect(r.querySelector('[data-action="change-key"], [name="key-GOOGLE_API_KEY"]')).toBeNull();
   google.querySelector("button")!.click();
   expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
   expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
@@ -244,18 +262,19 @@ test("a missing key shows its keychain-set command with Copy; a present key does
 
 test("the reply-language note says input is never locked", async () => {
   const { root: r } = await loaded();
-  expect(q<HTMLElement>(r, '[data-note="reply-language"]').textContent).toBe(REPLY_LANGUAGE_NOTE);
+  expect(q<HTMLElement>(r, '[data-setting="reply-language"] .hint').textContent).toBe(REPLY_LANGUAGE_NOTE);
 });
 
 test("each language row lists only voices that speak that language", async () => {
   const { root: r } = await loaded();
-  const ids = [...r.querySelectorAll<HTMLOptionElement>('[name="tts-en"] option')].map((o) => o.value);
+  q<HTMLElement>(r, '[name="menu speak en"]').click();
+  const ids = [...r.querySelectorAll<HTMLElement>("[data-popover] .v-scroll [data-pick]")].map((o) => o.dataset["pick"]);
   expect(ids).toEqual(["kokoro-en", "zonos3-mini", "macos-say"]);
 });
 
-test("the form only chooses models; downloads live in the Voice models panel", async () => {
+test("the page says that picking a model downloads it, and offers no download before the engine told what is here", async () => {
   const { root: r } = await loaded();
-  expect(r.querySelector("[data-download]")).toBeNull();
+  expect(r.querySelector('[data-load="missing"]')).toBeNull();
   expect(q<HTMLElement>(r, '[data-note="downloads"]').textContent).toBe(DOWNLOADS_NOTE);
 });
 
@@ -302,9 +321,10 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   change(root, "replyLanguage", "uk");
+  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=change-key]').click();
   const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
   expect(input.type).toBe("password");
   input.value = "AIza-test-key";
@@ -315,16 +335,11 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
   expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });
   expect(posts[0]!.auth).toBe("Bearer TOK");
-  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("✓ Saved");
+  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("API key in the Mac Keychain");
   expect(c.draft()!.voice.replyLanguage).toBe("uk");
   expect(root.textContent).not.toContain("AIza-test-key");
 });
 
-test("key entry off (not macOS): the keychain-set command is shown instead of an input", async () => {
-  const { root: r } = await loaded();
-  expect(r.querySelector('[name="key-GOOGLE_API_KEY"]')).toBeNull();
-  expect(r.textContent).toContain("keychain-set google");
-});
 
 test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
   let server = sampleView();
@@ -341,7 +356,7 @@ test("Save keeps a presence change made elsewhere while another field was being 
   document.body.appendChild(root);
   const saved: EngineSettings[] = [];
   const c = createSettingsController({
-    api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     onSaved: (s) => saved.push(s),
     timers: fakeTimers(),
@@ -370,7 +385,7 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   failGet = true;
   change(root, "replyLanguage", "uk");
@@ -394,7 +409,7 @@ test("a rejected merged save shows the merged settings, including the field chan
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   server = { ...server, settings: { ...server.settings, models: { ...server.settings.models, fast: "openai-compat:qwen3:8b@ollama" } } };
   q<HTMLButtonElement>(root, '[data-endpoint="ollama"] button.secondary').click();
@@ -415,7 +430,7 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
 
   const bad = setup({ putStatus: 400, putIssues: ["nope"], onSaved: (st) => saved.push(st) });
   await bad.c.load();
-  change(bad.root, "presence-mode", "character");
+  change(bad.root, "presence-mode", "voice-only");
   await bad.c.flush();
   expect(saved.length).toBe(1);
 });
@@ -423,9 +438,9 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
 test("the Voice section turns voice conversation on in the draft (off by default)", async () => {
   const { c, root: r } = await loaded();
   expect(c.draft()!.voice.enabled).toBe(false);
-  change(r, "voice-enabled", "on");
+  flip(r, "voice-enabled", true);
   expect(c.draft()!.voice.enabled).toBe(true);
-  change(r, "voice-enabled", "off");
+  flip(r, "voice-enabled", false);
   expect(c.draft()!.voice.enabled).toBe(false);
 });
 
@@ -458,7 +473,7 @@ test("a focus reload whose GET left before a save does not put the old copy back
   };
   root = document.createElement("div");
   document.body.appendChild(root);
-  const c = createSettingsController({ api: { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root, timers: fakeTimers() });
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
   await c.load();
   slowNext = true;
   const reload = c.load();
@@ -496,7 +511,7 @@ function withEngine(e: ReturnType<typeof revisioned>) {
   document.body.appendChild(root);
   const saved: EngineSettings[] = [];
   const c = createSettingsController({
-    api: { fetchFn: e.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 },
+    ...withVoice({ fetchFn: e.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }),
     root,
     onSaved: (s) => saved.push(s),
     timers: fakeTimers(),
@@ -555,9 +570,21 @@ test("an Engine still on the removed character look shows it, and picking Orb sa
   view.settings.presence = { mode: "character", character: "bit" };
   const s = setup({ view });
   await s.c.load();
-  const sel = q<HTMLSelectElement>(s.root, '[name="presence-mode"]');
-  expect(sel.value).toBe("character");
+  expect(picked(s.root, "presence-mode")).toBe("character");
   change(s.root, "presence-mode", "orb");
   await settle(s.c);
   expect(s.puts.at(-1)!.body.presence).toEqual({ mode: "orb", character: "bit" });
+});
+
+test("a choice made on segments is saved, and the picked segment keeps the keyboard focus after the repaint", async () => {
+  const s = await loaded();
+  const before = q<HTMLInputElement>(s.root, '[name="speakFirst"][value="once"]');
+  before.focus();
+  pick(s.root, "speakFirst", "once");
+  await settle(s.c);
+  expect(s.puts.at(-1)!.body.proactivity.speakFirst).toBe("once");
+  const after = q<HTMLInputElement>(s.root, '[name="speakFirst"][value="once"]');
+  expect(after === before).toBe(false);
+  expect(after.checked).toBe(true);
+  expect(document.activeElement === after).toBe(true);
 });

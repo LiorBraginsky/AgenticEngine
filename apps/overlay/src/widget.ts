@@ -162,6 +162,7 @@ function wear(stored: AppearancePref): void {
   appearance = stored;
   onboarding?.setSettings({ fill: stored.color.fills.windows });
   paint();
+  if (currentMode === "onboarding") resizeToContent();
 }
 followAppearance(wear);
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => activeApp?.refreshLook());
@@ -170,14 +171,20 @@ const conversation = daemonCardFeed(connectorsDeps);
 const drawConversation = (turns: readonly Turn[]): void => renderConversation(content, turns, () => { background(emit(EV_TEXT_DISMISS), "widget"); });
 
 const WIDGET_WIDTH_LOGICAL = 360;
-const ONBOARDING_WIDTH_LOGICAL = 520;
+const ONBOARDING_WIDTH_LOGICAL = 496;
 const ONBOARDING_TOP = 0.18;
+function wearGlass(on: boolean): Promise<unknown> {
+  if (on === (host.dataset["glass"] !== undefined)) return Promise.resolve();
+  if (on) host.dataset["glass"] = "";
+  else delete host.dataset["glass"];
+  return invoke("set_window_bare", { bare: !on }).catch(() => {});
+}
 const widgetWidth = (): number => (currentMode === "onboarding" ? ONBOARDING_WIDTH_LOGICAL : WIDGET_WIDTH_LOGICAL);
 
 function resizeToContent(): void {
   requestAnimationFrame(() => {
     const TEXT_CARD_CHROME_PX = 58;
-    const HOST_SHELL_PX = 24;
+    const HOST_SHELL_PX = host.dataset["glass"] === undefined ? 24 : 0;
 
     const contentEl = content.querySelector<HTMLElement>(".text-reply-content");
     const stepEl = content.querySelector<HTMLElement>(".ob-body");
@@ -484,6 +491,7 @@ function finishOnboardingIfOpen(): void {
   if (currentMode !== "onboarding") return;
   completeOnboarding();
   onboarding?.destroy();
+  background(wearGlass(false), "widget");
 }
 
 async function loadOnboardingSettings(): Promise<void> {
@@ -497,7 +505,7 @@ async function loadOnboardingSettings(): Promise<void> {
     if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
+      voice,
       voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),
@@ -521,6 +529,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
   content.dataset["window"] = "windows" satisfies WindowKind;
   emitTo("main", EV_ONBOARDING_OPEN, true).catch(() => {});
   onboarding?.destroy();
+  const glass = wearGlass(true);
   const voiceModels = {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
@@ -544,7 +553,12 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       onboarding?.destroy();
       content.replaceChildren();
       background(getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200)), "widget");
-      background(getCurrentWindow().hide(), "widget");
+      background(getCurrentWindow().hide().finally(() => {
+        if (currentMode === "onboarding") return;
+        const off = wearGlass(false);
+        if (currentMode !== undefined || !ruleNotes.empty) resizeToContent();
+        return off;
+      }), "widget");
       if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,
@@ -565,6 +579,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     }
   } catch {
   }
+  await glass;
   if (currentMode !== "onboarding") return;
   await win.setAlwaysOnTop(true);
   await win.show();

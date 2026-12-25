@@ -172,3 +172,12 @@ test("a step that did nothing says so: the person's no, a refusal before it ran,
   });
   expect((await view(id)).steps.slice(1).map((s) => s.notDone)).toStrictEqual(steps.map((s) => s[3]));
 });
+
+test("a failed task stays in the list however many tasks ended after it, in the order in which they ended", async () => {
+  const failed = create("failed");
+  end(failed, "failed", null, 5);
+  for (let i = 0; i < ENDED_TASKS_MAX + 1; i++) end(create(`ended ${i}`), i % 2 === 0 ? "done" : "stopped", null, 10 + i);
+  end(create("failed last"), "failed", null, 1000);
+  const { tasks } = await list();
+  expect([tasks.length, tasks[0]!.title, tasks.at(-1)!.id]).toStrictEqual([ENDED_TASKS_MAX + 2, "failed last", failed]);
+});

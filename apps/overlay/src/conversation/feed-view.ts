@@ -1,7 +1,7 @@
 import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessage } from "./feed.js";
 import { interleave, isNews, placesOf, type FeedMarker, type FeedMarkers, type FeedTask } from "./feed-markers.js";
 import { createActionLines, type ActionLineDeps } from "./action-line.js";
-import { button, icon } from "../ui/ds.js";
+import { button, freeText, icon } from "../ui/ds.js";
 import { background } from "../lifecycle/background.js";
 
 export interface FeedViewOptions {
@@ -59,7 +59,7 @@ export function messageRow(m: FeedMessage, now: number, locale?: string | readon
   who.textContent = m.role === "user" ? "You" : "Engine";
   row.appendChild(who);
   if (m.forgotten) row.appendChild(div("feed-forgotten", "Forgotten message"));
-  else row.appendChild(div(`turn turn-${m.role}`, m.text));
+  else row.appendChild(freeText(div(`turn turn-${m.role}`, m.text)));
   if (line !== undefined && !m.forgotten) {
     row.appendChild(line);
     oneTabStop(row, line);
@@ -114,7 +114,7 @@ function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
   const dot = div("feed-task-dot");
   dot.setAttribute("aria-hidden", "true");
   const words = div("feed-task-words");
-  words.append(div("feed-task-title", mk.text), div("feed-task-line", task.line));
+  words.append(freeText(div("feed-task-title", mk.text)), div("feed-task-line", task.line));
   const open = button("Open task", { onClick: task.open });
   open.setAttribute("aria-label", `Open task: ${mk.text}`);
   row.append(dot, words, ...(isNews(task.status) ? [div("feed-time", when)] : []), open);

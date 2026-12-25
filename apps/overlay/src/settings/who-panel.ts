@@ -1,5 +1,7 @@
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
-import { h } from "./dom.js";
+import { button } from "../ui/ds.js";
+import { field, h, heading } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 import { background } from "../lifecycle/background.js";
 
 export interface WhoPanelDeps {
@@ -37,7 +39,7 @@ export function brainLabel(ref: string | null): string {
 
 export function answererText(who: TurnsView["whoAnswers"]): { text: string; alarm: boolean } {
   if (!who) return { text: "Unknown (an older engine)", alarm: false };
-  if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Pick a way to think below.", alarm: true };
+  if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Connect one in Settings → Models.", alarm: true };
   if (who.brain === null || who.brain.startsWith("unconfigured")) return { text: who.brain ?? "No model configured", alarm: true };
   return { text: brainLabel(who.brain), alarm: false };
 }
@@ -76,9 +78,22 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
   let seq = 0;
   let applied = 0;
 
+  const now = h("div");
+  const log = h("div", { attrs: { id: "who-log" } });
+  log.hidden = true;
+  const toggleLog = button("Show log", { onClick: () => {
+    log.hidden = !log.hidden;
+    toggleLog.textContent = log.hidden ? "Show log" : "Hide log";
+    toggleLog.setAttribute("aria-expanded", String(!log.hidden));
+  } });
+  toggleLog.setAttribute("aria-expanded", "false");
+  toggleLog.setAttribute("aria-controls", log.id);
+  const logRow = field("Latest turns", toggleLog, "Which model answered and how long it took. Never what you said.");
+  el.replaceChildren(heading(nameOf("activity-log")), h("div", { className: "card-body" }, [now, logRow, log]));
+
   function render(view: TurnsView | null, note: string): void {
-    const children: (Node | null)[] = [h("h2", { className: "card-title", text: "Who answers you" })];
-    const body: (Node | null)[] = [];
+    const body: Node[] = [];
+    const turns: Node[] = [];
     if (note) body.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {
       const who = answererText(view.whoAnswers);
@@ -93,7 +108,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
         ]),
       );
       if (view.recentTurns.length) {
-        body.push(
+        turns.push(
           h(
             "ul",
             { className: "who-log", attrs: { "data-who-log": "" } },
@@ -104,12 +119,13 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
           ),
         );
       } else {
-        body.push(h("p", { className: "hint", text: "No turns yet. Talk or type to Engine; each turn shows here." }));
+        turns.push(h("p", { className: "hint", text: "No turns yet. Talk or type to Engine; each turn shows here." }));
       }
-      body.push(h("p", { className: "hint", text: "Full log: logs/turns.log in Engine's data folder (models and timings only, never what you said)." }));
+      turns.push(h("p", { className: "hint", text: "Full log: logs/turns.log in Engine's data folder (models and timings only, never what you said)." }));
     }
-    children.push(h("div", { className: "card-body" }, body));
-    el.replaceChildren(...children.filter((c): c is Node => c !== null));
+    now.replaceChildren(...body);
+    log.replaceChildren(...turns);
+    logRow.hidden = view === null;
   }
 
   function schedule(): void {

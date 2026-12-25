@@ -10,6 +10,7 @@ import { writeEnginePresence } from "../presence/engine-sync.js";
 import { loadSettings, saveSettings, updateSettings, type SettingsApiDeps } from "./api.js";
 import { createSettingsController, type Timers } from "./controller.js";
 import type { EngineSettings } from "./types.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let dataDir: string;
 let prevDataDir: string | undefined;
@@ -115,7 +116,7 @@ test("the Settings window's autosave keeps its edit and a write that lands betwe
   root = document.createElement("div");
   document.body.appendChild(root);
   const noTimers: Timers = { set: () => 0, clear: () => undefined };
-  const c = createSettingsController({ api: w.api, root, timers: noTimers });
+  const c = createSettingsController({ api: w.api, voice: voiceLive(w.api), root, timers: noTimers });
   await c.load();
   const select = root.querySelector<HTMLSelectElement>('[name="replyLanguage"]');
   if (!select) throw new Error("no reply language field");

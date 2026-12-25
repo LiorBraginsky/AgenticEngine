@@ -50,8 +50,9 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true) {
 
 test("'This place is private' saves privatePlace", () => {
   const m = mount(status());
-  const sel = host!.querySelector<HTMLSelectElement>("select[name=private-place]")!;
-  sel.value = "yes";
+  const sel = host!.querySelector<HTMLInputElement>("input[role=switch][name=private-place]")!;
+  expect(sel.checked).toBe(false);
+  sel.checked = true;
   sel.dispatchEvent(new window.Event("change", { bubbles: true }));
   expect(m.edits.at(-1)?.proactivity.privatePlace).toBe(true);
 });
@@ -83,6 +84,33 @@ test("no daemon: says so; no proactive api: no status block at all", async () =>
   expect(host!.querySelector("[data-proactive-status]")).toBeNull();
 });
 
+test("one line says why Engine stays quiet, and See why opens the checks behind it", async () => {
+  const blocked = { id: "quiet_hours", state: "blocked", label: "Outside quiet hours" } as const;
+  mount(status({ checks: [...status().checks, blocked] }));
+  const row = host!.querySelector<HTMLElement>("[data-proactive-status]")!;
+  await until(() => row.querySelector("[data-check]") !== null, "the checks");
+  const line = [...row.querySelectorAll(".field-text > *")].map((n) => n.textContent);
+  expect(line).toEqual(["Right now Engine stays quiet", "It is within quiet hours."]);
+  const why = [...row.querySelectorAll("button")].find((b) => b.textContent === "See why")!;
+  const checks = document.getElementById(why.getAttribute("aria-controls")!)!;
+  expect([checks.hidden, why.getAttribute("aria-expanded")]).toEqual([true, "false"]);
+  why.click();
+  expect([checks.hidden, why.getAttribute("aria-expanded")]).toEqual([false, "true"]);
+  expect([...checks.children].map((li) => li.getAttribute("data-check"))).toEqual(["locked", "focus", "quiet_hours"]);
+});
+
+test("the line names what it is: a check that can't be done, asking each time, or nothing in the way", async () => {
+  const said = async (s: ProactiveStatus): Promise<(string | null)[]> => {
+    host?.remove();
+    mount(s);
+    await until(() => host!.querySelector("[data-check]") !== null, "the checks");
+    return [...host!.querySelectorAll("[data-proactive-status] .field-text > *")].map((n) => n.textContent);
+  };
+  expect(await said(status())).toEqual(["Right now Engine stays quiet", "Can't check on this Mac yet: Focus / Do Not Disturb is off."]);
+  expect(await said(status({ level: "once", checks: [{ id: "level", state: "blocked", label: "Speak first is allowed" }] }))).toEqual(["Right now Engine stays quiet", "It is set to ask each time."]);
+  expect(await said(status({ checks: [{ id: "locked", state: "clear", label: "Mac is unlocked" }] }))).toEqual(["Right now Engine can speak first", "Every check is OK."]);
+});
+
 test("a failed Unmute says so instead of looking done", async () => {
   const m = mount(status({ mutedUntil: "2026-12-11T00:00:00.000Z" }), true, false);
   await until(() => host!.querySelector("[data-action=unmute]") !== null, "Unmute");
@@ -96,6 +124,6 @@ test("a failed Unmute says so instead of looking done", async () => {
 
 test("the section has no row about remembering: Memory has the switches", () => {
   mount(null, false);
-  const labels = [...host!.querySelectorAll("select")].map((s) => s.name);
-  expect(labels).toStrictEqual(["prepare", "speakFirst", "private-place"]);
+  const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, input:not([type=time])")].map((s) => s.name))];
+  expect(labels).toStrictEqual(["speakFirst", "private-place", "prepare"]);
 });

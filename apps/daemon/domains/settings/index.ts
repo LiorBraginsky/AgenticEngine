@@ -1,4 +1,4 @@
-export { localServerLabel, resolveTts, VOICE_HELPERS, VOICE_MODELS } from "./catalog.js";
+export { localServerLabel, voicePlan, VOICE_HELPERS, VOICE_MODELS } from "./catalog.js";
 export { applySettingsUnderEnv, envBeforeSettings, relayerSettings } from "./env-layer.js";
 export type { LayerResult } from "./env-layer.js";
 export { handleSettingsHttp, readJson, settingsRoutes } from "./http-routes.js";
@@ -10,5 +10,6 @@ export { RuleBook } from "./rules.js";
 export type { RuleResult } from "./rules.js";
 export { SettingsStore } from "./store.js";
 export type { SaveResult } from "./store.js";
-export { newlyChosenModels, uvDownloader, uvLibraries, VoiceModelLibrary } from "./voice-models.js";
+export { newlyChosenModels, uvDownloader, uvLibraries, VoiceModelLibrary, voiceModelsNeeded } from "./voice-models.js";
+export { VoiceConnections } from "./voice-services.js";
 export { EngineModelLibrary } from "./engine-models.js";

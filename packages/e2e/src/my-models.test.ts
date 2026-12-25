@@ -63,7 +63,7 @@ test("switching in the palette: the next answer comes from the other model, whic
 
   const s = await e.open("settings", "settings.html");
   await s.getByText("Engine connected").waitFor();
-  await s.locator("#settings-sidebar").getByText("Model", { exact: true }).click();
+  await s.locator("#settings-sidebar").getByText("Models", { exact: true }).click();
   const two = s.getByRole("radio", { name: /Model Two/ });
   await two.waitFor();
   expect(await two.getAttribute("aria-checked")).toBe("true");

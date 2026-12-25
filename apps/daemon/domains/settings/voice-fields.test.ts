@@ -71,7 +71,7 @@ test("on load a wrong new value is dropped alone; everything else in the file st
       mode: "someday",
       listen: { uk: "parakeet-tdt-0.6b-v3-uk", pl: "gone-model" },
       speakers: { "kokoro-en": "anna" },
-      cloud: { services: ["some-service"], hear: { service: 7 }, speak: { service: "some-service", voice: "v", name: "V" } },
+      cloud: { services: ["Bad Id", "some-service", 3], hear: { service: 7 }, speak: { service: "some-service", voice: "v", name: "V" } },
     }),
     usage: "voice",
   });

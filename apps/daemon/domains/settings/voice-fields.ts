@@ -61,6 +61,10 @@ export function dropBadVoiceFields(file: unknown): unknown {
   const voice: Json = { ...file["voice"] };
   voice["listen"] = keepGood(voice["listen"], (k, v) => Listen.safeParse({ [k]: v }).success);
   voice["speakers"] = keepGood(voice["speakers"], (k, v) => Speakers.safeParse({ [k]: v }).success);
+  const cloud = voice["cloud"];
+  if (isObject(cloud) && Array.isArray(cloud["services"])) {
+    voice["cloud"] = { ...cloud, services: cloud["services"].filter((id) => ServiceId.safeParse(id).success).slice(0, MAX_VOICE_SERVICES) };
+  }
   voice["cloud"] = keepGood(voice["cloud"], (k, v) => Cloud.safeParse({ [k]: v }).success);
   for (const [key, schema] of Object.entries(VoiceFields)) if (!schema.safeParse(voice[key]).success) delete voice[key];
   return { ...file, voice };

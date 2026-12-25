@@ -144,7 +144,6 @@ export function startDaemon(
     },
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
-    keepAwake: { wanted: () => settingsStore.get().tasks.keepAwake },
     planConsent: () => settingsStore.get().planConsent,
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),

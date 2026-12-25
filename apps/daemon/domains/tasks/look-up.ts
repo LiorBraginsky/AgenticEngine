@@ -1,17 +1,16 @@
 import { TASK_STATUSES, type TaskAsk, type TaskRow, type TaskStatus } from "@agentic/contracts";
-import { z } from "zod";
 import { visibleText } from "./card.js";
-import type { Task, TaskStep, TaskStore } from "./store.js";
+import type { MadeStep, Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
 import { readCall } from "./tool.js";
-import { writtenPaths } from "./written-file.js";
+import { cut, LINE_CHARS_MAX, Targets } from "./view-routes.js";
+import { stillThere, writtenPaths, type FileStep } from "./written-file.js";
 
-const FOUND_MAX = 15;
+const FOUND_MAX = 10;
 const FILES_MAX = 10;
-const STEPS_MAX = 25;
-const LINE_CHARS_MAX = 200;
+const STEPS_MAX = 15;
 const ASK_CHARS_MAX = 1000;
-const RESULT_CHARS_MAX = 8000;
+const PART_CHARS_MAX = 8000;
 
 export interface LookUpDeps {
   store: TaskStore;
@@ -30,21 +29,14 @@ export interface ReadFrom {
   character?: number | undefined;
 }
 
-const Target = z.object({
-  path: z.string().optional().catch(undefined),
-  url: z.string().optional().catch(undefined),
-  query: z.string().optional().catch(undefined),
-  argv: z.array(z.string()).optional().catch(undefined),
-});
-
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).toWellFormed()}…` : text);
 const at = (ms: number): string => new Date(ms).toString();
-const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== ""))];
+const comparable = (text: string): string => text.normalize("NFC").toLowerCase();
+const wordsOf = (text: string): string[] => [...new Set(comparable(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== ""))];
 
 function waitsFor(ask: TaskAsk): Record<string, unknown> {
   switch (ask.kind) {
     case "start":
-      return { permission: "to start" };
+      return { permission: ask.starts === "message" ? "to pass on a new message" : "to start" };
     case "file":
     case "folder":
       return { permission: `to use this ${ask.kind}`, path: ask.path };
@@ -73,27 +65,57 @@ function waiting(row: TaskRow): Record<string, unknown> {
   return { waits_for: { for: PAUSES[row.pausedBy], ...(row.awayFrom === undefined ? {} : { name: row.awayFrom }), ...(row.retryAt === null ? {} : { next_try: at(row.retryAt) }) } };
 }
 
-const filesOf = (steps: readonly TaskStep[], home: string): Record<string, unknown> => {
+function filesOf(steps: readonly FileStep[], home: string): Record<string, unknown> {
   const paths = writtenPaths(steps, home);
-  if (paths.length === 0) return {};
-  return { files: paths.slice(-FILES_MAX).map(visibleText), ...(paths.length > FILES_MAX ? { more_files: paths.length - FILES_MAX } : {}) };
+  const last = paths.slice(-FILES_MAX);
+  const [there, gone] = [last.filter((p) => stillThere(p, home)), last.filter((p) => !stillThere(p, home))];
+  return {
+    ...(there.length === 0 ? {} : { files: there.map(visibleText) }),
+    ...(gone.length === 0 ? {} : { files_no_longer_there: gone.map(visibleText) }),
+    ...(paths.length > FILES_MAX ? { more_files: paths.length - FILES_MAX } : {}),
+  };
+}
+
+function textOf(step: Pick<TaskStep, "kind" | "input" | "output">): string {
+  if (step.kind === "model") return step.output ?? "";
+  return readStepText(step.kind === "user" ? step.input : step.output)?.text ?? "";
+}
+
+function partOf(text: string, start: number, what: string): { text: string; note?: string } {
+  const shown = text.slice(start, start + PART_CHARS_MAX).toWellFormed();
+  const end = start + shown.length;
+  if (start > 0 && shown === "") return { text: "", note: `${what} has only ${text.length} characters.` };
+  if (end >= text.length) return { text: visibleText(shown) };
+  return { text: visibleText(shown), note: `${start === 0 ? "Only the beginning" : "Only a part"}: ${what} goes on. This is up to character ${end} of ${text.length}. Go on with from_character ${end}.` };
+}
+
+const TEXT_FIELDS: Record<TaskStep["kind"], { field: string; max: number }> = {
+  user: { field: "asked", max: ASK_CHARS_MAX },
+  model: { field: "said", max: LINE_CHARS_MAX },
+  tool: { field: "got", max: LINE_CHARS_MAX },
 };
 
-function stepOf(step: TaskStep): Record<string, unknown> {
-  const { n, status } = step;
-  if (step.kind === "user") return { n, asked: visibleText(cut(readStepText(step.input)?.text ?? "", ASK_CHARS_MAX)) };
-  if (step.kind === "model") return { n, said: visibleText(cut(step.output ?? "", LINE_CHARS_MAX)) };
-  const { path, url, query, argv } = readCall(Target, step) ?? {};
+function didOf(step: TaskStep): Record<string, unknown> {
+  const { path, url, query, argv } = readCall(Targets, step) ?? {};
   const target = path ?? url ?? argv?.join(" ") ?? query;
-  const output = readStepText(step.output)?.text;
   return {
-    n,
-    did: step.name,
-    ...(target === undefined ? {} : { with: visibleText(cut(target, LINE_CHARS_MAX)) }),
-    ...(status === "done" ? {} : { state: status }),
+    n: step.n,
+    ...(step.kind === "tool" ? { did: step.name } : {}),
+    ...(step.kind !== "tool" || target === undefined ? {} : { with: visibleText(cut(target, LINE_CHARS_MAX)) }),
+    ...(step.status === "done" ? {} : { state: step.status }),
     ...(step.answer === "deny" ? { denied: "the user did not allow it" } : {}),
-    ...(output === undefined ? {} : { got: visibleText(cut(output, LINE_CHARS_MAX)) }),
   };
+}
+
+function stepOf(step: TaskStep): Record<string, unknown> {
+  const text = textOf(step);
+  const { field, max } = TEXT_FIELDS[step.kind];
+  return { ...didOf(step), ...(text === "" ? {} : { [field]: visibleText(cut(text, max)) }), ...(text.length > max ? { full_length: text.length } : {}) };
+}
+
+function wholeStep(step: TaskStep, start: number): Record<string, unknown> {
+  const { text, note } = partOf(textOf(step), start, "This step");
+  return { step: { ...didOf(step), [TEXT_FIELDS[step.kind].field]: text }, ...(note === undefined ? {} : { note }) };
 }
 
 export class TaskLookUp {
@@ -101,18 +123,19 @@ export class TaskLookUp {
 
   find({ query, state, skip = 0 }: FindQuery, brief: (task: Task) => Record<string, unknown>): Record<string, unknown> {
     const { store, home } = this.deps;
-    const all = store.tasks(state === undefined ? TASK_STATUSES : [state], -1);
     const words = wordsOf(query ?? "");
-    const matched = words.length === 0 ? all : this.matching(all, words);
-    const missed = matched.length === 0 && all.length > 0;
-    const from = missed ? all : matched;
-    const page = from.slice(skip, skip + FOUND_MAX);
+    const states = state === undefined ? TASK_STATUSES : [state];
+    const matched = words.length === 0 ? undefined : this.matching(store.tasks(states, -1), words);
+    const found = matched?.length ?? store.count(states);
+    const shownStates = found === 0 && store.count(states) === 0 ? TASK_STATUSES : states;
+    const total = found === 0 ? store.count(shownStates) : found;
+    const page = found > 0 && matched !== undefined ? matched.slice(skip, skip + FOUND_MAX) : store.tasks(shownStates, FOUND_MAX, skip);
     const made = store.madeBy(page.map((t) => t.id));
-    const left = from.length - skip - page.length;
+    const left = total - skip - page.length;
     return {
       ok: true,
-      found: matched.length,
-      ...(missed ? { note: `Nothing has these words. These are the newest of all ${all.length}: look through them, or try other words.` } : {}),
+      found,
+      ...(found === 0 && total > 0 ? { note: `Nothing ${shownStates === states ? "has these words" : "is in this state"}. These are the newest of all ${total}: look through them, or ask in another way.` } : {}),
       tasks: page.map((t) => {
         const row = this.deps.row(t);
         return {
@@ -131,24 +154,22 @@ export class TaskLookUp {
   details(task: Task, from: ReadFrom): Record<string, unknown> {
     const { store, home } = this.deps;
     const steps = store.steps(task.id);
-    const firstShown = from.step ?? Math.max(1, steps.length - STEPS_MAX + 1);
-    const shown = steps.filter((s) => s.n >= firstShown).slice(0, STEPS_MAX);
-    const last = shown.at(-1)?.n ?? steps.length;
-    const start = from.character ?? 0;
-    const result = task.result?.slice(start, start + RESULT_CHARS_MAX).toWellFormed();
-    const end = start + (result?.length ?? 0);
+    const asked = steps.find((s) => s.n === from.step);
+    if (asked !== undefined && from.character !== undefined) return wholeStep(asked, from.character);
+    const firstShown = Math.max(1, Math.min(from.step ?? steps.length - STEPS_MAX + 1, steps.length));
+    const shown = steps.slice(firstShown - 1, firstShown - 1 + STEPS_MAX);
+    const later = steps.length - (firstShown - 1) - shown.length;
+    const result = task.result === null ? undefined : partOf(task.result, from.character ?? 0, "The result");
     return {
       started: at(task.createdAt),
       ...(task.endedAt === null ? {} : { ended: at(task.endedAt) }),
       ...waiting(this.deps.row(task)),
       ...filesOf(steps, home),
-      ...(result === undefined ? {} : { result }),
-      ...(task.result !== null && end < task.result.length
-        ? { note: `${start === 0 ? "Only the beginning" : "Only a part"} of the result, up to character ${end} of ${task.result.length}. Go on with from_character ${end}.` }
-        : {}),
+      ...(result === undefined ? {} : { result: result.text }),
+      ...(result?.note === undefined ? {} : { note: result.note }),
       steps: shown.map(stepOf),
       ...(firstShown > 1 ? { earlier_steps: firstShown - 1 } : {}),
-      ...(last < steps.length ? { later_steps: steps.length - last } : {}),
+      ...(later > 0 ? { later_steps: later } : {}),
     };
   }
 
@@ -156,9 +177,9 @@ export class TaskLookUp {
     const made = this.deps.store.madeBy(tasks.map((t) => t.id));
     return tasks
       .map((task) => {
-        const steps = made.get(task.id) ?? [];
-        const said = steps.map((s) => (s.kind === "user" ? readStepText(s.input)?.text ?? "" : ""));
-        const text = [task.title, task.result ?? "", ...said, ...writtenPaths(steps, this.deps.home)].join("\n").toLowerCase();
+        const steps: MadeStep[] = made.get(task.id) ?? [];
+        const said = steps.filter((s) => s.kind !== "tool").map(textOf);
+        const text = comparable([task.title, task.result ?? "", ...said, ...writtenPaths(steps, this.deps.home)].join("\n"));
         return { task, score: words.filter((w) => text.includes(w)).length };
       })
       .filter((m) => m.score > 0)

@@ -98,6 +98,7 @@ interface Found {
   started: string;
   ended?: string;
   files?: string[];
+  files_no_longer_there?: string[];
   waits_for?: Record<string, string>;
   result_begins?: string;
 }
@@ -117,9 +118,11 @@ interface Answer {
   why?: string;
   files?: string[];
   waits_for?: Record<string, string>;
-  steps?: { n: number; asked?: string; did?: string; with?: string; got?: string; said?: string; denied?: string; state?: string }[];
+  steps?: { n: number; asked?: string; did?: string; with?: string; got?: string; said?: string; denied?: string; state?: string; full_length?: number }[];
+  step?: Record<string, unknown>;
   earlier_steps?: number;
   later_steps?: number;
+  files_no_longer_there?: string[];
 }
 
 const own = (said = ""): EngineToolTurn => ({ model: client(true), untrustedSeen: false, onlyOwnWords: true, said, used: new Set(), threadId: "th" });
@@ -437,8 +440,8 @@ test("old and stopped tasks are listed by pages, and one state can be asked for"
   const stopped = await begin("Dropped");
   await use("task_stop", { task: stopped });
   const first = await use("task_find", {});
-  expect([first.found, first.tasks!.length, first.more, first.next_skip, first.tasks![0]!.title]).toStrictEqual([18, 15, 3, 15, "Dropped"]);
-  const next = await use("task_find", { query: null, state: null, skip: 15 });
+  expect([first.found, first.tasks!.length, first.more, first.next_skip, first.tasks![0]!.title]).toStrictEqual([18, 10, 8, 10, "Dropped"]);
+  const next = await use("task_find", { query: null, state: "", skip: "15" });
   expect([next.tasks!.map((t) => t.title), next.more]).toStrictEqual([["Old 2", "Old 1", "Old 0"], undefined]);
   expect((await use("task_find", { state: "stopped" })).tasks!.map((t) => t.title)).toStrictEqual(["Dropped"]);
   expect((await use("task_find", { state: "lost" })).ok).toBe(false);
@@ -461,13 +464,16 @@ test("task_read shows the steps with their errors, and the rest of a long task a
     for (let i = 0; i < 30; i++) tool(task, "read_file", { path: `~/f${i}` }, "text");
   });
   const read = await use("task_read", { task: id });
-  expect([read.steps!.length, read.earlier_steps, read.later_steps]).toStrictEqual([25, 7, undefined]);
-  const early = await use("task_read", { task: id, from_step: 1, from_character: 8000 });
+  expect([read.steps!.length, read.earlier_steps, read.later_steps]).toStrictEqual([15, 17, undefined]);
+  const early = await use("task_read", { task: id, from_step: 1 });
   expect(early.steps!.slice(0, 2)).toStrictEqual([
     { n: 1, asked: "Do it." },
     { n: 2, did: "read_page", with: "https://a.example/", got: "The page could not be opened." },
   ]);
-  expect([early.later_steps, early.result, early.note]).toStrictEqual([7, "the end", undefined]);
+  expect([early.later_steps, early.note]).toStrictEqual([17, expect.stringContaining("Go on with from_character 8000")]);
+  const rest = await use("task_read", { task: id, from_character: "8000" });
+  expect([rest.result, rest.note]).toStrictEqual(["the end", undefined]);
+  expect((await use("task_read", { task: id, from_step: 100 })).steps!.map((x) => x.n)).toStrictEqual([32]);
 });
 
 test("a waiting task says which permission it needs and that only a button gives it", async () => {
@@ -477,8 +483,55 @@ test("a waiting task says which permission it needs and that only a button gives
   expect((await use("task_find", { state: "waiting" })).tasks![0]!.waits_for).toStrictEqual(expected);
 });
 
-test("a failed task says why", async () => {
+test("a task older than hundreds of others can still be read by the id the search gave", async () => {
+  const oldest = madeTask("Oldest", "x", "Here it is.");
+  const others = store.db.prepare("INSERT INTO tasks (id, thread_id, title, status, created_at, updated_at) VALUES (?, 'th', 'Other', 'done', 2, 1000000)");
+  for (let i = 0; i < 600; i++) others.run(crypto.randomUUID());
+  const { task } = (await use("task_find", { query: "oldest" })).tasks![0]!;
+  expect([task, (await use("task_read", { task })).result, (await use("task_read", { task: "OLDEST" })).ok]).toStrictEqual([oldest.slice(0, 8), "Here it is.", true]);
+});
+
+test("a number that is not one is named, and the task is not called missing", async () => {
   const id = madeTask("T", "x", "y");
-  db.query("UPDATE tasks SET status = 'failed', reason = 'credit', result = NULL WHERE id = ?").run(id);
-  expect(await use("task_read", { task: "T" })).toMatchObject({ state: "did not finish", why: "the AI account needs credit" });
+  const reply = await use("task_read", { task: id, from_step: -1 });
+  expect([reply.ok, reply.error]).toStrictEqual([false, expect.stringContaining("from_step")]);
+});
+
+test("one step can be read in full, and an answer that a later message replaced is still found", async () => {
+  const id = madeTask("T", "x", "y", (task) => {
+    tool(task, "run_command", { argv: ["make"] }, `${"log ".repeat(200)}the real error`);
+    store.addStep(task, { kind: "model", status: "done", output: "The first answer names a giraffe." }, 1);
+  });
+  db.query("UPDATE tasks SET status = 'failed', result = NULL WHERE id = ?").run(id);
+  expect((await use("task_read", { task: id })).steps![1]!.full_length).toBe(814);
+  const { step } = await use("task_read", { task: id, from_step: 2, from_character: 0 });
+  expect(step).toMatchObject({ n: 2, did: "run_command", got: expect.stringContaining("the real error") });
+  expect((await use("task_find", { query: "giraffe" })).tasks!.map((t) => t.task)).toStrictEqual([id.slice(0, 8)]);
+});
+
+test("a file that is gone is not given as a file that is there", async () => {
+  const path = join(home(), "gone.md");
+  const id = madeTask("T", "x", "y", (task) => tool(task, "write_file", { path, content: "x" }, `Saved ${path}`));
+  const read = await use("task_read", { task: id });
+  expect([read.files, read.files_no_longer_there]).toStrictEqual([undefined, [path]]);
+});
+
+test("words are found whatever way their letters are stored", async () => {
+  madeTask("йогурт".normalize("NFD"), "x", "y");
+  madeTask("रिपोर्ट", "x", "y");
+  madeTask("र ट", "x", "y");
+  expect((await use("task_find", { query: "йогурт".normalize("NFC") })).found).toBe(1);
+  expect((await use("task_find", { query: "रिपोर्ट" })).found).toBe(1);
+});
+
+test("hidden characters in a title and a result are made visible", async () => {
+  const id = madeTask("T\u202Eitle", "x", "y\u{E0041}z");
+  const read = await use("task_read", { task: id });
+  expect(JSON.stringify([read, await use("task_find", {})])).not.toMatch(/[\u202E\u{E0041}]/u);
+});
+
+test("a state with no tasks says so and shows the others", async () => {
+  madeTask("Weather", "x", "Sunny.");
+  const found = await use("task_find", { state: "failed" });
+  expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });

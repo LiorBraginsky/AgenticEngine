@@ -5,17 +5,18 @@ import { z } from "zod";
 import { refusal } from "./control-routes.js";
 import { placeOf, type Place } from "./places.js";
 import type { TaskStep, TaskStore } from "./store.js";
-import { readStepText } from "./texts.js";
+import { DONE_BEFORE_CRASH, readStepText } from "./texts.js";
 import { readCall } from "./tool.js";
 
 const OPEN_TIMEOUT_MS = 4_000;
-const DONE_BEFORE_CRASH = "Done.";
 const PLAIN_TEXT = new Set([".md", ".txt"]);
 
 export interface WrittenFile {
   path: string;
   opens: boolean;
 }
+
+export type FileStep = Pick<TaskStep, "name" | "status" | "input" | "output">;
 
 const Call = z.object({ path: z.string(), delete: z.boolean().optional() });
 
@@ -27,7 +28,7 @@ function placeNow(path: string, home: string): Place | undefined {
   }
 }
 
-function changedBy(step: TaskStep, home: string): { path: string; deleted: boolean } | undefined {
+function changedBy(step: FileStep, home: string): { path: string; deleted: boolean } | undefined {
   const output = readStepText(step.output)?.text ?? "";
   const [, did, path] = /^(Saved|Deleted) (\/.*)$/s.exec(output) ?? [];
   if (path !== undefined) return { path, deleted: did === "Deleted" };
@@ -35,7 +36,7 @@ function changedBy(step: TaskStep, home: string): { path: string; deleted: boole
   return call === undefined ? undefined : { path: normalize(call.path.replace(/^~(?=\/)/, () => home)), deleted: call.delete === true };
 }
 
-export function writtenPaths(steps: readonly TaskStep[], home: string): string[] {
+export function writtenPaths(steps: readonly FileStep[], home: string): string[] {
   const paths = new Set<string>();
   for (const step of steps) {
     if (step.name !== "write_file" || step.status !== "done") continue;
@@ -47,10 +48,14 @@ export function writtenPaths(steps: readonly TaskStep[], home: string): string[]
   return [...paths];
 }
 
+export function stillThere(path: string, home: string): boolean {
+  const place = placeNow(path, home);
+  return place?.exists === true && !place.isFolder && place.path === path;
+}
+
 export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFile | undefined {
   for (const path of writtenPaths(steps, home).reverse()) {
-    const place = placeNow(path, home);
-    if (place?.exists === true && !place.isFolder && place.path === path) return { path, opens: PLAIN_TEXT.has(extname(path).toLowerCase()) };
+    if (stillThere(path, home)) return { path, opens: PLAIN_TEXT.has(extname(path).toLowerCase()) };
   }
   return undefined;
 }

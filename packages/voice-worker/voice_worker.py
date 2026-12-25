@@ -593,11 +593,10 @@ class Holos:
     def __init__(self) -> None:
         from holos_mlx import HolosTTS
         from ipa_uk import ipa
-        from ukrainian_word_stress import Stressifier
 
         self.model = HolosTTS()
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.stressify = Stressifier()
+        self.stressify = with_text_data("holos-uk", ukrainian_text)
         self.ipa = ipa
         voices = self.model.list_voices()
         wanted = os.environ.get("AGENTIC_HOLOS_VOICE")
@@ -789,11 +788,11 @@ TTS_MODELS: dict[str, Callable[[], Any]] = {
 }
 
 
-def ukrainian_text() -> None:
+def ukrainian_text() -> Any:
     """Holos's stress marks: they fetch Stanza's Ukrainian models on first use."""
     from ukrainian_word_stress import Stressifier
 
-    Stressifier()
+    return Stressifier()
 
 
 def has_ukrainian_text() -> bool:
@@ -806,7 +805,23 @@ def has_ukrainian_text() -> bool:
     return True
 
 
-TEXT_DATA: dict[str, tuple[Callable[[], bool], Callable[[], None]]] = {
+def with_text_data(voice: str, build: Callable[[], Any]) -> Any:
+    """The daemon keeps this worker off the model hub (HF_HUB_OFFLINE), so that a model on disk never
+    changes by itself. Text data comes through the same library, so a process of its own fetches it."""
+    try:
+        return build()
+    except Exception:
+        if os.environ.get("HF_HUB_OFFLINE") != "1":
+            raise
+        env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
+        subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--prepare", voice],
+            check=True, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return build()
+
+
+TEXT_DATA: dict[str, tuple[Callable[[], bool], Callable[[], Any]]] = {
     "holos-uk": (has_ukrainian_text, ukrainian_text),
 }
 

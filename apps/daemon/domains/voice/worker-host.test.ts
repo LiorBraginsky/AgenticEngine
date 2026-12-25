@@ -40,6 +40,18 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
   });
 
+  test("a worker whose models the daemon downloads never goes to the model hub; one that fetches its own still can", async () => {
+    const script = "import json, os; print(json.dumps({'ev': 'fatal', 'message': str(os.environ.get('HF_HUB_OFFLINE'))}), flush=True)";
+    const told = (opts: { absent?: () => string[] }): Promise<string> =>
+      new Promise((done) => {
+        const w = new ProcessVoiceWorker(["python3", "-c", `${script}\nimport sys; sys.stdin.read()`], opts);
+        workers.push(w);
+        w.onEvent((e) => e.ev === "fatal" && done(e.message));
+      });
+    expect(await told({ absent: () => [] })).toBe("1");
+    expect(await told({})).toBe("None");
+  });
+
   test("a language with its own listening model is heard a second time by that model; captions and other languages are not", async () => {
     const gone = new Set<string>();
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });

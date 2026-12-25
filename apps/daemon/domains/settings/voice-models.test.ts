@@ -54,6 +54,12 @@ test("installed: refs/main names a snapshot with files and nothing is incomplete
   expect(isInstalled(dir, { repo: "org/done" })).toEqual({ installed: true, bytes: 1000 });
 });
 
+test("a model fixed to one version counts as installed only when that version is there", () => {
+  fakeRepo(dir, "org/fixed", { ref: "f".repeat(40) });
+  expect(isInstalled(dir, { repo: "org/fixed", revision: SHA })).toEqual({ installed: true, bytes: 1000 });
+  expect(isInstalled(dir, { repo: "org/fixed", revision: "a".repeat(40) }).installed).toBe(false);
+});
+
 test("not installed: absent, partial, empty snapshot, or a ref that is not a hash", () => {
   expect(isInstalled(dir, { repo: "org/none" }).installed).toBe(false);
   fakeRepo(dir, "org/partial", { incomplete: true });
@@ -85,6 +91,7 @@ const PARAKEET_UK_ROOT_FILES = [".gitattributes", "README.md", "config.json", "g
 const REAL_REPO_FILES: Record<string, readonly string[]> = {
   "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk": [...PARAKEET_UK_ROOT_FILES, "coreml/fp16/parakeet-tdt-0.6b-v3/config.json", "coreml/fp16/parakeet-tdt-0.6b-v3/parakeet_vocab.json"],
   "nvidia/parakeet-tdt-0.6b-v3": [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "parakeet-tdt-0.6b-v3.nemo", "parakeet-tdt-0.6b-v3.q8_0.gguf", "processor_config.json", "tokenizer.json", "tokenizer_config.json"],
+  "libradev/engine-parakeet": PARAKEET_UK_ROOT_FILES,
   "patriotyk/HolosTTS": ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"],
   "bgub/pokka": [
     "README.md", "pokka-mini-q8/config.json", "pokka-mini-q8/model.safetensors", "pokka-q8/assets/en_us.json.gz", "pokka-q8/config.json",
@@ -252,6 +259,7 @@ test("argv: repo and patterns are arguments, never part of the code string", () 
   expect(HF_HUB_REQUIREMENT).toMatch(/^huggingface_hub==\d+\.\d+\.\d+$/);
   expect(argv[10]).not.toContain("org/name");
   expect(argv.slice(11)).toEqual(["org/name", "a/*.json", "b"]);
+  expect(downloadArgv({ repo: "org/name", revision: SHA, include: ["b"] }).slice(11)).toEqual([`org/name@${SHA}`, "b"]);
 });
 
 function fakeUv(code: number): string {
@@ -430,6 +438,16 @@ test("without the libraries port nothing about them is listed or accepted", () =
   expect(lib.request(LIBRARIES)).toBe(false);
 });
 
+test("the worker fetches and loads the same version of a fixed model as Settings", () => {
+  const worker = readFileSync(join(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py"), "utf8");
+  const fixed = VOICE_MODELS.filter((m) => m.source?.revision !== undefined);
+  expect(fixed.map((m) => m.id)).toContain("engine-parakeet");
+  for (const m of fixed) {
+    expect(m.source!.revision).toMatch(/^(?!0+$)[0-9a-f]{40}$/);
+    expect(worker).toContain(`revision="${m.source!.revision}"`);
+  }
+});
+
 test("uvLibraries runs the worker's own script: --prepare may use the network, --check may not", async () => {
   const env = { PATH: "/usr/bin:/bin", HOME: dir, OPENAI_API_KEY: "sk-test-not-a-key" };
   const argv = (): string[] => readFileSync(join(dir, "argv.txt"), "utf8").trim().split("\n");
@@ -442,6 +460,23 @@ test("uvLibraries runs the worker's own script: --prepare may use the network, -
   const bad = uvLibraries(env, "/w/voice_worker.py", fakeUv(2));
   expect(await bad.ready([])).toBe(false);
   await expect(bad.prepare([])).rejects.toThrow("exit 2");
+});
+
+test("fetching a fixed model's new version frees the space of the old one", async () => {
+  const model = VOICE_MODELS.find((m) => m.source?.revision !== undefined)!;
+  const at = repoDir(dir, model.source!.repo);
+  const old = join(at, "snapshots", "b".repeat(40));
+  mkdirSync(old, { recursive: true });
+  writeFileSync(join(old, "model.safetensors"), "old");
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  expect(lib.state(model.id).state).toBe("missing");
+  lib.request(model.id);
+  await until(() => d.calls.length === 1);
+  expect(existsSync(old)).toBe(false);
+  expect(d.calls[0]?.revision).toBe(model.source!.revision!);
+  lib.stop(model.id);
+  await lib.settled();
 });
 
 test("stop: a running download ends and reads as missing, not failed; the next one starts; asking again fetches it again", async () => {

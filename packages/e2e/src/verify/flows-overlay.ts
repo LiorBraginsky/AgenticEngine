@@ -85,7 +85,6 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     await ctx.shot(widget, "2-main-way");
     await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
-    await widget.locator(".ob-choose").click();
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
     await ctx.shot(widget, "3-languages");

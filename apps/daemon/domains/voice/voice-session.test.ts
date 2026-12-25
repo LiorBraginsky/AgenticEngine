@@ -2,10 +2,11 @@ import { afterEach, beforeAll, describe, expect, jest, spyOn, test } from "bun:t
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
-import type { AnnounceResult, BridgeLink } from "./voice-session.js";
+import type { AnnounceResult } from "./speech-job.js";
+import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
-import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession, type VoiceSettings } from "./voice-session.js";
+import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession } from "./voice-session.js";
 import { loadLangStats } from "./text.js";
 import type { CloudVoice } from "./cloud-worker.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
@@ -977,9 +978,10 @@ describe("VoiceSession — captions for the voice pill", () => {
 
   test("interim on: the user's words so far arrive as user_partial while they talk, before user_turn", async () => {
     const t = await started({ interim: true });
+    t.worker.heard = { text: "hello there Engine", lang: "en" };
     t.mic(9000, 40);
     await t.flush();
-    expect(t.out).toContainEqual({ type: "user_partial", text: "hello" });
+    expect(t.out).toContainEqual({ type: "user_partial", text: "hello there", draft_chars: "hello there".length });
     expect(t.out.some((m) => m.type === "user_turn")).toBe(false);
     t.mic(0, 10);
     await t.flush();

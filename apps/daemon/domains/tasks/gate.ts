@@ -2,10 +2,10 @@ import type { TaskAnswer, TaskAnswerRequest, TaskMode, TaskStatus } from "@agent
 import { pathEntry, realPath } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
-import { decide, REFUSALS, type Action } from "./decide.js";
+import { decide, fileAllowed, REFUSALS, type Action } from "./decide.js";
 import { allGrants, grantFolder, grantInternet } from "./grants.js";
 import type { Place, Surroundings } from "./places.js";
-import { isAllowed, ownPermission, readAsk, writeAsk, type SavedAsk, type Scope } from "./saved.js";
+import { isAllowed, ownPermission, permissionsOf, readAsk, writeAsk, type SavedAsk, type Scope } from "./saved.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { writeStepText } from "./texts.js";
 
@@ -35,6 +35,7 @@ export type Answered = { ok: true } | { ok: false; error: AnswerRefusal };
 
 export const DENIED = "The person did not allow this.";
 export const NOT_ALLOWED_YET = "This was not done, and the person has not allowed this folder yet. List the folder or read the file first; that asks them.";
+export const ONLY_WHOLE = "This cannot be done to this file. The person allowed only this file, to be written whole: give path and content alone.";
 const NO_CARD = "This call cannot be shown to the person, so it was not run. Check its fields.";
 export const INTERRUPTED = "Interrupted, and it is not known whether it finished. Check the state before trying again.";
 
@@ -153,8 +154,10 @@ export class Gate {
 
   private reasonFor(step: TaskStep, { refused, place }: Refused): string {
     if (place === undefined) return refused;
-    const reading = decide({ kind: "read", place }, this.deps.mode(), this.situation(step));
+    const situation = this.situation(step);
+    const reading = decide({ kind: "read", place }, this.deps.mode(), situation);
     if (reading.do === "run") return refused;
+    if (fileAllowed(place, permissionsOf(situation.steps))) return ONLY_WHOLE;
     return reading.do === "refuse" ? REFUSALS[reading.why] : NOT_ALLOWED_YET;
   }
 

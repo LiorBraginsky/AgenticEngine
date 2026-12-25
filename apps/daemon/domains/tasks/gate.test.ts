@@ -9,7 +9,7 @@ import { cardOf } from "./card.js";
 import { REFUSALS, type Action } from "./decide.js";
 import { act } from "./decide-fixtures.js";
 import { fileTools } from "./file-tools.js";
-import { DENIED, Gate, INTERRUPTED, NOT_ALLOWED_YET, type Prepare, type Prepared } from "./gate.js";
+import { DENIED, Gate, INTERRUPTED, NOT_ALLOWED_YET, ONLY_WHOLE, type Prepare, type Prepared } from "./gate.js";
 import { allGrants } from "./grants.js";
 import { placeOf, type Place } from "./places.js";
 import { TaskStore } from "./store.js";
@@ -90,6 +90,20 @@ describe("why a change cannot be made", () => {
     expect(change(at("demo", "file.txt"), calls[0]!)).toContain("more than once");
     expect(change(at("demo", "file.txt"), calls[2]!)).toContain("not in the file");
     expect(change(at("demo", "missing.txt"), { delete: true })).toBe("There is no such file.");
+  });
+
+  test.each(["auto", "manual"] as const)("in %s a file allowed by itself is not called a folder that is closed or not allowed", (now) => {
+    mode = now;
+    for (const path of [at("demo", "file.txt"), at("file.txt")]) {
+      writeFileSync(path, "a secret and a secret");
+      const n = queue();
+      expect(start(n, () => write(path))).toBe("waiting");
+      expect(press("once")).toStrictEqual({ ok: true });
+      expect(start(n, () => write(path))).toBe("run");
+      finish(n);
+      expect(new Set(calls.filter((c) => !("delete" in c)).map((c) => change(path, c)))).toStrictEqual(new Set([ONLY_WHOLE]));
+    }
+    expect(change(at("other.txt"), calls[0]!)).not.toBe(ONLY_WHOLE);
   });
 
   test("a wrong call is named before the file is looked at", () => {

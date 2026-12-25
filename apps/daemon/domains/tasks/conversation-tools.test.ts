@@ -195,6 +195,14 @@ test("after outside text nothing is added to a task whose start card waits; the 
   expect(store.task(id)!.status).toBe("waiting");
 });
 
+test("a task stopped while its start card waited is not said to wait for an answer", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_stop", { task: id })).ok).toBe(true);
+  expect((await use("task_message", { task: id, text: "go on" }, outside)).error).toContain("Only the user can continue");
+  expect(store.steps(id)).toHaveLength(1);
+});
+
 test("a task the person did not allow cannot be continued with a message", async () => {
   const id = await begin("T", { ...own(), untrustedSeen: true });
   await post("tasks.answer", id, { n: 1, hash: store.step(id, 1)!.askHash, answer: "deny" });

@@ -137,6 +137,7 @@ const OTHERS_SEE = "Others may see files saved here.";
 
 export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
   const always = answers.includes("always");
+  const unasked = mode === "manual" ? "" : ", without asking";
   switch (ask.kind) {
     case "start":
       return {
@@ -155,7 +156,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.cloud ? [OTHERS_SEE] : []),
-          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there, without asking.`] : []),
+          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there${unasked}.`] : []),
         ],
       };
     }
@@ -166,7 +167,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           "It can read, change and delete anything there and run commands. Engine keeps no copy.",
-          ...(always ? [`“Always allow” lets every later task do the same in ${baseName(ask.path)}, without asking.`] : []),
+          ...(always ? [`“Always allow” lets every later task do the same in ${baseName(ask.path)}${unasked}.`] : []),
           ...(mode === "manual" ? ["In Manual, each change and command still asks."] : []),
           ...(ask.cloud ? [OTHERS_SEE] : []),
         ],

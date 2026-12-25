@@ -174,9 +174,9 @@ export class ConversationTools implements EngineToolPort {
     const first = this.deps.store.step(task.id, 1);
     if (first?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
     const outside = afterOutsideText(turn);
+    if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     if (outside && first?.status !== "done") return fail("This task waits for the user's answer on its card, and the card shows its whole text. Nothing can be added to it now.");
     const needsCard = this.deps.mode() === "bypass" && outside;
-    if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
     this.deps.runner.message(task.id, { text: asked.data.text, urls: addressesIn(turn.said ?? "") }, needsCard);
     return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }

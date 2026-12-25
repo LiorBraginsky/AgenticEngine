@@ -2,9 +2,9 @@ import { choice, field, h, row, section, select, setting, textInput, yesNo, type
 import { TOOLS_WARNING } from "./provider-setup.js";
 import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
-import type { AgentChoice, EndpointProfile, EngineSettings, KeyState, Role, SettingsView } from "./types.js";
+import type { AgentChoice, EndpointProfile, EngineSettings, Role, SettingsView } from "./types.js";
 import { ROLES } from "./types.js";
-import type { Callbacks, UiState } from "./ui-types.js";
+import type { Callbacks } from "./ui-types.js";
 import { nameOf } from "./index-of-settings.js";
 
 const AGENT_LABELS: Record<AgentChoice, string> = {
@@ -147,48 +147,4 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks): HTMLElem
     h("p", { className: "hint", text: "A server on this Mac (http://127.0.0.1) needs no key and costs nothing. Any other server needs https:// and a key." }),
     ...rows,
   ], add));
-}
-
-const KEY_STATE_LABELS: Record<KeyState, string> = {
-  present: "✓ Saved",
-  missing: "Missing",
-  denied: "Keychain denied access",
-  unavailable: "Keychain unavailable",
-};
-
-export function keysSection(view: SettingsView, ui: UiState, cb: Callbacks): HTMLElement {
-  const rows = view.status.keys.map((k) => {
-    const children: (Node | null)[] = [
-      h("span", { className: "field-label key-label", text: k.label }),
-      h("span", { className: `key-state ${k.state}`, text: KEY_STATE_LABELS[k.state] }),
-    ];
-    if (view.keyEntry) {
-      const input = h("input", { attrs: { type: "password", name: `key-${k.name}`, "aria-label": `${k.label} key`, autocomplete: "off", spellcheck: "false", placeholder: k.state === "present" ? "Replace key" : "Paste key" } });
-      const store = h("button", { text: "Save key", attrs: { type: "button", "data-action": "store-key", "aria-label": `Save key: ${k.label}` } });
-      const submit = (): void => {
-        const v = input.value.trim();
-        input.value = "";
-        if (v) cb.storeKey(k.name, k.provider, v);
-      };
-      store.addEventListener("click", submit);
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-      children.push(h("div", { className: "key-entry" }, [input, store]));
-      const note = ui.keyNotes[k.name];
-      if (note) children.push(h("p", { className: "hint key-note", text: note }));
-    } else if (k.state !== "present") {
-      const copy = h("button", { className: "secondary", text: "Copy", attrs: { type: "button" } });
-      copy.addEventListener("click", () => cb.copy(k.setCommand));
-      children.push(h("div", { className: "key-fix" }, [h("code", { text: k.setCommand }), copy]));
-    }
-    return h("div", { className: "key", attrs: { "data-key": k.name } }, children);
-  });
-  return setting("api-keys", section("keys", "Keys", [
-    h("p", {
-      className: "hint",
-      text: view.keyEntry
-        ? "Keys go straight to the macOS Keychain, never to a file, and are used at once."
-        : "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.",
-    }),
-    ...rows,
-  ]));
 }

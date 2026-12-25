@@ -254,6 +254,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     if (r.kind === "ok") {
       if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
       ui.keyNotes[name] = "Saved to the Keychain.";
+      if (view) deps.onSaved?.(structuredClone(view.settings));
     } else if (r.kind === "not-stored") {
       ui.keyNotes[name] = `Not saved: ${r.detail}`;
     } else {

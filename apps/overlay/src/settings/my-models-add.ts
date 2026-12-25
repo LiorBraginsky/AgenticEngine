@@ -110,7 +110,7 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
         },
       });
       const silent = offer.silent.length > 0 ? h("p", { className: "hint", text: `The full list from ${offer.silent.join(" and ")} didn't load, so here are the suggested ones.` }) : null;
-      const own = Object.hasOwn(view.settings.endpoints, CUSTOM_ENDPOINT) ? h("p", { className: "hint", text: "To add a model from your own server, use Connect another service, then Other…" }) : null;
+      const own = Object.hasOwn(view.settings.endpoints, CUSTOM_ENDPOINT) ? h("p", { className: "hint", text: "To add a model from your own server, use Connect a service, then Other…" }) : null;
       const none = h("p", { className: "hint", text: "No connected service has a model to add. Connect one first." });
       body.replaceChildren(...(offer.models.length === 0 ? [none] : list.nodes), ...(silent !== null ? [silent] : []), ...(own !== null ? [own] : []));
     },

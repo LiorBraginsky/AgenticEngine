@@ -1,4 +1,5 @@
 export { EndConversationTool } from "./end-conversation-tool.js";
+export type { CloudVoice } from "./cloud-worker.js";
 export { liveVoiceHubs, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 export { DEFAULT_WORKER_SCRIPT } from "./worker-host.js";
 export { voiceSample } from "./voice-sample.js";

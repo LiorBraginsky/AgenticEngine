@@ -7,6 +7,7 @@ import {
   isApiKeyName,
   keychainGetMacOS,
   resolveSecret,
+  speechSecretName,
   testKeychain,
   type ApiKeyName,
   type KeychainGetFn,
@@ -71,9 +72,10 @@ export function secretNameForProvider(arg: string | undefined): { ok: true; name
   if (arg === undefined || arg === "anthropic") return { ok: true, name: "ANTHROPIC_API_KEY" };
   if (arg === "openai") return { ok: true, name: "OPENAI_API_KEY" };
   if (arg === "google") return { ok: true, name: "GOOGLE_API_KEY" };
-  if (arg.startsWith("compat:") && COMPAT_ENDPOINT_NAME.test(arg.slice("compat:".length))) {
-    const name = compatSecretName(arg.slice("compat:".length));
+  for (const [kind, nameOf] of [["compat:", compatSecretName], ["speech:", speechSecretName]] as const) {
+    if (!arg.startsWith(kind) || !COMPAT_ENDPOINT_NAME.test(arg.slice(kind.length))) continue;
+    const name = nameOf(arg.slice(kind.length));
     if (isApiKeyName(name)) return { ok: true, name };
   }
-  return { ok: false, detail: `unknown provider "${arg}"; use anthropic | openai | google | compat:<name>` };
+  return { ok: false, detail: `unknown provider "${arg}"; use anthropic | openai | google | compat:<name> | speech:<service>` };
 }

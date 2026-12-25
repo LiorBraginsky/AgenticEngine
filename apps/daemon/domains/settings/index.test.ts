@@ -11,6 +11,7 @@ import * as rules from "./rules.js";
 import * as schema from "./schema.js";
 import * as store from "./store.js";
 import * as voiceModels from "./voice-models.js";
+import * as voiceServices from "./voice-services.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -23,6 +24,7 @@ describe("settings door", () => {
       "SettingsStore",
       "VOICE_HELPERS",
       "VOICE_MODELS",
+      "VoiceConnections",
       "VoiceModelLibrary",
       "applySettingsUnderEnv",
       "defaultSettings",
@@ -51,6 +53,7 @@ describe("settings door", () => {
       schema,
       store,
       voiceModels,
+      voiceServices,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

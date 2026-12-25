@@ -77,6 +77,10 @@ export class HistoryCut {
     return this.sent.messages;
   }
 
+  get chars(): number {
+    return this.sent.chars;
+  }
+
   shrink(turnChars: number, restChars: number): boolean {
     const by = SMALLER[this.smaller];
     if (by === undefined || this.sent.chars <= turnChars) return false;

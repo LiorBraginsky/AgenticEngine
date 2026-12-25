@@ -16,7 +16,7 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
     vadReset: () => Promise.resolve(),
     turn: () => Promise.resolve(1),
     stt: () => (log.push("local heard"), Promise.resolve({ text: "local", lang: "en" })),
-    tts: (text, _lang, onChunk, speed) => (log.push(`local says ${text}${speed ? ` ${speed}` : ""}`), onChunk(PCM), { done: Promise.resolve(), cancel: () => log.push("local cancelled") }),
+    tts: (text, _lang, onChunk, speed, voiceOf) => (log.push(`local says ${text}${speed ? ` ${speed}` : ""}${voiceOf ? ` as ${voiceOf}` : ""}`), onChunk(PCM), { done: Promise.resolve(), cancel: () => log.push("local cancelled") }),
     onEvent: () => () => undefined,
     exited: false,
     pid: 1,
@@ -119,6 +119,13 @@ describe("speaking", () => {
     expect([t.log, said]).toEqual([["local says привіт"], ["hello"]]);
     expect(t.events.filter((e) => e.ev === "warning")).toEqual([]);
     expect([t.worker.speaksWith("uk"), t.worker.speaksWith("en")]).toStrictEqual([undefined, "speech:x"]);
+  });
+
+  test("a language without a voice of its own borrows the local one, when the service does not know it, fails or rests", async () => {
+    const t = setup({ speaks: (lang) => lang !== "bg", speak: () => Promise.reject(new SpeechError("offline")) });
+    for (const lang of ["bg", "ru", "ru"] as const) await t.worker.tts(lang, lang, () => undefined, undefined, "uk").done;
+    expect(t.log).toEqual(["local says bg as uk", "local says ru as uk", "local says ru as uk"]);
+    expect(t.events.filter((e) => e.ev === "warning")).toMatchObject([{ lang: "ru", fallback: "local-uk" }]);
   });
 
   test("a service speaks at the chosen speed, and a language it does not know keeps the speed in the local voice", async () => {

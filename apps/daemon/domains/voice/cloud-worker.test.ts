@@ -37,12 +37,21 @@ describe("hearing", () => {
   test("the service hears; leaving Cloud during a talk stops sending at once and loads the local model", async () => {
     const t = setup({ hear: () => Promise.resolve({ text: "cloud", lang: "uk" }) });
     await t.worker.ensureLoaded({ ...CFG, cloudHears: true });
-    expect(await t.worker.stt(PCM, "")).toEqual({ text: "cloud", lang: "uk" });
+    expect(await t.worker.stt(PCM, "")).toEqual({ text: "cloud", lang: "uk", away: true });
     expect(t.worker.sendsAudioAway).toBe(true);
     t.cloud.hear = undefined;
-    expect((await t.worker.stt(PCM, "")).text).toBe("local");
+    expect(await t.worker.stt(PCM, "")).toEqual({ text: "local", lang: "en" });
     expect((await t.worker.stt(PCM, "")).text).toBe("local");
     expect(t.log).toEqual(["load without ears", "load local-ears", "local heard", "local heard"]);
+  });
+
+  test("a phrase the service was already hearing stays marked as heard away when the person leaves Cloud meanwhile", async () => {
+    const answer = Promise.withResolvers<{ text: string; lang: string }>();
+    const t = setup({ hear: () => answer.promise });
+    const heard = t.worker.stt(PCM, "");
+    t.cloud.hear = undefined;
+    answer.resolve({ text: "yes", lang: "en" });
+    expect(await heard).toMatchObject({ text: "yes", away: true });
   });
 
   test("every phrase waits for the local model while it loads, and hears the real reason while it cannot", async () => {

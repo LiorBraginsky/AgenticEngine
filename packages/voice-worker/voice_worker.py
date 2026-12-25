@@ -536,39 +536,75 @@ class Holos:
         yield from self.model.stream(phonemes, voice=self.voice, chunk_frames=20)
 
 
-class Kokoro:
-    """Kokoro-82M (English) on MLX via mlx-audio. ~150-300 ms per sentence on Apple silicon."""
+class ReadyVoices:
+    """A model that comes with several voices. `VOICE` speaks until another one is chosen."""
+
+    VOICE: str
+    voice: str
+
+    def knows(self, voice: str) -> bool:
+        raise NotImplementedError
+
+    def use_voice(self, voice: str | None) -> None:
+        if voice is not None and not self.knows(voice):
+            log.warning("%s has no such voice; using %s", type(self).__name__, self.VOICE)
+            voice = None
+        self.voice = voice or self.VOICE
+
+
+class Kokoro(ReadyVoices):
+    """Kokoro-82M (English) on MLX via mlx-audio. ~150-300 ms per sentence on Apple silicon.
+    The first letter of a voice is its accent, American or British, and the text is read that way."""
+
+    VOICE = "af_heart"
 
     def __init__(self) -> None:
         from mlx_audio.tts.utils import load
 
         self.model = load("mlx-community/Kokoro-82M-bf16")
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.voice = os.environ.get("AGENTIC_KOKORO_VOICE") or "af_heart"
+        self.voice = self.VOICE
+        self.warm_up()
+
+    def warm_up(self) -> None:
         for _ in self.stream("Warm up.", "en"):
             pass
 
+    def use_voice(self, voice: str | None) -> None:
+        accent = self.voice[0]
+        super().use_voice(voice)
+        if self.voice[0] != accent:
+            self.warm_up()
+
+    def knows(self, voice: str) -> bool:
+        return re.fullmatch(r"[ab][fm]_[a-z]+", voice) is not None
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
-        for r in self.model.generate(text, voice=self.voice, lang_code="a"):
+        for r in self.model.generate(text, voice=self.voice, lang_code=self.voice[0]):
             self.rate = int(getattr(r, "sample_rate", self.rate))
             yield r.audio
 
 
-class Qwen3:
+class Qwen3(ReadyVoices):
     """Qwen3-TTS 0.6B CustomVoice (Apache-2.0) for its ten languages, streamed: first audio ~0.25 s."""
+
+    VOICE = "serena"
 
     def __init__(self) -> None:
         from mlx_audio.tts.utils import load_model
 
         self.model = load_model("mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16")
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.speaker = os.environ.get("AGENTIC_QWEN_SPEAKER") or "serena"
+        self.voice = self.VOICE
         for _ in self.stream("Привет.", "ru"):
             pass
 
+    def knows(self, voice: str) -> bool:
+        return voice in self.model.get_supported_speakers()
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         for r in self.model.generate_custom_voice(
-            text=text, speaker=self.speaker, language=QWEN_LANGS[lang], stream=True, streaming_interval=0.32
+            text=text, speaker=self.voice, language=QWEN_LANGS[lang], stream=True, streaming_interval=0.32
         ):
             self.rate = int(getattr(r, "sample_rate", self.rate))
             yield r.audio
@@ -620,7 +656,7 @@ def spoken_seconds(tokens: int, text: str) -> float:
     return 0.6 + min(0.13 * tokens, letters) + 0.4 * signs
 
 
-class Pokka:
+class Pokka(ReadyVoices):
     """Pokka (Apache-2.0): one voice for all its languages, also inside a mixed sentence. It knows
     Japanese too, but only with 100 MB of dictionaries that every voice user would have to download.
 
@@ -645,11 +681,8 @@ class Pokka:
         for _ in self.stream("The voice is ready, and this sentence is long enough to be streamed in pieces.", "en"):
             pass
 
-    def use_voice(self, voice: str | None) -> None:
-        if voice is not None and voice not in self.voices:
-            log.warning("pokka has no such voice; using %s", self.VOICE)
-            voice = None
-        self.voice = voice or self.VOICE
+    def knows(self, voice: str) -> bool:
+        return voice in self.voices
 
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         if not any(c.isalnum() for c in text):
@@ -847,9 +880,13 @@ class RealModels:
                     out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang, why=why, during="loading")
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
-        for model_id, engine in list(self.tts_by_model.items()):
+        for model_id in sorted(set(cfg.tts.values()) & self.tts_by_model.keys()):
+            engine = self.tts_by_model[model_id]
             if hasattr(engine.model, "use_voice"):
-                await asyncio.to_thread(engine.call, engine.model.use_voice, cfg.speakers.get(model_id))
+                try:
+                    await asyncio.to_thread(engine.call, engine.model.use_voice, cfg.speakers.get(model_id))
+                except (Exception, SystemExit) as e:
+                    log.error("tts %s: the chosen voice did not start: %s", model_id, type(e).__name__, exc_info=DEBUG)
         return degraded
 
     async def _say_fallback(self) -> Locked | None:

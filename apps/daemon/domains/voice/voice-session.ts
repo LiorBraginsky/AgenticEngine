@@ -41,13 +41,13 @@ export interface VoiceSessionDeps {
   bridge?: BridgeLink;
   trace?: TraceSink;
   fallbackFor?: (lang: string, model: string) => string | undefined;
-  onLinked?: (clientSessionId: string) => void;
+  onLinked?: (clientSessionId: string, turnId: string) => void;
 }
 
 export interface BridgeLink {
   readonly connected: boolean;
   readonly unavailableReason?: string | undefined;
-  consumeAnswer?(text: string, startedAt: number): boolean;
+  consumeAnswer?(text: string, startedAt: number, heardAway: boolean): boolean;
   questionWaiting?(): boolean;
   forward(text: string): boolean;
 }
@@ -127,7 +127,7 @@ export class VoiceSession {
         return;
       case "turn_link":
         this.gate.link(msg.turn_id, msg.client_session_id);
-        this.deps.onLinked?.(msg.client_session_id);
+        this.deps.onLinked?.(msg.client_session_id, msg.turn_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
@@ -316,8 +316,9 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
+          if (t.away) this.gate.markAway(t.turnId);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
-          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
+          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt, t.away === true) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
           if (answer) return this.taker?.endReply(t.turnId);
           if (this.target === "claude_code") {

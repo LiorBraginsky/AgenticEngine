@@ -86,7 +86,7 @@ export class CloudVoiceWorker implements VoiceWorker {
     }
     if (opts?.caption) return { text: "", lang: "" };
     try {
-      return await hearing.hear(pcm, this.stop.signal);
+      return { ...(await hearing.hear(pcm, this.stop.signal)), away: true };
     } catch (err) {
       const why = faultOf(err);
       console.error(`[voice] ${hearing.id} could not listen (${why})`);

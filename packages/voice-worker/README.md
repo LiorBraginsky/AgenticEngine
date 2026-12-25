@@ -45,7 +45,7 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 
 | Request | Reply |
 | --- | --- |
-| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (now `pokka`); it never reloads the model. |
+| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. |
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
@@ -90,8 +90,8 @@ The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.
 
-Voices can be chosen with `AGENTIC_HOLOS_VOICE`, `AGENTIC_KOKORO_VOICE` (default `af_heart`) and
-`AGENTIC_QWEN_SPEAKER` (default `serena`). `zonos3-mini` clones `AGENTIC_ZONOS_REF_AUDIO` (a few
+`kokoro-en`, `qwen3-tts-ru` and `pokka` have ready voices, chosen with `speakers` in `load`. The Holos
+voice can be set with `AGENTIC_HOLOS_VOICE`. `zonos3-mini` clones `AGENTIC_ZONOS_REF_AUDIO` (a few
 seconds of a speaker who agreed, no transcript needed) or else uses the English preset
 `AGENTIC_ZONOS_VOICE` (default `jett`; for tests only, its rights for shipping are unclear).
 

@@ -7,6 +7,7 @@ class FakeWorker implements TurnWorker {
   turnProb = 0.2;
   sttLang = "uk";
   sttText: string | undefined;
+  sttAway = false;
   vadCalls = 0;
   vadResets = 0;
   sttAudio: number[] = [];
@@ -31,13 +32,13 @@ class FakeWorker implements TurnWorker {
   async turn(): Promise<number> {
     return this.turnProb;
   }
-  async stt(pcm: Int16Array): Promise<{ text: string; lang: string }> {
+  async stt(pcm: Int16Array): Promise<{ text: string; lang: string; away?: boolean }> {
     this.sttAudio.push(pcm.length);
-    return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang };
+    return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang, ...(this.sttAway ? { away: true } : {}) };
   }
 }
 
-type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
+type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number; away?: boolean };
 
 function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   const worker = new FakeWorker();
@@ -851,6 +852,18 @@ describe("when the audio goes to a cloud service", () => {
     await t.say(0, 1.5);
     expect(t.worker.sttAudio).toHaveLength(1);
     expect(t.turns.map((x) => x.text)).toEqual(["utterance 1"]);
+  });
+
+  test("a long phrase counts as heard away when only its first part was", async () => {
+    const t = setup();
+    t.worker.sttAway = true;
+    await t.say(0.9, 31);
+    t.worker.sttAway = false;
+    await t.say(0.9, 2);
+    await t.say(0, 6);
+    await t.say(0.9, 1);
+    await t.say(0, 6);
+    expect(t.turns.map((x) => x.away === true)).toEqual([true, false]);
   });
 
   test("a sure end of the phrase does not wait for the longer silence", async () => {

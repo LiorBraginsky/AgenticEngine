@@ -4,6 +4,7 @@ import { type ConsolidationHook, type IdleConsolidator, memDebug, type ThreadLif
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
 import type { ExternalAgents } from "./features.js";
+import { goesOnByItself } from "@agentic/contracts";
 import type { TurnTrace } from "@agentic/kernel";
 import { trackPending } from "./lifecycle.js";
 
@@ -207,6 +208,8 @@ export function createSocketHandlers(deps: SocketDeps) {
       }
       for (const out of result.outbound) send(ws, out);
       if (result.outbound.some((e) => e.type === "session_end" && e.reason === SESSION_END_CLOSED_BY_REQUEST)) deps.conversationOver();
+      const wentOn = inbound.type === "session_start" && goesOnByItself(inbound);
+      if (wentOn && result.ok && result.finalText) voiceHub.announce(result.finalText, { langFromText: true });
     },
     async close(ws: DaemonSocket) {
       ws.data.closed = true;

@@ -161,7 +161,9 @@ export function startDaemon(
   });
   const voiceMoment = (moment: VoiceMoment): void => {
     if (moment === "began") return screen?.speechBegan();
-    if (moment === "over") screen?.conversationOver();
+    if (moment === "said") return connectorManager.approvals.work.userSpoke();
+    connectorManager.approvals.work.end();
+    screen?.conversationOver();
   };
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));

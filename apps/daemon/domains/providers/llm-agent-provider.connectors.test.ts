@@ -8,7 +8,7 @@ import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { ProviderInput } from "./provider.js";
 import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "../connectors/index.js";
 import { CONNECTOR_CALLS_MAX_PER_TURN, CONNECTOR_TURN_BUDGET_MS } from "../connectors/index.js";
-import { PendingApprovals } from "../connectors/index.js";
+import { PendingApprovals, Work } from "../connectors/index.js";
 import { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "../memory/index.js";
 import { MemoryStore } from "../memory/index.js";
 import { WriteGate } from "../memory/index.js";
@@ -19,6 +19,12 @@ const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReas
 const CALL = (id: string, name: string, input: unknown): ModelEvent => ({ type: "tool_call", call: { id, name, input } });
 const TEXT = (t: string): ModelEvent => ({ type: "text", delta: t });
 
+function cardAnswer(req: ModelRequest): ModelEvent[] | undefined {
+  if (!req.system?.startsWith("Engine showed the user a card")) return undefined;
+  const said = (JSON.parse(String((req.messages[0] as { content: string }).content)) as { user_said: string }).user_said;
+  return [TEXT(/^(так|yes)$/i.test(said) ? "yes" : /^no$/i.test(said) ? "No." : "unclear"), DONE("end")];
+}
+
 function scriptedModel(rounds: ModelEvent[][], tools = true) {
   const requests: ModelRequest[] = [];
   let i = 0;
@@ -26,6 +32,8 @@ function scriptedModel(rounds: ModelEvent[][], tools = true) {
     ref: { provider: "fake", model: "m" },
     capabilities: { tools, streaming: true, promptCaching: false },
     async *stream(req) {
+      const words = cardAnswer(req);
+      if (words !== undefined) return yield* words;
       requests.push(structuredClone(req));
       for (const e of rounds[Math.min(i++, rounds.length - 1)]!) yield e;
     },
@@ -185,15 +193,15 @@ test("(B) connector calls of one round run concurrently; memory calls stay seque
   }
 });
 
-test("a spoken approval run is charged to the turn's connector budget: later calls get only what is left, and its outcome reaches the model in the user message, marked untrusted", async () => {
+test("a spoken approval run lets the turn work longer than an ordinary one, and its outcome reaches the model in the user message, marked untrusted", async () => {
   let t = 1_000_000;
   const now = spyOn(Date, "now").mockImplementation(() => t);
   try {
     const timeouts: number[] = [];
     const gate: ApprovalGatePort = {
-      pending: new PendingApprovals(),
+      pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
       run: async () => {
-        t += 15_000;
+        t += CONNECTOR_TURN_BUDGET_MS;
         return { ok: true, result: { content: [{ type: "text", text: "deleted" }] } };
       },
     };
@@ -217,7 +225,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
     const r = await provider.advance(undefined, { ...START, text: "так" }, { threadId: "th" });
     expect(r.ok).toBe(true);
     expect(gate.pending.size).toBe(0);
-    expect(timeouts).toEqual([CONNECTOR_TURN_BUDGET_MS - 15_000]);
+    expect(timeouts).toEqual([30_000]);
     expect(requests[2]!.system ?? "").not.toContain("engine_note");
     const asked = requests[2]!.messages.at(-1)!;
     expect(asked.role).toBe("user");
@@ -234,7 +242,7 @@ test("a spoken approval run is charged to the turn's connector budget: later cal
 
 test("the untrusted outcome of a spoken approval is in that turn's model input only, never in the stored history or a later turn", async () => {
   const gate: ApprovalGatePort = {
-    pending: new PendingApprovals(),
+    pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
     run: async () => ({ ok: true, result: { content: [{ type: "text", text: "marker-outcome" }] } }),
   };
   const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
@@ -257,7 +265,7 @@ test("the untrusted outcome of a spoken approval is in that turn's model input o
 });
 
 test("a failed turn drops the approval it asked for; a successful one makes it answerable", async () => {
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [] } }) };
   const port: ConnectorToolPort = { ...fakePort().port, approvals: gate };
   const failing = scriptedModel([[CALL("a1", "wx__delete", {}), DONE("tool_use")], [{ type: "error", kind: "unavailable", detail: "down" }]]);
   const err = spyOn(console, "error").mockImplementation(() => {});
@@ -278,7 +286,7 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {
-    pending: new PendingApprovals(),
+    pending: new PendingApprovals(), work: new Work(), takeAnswered: () => undefined,
     run: async () => {
       runs++;
       return { ok: true, result: { content: [] } };

@@ -1,4 +1,5 @@
-export { resolveSpokenApproval, withSpokenOutcome } from "./answers.js";
+export { goOnAfter, resolveSpokenApproval, withSpokenOutcome } from "./answers.js";
+export type { YesOrNo } from "./answers.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
 export {
@@ -20,3 +21,4 @@ export type { ConnectorSecrets } from "./secrets.js";
 export { ConnectorStore } from "./store.js";
 export { TaskConnectors } from "./task-connectors.js";
 export type { TaskConnectorCall, TaskConnectorTool } from "./task-connectors.js";
+export { Work } from "./work.js";

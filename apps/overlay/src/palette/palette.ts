@@ -83,7 +83,7 @@ export interface Palette {
   handleKey(e: KeyLike): boolean;
   focus(): void;
   setStatus(label: string): void;
-  requestStarted(prompt: string, keepDraft?: boolean): void;
+  requestStarted(prompt: string | undefined, keepDraft?: boolean): void;
   turnStartedElsewhere(): void;
   answer(text: string): void;
   failed(message: string): void;
@@ -539,10 +539,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       const t = chat.querySelector(".pl-thinking-label");
       if (t !== null) t.textContent = statusLabel.textContent;
     },
-    requestStarted(prompt: string, keepDraft = false): void {
+    requestStarted(prompt: string | undefined, keepDraft = false): void {
       noteRead();
       noteStored();
-      feed.appendLive("user", prompt);
+      if (prompt !== undefined) feed.appendLive("user", prompt);
       thinking = true;
       errorText = undefined;
       noteText = undefined;

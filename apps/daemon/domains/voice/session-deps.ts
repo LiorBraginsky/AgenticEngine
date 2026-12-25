@@ -30,5 +30,6 @@ export interface BridgeLink {
   readonly unavailableReason?: string | undefined;
   consumeAnswer?(text: string, startedAt: number): boolean;
   questionWaiting?(): boolean;
+  working?(): boolean;
   forward(text: string): boolean;
 }

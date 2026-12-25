@@ -156,7 +156,7 @@
       "README.md": 48,
       "RUNNING.md": 62,
       "SECURITY.md": 25,
-      "docs/how-it-works.md": 45,
+      "docs/how-it-works.md": 30,
       "orchestration/docs/adr/0002-ui-as-tool-calls.md": 87,
       "orchestration/docs/adr/0012-conversation-and-memory-model.md": 72,
       "orchestration/docs/adr/0013-daemon-memory-write-http-surface-caller-auth.md": 51,

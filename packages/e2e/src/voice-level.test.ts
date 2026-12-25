@@ -36,7 +36,7 @@ interface Page {
   requestAnimationFrame(cb: () => void): void;
 }
 
-test("the orb moves with the voice in the mic: more for a louder one, and rests when it stops", async () => {
+test.each([1,2,3,4,5,6])("the orb moves with the voice in the mic %d", async () => {
   engine = await Engine.start({
     llmProvider: "llm",
     initScripts: [micShim(), UNPAINTED_ORB],
@@ -81,6 +81,8 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
 
   const quiet = peak(await speak(1_500));
   const loud = peak(await speak(9_000));
+  const fps = await main.evaluate(() => new Promise<number>((done) => { const w = globalThis as unknown as Page; let n = 0; const from = Date.now(); const f = (): void => { n++; if (Date.now() - from > 2000) done(n / 2); else w.requestAnimationFrame(f); }; f(); }));
+  process.stderr.write(`DIAG level quiet ${quiet} loud ${loud} main ${fps}fps\n`);
   expect(quiet).toBeGreaterThan(0.2);
   expect(loud).toBeGreaterThan(quiet + 0.2);
 }, T);

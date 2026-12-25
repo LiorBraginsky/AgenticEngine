@@ -121,7 +121,7 @@ test("a phrase already sent by voice is not in the palette's field; its answer c
   await e.shot(main, "voice-palette-chat");
 }, T);
 
-test("the orb on screen stays where it is while the palette is open, and is the same one after", async () => {
+test.each([1,2,3,4])("the orb on screen stays where it is while the palette is open, and is the same one after", async () => {
   const { e, main } = await talking();
   const spot = "1196,37";
   expect(orbCalls(e)).toEqual([]);
@@ -147,7 +147,7 @@ interface Pose { at: number; values: number[] }
 const posesTo = (calls: Engine["calls"], event: string): Pose[] =>
   calls.filter((c) => c.args["event"] === event).flatMap((c) => (c.args["payload"] as { pose?: Pose }).pose ?? []);
 
-test("the window has the palette's glass only at the palette's size and place, and the orb goes on from the same frame both ways", async () => {
+test.each([1,2,3,4])("the window has the palette's glass only at the palette's size and place, and the orb goes on from the same frame both ways", async () => {
   const { e, main } = await talking();
   const orbShownIn = (): Promise<{ companion: boolean; palette: boolean }> => main.evaluate(() => {
     const doc = (globalThis as unknown as { document: { querySelector(s: string): { checkVisibility(): boolean } } }).document;

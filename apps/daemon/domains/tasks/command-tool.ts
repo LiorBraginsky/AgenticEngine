@@ -13,6 +13,7 @@ import type { TaskStep, TaskStore } from "./store.js";
 import { BAD_CALL, readCall, withFailuresInWords, type TaskTool } from "./tool.js";
 
 const SILENT_MS = 600_000;
+const SLEPT_MS = 60_000;
 const ANSWER_MS = 30_000;
 const ARGV_CHARS_MAX = 16_000;
 const STATUS_ROOM = 300;
@@ -59,6 +60,7 @@ export interface CommandToolDeps {
   bypass: BypassDoor;
   toolFolders: () => readonly string[];
   silentMs?: number;
+  now?: () => number;
   answerMs?: number;
 }
 
@@ -72,19 +74,27 @@ async function runOne(
   onText: (text: string) => void,
   signal: AbortSignal,
   silentMs: number,
+  now: () => number,
 ): Promise<Ended | { problem: string }> {
   const started = start(argv, options);
   if (!started.ok) return { problem: NOT_STARTED[started.why] };
   const { process: child, stop } = started.group;
   let silent = false;
-  const giveUp = (): void => {
-    silent = true;
-    background(stop(), "tasks");
+  const listen = (): ReturnType<typeof setTimeout> => {
+    const due = now() + silentMs;
+    return setTimeout(() => {
+      if (now() - due > SLEPT_MS) {
+        timer = listen();
+        return;
+      }
+      silent = true;
+      background(stop(), "tasks");
+    }, silentMs);
   };
-  let timer = setTimeout(giveUp, silentMs);
+  let timer = listen();
   const heard = (text: string): void => {
     clearTimeout(timer);
-    if (!silent) timer = setTimeout(giveUp, silentMs);
+    if (!silent) timer = listen();
     onText(text);
   };
   const cancel = (): void => background(stop(), "tasks");
@@ -180,7 +190,7 @@ const ABOUT_BYPASS =
   "argv is the program and its arguments, not a line for a shell. Nothing holds it back and nobody is asked first, so do only what the task needs. ";
 
 export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskTool {
-  const { store, home, work, servers, mode, bypass, toolFolders, silentMs = SILENT_MS, answerMs = ANSWER_MS } = deps;
+  const { store, home, work, servers, mode, bypass, toolFolders, silentMs = SILENT_MS, now: clock = Date.now, answerMs = ANSWER_MS } = deps;
 
   const prepared = (step: TaskStep): { action: Extract<Action, { kind: "command" }>; target: string } | { refused: string } => {
     const asPerson = mode() === "bypass";
@@ -244,10 +254,10 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
         return { text: `Running on port ${kept.port}.\n${state}\n${said}` };
       }
       try {
-        const ended = await runOne(start, argv, options, job.mark, (text) => output.add(text), signal, silentMs);
+        const ended = await runOne(start, argv, options, job.mark, (text) => output.add(text), signal, silentMs, clock);
         if ("problem" in ended) return { text: ended.problem };
         if (!asPerson && ended.signal === null && SANDBOX_CODES.includes(ended.code) && !signal.aborted) {
-          const again = await runOne(start, ["/usr/bin/true"], options, () => Promise.resolve(), () => undefined, signal, silentMs);
+          const again = await runOne(start, ["/usr/bin/true"], options, () => Promise.resolve(), () => undefined, signal, silentMs, clock);
           if ("problem" in again || again.code !== 0) return { text: "The sandbox does not work now: it did not run a test command after this one either. This one ended with an error, and it may not have run. Do the work without commands and say so in the result." };
         }
         return { text: `${statusOf(ended, silentMs)}\n${output.text() || "It wrote nothing."}` };

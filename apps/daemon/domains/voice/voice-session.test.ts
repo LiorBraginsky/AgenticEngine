@@ -260,6 +260,16 @@ describe("VoiceSession — a turn the person asked for with a button", () => {
     expect(t.out).toContainEqual({ type: "barge_in" });
   });
 
+  test("with the microphone muted, a second question asked while Engine talks is spoken too", async () => {
+    const t = await asked();
+    t.worker.chunk(24000 * 2);
+    t.session.handleText(JSON.stringify({ type: "mute", muted: true }));
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "ask-2", client_session_id: "c2" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "ask-2", text: "The trip is planned." }));
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "speak_text", turn_id: "ask-2", text: "The trip is planned." });
+  });
+
   test("a reply to a turn that nobody asked for is still not spoken", async () => {
     const t = setup();
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));

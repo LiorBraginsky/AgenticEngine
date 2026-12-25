@@ -288,6 +288,19 @@ test("a 'yes' said after words that rest on outside text does not approve an old
   expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
 });
 
+test("a button's question that reads like a yes does not approve a card, and neither does a yes said after it", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const run = spyOn(gate, "run");
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client } = scriptedModel([[TEXT("It is done."), DONE("end")], [TEXT("Good."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const told = await provider.advance(undefined, { ...START, trigger: "external", text: "“Confirm”?" }, { threadId: "th" });
+  await provider.advance(told.nextState, { ...START, text: "Yes" }, { threadId: "th" });
+  expect(run).not.toHaveBeenCalled();
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {

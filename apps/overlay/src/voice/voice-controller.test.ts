@@ -732,6 +732,7 @@ test("a microphone that keeps going away ends the conversation; one that worked 
   };
   expect(run(1)).toBe(false);
   expect(run(MIC_STEADY_FRAMES)).toBe(true);
+});
 
 test("a question asked with a button waits for the session to be ready, then its reply is linked and spoken", async () => {
   const asked: string[] = [];
@@ -762,7 +763,7 @@ test("a question asked with a button is forgotten when the conversation ends bef
 });
 
 test("a question asked while Engine talks or hears the person stops the talk and waits until it is quiet", async () => {
-  const { ctl, fake, server, brainCalls } = setup();
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
   ctl.start("auto");
   fake.fire("open");
   server({ type: "voice_state", state: "speaking" });
@@ -775,6 +776,23 @@ test("a question asked while Engine talks or hears the person stops the talk and
   server({ type: "voice_state", state: "listening" });
   await settle();
   expect(brainCalls).toEqual(["one more thing"]);
+  brainReplies[0]!.resolve("Sure.");
+  await settle();
+  expect(brainCalls).toEqual(["one more thing", "“Compare apps”?"]);
+});
+
+test("a question asked during the goodbye is asked in the conversation opened next", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_end", reason: "user_asked" });
+  ctl.ask("“Compare apps”?");
+  expect(ctl.active).toBe(false);
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["“Compare apps”?"]);
 });
 
 test("a question asked during a running turn comes after it", async () => {

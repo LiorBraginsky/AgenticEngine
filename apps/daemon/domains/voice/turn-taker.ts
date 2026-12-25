@@ -185,7 +185,7 @@ export class TurnTaker {
     this.emitState();
   }
 
-  openTurn(id: string): void { if (!this.disposed && !this.inSpeech && !this.isBusy()) this.turns.set(id, (this.current = askedTurn(id, this.now()))); }
+  openTurn(id: string, rec = askedTurn(id, this.now())): void { this.turns.set(id, rec); if (!this.inSpeech && !this.isBusy()) this.current = rec; }
 
   beginReply(turnId: string): boolean {
     const rec = this.turns.get(turnId);

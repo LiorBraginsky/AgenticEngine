@@ -116,6 +116,7 @@ export class VoiceController {
   }
 
   ask(text: string): void {
+    if (this.session?.ending === true) this.stop();
     this.asked = { text, until: Date.now() + ASKED_LIVES_MS };
     this.hush();
     this.runAsked();

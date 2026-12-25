@@ -86,6 +86,11 @@ const REAL_REPO_FILES: Record<string, readonly string[]> = {
   "ihnatov-yuri/parakeet-tdt-0.6b-v3-uk": [...PARAKEET_UK_ROOT_FILES, "coreml/fp16/parakeet-tdt-0.6b-v3/config.json", "coreml/fp16/parakeet-tdt-0.6b-v3/parakeet_vocab.json"],
   "nvidia/parakeet-tdt-0.6b-v3": [".gitattributes", "README.md", "config.json", "generation_config.json", "model.safetensors", "parakeet-tdt-0.6b-v3.nemo", "parakeet-tdt-0.6b-v3.q8_0.gguf", "processor_config.json", "tokenizer.json", "tokenizer_config.json"],
   "patriotyk/HolosTTS": ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"],
+  "bgub/pokka": [
+    "README.md", "pokka-mini-q8/config.json", "pokka-mini-q8/model.safetensors", "pokka-q8/assets/en_us.json.gz", "pokka-q8/config.json",
+    "pokka-q8/frontend-pin.json", "pokka-q8/model.safetensors", "pokka-q8/tokenizer-v5.json", "pokka-q8/voices/ATTRIBUTION.md",
+    "pokka-q8/voices/presets/uk.safetensors", "pokka-q8/voices/voices.json",
+  ],
 };
 
 test("every include pattern matches a file the real repo has", () => {
@@ -96,6 +101,20 @@ test("every include pattern matches a file the real repo has", () => {
     const fetched = files!.filter((f) => m.source!.include!.some((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(f)));
     expect(snapshotComplete(fetched, m.source)).toBe(true);
     expect(fetched.some((f) => f.startsWith("coreml/") || f.endsWith(".nemo") || f.endsWith(".gguf"))).toBe(false);
+  }
+});
+
+test("a model with ready voices has its default among them, each voice once, and names the source of every voice whose licence asks for it", () => {
+  const withVoices = VOICE_MODELS.filter((m) => m.voices);
+  expect(withVoices.map((m) => m.id)).toContain("pokka");
+  for (const m of withVoices) {
+    const ids = m.voices!.map((v) => v.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(m.voices!.map((v) => v.label)).size).toBe(ids.length);
+    expect(ids).toContain(m.defaultVoice!);
+    expect(m.voices!.filter((v) => !m.languages.includes(v.lang))).toEqual([]);
+    expect(m.voices!.filter((v) => !["CC0-1.0", "CC-BY-4.0", "Apache-2.0"].includes(v.license))).toEqual([]);
+    expect(m.voices!.filter((v) => v.license !== "CC0-1.0" && !v.credit)).toEqual([]);
   }
 });
 

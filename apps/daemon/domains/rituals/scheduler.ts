@@ -1,10 +1,11 @@
 import { background } from "@agentic/kernel";
-import type { ProactivityPort } from "../proactivity/index.js";
-import type { Ritual, RitualStore } from "./store.js";
+import type { CardWatch, ProactivityPort } from "../proactivity/index.js";
+import type { Commitment, Ritual, RitualStore } from "./store.js";
 
 export const TICK_MS = 30_000;
 export const GRACE_MS = 2 * 60 * 60_000;
 const MAX_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
+const REMINDERS_WAITING = 15;
 const LAST_TICK_KEY = "scheduler.lastTick";
 
 export function occurrencesBetween(ritual: Pick<Ritual, "times" | "days">, fromExclusive: number, toInclusive: number): number[] {
@@ -36,6 +37,7 @@ export class RitualScheduler {
   private timer: ReturnType<typeof setInterval> | undefined;
   private running: Promise<void> | undefined;
   private readonly now: () => number;
+  private readonly offered = new Map<string, { dueAt: number | null; waiting: boolean }>();
 
   constructor(private readonly opts: SchedulerOptions) {
     this.now = opts.now ?? Date.now;
@@ -61,6 +63,44 @@ export class RitualScheduler {
     return this.running;
   }
 
+  private offerReminder(c: Commitment): () => Promise<void> {
+    const mine = { dueAt: c.dueAt, waiting: true };
+    this.offered.set(c.id, mine);
+    const forget = (): void => {
+      mine.waiting = false;
+      if (this.offered.get(c.id) === mine) this.offered.delete(c.id);
+    };
+    const reminded = (): void => {
+      mine.waiting = false;
+      this.reminded(c);
+    };
+    const watch: CardWatch = { seen: reminded, gone: forget, wanted: () => this.isWanted(c) };
+    return async () => {
+      const offer = { trigger: { kind: "reminder", id: c.id, label: c.text }, text: c.text, action: { kind: "open_commitments" } } as const;
+      const { delivered, reason } = await this.opts.proactivity().offer(offer, watch);
+      if (delivered !== "dropped") return;
+      if (reason === "stopping" || reason === "error") forget();
+      else reminded();
+    };
+  }
+
+  private isWanted(c: Commitment): boolean {
+    try {
+      const now = this.opts.store.getCommitment(c.id);
+      return now?.status === "open" && !now.reminded && now.dueAt === c.dueAt;
+    } catch {
+      return true;
+    }
+  }
+
+  private reminded(c: Commitment): void {
+    try {
+      if (this.opts.store.getCommitment(c.id)?.dueAt === c.dueAt) this.opts.store.markReminded(c.id);
+    } catch (err) {
+      console.error("[rituals] a reminder was not marked as seen:", err instanceof Error ? err.message : "non-Error thrown");
+    }
+  }
+
   private async doTick(): Promise<void> {
     const { store } = this.opts;
     const now = this.now();
@@ -84,16 +124,9 @@ export class RitualScheduler {
         }
       }
     }
-    for (const c of store.dueUnreminded(now)) {
-      store.markReminded(c.id);
-      offers.push(() =>
-        this.opts.proactivity().offer({
-          trigger: { kind: "reminder", id: c.id, label: c.text },
-          text: c.text,
-          action: { kind: "open_commitments" },
-        }),
-      );
-    }
+    const waiting = [...this.offered.values()].filter((o) => o.waiting).length;
+    const due = store.dueUnreminded(now).filter((c) => this.offered.get(c.id)?.dueAt !== c.dueAt);
+    for (const c of due.slice(0, Math.max(0, REMINDERS_WAITING - waiting))) offers.push(this.offerReminder(c));
     for (const offer of offers) {
       try {
         await offer();

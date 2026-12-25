@@ -97,6 +97,8 @@ Proposed decisions:
    Amended 2026-12-25 (the owner): the default listening model is Whisper large-v3-turbo, for every
    language, and it is the recommended one whatever languages are added. A saved choice stays. Both
    Parakeet models stay in the list to pick. This replaces the listening model of the amendment above.
+   Amended 2026-12-25 (the owner): Easy is a ready local set; Manual picks the listening model and voice per language (one with its own listening model is heard twice, first by the automatic one); Cloud listens and speaks through services with the user's own key. In Cloud, turn detection stays local. Audio leaves only when a service is chosen to listen, once per finished phrase, without live captions; text only when one is chosen to speak.
+   Nothing falls back to the cloud; a cloud voice that fails before its first sound is replaced by the local one, with the reason. The realtime tier of decision 3 stays unbuilt.
 4. **One assistant character in every language**: same register, same address form, same
    behaviour; the reply language is fixed per session while the input language is never locked
    (mixed Ukrainian, Russian and English must be understood).

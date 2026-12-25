@@ -1,5 +1,5 @@
 import { addedLanguages, DEFAULT_STT, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, voiceMode, type VoiceChoices, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
-import { MODEL_SERVER_URL } from "../models/index.js";
+import { MODEL_SERVER_URL, SPEECH_ADAPTERS } from "../models/index.js";
 
 export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
 export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel, WindowKind } from "@agentic/contracts";
@@ -37,6 +37,12 @@ export interface VoicePlan {
   stt: string;
   tts: Record<VoiceLanguage, string>;
   listen: Partial<Record<VoiceLanguage, string>>;
+}
+
+export function usesCloud(voice: VoiceChoices, part: "hear" | "speak"): boolean {
+  const { mode, cloud } = voice;
+  const service = cloud?.[part]?.service;
+  return mode === "cloud" && service !== undefined && cloud?.services.includes(service) === true && SPEECH_ADAPTERS.some((a) => a.id === service && a[part] !== undefined);
 }
 
 export function voicePlan(voice: VoiceChoices): VoicePlan {

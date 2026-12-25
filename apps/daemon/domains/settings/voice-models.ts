@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
-import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
+import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
 export function voiceModelsInUse(s: EngineSettings): string[] {
   const plan = voicePlan(s.voice);
-  return [...new Set([plan.stt, ...Object.values(plan.listen), ...Object.values(plan.tts)])];
+  const ears = usesCloud(s.voice, "hear") ? [] : [plan.stt, ...Object.values(plan.listen)];
+  return [...new Set([...ears, ...(usesCloud(s.voice, "speak") ? [] : Object.values(plan.tts))])];
 }
 
 export function newlyChosenModels(next: EngineSettings, prev: EngineSettings): string[] {

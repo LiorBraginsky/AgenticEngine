@@ -164,7 +164,7 @@ class Garbled(Exception):
 
 @dataclass(frozen=True)
 class LoadConfig:
-    stt: str
+    stt: str | None
     tts: dict[str, str]
     added: tuple[str, ...] = ()
     listen: tuple[str, ...] = ()
@@ -177,7 +177,7 @@ def is_listening_model(model: Any) -> bool:
 
 def parse_load(msg: dict[str, Any]) -> LoadConfig:
     stt = msg.get("stt")
-    if not isinstance(stt, str) or not is_listening_model(stt):
+    if stt is not None and not is_listening_model(stt):
         raise BadRequest(
             f"unknown stt model (expected one of {sorted(k for k, v in CATALOG.items() if v.kind == 'stt')})"
         )
@@ -282,7 +282,7 @@ class FakeModels:
 
     async def load(self, cfg: LoadConfig, out: Out) -> bool:
         for model in [*HELPERS, cfg.stt, *cfg.listen, *cfg.tts.values()]:
-            if model not in self.loaded:
+            if model is not None and model not in self.loaded:
                 out.event("loading", model=model)
                 self.loaded.add(model)
                 out.event("loaded", model=model)
@@ -790,7 +790,9 @@ class RealModels:
             self.vad_model = await self._load_one("silero-vad", SileroVAD, out)
         if self.turn_model is None:
             self.turn_model = await self._load_one("smart-turn-v3", SmartTurn, out)
-        if self.stt_id != cfg.stt:
+        if cfg.stt is None:
+            self.stt_id, self.stt_model = None, None
+        elif self.stt_id != cfg.stt:
             before, was = self.stt_id, self.stt_model
             try:
                 model = self.more_ears.get(cfg.stt) or await self._load_one(cfg.stt, partial(Locked.build, STT_MODELS[cfg.stt], self.ears_pool), out)

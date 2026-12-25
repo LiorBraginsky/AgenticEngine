@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
 import type { ModelClient, ModelEvent, ModelMessage } from "../models/index.js";
-import type { AutomaticFacts } from "./asked-to-save.js";
+import type { AutomaticFacts } from "./system-prompt.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createLlmAgentProvider, MEMORY_CORRECTION_TEXT } from "./llm-agent-provider.js";
 
@@ -176,13 +176,12 @@ test("the fact was pinned by the user meanwhile: a second fact beside it is not 
   expect(r.ok && r.finalText).toBe("Saved beside your own note.");
 });
 
-test("a refused save may be tried again with a request, also when the model repeats its call id", async () => {
-  const again = (input: Record<string, unknown>): ModelEvent[] => [{ type: "tool_call", call: { id: "call_0", name: "memory_remember", input } }, { type: "done", stopReason: "tool_use", usage }];
-  const t = spokenTurn([again({ fact: "Cat: Rudy" }), again({ fact: "Cat: Rudy", request: "remember" }), say("Saved.")]);
-  t.world.automatic = "off";
+test("a refused change may be tried again, also when the model repeats its call id", async () => {
+  const again = (expected_text: string): ModelEvent[] => [{ type: "tool_call", call: { id: "call_0", name: "memory_forget", input: { ordinal: 1, expected_text } } }, { type: "done", stopReason: "tool_use", usage }];
+  const t = spokenTurn([again("Coffee"), again("Tea"), say("Forgotten.")], { facts: ["Tea"] });
   t.phraseEnded();
   await t.turn;
-  expect(t.facts()).toEqual(["Cat: Rudy"]);
+  expect([t.facts(), t.traces()]).toEqual([[], [["forget", "refused-stale_target"], ["forget", "applied"]]]);
 });
 
 test("the real write breaks while the model is still speaking: the turn ends as failed, and nothing escapes it", async () => {

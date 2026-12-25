@@ -32,7 +32,7 @@ export class TurnRecord {
 
   noteMemory(callId: string, tool: string, input: unknown, result: MemoryActionResult): void {
     const made = this.remembers.note(tool, input, result);
-    if (!result.ok && result.code === "not_asked") return void this.memory.set(callId, null);
+    if (!result.ok && result.code === "switched_off") return void this.memory.set(callId, null);
     const known = !result.ok && result.code === "duplicate";
     if (known || (result.ok && result.action !== "forget" && result.action !== "search")) delete this.unquoted.shift()?.label;
     if (known) return void this.memory.set(callId, null);

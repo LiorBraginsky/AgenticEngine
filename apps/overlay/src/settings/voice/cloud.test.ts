@@ -35,7 +35,7 @@ test("Cloud appears once the engine offers a service, and changes nothing until 
 test("connecting with a key already in the Keychain needs no typing and sends nothing by itself", async () => {
   const p = await open();
   expect(row(p, "north").textContent).toContain("Hears and speaks");
-  expect(row(p, "lark").textContent).toContain("Hears only (7 languages)");
+  expect(row(p, "lark").textContent).toContain("Hears only. 7 languages");
   await p.click("service north");
   await p.c.flush();
   expect(p.voice().cloud).toEqual({ services: ["north"] });
@@ -160,4 +160,79 @@ test("a sample plays, a second press stops it, and a new one replaces it", async
   expect([sounds[0]!.on, sounds[1]!.on, player.state(one).at, player.state(two).at]).toEqual([false, true, "idle", "playing"]);
   player.press(two);
   expect([sounds[1]!.on, player.state(two).at]).toEqual([false, "idle"]);
+});
+
+test("the note of a service is the engine's own, also for a custom provider", async () => {
+  const p = await open({ services: [{ ...LARK, note: "Needs its own key." }, { ...OWN, note: "Any server with the common speech address." }] });
+  expect(row(p, "lark").querySelector(".hint")?.textContent).toBe("Hears only. Needs its own key.");
+  expect(row(p, "own").querySelector(".hint")?.textContent).toBe("Hears and speaks. Any server with the common speech address.");
+});
+
+test("a custom server without a key is connected and the page says it has none", async () => {
+  const p = await open();
+  await p.click("service own");
+  await p.type("service-address", "https://voice.invalid/v1");
+  await p.type("service-hear-model", "ear-1");
+  await save(p);
+  expect(p.posts).toEqual([]);
+  expect(p.voice().cloud).toEqual({ services: ["own"], custom: { baseUrl: "https://voice.invalid/v1", hearModel: "ear-1" } });
+  expect(row(p, "own").textContent).toContain("Connected without a key.");
+});
+
+test("a server on this Mac gets no key, and localhost is asked for as the address the engine takes", async () => {
+  const p = await open();
+  const said = () => row(p, "own").querySelector('[data-note="connect"]')?.textContent;
+  await p.click("service own");
+  await p.type("service-address", "http://localhost:9000/v1");
+  await p.type("service-hear-model", "ear-1");
+  await save(p);
+  expect(said()).toBe("For a server on this Mac write 127.0.0.1 instead of localhost.");
+  await p.type("service-address", "http://127.0.0.1:9000/v1");
+  await p.type("service-key", "pasted words");
+  await save(p);
+  expect(said()).toBe("A server on this Mac gets no key. Leave the key empty.");
+  await p.type("service-key", "");
+  await save(p);
+  expect(p.posts).toEqual([]);
+  expect(row(p, "own").textContent).toContain("Connected. It runs on this Mac and gets no key.");
+});
+
+test("an address the engine refuses is not kept, and the key is not sent to the old address", async () => {
+  const cloud = { services: [], custom: { baseUrl: "https://old.invalid/v1", hearModel: "ear-1" } };
+  const p = await open({ voice: { cloud }, refuseSave: (voice) => voice.cloud?.custom?.baseUrl.includes("?") === true });
+  await p.click("service own");
+  await p.type("service-address", "https://new.invalid/v1?x=1");
+  await p.type("service-key", "pasted words");
+  await save(p);
+  expect(row(p, "own").querySelector('[data-note="connect"]')?.textContent).toBe("Not saved: Engine did not take this address.");
+  expect(p.posts).toEqual([]);
+  expect(p.c.draft()?.voice.cloud).toEqual(cloud);
+  expect(p.c.unsaved()).toBe(false);
+});
+
+test("while a service speaks, the speed row says that it does not change that voice", async () => {
+  const cloud = { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } };
+  const p = await open({ voice: { cloud } });
+  expect(hint(p, "speaking-speed")).toBe("Only for voices on this Mac. Northwind speaks at its own speed.");
+  await p.choose("cloud-speak", "local");
+  expect(hint(p, "speaking-speed")).toBe("For every voice.");
+  const manual = await open({ voice: { mode: "manual", cloud } });
+  expect(hint(manual, "speaking-speed")).toBe("For every voice.");
+});
+
+test("a service that failed in a language outside the table says why, and Try again sends its id", async () => {
+  const f = { lang: "de", model: "speech:north", label: "Northwind", fallback: "macos-say", why: "it could not be reached", during: "speaking" as const, trying: false };
+  const p = await open({ voice: { cloud: { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } } }, view: { fallbacks: [f] } });
+  const slot = p.main().querySelector<HTMLElement>('[data-fallback="de"]')!;
+  expect(slot.textContent).toContain("Northwind stopped while speaking (it could not be reached).");
+  slot.querySelector("button")!.click();
+  await settle();
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "speech:north" } }]);
+});
+
+test("in Cloud with the voice of this Mac, its own voices can be chosen, and every listening model it needs is asked for", async () => {
+  const p = await open({ voice: { listen: { en: "parakeet-tdt-0.6b-v3" } } });
+  expect(p.has("menu speaker cloud kokoro-en")).toBe(true);
+  await p.click("load cloud-hear");
+  expect(p.posts.map((x) => x.body)).toEqual([{ model: "whisper-large-v3-turbo" }, { model: "parakeet-tdt-0.6b-v3" }]);
 });

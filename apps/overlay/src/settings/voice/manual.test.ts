@@ -51,7 +51,7 @@ test("removing a language takes its voice and its listening model, and nothing e
 test("a tile offers only voices that speak its language, and picking one sets that language only", async () => {
   const p = await openVoice({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } } });
   await p.click("menu speak uk");
-  expect(picks(p)).toEqual(["holos-uk", "macos-say", "zonos3-mini", "all-models"]);
+  expect(picks(p)).toEqual(["holos-uk", "macos-say", "zonos3-mini", "pokka", "all-models"]);
   await p.click("pick zonos3-mini");
   await p.c.flush();
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "zonos3-mini" } });

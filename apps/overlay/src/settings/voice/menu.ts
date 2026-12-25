@@ -42,7 +42,7 @@ function onKeys(s: Screen, key: string, box: HTMLElement, e: KeyboardEvent): voi
 }
 
 export function menuItem(item: MenuItem): HTMLElement {
-  const note = typeof item.note === "string" ? h("span", { className: "v-item-note", text: item.note }) : (item.note ?? null);
+  const note = item.note === "" ? null : typeof item.note === "string" ? h("span", { className: "v-item-note", text: item.note }) : (item.note ?? null);
   const attrs = { type: "button", name: `pick ${item.id}`, "data-pick": item.id, ...(item.on === undefined ? {} : { "aria-pressed": String(item.on) }) };
   const b = h("button", { className: "v-item", attrs }, [
     h("span", { className: "v-lead" }, [item.lead === undefined ? null : icon(item.lead, 18)]),

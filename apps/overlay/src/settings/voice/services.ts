@@ -2,7 +2,7 @@ import type { VoiceServiceView } from "@agentic/contracts";
 import { button, icon } from "../../ui/ds.js";
 import { block, h, setting } from "../dom.js";
 import { cloudOf, connect, disconnect, isConnected } from "./cloud-choice.js";
-import { connectForm, startForm } from "./connect-form.js";
+import { connectForm, startForm, takesNoKey } from "./connect-form.js";
 import type { Screen } from "./live.js";
 
 const KEY_WORDS: Readonly<Record<VoiceServiceView["key"], string>> = {
@@ -14,13 +14,18 @@ const KEY_WORDS: Readonly<Record<VoiceServiceView["key"], string>> = {
 
 function abilities(service: VoiceServiceView): string {
   const can = service.hears && service.speaks ? "Hears and speaks" : service.hears ? "Hears only" : "Speaks only";
-  return service.note === undefined ? can : `${can} (${service.note})`;
+  return service.note === undefined ? `${can}.` : `${can}. ${service.note}`;
+}
+
+function connectedWords(s: Screen, service: VoiceServiceView): string {
+  if (service.custom === true && takesNoKey(cloudOf(s.voice).custom?.baseUrl ?? "")) return "Connected. It runs on this Mac and gets no key.";
+  if (service.key !== "present") return service.key === "missing" ? "Connected without a key." : `Connected. ${KEY_WORDS[service.key]}`;
+  return "Connected. The key stays in your Keychain if you disconnect.";
 }
 
 function about(s: Screen, service: VoiceServiceView): string {
-  if (isConnected(s.voice, service)) return `${abilities(service)}. Connected. The key stays in your Keychain if you disconnect.`;
-  if (service.custom === true) return "Any other service: its address, key and model.";
-  if (cloudOf(s.voice).services.includes(service.id)) return `${abilities(service)}. ${KEY_WORDS[service.key]}`;
+  if (isConnected(s.voice, service)) return `${abilities(service)} ${connectedWords(s, service)}`;
+  if (cloudOf(s.voice).services.includes(service.id)) return `${abilities(service)} ${KEY_WORDS[service.key]}`;
   return abilities(service);
 }
 

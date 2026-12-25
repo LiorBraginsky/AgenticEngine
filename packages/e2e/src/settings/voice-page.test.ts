@@ -31,6 +31,7 @@ async function openVoice(e: Engine): Promise<Page> {
 const saved = async (e: Engine): Promise<SettingsView["settings"]["voice"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
 const control = (s: Page, name: string) => s.locator(`[name="${name}"]`);
 const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=voice-models] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
+const CUT = `[...document.querySelectorAll(".v-tile")].filter((t) => [...t.querySelectorAll(".v-tile-state button")].some((b) => b.getBoundingClientRect().right > t.getBoundingClientRect().right - 8)).length`;
 const WIDER = `(() => { const m = document.getElementById("settings-main"); return m.scrollWidth - m.clientWidth; })()`;
 
 test("Easy to Manual: a language added by its own name is saved by the engine and can be undone", async () => {
@@ -88,12 +89,12 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
 
 test("the smallest window holds every mode without a sideways scroll", async () => {
   const e = (engine = await startFull());
-  await fakeVoice(e, { services: CLOUD_SERVICES, voicesOf: recommendedVoice("en") });
+  await fakeVoice(e, { services: CLOUD_SERVICES });
   const s = await openVoice(e);
   await s.setViewportSize({ width: 720, height: 520 });
   for (const mode of ["Manual", "Cloud", "Easy"]) {
     await s.locator('.v-setup label', { hasText: mode }).click();
     await waitFor(`${mode} saved`, async () => (await saved(e)).mode === mode.toLowerCase() || undefined);
-    expect({ mode, wider: await s.evaluate(WIDER) }).toEqual({ mode, wider: 0 });
+    expect({ mode, wider: await s.evaluate(WIDER), cut: await s.evaluate(CUT) }).toEqual({ mode, wider: 0, cut: 0 });
   }
 }, T);

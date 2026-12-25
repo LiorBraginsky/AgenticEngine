@@ -67,7 +67,7 @@ export function cloudVoices(s: Screen, key: string, label: string): HTMLElement 
   const box = popover(s, key, label, [
     searchable(s).length === 0 ? null : searchField(s),
     offers.length === 0
-      ? h("p", { className: "hint v-pop-note", text: "Connect a service below to choose its voices here." })
+      ? h("p", { className: "hint v-pop-note", text: "No connected service speaks yet. Connect one below to choose its voices here." })
       : h("div", { className: "v-scroll", attrs: { "data-scroll": "" } }, offers.flatMap((x) => voicesOf(s, key, x)).filter((n): n is Node => n !== null)),
     h("div", { className: "v-pop-foot" }, [menuItem({
       id: "local",

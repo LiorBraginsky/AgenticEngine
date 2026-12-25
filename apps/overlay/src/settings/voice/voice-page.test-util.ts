@@ -10,14 +10,14 @@ import { VOICE_PARTS } from "./page.js";
 
 export const HELPER = { id: "ear-helper", label: "Ear helper", sizeMb: 10, license: "MIT" };
 
-export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; flush?: () => Promise<void>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
+export function voiceLive(api: SettingsApiDeps, extra: { openLibrary?: () => void; flush?: () => Promise<boolean>; setTimer?: (fn: () => void) => unknown; clearTimer?: () => void } = {}): VoiceLive {
   const live: VoiceLive = createVoiceLive({
     api,
     draw: VOICE_PARTS,
     fallbacks: createFallbackSlots((model) => live.retry(model)),
     orb: { el: document.createElement("div"), wake: () => undefined },
     openLibrary: () => undefined,
-    flush: () => Promise.resolve(),
+    flush: () => Promise.resolve(true),
     ...extra,
   });
   return live;
@@ -31,6 +31,7 @@ export interface OpenOptions {
   services?: VoiceServiceView[];
   voices?: VoiceServiceVoicesReply;
   sample?: unknown;
+  refuseSave?: (voice: VoiceSettings) => boolean;
   answer?: (path: string, body: unknown) => Response | undefined;
 }
 
@@ -75,6 +76,7 @@ export async function openVoice(o: OpenOptions = {}) {
       if (pathname === "/settings/key") return json(200, start);
       return json(pathname.endsWith("download") ? 202 : 200, modelsView());
     }
+    if (pathname === "/settings" && init?.method === "PUT" && o.refuseSave?.((JSON.parse(String(init.body)) as SettingsView["settings"]).voice) === true) return json(400, { error: "invalid", issues: [{ path: "voice.cloud", message: "refused" }] });
     if (pathname === "/settings") return engine.fetchFn(url, init);
     gets.push(`${pathname}${search}`);
     if (!up) return json(500, {});
@@ -89,7 +91,10 @@ export async function openVoice(o: OpenOptions = {}) {
   let opened = 0;
   const live = voiceLive(api, {
     openLibrary: () => { opened++; },
-    flush: () => c.flush(),
+    flush: async () => {
+      await c.flush();
+      return !c.unsaved();
+    },
     setTimer: (fn) => timers.push(fn),
     clearTimer: () => { timers.length = 0; },
   });

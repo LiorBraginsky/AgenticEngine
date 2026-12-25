@@ -20,7 +20,10 @@ export const voice: SettingsPage = {
       fallbacks: createFallbackSlots((model) => live.retry(model), languageOf),
       orb,
       openLibrary: () => ctx.open("voice-models"),
-      flush: () => ctx.controller().flush(),
+      flush: async () => {
+        await ctx.controller().flush();
+        return !ctx.controller().unsaved();
+      },
     });
     live.refresh();
     return { controls: { voice: live }, onSaved: live.refresh, onFocus: live.refresh, onOpen: orb.wake };

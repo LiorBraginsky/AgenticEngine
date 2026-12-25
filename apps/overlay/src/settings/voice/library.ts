@@ -27,8 +27,19 @@ function modelRow(s: Screen, m: VoiceModel): HTMLElement {
   ]);
 }
 
+function creditLines(m: VoiceModel): string[] {
+  const voices = m.voices ?? [];
+  const credited = new Map<string, string[]>();
+  for (const v of voices) {
+    if (v.credit === undefined) continue;
+    const words = `${v.credit.replace(/\.$/, "")} (${v.license})`;
+    credited.set(words, [...(credited.get(words) ?? []), v.label]);
+  }
+  return [...credited].map(([words, labels]) => `${labels.length === voices.length ? m.label : labels.join("; ")}: ${words}`);
+}
+
 function credits(s: Screen): HTMLElement | null {
-  const lines = s.view.catalog.voiceModels.flatMap((m) => (m.voices ?? []).flatMap((v) => (v.credit === undefined ? [] : [`${v.label}: ${v.credit}`])));
+  const lines = s.view.catalog.voiceModels.flatMap(creditLines);
   return lines.length === 0 ? null : block("Voice credits", [h("ul", { className: "v-credits" }, lines.map((text) => h("li", { text })))]);
 }
 

@@ -48,8 +48,9 @@ export function neededModels(voice: VoiceSettings, mode: VoiceMode): Needed {
   const languages = tableLanguages(voice);
   if (mode === "easy") return { hear: [DEFAULT_STT], speak: unique(languages.map(recommendedVoice)) };
   const speak = unique(languages.map((l) => speaksWith(voice, l)));
-  if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? [voice.stt] : [], speak: voice.cloud?.speak === undefined ? speak : [] };
-  return { hear: unique([voice.stt, ...languages.map((l) => listensWith(voice, l))]), speak: unique([voice.tts.default, ...speak]) };
+  const hear = unique([voice.stt, ...languages.map((l) => listensWith(voice, l))]);
+  if (mode === "cloud") return { hear: voice.cloud?.hear === undefined ? hear : [], speak: voice.cloud?.speak === undefined ? speak : [] };
+  return { hear, speak: unique([voice.tts.default, ...speak]) };
 }
 
 export function speakerId(voice: VoiceSettings, model: VoiceModel): string | undefined {

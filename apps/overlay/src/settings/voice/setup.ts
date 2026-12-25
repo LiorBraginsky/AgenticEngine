@@ -4,7 +4,7 @@ import { nameOf } from "../index-of-settings.js";
 import type { Screen } from "./live.js";
 
 const WORDS: Readonly<Record<VoiceMode, { label: string; title: string; note: string }>> = {
-  easy: { label: "Easy", title: "Engine picks the models", note: "Free, on this Mac. Nothing to choose." },
+  easy: { label: "Easy", title: "Engine picks the models", note: "Free, on this Mac. Change the voice if you like." },
   manual: { label: "Manual", title: "You pick a model for each language", note: "Free, on this Mac. Recommended ones are already set." },
   cloud: { label: "Cloud", title: "A paid service hears and speaks", note: "Optional. Needs internet and your own key." },
 };

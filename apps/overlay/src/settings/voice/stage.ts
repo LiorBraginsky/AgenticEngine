@@ -19,7 +19,8 @@ export function readyToTalk(s: Screen): boolean {
 }
 
 function spoken(s: Screen): string {
-  if (voiceMode(s.voice) !== "manual") return ANY;
+  const mode = voiceMode(s.voice);
+  if (mode === "easy" || (mode === "cloud" && s.voice.cloud?.hear !== undefined)) return ANY;
   const languages = tableLanguages(s.voice).filter((l) => modelOf(s, listensWith(s.voice, l))?.languages.includes(l) !== false);
   return languages.length === 0 ? "" : `Speak ${listed(languages.map(languageName), "or")}.${languages.length > 1 ? " Switch whenever you like." : ""}`;
 }
@@ -41,6 +42,7 @@ export function stage(s: Screen): HTMLElement {
   const on = yesNo("voice-enabled", s.voice.enabled, (checked) => s.edit((voice) => { voice.enabled = checked; }));
   on.setAttribute("aria-label", nameOf("voice-on"));
   const top = h("div", { className: "v-stage-row", attrs: { "data-on": String(s.voice.enabled) } }, [s.orb.el, words, on]);
-  const troubles = h("div", { className: "v-troubles" }, tableLanguages(s.voice).map((l) => s.fallbacks(l)));
+  const shown = (): string[] => [...new Set([...tableLanguages(s.voice), ...(s.models.view()?.fallbacks ?? []).map((f) => f.lang)])];
+  const troubles = s.island(() => shown().join(), () => h("div", { className: "v-troubles" }, shown().map((l) => s.fallbacks(l))));
   return setting("voice-on", h("section", { className: "v-stage", attrs: { "aria-label": nameOf("voice-on"), "data-section": "voice" } }, [top, troubles]));
 }

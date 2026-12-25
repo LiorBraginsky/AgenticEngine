@@ -88,7 +88,8 @@ test("Easy uses the recommended voice of every added language, whatever Manual s
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
 });
 
-const twoVoices = VOICE_MODELS.map((m) => (m.id !== "kokoro-en" ? m : {
+const oneVoice = VOICE_MODELS.map((m) => ({ ...m, voices: [] }));
+const twoVoices = oneVoice.map((m) => (m.id !== "kokoro-en" ? m : {
   ...m,
   defaultVoice: "one",
   voices: [
@@ -98,8 +99,8 @@ const twoVoices = VOICE_MODELS.map((m) => (m.id !== "kokoro-en" ? m : {
 }));
 
 test("a choice of voice shows only for a model with several voices, and saves that model's voice alone", async () => {
-  const one = await openVoice({ states: ready });
-  expect(one.main().querySelector(".v-speaker")).toBeNull();
+  const one = await openVoice({ states: ready, models: oneVoice });
+  expect(one.main().querySelectorAll(".v-speaker").length).toBe(0);
   for (const mode of ["easy", "manual"] as const) {
     const p = await openVoice({ voice: { mode, speakers: { other: "x" } }, states: ready, models: twoVoices });
     const where = mode === "easy" ? "easy" : "en";
@@ -122,9 +123,6 @@ test("Listen asks for the sample; an answer without one disables the button with
   expect(p.gets).toContain("/settings/voice-sample?model=kokoro-en&voice=two");
   const listen = p.named("listen Voice two") as HTMLButtonElement;
   expect([listen.textContent, listen.disabled]).toEqual(["No sample yet", true]);
-  const away = await openVoice({ models: twoVoices });
-  await away.click("menu speaker easy kokoro-en");
-  expect(away.named("listen Voice two").textContent).toBe("Download first");
 });
 
 test("the last line always says how much the voice models take, in every mode", async () => {
@@ -154,5 +152,37 @@ test("All voice models credits the voices that ask for it", async () => {
   const p = await openVoice({ models: twoVoices });
   expect(p.library().textContent).not.toContain("Voice credits");
   await p.pick("voice-library", "tts");
-  expect(p.library().querySelector(".v-credits")?.textContent).toBe("Voice one: Read by a volunteer.");
+  expect(p.library().querySelector(".v-credits")?.textContent).toBe("Voice one: Read by a volunteer (CC0)");
+});
+
+test("a voice can be heard before its model is downloaded", async () => {
+  const p = await openVoice();
+  await p.click("menu speaker easy kokoro-en");
+  await p.click("listen Emma, English (UK), female");
+  expect(p.gets).toContain("/settings/voice-sample?model=kokoro-en&voice=bf_emma");
+});
+
+const many = VOICE_MODELS.find((m) => (m.voices?.length ?? 0) > 30)!;
+
+test("the voices of the row's language come first, then of the other languages it speaks here, and the menu says when a choice is heard", async () => {
+  const p = await openVoice({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: many.id, pl: many.id } } } });
+  await p.click(`menu speaker pl ${many.id}`);
+  const shown = picks(p);
+  expect(shown).toHaveLength(many.voices!.length);
+  expect(shown.slice(0, 3)).toEqual(["pl", "uk", "en-us-f"]);
+  expect(p.main().querySelector('[data-note="next-conversation"]')?.textContent).toBe("One voice for Polish and Ukrainian. You will hear a new voice from the next conversation.");
+  await p.click("pick pl");
+  await p.c.flush();
+  expect(p.voice().speakers).toEqual({ [many.id]: "pl" });
+  await p.click("menu speak pl");
+  expect(p.main().querySelector(".v-item-mark")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
+});
+
+test("a credit shared by every voice of a model is said once, under the model's name", async () => {
+  const p = await openVoice();
+  await p.pick("voice-library", "tts");
+  const lines = [...p.library().querySelectorAll(".v-credits li")].map((n) => n.textContent);
+  expect(lines).toContain("Kokoro (English): Kokoro-82M, hexgrad (Apache-2.0)");
+  expect(lines).toContain("Ukrainian, female: OpenTTS Ukrainian, Yehor Smoliakov (Apache-2.0)");
+  expect(new Set(lines).size).toBe(lines.length);
 });

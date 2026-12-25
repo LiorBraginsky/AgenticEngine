@@ -12,6 +12,10 @@ export const KEY_NOTE = "Engine keeps the key in the macOS Keychain.";
 
 type TextField = "key" | "baseUrl" | "hearModel" | "speakModel" | "voice";
 
+export function takesNoKey(address: string): boolean {
+  return isLoopbackUrl(address) && new URL(address).hostname !== "localhost";
+}
+
 export function startForm(s: Screen, service: VoiceServiceView): ConnectForm {
   const custom = service.custom === true ? cloudOf(s.voice).custom : undefined;
   return {
@@ -28,13 +32,14 @@ export function privacyWords({ label, hears, speaks }: VoiceServiceView): string
 export function formProblem(form: ConnectForm, service: VoiceServiceView): string | null {
   const key = form.key.trim();
   if (service.custom !== true) return key === "" ? "Paste the key first." : null;
-  const local = isLoopbackUrl(form.baseUrl);
+  const local = takesNoKey(form.baseUrl);
+  if (isLoopbackUrl(form.baseUrl) && !local) return "For a server on this Mac write 127.0.0.1 instead of localhost.";
   if (!isHttpUrl(form.baseUrl, { httpsOnly: !local })) return "The address must start with https://.";
   const hears = form.hearModel.trim() !== "";
   const speaks = form.speakModel.trim() !== "";
   if (!hears && !speaks) return "Write a model that hears you or a model that speaks.";
   if (speaks && form.voice.trim() === "") return "Write which voice the speaking model uses.";
-  return key === "" && !local && service.key !== "present" ? "Paste the key first." : null;
+  return local && key !== "" ? "A server on this Mac gets no key. Leave the key empty." : null;
 }
 
 function customOf(form: ConnectForm): CustomVoiceService {
@@ -48,8 +53,15 @@ async function save(s: Screen, service: VoiceServiceView, form: ConnectForm): Pr
   if (problem !== null) return say(problem);
   say("Saving…", true);
   if (service.custom === true) {
+    const before = s.voice.cloud;
     s.edit((voice) => { voice.cloud = { ...cloudOf(voice), custom: customOf(form) }; });
-    await s.flush();
+    if (!(await s.flush())) {
+      s.edit((voice) => {
+        if (before === undefined) delete voice.cloud;
+        else voice.cloud = before;
+      });
+      return say("Not saved: Engine did not take this address.");
+    }
   }
   if (form.key.trim() !== "") {
     const r = await storeKey(s.api, `speech:${service.id}`, form.key.trim());
@@ -84,7 +96,7 @@ export function connectForm(s: Screen, service: VoiceServiceView, form: ConnectF
   const cancel = button("Cancel", { onClick: () => s.set({ connecting: null }, `service ${service.id}`) });
   const box = h("form", { className: "v-connect", attrs: { "aria-label": `Connect ${service.label}` } }, [
     ...custom,
-    input("Key", "key", "service-key", "Paste your API key"),
+    input("Key", "key", "service-key", service.custom === true ? "Only if the server asks for one" : "Paste your API key"),
     h("p", { className: "hint", attrs: { "data-note": "leaves-mac" }, text: privacyWords(service) }),
     h("p", { className: "hint", text: KEY_NOTE }),
     h("p", { className: "v-form-note", attrs: { role: "status", "data-note": "connect" }, text: form.note }),

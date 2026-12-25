@@ -43,7 +43,7 @@ export interface Screen {
   set(change: Partial<VoiceUi>, focus?: string): void;
   island(key: () => string, draw: () => HTMLElement): HTMLElement;
   fetch(ids: readonly string[]): void;
-  flush(): Promise<void>;
+  flush(): Promise<boolean>;
   openLibrary(): void;
 }
 
@@ -56,7 +56,7 @@ export interface VoiceLiveDeps {
   fallbacks: { slot(lang: string): HTMLElement; update(view: NonNullable<ReturnType<VoiceModelsStore["view"]>>): void };
   orb: StageOrb;
   openLibrary(): void;
-  flush(): Promise<void>;
+  flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 }

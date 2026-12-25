@@ -60,7 +60,7 @@ function modelTile(s: Screen, side: Side, row: TableRow): HTMLElement {
     label,
     title: model?.label ?? current,
     lead: side === "listen" ? "mic" : "wave",
-    state: [loadControl(s, { key, look: "tile", what: model?.label ?? current, ...query }), model === undefined || side === "listen" ? null : speakerPicker(s, model, row)],
+    state: [loadControl(s, { key, look: "tile", what: model?.label ?? current, ...query }), model === undefined || side === "listen" ? null : speakerPicker(s, model, row, row === "auto" ? undefined : row)],
     menu: () => popover(s, key, label, [
       h("div", { className: "v-scroll", attrs: { "data-scroll": "" } }, options.map((m, i) => menuItem({
         id: m.id,

@@ -563,9 +563,9 @@ class PokkaTest(unittest.TestCase):
 
     def test_a_long_text_full_of_signs_is_not_cut_before_its_last_word(self) -> None:
         p = self.pokka({})
-        address = "Write to me at www.example.com/a/b or a.b@x.io."
+        address = "Write to me at www.example.com/a/b or a.b@x.io, please."
         list(p.stream(address, "en"))
-        self.assertGreaterEqual(p.made[0][1]["max_steps"], 119)
+        self.assertGreaterEqual(p.made[0][1]["max_steps"], 133)
 
     def test_numbers_get_the_time_they_need_aloud(self) -> None:
         seconds = self.vw.spoken_seconds

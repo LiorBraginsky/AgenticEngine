@@ -5,7 +5,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
-import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
+import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export interface VoiceHubOptions {
   enabled?: boolean;
@@ -19,6 +19,7 @@ export interface VoiceHubOptions {
   bridge?: BridgeLink;
   trace?: TraceSink;
   createWorker?: (command: readonly string[]) => VoiceWorker;
+  absent?: AbsentModels;
 }
 
 export interface VoiceSocket {
@@ -256,7 +257,7 @@ export class VoiceHub {
   private spawnWorker(): VoiceWorker {
     if (!this.worker || this.worker.exited) {
       const cmd = this.opts.workerCommand ?? DEFAULT_WORKER_COMMAND;
-      const worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd);
+      const worker = this.opts.createWorker ? this.opts.createWorker(cmd) : new ProcessVoiceWorker(cmd, this.opts.absent ? { absent: this.opts.absent } : {});
       this.worker = worker;
       this.forgetVoices((f) => !f.trying);
       worker.onEvent((ev) => {
@@ -354,6 +355,18 @@ export class VoiceHub {
     } finally {
       if (worker && !this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
     }
+  }
+
+  warmAfter(filesReady: Promise<void>): void {
+    background(
+      filesReady.then(() => ((this.sessions.size === 0 ? this.opts.prewarm : this.allHere()) ? this.prewarm() : undefined)),
+      "voice",
+    );
+  }
+
+  private allHere(): boolean {
+    const { stt, tts } = this.loadConfig();
+    return (this.opts.absent?.([stt, ...Object.values(tts)]) ?? []).length === 0;
   }
 
   private armIdle(): void {

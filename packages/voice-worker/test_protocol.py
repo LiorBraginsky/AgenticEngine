@@ -188,6 +188,18 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "tts", "id": "e", "text": "", "lang": "uk"})
         self.assertEqual(self.w.next(), {"id": "e", "done": True})
 
+    def test_tts_speed_changes_the_length_and_an_unknown_one_is_refused(self) -> None:
+        def spoken(**speed: Any) -> int:
+            self.w.send({"op": "tts", "id": "s", "text": "a" * 25, "lang": "en", **speed})
+            return sum(len(base64.b64decode(m["pcm"])) // 2 for m in self.w.until(lambda m: m.get("done"))[:-1])
+
+        self.assertEqual([spoken(), spoken(speed="normal")], [12000, 12000])
+        self.assertAlmostEqual(spoken(speed="slow") * 0.85, 12000, delta=10)
+        self.assertAlmostEqual(spoken(speed="fast") * 1.2, 12000, delta=10)
+        for bad in ("faster", "", None, 1.2, ["slow"]):
+            self.w.send({"op": "tts", "id": "s", "text": "a", "lang": "en", "speed": bad})
+            self.assertEqual(self.w.next(), {"id": "s", "error": "speed must be one of ['slow', 'normal', 'fast']"})
+
     def test_cancel_stops_tts(self) -> None:
         text = "a" * 5000
         self.w.send({"op": "tts", "id": "long", "text": text, "lang": "en"})

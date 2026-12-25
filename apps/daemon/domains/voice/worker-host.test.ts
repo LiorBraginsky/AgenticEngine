@@ -39,6 +39,31 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
   });
 
+  test("a model whose files are gone is never fetched by the worker: no listening model is an error, a missing voice is the system one until it is back", async () => {
+    const gone = new Set(["kokoro-en"]);
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const events: WorkerEvent[] = [];
+    w.onEvent((e) => events.push(e));
+    const models = (ev: "loading" | "loaded"): string[] => events.flatMap((e) => (e.ev === ev ? [e.model] : []));
+
+    await w.ensureLoaded(CFG);
+    expect(models("loading")).toContain("macos-say");
+    expect(models("loading")).not.toContain("kokoro-en");
+    expect(events).toContainEqual(expect.objectContaining({ ev: "warning", model: "kokoro-en", lang: "en", fallback: "macos-say", why: "not downloaded" }));
+
+    gone.clear();
+    await w.ensureLoaded(CFG);
+    expect(models("loaded")).toContain("kokoro-en");
+
+    for (const id of [CFG.stt, "silero-vad"]) {
+      gone.clear();
+      gone.add(id);
+      const err = await w.ensureLoaded(CFG).catch((e: unknown) => e);
+      expect((err as VoiceWorkerError).code).toBe("model_missing");
+    }
+  });
+
   test("talks to the real worker in --fake mode: load once, vad, turn, stt, streamed tts", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     const events: WorkerEvent[] = [];

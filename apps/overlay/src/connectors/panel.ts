@@ -9,6 +9,7 @@ import { connectorRow, h, transportSummary } from "./connector-row.js";
 import { keepFocus } from "./keep-focus.js";
 import { setting } from "../settings/dom.js";
 import { nameOf } from "../settings/index-of-settings.js";
+import { hasOpenList } from "../ui/index.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
@@ -132,11 +133,15 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   const focus = keepFocus(list, addBtn);
 
   let listSeq = 0;
+  let rowSeq = 0;
+  let held = false;
   async function reload(): Promise<boolean> {
     const seq = ++listSeq;
+    const rowsThen = rowSeq;
     const r = await listConnectors(api);
     const superseded = seq !== listSeq;
     if (superseded) return true;
+    if (r.kind === "ok" && rowsThen !== rowSeq) return reload();
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
@@ -178,8 +183,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
     if (row === undefined) return;
-    focus.redraw(() => row.replaceWith(renderConnector(v)));
+    rowSeq++;
     shown = shown.map((x) => (x.id === v.id ? v : x));
+    if (hasOpenList(row)) held = true;
+    else focus.redraw(() => row.replaceWith(renderConnector(v)));
     settleCount = 0;
     afterRender();
   }
@@ -197,8 +204,18 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   function renderList(connectors: ConnectorView[]): void {
     if (destroyed) return;
     shown = connectors;
-    focus.redraw(() => list.replaceChildren(...connectors.map(renderConnector)));
+    if (hasOpenList(list)) held = true;
+    else drawAll();
     afterRender();
+  }
+
+  function drawAll(): void {
+    held = false;
+    focus.redraw(() => list.replaceChildren(...shown.map(renderConnector)));
+  }
+
+  function listClosed(): void {
+    queueMicrotask(() => { if (held && !destroyed && !hasOpenList(list)) drawAll(); });
   }
 
   function afterRender(): void {
@@ -239,6 +256,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       open: opened.has(c.id),
       ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
       onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
+      onListClosed: listClosed,
       patch: (patch) => background(patchConnector(c, patch), "connectors/panel"),
       signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
       check: (btn) => background(checkAgain(c, btn), "connectors/panel"),

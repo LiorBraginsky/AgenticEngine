@@ -75,8 +75,8 @@ test("renders the connector list with status, transport, enable state and tool p
   expect(q(w, ".cx-state").textContent).toBe("Ready");
   expect(q(w, ".cx-transport").textContent).toBe("https://mcp.example.com/mcp");
   expect(q<HTMLInputElement>(w, ".cx-enable").checked).toBe(true);
-  expect(listOn(w, "policy-forecast").trigger.value).toBe("auto");
-  expect(listOn(w, "policy-set_alert").trigger.value).toBe("ask");
+  expect(listOn(w, "policy weather forecast").trigger.value).toBe("auto");
+  expect(listOn(w, "policy weather set_alert").trigger.value).toBe("ask");
   expect(q(w, '.cx-tool[data-tool="forecast"]').textContent).toContain("read-only");
   const f = q<HTMLElement>(el, '.cx-connector[data-id="files"]');
   expect(q(f, ".cx-transport").textContent).toBe("npx -y server-fs");
@@ -160,8 +160,8 @@ test("the keyboard stays on what was pressed when its row is drawn again, and is
   await redrawn(".cx-enable", (box) => { box.checked = false; change(box); });
   expect(document.activeElement).toBe(find(".cx-enable"));
   reply = () => weather;
-  await redrawn('[name="policy-set_alert"]', () => listOn(el, "policy-set_alert").pick("Off"));
-  expect(document.activeElement).toBe(find('[name="policy-set_alert"]'));
+  await redrawn('[name="policy weather set_alert"]', () => listOn(el, "policy weather set_alert").pick("Off"));
+  expect(document.activeElement).toBe(find('[name="policy weather set_alert"]'));
   await redrawn(".cx-enable", (box) => { change(box); q<HTMLElement>(el, ".cx-add-toggle").focus(); });
   expect(document.activeElement).toBe(q(el, ".cx-add-toggle"));
   await redrawn(".cx-enable", (box) => {
@@ -184,7 +184,7 @@ test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () =>
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: weather }) });
   const el = mount(d);
   await waitFor(() => el.querySelector('.cx-tool[data-tool="set_alert"]') !== null);
-  const policy = listOn(el, "policy-set_alert");
+  const policy = listOn(el, "policy weather set_alert");
   policy.pick("Off");
   expect(policy.trigger.disabled).toBe(true);
   await waitFor(() => d.reqs.some((r) => r.method === "PATCH"));
@@ -195,7 +195,7 @@ test("a tool nobody chose a permission for shows Default, a chosen one shows the
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: { ...weather, default_tools: ["forecast", "set_alert"] } }) });
   d.state.connectors = [{ ...weather, default_tools: ["forecast"] }];
   const el = mount(d);
-  const list = (tool: string) => listOn(el, `policy-${tool}`);
+  const list = (tool: string) => listOn(el, `policy weather ${tool}`);
   await waitFor(() => el.querySelector('.cx-tool[data-tool="set_alert"]') !== null);
   expect([list("forecast").trigger.textContent, list("set_alert").trigger.textContent]).toEqual(["Default", "Ask first"]);
   expect(list("forecast").labels()).toEqual(["Default", "Auto", "Ask first", "Off"]);

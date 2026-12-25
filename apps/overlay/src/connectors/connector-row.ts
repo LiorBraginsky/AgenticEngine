@@ -59,6 +59,7 @@ export interface ConnectorRowDeps {
   open: boolean;
   importedFrom?: string;
   onOpen(open: boolean): void;
+  onListClosed(): void;
   patch(patch: ConnectorPatch): void;
   signIn(button: HTMLButtonElement): void;
   check(button: HTMLButtonElement): void;
@@ -90,7 +91,7 @@ function about(c: ConnectorView): HTMLElement {
   return text;
 }
 
-function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], patch: ConnectorRowDeps["patch"]): HTMLLIElement {
+function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, onListClosed }: ConnectorRowDeps): HTMLLIElement {
   const row = h("li", "cx-tool");
   row.dataset["tool"] = t.name;
   const name = h("span", "cx-tool-name", t.title ?? t.name);
@@ -100,10 +101,11 @@ function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], patch: Con
   if (t.has_app) row.append(h("span", "cx-badge cx-hasapp", "app"));
   const policy = dropdown<Policy | "default">({
     label: `Permission for ${t.title ?? t.name}`,
-    name: `policy-${t.name}`,
+    name: `policy ${c.id} ${t.name}`,
     size: "small",
     value: c.default_tools?.includes(t.name) ? "default" : t.policy,
     groups: [{ options: CHOICES }],
+    onClose: onListClosed,
     onChange: (value) => {
       policy.disabled = true;
       patch(value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } });
@@ -157,7 +159,7 @@ export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIEl
   more.append(enabledRow(c, deps.patch));
   if (c.tools.length > 0) {
     const tools = setting("connector-tools", h("ul", "cx-tools"));
-    tools.append(...c.tools.map((t) => toolRow(c, t, deps.patch)));
+    tools.append(...c.tools.map((t) => toolRow(c, t, deps)));
     more.append(tools);
   }
   more.append(server(c, deps));

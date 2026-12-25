@@ -1,0 +1,97 @@
+import { afterEach, expect, test } from "bun:test";
+import { listOn, pressKey } from "../ui/dropdown/dropdown.test-util.js";
+import type { ConnectorView, Policy } from "./connectors-api.js";
+import { mountConnectorsPanel, type ConnectorsPanel } from "./panel.js";
+
+const connector = (id: string, policy: Policy): ConnectorView => ({
+  id, name: id, enabled: true, source: "manual", status: "ready",
+  transport: { type: "http", url: `https://${id}.example.com/mcp` },
+  tools: [{ name: "search", policy, read_only: false, has_app: false }],
+});
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
+
+interface Sent { path: string; body: unknown }
+
+let panel: ConnectorsPanel | undefined;
+afterEach(() => {
+  panel?.destroy();
+  panel = undefined;
+  document.body.replaceChildren();
+});
+
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 1000 && !done(); i += 1) await new Promise((next) => setTimeout(next, 1));
+  if (!done()) throw new Error("it did not happen");
+}
+
+async function open(connectors: ConnectorView[], answer: { list?: () => Promise<Response>; patch?: (sent: Sent) => Response } = {}) {
+  const engine = { connectors };
+  const sent: Sent[] = [];
+  const el = document.createElement("div");
+  document.body.append(el);
+  panel = mountConnectorsPanel(el, {
+    api: {
+      baseUrl: "http://127.0.0.1:7777",
+      token: "tok-test",
+      fetchFn: async (url: string, init?: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (init?.method !== "PATCH") return path === "/connectors" ? (answer.list?.() ?? json({ connectors: engine.connectors })) : json({ error: "not_found" }, 404);
+        const one = { path, body: JSON.parse(String(init.body)) as unknown };
+        sent.push(one);
+        return answer.patch?.(one) ?? json({ error: "bad_body", message: "not saved" }, 400);
+      },
+    },
+  });
+  await until(() => el.querySelectorAll(".cx-connector").length === connectors.length);
+  const list = (id: string) => listOn(el, `policy ${id} search`);
+  return { el, engine, sent, list, panel };
+}
+
+test("two connectors with a tool of the same name have lists of different names, and each saves to its own connector", async () => {
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")], { patch: () => json({ connector: connector("mail", "off") }) });
+  const names = [...s.el.querySelectorAll<HTMLButtonElement>(".dd-trigger")].map((b) => b.name);
+  expect(new Set(names).size).toBe(2);
+  s.list("mail").pick("Off");
+  await until(() => s.list("mail").trigger.value === "off");
+  expect(s.sent).toEqual([{ path: "/connectors/mail", body: { tools: { search: "off" } } }]);
+  expect(s.list("notes").trigger.value).toBe("ask");
+});
+
+test("a background refresh leaves an open list alone, and what it brought is drawn when the list closes", async () => {
+  const s = await open([connector("notes", "off"), connector("mail", "ask")]);
+  const before = s.list("notes");
+  before.trigger.focus();
+  before.open();
+  s.engine.connectors = [connector("notes", "off"), connector("mail", "auto")];
+  await s.panel.refresh();
+  expect([before.trigger.isConnected, before.isOpen(), s.list("mail").trigger.value]).toEqual([true, true, "ask"]);
+  pressKey("Escape");
+  await until(() => s.list("mail").trigger.value === "auto");
+  expect([document.activeElement === s.list("notes").trigger, s.list("notes").isOpen(), s.sent]).toEqual([true, false, []]);
+});
+
+test("a permission that was not saved goes back to the stored one, says why and can be tried again", async () => {
+  const s = await open([connector("notes", "ask")]);
+  s.list("notes").pick("Auto");
+  await until(() => !s.list("notes").trigger.disabled);
+  expect([s.list("notes").trigger.value, s.el.querySelector(".cx-status")?.textContent]).toEqual(["ask", "not saved"]);
+});
+
+test("a list of connectors asked for before a permission was saved does not bring the old one back", async () => {
+  const waiting: ((r: Response) => void)[] = [];
+  let hold = false;
+  const engine = { policy: "ask" as Policy };
+  const s = await open([connector("notes", "ask")], {
+    list: () => (hold ? new Promise((answer) => waiting.push(answer)) : Promise.resolve(json({ connectors: [connector("notes", engine.policy)] }))),
+    patch: () => { engine.policy = "off"; return json({ connector: connector("notes", "off") }); },
+  });
+  hold = true;
+  const refreshed = s.panel.refresh();
+  await until(() => waiting.length === 1);
+  hold = false;
+  s.list("notes").pick("Off");
+  await until(() => s.list("notes").trigger.value === "off");
+  waiting[0]?.(json({ connectors: [connector("notes", "ask")] }));
+  await refreshed;
+  expect(s.list("notes").trigger.value).toBe("off");
+});

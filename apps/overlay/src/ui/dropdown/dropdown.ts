@@ -31,6 +31,7 @@ export interface DropdownOptions<T extends string = string> {
   size?: "regular" | "small";
   disabled?: boolean;
   onChange: (value: T) => void;
+  onClose?: () => void;
 }
 
 export interface Dropdown<T extends string = string> {
@@ -112,6 +113,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
       typed = "";
       press = null;
       arrange();
+      opts.onClose?.();
     },
     onReturn: () => {
       press = null;

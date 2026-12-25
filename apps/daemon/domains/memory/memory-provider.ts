@@ -75,5 +75,5 @@ export interface MemoryProvider {
 
   distill(store: MemoryStore, threadId: string): Promise<DistillDelta>;
 
-  retrieve(store: MemoryStore, forThreadId: string): Promise<RetrievedSlice>;
+  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice>;
 }

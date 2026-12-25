@@ -1,3 +1,4 @@
+import { cutFact } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
@@ -155,7 +156,7 @@ export class MemoryActionPort {
       });
     }
 
-    if (normalizeExpectedText(input.expected_text) !== normalizeFactText(row.fact)) {
+    if (![row.fact, cutFact(row.fact)].map(normalizeFactText).includes(normalizeExpectedText(input.expected_text))) {
       return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",

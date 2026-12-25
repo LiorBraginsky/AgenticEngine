@@ -128,7 +128,7 @@ export class MemoryStore {
   private readonly forgotten: ForgottenFacts;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
-  private factRanker: FactCandidateRanker | null = null;
+  private ranker: FactCandidateRanker | null = null;
   private mixedModelWarned = new Set<string>();
 
   constructor(opts: MemoryStoreOptions) {
@@ -148,7 +148,8 @@ export class MemoryStore {
     this.writeObserver = fn;
   }
 
-  setFactRanker(ranker: FactCandidateRanker | null): void { this.factRanker = ranker; }
+  get factRanker(): FactCandidateRanker | null { return this.ranker; }
+  setFactRanker(ranker: FactCandidateRanker | null): void { this.ranker = ranker; }
 
   private notifyWrite(): void {
     this.writeObserver?.();

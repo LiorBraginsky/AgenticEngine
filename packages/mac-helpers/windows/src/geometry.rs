@@ -103,6 +103,18 @@ pub fn same_page(before: &str, now: &str) -> bool {
     page(before) == page(now)
 }
 
+fn is_hidden(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+pub fn has_hidden(text: &str) -> bool {
+    text.contains(is_hidden)
+}
+
+pub fn is_blank(text: &str) -> bool {
+    text.chars().all(|c| c.is_whitespace() || is_hidden(c) || c == '\u{fffc}')
+}
+
 pub fn shortened(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {

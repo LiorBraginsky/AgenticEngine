@@ -379,6 +379,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
       let rounds = 0;
+      let unsaid = "";
       let requestTools = useTools;
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
@@ -460,7 +461,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
-          if (quiet && lastRound && res.text !== "") tapText?.({ type: "delta", text: res.text });
+          const text = res.text || (lastRound ? unsaid : "");
+          unsaid = quiet && !lastRound ? text : "";
+          if (quiet && lastRound && text !== "") tapText?.({ type: "delta", text });
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }
@@ -474,7 +477,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
           if (lastRound) {
             if (heldWrites === "changed") continue;
-            replyText = res.text;
+            replyText = text;
             break;
           }
 

@@ -354,3 +354,15 @@ test("the log tells which tool ran, how it ended and how long it took, and nothi
     log.mockRestore();
   }
 });
+
+test("the log also tells how a press that was allowed on a card went", async () => {
+  const { turn, call } = await open();
+  await call("press_final", { ...SEND, name: "Gone" });
+  const log = spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    await allow(turn);
+    expect(log.mock.calls.map((c) => c.join(" ").replace(/^(\[connectors\] )[^/]+/, "$1id"))).toEqual(["[connectors] id/press_final allowed on a card: failed window_changed"]);
+  } finally {
+    log.mockRestore();
+  }
+});

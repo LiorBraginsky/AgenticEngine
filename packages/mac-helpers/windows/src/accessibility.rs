@@ -4,11 +4,11 @@ use std::ptr::{null, NonNull};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType, kAXTrustedCheckOptionPrompt};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 
-use crate::geometry::Rect;
-use crate::window::Kind;
+use crate::geometry::{is_blank, Rect};
+use crate::window::{Holds, Kind};
 
 const PATIENCE_S: f32 = 0.4;
-const MAX_PARENTS: usize = 60;
+const MAX_PARENTS: usize = 200;
 
 pub fn is_allowed(ask: bool) -> bool {
     unsafe {
@@ -74,6 +74,21 @@ impl Element {
         owned(err, value)
     }
 
+    pub fn holds(&self, attribute: &str) -> Holds {
+        let mut value: *const CFType = null();
+        let err = unsafe { self.0.copy_attribute_value(&CFString::from_str(attribute), NonNull::from(&mut value)) };
+        match (err, owned(err, value).and_then(|v| as_text(&v))) {
+            (_, Some(text)) => if is_blank(&text) { Holds::Blank } else { Holds::Text },
+            (AXError::InvalidUIElement, _) => Holds::Gone,
+            (AXError::CannotComplete | AXError::Failure, _) => Holds::Silent,
+            _ => Holds::Nothing,
+        }
+    }
+
+    pub fn is_on(&self, attribute: &str) -> bool {
+        self.get(attribute).and_then(|v| v.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool)).unwrap_or(false)
+    }
+
     pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {
         let mut values: *const CFArray = null();
         let err = unsafe { self.0.copy_multiple_attribute_values(attributes.as_ref(), AXCopyMultipleAttributeOptions(0), NonNull::from(&mut values)) };
@@ -94,9 +109,13 @@ impl Element {
     pub fn can(&self, action: &str) -> bool {
         let mut names: *const CFArray = null();
         let err = unsafe { self.0.copy_action_names(NonNull::from(&mut names)) };
-        let Some(names) = owned(err, names) else { return false };
-        let names: &CFArray<CFString> = unsafe { &*std::ptr::from_ref::<CFArray>(&names).cast() };
-        names.iter().any(|n| n.to_string() == action)
+        owned(err, names).is_some_and(|names| lists(&names, action))
+    }
+
+    pub fn has(&self, attribute: &str) -> bool {
+        let mut names: *const CFArray = null();
+        let err = unsafe { self.0.copy_attribute_names(NonNull::from(&mut names)) };
+        owned(err, names).is_some_and(|names| lists(&names, attribute))
     }
 
     pub fn perform(&self, action: &str) -> Performed {
@@ -171,6 +190,11 @@ impl Values {
     pub fn elements(&self, at: usize) -> Vec<Element> {
         self.0.get(at).map(|v| as_elements(v)).unwrap_or_default()
     }
+}
+
+fn lists(names: &CFArray, name: &str) -> bool {
+    let names: &CFArray<CFString> = unsafe { &*std::ptr::from_ref(names).cast() };
+    names.iter().any(|n| n.to_string() == name)
 }
 
 pub fn as_elements(value: &CFType) -> Vec<Element> {

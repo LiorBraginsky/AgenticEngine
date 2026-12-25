@@ -1,4 +1,4 @@
-use mac_windows::geometry::shortened;
+use mac_windows::geometry::{has_hidden, shortened};
 use mac_windows::window::{Kind, Node};
 
 const MAX_NAME: usize = 100;
@@ -10,8 +10,9 @@ pub const MANY_LINES: &str = "AXTextArea";
 const SEARCH_FIELD: &str = "AXSearchField";
 const SEARCH_BLOCK: &str = "AXLandmarkSearch";
 const PAGE: &str = "AXWebArea";
-const CHOOSES: [&str; 10] = ["AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
-const QUESTIONS: [&str; 3] = ["AXDialog", "AXSystemDialog", "AXApplicationAlertDialog"];
+const CHOOSES: [&str; 11] = ["AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
+const QUESTIONS: [&str; 3] = ["AXSheet", "AXSystemDialog", "AXApplicationAlertDialog"];
+const ROOTS: [&str; 3] = ["AXWindow", "AXSheet", "AXApplication"];
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,21 +139,27 @@ pub fn is_in_page(above: &[Kind]) -> bool {
     above.iter().any(|k| k.role == PAGE)
 }
 
-pub struct Drafts {
+pub struct Around {
     pub written: bool,
-    pub at_cursor_in_page: bool,
+    pub at_cursor: bool,
+    pub asked: bool,
 }
 
-pub fn may_send(pressed: &Kind, above: &[Kind], drafts: &Drafts) -> bool {
-    let answers = above.iter().any(|k| k.role == "AXSheet" || QUESTIONS.contains(&k.subrole.as_str()));
-    let beside_the_cursor = drafts.at_cursor_in_page && pressed.role == "AXButton" && is_in_page(above);
-    !CHOOSES.contains(&pressed.role.as_str()) && (answers || drafts.written || beside_the_cursor)
+pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
+    let inside = |roles: &[&str]| std::iter::once(pressed).chain(above).take_while(|k| k.role != PAGE).any(|k| roles.contains(&k.role.as_str()));
+    let whole = above.iter().any(|k| ROOTS.contains(&k.role.as_str()));
+    let is_button = inside(&["AXButton"]);
+    if CHOOSES.contains(&pressed.role.as_str()) {
+        return false;
+    }
+    let asked = around.asked || above.iter().any(|k| QUESTIONS.contains(&k.role.as_str()) || QUESTIONS.contains(&k.subrole.as_str()));
+    let is_text = pressed.role == "AXStaticText" && !inside(&["AXButton", "AXLink"]);
+    (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
 }
 
 pub fn only_goes_to_the_web(typed: &str) -> bool {
     let typed = typed.trim();
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-    if typed.is_empty() || typed.contains(hidden) || typed.starts_with(['/', '\\', '~', '.', '%']) {
+    if typed.is_empty() || has_hidden(typed) || typed.starts_with(['/', '\\', '~', '.', '%']) {
         return false;
     }
     let Some((start, rest)) = typed.split_once(':') else { return true };
@@ -290,21 +297,50 @@ mod tests {
         assert!(!looks_up("AXButton", &["AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]));
     }
 
+    const QUIETLY: Around = Around { written: false, at_cursor: false, asked: false };
+    const WRITTEN: Around = Around { written: true, ..QUIETLY };
+    const AT_CURSOR: Around = Around { at_cursor: true, ..QUIETLY };
+    const ASKED: Around = Around { asked: true, ..QUIETLY };
+    const IN_PAGE: [&str; 3] = ["AXGroup", "AXWebArea", "AXWindow"];
+    const IN_APP: [&str; 2] = ["AXToolbar", "AXWindow"];
+
+    fn asks(pressed: &str, above: &[&str], around: &Around) -> bool {
+        may_send(&kinds(&[pressed])[0], &kinds(above), around)
+    }
+
     #[test]
-    fn a_press_asks_when_there_is_something_to_send_or_to_confirm() {
-        let asks = |pressed: &str, above: &[&str], written: bool, at_cursor_in_page: bool| may_send(&kinds(&[pressed])[0], &kinds(above), &Drafts { written, at_cursor_in_page });
-        let (page, app) = (["AXGroup", "AXWebArea", "AXWindow"], ["AXToolbar", "AXWindow"]);
-        for above in [&page[..], &app[..]] {
-            assert!(!asks("AXButton", above, false, false));
-            assert!(asks("AXButton", above, true, false) && asks("AXLink", above, true, false) && asks("AXGroup", above, true, false));
-            assert!(!asks("AXTextArea", above, true, true) && !asks("AXCheckBox", above, true, true) && !asks("AXRow", above, true, true));
+    fn a_press_asks_while_something_written_waits() {
+        for above in [&IN_PAGE[..], &IN_APP[..]] {
+            for pressed in ["AXButton", "AXLink", "AXGroup", "AXImage"] {
+                assert!(!asks(pressed, above, &QUIETLY), "{pressed}");
+                assert!(asks(pressed, above, &WRITTEN), "{pressed}");
+            }
+            for pressed in ["AXTextArea", "AXCheckBox", "AXRow", "AXMenuItem", "AXStaticText"] {
+                assert!(!asks(pressed, above, &WRITTEN), "{pressed}");
+            }
         }
-        assert!(asks("AXButton", &page, false, true));
-        assert!(!asks("AXLink", &page, false, true) && !asks("AXButton", &app, false, true));
-        assert!(asks("AXButton", &["AXSheet", "AXWindow"], false, false));
-        assert!(asks("AXButton", &["AXWindow/AXDialog"], false, false));
-        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], false, false));
-        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], false, false));
+        assert!(asks("AXStaticText", &["AXButton", "AXWebArea", "AXWindow"], &WRITTEN));
+    }
+
+    #[test]
+    fn a_button_of_a_page_asks_while_the_cursor_is_in_text_also_when_its_label_is_pressed() {
+        assert!(asks("AXButton", &IN_PAGE, &AT_CURSOR));
+        assert!(asks("AXStaticText", &["AXGroup", "AXButton", "AXWebArea", "AXWindow"], &AT_CURSOR));
+        assert!(!asks("AXLink", &IN_PAGE, &AT_CURSOR) && !asks("AXButton", &IN_APP, &AT_CURSOR));
+    }
+
+    #[test]
+    fn a_button_that_answers_a_question_of_the_app_asks() {
+        assert!(asks("AXButton", &["AXSheet", "AXWindow"], &QUIETLY));
+        assert!(asks("AXButton", &["AXWindow/AXDialog"], &ASKED) && !asks("AXButton", &["AXWindow/AXDialog"], &QUIETLY));
+        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY));
+        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY));
+        assert!(!asks("AXRow", &["AXSheet", "AXWindow"], &QUIETLY));
+    }
+
+    #[test]
+    fn a_button_whose_place_is_not_known_asks() {
+        assert!(asks("AXButton", &["AXGroup"], &QUIETLY) && !asks("AXLink", &["AXGroup"], &QUIETLY));
     }
 
     #[test]

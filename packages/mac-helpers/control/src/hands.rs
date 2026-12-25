@@ -8,14 +8,15 @@ use mac_windows::accessibility::{as_element, as_elements, is_allowed, Element, P
 use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::{shortened, Rect};
 use mac_windows::reading::{front, look, owners, text_now, Place, Seen, Sight};
-use mac_windows::window::{Node, Unseen};
+use mac_windows::window::{Holds, Kind, Node, Unseen};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Answered, Call, Direction, Failed, Target};
+use crate::drafts::{Drafts, Field};
 use crate::input;
-use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Change, Drafts, Match, Name, MANY_LINES};
+use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -31,6 +32,7 @@ const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
 const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
 const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
+const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 const LISTED_CHARS: usize = 200;
 const MAX_SHOWN: usize = 4_000;
 const UNTITLED: &str = "a window without a title";
@@ -69,22 +71,16 @@ pub struct Hands {
     ignored: Vec<i32>,
     readings: VecDeque<Reading>,
     last: u64,
-    written: RefCell<Vec<Written>>,
+    written: RefCell<Drafts<Element>>,
     on: RefCell<Option<String>>,
 }
 
-struct Written {
-    pid: i32,
-    field: Element,
-    readable: bool,
-}
-
-impl Written {
-    fn is_there(&self) -> bool {
-        match self.field.text("AXValue") {
-            Some(text) => !text.trim().is_empty(),
-            None => !self.readable && self.field.text("AXRole").is_some(),
-        }
+impl Field for Element {
+    fn holds(&self) -> Holds {
+        Element::holds(self, "AXValue")
+    }
+    fn same(&self, other: &Self) -> bool {
+        self.is(other)
     }
 }
 
@@ -195,10 +191,21 @@ fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
     Ok(())
 }
 
+fn page_of(element: &Element) -> Option<Element> {
+    element.parents().filter(|e| e.text("AXRole").as_deref() == Some("AXWebArea")).last()
+}
+
+fn text_at_cursor_in_page(pid: i32) -> bool {
+    let app = Element::app(pid);
+    let Some(field) = app.get("AXFocusedUIElement").and_then(as_element) else { return app.holds("AXFocusedUIElement") == Holds::Silent };
+    let (kind, above) = (field.kind(), field.above());
+    EDITABLE.contains(&kind.role.as_str()) && is_in_page(&above) && !only_looks_up(&kind, &above) && matches!(field.holds("AXValue"), Holds::Text | Holds::Silent)
+}
+
 impl Hands {
     pub fn new() -> Self {
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::default(), on: RefCell::default() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default() }
     }
 
     pub fn act(&mut self, call: Call) -> Answered {
@@ -421,23 +428,21 @@ impl Hands {
         self.on.replace(Some(if is_in_page(&held.element.above()) { format!("{role} in page") } else { role }));
     }
 
-    fn sent(&self, pid: i32) {
-        self.written.borrow_mut().retain(|w| w.pid != pid);
-    }
-
     fn sends(&self, held: &Held) -> bool {
-        let pid = held.sight.front.pid;
-        self.written.borrow_mut().retain(Written::is_there);
-        if held.element.parents().any(|e| e.get("AXCancelButton").and_then(as_element).is_some_and(|b| b.is(held.element))) {
+        let element = held.element;
+        let parents: Vec<Element> = element.parents().collect();
+        let leaves = |e: &Element| ["AXCancelButton", "AXCloseButton"].iter().filter_map(|b| e.get(b).and_then(as_element)).any(|b| b.is(element));
+        let chooses_a_file = |e: &Element| e.text("AXIdentifier").is_some_and(|id| FILE_PANELS.contains(&id.as_str()));
+        if element.has("AXExpanded") || parents.iter().any(|e| leaves(e) || chooses_a_file(e)) {
             return false;
         }
-        let cursor = Element::app(pid).get("AXFocusedUIElement").and_then(as_element);
-        let at_cursor_in_page = cursor.is_some_and(|field| {
-            let (kind, above) = (field.kind(), field.above());
-            EDITABLE.contains(&kind.role.as_str()) && is_in_page(&above) && !only_looks_up(&kind, &above) && field.text("AXValue").is_some_and(|t| !t.trim().is_empty())
-        });
-        let drafts = Drafts { written: self.written.borrow().iter().any(|w| w.pid == pid), at_cursor_in_page };
-        may_send(&held.element.kind(), &held.element.above(), &drafts)
+        let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
+        let around = Around {
+            written: self.written.borrow_mut().wait_in(held.sight.window(), page_of(element).as_ref()),
+            at_cursor: is_in_page(&above) && text_at_cursor_in_page(held.sight.front.pid),
+            asked: parents.iter().zip(&above).any(|(e, k)| k.subrole == "AXDialog" && e.is_on("AXModal")),
+        };
+        may_send(&element.kind(), &above, &around)
     }
 
     fn press(&self, target: &Target, allowed: bool) -> Done {
@@ -447,18 +452,15 @@ impl Hands {
             return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
         }
         let rect = self.rect(&held)?;
+        if allowed {
+            self.written.borrow_mut().allowed_in(held.sight.window());
+        }
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
         if pressed == Performed::Unsure {
-            if allowed {
-                self.sent(held.sight.front.pid);
-            }
             return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
         }
         if pressed == Performed::Unsupported {
             click(&held, &rect)?;
-        }
-        if allowed {
-            self.sent(held.sight.front.pid);
         }
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
@@ -486,9 +488,7 @@ impl Hands {
         let first = text.lines().next().unwrap_or_default().trim();
         let value = held.element.text("AXValue");
         if !only_looks_up(&held.element.kind(), &above) {
-            let mut written = self.written.borrow_mut();
-            written.retain(|w| !w.field.is(held.element));
-            written.push(Written { pid, field: held.element.clone(), readable: value.is_some() });
+            self.written.borrow_mut().wrote(held.element.clone(), held.sight.window().clone(), page_of(held.element));
         }
         let there = value.is_some_and(|v| v.contains(first));
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
@@ -518,7 +518,7 @@ impl Hands {
         let pid = held.sight.front.pid;
         input::enter(pid);
         if shown.is_some() {
-            self.sent(pid);
+            self.written.borrow_mut().allowed_in(held.sight.window());
         }
         Ok(Did::Acted("Enter is pressed. Look at what changed before you say that it worked.", pid))
     }

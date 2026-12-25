@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, type CatalogEntry } from "./catalog.js";
-import type { ApprovalGatePort, ApprovedCall, ApprovedCallOutcome, ConnectorOffer } from "./connector-plane.js";
+import { howItWent, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
@@ -36,8 +36,14 @@ export class ConnectorGate implements ApprovalGatePort {
     }
   }
 
-  run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
+  async run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
+    const done = await this.act(call, deadlineMs);
+    if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
+    return done;
+  }
+
+  private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
     return this.work.during(call.threadId, call.connectorId, () =>
       this.o.connectors.callChecked(call.connectorId, call.toolName, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null }),

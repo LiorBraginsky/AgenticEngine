@@ -148,7 +148,7 @@ const Told = z.object({
   _meta: z.object({ engine: z.object({ code: z.string().regex(/^[a-z][a-z_]{0,39}$/).nullish().catch(undefined), on: z.string().regex(/^AX[A-Za-z]{1,40}( in page)?$/).nullish().catch(undefined) }) }),
 });
 
-function howItWent(result: unknown, isError: boolean): string {
+export function howItWent(result: unknown, isError = resultText(result).isError): string {
   const told = Told.safeParse(result).data?._meta.engine;
   const on = told?.on ? ` on ${told.on}` : "";
   return isError ? `failed ${told?.code ?? "tool_error"}${on}` : `ok${on}`;

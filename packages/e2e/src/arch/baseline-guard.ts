@@ -51,7 +51,8 @@ function caps(path: string, base: unknown, next: Record<string, number>, out: st
   for (const [k, v] of Object.entries(next)) {
     const was = old[k];
     if (typeof was === "number" && v > was) {
-      out.push(`${path}["${k}"] is ${v}, above ${was} on the base branch; shrink the file back to ${was} lines instead of raising its cap.`);
+      const back = path === "R18" ? "take the look from the design system" : `shrink the file back to ${was} lines`;
+      out.push(`${path}["${k}"] is ${v}, above ${was} on the base branch; ${back} instead of raising its cap.`);
     }
   }
   const wasCaps = Object.values(old).filter((x): x is number => typeof x === "number").sort((a, b) => b - a);

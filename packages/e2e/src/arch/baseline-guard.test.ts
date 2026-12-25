@@ -22,6 +22,7 @@ function fixture(): Baseline {
     R13: [],
     R14: [],
     R15: [],
+    R18: { "o/a.css colour": 3, "o/b.ts element": 1 },
   };
 }
 
@@ -226,6 +227,19 @@ describe("baselineGrowth, a rule new in this change", () => {
     expect(ruleIdsIn(older).has("R11")).toBe(false);
     expect(ruleIdsIn(older).has("R10")).toBe(true);
     expect(ruleIdsIn("")).toEqual(new Set());
+  });
+});
+
+describe("baselineGrowth, places outside the design system", () => {
+  const grown = (R18: Record<string, number>): string[] => baselineGrowth(fixture(), { ...fixture(), R18 });
+
+  test("fewer places, and a cleaned file, pass", () => {
+    expect(grown({ "o/a.css colour": 1 })).toStrictEqual([]);
+  });
+
+  test("one more place in an old file, or a first one in a new file, fails", () => {
+    expect(grown({ "o/a.css colour": 4, "o/b.ts element": 1 })).toStrictEqual([expect.stringContaining("take the look from the design system instead of raising its cap")]);
+    expect(grown({ "o/a.css colour": 3, "o/b.ts element": 1, "o/new.css colour": 1 })).toStrictEqual([expect.stringContaining("R18 has 3 entries, 2 on the base branch")]);
   });
 });
 

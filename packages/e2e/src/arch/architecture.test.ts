@@ -17,6 +17,7 @@ import {
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
 import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
+import { collectDesign, isDesignScanned, r18Design } from "./design-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -126,7 +127,7 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-const listRules: [Exclude<RuleId, "R7" | "R16" | "R17">, () => Violation[], () => Violation[]][] = [
+const listRules: [Exclude<RuleId, "R7" | "R16" | "R17" | "R18">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
@@ -177,6 +178,15 @@ describe("architecture", () => {
     if (stray.length + silenced.length + stale.length > 0) throw new Error([...stray, ...silenced, ...stale].join("\n"));
   });
 
+  test("R18 the overlay takes its look from the design system, except the shrink-only baseline", () => {
+    const scanned = graph.tracked.filter(isDesignScanned);
+    const imports = [...graph.files.values()].filter((f) => !f.isTest).flatMap((f) => f.imports.flatMap(({ target }) => (target === null ? [] : [{ from: f.path, to: target }])));
+    const findings = collectDesign(scanned.map((path) => [path, readFileSync(posix.join(root, path), "utf8")] as const), imports);
+    const found = r18Design(findings, baseline.R18);
+    console.log(`R18 design system: ${scanned.length} files, ${findings.length} finding(s) left, ${found.length} problem(s)`);
+    if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
+  });
+
   test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
     const c = graph.coverage;
     const b = baseline.R7;
@@ -204,6 +214,7 @@ describe("architecture", () => {
       ["R13", baseline.R13],
       ["R14", baseline.R14],
       ["R15", baseline.R15],
+      ["R18", Object.keys(baseline.R18)],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

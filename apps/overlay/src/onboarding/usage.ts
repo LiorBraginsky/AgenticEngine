@@ -5,7 +5,7 @@ import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
 import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
 import { parseMemoryAnswer, withMemoryAnswer, type MemoryAnswer } from "./memory-step.js";
 import { parseAppearance, parseChosenFill, withWindowsFill } from "../appearance/prefs.js";
-import { parseVoiceChoice, withVoiceChoice, type VoiceChoice } from "./language.js";
+import { parseVoiceChoice, withVoiceChoice, type VoiceChoice } from "./voice-choice.js";
 
 export const EV_USAGE_CHOSEN = "usage-chosen";
 

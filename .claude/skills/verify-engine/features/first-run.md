@@ -27,7 +27,7 @@ Steps:
 
 - **Onboarding (`F2.onboarding`, `F2.languages`, `F2.nothing-implied`).**
   - Run `bun packages/e2e/src/verify/verify.ts drive F2`.
-  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-choose`, `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step and leaves the colour step without a pick.
+  - It clicks `.ob-next` on the welcome step, then `.ob-mode[data-usage="keyboard"]`, then `.ob-add` and `.ob-addlang[data-language="uk"]`. At the thinking step it picks nothing, then finishes the look step and leaves the colour step without a pick.
   - Observe: `settings.json` has the languages `uk` and `en`, and voice is not enabled. Zero models are picked.
   - Evidence: `F2/1-welcome.png` … `F2/6-colour.png`, `F2/settings-after-onboarding.json`.
 - **A key (`F2.key`).**
@@ -43,4 +43,4 @@ Steps:
 - Never click the provider tiles in onboarding. They can reach real vendors or a local model server on the default port.
 - The scripted model on loopback needs no key, so the key path needs an https server. That server is never called, because it is not given any role.
 - Model downloads go to a hard-coded Hugging Face address. There is no switch to redirect them, and the owner decided not to add one, so this stays manual.
-- Picking a language starts a voice model download at once (`[voice-models] chosen in Settings, fetching if missing: holos-uk, …` in `F2/daemon.log`), even with voice off. Here it fails on purpose ("uv is not installed": the daemon's PATH has no `uv`), so nothing is fetched. A FAIL on `no real voice worker and no uv run under it` means that guard broke: stop and run `cleanup`.
+- Continue on the language step starts the voice model download (`[voice-models] chosen in Settings, fetching if missing: …, pokka, …` in `F2/daemon.log`), even with voice off. Here it fails on purpose ("uv is not installed": the daemon's PATH has no `uv`), so nothing is fetched. A FAIL on `no real voice worker and no uv run under it` means that guard broke: stop and run `cleanup`.

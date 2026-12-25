@@ -47,10 +47,24 @@ export const TurnLink = z.object({
 });
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
 
+const Count = z.number().int().min(0).max(86_400_000);
+export const PlaybackReport = z.object({
+  type: z.literal("playback_report"),
+  played_ms: Count,
+  gaps: Count,
+  gap_ms: Count,
+  stalls: Count,
+  stall_ms: Count,
+  page_late_ms: Count,
+  sample_rate: Count,
+  mic: z.boolean(),
+});
+export type PlaybackReport = z.infer<typeof PlaybackReport>;
+
 export const VoiceTarget = z.object({ type: z.literal("voice_target"), target: z.enum(["engine", "claude_code"]) });
 export type VoiceTargetName = z.infer<typeof VoiceTarget>["target"];
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, VoiceTarget]);
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, PlaybackReport, VoiceTarget]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const VoiceStateMsg = z.object({
@@ -71,7 +85,7 @@ export const SpeakDone = z.object({ type: z.literal("speak_done"), turn_id: z.st
 export const VoiceErrorCode = z.enum(["worker_unavailable", "worker_crashed", "model_load_failed", "stt_failed", "tts_failed"]).or(z.string());
 export const VoiceError = z.object({ type: z.literal("voice_error"), code: VoiceErrorCode, message: z.string() });
 
-export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)) });
+export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)), draft_chars: z.number().int().min(1).max(4_000).optional() });
 export const SpeakText = z.object({
   type: z.literal("speak_text"),
   turn_id: z.string(),
@@ -92,7 +106,7 @@ export const BridgeStatus = z.object({
 
 export const VoiceFallback = z.object({ type: z.literal("voice_fallback"), model: z.string().check(maxUnits(100)) });
 
-export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.literal("user_asked") });
+export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.enum(["user_asked", "silence"]) });
 
 export const ServerMessage = z.discriminatedUnion("type", [
   VoiceEnd,

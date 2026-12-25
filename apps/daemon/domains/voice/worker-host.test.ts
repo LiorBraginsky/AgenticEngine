@@ -49,6 +49,7 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded(cfg);
     expect(await w.stt(pcm, "uk")).toEqual({ text: "whisper-large-v3-turbo heard 160 samples", lang: "en" });
     expect(await w.stt(pcm, "uk", { caption: true })).toEqual({ text: "fake transcript 160 samples", lang: "en" });
+    expect(await w.stt(pcm, "uk", { caption: true, lang: "uk" })).toEqual({ text: "fake transcript 160 samples", lang: "uk" });
 
     await w.ensureLoaded({ ...CFG, listen: { uk: "whisper-large-v3-turbo" } });
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
@@ -73,7 +74,7 @@ describe("ProcessVoiceWorker", () => {
     expect(loaded).toContain(CFG.stt);
   });
 
-  test("when the second listening fails, what the automatic model heard stays", async () => {
+  test("when the second listening fails, what the first model heard stays", async () => {
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
     workers.push(w);
     await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");

@@ -1,7 +1,7 @@
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
 export type CaptionEvent =
-  | { type: "partial"; text: string }
+  | { type: "partial"; text: string; draft?: number }
   | { type: "user"; text: string }
   | { type: "retract" }
   | { type: "activity"; text: string }
@@ -15,6 +15,7 @@ export interface CaptionLine {
   readonly kind: CaptionKind;
   readonly text: string;
   readonly live: boolean;
+  readonly draft: number;
 }
 
 export interface Captions {
@@ -34,10 +35,10 @@ export function reduceCaptions(c: Captions, ev: Input): Captions {
     case "reset":
       return EMPTY_CAPTIONS;
     case "partial":
-      if (last?.kind === "user" && last.live) return replaceLast(c, { ...last, text: ev.text });
-      return push(c, "user", ev.text, true);
+      if (last?.kind === "user" && last.live) return replaceLast(c, { ...last, text: ev.text, draft: ev.draft ?? 0 });
+      return push(c, "user", ev.text, true, ev.draft);
     case "user":
-      if (last?.kind === "user" && last.live) return replaceLast(c, { ...last, text: ev.text, live: false });
+      if (last?.kind === "user" && last.live) return replaceLast(c, { ...last, text: ev.text, live: false, draft: 0 });
       return push(c, "user", ev.text, false);
     case "retract": {
       const i = findLastIndex(c.lines, (l) => l.kind === "user");
@@ -61,8 +62,8 @@ export function reduceCaptions(c: Captions, ev: Input): Captions {
   }
 }
 
-function push(c: Captions, kind: CaptionKind, text: string, live: boolean): Captions {
-  const lines = [...c.lines, { id: c.nextId, kind, text, live }];
+function push(c: Captions, kind: CaptionKind, text: string, live: boolean, draft = 0): Captions {
+  const lines = [...c.lines, { id: c.nextId, kind, text, live, draft }];
   return { lines: lines.slice(-MAX_CAPTION_LINES), nextId: c.nextId + 1 };
 }
 

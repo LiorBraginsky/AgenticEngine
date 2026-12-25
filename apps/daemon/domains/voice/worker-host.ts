@@ -51,8 +51,8 @@ export interface VoiceWorker {
   vad(pcm: Int16Array): Promise<number[]>;
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
-  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean }): Promise<Heard>;
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream;
+  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
   hearsWith?(): string | undefined;
@@ -144,7 +144,7 @@ function spawnWorker(cmd: string[]) {
 
 export type AbsentModels = (ids: readonly string[]) => readonly string[];
 
-const SYSTEM_VOICE = "macos-say";
+export const SYSTEM_VOICE = "macos-say";
 const HELPER_IDS = VOICE_HELPERS.map((h) => h.id);
 
 export const DEGRADED_RETRY_MS = 120_000;
@@ -295,13 +295,13 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return r.prob;
   }
 
-  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean } = {}): Promise<Heard> {
+  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
-    const hear = async (body: { prior: string; model?: string }): Promise<Heard> => {
+    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang }): Promise<Heard> => {
       const r = await this.simple("stt", { pcm: audio, ...body });
       return { text: r.text ?? "", lang: r.lang ?? "" };
     };
-    const first = await hear({ prior });
+    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);
@@ -310,19 +310,19 @@ export class ProcessVoiceWorker implements VoiceWorker {
       known: last.success ? [last.data, ...added] : added,
       hear: (model, lang) => hear({ prior: lang, model }).catch((err: unknown) => {
         if (this.dead) throw err;
-        console.error(`[voice] ${model} could not listen; keeping what the automatic model heard`);
+        console.error(`[voice] ${model} could not listen; keeping what the first model heard`);
         return first;
       }),
     });
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
     const id = String(this.nextId++);
     let settle: { resolve: () => void; reject: (e: VoiceWorkerError) => void } | undefined;
     const done = new Promise<void>((resolve, reject) => {
       settle = { resolve, reject };
     });
-    this.start(id, "tts", { text, lang, speed }, (r) => {
+    this.start(id, "tts", { text, lang, speed, ...(voiceOf === undefined || voiceOf === lang ? {} : { voice_of: voiceOf }) }, (r) => {
       if (r.pcm !== undefined) {
         onChunk(base64ToPcm(r.pcm));
         return r.done ? "done" : "more";

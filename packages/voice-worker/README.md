@@ -49,8 +49,8 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
-| `stt {pcm, prior}` | `{id, text, lang}` |
-| `tts {text, lang, speed}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same |
+| `stt {pcm, prior, lang?}` | `{id, text, lang}`; `lang` is given only for a live caption |
+| `tts {text, lang, speed, voice_of?}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same. `voice_of` names the language whose voice says the text, if that voice knows `lang` |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |
 | `ping` | `{id, ok}` |
@@ -76,6 +76,7 @@ while a reply is being spoken (barge-in depends on that).
 | --- | --- | --- |
 | `parakeet-tdt-0.6b-v3-uk` (tuned for Ukrainian) | `ihnatov-yuri/parakeet-tdt-0.6b-v3-uk` (transformers on MPS) | ~2.5 GB |
 | `parakeet-tdt-0.6b-v3` (multilingual, 25 languages) | `nvidia/parakeet-tdt-0.6b-v3` (transformers files only) | ~2.5 GB |
+| `engine-parakeet` (Engine's own, 9 languages) | `libradev/engine-parakeet` | ~1.3 GB |
 | `whisper-large-v3-turbo` (default STT, every offered language) | `mlx-community/whisper-large-v3-turbo` | ~1.6 GB |
 | `holos-uk` | `patriotyk/HolosTTS` (`mlx/` folder) + Ukrainian stress model | ~0.5 GB |
 | `kokoro-en` | `mlx-community/Kokoro-82M-bf16` | ~0.3 GB |
@@ -85,7 +86,7 @@ while a reply is being spoken (barge-in depends on that).
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
-The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
+The default set (Whisper + Pokka) is roughly **2 GB of models**, plus about
 1-2 GB of Python packages (torch, MLX) that uv caches on the first run. These sizes are estimates;
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.

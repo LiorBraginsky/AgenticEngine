@@ -426,22 +426,23 @@ test("first run: a card that comes while a dot is moved by a held key leaves no 
   expect(await written(widget)).toBe(await written(main));
 }, T);
 
-test("first run on a small screen: the voice menu of a language opens where it can be seen", async () => {
+test("first run on a small screen: the language list opens where it can be seen, and the buttons stay in the window", async () => {
   const e = await openEngine({ settings: { version: 1 } });
   await e.open("main", "index.html");
   const widget = await e.open("widget", "widget.html");
-  await widget.setViewportSize({ width: 520, height: 680 });
+  await widget.setViewportSize({ width: 496, height: 420 });
   const next = widget.locator(".ob-next");
   for (let i = 0; i < 2; i += 1) await next.click();
-  await widget.locator(".ob-choose").click();
+  for (const l of ["uk", "de", "pl", "fr"]) {
+    await widget.locator(".ob-add").click();
+    await widget.locator(`.ob-addlang[data-language="${l}"]`).click();
+  }
   await widget.locator(".ob-add").click();
-  await widget.locator('.ob-addlang[data-language="uk"]').click();
-  await settled(widget);
-  await widget.locator('.ob-vrow[data-row="uk"] .ob-change').click();
   await settled(widget);
   const list = (await widget.locator(".ob-scrolls").boundingBox())!;
-  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
-  expect([item.y >= list.y, item.y + item.height <= list.y + list.height]).toEqual([true, true]);
+  const field = (await widget.locator(".ob-langsearch:focus").boundingBox())!;
+  expect([field.y >= list.y, field.y + field.height <= list.y + list.height]).toEqual([true, true]);
+  expect(await widget.locator(".ob-scrolls").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
 }, T);
 
 interface Hit { closest(selector: string): unknown; matches(selector: string): boolean }

@@ -366,10 +366,10 @@ sys.path.insert(0, ${JSON.stringify(dirname(FAKE_WORKER))})
 import voice_worker as vw
 real = vw.FakeModels.load
 async def load(self, cfg, out):
-    self.loaded.discard("kokoro-en")
+    self.loaded.discard("pokka")
     if os.path.exists(${JSON.stringify(mended)}):
         return await real(self, cfg, out)
-    out.event("warning", message="kokoro-en failed to load (OSError); using macos-say for en", model="kokoro-en", lang="en", fallback="macos-say", why="OSError", during="loading")
+    out.event("warning", message="pokka failed to load (OSError); using macos-say for en", model="pokka", lang="en", fallback="macos-say", why="OSError", during="loading")
     return True
 vw.FakeModels.load = load
 sys.exit(vw.main())

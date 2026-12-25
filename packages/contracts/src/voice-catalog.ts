@@ -26,6 +26,7 @@ export interface VoiceModel {
   fineTune?: boolean;
   sizeMb: number;
   license: string;
+  credit?: string;
   isDefault: boolean;
   note?: string;
   source?: HfSource;
@@ -44,6 +45,7 @@ export interface BuiltInVoice {
 
 export interface HfSource {
   repo: string;
+  revision?: string;
   include?: readonly string[];
 }
 
@@ -124,6 +126,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 2510,
     license: "CC-BY-4.0",
+    credit: "Ukrainian fine-tune by Yuri Ihnatov of Parakeet TDT 0.6B v3 by NVIDIA",
     isDefault: false,
     tunedFor: ["uk"],
     fineTune: true,
@@ -134,12 +137,29 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     },
   },
   {
+    id: "engine-parakeet",
+    stage: "stt",
+    label: "Engine Parakeet (9 languages)",
+    languages: ["uk", "en", "ru", "de", "es", "fr", "it", "pl", "pt"],
+    sizeMb: 1255,
+    license: "CC-BY-4.0",
+    credit: "Parakeet TDT 0.6B v3 by NVIDIA, Parakeet Ultra by Moondream and the Ukrainian fine-tune by Yuri Ihnatov, merged and trained further for Engine on YODAS-Granary by ESPnet (CC-BY-3.0)",
+    isDefault: false,
+    note: "Trained for Engine. Keeps English sentences inside another language.",
+    source: {
+      repo: "libradev/engine-parakeet",
+      revision: "0c228916894a41b4d7436f8c15f9da16f8da30a8",
+      include: ["config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"],
+    },
+  },
+  {
     id: "parakeet-tdt-0.6b-v3",
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (multilingual)",
     languages: PARAKEET_LANGUAGES,
     sizeMb: 2510,
     license: "CC-BY-4.0",
+    credit: "NVIDIA",
     isDefault: false,
     note: "NVIDIA's multilingual model (25 languages). Answers start about 0.6 s sooner than with Whisper.",
     source: {
@@ -176,7 +196,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["en"],
     sizeMb: 345,
     license: "Apache-2.0",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
     voices: KOKORO_VOICES,
     defaultVoice: "af_heart",
@@ -202,7 +222,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
-    note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    note: "Experimental. One voice for three languages, but its preset voice is English: a listening test on a Mac (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
@@ -215,8 +235,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     ],
     sizeMb: 497,
     license: "Apache-2.0",
-    isDefault: false,
-    note: "The same voice in every language, also when languages mix in one sentence.",
+    isDefault: true,
+    note: "Default. The same voice in every language, also when languages mix in one sentence.",
     source: {
       repo: "bgub/pokka",
       include: [
@@ -251,11 +271,18 @@ export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
   (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
 
 export function recommendedVoice(lang: VoiceLanguage): string {
-  const voices = VOICE_MODELS.filter((m) => m.stage === "tts" && m.languages.includes(lang));
-  const best = voices.find((m) => madeFor(m, lang)) ?? voices.find((m) => m.isDefault);
+  const best = VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(lang));
   if (best === undefined) throw new Error(`the catalog has no voice for ${lang}`);
   return best.id;
 }
+
+const ONCE_RECOMMENDED: Readonly<Partial<Record<VoiceLanguage, string>>> = {
+  uk: "holos-uk", en: "kokoro-en",
+  de: "qwen3-tts-ru", es: "qwen3-tts-ru", fr: "qwen3-tts-ru", it: "qwen3-tts-ru", ja: "qwen3-tts-ru",
+  ko: "qwen3-tts-ru", pt: "qwen3-tts-ru", ru: "qwen3-tts-ru", zh: "qwen3-tts-ru",
+};
+
+export const onceRecommendedVoice = (lang: VoiceLanguage): string => ONCE_RECOMMENDED[lang] ?? "macos-say";
 
 export interface VoiceHelper {
   id: string;

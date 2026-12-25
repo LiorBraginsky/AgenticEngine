@@ -41,6 +41,8 @@ pub enum Call {
     OpenApp { app: String },
     Press(Target),
     PressFinal(Target),
+    PressEnter(Target),
+    PressEnterFinal(Target),
     TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
 }
@@ -78,7 +80,7 @@ mod tests {
             let arguments: serde_json::Map<String, serde_json::Value> = required.iter().filter_map(|k| k.as_str()).map(|k| (k.to_string(), sample(k))).collect();
             Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
         }
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 11);
     }
 
     #[test]
@@ -86,6 +88,8 @@ mod tests {
         let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
         let harmless: Vec<&str> = tools.iter().filter(|t| t["annotations"]["readOnlyHint"] == true).filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(harmless, ["list_windows", "read_window"]);
+        let asks: Vec<&str> = tools.iter().filter(|t| t["annotations"]["destructiveHint"] == true).filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(asks, ["press_final", "press_enter_final"]);
     }
 
     #[test]

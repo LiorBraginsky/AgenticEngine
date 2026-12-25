@@ -100,6 +100,17 @@ test("looking is free; one yes covers the whole work, but not what cannot be tak
   expect(next.turn.pendingApproval).toMatchObject({ toolName: "press_final", arguments: SEND, kind: "final" });
 });
 
+test("Enter that may send something asks each time; Enter that only looks something up does not", async () => {
+  const first = await open();
+  await first.call("press", NEXT);
+  await allow(first.turn);
+  const next = await open();
+  await next.call("press_enter", { ...NEXT, name: "Address" });
+  expect(await next.call("press_enter_final", { ...SEND, name: "Message" })).toContain("needs_approval");
+  expect(next.turn.pendingApproval).toMatchObject({ toolName: "press_enter_final", kind: "final" });
+  expect(calls()).toEqual(["press", "press_enter"]);
+});
+
 test("what cannot be taken back is never allowed by words, only by the button", async () => {
   const { turn, call } = await open();
   await call("press_final", SEND);

@@ -49,6 +49,11 @@ fn key(pid: i32, code: u16, flags: CGEventFlags) {
     }
 }
 
+pub fn enter(pid: i32) {
+    key(pid, KEY_RETURN, CGEventFlags::empty());
+    sleep(SETTLE);
+}
+
 pub fn select_all(pid: i32) {
     key(pid, KEY_A, CGEventFlags::MaskCommand);
     sleep(SETTLE);

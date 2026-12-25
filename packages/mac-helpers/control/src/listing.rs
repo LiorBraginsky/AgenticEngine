@@ -5,6 +5,7 @@ const MAX_NAME: usize = 100;
 const MAX_VALUE: usize = 200;
 const MAX_CHARS: usize = 12_000;
 const CUT_FROM: usize = 500;
+const ONE_LINE: [&str; 2] = ["AXTextField", "AXComboBox"];
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +108,20 @@ pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
     if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
 }
 
+pub fn only_looks_up(nodes: &[Node], n: usize, is_search: bool) -> bool {
+    let Some(node) = nodes.get(n) else { return false };
+    if !ONE_LINE.contains(&node.role.as_str()) {
+        return false;
+    }
+    let above: Vec<&str> = std::iter::successors(node.parent, |p| nodes.get(*p).and_then(|node| node.parent)).take(nodes.len()).filter_map(|p| nodes.get(p)).map(|p| p.role.as_str()).collect();
+    is_search || (above.contains(&"AXToolbar") && !above.contains(&"AXWebArea"))
+}
+
+pub fn runs_code(address: &str) -> bool {
+    let start: String = address.chars().filter(|c| !c.is_whitespace() && !c.is_control()).take(12).collect::<String>().to_lowercase();
+    ["javascript:", "data:", "file:"].iter().any(|scheme| start.starts_with(scheme))
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Match {
     One(usize),
@@ -191,6 +206,26 @@ mod tests {
         assert!(!same_name("", ""));
         assert!(same_name("…", "…") && same_name("\"", "\""));
         assert!(!same_name("\"", "…"));
+    }
+
+    #[test]
+    fn enter_needs_no_question_only_where_it_looks_something_up() {
+        let nodes = vec![
+            node(0, None, "AXWindow", "Page", ""),
+            node(1, Some(0), "AXToolbar", "", ""),
+            node(2, Some(1), "AXGroup", "", ""),
+            node(3, Some(2), "AXTextField", "Address", "example.com"),
+            node(4, Some(0), "AXWebArea", "Chat", ""),
+            node(5, Some(4), "AXTextField", "Message", "hi"),
+            node(6, Some(4), "AXToolbar", "", ""),
+            node(7, Some(6), "AXTextField", "Comment", "hi"),
+            node(8, Some(1), "AXButton", "Send", ""),
+            node(9, Some(1), "AXTextArea", "Reply", "hi"),
+        ];
+        assert_eq!((0..nodes.len()).filter(|n| only_looks_up(&nodes, *n, false)).collect::<Vec<_>>(), [3]);
+        assert!(only_looks_up(&nodes, 5, true));
+        assert!(!only_looks_up(&nodes, 9, true) && !only_looks_up(&nodes, 99, true));
+        assert!(runs_code(" JavaScript:alert(1)") && runs_code("java\nscript:1") && !runs_code("example.com/data:1"));
     }
 
     #[test]

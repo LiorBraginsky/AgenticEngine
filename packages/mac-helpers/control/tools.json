@@ -95,9 +95,43 @@
     "_meta": { "engine": { "conversationOnly": true } }
   },
   {
+    "name": "press_enter",
+    "title": "Press Enter",
+    "description": "Presses Enter in a search field or a browser's address field, to search or to open the address you typed there. It works in no other field.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "press_enter_final",
+    "title": "Press Enter where it may send something",
+    "description": "Presses Enter in any other one-line field or in a message field, where it may send, submit or buy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
     "name": "type_text",
     "title": "Type text",
-    "description": "Types text into a field of the window you read with read_window. It never sends: a new line is made only in a field of several lines, elsewhere it becomes a space. It never types into a password field: ask the user to type passwords themselves.",
+    "description": "Types text into a field of the window you read with read_window. It never sends: a new line is made only in a field of several lines, elsewhere it becomes a space. To open an address or to search, call press_enter after it. It never types into a password field: ask the user to type passwords themselves.",
     "inputSchema": {
       "type": "object",
       "properties": {

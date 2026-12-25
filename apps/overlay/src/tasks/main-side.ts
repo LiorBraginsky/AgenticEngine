@@ -89,7 +89,7 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
       for (const { key, task } of rows.list()) if (keys.includes(key)) lastRead.set(key, { at: Date.now(), asked: task?.status === "waiting" });
     },
     arrived(item) {
-      if (item.action?.kind === "open_task" && visible()) palette().tasksChanged();
+      if (item.action?.kind === "open_task" && visible()) palette().tasksChanged(item.action.asks !== true);
     },
     seen(item) {
       if (item.action?.kind !== "open_task") return false;

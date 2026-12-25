@@ -65,6 +65,7 @@ export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
   refresh(): void;
   retry(model: string): void;
+  hush(): void;
   destroy(): void;
 }
 
@@ -198,6 +199,13 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   }
   document.addEventListener("pointerdown", closeMenu);
 
+  function hush(): void {
+    player.stop();
+    update();
+  }
+  const hidden = (): void => { if (document.hidden) hush(); };
+  document.addEventListener("visibilitychange", hidden);
+
   return {
     show(part, view, draft, cb) {
       last = { view, draft, cb };
@@ -210,11 +218,13 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       background(services.refresh(), "settings/voice");
     },
     retry: (model) => background(models.download([model]), "settings/voice"),
+    hush,
     destroy() {
       models.destroy();
       services.destroy();
       player.stop();
       document.removeEventListener("pointerdown", closeMenu);
+      document.removeEventListener("visibilitychange", hidden);
     },
   };
 }

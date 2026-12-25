@@ -26,6 +26,6 @@ export const voice: SettingsPage = {
       },
     });
     live.refresh();
-    return { controls: { voice: live }, onSaved: live.refresh, onFocus: live.refresh, onOpen: orb.wake };
+    return { controls: { voice: live }, onSaved: live.refresh, onFocus: live.refresh, onOpen: orb.wake, onLeave: live.hush };
   },
 };

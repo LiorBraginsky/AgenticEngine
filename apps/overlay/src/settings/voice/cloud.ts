@@ -4,7 +4,8 @@ import { cloudOf, canHear, connectedServices, hearWith, serviceLabel, textGoesTo
 import { neededModels, listed } from "./choices.js";
 import { cloudVoices, openCloudVoices } from "./cloud-voices.js";
 import type { Screen } from "./live.js";
-import { loadControl } from "./load-control.js";
+import { isReady } from "./load.js";
+import { loadControl, loadFor } from "./load-control.js";
 import { menuItem, popover, tile } from "./menu.js";
 import { labelOf } from "./models-text.js";
 import { services } from "./services.js";
@@ -12,6 +13,14 @@ import { speakerRows } from "./speaker.js";
 import { helperIds } from "./stage.js";
 
 const state = (text: string): HTMLElement => h("span", { className: "v-state", text });
+
+function helpersLoad(s: Screen, key: string): HTMLElement {
+  const ids = helperIds(s);
+  return s.island(
+    () => String(isReady(loadFor(s, { ids: [], helpers: ids }))),
+    () => (isReady(loadFor(s, { ids: [], helpers: ids })) ? h("span", { attrs: { hidden: "" } }) : loadControl(s, { key: `${key}-helpers`, look: "tile", what: "what Engine needs to hear when you talk", ids: [], helpers: ids })),
+  );
+}
 
 function hearRow(s: Screen): HTMLElement {
   const key = "cloud-hear";
@@ -22,7 +31,7 @@ function hearRow(s: Screen): HTMLElement {
   const local = listed(own.map((id) => labelOf(s, id)));
   const pick = (service: string | null) => (): void => {
     s.edit((voice) => hearWith(voice, service), `menu ${key}`);
-    if (service === null) s.fetch(own);
+    s.fetch([...(service === null ? own : []), ...helperIds(s)]);
   };
   const menu = (): HTMLElement => popover(s, key, name, [
     offers.length === 0 ? h("p", { className: "hint v-pop-note", text: "Connect a service below to choose it here." }) : null,
@@ -31,7 +40,7 @@ function hearRow(s: Screen): HTMLElement {
   ]);
   const box = tile(s, {
     key, label: name, title: now === undefined ? local : serviceLabel(s, now), lead: "mic", menu,
-    state: [now === undefined ? loadControl(s, { key, look: "tile", what: local, ids: own, helpers: helperIds(s) }) : state("Cloud")],
+    state: now === undefined ? [loadControl(s, { key, look: "tile", what: local, ids: own, helpers: helperIds(s) })] : [state("Cloud"), helpersLoad(s, key)],
   });
   return setting("listens-with", field(name, box, now === undefined ? "Your voice stays on this Mac." : voiceGoesTo(serviceLabel(s, now))));
 }

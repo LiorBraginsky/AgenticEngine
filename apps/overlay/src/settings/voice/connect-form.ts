@@ -5,7 +5,7 @@ import { button } from "../../ui/ds.js";
 import { storeKey } from "../api.js";
 import { isLoopbackUrl } from "../custom-server.js";
 import { h } from "../dom.js";
-import { cloudOf, connect } from "./cloud-choice.js";
+import { cloudOf, connect, isConnected } from "./cloud-choice.js";
 import type { ConnectForm, Screen } from "./live.js";
 
 export const KEY_NOTE = "Engine keeps the key in the macOS Keychain.";
@@ -97,7 +97,7 @@ export function connectForm(s: Screen, service: VoiceServiceView, form: ConnectF
   const box = h("form", { className: "v-connect", attrs: { "aria-label": `Connect ${service.label}` } }, [
     ...custom,
     input("Key", "key", "service-key", service.custom === true ? "Only if the server asks for one" : "Paste your API key"),
-    h("p", { className: "hint", attrs: { "data-note": "leaves-mac" }, text: privacyWords(service) }),
+    isConnected(s.voice, service) ? null : h("p", { className: "hint", attrs: { "data-note": "leaves-mac" }, text: privacyWords(service) }),
     h("p", { className: "hint", text: KEY_NOTE }),
     h("p", { className: "v-form-note", attrs: { role: "status", "data-note": "connect" }, text: form.note }),
     h("div", { className: "v-form-actions" }, [submit, cancel, link]),

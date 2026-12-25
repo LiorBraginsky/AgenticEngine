@@ -17,6 +17,7 @@ export interface PageHooks {
   onSaved?(settings: EngineSettings): void;
   onLoaded?(draft: EngineSettings): void;
   onOpen?(): void;
+  onLeave?(): void;
   onFocus?(): void;
 }
 

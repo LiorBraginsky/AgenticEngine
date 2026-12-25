@@ -96,5 +96,6 @@ test("the smallest window holds every mode without a sideways scroll", async () 
     await s.locator('.v-setup label', { hasText: mode }).click();
     await waitFor(`${mode} saved`, async () => (await saved(e)).mode === mode.toLowerCase() || undefined);
     expect({ mode, wider: await s.evaluate(WIDER), cut: await s.evaluate(CUT) }).toEqual({ mode, wider: 0, cut: 0 });
+    expect(await s.locator('#settings-main .st-page[data-tab="voice"] [data-setting]').evaluateAll((all) => all.at(-1)?.getAttribute("data-setting"))).toBe("voice-models");
   }
 }, T);

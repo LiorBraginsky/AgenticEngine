@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { VOICE_SERVICE_REASONS, type VoiceServiceView } from "@agentic/contracts";
-import { closePages, json, openVoice, settle, type OpenOptions, type VoicePageUnderTest } from "./voice-page.test-util.js";
+import { closePages, HELPER, json, openVoice, settle, type OpenOptions, type VoicePageUnderTest } from "./voice-page.test-util.js";
 import { createPlayer, REASON_WORDS, type Sound } from "./player.js";
 
 afterEach(closePages);
@@ -113,11 +113,54 @@ test("a service that does not answer says why in the list of voices", async () =
   expect(new Set(Object.values(REASON_WORDS)).size).toBe(VOICE_SERVICE_REASONS.length);
 });
 
+test("a key that is wrong is replaced in its row, without disconnecting", async () => {
+  const p = await open({ voice: { cloud: { services: ["north"], hear: { service: "north" } } } });
+  expect(p.has("change lark")).toBe(false);
+  await p.click("change north");
+  expect(document.activeElement).toBe(p.named("service-key"));
+  expect(row(p, "north").querySelector('[data-note="leaves-mac"]')).toBeNull();
+  await p.type("service-key", "pasted words");
+  row(p, "north").querySelector("form")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  await p.c.flush();
+  expect(p.posts).toEqual([{ path: "/settings/key", body: { provider: "speech:north", value: "pasted words" } }]);
+  expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" } });
+  expect(p.has("service-key")).toBe(false);
+});
+
+test("with a service that hears, the small files Engine still needs are offered in the same place", async () => {
+  const p = await open({ voice: { cloud: { services: ["north"], hear: { service: "north" } } }, states: { [HELPER.id]: { state: "missing", bytes: 0 } } });
+  expect(p.load("cloud-hear-helpers")?.textContent).toBe("Download 10 MB");
+  await p.click("load cloud-hear-helpers");
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: HELPER.id } }]);
+  closePages();
+  const ready = await open({ voice: { cloud: { services: ["north"], hear: { service: "north" } } } });
+  expect(ready.load("cloud-hear-helpers")).toBeNull();
+  closePages();
+  const picking = await open({ voice: { cloud: { services: ["north"] } }, states: { [HELPER.id]: { state: "missing", bytes: 0 } } });
+  await picking.choose("cloud-hear", "north");
+  expect(picking.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: HELPER.id } }]);
+});
+
+test("Listen keeps the keyboard while the sample loads, and leaving the page stops it", async () => {
+  const p = await open({ voice: { cloud: { services: ["north"] } }, sample: { ok: true, type: "audio/wav", audio: "AAAA" } });
+  await p.click("menu cloud-speak");
+  p.named("listen Ada").focus();
+  p.named("listen Ada").click();
+  expect([p.named("listen Ada").textContent, document.activeElement]).toEqual(["Loading…", p.named("listen Ada")]);
+  p.live.hush();
+  await settle();
+  expect(p.named("listen Ada").textContent).toBe("Listen");
+});
+
 test("disconnecting stops using the service everywhere and leaves the others and the key alone", async () => {
   const p = await open({ voice: { cloud: { services: ["north", "lark"], hear: { service: "lark" }, speak: { service: "north", voice: "v1", name: "Ada" } } }, services: [NORTH, { ...LARK, key: "present" }] });
   await p.click("service north");
   await p.c.flush();
   expect(p.voice().cloud).toEqual({ services: ["lark"], hear: { service: "lark" } });
+  await p.click("service lark");
+  await p.c.flush();
+  expect(p.voice().cloud).toEqual({ services: [] });
   expect(p.posts).toEqual([]);
 });
 

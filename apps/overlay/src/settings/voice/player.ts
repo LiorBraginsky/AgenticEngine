@@ -5,7 +5,7 @@ import { loadVoiceSample } from "./api.js";
 
 export const REASON_WORDS: Readonly<Record<VoiceServiceReason, string>> = {
   no_key: "This service needs its key first. Connect it below.",
-  refused: "The service did not accept the key. Connect it again with a new one.",
+  refused: "The service did not accept the key. Press Change key below and paste a new one.",
   offline: "The service can't be reached. Check your internet.",
   limit: "The limit of your account at this service is used up.",
   not_downloaded: "Download this voice first.",

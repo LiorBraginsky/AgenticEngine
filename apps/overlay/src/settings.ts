@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     onChange: (id) => {
       finder.close();
       showTitle(id);
+      for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.();
     },
   });

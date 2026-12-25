@@ -45,7 +45,11 @@ export async function fakeVoice(e: Engine, { services = [], states = {} }: Voice
     const method = route.request().method();
     if (method === "OPTIONS") return route.fallback();
     if (method === "POST") posts.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() as unknown });
-    return route.fulfill({ headers: cors, status: new URL(route.request().url()).pathname.endsWith("download") ? 202 : 200, json: await models(route) });
+    try {
+      return await route.fulfill({ headers: cors, status: new URL(route.request().url()).pathname.endsWith("download") ? 202 : 200, json: await models(route) });
+    } catch (err) {
+      if (!/disposed|closed/.test(String(err))) throw err;
+    }
   });
   await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: cors, json: { services } }) : route.fallback()));
   await e.context.route((u) => u.pathname === "/settings/voice-services/voices", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: cors, json: VOICES }) : route.fallback()));

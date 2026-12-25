@@ -122,7 +122,7 @@ test("Listen asks for the sample; an answer without one disables the button with
   await p.click("listen Voice two");
   expect(p.gets).toContain("/settings/voice-sample?model=kokoro-en&voice=two");
   const listen = p.named("listen Voice two") as HTMLButtonElement;
-  expect([listen.textContent, listen.disabled]).toEqual(["No sample yet", true]);
+  expect([listen.textContent, listen.getAttribute("aria-disabled")]).toEqual(["No sample yet", "true"]);
 });
 
 test("the last line always says how much the voice models take, in every mode", async () => {

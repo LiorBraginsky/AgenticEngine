@@ -16,7 +16,7 @@ export function listenButton(s: Screen, query: VoiceSampleQuery, name: string): 
     () => {
       const state = read();
       const b = h("button", { className: "v-listen", text: sampleWord(state), attrs: { type: "button", name: `listen ${name}`, "aria-label": `${sampleWord(state)}: ${name}`, "data-sample": state.at } });
-      b.disabled = !canPress(state);
+      if (!canPress(state)) b.setAttribute("aria-disabled", "true");
       b.addEventListener("click", () => s.player.press(query));
       return b;
     },

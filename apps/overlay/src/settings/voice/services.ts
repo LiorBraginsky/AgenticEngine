@@ -32,19 +32,23 @@ function about(s: Screen, service: VoiceServiceView): string {
 function serviceRow(s: Screen, service: VoiceServiceView): HTMLElement {
   const connected = isConnected(s.voice, service);
   const form = s.ui.connecting?.service === service.id ? s.ui.connecting : null;
+  const openForm = (): void => s.set({ connecting: startForm(s, service) }, service.custom === true ? "service-address" : "service-key");
   const press = (): void => {
     if (connected) s.edit((voice) => disconnect(voice, service.id), `service ${service.id}`);
     else if (service.key === "present" && service.custom !== true) s.edit((voice) => connect(voice, service.id), `service ${service.id}`);
-    else s.set({ connecting: startForm(s, service) }, service.custom === true ? "service-address" : "service-key");
+    else openForm();
   };
   const act = button(connected ? "Disconnect" : "Connect", { onClick: press });
   act.name = `service ${service.id}`;
   act.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${service.label}`);
+  const change = button(service.custom === true ? "Change" : "Change key", { onClick: openForm });
+  change.name = `change ${service.id}`;
+  change.setAttribute("aria-label", `${change.textContent}: ${service.label}`);
   return h("li", { className: "v-service", attrs: { "data-service": service.id, "data-connected": String(connected) } }, [
     h("div", { className: "v-service-head" }, [
       h("span", { className: "v-lead" }, [icon(service.custom === true ? "plus" : "wave", 18)]),
       h("div", { className: "v-row-text" }, [h("span", { className: "field-label", text: service.label }), h("span", { className: "hint", text: about(s, service) })]),
-      form === null ? act : null,
+      ...(form === null ? [connected ? change : null, act] : []),
     ]),
     form === null ? null : connectForm(s, service, form),
   ]);

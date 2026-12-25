@@ -17,6 +17,7 @@ export interface VoicePage {
 export interface ServicesDeps {
   api: SettingsApiDeps;
   onChange(): void;
+  onVoices(): void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 }
@@ -53,7 +54,7 @@ export function createServices(deps: ServicesDeps): ServicesStore {
     pages.set(service, reply.reachable
       ? { rows: [...(cursor === undefined ? [] : before.rows), ...reply.voices], next: reply.next, loading: false }
       : { rows: before.rows, loading: false, problem: reply.reason });
-    deps.onChange();
+    deps.onVoices();
   }
 
   const loadAll = (services: readonly string[]): void => {
@@ -91,7 +92,7 @@ export function createServices(deps: ServicesDeps): ServicesStore {
       const page = pages.get(service);
       if (page?.next === undefined || page.loading) return;
       background(load(service, page.next), "settings/voice/services-store");
-      deps.onChange();
+      deps.onVoices();
     },
     voices: (service) => pages.get(service) ?? EMPTY,
     destroy() {

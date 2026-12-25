@@ -101,15 +101,15 @@ const twoVoices = oneVoice.map((m) => (m.id !== "pokka" ? m : {
 
 test("a choice of voice shows only for a model with several voices, and saves that model's voice alone", async () => {
   const one = await openVoice({ states: ready, models: oneVoice });
-  expect(one.main().querySelectorAll(".v-speaker").length).toBe(0);
+  expect(one.main().querySelectorAll('[name^="menu speaker"]').length).toBe(0);
   for (const mode of ["easy", "manual"] as const) {
     const p = await openVoice({ voice: { mode, speakers: { other: "x" } }, states: ready, models: twoVoices });
     const where = mode === "easy" ? "easy" : "en";
-    expect(p.main().querySelectorAll(".v-speaker")).toHaveLength(1);
+    expect(p.main().querySelectorAll('[name^="menu speaker"]')).toHaveLength(1);
     expect(p.named(`menu speaker ${where} pokka`).textContent).toBe("Voice one");
     await p.click(`menu speaker ${where} pokka`);
     expect(picks(p)).toEqual(["one", "two"]);
-    expect(p.main().querySelector('[data-pick="two"]')?.textContent).toBe("Voice twoUkrainian");
+    expect(p.pickRow("two").querySelector(".dd-text")?.textContent).toBe("Voice twoUkrainian");
     await p.click("pick two");
     await p.c.flush();
     expect(p.voice()).toMatchObject({ mode, speakers: { other: "x", "pokka": "two" } });
@@ -213,12 +213,12 @@ test("the voices of the row's language come first, then of the other languages i
   const shown = picks(p);
   expect(shown).toHaveLength(many.voices!.length);
   expect(shown.slice(0, 3)).toEqual(["pl", "uk", "en-us-f"]);
-  expect(p.main().querySelector('[data-note="next-conversation"]')?.textContent).toBe("One voice for Polish and Ukrainian. You will hear a new voice from the next conversation.");
+  expect(p.openList()?.querySelector(".dd-foot")?.textContent).toBe("One voice for Polish and Ukrainian. You will hear a new voice from the next conversation.");
   await p.click("pick pl");
   await p.c.flush();
   expect(p.voice().speakers).toEqual({ [many.id]: "pl" });
   await p.click("menu speak pl");
-  expect(p.main().querySelector(".v-item-mark")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
+  expect(p.openList()?.querySelector(".dd-aside")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
 });
 
 test("a credit shared by every voice of a model is said once, under the model's name", async () => {
@@ -233,10 +233,10 @@ test("a credit shared by every voice of a model is said once, under the model's 
 test("opening the reply language closes a voice menu and stays marked as open; news about downloads leaves it open", async () => {
   const p = await openVoice({ voice: { mode: "easy" }, states: { pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } } });
   await p.click("menu speaker easy pokka");
-  expect(p.host.querySelector("[data-popover]")).not.toBeNull();
+  expect(picks(p)).not.toEqual([]);
   const reply = listOn(p.main(), "replyLanguage");
   reply.open();
-  expect(p.host.querySelector("[data-popover]")).toBeNull();
+  expect(picks(p)).toEqual([]);
   expect(p.named("menu speaker easy pokka").getAttribute("aria-expanded")).toBe("false");
   expect(reply.isOpen()).toBe(true);
   p.set({ pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 1200e6 } });

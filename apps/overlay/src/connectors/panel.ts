@@ -126,9 +126,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   root.append(head, status, summary, list, addArea);
   el.appendChild(root);
 
+  let isAway = false;
+  let relistFailed = false;
   const say = (text: string, kind: "info" | "error" = "info") => {
+    isAway = false;
     status.textContent = text;
     status.dataset.kind = kind;
+  };
+
+  const sayAway = (text: string) => {
+    say(text, "error");
+    isAway = true;
   };
 
   const focus = keepFocus(list, addBtn);
@@ -137,7 +145,6 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let rowSeq = 0;
   let saving = 0;
   let unsaved = false;
-  let unreachable = "";
   let saves: Promise<void> = Promise.resolve();
   const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
   async function reload(keepRows = false): Promise<boolean> {
@@ -149,7 +156,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
     if (r.kind !== "ok" && keepRows) {
       if (destroyed) return false;
-      if (status.dataset.kind !== "error") say(unreachable = describeFailure(r), "error");
+      if (status.dataset.kind !== "error") sayAway(describeFailure(r));
+      relistFailed = true;
       afterRender();
       return false;
     }
@@ -157,11 +165,11 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       list.replaceChildren();
       shown = [];
       summary.textContent = "";
-      say(describeFailure(r), "error");
+      sayAway(describeFailure(r));
       return false;
     }
-    if (unreachable !== "" && status.textContent === unreachable) say("");
-    unreachable = "";
+    if (isAway) say("");
+    relistFailed = false;
     renderList(r.data);
     if (catalogOpen) await reloadCatalog();
     return true;
@@ -246,7 +254,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     summary.textContent = summarize(connectors);
     cancelSettle?.();
     cancelSettle = undefined;
-    const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
+    const pending = relistFailed || connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
     if (pending && settleCount < MAX_SETTLE_RELISTS) {
       settleCount++;
       cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(true), "connectors/panel"); });

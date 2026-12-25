@@ -173,9 +173,9 @@ test("a press below the list that closes it lands before the held news moves the
 });
 
 for (const [next, act] of [
-  ["the next click", (page: EventTarget) => page.dispatchEvent(new window.Event("pointerdown", { bubbles: true }) as unknown as Event)],
+  ["the next click", (page: EventTarget) => ["pointerdown", "pointerup"].forEach((type) => page.dispatchEvent(new window.Event(type, { bubbles: true }) as unknown as Event))],
   ["the pointer moving with no button down", (page: EventTarget) => page.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, buttons: 0 }) as unknown as Event)],
-  ["a key", (page: EventTarget) => page.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Shift" }) as unknown as Event)],
+  ["a key", (page: EventTarget) => page.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true, key: "Shift" }) as unknown as Event)],
 ] as const) {
   test(`held news whose press never ended is drawn with ${next}`, async () => {
     const s = await open([connector("notes", "ask")]);
@@ -190,18 +190,19 @@ for (const [next, act] of [
   });
 }
 
-test("the pointer moving with the button still down keeps the held news waiting", async () => {
+test("held news waits while the button is still down, also in the press after one that never ended", async () => {
   const s = await open([connector("notes", "ask")]);
   s.list("notes").open();
   s.engine.connectors = [connector("notes", "off")];
   await s.panel.refresh();
   document.body.dispatchEvent(new window.Event("pointerdown", { bubbles: true }) as unknown as Event);
   document.body.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, buttons: 1 }) as unknown as Event);
+  document.body.dispatchEvent(new window.Event("pointerdown", { bubbles: true }) as unknown as Event);
   await afterClick();
   expect(s.list("notes").trigger.value).toBe("ask");
 });
 
-test("a scheduled re-list that fails keeps the rows, says so, and tries again until the engine is back", async () => {
+test("a scheduled re-list that fails keeps the rows, says so, and is tried again", async () => {
   const relists: (() => void)[] = [];
   const connecting: ConnectorView = { ...connector("notes", "ask"), status: "connecting" };
   let away = false;
@@ -237,4 +238,44 @@ test("why a permission was refused stays on screen when the list cannot be read 
   await until(() => asked > 0 && !s.list("notes").trigger.disabled);
   await afterClick();
   expect([s.list("notes").trigger.value, s.el.querySelector(".cx-status")?.textContent]).toEqual(["ask", "not saved"]);
+});
+
+test("a save that failed while the engine was away says so after it is back, and the row shows what is stored", async () => {
+  const relists: (() => void)[] = [];
+  const answers: (() => void)[] = [];
+  let away = false;
+  let policy: Policy = "ask";
+  const s = await open([{ ...connector("notes", "ask"), status: "connecting" }], {
+    scheduleSettle: (relist) => { relists.push(relist); return () => undefined; },
+    list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [{ ...connector("notes", policy), status: policy === "ask" ? "connecting" : "ready" }] }))),
+    patch: () => new Promise((_, lost) => answers.push(() => lost(new TypeError("away")))),
+  });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  away = true;
+  relists.at(-1)?.();
+  await until(() => status() !== "");
+  s.list("notes").pick("Off");
+  await until(() => answers.length === 1);
+  away = false;
+  policy = "off";
+  answers[0]?.();
+  await until(() => !s.list("notes").trigger.disabled && s.list("notes").trigger.value === "off");
+  expect(status()).toContain("unreachable");
+});
+
+test("when a save got no answer and the list cannot be read, the list is read again though nothing is connecting", async () => {
+  const relists: (() => void)[] = [];
+  let away = false;
+  let policy: Policy = "ask";
+  const s = await open([connector("notes", "ask")], {
+    scheduleSettle: (relist) => { relists.push(relist); return () => undefined; },
+    list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connector("notes", policy)] }))),
+    patch: () => { away = true; policy = "off"; return Promise.reject(new TypeError("away")); },
+  });
+  s.list("notes").pick("Off");
+  await until(() => relists.length === 1);
+  away = false;
+  relists[0]?.();
+  await until(() => s.list("notes").trigger.value === "off");
+  expect(relists.length).toBe(1);
 });

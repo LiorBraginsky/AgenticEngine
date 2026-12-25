@@ -5,6 +5,7 @@ import { normalizeFactText } from "./normalize-fact-text.js";
 import { applyFactOp } from "./apply-fact-op.js";
 import { parsePeriod } from "./calendar.js";
 import { searchPeriod, type DatedSources } from "./dated-search.js";
+import { REDACTION_MARKER } from "./schema.js";
 import { capped } from "./action-records.js";
 import { localDate } from "./local-day.js";
 
@@ -129,7 +130,7 @@ export class MemoryActionPort {
 
   private forgetInTransaction(ctx: MemoryActionTurnContext, input: MemoryForgetInput): MemoryActionResult {
     if (ctx.actionsUsed >= MEMORY_ACTIONS_MAX_PER_TURN) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "cap_exceeded",
         message: "Memory action limit reached for this turn.",
@@ -139,7 +140,7 @@ export class MemoryActionPort {
 
     const factId = ctx.ordinalMap.get(input.ordinal);
     if (factId === undefined) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "not_in_view",
         message: "That fact isn't in this turn's view — I can't target it here. Use the Memory window.",
@@ -148,7 +149,7 @@ export class MemoryActionPort {
 
     const row = this.store.readFactById(factId);
     if (row === null) {
-      return this.audit(ctx, "forget", input.expected_text, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact no longer exists — it may already have been changed or removed.",
@@ -156,7 +157,7 @@ export class MemoryActionPort {
     }
 
     if (normalizeExpectedText(input.expected_text) !== normalizeFactText(row.fact)) {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact has changed since I last saw it — I won't forget it based on stale text.",
@@ -164,35 +165,24 @@ export class MemoryActionPort {
     }
 
     if (row.authored_by === "human") {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "refused_human_fact",
         message: "That's a fact you pinned — only you can remove it, via the Memory window.",
       });
     }
 
-    const canonical = this.store.readCanonicalForFact(factId);
-
     this.gate.forgetFactById(factId, { actor: "agent", authored_by: "machine" }, input.reason);
 
     if (this.store.readFactById(factId) !== null) {
-      return this.audit(ctx, "forget", row.fact, {
+      return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
         message: "That fact couldn't be forgotten — it may have changed.",
       });
     }
 
-    this.store.recordForgottenFact({
-      raw_text: row.fact,
-      canonical,
-      provenance: row.provenance,
-      actor: "agent",
-      authored_by: "machine",
-      reason: input.reason,
-    });
-
-    return this.audit(ctx, "forget", row.fact, {
+    return this.audit(ctx, "forget", "", {
       ok: true,
       action: "forget",
       factId,
@@ -370,7 +360,7 @@ export class MemoryActionPort {
       thread_id: ctx.threadId,
       action,
       outcome: result.ok ? "applied" : `refused-${result.code}`,
-      fact_text: factText,
+      fact_text: action === "forget" && result.ok ? REDACTION_MARKER : factText,
       actor: "agent",
     });
     return result;

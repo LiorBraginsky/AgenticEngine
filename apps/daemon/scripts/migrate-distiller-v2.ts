@@ -1,11 +1,5 @@
 import { resolveDataDir } from "@agentic/kernel";
-import { MemoryStore, normalizeFactText } from "../domains/memory/index.js";
-
-export interface ResurrectionRow {
-  normalized_text: string;
-  raw_text: string;
-  provenance: string | null;
-}
+import { MemoryStore } from "../domains/memory/index.js";
 
 export interface MigrationReport {
   columnAdded: boolean;
@@ -17,7 +11,7 @@ export interface MigrationReport {
   factFtsAfter: number;
   countEquality: boolean;
   orphanTopics: number;
-  resurrectionRisk: ResurrectionRow[];
+  forgottenKept: number;
 }
 
 export function runMigration(store: MemoryStore, opts: { quiet?: boolean } = {}): MigrationReport {
@@ -46,15 +40,8 @@ export function runMigration(store: MemoryStore, opts: { quiet?: boolean } = {})
   const countEquality = factFtsAfter === distilledFactsAfter;
   log(`COUNT(fact_fts)=${factFtsAfter} === COUNT(distilled_facts)=${distilledFactsAfter}: ${countEquality}; orphan fact_topics: ${orphanTopics}`);
 
-  const forgotten = store.readForgottenFacts();
-  const resurrectionRisk: ResurrectionRow[] = forgotten.filter((f) => {
-    const hits = store.fetchCandidates(f.normalized_text);
-    return !hits.some((c) => normalizeFactText(c.fact) === f.normalized_text);
-  });
-  log(`forgotten_facts checked: ${forgotten.length}; with no surviving live match: ${resurrectionRisk.length}`);
-  for (const r of resurrectionRisk) {
-    log(`  resurrection-risk (none resurrected under wipe-forward): "${r.raw_text}"`);
-  }
+  const forgottenKept = store.forgottenCount();
+  log(`fingerprints of forgotten facts kept: ${forgottenKept}`);
 
   return {
     columnAdded,
@@ -66,7 +53,7 @@ export function runMigration(store: MemoryStore, opts: { quiet?: boolean } = {})
     factFtsAfter,
     countEquality,
     orphanTopics,
-    resurrectionRisk,
+    forgottenKept,
   };
 }
 

@@ -117,7 +117,7 @@ export function startDaemon(
   });
   const ruleBook = new RuleBook({
     dataDir,
-    onRemoved: (text) => store.recordForgottenFact({ raw_text: text, canonical: null, provenance: "rules", actor: "user", authored_by: "human" }),
+    onRemoved: (text) => store.recordForgottenFact(text),
   });
   const ruleTool = new RuleTool(ruleBook);
   const outsideText = new OutsideText();

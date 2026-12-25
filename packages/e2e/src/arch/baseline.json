@@ -134,8 +134,7 @@
   },
   "R5": {
     "apps/daemon/domains/connectors/manager.ts": 727,
-    "apps/daemon/domains/memory/store.ts": 1084,
-    "apps/daemon/domains/voice/turn-taker.ts": 636
+    "apps/daemon/domains/memory/store.ts": 1084
   },
   "R6": {
     "outside": [],

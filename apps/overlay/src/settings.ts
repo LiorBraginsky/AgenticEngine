@@ -228,7 +228,7 @@ async function main(): Promise<void> {
     background(who?.refresh(), "settings");
     background(installed?.refresh(), "settings");
     background(tasksMode?.refresh(), "settings");
-      background(rules?.refresh(), "settings");
+    background(rules?.refresh(), "settings");
     refreshUsage();
   });
 }

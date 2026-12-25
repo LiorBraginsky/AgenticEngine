@@ -849,7 +849,7 @@ test("a tool given up is waited for again after a new answer of the model, and a
   expect(total(t.naps)).toBe(2 * waited);
 });
 
-test("a Mac that slept for hours cuts the request; after it wakes the task goes on from the same place", async () => {
+test("a request that failed and a clock that jumped by hours: the task goes on from the same place", async () => {
   const NIGHT_MS = 8 * 3_600_000;
   let clock = 1_800_000_000_000;
   let naps = 0;

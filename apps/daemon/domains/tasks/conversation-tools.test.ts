@@ -120,6 +120,7 @@ interface Answer {
   waits_for?: Record<string, string>;
   steps?: { n: number; asked?: string; did?: string; with?: string; got?: string; said?: string; denied?: string; state?: string; full_length?: number }[];
   step?: Record<string, unknown>;
+  others_with_this_title?: string[];
   earlier_steps?: number;
   later_steps?: number;
   files_no_longer_there?: string[];
@@ -275,7 +276,7 @@ test("task_read gives the result as outside text and says when it is only the be
   const read = await use("task_read", { task: "Compare apps" });
   expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
   expect(read.note).toContain("Only the beginning");
-  expect(["task_start", "task_message", "task_stop", "task_read", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+  expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
 });
 
 test("an unknown task gets the list of recent ones", async () => {
@@ -491,6 +492,31 @@ test("a task older than hundreds of others can still be read by the id the searc
   expect([task, (await use("task_read", { task })).result, (await use("task_read", { task: "OLDEST" })).ok]).toStrictEqual([oldest.slice(0, 8), "Here it is.", true]);
 });
 
+test("words found only in another state are shown from there", async () => {
+  const zebra = madeTask("Zebra report", "x", "y");
+  db.query("UPDATE tasks SET status = 'stopped' WHERE id = ?").run(zebra);
+  madeTask("Weather", "x", "Sunny.");
+  for (const state of ["done", "failed"]) {
+    const found = await use("task_find", { query: "zebra", state });
+    expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Zebra report"], expect.stringContaining("other states have them")]);
+  }
+});
+
+test("the best match comes first and the rest by pages", async () => {
+  madeTask("Zebra and giraffe", "x", "y");
+  for (let i = 0; i < 11; i++) madeTask(`Zebra ${i}`, "x", "y");
+  const first = await use("task_find", { query: "zebra giraffe" });
+  expect([first.tasks![0]!.title, first.found, first.next_skip]).toStrictEqual(["Zebra and giraffe", 12, 10]);
+  expect((await use("task_find", { query: "zebra giraffe", skip: 10 })).tasks!.map((t) => t.title)).toStrictEqual(["Zebra 1", "Zebra 0"]);
+});
+
+test("task_read by a shared title names the others", async () => {
+  const older = madeTask("Dup", "x", "old");
+  madeTask("Dup", "x", "new");
+  const read = await use("task_read", { task: "dup" });
+  expect([read.result, read.others_with_this_title]).toStrictEqual(["new", [older.slice(0, 8)]]);
+});
+
 test("a number that is not one is named, and the task is not called missing", async () => {
   const id = madeTask("T", "x", "y");
   const reply = await use("task_read", { task: id, from_step: -1 });
@@ -521,6 +547,7 @@ test("words are found whatever way their letters are stored", async () => {
   madeTask("रिपोर्ट", "x", "y");
   madeTask("र ट", "x", "y");
   expect((await use("task_find", { query: "йогурт".normalize("NFC") })).found).toBe(1);
+  expect((await use("task_read", { task: "йогурт".normalize("NFC") })).ok).toBe(true);
   expect((await use("task_find", { query: "रिपोर्ट" })).found).toBe(1);
 });
 

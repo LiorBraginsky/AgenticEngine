@@ -9,6 +9,7 @@ import { stillThere, writtenPaths, type FileStep } from "./written-file.js";
 const FOUND_MAX = 10;
 const FILES_MAX = 10;
 const STEPS_MAX = 15;
+const OTHER_STATES = "Nothing in this state has these words. These tasks in other states have them.";
 const ASK_CHARS_MAX = 1000;
 const PART_CHARS_MAX = 8000;
 
@@ -30,7 +31,7 @@ export interface ReadFrom {
 }
 
 const at = (ms: number): string => new Date(ms).toString();
-const comparable = (text: string): string => text.normalize("NFC").toLowerCase();
+export const comparable = (text: string): string => text.normalize("NFC").toLowerCase();
 const wordsOf = (text: string): string[] => [...new Set(comparable(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== ""))];
 
 function waitsFor(ask: TaskAsk): Record<string, unknown> {
@@ -82,7 +83,7 @@ function textOf(step: Pick<TaskStep, "kind" | "input" | "output">): string {
 }
 
 function partOf(text: string, start: number, what: string): { text: string; note?: string } {
-  const shown = text.slice(start, start + PART_CHARS_MAX).toWellFormed();
+  const shown = text.slice(start, start + PART_CHARS_MAX).replace(/[\uD800-\uDBFF]$/, "");
   const end = start + shown.length;
   if (start > 0 && shown === "") return { text: "", note: `${what} has only ${text.length} characters.` };
   if (end >= text.length) return { text: visibleText(shown) };
@@ -95,13 +96,13 @@ const TEXT_FIELDS: Record<TaskStep["kind"], { field: string; max: number }> = {
   tool: { field: "got", max: LINE_CHARS_MAX },
 };
 
-function didOf(step: TaskStep): Record<string, unknown> {
+function didOf(step: TaskStep, max = LINE_CHARS_MAX): Record<string, unknown> {
   const { path, url, query, argv } = readCall(Targets, step) ?? {};
   const target = path ?? url ?? argv?.join(" ") ?? query;
   return {
     n: step.n,
     ...(step.kind === "tool" ? { did: step.name } : {}),
-    ...(step.kind !== "tool" || target === undefined ? {} : { with: visibleText(cut(target, LINE_CHARS_MAX)) }),
+    ...(step.kind !== "tool" || target === undefined ? {} : { with: visibleText(cut(target, max)) }),
     ...(step.status === "done" ? {} : { state: step.status }),
     ...(step.answer === "deny" ? { denied: "the user did not allow it" } : {}),
   };
@@ -115,7 +116,7 @@ function stepOf(step: TaskStep): Record<string, unknown> {
 
 function wholeStep(step: TaskStep, start: number): Record<string, unknown> {
   const { text, note } = partOf(textOf(step), start, "This step");
-  return { step: { ...didOf(step), [TEXT_FIELDS[step.kind].field]: text }, ...(note === undefined ? {} : { note }) };
+  return { step: { ...didOf(step, PART_CHARS_MAX), [TEXT_FIELDS[step.kind].field]: text }, note: [note, "Read without from_step for the result and the files."].flatMap((n) => n ?? []).join(" ") };
 }
 
 export class TaskLookUp {
@@ -125,17 +126,19 @@ export class TaskLookUp {
     const { store, home } = this.deps;
     const words = wordsOf(query ?? "");
     const states = state === undefined ? TASK_STATUSES : [state];
-    const matched = words.length === 0 ? undefined : this.matching(store.tasks(states, -1), words);
-    const found = matched?.length ?? store.count(states);
-    const shownStates = found === 0 && store.count(states) === 0 ? TASK_STATUSES : states;
-    const total = found === 0 ? store.count(shownStates) : found;
-    const page = found > 0 && matched !== undefined ? matched.slice(skip, skip + FOUND_MAX) : store.tasks(shownStates, FOUND_MAX, skip);
+    const everywhere = words.length === 0 ? undefined : this.matching(store.tasks(TASK_STATUSES, -1), words);
+    const asked = everywhere?.filter((t) => states.includes(t.status));
+    const found = asked?.length ?? store.count(states);
+    const matches = asked?.length === 0 ? everywhere : asked;
+    const listed = matches === undefined || matches.length === 0 ? (store.count(states) > 0 ? states : TASK_STATUSES) : undefined;
+    const total = listed === undefined ? matches!.length : store.count(listed);
+    const page = listed === undefined ? matches!.slice(skip, skip + FOUND_MAX) : store.tasks(listed, FOUND_MAX, skip);
     const made = store.madeBy(page.map((t) => t.id));
     const left = total - skip - page.length;
     return {
       ok: true,
       found,
-      ...(found === 0 && total > 0 ? { note: `Nothing ${shownStates === states ? "has these words" : "is in this state"}. These are the newest of all ${total}: look through them, or ask in another way.` } : {}),
+      ...(found === 0 && total > 0 ? { note: listed === undefined ? OTHER_STATES : `Nothing ${everywhere === undefined ? "is in this state" : "has these words"}. These are the newest of ${total}: look through them, or ask in another way.` } : {}),
       tasks: page.map((t) => {
         const row = this.deps.row(t);
         return {

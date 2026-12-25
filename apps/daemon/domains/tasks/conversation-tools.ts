@@ -4,7 +4,7 @@ import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
 import { addressesIn } from "./addresses.js";
 import { visibleText } from "./card.js";
-import type { TaskLookUp } from "./look-up.js";
+import { comparable, type TaskLookUp } from "./look-up.js";
 import type { TaskRunner } from "./runner.js";
 import type { Task, TaskStore } from "./store.js";
 
@@ -227,13 +227,13 @@ export class ConversationTools implements EngineToolPort {
 
   private read(input: unknown): EngineToolResult {
     const named = TaskInput.safeParse(input);
-    const task = named.success ? this.find(named.data.task)[0] : undefined;
+    const [task, ...others] = named.success ? this.find(named.data.task) : [];
     if (task === undefined) return this.unknown();
     const asked = ReadInput.safeParse(input);
     if (!asked.success) return fail("Give `from_step` and `from_character` as whole numbers from 0, or leave them out.");
     return {
       untrusted: true,
-      ...reply({ ok: true, ...this.brief(task), ...this.deps.lookUp.details(task, { step: asked.data.from_step, character: asked.data.from_character }) }, "Looked at a task"),
+      ...reply({ ok: true, ...this.brief(task), ...(others.length === 0 ? {} : { others_with_this_title: others.slice(0, RECENT_MAX).map(shortId) }), ...this.deps.lookUp.details(task, { step: asked.data.from_step, character: asked.data.from_character }) }, "Looked at a task"),
     };
   }
 
@@ -258,8 +258,9 @@ export class ConversationTools implements EngineToolPort {
     if (exact !== undefined) return [exact];
     const names = this.deps.store.names();
     const byId = name.length >= SHORT_ID ? names.filter((t) => t.id.startsWith(name.toLowerCase())) : [];
-    const title = name.toLowerCase();
-    const found = byId.length === 1 ? byId : names.filter((t) => t.title.toLowerCase() === title);
+    const titleOf = (text: string): string => comparable(visibleText(text)).trim();
+    const title = titleOf(name);
+    const found = byId.length === 1 ? byId : names.filter((t) => titleOf(t.title) === title);
     return found.flatMap((t) => this.deps.store.task(t.id) ?? []);
   }
 

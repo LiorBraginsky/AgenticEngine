@@ -182,6 +182,14 @@ test("All voice models credits the voices that ask for it", async () => {
   expect(p.library().querySelector(".v-credits")?.textContent).toBe("Voice one: Read by a volunteer (CC0)");
 });
 
+test("All voice models credits the authors of a listening model that asks for it", async () => {
+  const p = await openVoice();
+  await p.pick("voice-library", "stt");
+  const credits = p.library().querySelector(".v-credits")?.textContent;
+  expect(p.library().textContent).toContain("Model credits");
+  for (const author of ["NVIDIA", "Moondream", "Yuri Ihnatov", "CC-BY-4.0"]) expect(credits).toContain(author);
+});
+
 test("a voice can be heard before its model is downloaded", async () => {
   const p = await openVoice();
   await p.click("menu speaker easy kokoro-en");

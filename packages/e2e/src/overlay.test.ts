@@ -159,19 +159,17 @@ describe("settings: keyboard shortcuts", () => {
 });
 
 describe("onboarding: languages and their voice models", () => {
-  test("English is the first row; an added language and a changed model are saved on Continue; replies stay unlocked", async () => {
+  test("the step asks only for languages; an added one is saved on Continue with its own voice; replies stay unlocked", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     await widget.locator(".ob-next").click();
     await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
-    await widget.locator(".ob-choose").click();
-    await widget.locator('.ob-vrow[data-row="en"] .ob-vmodel').getByText("Kokoro (English)").waitFor();
+    await widget.locator('.ob-row[data-language="en"]').waitFor();
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-change').click();
-    await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="parakeet-tdt-0.6b-v3"]').click();
+    await widget.locator('.ob-row[data-language="uk"]').waitFor();
     await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("Who should do my thinking?").waitFor();
@@ -183,9 +181,9 @@ describe("onboarding: languages and their voice models", () => {
     expect(await widget.locator('.ob-prov[aria-checked="true"]').count()).toBe(0);
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
-    const voice = await waitFor("the chosen models saved by main", () => {
+    const voice = await waitFor("the chosen languages saved by main", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
-      return v?.stt === "parakeet-tdt-0.6b-v3" ? v : undefined;
+      return v?.tts?.languages?.["uk"] !== undefined ? v : undefined;
     });
     expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");
@@ -273,39 +271,40 @@ describe("onboarding: main way (ONB-04)", () => {
     expect(main.isClosed()).toBe(false);
   }, T);
 
-  test("Talk: Continue waits for the voice models; a row's Download gets them; then voice is on with the mic still closed", async () => {
+  test("Talk: Continue is open and starts the download, voice is on with the mic still closed; Start waits on the last step and opens by itself", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     const have = new Set<string>();
-    let served = 0;
-    await widget.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
+    const asked: string[] = [];
+    await e.context.route((u) => u.pathname.startsWith("/settings/voice-models"), async (route) => {
       if (route.request().method() === "OPTIONS") return route.fallback();
-      if (route.request().method() === "POST") have.add((route.request().postDataJSON() as { model: string }).model);
+      if (route.request().method() === "POST") asked.push((route.request().postDataJSON() as { model: string }).model);
       const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" });
       const view = (await res.json()) as { states: Record<string, { state: string }> };
       const states = Object.fromEntries(Object.entries(view.states).map(([id, s]) => [id, s.state === "builtin" ? s : have.has(id) ? { state: "installed", bytes: 1 } : { state: "missing", bytes: 0 }]));
-      served += 1;
       return route.fulfill({ response: res, json: { ...view, canDownload: true, states } });
     });
     await widget.locator(".ob-next").click();
     await widget.locator('.ob-mode[data-usage="voice"]').click();
     await widget.locator(".ob-next").click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').waitFor();
-    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
-    await e.shot(widget, "onboarding-talk-waits");
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-dl').click();
-    await widget.locator('.ob-vrow[data-row="stt"] .ob-vstate[data-state="installed"]').waitFor();
-    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
-    await widget.locator('.ob-vrow[data-row="en"] .ob-dl').click();
-    await widget.locator(".ob-next:enabled").waitFor();
-    expect(served).toBeGreaterThan(2);
-    expect([...have].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
-    await e.shot(widget, "onboarding-talk-ready");
+    await widget.getByText("I set up the voice myself").waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(false);
+    expect(asked).toEqual([]);
     await widget.locator(".ob-next").click();
+    await waitFor("every needed part asked for", () => (new Set(asked).size === 4 ? true : undefined));
+    expect([...new Set(asked)].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
     await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
     expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
     expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+    while ((await widget.locator(".ob-status").count()) === 0) await widget.locator(".ob-next").click();
+    await widget.locator(".ob-get").first().waitFor();
+    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
+    await e.shot(widget, "onboarding-talk-waits");
+    for (const id of asked) have.add(id);
+    await widget.locator(".ob-next:enabled").waitFor();
+    expect(await widget.locator(".ob-type").isVisible()).toBe(false);
+    await e.shot(widget, "onboarding-talk-ready");
   }, T);
 
   test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
@@ -917,12 +916,12 @@ describe("speak first, with permission (ADR-0022)", () => {
     await main.locator(".rt-panel").waitFor();
   }, T);
 
-  test("a trigger's card reaches the widget from the real daemon; Never for this is saved", async () => {
+  test("a trigger's card reaches the widget from the real daemon; Never speak for this is saved", async () => {
     const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
     const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
       method: "POST",
       headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
+      body: JSON.stringify({ trigger: { kind: "ritual", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
     });
     expect(res.status).toBe(202);
     await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
@@ -934,18 +933,18 @@ describe("speak first, with permission (ADR-0022)", () => {
     const order = e.calls.map((c) => (c.cmd === "plugin:window|show" && c.args["label"] === "widget" ? "show" : c.args["event"] === "show-proactive" ? "card" : "")).filter((x) => x !== "");
     expect(order.slice(0, 2)).toEqual(["show", "card"]);
     expect(await card.locator(".proactive-text").innerText()).toBe("You asked me to remind you to call the bank.");
-    expect(await card.locator(".proactive-kind").innerText()).toBe("Reminder · Call the bank");
+    expect(await card.locator(".proactive-kind").innerText()).toBe("Ritual · Call the bank");
     await card.getByRole("button", { name: "Say it" }).waitFor();
     await card.getByRole("button", { name: "Why?" }).click();
     expect(await card.locator(".proactive-why").innerText()).toContain("ask each time");
     await e.shot(widget, "speak-first-card");
-    await card.getByRole("button", { name: "Never for this" }).click();
+    await card.getByRole("button", { name: "Never speak for this" }).click();
     await waitFor("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
-    await waitFor("Never for this saved", () => {
+    await waitFor("Never speak for this saved", () => {
       const p = settingsJson(e)["proactivity"] as { silenced?: unknown[] } | undefined;
       return p?.silenced?.length === 1 ? true : undefined;
     });
-    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
+    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "ritual:c-1", label: "Call the bank", why: "never" }]);
   }, T);
 
   test("a card waits while the palette is open and shows after the palette is closed", async () => {

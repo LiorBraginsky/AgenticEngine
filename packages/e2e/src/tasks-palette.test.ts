@@ -370,13 +370,15 @@ test("the card about a finished task tells its main point, with the rare actions
   state.rows = () => [row(ID, "Compare three note apps", { status: "done", endedAt: at, resultLine: "Bear is the cheapest of the three." })];
   const widget = await e.open("widget", "widget.html");
   await widget.setViewportSize({ width: 384, height: 260 });
-  await deliver(widget, "show-proactive", { token: 1, item: { id: "22222222-2222-4222-8222-000000000001", seq: 1, createdAt: new Date().toISOString(), text: "“Compare three note apps” is ready", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId: ID }, state: "card", canSay: false, why: "Speak first is off." } });
+  await deliver(widget, "show-proactive", { token: 1, item: { id: "22222222-2222-4222-8222-000000000001", seq: 1, createdAt: new Date().toISOString(), text: "“Compare three note apps” is ready", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId: ID }, state: "card", canSay: true, why: "Speak first is set to ask each time." } });
   await widget.getByText("Bear is the cheapest of the three.").waitFor();
   await widget.getByRole("button", { name: "Open file" }).waitFor();
   await e.shot(widget, "task-card-ready");
-  expect(await widget.getByText("Mute today").isVisible()).toBe(false);
+  expect(await widget.getByText("Don't speak today").isVisible()).toBe(false);
   await widget.getByRole("button", { name: "More" }).click();
-  await widget.getByText("Mute today").waitFor();
+  await widget.getByText("Don't speak today").waitFor();
+  const [card, last] = await Promise.all([widget.locator(".proactive-card").boundingBox(), widget.getByText("Never speak for tasks").boundingBox()]);
+  expect(last!.x + last!.width).toBeLessThanOrEqual(card!.x + card!.width);
   await e.shot(widget, "task-card-more");
   await widget.getByRole("button", { name: "Open file" }).click();
   await waitFor("the file asked for", () => state.sent.length > 0 || undefined);

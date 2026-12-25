@@ -28,7 +28,7 @@ test("the look step shows the orb at the size that draws the current one", () =>
   handle.destroy();
 });
 
-test("both onboarding orbs change state gently, and the voice fades in and back to silence", () => {
+test("every onboarding orb changes state gently, and the voice fades in and back to silence", () => {
   const made: { opts: AvatarOptions; levels: number[] }[] = [];
   const mountAvatar: MountAvatar = (_canvas, opts = {}) => {
     const levels: number[] = [];
@@ -42,8 +42,8 @@ test("both onboarding orbs change state gently, and the voice fades in and back 
   document.body.appendChild(host);
   const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, presenceDeps: { mountAvatar } }, { onDone: () => {} });
   for (let i = 0; i < 3; i++) next(host);
-  expect(made.map(({ opts }) => opts.gentle)).toEqual([true, true]);
-  const { levels } = made[1]!;
+  expect(made.map(({ opts }) => opts.gentle)).toEqual([true, true, true]);
+  const { levels } = made[2]!;
   jest.advanceTimersByTime(2_000);
   expect(Math.max(...levels)).toBe(0);
   jest.advanceTimersByTime(60);

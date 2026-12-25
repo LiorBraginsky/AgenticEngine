@@ -85,10 +85,10 @@ test("Automatic listens: the fine-tune for one language appears only once that l
   const voice = { mode: "manual" as const, stt: "parakeet-tdt-0.6b-v3" };
   const p = await openVoice({ voice });
   await p.click("menu listen auto");
-  expect(picks(p)).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3", "all-models"]);
+  expect(picks(p)).toEqual(["whisper-large-v3-turbo", "engine-parakeet", "parakeet-tdt-0.6b-v3", "all-models"]);
   const added = await openVoice({ voice: { ...voice, tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } } });
   await added.click("menu listen auto");
-  expect(picks(added)).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3", "all-models"]);
+  expect(picks(added)).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "engine-parakeet", "parakeet-tdt-0.6b-v3", "all-models"]);
   expect(tile(added, "listen auto")).toContain("Parakeet");
   await added.click("menu listen uk");
   expect(recommended(added)).toHaveLength(1);

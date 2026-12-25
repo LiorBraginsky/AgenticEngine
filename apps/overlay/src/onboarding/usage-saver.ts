@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { noteEvent } from "../lifecycle/note-event.js";
-import { loadSettings, requestVoiceDownload, type createSerial, type SettingsApiDeps } from "../settings/api.js";
-import { choiceDownloads } from "./language.js";
+import { loadSettings, requestVoiceDownload, stopVoiceModel, type createSerial, type SettingsApiDeps } from "../settings/api.js";
+import { fetchChosen } from "./voice-choice.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./usage.js";
+import { answerShortcutChecks } from "./shortcut-check.js";
 import { background } from "../lifecycle/background.js";
 
 const warnNotSaved = (): void => {
@@ -27,7 +28,11 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
           background((async () => {
             const now = await loadSettings(api);
             if (now.kind !== "ok") return;
-            for (const m of choiceDownloads(now.view.settings, voice)) await requestVoiceDownload(api, m);
+            await fetchChosen(now.view.settings.voice, voice, {
+              download: (m) => requestVoiceDownload(api, m),
+              stop: async (m) => ["ok", "refused"].includes((await stopVoiceModel(api, m)).kind),
+              current: () => generation === latest,
+            });
           })(), "onboarding/usage-saver");
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -38,5 +43,6 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
       () => { if (generation === latest) warnNotSaved(); },
     );
   }), "onboarding/usage-saver");
+  answerShortcutChecks(() => stored.then(() => invoke("apply_hotkeys")));
   return () => stored;
 }

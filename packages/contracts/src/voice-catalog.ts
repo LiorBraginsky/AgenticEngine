@@ -26,6 +26,7 @@ export interface VoiceModel {
   fineTune?: boolean;
   sizeMb: number;
   license: string;
+  credit?: string;
   isDefault: boolean;
   note?: string;
   source?: HfSource;
@@ -44,6 +45,7 @@ export interface BuiltInVoice {
 
 export interface HfSource {
   repo: string;
+  revision?: string;
   include?: readonly string[];
 }
 
@@ -124,6 +126,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["uk", "en", "ru"],
     sizeMb: 2510,
     license: "CC-BY-4.0",
+    credit: "Ukrainian fine-tune by Yuri Ihnatov of Parakeet TDT 0.6B v3 by NVIDIA",
     isDefault: false,
     tunedFor: ["uk"],
     fineTune: true,
@@ -134,12 +137,29 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     },
   },
   {
+    id: "engine-parakeet",
+    stage: "stt",
+    label: "Engine Parakeet (9 languages)",
+    languages: ["uk", "en", "ru", "de", "es", "fr", "it", "pl", "pt"],
+    sizeMb: 1255,
+    license: "CC-BY-4.0",
+    credit: "Parakeet TDT 0.6B v3 by NVIDIA, Parakeet Ultra by Moondream and the Ukrainian fine-tune by Yuri Ihnatov, merged and trained further for Engine on YODAS-Granary by ESPnet (CC-BY-3.0)",
+    isDefault: false,
+    note: "Trained for Engine. Keeps English sentences inside another language.",
+    source: {
+      repo: "libradev/engine-parakeet",
+      revision: "0c228916894a41b4d7436f8c15f9da16f8da30a8",
+      include: ["config.json", "generation_config.json", "processor_config.json", "tokenizer*", "model.safetensors"],
+    },
+  },
+  {
     id: "parakeet-tdt-0.6b-v3",
     stage: "stt",
     label: "Parakeet TDT 0.6B v3 (multilingual)",
     languages: PARAKEET_LANGUAGES,
     sizeMb: 2510,
     license: "CC-BY-4.0",
+    credit: "NVIDIA",
     isDefault: false,
     note: "NVIDIA's multilingual model (25 languages). Answers start about 0.6 s sooner than with Whisper.",
     source: {

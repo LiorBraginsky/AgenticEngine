@@ -1,6 +1,6 @@
 import { afterEach, test, expect, jest, spyOn } from "bun:test";
 import { renderOnboarding as render, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
-import type { VoiceChoice } from "./language.js";
+import type { VoiceChoice } from "./voice-choice.js";
 import { DEFAULT_PRESENCE, type PresencePref } from "../presence/prefs.js";
 import { DEFAULT_HOTKEYS } from "../settings/types.js";
 
@@ -21,7 +21,7 @@ const click = (host: HTMLElement, sel: string): void => host.querySelector<HTMLE
 const step = (host: HTMLElement): string | null => host.querySelector(".onboarding-card")!.getAttribute("data-step");
 const ONBOARDING_STEPS = 7;
 const init = { presence: DEFAULT_PRESENCE, usage: "both" as const, hotkeys: { ...DEFAULT_HOTKEYS } };
-const voice: VoiceChoice = { languages: ["en"], voices: {} };
+const voice: VoiceChoice = { add: [], remove: [] };
 const ways = (host: HTMLElement): [string, string][] =>
   [...host.querySelectorAll<HTMLElement>(".ob-way")].map((w) => [
     w.dataset["usage"] ?? "",
@@ -381,14 +381,11 @@ test("the cards keep their text whatever is picked (no note that comes and goes)
 
 test("the last step says what Start opens and which shortcut brings the main way back", () => {
   const last = (host: HTMLElement): void => { for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next"); };
-  const hint = (host: HTMLElement): [string, string] => {
-    const p = host.querySelector<HTMLElement>(".ob-open")!;
-    return [p.dataset["usage"] ?? "", [...p.querySelectorAll(".ds-key")].map((k) => k.textContent).join("")];
-  };
+  const keys = (host: HTMLElement): string => [...host.querySelectorAll(".ob-open .ds-key")].map((k) => k.textContent).join("");
   const typeHost = makeHost();
   renderOnboarding(typeHost, init, { onDone: () => {} });
   last(typeHost);
-  expect(hint(typeHost)).toEqual(["keyboard", "⌘⇧Space"]);
+  expect(keys(typeHost)).toBe("⌘⇧Space");
   expect(typeHost.querySelector(".ob-open")!.textContent).toContain("opens my window any time. Start opens it now.");
 
   const talkHost = makeHost();
@@ -396,19 +393,17 @@ test("the last step says what Start opens and which shortcut brings the main way
   click(talkHost, ".ob-next");
   click(talkHost, '.ob-mode[data-usage="voice"]');
   for (let i = 2; i < ONBOARDING_STEPS; i++) click(talkHost, ".ob-next");
-  expect(hint(talkHost)).toEqual(["voice", "⌘⌃O"]);
-  expect(talkHost.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start begins the first one now.");
+  expect(talkHost.querySelector(".ob-band")!.textContent).toBe("Press ⌘⌃O and speakMy voice is on this Mac. Start begins our first talk now.");
 
   const again = makeHost();
   renderOnboarding(again, { ...init, usage: "voice", hotkeys: { palette: "Alt+Shift+Space", voice: "CommandOrControl+Shift+Space" } }, { onDone: () => {} });
   last(again);
-  expect(hint(again)).toEqual(["voice", "⌘⇧Space"]);
-  expect(again.querySelector(".ob-open")!.textContent).toContain("starts a talk any time. Start opens my window now.");
+  expect(again.querySelector(".ob-band")!.textContent).toBe("Press ⌘⇧Space and speakMy voice is on this Mac. Start opens my window now.");
 
   const custom = makeHost();
   renderOnboarding(custom, { ...init, hotkeys: { ...DEFAULT_HOTKEYS, palette: "Alt+K" } }, { onDone: () => {} });
   last(custom);
-  expect(hint(custom)).toEqual(["keyboard", "⌥K"]);
+  expect(keys(custom)).toBe("⌥K");
 });
 
 test("review: leaving a recording by clicking Continue still moves on (cancel does not redraw the card)", () => {
@@ -476,4 +471,37 @@ test("with reduced motion the orb on the first page stays idle", () => {
     media.mockRestore();
     jest.useRealTimers();
   }
+});
+
+test("the last step says when the shortcut is taken, and how to open Engine without it", async () => {
+  const asked: unknown[] = [];
+  const lastLine = async (accelerator: string): Promise<string | null> => {
+    const host = makeHost();
+    const checked = Promise.withResolvers<void>();
+    renderOnboarding(host, { ...init, checkShortcuts: (picks) => {
+      asked.push(picks);
+      return Promise.resolve({ palette: { accelerator, taken: true } }).finally(() => { checked.resolve(); });
+    } }, { onDone: () => {} });
+    for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+    await checked.promise;
+    await Promise.resolve();
+    return host.querySelector(".ob-open")!.textContent;
+  };
+  expect(await lastLine("CommandOrControl+Shift+Space")).toBe("⌘⇧Space is used by another app or by macOS. Pick another in Settings → General, or choose Open Engine in the menu bar.");
+  expect(await lastLine("Alt+K")).toContain("opens my window any time.");
+  expect(asked).toEqual([{}, {}]);
+});
+
+test("for a person who talks, the last step names the shortcut only when it is taken", async () => {
+  const host = makeHost();
+  const checked = Promise.withResolvers<void>();
+  renderOnboarding(host, { ...init, checkShortcuts: () =>
+    Promise.resolve({ voice: { accelerator: DEFAULT_HOTKEYS.voice, taken: true } }).finally(() => { checked.resolve(); }) }, { onDone: () => {} });
+  click(host, ".ob-next");
+  click(host, '.ob-mode[data-usage="voice"]');
+  for (let i = 2; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  expect(host.querySelector(".ob-open")).toBeNull();
+  await checked.promise;
+  await Promise.resolve();
+  expect(host.querySelector(".ob-open")!.textContent).toContain("is used by another app or by macOS");
 });

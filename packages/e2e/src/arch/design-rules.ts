@@ -1,8 +1,8 @@
 import { posix } from "node:path";
 import ts from "typescript";
 import { htmlFindings, scriptFindings } from "./design-code.js";
-import { cssFindings } from "./design-css.js";
-import { DESIGN_DOOR, DESIGN_ROOT, FIXES, lineAt, type DesignFinding } from "./design-kinds.js";
+import { cssFindings, themeFindings } from "./design-css.js";
+import { DESIGN_DOOR, DESIGN_ROOT, FIXES, lineAt, THEME_ROOT, type DesignFinding } from "./design-kinds.js";
 import type { Violation } from "./rules.js";
 
 const OVERLAY = "apps/overlay/";
@@ -43,8 +43,10 @@ export function isDesignScanned(path: string): boolean {
 }
 
 export function designFindings(path: string, text: string): DesignFinding[] {
+  const theme = path.startsWith(THEME_ROOT);
   if (/\.html$/.test(path)) return htmlFindings(path, text);
-  if (!/\.s?css$/.test(path)) return scriptFindings(path, text);
+  if (!/\.s?css$/.test(path)) return scriptFindings(path, text).filter((f) => !theme || f.kind !== "colour");
+  if (theme) return themeFindings(path, text);
   const component = componentOf(path);
   const stray = path.startsWith(DESIGN_ROOT) && path !== `${DESIGN_ROOT}${component}/${component}.css`;
   return [...(stray ? [{ path, kind: "stray css" as const, line: 1, what: posix.basename(path) }] : []), ...cssFindings(path, text)];

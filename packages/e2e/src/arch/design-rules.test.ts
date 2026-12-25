@@ -70,6 +70,13 @@ describe("css inside the design system", () => {
     expect(kinds(`${UI}/menu/menu.ts`, "\nconst css = `.a { gap: 1px; }`;")).toStrictEqual(["2 stray css"]);
   });
 
+  test("the theme sets tokens with raw values, and nothing but tokens", () => {
+    expect(kinds(`${UI}/theme/colours.css`, ":root { color-scheme: light dark; --ds-text: #111; --ds-text-body: 13px; --ds-fast: 120ms; }")).toStrictEqual([]);
+    expect(kinds(`${UI}/theme/colours.css`, ".a { --ds-text: #111; }\n.a { color: #111; gap: 1px; }\n.a { --mine: 13px; }")).toStrictEqual(["2 stray css", "2 stray css", "3 stray css"]);
+    expect(kinds(`${UI}/theme/colours.ts`, 'export const ink = "#111";\nconst css = `.a { gap: 1px; }`;\nel("div").style.color = ink;')).toStrictEqual(["2 stray css", "3 inline look"]);
+    expect(kinds(`${UI}/themes/colours.ts`, 'export const ink = "#111";')).toStrictEqual(["1 colour"]);
+  });
+
   test("component code builds controls and ds classes, but takes no raw colour", () => {
     expect(kinds(`${UI}/menu/menu.ts`, 'el("button", "ds-btn");\nel("div").style.color = "#fff";')).toStrictEqual(["2 inline look", "2 colour"]);
   });

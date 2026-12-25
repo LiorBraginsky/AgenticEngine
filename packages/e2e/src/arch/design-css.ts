@@ -122,6 +122,13 @@ function declarations(text: string): Declaration[] {
   });
 }
 
+export function themeFindings(path: string, source: string): DesignFinding[] {
+  const text = source.replace(/\/\*[\s\S]*?\*\/|url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, blank);
+  return declarations(text)
+    .filter((d) => !TOKEN.test(d.property) && d.property !== "color-scheme")
+    .map((d) => ({ path, kind: "stray css", line: lineAt(text, d.at), what: short(`${d.property}: ${d.value}`) }));
+}
+
 export function cssFindings(path: string, source: string): DesignFinding[] {
   const text = source.replace(/\/\*[\s\S]*?\*\/|url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, blank);
   const unquoted = text.replace(/"[^"\n]*"|'[^'\n]*'/g, (quoted) => `"${"_".repeat(quoted.length - 2)}"`);

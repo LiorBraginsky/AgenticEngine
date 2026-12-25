@@ -1,5 +1,6 @@
 export const DESIGN_ROOT = "apps/overlay/src/ui/";
 export const DESIGN_DOOR = `${DESIGN_ROOT}index.ts`;
+export const THEME_ROOT = `${DESIGN_ROOT}theme/`;
 export const APPEARANCE_ROOT = "apps/overlay/src/appearance/";
 
 const PLACE_IT = "to place it, put your own class on it or on its wrapper";
@@ -16,7 +17,7 @@ export const FIXES = {
   "part of ui": `call the component (or give it an option) instead of using or restyling its ds-* and dd-* parts; ${PLACE_IT}`,
   element: "call the component (button, dropdown, textField, toggle, segments...) instead of building the control",
   "inline look": "move the look to a class with tokens; code sets only geometry and live data",
-  "stray css": `css of a component lives in ${DESIGN_ROOT}<name>/<name>.css, nowhere else in ui/`,
+  "stray css": `css of a component lives in ${DESIGN_ROOT}<name>/<name>.css, nowhere else in ui/; ${THEME_ROOT} holds only tokens (--ds-...)`,
   door: `import the design system through ${DESIGN_DOOR}, and a neighbour component through its <name>.ts`,
   upward: "the design system knows no feature; pass what it needs as an option",
 } as const;

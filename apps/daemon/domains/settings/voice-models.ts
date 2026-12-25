@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
@@ -144,6 +144,28 @@ function hasOtherVersion(dir: string, source: HfSource): boolean {
   return source.revision !== undefined && existsSync(snapshots) && readdirSync(snapshots).some((v) => v !== source.revision);
 }
 
+function onDisk(cacheRoot: string, source: HfSource): { installed: boolean; bytes: number } {
+  const disk = isInstalled(cacheRoot, source);
+  return !disk.installed && putBackWholeSnapshot(cacheRoot, source) ? isInstalled(cacheRoot, source) : disk;
+}
+
+function putBackWholeSnapshot(cacheRoot: string, source: HfSource): boolean {
+  const dir = repoDir(cacheRoot, source.repo);
+  const main = join(dir, "refs", "main");
+  if (!existsSync(main) || existsSync(join(dir, UNFINISHED)) || blobBytes(dir).incomplete) return false;
+  try {
+    const [whole] = readdirSync(join(dir, "snapshots"))
+      .filter((sha) => /^[0-9a-f]{40}$/.test(sha) && snapshotComplete(listFiles(join(dir, "snapshots", sha)), source))
+      .sort((a, b) => statSync(join(dir, "snapshots", b)).mtimeMs - statSync(join(dir, "snapshots", a)).mtimeMs);
+    if (whole === undefined) return false;
+    writeFileSync(`${main}.engine`, whole);
+    renameSync(`${main}.engine`, main);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface VoiceLibraryDeps {
   env: Record<string, string | undefined>;
   downloader?: VoiceModelDownloader;
@@ -186,7 +208,7 @@ export class VoiceModelLibrary {
     const source = this.sources.get(id);
     if (source === undefined) throw new Error(`unknown voice model ${id}`);
     if (source === null) return { state: "builtin" };
-    const disk = isInstalled(hfCacheRoot(this.deps.env), source);
+    const disk = onDisk(hfCacheRoot(this.deps.env), source);
     if (this.fetching(id)) return { state: "downloading", bytes: disk.bytes };
     if (this.queue.includes(id)) return { state: "queued", bytes: disk.bytes };
     if (disk.installed) return { state: "installed", bytes: disk.bytes };
@@ -220,7 +242,7 @@ export class VoiceModelLibrary {
 
   private voicesOnDisk(): string[] {
     const cache = hfCacheRoot(this.deps.env);
-    return VOICE_MODELS.filter((m) => m.stage === "tts" && m.source && isInstalled(cache, m.source).installed).map((m) => m.id);
+    return VOICE_MODELS.filter((m) => m.stage === "tts" && m.source && onDisk(cache, m.source).installed).map((m) => m.id);
   }
 
   private librariesReady(voices: readonly string[]): boolean {
@@ -265,7 +287,7 @@ export class VoiceModelLibrary {
     const cache = hfCacheRoot(this.deps.env);
     return ids.filter((id) => {
       const source = this.sources.get(id);
-      return source !== undefined && source !== null && !isInstalled(cache, source).installed;
+      return source !== undefined && source !== null && !onDisk(cache, source).installed;
     });
   }
 

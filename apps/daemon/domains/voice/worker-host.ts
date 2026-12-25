@@ -138,8 +138,9 @@ type Pending = {
 
 type Proc = ReturnType<typeof spawnWorker>;
 
-function spawnWorker(cmd: string[]) {
-  return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+function spawnWorker(cmd: string[], modelsOnDiskOnly: boolean) {
+  const env = Object.fromEntries(Object.entries(hostEnv()).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
+  return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...env, ...(modelsOnDiskOnly ? { HF_HUB_OFFLINE: "1" } : {}) } });
 }
 
 export type AbsentModels = (ids: readonly string[]) => readonly string[];
@@ -184,7 +185,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
       throw new VoiceWorkerError("worker_unavailable", `voice worker cannot start: ${hint}`);
     }
     try {
-      this.proc = spawnWorker([...command]);
+      this.proc = spawnWorker([...command], this.absent !== undefined);
     } catch (err) {
       throw new VoiceWorkerError("worker_unavailable", `voice worker failed to spawn: ${(err as Error).message}`);
     }
@@ -207,7 +208,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const sent = this.sentBeforeReady.splice(0);
     console.error("[voice] the worker could not start; starting it once more with its libraries checked again");
     try {
-      this.proc = spawnWorker([...command]);
+      this.proc = spawnWorker([...command], this.absent !== undefined);
     } catch {
       return false;
     }

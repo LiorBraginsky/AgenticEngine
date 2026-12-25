@@ -70,6 +70,23 @@ test("not installed: absent, partial, empty snapshot, or a ref that is not a has
   expect(isInstalled(dir, { repo: "org/evil" }).installed).toBe(false);
 });
 
+test("an update cut half way does not take the whole older copy away: it is used again, as the hub library will find it", () => {
+  const repo = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
+  fakeRepo(dir, repo.repo, { ref: "f".repeat(40) });
+  const at = repoDir(dir, repo.repo);
+  for (const f of ["config.json", "voices.npz"]) writeFileSync(join(at, "snapshots", SHA, "mlx", f), "x");
+  mkdirSync(join(at, "snapshots", "f".repeat(40), "mlx"), { recursive: true });
+  writeFileSync(join(at, "snapshots", "f".repeat(40), "mlx", "config.json"), "new");
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  expect(lib.absent(["holos-uk"])).toEqual([]);
+  expect(readFileSync(join(at, "refs", "main"), "utf8")).toBe(SHA);
+
+  writeFileSync(join(at, "refs", "main"), "f".repeat(40));
+  rmSync(join(at, "snapshots", SHA), { recursive: true });
+  expect(lib.absent(["holos-uk"])).toEqual(["holos-uk"]);
+  expect(readFileSync(join(at, "refs", "main"), "utf8")).toBe("f".repeat(40));
+});
+
 test("refs/main that walks to a real folder of weights outside the cache is not followed", () => {
   const cache = join(dir, "hub");
   const ref = "../../../outside";

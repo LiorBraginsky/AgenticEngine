@@ -323,7 +323,6 @@ export class VoiceModelLibrary {
   private async fetchModel(downloader: VoiceModelDownloader, source: HfSource, signal: AbortSignal): Promise<void> {
     const dir = repoDir(hfCacheRoot(this.deps.env), source.repo);
     const unfinished = join(dir, UNFINISHED);
-    if (existsSync(unfinished)) dropPartFiles(dir);
     mkdirSync(dir, { recursive: true });
     writeFileSync(unfinished, "");
     try {

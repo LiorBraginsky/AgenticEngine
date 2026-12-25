@@ -29,6 +29,9 @@ Keychain key) and the real overlay in Chromium, with phrases a macOS voice speak
 microphone. It uses a temp data dir and its own port, only reads `~/.agentic-engine`, makes a few
 real model calls (a few cents at most) and exits 0 when all pass.
 
+`bun run diagrams` redraws the pictures of `docs/how-it-works.md` from `docs/diagrams`. It needs Node 22.24 or newer and
+downloads LikeC4 and a headless Chromium on first use.
+
 ## Run in development
 
 ```bash

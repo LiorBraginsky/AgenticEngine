@@ -210,23 +210,26 @@ export class SentenceStream {
   private emittedInRound = 0;
   private opened = false;
 
-  constructor(private readonly unclear: (opening: string, next: string) => boolean = () => false) {}
+  constructor(
+    private readonly unclear: (opening: string, next: string) => boolean = () => false,
+    private readonly settle: (raw: string) => string = (raw) => raw,
+  ) {}
 
   get ahead(): string {
     const wholeWords = this.round.replace(/\S+$/u, "");
-    return splitSentences(speakableText(wholeWords))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
+    return splitSentences(speakableText(this.settle(wholeWords)))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
   }
 
   push(delta: string): string[] {
     this.round += delta;
-    const sents = splitSentences(speakableText(this.round));
+    const sents = splitSentences(speakableText(this.settle(this.round)));
     const finished = sents.length - 1;
     if (!this.opened && finished === 1 && this.unclear(sents[0]!, this.ahead)) return [];
     return this.take(sents, finished);
   }
 
   endRound(): string[] {
-    const sents = splitSentences(speakableText(this.round));
+    const sents = splitSentences(speakableText(this.settle(this.round)));
     const out = this.take(sents, sents.length);
     this.round = "";
     this.emittedInRound = 0;

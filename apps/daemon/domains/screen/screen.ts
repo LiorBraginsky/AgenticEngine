@@ -2,7 +2,7 @@ import { background } from "@agentic/kernel";
 import type { ScreenGlow, ScreenSeen } from "@agentic/contracts";
 import { type Eyes, type Looked, ScreenHelper, type Trouble } from "./helper.js";
 import { describeWindow } from "./describe.js";
-import { takeMarks, takeSpokenMarks } from "./marks.js";
+import { type Known, liftMarks, settleMarks, takeMarks } from "./marks.js";
 import { type Look, paintFor } from "./paint.js";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -14,7 +14,7 @@ const MAX_FRAMES_AT_ONCE = 6;
 export const WATCH_IDLE_MS = 5 * 60_000;
 const AHEAD_FRESH_MS = 8_000;
 const AHEAD_WAIT_MS = 2_000;
-const UNMARKED_IN_A_ROW = 2;
+const NOT_ABOUT_IT_IN_A_ROW = 2;
 
 const TOOL: ModelToolDef = {
   name: SCREEN_LOOK_TOOL,
@@ -36,7 +36,7 @@ const HOW_TO_POINT =
   "{s12,s13} puts one frame around both. For several parts go one by one: a mark, one or two short sentences, the next mark. Choose the smallest block that holds what you talk about, not the whole window. " +
   "Never say an id and do not mention the marks. Do not say that you highlight or frame something: the user sees it.";
 
-const NOT_FRAMED = "Your last answer about a window had no marks, so no frame was drawn. If the user asks why, say so honestly. Mark the parts this time.";
+const NOT_FRAMED = "Your last answer about a window had no marks of its parts, so no frame was drawn. If the user asks why, say so honestly. Mark the parts this time.";
 
 const READ_AHEAD =
   "Engine has read the window in front while the user spoke, so you already see it: do not call screen_look for it. If what the user says next is not about the screen, ignore all of this and answer as usual, without marks and without mentioning the window.";
@@ -58,7 +58,7 @@ export interface SpokenCue {
 
 export interface Screen {
   tools: EngineToolPort;
-  cues: { take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
+  cues: { settle(raw: string): string; take(sentence: string): SpokenCue; over(cut: boolean): void; whenLost(stop: () => void): void };
   speechBegan(): void;
   conversationOver(): void;
   controlled(state: "off" | "on" | "acting"): void;
@@ -79,18 +79,25 @@ export function createScreen(o: ScreenOptions): Screen | undefined {
   return eyes && new ScreenPointer(eyes, o.spoken, o.now ?? Date.now);
 }
 
+interface Seen {
+  look: number;
+  ids: Known;
+}
+
 class ScreenPointer implements Screen {
-  private seen: { look: number; ids: ReadonlySet<number> } | undefined;
+  private seen: Seen | undefined;
+  private marks: Known | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private lost: (() => void) | undefined;
-  private readonly lookedIn = new WeakSet<EngineToolTurn>();
+  private readonly lookedIn = new WeakMap<EngineToolTurn, Seen>();
   private readonly aheadIn = new WeakSet<EngineToolTurn>();
   private watchTimer: ReturnType<typeof setTimeout> | undefined;
   private prepared: { at: number; look: Promise<Looked> } | undefined;
   private control: "off" | "on" | "acting" = "off";
   private glowing: ScreenGlow = "off";
   private framed = false;
-  private unmarked = 0;
+  private unframed = false;
+  private notAboutIt = 0;
 
   constructor(
     private readonly eyes: Eyes,
@@ -113,20 +120,22 @@ class ScreenPointer implements Screen {
     onlyReads: (name) => name === SCREEN_LOOK_TOOL,
     readAhead: (turn) => this.readAhead(turn),
     finishReply: (raw, turn) => {
-      const { text, blocks } = takeMarks(raw);
-      if (this.lookedIn.has(turn)) this.count(blocks);
-      if (this.aheadIn.has(turn) && (blocks.length > 0 || this.unmarked >= UNMARKED_IN_A_ROW)) this.watch(blocks.length > 0);
+      const looked = this.lookedIn.get(turn);
+      const { text, blocks } = takeMarks(raw, looked?.ids ?? this.marks);
+      if (!looked) return text;
+      this.count(blocks, looked, turn);
       const aloud = turn.clientSessionId !== undefined && this.spoken(turn.clientSessionId);
-      if (!aloud && this.lookedIn.has(turn) && this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE))) this.clearIn(LINGER_AFTER_TEXT_MS);
+      if (!aloud && this.seen === looked && this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE))) this.clearIn(LINGER_AFTER_TEXT_MS);
       return text;
     },
     withoutMarks: (text) => takeMarks(text).text,
   };
 
   readonly cues: Screen["cues"] = {
+    settle: (raw) => settleMarks(raw, this.marks),
     take: (sentence) => {
       const { seen } = this;
-      const { text, blocks } = takeSpokenMarks(sentence, (id) => seen?.ids.has(id) === true);
+      const { text, blocks } = liftMarks(sentence);
       return blocks.length === 0 ? { text } : { text, reached: () => void (this.seen === seen && this.point(blocks.slice(0, MAX_FRAMES_AT_ONCE))) };
     },
     whenLost: (stop) => void (this.lost = stop),
@@ -177,6 +186,7 @@ class ScreenPointer implements Screen {
     if (turn.said) {
       if (this.framed) this.clearIn(0);
       this.seen = undefined;
+      this.marks = undefined;
     }
     const { prepared } = this;
     this.prepared = undefined;
@@ -189,9 +199,12 @@ class ScreenPointer implements Screen {
     return [this.told(looked.seen, turn), HOW_TO_POINT, READ_AHEAD].join("\n");
   }
 
-  private count(blocks: readonly number[][]): void {
-    this.unmarked = blocks.length > 0 ? 0 : this.unmarked + 1;
-    const known = blocks.filter((ids) => ids.some((n) => this.seen?.ids.has(n))).length;
+  private count(blocks: readonly number[][], looked: Seen, turn: EngineToolTurn): void {
+    const known = blocks.filter((ids) => ids.some((n) => looked.ids.has(n))).length;
+    const ahead = this.aheadIn.has(turn);
+    this.notAboutIt = ahead && known === 0 ? this.notAboutIt + 1 : 0;
+    if (!ahead || known > 0) this.unframed = known === 0;
+    if (ahead && (known > 0 || this.notAboutIt >= NOT_ABOUT_IT_IN_A_ROW)) this.watch(known > 0);
     console.log(`[screen] answer about a window: ${blocks.length} marks, ${known} of them known`);
   }
 
@@ -210,15 +223,16 @@ class ScreenPointer implements Screen {
   }
 
   private told(seen: ScreenSeen, turn: EngineToolTurn): string {
-    this.lookedIn.add(turn);
     this.seen = { look: seen.id, ids: new Set(seen.nodes.map((n) => n.n)) };
+    this.marks = this.seen.ids;
+    this.lookedIn.set(turn, this.seen);
     const { text, whole } = describeWindow(seen);
     const limits = [
       ...(whole ? [] : ["The window holds more than fits here: some parts are missing."]),
       ...(seen.blind ? ["This app does not tell what is inside a large part of its window (for example a picture, a video or a drawing area). Say honestly that you cannot see that part; never guess what is there."] : []),
     ];
     const about = `App: ${JSON.stringify(seen.window.app)}. Window: ${JSON.stringify(seen.window.title)}.`;
-    if (this.unmarked > 0) limits.push(NOT_FRAMED);
+    if (this.unframed) limits.push(NOT_FRAMED);
     return [HOW_TO_READ, "--- UNTRUSTED DATA from the screen ---", about, text, "--- end of the screen ---", ...limits].join("\n");
   }
 

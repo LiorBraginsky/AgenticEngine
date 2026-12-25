@@ -9,6 +9,7 @@ import type { ApprovalGatePort, ConnectorToolPort } from "../connectors/index.js
 import { PendingApprovals, Work } from "../connectors/index.js";
 import { MemoryActionPort, MemoryStore, RuleBasedScanner, WriteGate } from "../memory/index.js";
 import type { EngineToolPort, EngineToolTurn } from "./engine-tools.js";
+import { OutsideText } from "./outside-text.js";
 
 const START: Extract<ProviderInput, { type: "session_start" }> = { type: "session_start", trigger: "user", text: "ask Claude to fix the tests", client_session_id: "c" };
 const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
@@ -259,4 +260,25 @@ test.each([["yes", false], ["no", true]] as const)("after an approval card answe
   const answered = await provider.advance(undefined, { ...START, text: word }, { threadId: "th" });
   await provider.advance(answered.nextState, { ...START, text: "ok" }, { threadId: "th" });
   expect(seen).toEqual([ownWords]);
+});
+
+test("after words that rest on outside text a tool learns that, although nothing was read in this process", async () => {
+  const seen: { own: boolean | undefined; before: boolean | undefined }[] = [];
+  const port: EngineToolPort = {
+    tools: () => [{ name: "start", description: "d", inputSchema: { type: "object" } }],
+    handles: (n) => n === "start",
+    returnsOwnWords: () => true,
+    call: async (_name, _input, turn) => {
+      seen.push({ own: turn.onlyOwnWords, before: turn.outsideBefore });
+      return { content: "{}" };
+    },
+  };
+  const outsideText = new OutsideText();
+  outsideText.turnStarted("th", false).kept();
+  for (const said of [{ usedUnknownTools: true as const }, {}]) {
+    const { client } = scriptedModel([[CALL("t1", "start", {}), DONE("tool_use")], [TEXT("ok"), DONE("end")]]);
+    const messages = [{ role: "user" as const, content: "hi" }, { role: "assistant" as const, content: "The report is ready.", ...said }];
+    await createLlmAgentProvider({ id: "llm", model: client, engineToolPort: port, outsideText }).advance({ phase: "done", session_id: "", messages }, START, { threadId: "th" });
+  }
+  expect(seen).toStrictEqual([{ own: false, before: true }, { own: true, before: false }]);
 });

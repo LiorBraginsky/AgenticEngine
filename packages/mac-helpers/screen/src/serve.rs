@@ -2,12 +2,12 @@ use std::io::{stdin, stdout, BufRead, Write};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread;
 
+use mac_windows::reading::{look, Place, Sight};
 use objc2::rc::autoreleasepool;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
 
-use crate::eyes::{look, Place, Sight};
 use crate::frames::Frames;
 use crate::wire::{Answer, Ask, Problem};
 
@@ -16,7 +16,7 @@ const FOLLOW_EVERY_S: f64 = 0.06;
 struct Helper {
     ignored: Vec<i32>,
     frames: Frames,
-    sight: Option<Sight>,
+    sight: Option<(u64, Sight)>,
     framed: Vec<Vec<usize>>,
 }
 
@@ -26,16 +26,16 @@ impl Helper {
             Ask::Look { id } => {
                 self.clear();
                 self.sight = None;
-                match look(id, &self.ignored) {
+                match look(&self.ignored) {
                     Ok(seen) => {
-                        self.sight = Some(seen.sight);
+                        self.sight = Some((id, seen.sight));
                         Answer::Seen { id, ok: true, window: seen.window, nodes: seen.nodes, partial: seen.partial, blind: seen.blind }
                     }
-                    Err(problem) => Answer::failed(id, problem),
+                    Err(why) => Answer::failed(id, why.into()),
                 }
             }
             Ask::Frame { id, look, blocks } => {
-                if !self.sight.as_ref().is_some_and(|s| s.look == look && s.knows(&blocks)) {
+                if !self.sight.as_ref().is_some_and(|(id, sight)| *id == look && sight.knows(&blocks)) {
                     return Answer::failed(id, Problem::Stale);
                 }
                 self.framed = blocks;
@@ -54,7 +54,7 @@ impl Helper {
     }
 
     fn follow(&mut self) -> usize {
-        let Some(sight) = self.sight.as_ref().filter(|_| !self.framed.is_empty()) else { return 0 };
+        let Some((_, sight)) = self.sight.as_ref().filter(|_| !self.framed.is_empty()) else { return 0 };
         match sight.place(&self.framed, &self.ignored) {
             Place::At(rects) => {
                 self.frames.show(&rects);

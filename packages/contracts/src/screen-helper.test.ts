@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ScreenAnswer, ScreenAsk } from "./screen-helper.js";
 
 const fixture = (name: string): unknown[] =>
-  readFileSync(join(import.meta.dir, "../../screen-helper/fixtures", name), "utf8").trim().split("\n").map((l): unknown => JSON.parse(l));
+  readFileSync(join(import.meta.dir, "../../mac-helpers/screen/fixtures", name), "utf8").trim().split("\n").map((l): unknown => JSON.parse(l));
 
 test("the daemon and the screen helper speak the same lines: both sides are tested against these files", () => {
   for (const ask of fixture("asks.jsonl")) expect(ScreenAsk.parse(ask) as unknown).toEqual(ask);

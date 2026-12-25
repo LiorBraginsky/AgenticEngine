@@ -35,6 +35,7 @@ export interface ConnectorTool {
   destructive?: true;
   appUri?: string;
   modelVisible: boolean;
+  conversationOnly?: true;
 }
 
 const RawTool = z
@@ -54,6 +55,8 @@ const UiMeta = z
     visibility: z.array(z.string()).optional(),
   })
   .passthrough();
+
+const EngineMeta = z.object({ conversationOnly: z.literal(true) }).passthrough();
 
 export function appUriFromMeta(meta: Record<string, unknown> | undefined): string | undefined {
   if (!meta) return undefined;
@@ -83,6 +86,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
       ...(appUri ? { appUri } : {}),
       modelVisible: visibility === undefined || visibility.includes("model"),
+      ...(EngineMeta.safeParse(t.data._meta?.["engine"]).success ? { conversationOnly: true as const } : {}),
     });
   }
   return out;

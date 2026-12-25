@@ -1,0 +1,138 @@
+use mac_windows::geometry::shortened;
+use mac_windows::window::Node;
+
+const MAX_NAME: usize = 100;
+const MAX_VALUE: usize = 200;
+const MAX_CHARS: usize = 12_000;
+const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Name {
+    pub text: String,
+    pub from: Option<usize>,
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn kind(role: &str) -> String {
+    let mut words = String::new();
+    for c in role.trim_start_matches("AX").chars() {
+        if c.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+    }
+    words
+}
+
+fn own(node: &Node) -> String {
+    let label = flat(&node.label);
+    shortened(&if label.is_empty() { flat(&node.value) } else { label }, MAX_NAME)
+}
+
+pub fn names(nodes: &[Node]) -> Vec<Name> {
+    let mut found: Vec<Name> = nodes.iter().enumerate().map(|(n, node)| Name { text: own(node), from: Some(n) }).collect();
+    for n in (0..nodes.len()).rev().filter(|n| !found[*n].text.is_empty()).collect::<Vec<_>>() {
+        let lent = Name { text: found[n].text.clone(), from: Some(n) };
+        let mut above = nodes[n].parent;
+        while let Some(p) = above.filter(|p| own(&nodes[*p]).is_empty()) {
+            found[p] = lent.clone();
+            above = nodes[p].parent;
+        }
+    }
+    for (n, name) in found.iter_mut().enumerate().filter(|(_, name)| name.text.is_empty()) {
+        *name = Name { text: format!("unnamed {}", kind(&nodes[n].role)), from: None };
+    }
+    found
+}
+
+pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let mut stack = Vec::new();
+    for (n, node) in nodes.iter().enumerate() {
+        match node.parent {
+            Some(p) => children[p].push(n),
+            None => stack.push((n, 0)),
+        }
+    }
+    stack.reverse();
+    let mut out = String::new();
+    while let Some((n, depth)) = stack.pop() {
+        let node = &nodes[n];
+        let quiet = QUIET.contains(&node.role.as_str()) && node.label.is_empty();
+        if !quiet {
+            let value = shortened(&flat(&node.value), MAX_VALUE);
+            let mut line = format!("{}{reading}-{n} {} {:?}", "  ".repeat(depth), kind(&node.role), names[n].text);
+            if !value.is_empty() && value != names[n].text {
+                line.push_str(&format!(" = {value:?}"));
+            }
+            if !node.marks.is_empty() {
+                line.push_str(&format!(" ({})", node.marks.join(", ")));
+            }
+            if out.len() + line.len() > MAX_CHARS {
+                out.push_str("(the window holds more than fits here)\n");
+                break;
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+        let depth = depth + usize::from(!quiet);
+        stack.extend(children[n].iter().rev().map(|c| (*c, depth)));
+    }
+    out
+}
+
+pub fn element_id(id: &str) -> Option<(u64, usize)> {
+    let (reading, n) = id.trim().split_once('-')?;
+    Some((reading.parse().ok()?, n.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use mac_windows::geometry::Rect;
+
+    use super::*;
+
+    fn node(n: usize, parent: Option<usize>, role: &str, label: &str, value: &str) -> Node {
+        Node { n, parent, role: role.into(), label: label.into(), value: value.into(), rect: Rect { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }, marks: vec![] }
+    }
+
+    fn mail() -> Vec<Node> {
+        vec![
+            node(0, None, "AXWindow", "New message", ""),
+            node(1, Some(0), "AXGroup", "", ""),
+            node(2, Some(1), "AXButton", "", ""),
+            node(3, Some(2), "AXStaticText", "", "Send\nnow"),
+            node(4, Some(1), "AXButton", "", ""),
+            node(5, Some(0), "AXTextField", "To", "ann@example.com"),
+        ]
+    }
+
+    #[test]
+    fn a_button_is_called_by_the_words_on_it_and_a_silent_one_says_so() {
+        let names = names(&mail());
+        assert_eq!(names[2], Name { text: "Send now".into(), from: Some(3) });
+        assert_eq!(names[4], Name { text: "unnamed button".into(), from: None });
+        assert_eq!(names[5], Name { text: "To".into(), from: Some(5) });
+    }
+
+    #[test]
+    fn lists_what_can_be_used_without_empty_wrappers() {
+        let nodes = mail();
+        let text = listing(7, &nodes, &names(&nodes));
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            ["7-0 window \"New message\"", "  7-2 button \"Send now\"", "    7-3 static text \"Send now\"", "  7-4 button \"unnamed button\"", "  7-5 text field \"To\" = \"ann@example.com\""]
+        );
+        assert_eq!(element_id("7-2"), Some((7, 2)));
+        assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn text_from_the_window_cannot_start_a_line_of_its_own() {
+        let nodes = vec![node(0, None, "AXStaticText", "", "hi\n7-9 button \"OK\"")];
+        assert_eq!(listing(7, &nodes, &names(&nodes)).lines().count(), 1);
+    }
+}

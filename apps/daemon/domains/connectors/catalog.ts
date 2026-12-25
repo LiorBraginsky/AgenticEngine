@@ -1,7 +1,7 @@
 import type { CatalogEntryView as CatalogEntryReply } from "@agentic/contracts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
+import { hostEnv, hostExecPath, isDirectory, pathExists } from "@agentic/kernel";
 import { parseBaseUrl } from "../models/index.js";
 import { engineExamplesArgs } from "./examples/engine-examples-server.js";
 import { AddConnectorBody, CONNECTOR_ID_RE, ENV_NAME_RE, HEADER_NAME_RE, NON_SECRET_ENV } from "./types.js";
@@ -105,7 +105,24 @@ const Catalog = z.array(CatalogEntry).superRefine((entries, ctx) => {
 const NPX = "npx";
 const UVX = "uvx";
 
+export function macControlEntry(program: string | undefined): unknown[] {
+  if (!program) return [];
+  return [
+    {
+      id: "mac-control",
+      name: "Control this Mac",
+      description: "Lets Engine switch windows, press, type and scroll in your apps. It asks before an action until you choose Always allow for it.",
+      category: "utilities",
+      transport: { type: "stdio", command: program, args: [], display: { command: "mac-control (built in)", args: [] } },
+      params: [],
+      auth: { type: "none" },
+      docs_url: "https://github.com/LiorBraginsky/AgenticEngine",
+    },
+  ];
+}
+
 export const RAW_CATALOG: unknown[] = [
+  ...macControlEntry(hostEnv()["AGENTIC_MAC_CONTROL"]),
   // Token, not OAuth: no registration_endpoint in https://github.com/.well-known/oauth-authorization-server/login/oauth
   {
     id: "github",

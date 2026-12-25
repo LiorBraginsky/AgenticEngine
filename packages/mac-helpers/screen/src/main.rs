@@ -1,12 +1,6 @@
 #[cfg(any(target_os = "macos", test))]
-mod geometry;
-#[cfg(any(target_os = "macos", test))]
 mod wire;
 
-#[cfg(target_os = "macos")]
-mod accessibility;
-#[cfg(target_os = "macos")]
-mod eyes;
 #[cfg(target_os = "macos")]
 mod frames;
 #[cfg(target_os = "macos")]

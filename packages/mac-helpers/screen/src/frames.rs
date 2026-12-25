@@ -1,11 +1,10 @@
+use mac_windows::geometry::Rect;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSBackingStoreType, NSColor, NSFloatingWindowLevel, NSPanel, NSScreen, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGColor;
 use objc2_quartz_core::{CALayer, CATransaction};
-
-use crate::geometry::Rect;
 
 const GAP: f64 = 6.0;
 const GLOW: f64 = 18.0;

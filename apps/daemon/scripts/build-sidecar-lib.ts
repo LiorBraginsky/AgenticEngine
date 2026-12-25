@@ -61,12 +61,12 @@ export function bunTargetFor(triple: string): string | null {
   return BUN_TARGETS[triple] ?? null;
 }
 
-export const SCREEN_HELPER = "screen-helper";
+export const MAC_HELPERS = ["screen-helper", "mac-control"] as const;
 
 export function sidecarPaths(
   srcTauriDir: string,
   triple: string,
-): { dir: string; binary: string; ortDir: string; voiceDir: string; binDir: string; modelServerDir: string; screenDir: string } {
+): { dir: string; binary: string; ortDir: string; voiceDir: string; binDir: string; modelServerDir: string; macHelpersDir: string } {
   const dir = join(srcTauriDir, "target", "sidecar");
   return {
     dir,
@@ -75,6 +75,6 @@ export function sidecarPaths(
     voiceDir: join(dir, "voice-worker"),
     binDir: join(dir, "bin"),
     modelServerDir: join(dir, "model-server"),
-    screenDir: join(dir, "screen"),
+    macHelpersDir: join(dir, "mac-helpers"),
   };
 }

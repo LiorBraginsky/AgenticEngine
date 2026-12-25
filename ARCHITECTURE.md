@@ -5,7 +5,7 @@ point down (apps -> domains -> kernel -> contracts); a domain is imported only t
 Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in `packages/e2e/src/arch/baseline.json`.
 ```mermaid
 flowchart TD
-  overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; screen_helper[/"screen-helper (process)"/]; voice_worker[/"voice-worker (process)"/]
+  overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; mac_helpers[/"mac-helpers (process)"/]; voice_worker[/"voice-worker (process)"/]
   subgraph domains["domains, lowest first: secrets < models < memory < connectors < settings < providers < screen < voice < bridge < proactivity < projects < tasks < rituals < evals"]; secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; screen["screen"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; tasks["tasks"]; rituals["rituals"]; evals["evals"]; end
   overlay --> contracts & protocol & voice_wire & daemon_client
   daemon --> secrets & models & memory & connectors & settings & providers & screen & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol

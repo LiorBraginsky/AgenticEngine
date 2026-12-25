@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::Rect;
+use mac_windows::window::{Node, Unseen, Window};
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -19,25 +19,13 @@ pub enum Problem {
     BadRequest,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Node {
-    pub n: usize,
-    pub parent: Option<usize>,
-    pub role: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub label: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub value: String,
-    pub rect: Rect,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub marks: Vec<&'static str>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Window {
-    pub app: String,
-    pub title: String,
-    pub rect: Rect,
+impl From<Unseen> for Problem {
+    fn from(why: Unseen) -> Self {
+        match why {
+            Unseen::NoPermission => Problem::NoPermission,
+            Unseen::NoWindow => Problem::NoWindow,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -60,6 +48,8 @@ impl Answer {
 
 #[cfg(test)]
 mod tests {
+    use mac_windows::geometry::Rect;
+
     use super::*;
 
     fn asks() -> Vec<Ask> {

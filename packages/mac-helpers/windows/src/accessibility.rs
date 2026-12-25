@@ -42,8 +42,24 @@ impl Element {
     }
 
     pub fn turn_on(&self, attribute: &str) -> bool {
-        let yes: &CFType = CFBoolean::new(true).as_ref();
-        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), yes) == AXError::Success }
+        self.set(attribute, true)
+    }
+
+    pub fn set(&self, attribute: &str, on: bool) -> bool {
+        let value: &CFType = CFBoolean::new(on).as_ref();
+        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), value) == AXError::Success }
+    }
+
+    pub fn can(&self, action: &str) -> bool {
+        let mut names: *const CFArray = null();
+        let err = unsafe { self.0.copy_action_names(NonNull::from(&mut names)) };
+        let Some(names) = owned(err, names) else { return false };
+        let names: &CFArray<CFString> = unsafe { &*std::ptr::from_ref::<CFArray>(&names).cast() };
+        names.iter().any(|n| n.to_string() == action)
+    }
+
+    pub fn perform(&self, action: &str) -> bool {
+        unsafe { self.0.perform_action(&CFString::from_str(action)) == AXError::Success }
     }
 
     pub fn text(&self, attribute: &str) -> Option<String> {

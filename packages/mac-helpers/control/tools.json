@@ -1,0 +1,119 @@
+[
+  {
+    "name": "list_windows",
+    "title": "List open windows",
+    "description": "Lists the apps that have windows open on this Mac, with the titles of their windows.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "read_window",
+    "title": "Read the window in front",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it before press, press_final, type_text or scroll, and again after every action, because the window changes. To only explain what is on the screen, use another tool if you have one.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "switch_to",
+    "title": "Switch to a window",
+    "description": "Brings an open app, or one of its windows, to the front. Use the names from list_windows.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app's name." },
+        "window": { "type": "string", "maxLength": 600, "description": "The window's title, or a part of it. Leave out for the app's last used window." }
+      },
+      "required": ["app"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "open_app",
+    "title": "Open an app",
+    "description": "Opens an installed app by its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "app": { "type": "string", "maxLength": 200, "description": "The app's name." } },
+      "required": ["app"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "press",
+    "title": "Press",
+    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "press_final",
+    "title": "Press something that cannot be taken back",
+    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back. If you are not sure which one it is, use this one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it. The user sees it when they are asked." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "type_text",
+    "title": "Type text",
+    "description": "Types text into a field of the window you read with read_window. It never presses Return and never types into a password field: ask the user to type passwords themselves.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it." },
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from read_window." },
+        "text": { "type": "string", "maxLength": 4000, "description": "What to type." },
+        "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." }
+      },
+      "required": ["app", "name", "element", "text"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "scroll",
+    "title": "Scroll",
+    "description": "Scrolls the part of the window that holds this element, to see what is above or below.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
+        "name": { "type": "string", "maxLength": 200, "description": "The element's name, exactly as read_window gave it." },
+        "element": { "type": "string", "maxLength": 32, "description": "The element's id from read_window." },
+        "direction": { "type": "string", "enum": ["up", "down"] },
+        "pages": { "type": "integer", "minimum": 1, "maximum": 5, "description": "How many screenfuls. 1 if left out." }
+      },
+      "required": ["app", "name", "element", "direction"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true } }
+  }
+]

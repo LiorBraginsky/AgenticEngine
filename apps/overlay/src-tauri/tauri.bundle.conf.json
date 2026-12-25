@@ -8,7 +8,7 @@
       "target/sidecar/voice-worker/": "voice-worker/",
       "target/sidecar/bin/": "bin/",
       "target/sidecar/model-server/": "model-server/",
-      "target/sidecar/screen/": "screen/"
+      "target/sidecar/mac-helpers/": "mac-helpers/"
     },
     "macOS": {
       "hardenedRuntime": false

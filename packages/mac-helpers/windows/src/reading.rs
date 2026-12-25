@@ -8,7 +8,7 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::geometry::{is_blind, paragraphs, shortened, union, Leaf, Rect};
-use crate::wire::{Node, Problem, Window};
+use crate::window::{Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
 const MAX_CHILDREN: usize = 400;
@@ -54,7 +54,7 @@ const WITH_VALUE: [&str; 13] = [
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Front {
-    pid: i32,
+    pub pid: i32,
     number: i64,
     rect: Rect,
 }
@@ -66,8 +66,7 @@ struct Part {
 }
 
 pub struct Sight {
-    pub look: u64,
-    front: Front,
+    pub front: Front,
     window: Element,
     parts: Vec<Part>,
 }
@@ -80,18 +79,37 @@ pub struct Seen {
     pub blind: bool,
 }
 
-pub fn front(ignored: &[i32]) -> Option<Front> {
-    let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)?;
+impl Front {
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+}
+
+fn windows(options: CGWindowListOption, ignored: &[i32]) -> Vec<Front> {
+    let Some(list) = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else { return Vec::new() };
     let list: CFRetained<objc2_core_foundation::CFArray<CFDictionary<CFString, CFType>>> = unsafe { CFRetained::cast_unchecked(list) };
-    let found = list.iter().find_map(|info| {
+    let read = |info: &CFDictionary<CFString, CFType>| {
         let number = |key: &CFString| info.get(key).and_then(|v| v.downcast_ref::<CFNumber>().and_then(CFNumber::as_f64));
         let (layer, alpha, pid, id) = unsafe { (number(kCGWindowLayer)?, number(kCGWindowAlpha).unwrap_or(1.0), number(kCGWindowOwnerPID)? as i32, number(kCGWindowNumber)? as i64) };
-        let rect = bounds(&info)?;
+        let rect = bounds(info)?;
         let counts = layer == 0.0 && alpha > 0.0 && rect.w >= SMALLEST.0 && rect.h >= SMALLEST.1 && !ignored.contains(&pid);
         counts.then_some(Front { pid, number: id, rect })
-    });
-    found
+    };
+    list.iter().filter_map(|info| read(&info)).collect()
+}
+
+pub fn front(ignored: &[i32]) -> Option<Front> {
+    windows(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, ignored).first().copied()
+}
+
+pub fn owners(ignored: &[i32]) -> Vec<i32> {
+    let mut pids = Vec::new();
+    for window in windows(CGWindowListOption::ExcludeDesktopElements, ignored) {
+        if !pids.contains(&window.pid) {
+            pids.push(window.pid);
+        }
+    }
+    pids
 }
 
 fn bounds(info: &CFDictionary<CFString, CFType>) -> Option<Rect> {
@@ -99,6 +117,11 @@ fn bounds(info: &CFDictionary<CFString, CFType>) -> Option<Rect> {
     let mut rect = CGRect::default();
     let read = unsafe { CGRectMakeWithDictionaryRepresentation(value.downcast_ref::<CFDictionary>(), &mut rect) };
     read.then_some(Rect { x: rect.origin.x, y: rect.origin.y, w: rect.size.width, h: rect.size.height })
+}
+
+pub fn text_now(element: &Element) -> String {
+    let labelled = ["AXTitle", "AXDescription", "AXPlaceholderValue", "AXHelp"].iter().filter_map(|a| element.text(a)).find(|t| !t.trim().is_empty());
+    shortened(&labelled.or_else(|| element.text("AXValue")).unwrap_or_default(), MAX_TEXT)
 }
 
 fn window_of(app: &Element, front: &Front) -> Option<Element> {
@@ -111,14 +134,14 @@ fn window_of(app: &Element, front: &Front) -> Option<Element> {
     all.iter().find(|w| here(w)).cloned().or(focused).or_else(|| all.first().cloned())
 }
 
-pub fn look(id: u64, ignored: &[i32]) -> Result<Seen, Problem> {
+pub fn look(ignored: &[i32]) -> Result<Seen, Unseen> {
     if !is_allowed(true) {
-        return Err(Problem::NoPermission);
+        return Err(Unseen::NoPermission);
     }
-    let front = front(ignored).ok_or(Problem::NoWindow)?;
+    let front = front(ignored).ok_or(Unseen::NoWindow)?;
     let app = Element::app(front.pid);
     app.turn_on("AXManualAccessibility");
-    let window = window_of(&app, &front).ok_or(Problem::NoWindow)?;
+    let window = window_of(&app, &front).ok_or(Unseen::NoWindow)?;
     let started = Instant::now();
     let mut read = Reading::of(&window, &front);
     if read.blind() {
@@ -132,7 +155,7 @@ pub fn look(id: u64, ignored: &[i32]) -> Result<Seen, Problem> {
     let blind = read.blind();
     Ok(Seen {
         window: Window { app: name.unwrap_or_default(), title: shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT), rect: front.rect },
-        sight: Sight { look: id, front, window, parts: read.parts },
+        sight: Sight { front, window, parts: read.parts },
         nodes: read.nodes,
         partial: read.partial,
         blind,
@@ -250,9 +273,21 @@ impl Sight {
         blocks.iter().flatten().all(|n| *n < self.parts.len())
     }
 
+    pub fn is_in_front(&self, ignored: &[i32]) -> bool {
+        front(ignored).map(|f| (f.pid, f.number)) == Some((self.front.pid, self.front.number))
+    }
+
+    pub fn window(&self) -> &Element {
+        &self.window
+    }
+
+    pub fn element(&self, n: usize) -> Option<&Element> {
+        self.parts.get(n).map(|p| &p.element)
+    }
+
     pub fn place(&self, blocks: &[Vec<usize>], ignored: &[i32]) -> Place {
         let Some(window) = self.window.rect() else { return Place::Gone };
-        if front(ignored).map(|f| (f.pid, f.number)) != Some((self.front.pid, self.front.number)) {
+        if !self.is_in_front(ignored) {
             return Place::Covered;
         }
         Place::At(blocks.iter().filter_map(|b| union(b.iter().filter_map(|n| self.parts[*n].rect(&window)))).collect())

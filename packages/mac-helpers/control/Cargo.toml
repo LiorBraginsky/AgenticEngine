@@ -1,27 +1,20 @@
 [package]
-name = "screen-helper"
+name = "mac-control"
 version = "0.1.0"
-description = "Reads the window in front through macOS Accessibility and draws a frame around parts of it"
+description = "An MCP server that switches, presses, types and scrolls in other apps through macOS Accessibility"
 edition = "2021"
 rust-version = "1.77"
 license = "Apache-2.0"
 publish = false
 
 [dependencies]
+mac-windows = { path = "../windows" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
-objc2-application-services = "0.3"
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
-objc2-foundation = "0.3"
-objc2-quartz-core = "0.3"
-
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = "s"
-strip = true

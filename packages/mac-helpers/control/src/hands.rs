@@ -14,7 +14,7 @@ use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Call, Direction, Failed, Target};
 use crate::input;
-use crate::listing::{best_match, change, element_id, listing, names, only_looks_up, runs_code, same_name, Change, Match, Name};
+use crate::listing::{best_match, change, element_id, listing, names, only_goes_to_the_web, only_looks_up, same_name, same_text, Change, Match, Name};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -72,7 +72,6 @@ struct Held<'a> {
     element: &'a Element,
     node: &'a Node,
     sight: &'a Sight,
-    nodes: &'a [Node],
     n: usize,
 }
 
@@ -187,7 +186,7 @@ impl Hands {
             return failed("no_permission", NOT_ALLOWED);
         }
         let held_in = match &call {
-            Call::Press(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal(Target { element, .. }) | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
+            Call::Press(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
                 element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
             }
             _ => None,
@@ -199,8 +198,8 @@ impl Hands {
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
             Call::Press(target) | Call::PressFinal(target) => self.press(&target),
-            Call::PressEnter(target) => self.press_enter(&target, false),
-            Call::PressEnterFinal(target) => self.press_enter(&target, true),
+            Call::PressEnter(target) => self.press_enter(&target, None),
+            Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
         };
@@ -249,7 +248,7 @@ impl Hands {
         for pid in owners(&self.ignored) {
             let Some((_, name, _)) = app_of(pid) else { continue };
             let windows = Element::app(pid).get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
-            let titles: Vec<String> = windows.iter().map(title).filter(|t| !t.is_empty()).map(|t| format!("{t:?}")).collect();
+            let titles: Vec<String> = windows.iter().map(title).map(|t| if t.is_empty() { UNTITLED.into() } else { format!("{t:?}") }).collect();
             out.push_str(&format!("{name:?}: {}\n", if titles.is_empty() { UNTITLED.into() } else { titles.join(", ") }));
         }
         if out.is_empty() { "No other app has a window open.".into() } else { out }
@@ -291,15 +290,21 @@ impl Hands {
             Match::Many(found) => return failed("several_apps", format!("Several open apps fit this name: {}. Give one of them.", listed(&names, &found))),
             Match::None => return failed("app_not_open", "No open app has this name. Use a name from list_windows, or open_app."),
         };
-        let Some(part) = window.map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty() && w != UNTITLED) else { return Ok((pid, None)) };
+        let Some(part) = window.map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()) else { return Ok((pid, None)) };
         let windows = Element::app(pid).get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
-        let chosen = windows.into_iter().find(|w| title(w).to_lowercase().contains(&part)).ok_or_else(|| Failed::new("no_such_window", "This app has no window with this title. Use a title from list_windows."))?;
+        if windows.is_empty() && part == UNTITLED {
+            return Ok((pid, None));
+        }
+        let chosen = windows.into_iter().find(|w| if part == UNTITLED { title(w).is_empty() } else { title(w).to_lowercase().contains(&part) }).ok_or_else(|| Failed::new("no_such_window", "This app has no window with this title. Use a title from list_windows."))?;
         Ok((pid, Some(chosen)))
     }
 
     fn close(&self, app: &str, window: Option<&str>) -> Done {
         let (pid, chosen) = self.find(app, window, false)?;
         allowed(pid)?;
+        if window.is_some() && chosen.is_none() {
+            return failed("no_such_window", "Nothing was closed. This app does not show which windows it has.");
+        }
         let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
         let window = chosen.or_else(last_used).ok_or_else(|| Failed::new("no_such_window", "This app has no window to close."))?;
         let button = window.get("AXCloseButton").and_then(as_element).ok_or_else(|| Failed::new("no_close_button", "Nothing was closed. This window has no close button."))?;
@@ -358,7 +363,7 @@ impl Hands {
         if !there() && !comes_forward(reading.sight.front.pid, Some(reading.sight.window()), there) {
             return failed("not_in_front", "Nothing was done. The window did not come to the front.");
         }
-        Ok(Held { element, node, sight: &reading.sight, nodes: &reading.nodes, n })
+        Ok(Held { element, node, sight: &reading.sight, n })
     }
 
     fn check_same(&self, reading: &Reading, name: &Name) -> Result<(), Failed> {
@@ -401,7 +406,7 @@ impl Hands {
             input::select_all(pid);
         }
         let one_line;
-        let text = if held.node.role == MANY_LINES {
+        let text = if held.node.role == MANY_LINES && !held.element.roles_above().iter().any(|role| role == "AXWebArea") {
             text
         } else {
             one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
@@ -413,19 +418,26 @@ impl Hands {
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }
 
-    fn press_enter(&self, target: &Target, allowed_to_send: bool) -> Done {
+    fn press_enter(&self, target: &Target, shown: Option<&str>) -> Done {
         let held = self.held(target)?;
         if held.node.role == PASSWORD {
             return failed("password_field", "Nothing was pressed. This is a password field: the user has to do this step.");
         }
+        let role = held.element.text("AXRole").unwrap_or_default();
         let is_search = held.element.text("AXSubrole").as_deref() == Some("AXSearchField");
-        if !allowed_to_send && !only_looks_up(held.nodes, held.n, is_search) {
+        if shown.is_none() && !only_looks_up(&role, is_search, &held.element.roles_above()) {
             return failed("may_send", "Nothing was pressed. Enter in this field may send something: use press_enter_final, it asks the user.");
         }
-        if runs_code(&held.element.text("AXValue").unwrap_or_default()) {
-            return failed("runs_code", "Nothing was pressed. This address runs code or opens a file: the user has to do it.");
-        }
         self.focus(&held)?;
+        let typed = held.element.text("AXValue").ok_or_else(|| Failed::new("unreadable", "Nothing was pressed. The field does not tell what is in it: the user has to press Enter."))?;
+        match shown {
+            Some(text) if !same_text(text, &typed) => return failed("text_changed", "Nothing was pressed. The field holds another text than the one given here. Read the window and give exactly the text that is in the field."),
+            None if !only_goes_to_the_web(&typed) => return failed("not_the_web", "Nothing was pressed. The field is empty, or holds something else than a web address or words to search for."),
+            _ => {}
+        }
+        if !held.sight.is_in_front(&self.ignored) || !self.has_focus(&held) {
+            return failed("no_cursor", "Nothing was pressed. The field lost the cursor.");
+        }
         let pid = held.sight.front.pid;
         input::enter(pid);
         Ok(Did::Acted("Enter is pressed. Look at what changed before you say that it worked.", pid))

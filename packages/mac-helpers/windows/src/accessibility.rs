@@ -42,8 +42,15 @@ impl Element {
     }
 
     pub fn belongs_to(&self, app: i32) -> bool {
-        let up = |e: &Element| e.get("AXParent").and_then(as_element);
-        std::iter::successors(Some(self.clone()), up).take(MAX_PARENTS).any(|e| e.pid() == Some(app))
+        std::iter::successors(Some(self.clone()), Element::parent).take(MAX_PARENTS).any(|e| e.pid() == Some(app))
+    }
+
+    pub fn roles_above(&self) -> Vec<String> {
+        std::iter::successors(self.parent(), Element::parent).take(MAX_PARENTS).map(|e| e.text("AXRole").unwrap_or_default()).collect()
+    }
+
+    fn parent(&self) -> Option<Element> {
+        self.get("AXParent").and_then(as_element)
     }
 
     fn pid(&self) -> Option<i32> {

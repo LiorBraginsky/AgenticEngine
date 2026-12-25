@@ -106,9 +106,21 @@ test("Enter that may send something asks each time; Enter that only looks someth
   await allow(first.turn);
   const next = await open();
   await next.call("press_enter", { ...NEXT, name: "Address" });
-  expect(await next.call("press_enter_final", { ...SEND, name: "Message" })).toContain("needs_approval");
-  expect(next.turn.pendingApproval).toMatchObject({ toolName: "press_enter_final", kind: "final" });
+  const message = { ...SEND, name: "Message", text: "See you at 5" };
+  expect(await next.call("press_enter_final", message)).toContain("needs_approval");
+  expect(next.turn.pendingApproval).toMatchObject({ toolName: "press_enter_final", kind: "final", arguments: message });
   expect(calls()).toEqual(["press", "press_enter"]);
+});
+
+test("while a button is waited for, nothing changes what the user was shown", async () => {
+  const first = await open();
+  await first.call("press", NEXT);
+  await allow(first.turn);
+  const { call } = await open();
+  await call("press_final", SEND);
+  expect(await call("type_text", { ...NEXT, text: "other words", replace: true })).toContain("waits for the user");
+  await call("read_window", {});
+  expect(calls()).toEqual(["press", "read_window"]);
 });
 
 test("what cannot be taken back is never allowed by words, only by the button", async () => {

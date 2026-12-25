@@ -108,18 +108,28 @@ pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
     if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
 }
 
-pub fn only_looks_up(nodes: &[Node], n: usize, is_search: bool) -> bool {
-    let Some(node) = nodes.get(n) else { return false };
-    if !ONE_LINE.contains(&node.role.as_str()) {
-        return false;
-    }
-    let above: Vec<&str> = std::iter::successors(node.parent, |p| nodes.get(*p).and_then(|node| node.parent)).take(nodes.len()).filter_map(|p| nodes.get(p)).map(|p| p.role.as_str()).collect();
-    is_search || (above.contains(&"AXToolbar") && !above.contains(&"AXWebArea"))
+pub fn only_looks_up(role: &str, is_search: bool, above: &[String]) -> bool {
+    let inside = |role: &str| above.iter().any(|r| r == role);
+    ONE_LINE.contains(&role) && inside("AXWindow") && !inside("AXWebArea") && (is_search || inside("AXToolbar"))
 }
 
-pub fn runs_code(address: &str) -> bool {
-    let start: String = address.chars().filter(|c| !c.is_whitespace() && !c.is_control()).take(12).collect::<String>().to_lowercase();
-    ["javascript:", "data:", "file:"].iter().any(|scheme| start.starts_with(scheme))
+pub fn only_goes_to_the_web(typed: &str) -> bool {
+    let typed = typed.trim();
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    if typed.is_empty() || typed.contains(hidden) || typed.starts_with(['/', '\\', '~', '.', '%']) {
+        return false;
+    }
+    let Some((start, rest)) = typed.split_once(':') else { return true };
+    let is_scheme = start.starts_with(|c: char| c.is_ascii_alphabetic()) && start.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    if !is_scheme || ["http", "https"].iter().any(|scheme| start.eq_ignore_ascii_case(scheme)) {
+        return true;
+    }
+    let port = rest.split('/').next().unwrap_or_default();
+    (start.contains('.') || start.eq_ignore_ascii_case("localhost")) && (1..=5).contains(&port.len()) && port.chars().all(|c| c.is_ascii_digit())
+}
+
+pub fn same_text(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
 }
 
 #[derive(Debug, PartialEq)]
@@ -210,22 +220,30 @@ mod tests {
 
     #[test]
     fn enter_needs_no_question_only_where_it_looks_something_up() {
-        let nodes = vec![
-            node(0, None, "AXWindow", "Page", ""),
-            node(1, Some(0), "AXToolbar", "", ""),
-            node(2, Some(1), "AXGroup", "", ""),
-            node(3, Some(2), "AXTextField", "Address", "example.com"),
-            node(4, Some(0), "AXWebArea", "Chat", ""),
-            node(5, Some(4), "AXTextField", "Message", "hi"),
-            node(6, Some(4), "AXToolbar", "", ""),
-            node(7, Some(6), "AXTextField", "Comment", "hi"),
-            node(8, Some(1), "AXButton", "Send", ""),
-            node(9, Some(1), "AXTextArea", "Reply", "hi"),
-        ];
-        assert_eq!((0..nodes.len()).filter(|n| only_looks_up(&nodes, *n, false)).collect::<Vec<_>>(), [3]);
-        assert!(only_looks_up(&nodes, 5, true));
-        assert!(!only_looks_up(&nodes, 9, true) && !only_looks_up(&nodes, 99, true));
-        assert!(runs_code(" JavaScript:alert(1)") && runs_code("java\nscript:1") && !runs_code("example.com/data:1"));
+        let looks = |role: &str, is_search: bool, above: &[&str]| only_looks_up(role, is_search, &above.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert!(looks("AXTextField", false, &["AXGroup", "AXToolbar", "AXWindow"]));
+        assert!(looks("AXTextField", true, &["AXSplitGroup", "AXWindow"]));
+        assert!(!looks("AXTextField", false, &["AXGroup", "AXWindow"]));
+        assert!(!looks("AXTextArea", true, &["AXToolbar", "AXWindow"]));
+        assert!(!looks("AXButton", false, &["AXToolbar", "AXWindow"]));
+        assert!(!looks("AXTextField", true, &["AXToolbar", "AXWebArea", "AXToolbar", "AXWindow"]));
+        assert!(!looks("AXTextField", true, &["AXToolbar"]));
+    }
+
+    #[test]
+    fn enter_opens_only_the_web() {
+        for typed in ["example.com", "https://example.com/a?b=c:d", "HTTP://example.com", "localhost:3000", "example.com:8080/x", "how to cook rice", "\u{43f}\u{43e}\u{433}\u{43e}\u{434}\u{430}: \u{41a}\u{438}\u{457}\u{432}"] {
+            assert!(only_goes_to_the_web(typed), "{typed}");
+        }
+        for typed in ["", " ", "javascript:alert(1)", " JavaScript: 1", "java\nscript:1", "\u{200b}javascript:1", "data:text/html,x", "file:///etc/passwd", "/etc/passwd", "~/x.html", "../x", "view-source:https://a.com", "shortcuts://run-shortcut?name=X", "x-apple.systempreferences:a", "vscode://file/x", "ssh://host", "tel:112", "x.y:12345678"] {
+            assert!(!only_goes_to_the_web(typed), "{typed}");
+        }
+    }
+
+    #[test]
+    fn the_text_on_the_card_is_the_text_in_the_field() {
+        assert!(same_text("See you\nat 5 ", "See you at 5"));
+        assert!(!same_text("See you at 5", "See you at 6") && !same_text("", "x"));
     }
 
     #[test]

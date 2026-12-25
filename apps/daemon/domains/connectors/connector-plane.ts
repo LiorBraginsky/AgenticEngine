@@ -296,6 +296,7 @@ export interface ConnectorTurnOpts {
 }
 
 const NOT_ASKED = "Windows are read here only for what the user asked, not after outside text. Nothing was read. Ask the user to ask for it on its own.";
+const WAITS = "Another action waits for the user's button, so nothing else is done until they answer. Tell the user what waits.";
 const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
 
 export function budgetRefusal(connectorName: string): string {
@@ -420,6 +421,7 @@ export class ConnectorTurn {
     const whole = e.wholeWork !== undefined;
     const allowed = whole && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) return this.askApproval(e, input);
+    if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
     if (whole && !allowed && !this.mayRead) return notRun(e, "not_asked", NOT_ASKED);
     if (e.tool.policy === "off") return notRun(e, "off", "this tool is turned off");
     if (!isPlainObject(input)) return notRun(e, "bad_arguments", "arguments must be a JSON object");

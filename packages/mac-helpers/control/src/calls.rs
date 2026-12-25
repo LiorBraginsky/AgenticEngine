@@ -42,7 +42,7 @@ pub enum Call {
     Press(Target),
     PressFinal(Target),
     PressEnter(Target),
-    PressEnterFinal(Target),
+    PressEnterFinal { app: String, name: String, element: String, text: String },
     TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
 }

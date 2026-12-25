@@ -97,7 +97,7 @@
   {
     "name": "press_enter",
     "title": "Press Enter",
-    "description": "Presses Enter in a search field or a browser's address field, to search or to open the address you typed there. It works in no other field.",
+    "description": "Presses Enter in a browser's address field or in an app's own search field, to open the web address or search for the words in it. It works in no other field and never inside a web page.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -114,15 +114,16 @@
   {
     "name": "press_enter_final",
     "title": "Press Enter where it may send something",
-    "description": "Presses Enter in any other one-line field or in a message field, where it may send, submit or buy.",
+    "description": "Presses Enter in any other field, also inside a web page, where it may send, submit or buy.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "app": { "type": "string", "maxLength": 200, "description": "The app, as read_window named it." },
         "name": { "type": "string", "maxLength": 200, "description": "The field's name, exactly as read_window gave it. The user sees it when they are asked." },
-        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." }
+        "element": { "type": "string", "maxLength": 32, "description": "The field's id from the newest answer that shows the window." },
+        "text": { "type": "string", "maxLength": 4000, "description": "The whole text that is in the field now. The user sees it when they are asked." }
       },
-      "required": ["app", "name", "element"],
+      "required": ["app", "name", "element", "text"],
       "additionalProperties": false
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": true },
@@ -131,7 +132,7 @@
   {
     "name": "type_text",
     "title": "Type text",
-    "description": "Types text into a field of the window you read with read_window. It never sends: a new line is made only in a field of several lines, elsewhere it becomes a space. To open an address or to search, call press_enter after it. It never types into a password field: ask the user to type passwords themselves.",
+    "description": "Types text into a field of the window you read with read_window. It does not press Enter: a new line is made only in a field of several lines of an app; elsewhere, also in web pages, it becomes a space. To open an address or to search, call press_enter after it. It never types into a password field: ask the user to type passwords themselves.",
     "inputSchema": {
       "type": "object",
       "properties": {

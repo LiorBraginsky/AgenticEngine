@@ -1,25 +1,62 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { registerSecret } from "../log/redact.js";
 
 const TOKEN_FILENAME = "auth-token";
+const TOKEN_FORM = /^[0-9a-f]{64}$/i;
+
+const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code;
+
+function savedToken(path: string): string | undefined {
+  const text = readFileSync(path, "utf8").trim();
+  return TOKEN_FORM.test(text) ? text : undefined;
+}
+
+function placeNew(temp: string, path: string, token: string): void {
+  try {
+    linkSync(temp, path);
+  } catch (err) {
+    if (codeOf(err) === "EEXIST") throw err;
+    writeFileSync(path, token, { mode: 0o600, flag: "wx" });
+  }
+}
+
+function mintToken(path: string, place: (temp: string, path: string, token: string) => void): string {
+  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+  const temp = `${path}.tmp-${process.pid}-${crypto.randomUUID()}`;
+  try {
+    writeFileSync(temp, token, { mode: 0o600, flag: "wx" });
+    place(temp, path, token);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  return token;
+}
+
+function firstToken(path: string): string {
+  try {
+    return mintToken(path, placeNew);
+  } catch (err) {
+    if (codeOf(err) !== "EEXIST") throw err;
+    return savedToken(path) ?? mintToken(path, renameSync);
+  }
+}
+
+function openToken(path: string): string {
+  try {
+    return savedToken(path) ?? mintToken(path, renameSync);
+  } catch (err) {
+    if (codeOf(err) !== "ENOENT") throw err;
+    return firstToken(path);
+  }
+}
 
 export class TokenStore {
   private readonly secret: string;
 
   constructor(dataDir: string) {
-    const tokenPath = join(dataDir, TOKEN_FILENAME);
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-    try {
-      writeFileSync(tokenPath, hex, { mode: 0o600, flag: "wx" });
-      this.secret = hex;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-      this.secret = readFileSync(tokenPath, "utf8").trim();
-    }
+    this.secret = openToken(join(dataDir, TOKEN_FILENAME));
     registerSecret(this.secret);
   }
 

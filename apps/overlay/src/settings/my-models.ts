@@ -3,11 +3,11 @@ import { updateSettings, type SettingsApiDeps } from "./api.js";
 import { isLoopbackUrl } from "./custom-server.js";
 import { parseRef } from "./refs.js";
 import { addServer, SERVER_TAKEN } from "./setup-servers.js";
-import type { EngineSettings, ProviderEntry, SettingsView } from "./types.js";
+import type { EngineSettings, KeyStatus, ProviderEntry, SettingsView } from "./types.js";
 
 const LIST_FULL = `My models holds up to ${MAX_MY_MODELS}. Remove one first.`;
 const UNREACHABLE = "Engine unreachable — is it running?";
-const BRAIN_VAR = "AGENTIC_MODEL_BRAIN";
+export const BRAIN_VAR = "AGENTIC_MODEL_BRAIN";
 
 export function defaultRef(view: SettingsView): string | null {
   const p = view.catalog.providers.find((e) => e.connection === "api-key" && e.endpoint === undefined);
@@ -43,12 +43,17 @@ function remoteServer(s: EngineSettings, ref: string): EngineSettings["endpoints
 
 const entryFor = (s: EngineSettings, ref: string, name: string): MyModel => ({ ref, name: name.slice(0, 200), ...(remoteServer(s, ref)?.tools === true ? { tools: true } : {}) });
 
+export function keyOf(view: SettingsView, ref: string): KeyStatus | undefined {
+  const server = serverName(ref);
+  const owner = server === "" ? providerOf(view, ref)?.keyProvider : `compat:${server}`;
+  return view.status.keys.find((k) => k.provider === owner);
+}
+
 export function problemOf(view: SettingsView, ref: string): string | undefined {
   const server = serverName(ref);
   const known = server === "" || Object.hasOwn(view.settings.endpoints, server) || view.catalog.localServers?.some((l) => l.name === server) === true;
   if (!known) return "Not connected";
-  const owner = server === "" ? providerOf(view, ref)?.keyProvider : `compat:${server}`;
-  return view.status.keys.some((k) => k.provider === owner && k.state === "missing") ? "No key" : undefined;
+  return keyOf(view, ref)?.state === "missing" ? "No key" : undefined;
 }
 
 export function myModels(view: SettingsView): MyModel[] {

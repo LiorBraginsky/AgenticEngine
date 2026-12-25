@@ -5,7 +5,8 @@ import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, U
 import { setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
+import { setupFields } from "./setup-fields.js";
 import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
@@ -160,6 +161,7 @@ const KEY_HINT: Record<string, string> = {
 };
 
 export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): ProviderSetup {
+  const fields = setupFields(deps.embedded === true);
   let screen: Screen = { kind: "choose" };
   let destroyed = false;
   let view: SettingsView | null = null;
@@ -234,7 +236,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       });
       if (mine !== run) return;
       if (refused !== undefined) return fail(refused);
-      if (noModel) return fail("The engine offers no model for this choice. Pick one in Advanced → Model per role.");
+      if (noModel) return fail("The engine offers no model for this choice. Pick one in General → Advanced → A model for each job.");
       if (saved.kind === "ok") setView(saved.view);
       if (saved.kind === "invalid") return fail(saved.issues.join("; "));
       if (saved.kind === "conflict") return fail("Settings kept changing elsewhere. Try again.");
@@ -314,6 +316,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const now = modelOf(vendor);
     const tools = s.tools ?? (server !== undefined && s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true);
     const picker = remoteModelPicker({
+      fields,
       models: s.models,
       suggested: suggestedModels(view, vendor).map((m) => m.id),
       selected: s.selected ?? now,
@@ -409,12 +412,12 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const engineEmpty = all.some((f) => f.server.name === ENGINE_LOCAL_SERVER && !(f.result.reachable && f.result.models.length > 0));
     const found = engineEmpty ? all.filter((f) => f.server.name !== ENGINE_LOCAL_SERVER) : all;
     const only = found.length === 1 ? found[0]?.result : undefined;
-    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in Advanced → Model per role.");
+    if (only?.reachable === true && only.models.length === 0 && only.skipped > 0) return retry("Ollama's models have names Engine can't use. Pick a model in General → Advanced → A model for each job.");
     const problem = localProblem(found, (r) =>
       r.reason === "unreachable"
         ? "Ollama is not running. Install it from ollama.com, open it, then check again."
         : r.reason === "not_loopback" || r.reason === "unknown_endpoint"
-          ? `The "${LOCAL_ENDPOINT}" server in Advanced → Custom model servers is missing or not on this Mac.`
+          ? `The "${LOCAL_ENDPOINT}" server in General → Advanced → Custom model servers is missing or not on this Mac.`
           : r.reason === "bad_reply"
             ? "Something answered on Ollama's port, but not like Ollama."
             : "Engine unreachable — is it running?",
@@ -455,7 +458,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     });
     return [
       h("p", { className: "hint", text: keyHint(vendor) }),
-      input,
+      fields.key(input),
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       row([mainButton(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key"), back]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
@@ -519,7 +522,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = signInScreen();
         break;
       case "custom":
-        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => background(saveCustom(form, key), "settings/provider-setup"), (submit) =>
+        body = customServerForm({ fields, view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => background(saveCustom(form, key), "settings/provider-setup"), (submit) =>
           row([mainButton("Save and use", submit, "use-custom"), backButton()]));
         break;
       case "remote":
@@ -539,8 +542,8 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     if (deps.embedded === true) {
       el.replaceChildren(...body);
     } else {
-      const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in Advanced." });
-      el.replaceChildren(h("h2", { className: "card-title", text: screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks" }), h("div", { className: "card-body" }, body));
+      const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in General → Advanced." });
+      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "Connect a service"), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }
     el.dataset["screen"] = screen.kind;

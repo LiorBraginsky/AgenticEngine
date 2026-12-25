@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { tmpdir } from "node:os";
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { statSync } from "node:fs";
 import { TokenStore } from "./token-store.js";
@@ -164,6 +164,60 @@ test("an empty token file matches no token, not an empty one", () => {
     const store = new TokenStore(dir);
     expect(store.verify("Bearer ")).toBe(false);
     expect(store.verifyToken("")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.each([["empty", ""], ["blank", " \n"], ["cut short", "a1b2c3d4"], ["not a token", "z".repeat(64)]])("a token file that is %s is replaced by a new owner-only token, and the next start keeps it", (_, left) => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
+  try {
+    const path = join(dir, "auth-token");
+    writeFileSync(path, left);
+    chmodSync(path, 0o644);
+    const token = new TokenStore(dir).token();
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(readFileSync(path, "utf8")).toBe(token);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(new TokenStore(dir).token()).toBe(token);
+    expect(readdirSync(dir)).toEqual(["auth-token"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function onDisk(path: string): { ino: number; text: string } {
+  const fd = openSync(path, "r");
+  try {
+    return { ino: fstatSync(fd).ino, text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+test("a good token file is left as it is, a line end included", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
+  try {
+    const path = join(dir, "auth-token");
+    const saved = `${"a1b2c3d4".repeat(8)}\n`;
+    writeFileSync(path, saved, { mode: 0o600 });
+    const before = onDisk(path);
+    expect(before.text).toBe(saved);
+    expect(new TokenStore(dir).token()).toBe(saved.trim());
+    expect(onDisk(path)).toEqual(before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a token that cannot be written leaves no half-made token file, and the next start works", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mf05-tok-"));
+  try {
+    const script = `const { TokenStore } = await import(${JSON.stringify(join(import.meta.dir, "token-store.ts"))}); new TokenStore(${JSON.stringify(dir)});`;
+    const full = Bun.spawn(["/bin/sh", "-c", 'trap "" XFSZ; ulimit -f 0; exec "$@"', "sh", process.execPath, "-e", script], { stdout: "ignore", stderr: "ignore" });
+    expect(await full.exited).not.toBe(0);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(new TokenStore(dir).token()).toMatch(/^[0-9a-f]{64}$/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

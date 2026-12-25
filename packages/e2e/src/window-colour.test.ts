@@ -115,14 +115,14 @@ async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: 
   await main.locator(".palette").waitFor();
   await settings.locator("#color-root").waitFor({ state: "attached" });
   await settings.getByText("Engine connected").waitFor();
-  await settings.keyboard.press("Control+4");
+  await settings.keyboard.press("Control+2");
   await settings.getByText("Window colour").waitFor();
   return { palette: main.locator(".palette"), settings, saves: () => saves };
 }
 
 const becomes = (at: Locator, colour: string): Promise<true> => waitFor(`the colour ${colour}`, async () => (await background(at)) === colour || undefined);
 
-const focused = (page: Page): Promise<string | null> => page.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.closest('label')?.textContent ?? null");
+const focused = (page: Page): Promise<string | null> => page.evaluate("document.activeElement.getAttribute('aria-label') ?? document.activeElement.closest('label')?.textContent ?? document.activeElement.textContent");
 
 async function tabTo(page: Page, name: string): Promise<void> {
   for (let presses = 0; (await focused(page)) !== name; presses += 1) {
@@ -140,6 +140,8 @@ test("with the keyboard alone: a colour picked in Settings repaints the open pal
   await becomes(palette, CORAL_LIGHT);
   expect([await pressed("Coral"), await settings.getByRole("radio", { name: "Glass" }).isChecked()]).toEqual(["true", true]);
 
+  await tabTo(settings, "Mix your own");
+  await settings.keyboard.press("Space");
   for (const name of ["Colour 1, use arrow keys", "Intensity"]) {
     await tabTo(settings, name);
     await settings.keyboard.press("ArrowDown");
@@ -175,6 +177,7 @@ test("dragging a dot repaints Settings at every step, reaches every window as on
   const page = settings.locator("body");
   const today = { palette: await background(palette), page: await background(page) };
   const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
+  await settings.getByRole("button", { name: "Mix your own" }).click();
   await settings.locator(".wc-field").scrollIntoViewIfNeeded();
   const field = (await settings.locator(".wc-field").boundingBox())!;
   const middle = { x: field.x + field.width / 2, y: field.y + field.height / 2 };
@@ -204,6 +207,7 @@ test("a dot dragged slowly through the middle turns grey once and stays under th
   const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
   const main = settings.locator("#settings-main");
   const colour = async (): Promise<string> => (await dot.getAttribute("aria-valuetext"))!.split(",")[0]!;
+  await settings.getByRole("button", { name: "Mix your own" }).click();
   await settings.locator(".wc-field").scrollIntoViewIfNeeded();
   const field = (await settings.locator(".wc-field").boundingBox())!;
   const middle = { x: Math.round(field.x + field.width / 2), y: field.y + field.height / 2 };
@@ -228,7 +232,7 @@ test("a dot dragged slowly through the middle turns grey once and stays under th
   expect(await dot.isVisible()).toBe(false);
   await settings.mouse.move(middle.x + 60, middle.y);
   await settings.mouse.up();
-  await settings.keyboard.press("Control+4");
+  await settings.keyboard.press("Control+2");
   expect(await dot.isVisible()).toBe(true);
   const at = (await dot.boundingBox())!;
   expect([await colour(), Math.abs(at.x + at.width / 2 - middle.x - 60) < 10]).toEqual(["orange", true]);
@@ -385,8 +389,8 @@ test("first run on a small screen: the voice menu of a language opens where it c
   await settled(widget);
   await widget.locator('.ob-vrow[data-row="uk"] .ob-change').click();
   await settled(widget);
-  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
   const list = (await widget.locator(".ob-scrolls").boundingBox())!;
+  const item = (await widget.locator('.ob-menu[data-pick="uk"] :focus').boundingBox())!;
   expect([item.y >= list.y, item.y + item.height <= list.y + list.height]).toEqual([true, true]);
 }, T);
 
@@ -415,10 +419,11 @@ test("in a colour Settings and Memory reach under the title bar: the window drag
   await waitFor("both windows told", async () => (titleBarCalls(e).length === 2 ? true : undefined));
   expect(titleBarCalls(e).toSorted()).toEqual([["memory", true], ["settings", true]]);
   expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
+  expect((await settings.getByPlaceholder("Find a setting").boundingBox())!.y).toBeGreaterThan(LIGHTS.bottom);
   for (const top of await tops()) expect(top).toBeGreaterThan(LIGHTS.bottom);
   expect(await at(settings, LIGHTS.right, LIGHTS.bottom)).toBe("drags");
 
-  await settings.locator('.ds-side-item[data-id="advanced"]').click();
+  await settings.locator('[data-setting="advanced"]').getByRole("button").click();
   const control = settings.locator("#settings-root :is(button, select, input):visible").first();
   await control.evaluate((el) => {
     const node = el as unknown as { getBoundingClientRect(): { top: number }; closest(s: string): { scrollTop: number } };

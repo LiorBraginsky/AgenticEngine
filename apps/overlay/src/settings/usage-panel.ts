@@ -1,15 +1,16 @@
 import type { UsageReply, UsageRow } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
-import { el, popup } from "../ui/ds.js";
+import { el, segments } from "../ui/ds.js";
 import { loadSettings, loadUsage, type SettingsApiDeps } from "./api.js";
+import { setting } from "./dom.js";
 import type { SettingsView } from "./types.js";
 import { renderUsage } from "./usage-view.js";
 import { vendorName } from "./who-panel.js";
 
 const PERIODS = [
   { value: "today", label: "Today", days: 1 },
-  { value: "week", label: "Last 7 days", days: 7 },
-  { value: "month", label: "Last 30 days", days: 30 },
+  { value: "week", label: "7 days", days: 7 },
+  { value: "month", label: "30 days", days: 30 },
   { value: "all", label: "All time", days: null },
 ] as const;
 type Period = (typeof PERIODS)[number]["value"];
@@ -36,16 +37,13 @@ export function mountUsagePanel(host: HTMLElement, deps: UsagePanelDeps): { refr
   let period: Period = "month";
   let asked = 0;
   let shown = "";
-  const picker = popup({
-    label: "Period",
-    options: PERIODS,
-    value: period,
-    onChange: (value) => {
-      period = PERIODS.find((p) => p.value === value)?.value ?? period;
-      host.setAttribute("aria-busy", "true");
-      background(refresh(), "settings/usage-panel");
-    },
-  });
+  const periods = segments<Period>("Period", PERIODS, (value) => {
+    period = value;
+    host.setAttribute("aria-busy", "true");
+    background(refresh(), "settings/usage-panel");
+  }, "usage-period");
+  periods.show(period);
+  const picker = setting("usage-period", periods.el);
 
   const note = (text: string): HTMLElement => el("p", "us-note", [text]);
 

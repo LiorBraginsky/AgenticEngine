@@ -42,7 +42,7 @@ export { DEFAULT_MAX_LOG_BYTES, fdIsFile, KEPT_LOGS, LogCap } from "./log/log-ca
 export type { TimedEntry, TraceEntry, TraceSink } from "./log/trace-types.js";
 export { TurnTrace } from "./log/turn-trace.js";
 export { background } from "./platform/background.js";
-export { defaultDataDir, resolveDataDir } from "./platform/data-dir.js";
+export { defaultDataDir, openDataDir, resolveDataDir } from "./platform/data-dir.js";
 export { acquireLock, type Lock, type LockOpts } from "./platform/file-lock.js";
 export { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic, type PathEntry } from "./platform/files.js";
 export { deleteUserFile, listFolder, readUserFile, replaceUserFile, type FolderEntry, type UserFile } from "./platform/user-files.js";

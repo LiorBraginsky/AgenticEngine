@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { SpeechSpeed } from "@agentic/contracts";
 import { createSettingsController } from "./controller.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
+import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let root: HTMLElement | null = null;
 afterEach(() => { root?.remove(); root = null; });
@@ -13,7 +14,8 @@ async function open(speed?: SpeechSpeed) {
   const host = document.createElement("div");
   root = host;
   document.body.appendChild(host);
-  const c = createSettingsController({ api: { fetchFn: engine.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }, root: host });
+  const api = { fetchFn: engine.fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 };
+  const c = createSettingsController({ api, root: host, voice: voiceLive(api) });
   await c.load();
   const speeds = () => [...host.querySelectorAll<HTMLInputElement>("[aria-label='Speaking speed'] input")];
   return { c, engine, host, speeds, chosen: () => speeds().filter((i) => i.checked).map((i) => i.parentElement?.textContent) };

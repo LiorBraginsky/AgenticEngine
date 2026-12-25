@@ -4,12 +4,16 @@ import { background } from "../lifecycle/background.js";
 import { createTasksApi, jsonOf } from "../tasks/api.js";
 import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { button } from "../ui/ds.js";
-import { h } from "./dom.js";
+import { h, heading, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 
 type Choice = TaskModeRequest["mode"];
 
-const CHOICES: readonly { mode: Choice; label: string }[] = [{ mode: "manual", label: "Manual" }, { mode: "auto", label: "Auto" }, { mode: "bypass", label: "Bypass" }];
-const ABOUT = "Auto works alone in folders you allowed, including changing and deleting files. Manual asks before every change and command. Bypass doesn’t ask, except for tools set to Ask first and requests that came from outside text.";
+const CHOICES: readonly { mode: Choice; label: string; about: string }[] = [
+  { mode: "manual", label: "Manual", about: "Asks before every change and command." },
+  { mode: "auto", label: "Auto", about: "Works alone in folders you allowed. Can change and delete files there." },
+  { mode: "bypass", label: "Bypass", about: "Runs without protection and doesn’t ask, except for tools set to Ask first and requests that came from outside text." },
+];
 const WARNING = "Tasks will run commands as you, without a sandbox and without asking. They can read your keys, change any file and send data anywhere. A program started in Bypass can keep running after you switch back, and could turn Bypass on again.";
 const NOT_SAVED = "Not saved. Try again.";
 
@@ -38,23 +42,21 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
   const said = h("p", { className: "hint tasks-said", attrs: { role: "status" } });
   const warning = h("div", { className: "tasks-warning", attrs: { role: "group", "aria-label": "Turn on Bypass?" } });
   const inputs = CHOICES.map(({ mode }) => {
-    const input = h("input", { attrs: { type: "radio", name: "tasks-mode", value: mode } });
+    const input = h("input", { attrs: { type: "radio", name: "tasks-mode", value: mode, "aria-labelledby": `tasks-${mode}`, "aria-describedby": `tasks-${mode}-help` } });
     input.addEventListener("change", () => picked(mode));
     return input;
   });
-  const choices = h("span", { className: "ds-segments", attrs: { role: "radiogroup", "aria-labelledby": "tasks-mode-label", "aria-describedby": "tasks-mode-about" } },
-    CHOICES.map(({ label }, i) => h("label", {}, [inputs[i] ?? null, h("span", { text: label })])));
-  root.replaceChildren(
-    h("h2", { className: "card-title", text: "Tasks" }),
-    h("div", { className: "card-body" }, [
-      h("div", { className: "field" }, [
-        h("span", { className: "field-label", text: "How tasks work", attrs: { id: "tasks-mode-label" } }),
-        choices,
-        h("span", { className: "hint", text: ABOUT, attrs: { id: "tasks-mode-about" } }),
+  const head = heading(nameOf("task-mode"));
+  const choices = h("div", { attrs: { role: "radiogroup", "aria-labelledby": head.querySelector("h2")?.id ?? "" } },
+    CHOICES.map(({ mode, label, about }, i) => h("label", { className: "tasks-choice" }, [
+      inputs[i] ?? null,
+      h("span", { className: "field-text" }, [
+        h("span", { className: "field-label", text: label, attrs: { id: `tasks-${mode}` } }),
+        h("span", { className: "hint", text: about, attrs: { id: `tasks-${mode}-help` } }),
       ]),
-      warning,
-      said,
-    ]),
+    ])));
+  root.replaceChildren(
+    setting("task-mode", h("div", {}, [head, choices, warning, said])),
   );
 
   function picked(mode: Choice): void {

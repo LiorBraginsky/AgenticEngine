@@ -49,7 +49,7 @@ export function localProblem(found: readonly LocalFound[], single: (r: Extract<L
     if (engine) return "Engine unreachable — is it running?";
     return `No model app is running on this Mac. Engine looked for ${list(found.map((f) => f.server.label))}: open one, then check again.`;
   }
-  if (up.some((f) => f.result.skipped > 0)) return `${list(up.map((f) => f.server.label))} has models with names Engine can't use. Pick a model in Advanced → Model per role.`;
+  if (up.some((f) => f.result.skipped > 0)) return `${list(up.map((f) => f.server.label))} has models with names Engine can't use. Pick a model in General → Advanced → A model for each job.`;
   return `${list(up.map((f) => f.server.label))} is running but has no models yet.`;
 }
 

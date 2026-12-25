@@ -40,7 +40,7 @@ minimal look or nothing at all. An avatar editor is months of work before we kno
 
 ## Amendment 2026-12-10 (the owner, live test)
 
-The look changes only in Settings (Appearance → Presence) or in onboarding. There is no
+The look changes only in Settings (Look → Presence) or in onboarding. There is no
 look-switch hotkey (the palette's ⌘. and its "Change look" command were removed): the owner found a
 global look toggle too easy to hit by accident. "Switchable at any moment" now means "from
 Settings, applied at once, no restart".

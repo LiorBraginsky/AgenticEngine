@@ -25,7 +25,7 @@ export interface FallbackSlots {
   update(view: VoiceModelsView): void;
 }
 
-export function createFallbackSlots(retry: (model: string) => void): FallbackSlots {
+export function createFallbackSlots(retry: (model: string) => void, languageOf?: (lang: string) => string): FallbackSlots {
   const slots = new Map<string, HTMLElement>();
   const painted = new Map<string, string>();
   let view: VoiceModelsView | undefined;
@@ -47,7 +47,7 @@ export function createFallbackSlots(retry: (model: string) => void): FallbackSlo
     slot.replaceChildren(
       el("div", "voice-fallback-text", [
         el("p", "error", [shown.stands === null ? "No voice speaks this language now" : `The ${shown.stands} speaks instead`]),
-        el("p", "hint", [shown.reason]),
+        el("p", "hint", [languageOf === undefined ? shown.reason : `${languageOf(lang)}: ${shown.reason}`]),
       ]),
       again,
     );

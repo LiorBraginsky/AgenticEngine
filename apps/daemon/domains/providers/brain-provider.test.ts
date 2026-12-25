@@ -262,7 +262,7 @@ describe("API error: stub rejects with AuthenticationError", () => {
     const errEnd = result!.outbound[1]!;
     expect(errEnd.type).toBe("session_end");
     if (errEnd.type === "session_end") {
-      expect(errEnd.reason).toBe("error");
+      expect(errEnd.reason).toBe("key");
     }
 
     for (const env of result!.outbound) {
@@ -311,7 +311,7 @@ describe("missing/empty apiKey", () => {
     const errEnd = result!.outbound[1]!;
     expect(errEnd.type).toBe("session_end");
     if (errEnd.type === "session_end") {
-      expect(errEnd.reason).toBe("error");
+      expect(errEnd.reason).toBe("key");
     }
 
     for (const env of result!.outbound) {

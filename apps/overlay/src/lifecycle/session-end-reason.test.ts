@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { AnswerProblem } from "@agentic/contracts";
 import { closesWindow, CLOSED_BY_REQUEST } from "./close-on-request.js";
 import { statusForEndReason } from "./session-end-reason.js";
 
@@ -45,8 +46,13 @@ test("a spoken turn, a live voice session or any other reason closes nothing", (
   }
 });
 
-test("a message that is too long is named as such, and stays long enough to read", () => {
-  const status = statusForEndReason("too_long")!;
-  expect(status.message).toBe("This is too long for the model. Send a shorter message, or pick another model.");
-  expect(status.ms).toBeGreaterThan(5000);
+test("each problem has its own words, time to read them, and a way to Settings where that helps", () => {
+  const messages = AnswerProblem.options.map((p) => statusForEndReason(p)!);
+  expect(new Set(messages.map((m) => m.message)).size).toBe(AnswerProblem.options.length);
+  for (const { message, ms } of messages) {
+    expect(message).not.toContain("went wrong");
+    expect(ms).toBeGreaterThan(5000);
+  }
+  const fixes = AnswerProblem.options.flatMap((p) => { const { fixIn } = statusForEndReason(p)!; return fixIn === undefined ? [] : [[p, fixIn]]; });
+  expect(fixes).toEqual([["key", "quick-setup"], ["credit", "my-models"], ["local_unreachable", "my-models"], ["refused", "my-models"], ["too_long", "my-models"]]);
 });

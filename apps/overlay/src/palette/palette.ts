@@ -4,6 +4,7 @@ import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { freeText, icon, type IconName } from "../ui/ds.js";
+import { errorNote } from "./error-note.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 import type { TasksPanel } from "../tasks/panel.js";
 import { rowId } from "../tasks/panel-list.js";
@@ -86,7 +87,7 @@ export interface Palette {
   requestStarted(prompt: string, keepDraft?: boolean): void;
   turnStartedElsewhere(): void;
   answer(text: string): void;
-  failed(message: string): void;
+  failed(message: string, openSettings?: () => void): void;
   handedOff(): void;
   record(prompt: string | undefined, answer: string, open?: boolean): boolean;
   popToRoot(): void;
@@ -109,7 +110,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   let actionsOpen = false;
   let actionSel = 0;
   let thinking = false;
-  let errorText: string | undefined;
+  let error: HTMLElement | undefined;
   let noteText: string | undefined;
 
   const root = el("div", "palette ds");
@@ -252,7 +253,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
 
   function showNote(text: string, opts: { keepInput?: boolean } = {}): void {
     noteText = text;
-    errorText = undefined;
+    error = undefined;
     view = "chat";
     if (opts.keepInput !== true) input.value = "";
     closeActions();
@@ -364,7 +365,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       out.push(row);
     }
     if (noteText !== undefined) out.push(el("div", "pl-note", noteText));
-    if (errorText !== undefined) out.push(el("div", "pl-error", errorText));
+    if (error !== undefined) out.push(error);
     return out;
   }
 
@@ -544,7 +545,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       noteStored();
       feed.appendLive("user", prompt);
       thinking = true;
-      errorText = undefined;
+      error = undefined;
       noteText = undefined;
       if (!keepDraft || !writingToTask()) view = "chat";
       if (!keepDraft) input.value = "";
@@ -562,9 +563,9 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       render("bottom");
       syncFeed();
     },
-    failed(message: string): void {
+    failed(message: string, openSettings?: () => void): void {
       thinking = false;
-      errorText = message;
+      error = errorNote(message, openSettings);
       announce(message);
       if (writingToTask()) tasks?.tell(message);
       else view = "chat";
@@ -581,7 +582,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     record(prompt: string | undefined, answer: string, open = false): boolean {
       if (prompt !== undefined) feed.appendLive("user", prompt, storedBefore?.());
       feed.appendLive("engine", answer, storedBefore?.());
-      errorText = undefined;
+      error = undefined;
       noteText = undefined;
       if (open && view === "root" && input.value === "") view = "chat";
       if (view === "chat") render("bottom");

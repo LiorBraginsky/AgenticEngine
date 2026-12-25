@@ -12,6 +12,7 @@ import type {
   SessionMessage,
 } from "./provider.js";
 import { renderActionSection } from "./action-record.js";
+import { problemOf } from "./answer-problem.js";
 import { HistoryBudget } from "./history-cut.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -450,7 +451,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               break;
             }
             tapText?.({ type: "done" });
-            return fail(res.detail, res.kind === "too_long" ? "too_long" : undefined);
+            return fail(res.detail, problemOf(res.kind, model.ref.local));
           }
 
           history.accepted(fixedChars + convoChars());

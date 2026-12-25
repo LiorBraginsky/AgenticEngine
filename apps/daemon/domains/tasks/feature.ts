@@ -10,7 +10,7 @@ import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
-import { ConversationTools } from "./conversation-tools.js";
+import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { Gate } from "./gate.js";
 import { allGrants } from "./grants.js";
@@ -20,7 +20,8 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
-import { answerPlan } from "./plan-consent.js";
+import { type EngineSaysPort, TaskNews } from "./news.js";
+import { answerPlan, planState } from "./plan-consent.js";
 import { LOCAL_BUDGET_CHARS } from "./prompt.js";
 import { TaskRunner } from "./runner.js";
 import { type EndedTask, TaskStore, type Task } from "./store.js";
@@ -28,7 +29,7 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { lineOf, listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -48,6 +49,7 @@ export interface TasksDeps {
   serverLabel: (endpoint: string) => string | undefined;
   toolSupport: (modelRef: string | null) => Promise<ToolSupport>;
   proactivity: () => ProactivityPort;
+  says: EngineSaysPort;
   openSandbox: () => Promise<SandboxOpened>;
   openFile?: OpenWritten;
   net?: PageNet;
@@ -100,11 +102,12 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const toolFolders = (): string[] => toolFoldersOf(realPath(home) ?? home, dataDir.path);
   const bypass = new BypassDoor({ mode, home, toolFolders });
   const commands = { store, home, work, servers, mode, bypass, toolFolders };
-  const tell = (task: Task): void => {
-    const news = NEWS[task.status];
-    if (news === undefined) return;
-    const text = `“${inOneSentence(task.title)}” ${news}`;
+  const offer = (task: Task, text: string): void =>
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
+  const news = (task: Task): string => `“${inOneSentence(task.title)}” ${NEWS[task.status]}`;
+  const tell = (task: Task): void => {
+    if (task.status === "waiting") offer(task, news(task));
+    teller.poke();
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const hidden = new Map<string, string[]>();
@@ -142,6 +145,21 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   };
   const view = { store, home, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
+  const teller = new TaskNews({
+    store,
+    says: deps.says,
+    slot,
+    model: () => {
+      const client = deps.model(null);
+      return planState(client, deps.planConsent()) === "free" ? client : undefined;
+    },
+    rules: () => renderRules(deps.rules),
+    ask: (task) => row(task.id).card?.ask,
+    failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
+    fixedLine: (task) => [`${news(task)}.`, lineOf(task.result?.replace(/^\s*#+\s.*$/gm, "") ?? null) ?? ""].join(" ").trim(),
+    ended: offer,
+    now,
+  });
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
   return {
@@ -188,9 +206,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     start: () => {
       background(sandbox(), "tasks");
       runner.recover();
+      teller.poke();
     },
     stop: async () => {
       await runner.close();
+      await teller.stop();
       await servers.stopAll();
       await opening;
     },

@@ -8,6 +8,7 @@ import type { TaskConnectorTool } from "../connectors/index.js";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { createTasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
+import { noTalk } from "./tool-fixtures.js";
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -76,6 +77,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
       away: () => undefined,
       ...over,
     },
+    says: noTalk,
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
   })!;
   const store = TaskStore.open(db)!;

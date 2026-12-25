@@ -10,6 +10,7 @@ import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
 import { readStepText, writeStepText } from "./texts.js";
+import { noTalk } from "./tool-fixtures.js";
 
 const noConnectors: TasksDeps["connectors"] = {
   list: () => Promise.resolve([]),
@@ -26,6 +27,8 @@ let mode: TaskMode;
 let tasks: Tasks;
 let requests: ModelRequest[];
 let offers: string[];
+let said: string[];
+let saidAt: number;
 let actions: unknown[];
 let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
@@ -51,6 +54,8 @@ beforeEach(() => {
   mode = "auto";
   requests = [];
   offers = [];
+  said = [];
+  saidAt = 0;
   actions = [];
   models = [];
   rules = [];
@@ -75,6 +80,7 @@ beforeEach(() => {
     serverLabel: () => undefined,
     toolSupport: () => Promise.resolve("no"),
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
+    says: { recent: () => [], say: (text) => { said.push(text); saidAt = Date.now(); }, lastSaidAt: () => saidAt },
     proactivity: () => ({
       offer: ({ trigger, text, action }) => {
         actions.push(action);
@@ -142,6 +148,13 @@ const ended = async (id: string): Promise<void> => {
     await new Promise((r) => setTimeout(r, 2));
   }
 };
+const toldOf = async (messages: number): Promise<void> => {
+  const end = Date.now() + 4_000;
+  while (said.length < messages) {
+    if (Date.now() > end) throw new Error("Engine did not tell of the task");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+};
 const post = async (route: "tasks.view" | "tasks.stop" | "tasks.continue" | "tasks.message" | "tasks.answer", id: string, body?: unknown): Promise<[number, unknown]> => {
   const handle = tasks.routes.routes[route];
   if (typeof handle !== "function") throw new Error("not a plain handler");
@@ -164,7 +177,7 @@ test("the task's model gets the task prompt with the date, the brief and the tas
   answer = () => "the report";
   const id = await begin();
   await ended(id);
-  expect(requests).toHaveLength(1);
+  expect(requests.filter((r) => r.tools !== undefined)).toHaveLength(1);
   const [{ system, messages, tools }] = requests as [ModelRequest];
   expect(messages).toStrictEqual([{ role: "user", content: "Compare two note apps." }]);
   expect(tools!.map((t) => t.name)).toStrictEqual(["list_files", "read_file", "write_file", "read_result", "read_page", "run_command", "web_search"]);
@@ -343,13 +356,16 @@ test("the person can stop, continue with another AI and write to a task", async 
   await ended(id);
   expect(readStepText(store.steps(id).filter((s) => s.kind === "user").at(-1)!.input)).toStrictEqual({ text: "and look at d.example", urls: ["https://d.example/"] });
   expect(models.at(-1)).toBe("fake:other");
-  expect(offers).toStrictEqual(["task/Background tasks: “Compare apps” is ready"]);
+  await toldOf(1);
+  expect(offers).toStrictEqual(["task/Background tasks: ready"]);
 });
 
 test("a title with sentence marks still leaves one sentence for the notice", async () => {
   answer = () => "ready";
+  answer = (request) => (request.tools === undefined ? "" : "ready");
   await ended(await begin("Ask Dr. Smith? Then buy v1.2!"));
-  expect(offers.at(-1)).toBe("task/Background tasks: “Ask Dr Smith Then buy v1.2!” is ready");
+  await toldOf(1);
+  expect(offers.at(-1)).toBe("task/Background tasks: “Ask Dr Smith Then buy v1.2!” is ready. ready");
 });
 
 test("a wrong body, a too large one and an unknown task are refused", async () => {
@@ -380,6 +396,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     serverLabel: () => undefined,
     toolSupport: () => Promise.resolve("no"),
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
+    says: noTalk,
     proactivity: () => ({ offer: () => Promise.resolve({ delivered: "card", reason: "" }) }),
   });
   expect(off).toBeUndefined();

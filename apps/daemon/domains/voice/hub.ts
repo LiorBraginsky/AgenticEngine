@@ -314,8 +314,8 @@ export class VoiceHub {
 
   voiceHealth(): { fallbacks: VoiceFallbackView[]; loaded: string[] } {
     const { tts } = this.voiceSettings();
-    const away = this.opts.cloud?.speaking()?.id;
-    const fallbacks = [...this.fallbacks.values()].flatMap((f) => ((away ?? tts[f.lang as SpokenLang]) === f.model ? [{ ...f, fallback: this.standIn(f) }] : []));
+    const speaking = this.opts.cloud?.speaking();
+    const fallbacks = [...this.fallbacks.values()].flatMap((f) => ((speaking?.speaks(f.lang) ? speaking.id : tts[f.lang as SpokenLang]) === f.model ? [{ ...f, fallback: this.standIn(f) }] : []));
     return { fallbacks, loaded: [...this.loaded] };
   }
 

@@ -6,7 +6,7 @@ import type { LoadConfig, VoiceWorker, WorkerEvent } from "./worker-host.js";
 const CFG: LoadConfig = { stt: "local-ears", tts: { en: "local-voice", uk: "local-uk" } };
 const PCM = new Int16Array(160);
 
-function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; speak?: CloudSpeaking["speak"] } = {}) {
+function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; speak?: CloudSpeaking["speak"]; speaks?: CloudSpeaking["speaks"] } = {}) {
   const log: string[] = [];
   const events: WorkerEvent[] = [];
   let clock = 0;
@@ -26,7 +26,7 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
     hear: over.hear,
     speak: over.speak,
     hearing: () => (cloud.hear ? { id: "speech:x", label: "Ex", hear: cloud.hear } : undefined),
-    speaking: () => (cloud.speak ? { id: "speech:x", label: "Ex", speak: cloud.speak } : undefined),
+    speaking: () => (cloud.speak ? { id: "speech:x", label: "Ex", speaks: over.speaks ?? (() => true), speak: cloud.speak } : undefined),
   };
   const worker = new CloudVoiceWorker(local, cloud, () => CFG, () => clock);
   worker.onEvent((e) => events.push(e));
@@ -109,6 +109,16 @@ describe("speaking", () => {
     await say("four");
     expect(t.events.at(-1)).toEqual({ ev: "loaded", model: "speech:x" });
     expect(t.log).toHaveLength(3);
+  });
+
+  test("a language the chosen voice does not know goes to the local voice, without a warning or a pause for the others", async () => {
+    const said: string[] = [];
+    const t = setup({ speaks: (lang) => lang === "en", speak: (text, _lang, onPcm) => (said.push(text), onPcm(PCM), Promise.resolve()) });
+    await t.worker.tts("привіт", "uk", () => undefined).done;
+    await t.worker.tts("hello", "en", () => undefined).done;
+    expect([t.log, said]).toEqual([["local says привіт"], ["hello"]]);
+    expect(t.events.filter((e) => e.ev === "warning")).toEqual([]);
+    expect([t.worker.speaksWith("uk"), t.worker.speaksWith("en")]).toStrictEqual([undefined, "speech:x"]);
   });
 
   test("a failure after the first sound cuts the reply: no word is said twice", async () => {

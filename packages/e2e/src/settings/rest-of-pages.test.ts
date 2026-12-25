@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
+import { defaultColor } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { startFull } from "./full-settings.js";
 
@@ -67,7 +68,8 @@ test("both shortcuts are recorded from the big keys, and a taken one is said und
 }, T);
 
 test("the pages fit a small window: nothing is wider than the page", async () => {
-  const e = (engine = await startFull());
+  const color = defaultColor();
+  const e = (engine = await startFull({ appearance: { theme: "dark", color: { ...color, fills: { ...color.fills, windows: { dots: [{ h: 190, s: 0.85 }, { h: 240, s: 0.85 }], intensity: 0.8, grain: 0.2 } } } } }));
   const s = await openPage(e, "General");
   for (const [width, height] of [[720, 520], [640, 480]] as const) {
     await s.setViewportSize({ width, height });
@@ -75,6 +77,9 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
       await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
       if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
+      if (page !== "Usage") continue;
+      const [periods, total] = [await s.locator("#usage-period").boundingBox(), await s.locator(".us-total").boundingBox()];
+      expect(total!.y).toBeGreaterThanOrEqual(periods!.y + periods!.height);
     }
     await s.locator('[data-setting="advanced"]').getByRole("button").click();
     expect({ page: "Advanced", width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page: "Advanced", width, over: 0 });

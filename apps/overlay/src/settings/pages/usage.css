@@ -27,7 +27,7 @@
 .us-foot { margin: 0; font-size: var(--ds-text-caption); line-height: 1.4; color: var(--ds-text-2); }
 .us-note { color: var(--ds-text-2); }
 .us-panel[aria-busy="true"] { opacity: 0.45; }
-.st-head { flex-wrap: wrap; }
+.st-head { flex-wrap: wrap; flex-shrink: 0; }
 @media (max-width: 720px) {
   .st-shell #usage-period .ds-segments label > span { padding: 0 8px; }
 }

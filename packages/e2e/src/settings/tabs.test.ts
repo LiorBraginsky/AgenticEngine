@@ -100,7 +100,7 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .field", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .tasks-choice", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
 }
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {

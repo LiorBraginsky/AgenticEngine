@@ -563,15 +563,38 @@ class PokkaTest(unittest.TestCase):
 
     def test_numbers_get_the_time_they_need_aloud(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(4, "1998"), 1.6)
-        self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
-        self.assertLess(seconds(3, "Да."), 1.5)
+        self.assertGreater(seconds("1998"), 1.6)
+        self.assertGreater(seconds("Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
+        self.assertLess(seconds("Да."), 1.5)
+
+    def test_a_normal_phrase_fits_the_same_rule_in_every_language(self) -> None:
+        measured = {
+            "Зупинився, більше нічого не натискаю.": 3.17,
+            "Ich habe angehalten und drücke nichts mehr.": 2.84,
+            "Saya berhenti dan tidak menekan apa pun lagi.": 3.68,
+            "Jag har stannat och trycker inte på något mer.": 3.08,
+            "Zatrzymałem się, nic więcej nie naciskam.": 3.14,
+            "فتحت الآلة الحاسبة، ماذا بعد؟": 2.92,
+            "笔记已经保存，窗口也关了。": 4.01,
+        }
+        for text, took in measured.items():
+            self.assertGreater(self.vw.spoken_seconds(text), took, text)
+
+    def test_words_that_were_added_do_not_fit(self) -> None:
+        measured = {"Да.": 1.99, "Слушаю.": 2.04, "Danke!": 3.79, "Merci !": 2.49, "谢谢！": 2.95, "감사합니다!": 3.04}
+        for text, took in measured.items():
+            self.assertLess(self.vw.spoken_seconds(text), took, text)
+
+    def test_the_log_says_by_how_much_the_tries_missed_and_not_the_text(self) -> None:
+        with self.assertRaises(self.vw.Garbled) as miss:
+            list(self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 3.0)).stream("Ja.", "de"))
+        self.assertEqual(str(miss.exception), "de, 2 tokens, limit 0.90 s, tries 3.00 3.00 3.00 3.00 3.00 3.00 s")
 
     def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
-        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
-        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+        self.assertGreater(seconds("ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds("HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds("Oui, d'accord."), 2.5)
 
     def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
         vw = self.vw
@@ -638,7 +661,7 @@ class PokkaTest(unittest.TestCase):
 
             def stream(self, text: str, lang: str) -> Any:
                 if text == "Ja.":
-                    raise vw.Garbled
+                    raise vw.Garbled("de, 2 tokens")
                 yield [0.0] * 10
 
         class Say(Voice):
@@ -654,6 +677,7 @@ class PokkaTest(unittest.TestCase):
             heard = [len(b"".join(m.tts(text, "de", out))) // 2 for text in ("Ja.", "Alles ist fertig.")]
         self.assertEqual(heard, [77, 10])
         self.assertEqual(out.seen, [])
+        self.assertIn("de, 2 tokens", "".join(logs.output))
         self.assertNotIn("Ja.", "".join(logs.output))
 
     def test_a_new_voice_is_used_without_loading_the_model_again(self) -> None:

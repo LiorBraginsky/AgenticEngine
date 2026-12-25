@@ -16,7 +16,7 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
     vadReset: () => Promise.resolve(),
     turn: () => Promise.resolve(1),
     stt: () => (log.push("local heard"), Promise.resolve({ text: "local", lang: "en" })),
-    tts: (text, _lang, onChunk) => (log.push(`local says ${text}`), onChunk(PCM), { done: Promise.resolve(), cancel: () => log.push("local cancelled") }),
+    tts: (text, _lang, onChunk, speed) => (log.push(`local says ${text}${speed ? ` ${speed}` : ""}`), onChunk(PCM), { done: Promise.resolve(), cancel: () => log.push("local cancelled") }),
     onEvent: () => () => undefined,
     exited: false,
     pid: 1,
@@ -80,6 +80,15 @@ describe("hearing", () => {
 });
 
 describe("speaking", () => {
+  test("the local voice keeps the chosen speed: on its own, in place of a service, and while the service rests", async () => {
+    const t = setup();
+    await t.worker.tts("one", "en", () => undefined, "slow").done;
+    t.cloud.speak = () => Promise.reject(new SpeechError("offline"));
+    await t.worker.tts("two", "en", () => undefined, "fast").done;
+    await t.worker.tts("three", "en", () => undefined, "slow").done;
+    expect(t.log).toEqual(["local says one slow", "local says two fast", "local says three slow"]);
+  });
+
   test("a service that fails before its first sound: the local voice speaks and the reason is told once per language; it is tried again later", async () => {
     let tries = 0;
     const t = setup({ speak: () => (tries++, Promise.reject(new SpeechError("offline"))) });

@@ -1,4 +1,4 @@
-import { DEFAULT_STT } from "@agentic/contracts";
+import { DEFAULT_STT, type SpeechSpeed } from "@agentic/contracts";
 import { background, type TraceSink } from "@agentic/kernel";
 import {
   parseClientMessage,
@@ -17,6 +17,7 @@ import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type Voi
 
 export interface VoiceSettings extends LoadConfig {
   replyLang: ReplyLang;
+  speed?: SpeechSpeed;
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -509,7 +510,7 @@ export class VoiceSession {
           }
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
-        });
+        }, this.deps.settings().speed);
         await job.stream.done;
       }
     } catch (err) {

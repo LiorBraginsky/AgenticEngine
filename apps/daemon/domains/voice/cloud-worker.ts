@@ -1,4 +1,5 @@
 import { faultOf, type CloudHearing, type CloudSpeaking, type SpeechFault } from "../models/index.js";
+import type { SpeechSpeed } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
 import type { Heard } from "./listening.js";
 import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
@@ -94,16 +95,16 @@ export class CloudVoiceWorker implements VoiceWorker {
     }
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
     const speaking = this.cloud.speaking();
-    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk);
+    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed);
     if (this.failure?.id === speaking.id && this.now() - this.failure.at < CLOUD_RETRY_MS) {
       this.tell(speaking, this.failure, lang);
-      return this.local.tts(text, lang, onChunk);
+      return this.local.tts(text, lang, onChunk, speed);
     }
     const cancelled = new AbortController();
     let standIn: TtsStream | undefined;
-    const done = this.speak(speaking, text, lang, onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk)));
+    const done = this.speak(speaking, text, lang, onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed)));
     return {
       done,
       cancel: () => {

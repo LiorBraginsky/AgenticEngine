@@ -1,7 +1,7 @@
 import { addedLanguages, DEFAULT_STT, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, voiceMode, type VoiceChoices, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
 import { MODEL_SERVER_URL, SPEECH_ADAPTERS } from "../models/index.js";
 
-export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
+export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, SPEECH_SPEEDS, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
 export type { HfSource, ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel, WindowKind } from "@agentic/contracts";
 
 export function voiceModel(id: string): VoiceModel | undefined {

@@ -40,7 +40,7 @@ export interface MountVoiceOptions {
   button: HTMLButtonElement;
   label: HTMLElement;
   token: string;
-  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
+  askBrain(text: string, onSent?: (clientSessionId: string) => void, asked?: boolean): Promise<string | undefined>;
   onStateChange?(state: VoiceIndicatorState, detail: string | undefined, active: boolean): void;
   onCaption?(ev: CaptionEvent): void;
   onLevel?(level: number): void;
@@ -52,6 +52,7 @@ export interface MountedVoice {
   readonly active: boolean;
   toggle(): void;
   start(): void;
+  ask(text: string): void;
   stop(): void;
   readonly target: VoiceTargetName;
   setTarget(target: VoiceTargetName): void;
@@ -190,6 +191,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     toggle,
     start,
+    ask: (text) => controller.ask(text),
     stop,
     get target() {
       return controller.voiceTarget;

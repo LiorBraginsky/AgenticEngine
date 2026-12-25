@@ -34,7 +34,6 @@
 #connectors-root .cx-tool { min-height: 44px; border-bottom-color: var(--ds-line); }
 #connectors-root .cx-tool:last-child { border-bottom: 0; }
 #connectors-root .cx-tool-name { font-size: var(--ds-text-ctl); }
-#connectors-root .cx-policy { font-size: var(--ds-text-ctl); }
 #connectors-root .cx-catalog-entry { padding: 14px 0; border-color: var(--ds-line); }
 #connectors-root .cx-badge { font-size: var(--ds-text-caption); padding: 1px 8px; background: var(--ds-sel); color: var(--ds-text-2); }
 #connectors-root :is(.cx-status, .cx-transport, .cx-note, .cx-hint, .cx-checked, .cx-summary, .cx-empty, .cx-catalog-desc) { font-size: var(--ds-text-caption); color: var(--ds-text-2); }

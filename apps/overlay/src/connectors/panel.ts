@@ -6,9 +6,11 @@ import {
 } from "./connectors-api.js";
 import { background } from "../lifecycle/background.js";
 import { connectorRow, h, transportSummary } from "./connector-row.js";
+import { heldDraw } from "./held-draw.js";
 import { keepFocus } from "./keep-focus.js";
 import { setting } from "../settings/dom.js";
 import { nameOf } from "../settings/index-of-settings.js";
+import { hasOpenList } from "../ui/index.js";
 
 export interface ConnectorsPanelDeps {
   api: ConnectorsApiDeps;
@@ -124,49 +126,96 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   root.append(head, status, summary, list, addArea);
   el.appendChild(root);
 
+  let told: "action" | "refused" | "away" = "action";
+  let relistFailed = false;
   const say = (text: string, kind: "info" | "error" = "info") => {
+    told = "action";
     status.textContent = text;
     status.dataset.kind = kind;
+  };
+
+  const sayRefused = (text: string) => {
+    say(text, "error");
+    told = "refused";
+  };
+
+  const sayAway = (text: string) => {
+    if (told !== "away" && status.dataset.kind === "error") return;
+    say(text, "error");
+    told = "away";
   };
 
   const focus = keepFocus(list, addBtn);
 
   let listSeq = 0;
-  async function reload(): Promise<boolean> {
+  let rowSeq = 0;
+  let saving = 0;
+  let unsaved = false;
+  let saves: Promise<void> = Promise.resolve();
+  const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
+  async function reload(keepRows = false): Promise<"listed" | "failed" | "superseded"> {
     const seq = ++listSeq;
+    const rowsThen = rowSeq;
     const r = await listConnectors(api);
     const superseded = seq !== listSeq;
-    if (superseded) return true;
+    if (superseded) return "superseded";
+    if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
+    if (r.kind !== "ok" && keepRows) {
+      if (destroyed) return "failed";
+      sayAway(describeFailure(r));
+      relistFailed = true;
+      afterRender();
+      return "failed";
+    }
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
       summary.textContent = "";
-      say(describeFailure(r), "error");
-      return false;
+      sayAway(describeFailure(r));
+      return "failed";
     }
+    if (told === "away") say("");
+    relistFailed = false;
     renderList(r.data);
     if (catalogOpen) await reloadCatalog();
-    return true;
+    return "listed";
   }
 
   async function refresh(): Promise<void> {
     settleCount = 0;
-    if (await reload()) say(list.childElementCount === 0 ? "No connectors yet." : "");
+    if ((await reload()) === "listed" && told !== "refused") say(shown.length === 0 ? "No connectors yet." : "");
   }
 
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
     settleCount = 0;
-    const listed = await reload();
+    say("");
+    const listed = (await reload()) !== "failed";
     if (r.kind !== "ok") say(describeFailure(r), "error");
     else if (listed) say(okMessage !== undefined ? okMessage(r.data) : "");
     return r;
   }
 
+  function save(c: ConnectorView, patch: ConnectorPatch): void {
+    if (saving === 0) unsaved = false;
+    saving++;
+    const mine = saves.then(() => patchConnector(c, patch)).finally(() => {
+      later.release();
+      if (saving === 0 && unsaved) background(reload(true), "connectors/panel");
+    });
+    saves = mine.catch(() => undefined);
+    background(mine, "connectors/panel");
+  }
+
   async function patchConnector(c: ConnectorView, patch: ConnectorPatch): Promise<void> {
-    const r = await updateConnector(api, c.id, patch);
-    if (r.kind === "ok") say("");
-    else say(describeFailure(r), "error");
+    const r = await updateConnector(api, c.id, patch).finally(() => { saving--; });
+    if (r.kind !== "ok") {
+      unsaved = true;
+      sayRefused(describeFailure(r));
+    } else if (!unsaved) {
+      if (relistFailed) told = "away";
+      else say("");
+    }
     replaceRow(r.kind === "ok" ? r.data : latest(c));
   }
 
@@ -178,8 +227,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     const row = [...list.children].find((li) => li instanceof HTMLElement && li.dataset.id === v.id);
     if (row === undefined) return;
-    focus.redraw(() => row.replaceWith(renderConnector(v)));
+    rowSeq++;
     shown = shown.map((x) => (x.id === v.id ? v : x));
+    if (saving > 0 || later.pressed() || hasOpenList(row)) later.hold();
+    else focus.redraw(() => row.replaceWith(renderConnector(v)));
     settleCount = 0;
     afterRender();
   }
@@ -196,9 +247,16 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   function renderList(connectors: ConnectorView[]): void {
     if (destroyed) return;
+    const news = JSON.stringify(connectors) !== JSON.stringify(shown);
     shown = connectors;
-    focus.redraw(() => list.replaceChildren(...connectors.map(renderConnector)));
+    if (saving === 0 && !later.pressed() && !hasOpenList(list)) drawAll();
+    else if (news) later.hold();
     afterRender();
+  }
+
+  function drawAll(): void {
+    later.done();
+    focus.redraw(() => list.replaceChildren(...shown.map(renderConnector)));
   }
 
   function afterRender(): void {
@@ -206,10 +264,10 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     summary.textContent = summarize(connectors);
     cancelSettle?.();
     cancelSettle = undefined;
-    const pending = connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
+    const pending = relistFailed || connectors.some((c) => c.enabled && (c.status === "connecting" || c.status === "idle"));
     if (pending && settleCount < MAX_SETTLE_RELISTS) {
       settleCount++;
-      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(), "connectors/panel"); });
+      cancelSettle = scheduleSettle(() => { cancelSettle = undefined; background(reload(true), "connectors/panel"); });
     } else if (!pending) {
       settleCount = 0;
     }
@@ -239,7 +297,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       open: opened.has(c.id),
       ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
       onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
-      patch: (patch) => background(patchConnector(c, patch), "connectors/panel"),
+      onListClosed: later.listClosed,
+      patch: (patch) => save(c, patch),
       signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
       check: (btn) => background(checkAgain(c, btn), "connectors/panel"),
       remove: () => background(mutate(() => deleteConnector(api, c.id), () => `Removed ${c.name}.`), "connectors/panel"),
@@ -458,7 +517,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { destroyed = true; focus.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
+    destroy: () => { destroyed = true; focus.stop();
+      later.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }
 

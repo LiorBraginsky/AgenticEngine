@@ -40,6 +40,7 @@ export const Speak = z.object({
   turn_id: z.string().min(1).check(maxUnits(100)),
   text: z.string().check(maxUnits(20_000)),
 });
+export const ASKED_TURN = "ask-";
 export const TurnLink = z.object({
   type: z.literal("turn_link"),
   turn_id: z.string().min(1).check(maxUnits(100)),
@@ -47,10 +48,24 @@ export const TurnLink = z.object({
 });
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
 
+const Count = z.number().int().min(0).max(86_400_000);
+export const PlaybackReport = z.object({
+  type: z.literal("playback_report"),
+  played_ms: Count,
+  gaps: Count,
+  gap_ms: Count,
+  stalls: Count,
+  stall_ms: Count,
+  page_late_ms: Count,
+  sample_rate: Count,
+  mic: z.boolean(),
+});
+export type PlaybackReport = z.infer<typeof PlaybackReport>;
+
 export const VoiceTarget = z.object({ type: z.literal("voice_target"), target: z.enum(["engine", "claude_code"]) });
 export type VoiceTargetName = z.infer<typeof VoiceTarget>["target"];
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, VoiceTarget]);
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, PlaybackReport, VoiceTarget]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const VoiceStateMsg = z.object({
@@ -92,7 +107,7 @@ export const BridgeStatus = z.object({
 
 export const VoiceFallback = z.object({ type: z.literal("voice_fallback"), model: z.string().check(maxUnits(100)) });
 
-export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.literal("user_asked") });
+export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.enum(["user_asked", "silence"]) });
 
 export const ServerMessage = z.discriminatedUnion("type", [
   VoiceEnd,

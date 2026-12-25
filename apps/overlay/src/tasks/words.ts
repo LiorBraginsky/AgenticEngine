@@ -234,6 +234,8 @@ const HELP: Readonly<Record<TaskFailure, string>> = {
   connection: "This task’s AI is no longer connected. Connect it in Settings, or try another AI.",
 };
 
+export const fileWords = (opens: boolean): string => (opens ? "Open file" : "Show in Finder");
+
 export function helpText(task: TaskRow): string | undefined {
   if (task.status === "failed") return task.reason === null ? "Something went wrong. Continue to try again." : HELP[task.reason];
   if (task.status !== "working") return undefined;

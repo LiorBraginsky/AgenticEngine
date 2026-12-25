@@ -1,3 +1,4 @@
+import { askedTurn } from "./asked-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
 import { AudioLog } from "./audio-log.js";
@@ -57,7 +58,7 @@ export interface TurnTakerOptions {
   interim?: boolean;
 }
 
-type TurnRecord = {
+export type TurnRecord = {
   id: string;
   audio: Int16Array;
   endedAt: number;
@@ -183,6 +184,8 @@ export class TurnTaker {
     this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
   }
+
+  openTurn(id: string, rec = askedTurn(id, this.now())): void { this.turns.set(id, rec); if (!this.inSpeech && !this.isBusy()) this.current = rec; }
 
   beginReply(turnId: string): boolean {
     const rec = this.turns.get(turnId);

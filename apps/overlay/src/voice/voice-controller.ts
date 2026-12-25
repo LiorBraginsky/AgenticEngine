@@ -275,7 +275,7 @@ export class VoiceController {
         this.endAfterPlayback(s);
         return;
       case "user_partial":
-        this.deps.onCaption?.({ type: "partial", text: msg.text });
+        this.deps.onCaption?.({ type: "partial", text: msg.text, ...(msg.draft_chars !== undefined ? { draft: msg.draft_chars } : {}) });
         return;
       case "activity":
         if (!s.retracted.has(msg.turn_id)) this.deps.onCaption?.({ type: "activity", text: msg.label });

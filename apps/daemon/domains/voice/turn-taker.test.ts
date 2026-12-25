@@ -10,6 +10,8 @@ class FakeWorker implements TurnWorker {
   vadCalls = 0;
   vadResets = 0;
   sttAudio: number[] = [];
+  sttAsked: { caption?: boolean; lang?: SpokenLang }[] = [];
+  sttQueue: { text: string; lang: string }[] = [];
   sendsAudioAway = false;
   private leftover = new Int16Array(0);
 
@@ -31,15 +33,18 @@ class FakeWorker implements TurnWorker {
   async turn(): Promise<number> {
     return this.turnProb;
   }
-  async stt(pcm: Int16Array): Promise<{ text: string; lang: string }> {
+  async stt(pcm: Int16Array, _prior?: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<{ text: string; lang: string }> {
     this.sttAudio.push(pcm.length);
+    this.sttAsked.push(opts);
+    const queued = this.sttQueue.shift();
+    if (queued) return queued;
     return { text: this.sttText ?? `utterance ${this.sttAudio.length}`, lang: this.sttLang };
   }
 }
 
 type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
 
-function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
+function setup(opts: { bargeIn?: boolean; interim?: boolean; prior?: string } = {}) {
   const worker = new FakeWorker();
   let clock = 1_000_000;
   let ids = 0;
@@ -53,6 +58,7 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
   let barges = 0;
   const taker = new TurnTaker({
     interim: opts.interim ?? false,
+    prior: () => opts.prior ?? "",
     worker,
     now: () => clock,
     bargeIn: opts.bargeIn ?? true,
@@ -65,7 +71,7 @@ function setup(opts: { bargeIn?: boolean; interim?: boolean } = {}) {
       onBargeIn: () => barges++,
       onError: (code) => errors.push(code),
       onTurnError: (code) => turnErrors.push(code),
-      onPartial: (text) => partials.push(text),
+      onPartial: (text, draft) => partials.push(draft === 0 ? text : `${text.slice(0, -draft)}[${text.slice(-draft)}]`),
     },
   });
   async function say(p: number, secs: number): Promise<void> {
@@ -571,10 +577,10 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(t.turns.map((x) => x.text)).toEqual(["utterance 1"]);
   });
 
-  test("interim on: one caption per second of speech, each of the utterance so far, before the turn", async () => {
+  test("interim on: one caption per second of speech: words heard the same twice are sure, the rest is a [draft] without its last word", async () => {
     const t = setup({ interim: true });
     await t.say(0.9, 2.2);
-    expect(t.partials).toEqual(["utterance 1", "utterance 2"]);
+    expect(t.partials).toEqual(["[utterance]", "utterance"]);
     expect(t.worker.sttAudio[1]!).toBeGreaterThan(t.worker.sttAudio[0]!);
     expect(t.turns).toHaveLength(0);
     await t.silence(1.5);
@@ -600,7 +606,7 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     expect(calls).toBe(1);
     release?.();
     await t.taker.settled();
-    expect(t.partials).toEqual(["utterance 1"]);
+    expect(t.partials).toEqual(["[utterance]"]);
   });
 
   test("an interim answer that lands after its utterance was dropped is not shown", async () => {
@@ -647,11 +653,11 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     const t = setup({ interim: true });
     await t.say(0.9, 6.2);
     expect(t.partials).toEqual([
-      "utterance 1",
-      "utterance 2",
+      "[utterance]",
+      "utterance",
       "utterance 3",
-      "utterance 3 utterance 4",
-      "utterance 3 utterance 5",
+      "utterance 3 [utterance]",
+      "utterance 3 utterance",
       "utterance 3 utterance 6",
     ]);
   });
@@ -677,7 +683,7 @@ describe("TurnTaker — captions (interim transcripts)", () => {
     const before = t.worker.sttAudio.length;
     await t.say(0.9, 1.3);
     expect(t.retracted).toEqual(["t1"]);
-    expect(t.partials.at(-1)).toBe("first part and more");
+    expect(t.partials.at(-1)).toBe("first part [and]");
     expect(t.worker.sttAudio.slice(before).every((n) => n < 1.6 * SEC)).toBe(true);
   });
 
@@ -702,13 +708,126 @@ describe("TurnTaker — captions (interim transcripts)", () => {
       expect(unhandled).toEqual([]);
       expect(t.partials).toEqual([]);
       await t.say(0.9, 1.2);
-      expect(t.partials).toEqual(["utterance 1"]);
+      expect(t.partials).toEqual(["[utterance]"]);
       await t.silence(1.5);
       expect(t.turns).toHaveLength(1);
       expect([...t.errors, ...t.turnErrors]).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+
+  const guess = (text: string, lang = "uk") => ({ text, lang });
+
+  test("a first guess in another language is not shown; once words are sure, the phrase's language is held", async () => {
+    const t = setup({ interim: true, prior: "uk" });
+    t.worker.sttQueue = [guess("Такие батьки можете", "ru"), guess("Такі батьки можуть вирі"), guess("Такі батьки можуть вирішити створити")];
+    await t.say(0.9, 3.0);
+    expect(t.partials).toEqual(["[Такі батьки можуть]"]);
+    await t.say(0.9, 0.3);
+    expect(t.worker.sttAsked).toEqual([{ caption: true }, { caption: true }, { caption: true }]);
+    expect(t.partials.at(-1)).toBe("Такі батьки можуть вирішити створити");
+    await t.say(0.9, 1.0);
+    expect(t.worker.sttAsked.at(-1)).toEqual({ caption: true, lang: "uk" });
+    await t.silence(1.5);
+    expect(t.worker.sttAsked.at(-1)).toEqual({});
+  });
+
+  test("the better text of a pause stays when the user talks on, and only what follows is heard again", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("план ухудовування"), guess("план всиновлення")];
+    await t.say(0.9, 1.5);
+    await t.silence(0.5);
+    expect(t.partials).toEqual(["[план]", "план всиновлення"]);
+    t.worker.sttQueue = [guess("і ще щось"), guess("і ще щось інше")];
+    await t.say(0.9, 2.2);
+    expect(t.partials.slice(2)).toEqual(["план всиновлення [і ще]", "план всиновлення і ще щось"]);
+    expect(t.worker.sttAudio.slice(2).every((n) => n < 3 * SEC)).toBe(true);
+    expect(t.turns).toEqual([]);
+  });
+
+  test("the text of a pause that is ready only after the user talks on is still used", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("план ухудовування"), guess("план всиновлення")];
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    await t.say(0.9, 1.2);
+    await t.silence(0.4);
+    await t.say(0.9, 0.3);
+    expect(t.partials).toEqual(["[план]"]);
+    release?.();
+    await t.say(0.9, 0.2);
+    expect(t.partials).toEqual(["[план]", "план всиновлення"]);
+  });
+
+  test("a pause heard before the phrase was known to continue the last turn keeps that turn's words", async () => {
+    const t = setup({ interim: true });
+    t.worker.turnProb = 0.95;
+    t.worker.sttText = "first part";
+    await t.say(0.9, 1.0);
+    await t.silence(0.6);
+    expect(t.turns.map((x) => x.text)).toEqual(["first part"]);
+    expect(t.taker.beginReply("t1")).toBe(true);
+    t.worker.turnProb = 0.2;
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    t.worker.sttText = "and";
+    await t.say(0.9, 0.3);
+    await t.silence(0.25);
+    await t.say(0.9, 0.3);
+    expect(t.retracted).toEqual(["t1"]);
+    release?.();
+    await t.say(0.9, 0.2);
+    expect(t.partials.at(-1)).toBe("first part and");
+  });
+
+  test("a pause's text that comes after newer words were shown does not take them away", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("a b"), guess("a b"), guess("a b c d e")];
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    await t.say(0.9, 1.2);
+    await t.silence(0.3);
+    await t.say(0.9, 0.7);
+    const shown = t.partials.at(-1);
+    expect(shown).toBe("a b [c d]");
+    release?.();
+    await t.say(0.9, 0.1);
+    expect(t.partials.at(-1)).toBe(shown!);
+  });
+
+  test("a pause's text still counts when the caption after it heard nothing", async () => {
+    const t = setup({ interim: true });
+    t.worker.sttQueue = [guess("план ухудовування"), guess("план всиновлення"), guess("")];
+    const realStt = t.worker.stt.bind(t.worker);
+    let release: (() => void) | undefined;
+    t.worker.stt = async (pcm, prior, opts) => {
+      const heard = await realStt(pcm, prior, opts);
+      if (!opts?.caption) await new Promise<void>((r) => (release = r));
+      return heard;
+    };
+    await t.say(0.9, 1.2);
+    await t.silence(0.3);
+    await t.say(0.9, 0.7);
+    expect(t.worker.sttQueue).toEqual([]);
+    release?.();
+    await t.say(0.9, 0.1);
+    expect(t.partials.at(-1)).toBe("план всиновлення");
   });
 
   test("a blip gives no caption", async () => {

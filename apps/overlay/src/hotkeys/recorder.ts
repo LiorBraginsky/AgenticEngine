@@ -14,12 +14,26 @@ export interface RecorderOptions {
 let activeStop: (() => void) | null = null;
 let activeButton: HTMLButtonElement | null = null;
 let waiting: (() => void) | null = null;
+let pressed = false;
 
 export function whenNotRecording(repaint: () => void): void {
   waiting = null;
-  if (activeStop && activeButton?.isConnected) waiting = repaint;
+  if (pressed || (activeStop && activeButton?.isConnected)) waiting = repaint;
   else repaint();
 }
+
+function repaintWaiting(): void {
+  if (waiting) whenNotRecording(waiting);
+}
+
+const onPress = (): void => { pressed = true; };
+
+const onRelease = (): void => {
+  setTimeout(() => {
+    pressed = false;
+    repaintWaiting();
+  });
+};
 
 export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): void {
   let recording = false;
@@ -40,7 +54,7 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     recording = false;
     if (activeStop === stop) {
       activeStop = null;
-      queueMicrotask(() => { if (waiting) whenNotRecording(waiting); });
+      queueMicrotask(repaintWaiting);
     }
     b.ownerDocument.removeEventListener("keydown", onKey, true);
     b.classList.remove("recording");
@@ -59,6 +73,9 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     b.textContent = opts.recordingText ?? RECORDING_TEXT;
     b.focus();
     b.ownerDocument.addEventListener("keydown", onKey, true);
+    b.ownerDocument.addEventListener("pointerdown", onPress, true);
+    b.ownerDocument.addEventListener("pointerup", onRelease, true);
+    b.ownerDocument.addEventListener("pointercancel", onRelease, true);
   });
   const cancel = (): void => {
     stop();

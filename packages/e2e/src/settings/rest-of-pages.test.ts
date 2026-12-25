@@ -67,6 +67,19 @@ test("both shortcuts are recorded from the big keys, and a taken one is said und
   await waitFor("both saved", async () => (await s.getByText("Saved", { exact: true }).count()) > 0 || undefined);
 }, T);
 
+test("a click that ends a recording still lands, though the page has news to show", async () => {
+  const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
+  const s = await openPage(e, "General");
+  await s.getByRole("button", { name: "Type to Engine: change shortcut" }).click();
+  const read = s.waitForResponse((r) => r.url().endsWith("/settings") && r.request().method() === "GET");
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await (await read).finished();
+  await s.evaluate("new Promise((r) => setTimeout(r))");
+  await s.getByRole("button", { name: "Talk to Engine: change shortcut" }).click();
+  await s.keyboard.press("Alt+KeyJ");
+  await s.getByRole("button", { name: "Talk to Engine: change shortcut, now ⌥J" }).waitFor();
+}, T);
+
 test("the pages fit a small window: nothing is wider than the page", async () => {
   const color = defaultColor();
   const e = (engine = await startFull({ appearance: { theme: "dark", color: { ...color, fills: { ...color.fills, windows: { dots: [{ h: 190, s: 0.85 }, { h: 240, s: 0.85 }], intensity: 0.8, grain: 0.2 } } } } }));

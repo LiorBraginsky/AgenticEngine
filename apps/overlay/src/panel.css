@@ -105,7 +105,7 @@ body {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-pill);
   background: var(--ds-sel);
   color: var(--ds-text-2);
   cursor: pointer;
@@ -121,7 +121,7 @@ body {
   height: 40px;
   overflow: hidden;
   flex: none;
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
@@ -182,10 +182,10 @@ body {
   border-radius: var(--ds-radius-window);
   background: var(--ds-glass);
   border: 0.5px solid var(--ds-glass-line);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--ds-blur-light);
+  backdrop-filter: var(--ds-blur-light);
   color: var(--ds-text);
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   text-align: center;
 }

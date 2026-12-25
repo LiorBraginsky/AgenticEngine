@@ -1,5 +1,4 @@
 @import "./tokens.css";
-@import "./theme/roomy.css";
 @import "./windows.css";
 @import "./dropdown/dropdown.css";
 
@@ -20,8 +19,8 @@
   background: var(--ds-glass);
   border-radius: var(--ds-radius-window);
   box-shadow: var(--ds-edge);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
-  backdrop-filter: blur(30px) saturate(1.6);
+  -webkit-backdrop-filter: var(--ds-blur);
+  backdrop-filter: var(--ds-blur);
   overflow: hidden;
 }
 
@@ -95,7 +94,7 @@
   height: var(--ds-ctl-h); padding: 0 var(--ds-btn-pad); margin: 0; border: 0;
   border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), var(--ds-ctl-drop);
   font: 500 var(--ds-text-ctl)/1 var(--ds-font); cursor: default;
 }
 .ds-btn-primary { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
@@ -111,7 +110,7 @@
   border-radius: var(--ds-radius-key);
   background: var(--ds-key);
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 0 var(--ds-ctl-line);
-  font: 500 11px/1 var(--ds-font); color: var(--ds-key-text, var(--ds-text-2));
+  font: 500 var(--ds-text-tiny)/1 var(--ds-font); color: var(--ds-key-text, var(--ds-text-2));
 }
 .ds-keys-small .ds-key { min-width: 18px; height: 18px; }
 

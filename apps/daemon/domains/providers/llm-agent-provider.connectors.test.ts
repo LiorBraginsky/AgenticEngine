@@ -366,16 +366,29 @@ test("while Engine works in the user's apps only the words before the first step
   expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
 });
 
+test("when nothing is said after the last step, the model is asked once more for the result, without tools", async () => {
+  const { said, requests, answer } = atWork([[TEXT("Now I press Send."), PRESS("1"), DONE("tool_use")], [DONE("end")], [TEXT("It is sent."), DONE("end")]]);
+  const r = await answer;
+  expect(said).toEqual(["Now I press Send.", "round_end", "It is sent.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is sent.");
+  expect(requests.map((q) => q.toolChoice)).toStrictEqual([undefined, undefined, "none"]);
+});
+
 test("the result said together with the last step is not lost when nothing comes after it", async () => {
   const { said, answer } = atWork([
     [PRESS("1"), DONE("tool_use")],
     [TEXT("It is done."), PRESS("2"), DONE("tool_use")],
-    [PRESS("3"), DONE("tool_use")],
     [DONE("end")],
   ]);
   const r = await answer;
-  expect(said).toEqual(["round_end", "round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(said).toEqual(["round_end", "round_end", "It is done.", "round_end", "done"]);
   expect(r.ok && r.finalText).toBe("It is done.");
+});
+
+test("what was said between steps is heard when the next model call fails", async () => {
+  const { said, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [{ type: "error", kind: "timeout", detail: "late" }]]);
+  expect((await answer).ok).toBe(false);
+  expect(said).toEqual(["round_end", "round_end", "The order is placed.", "done"]);
 });
 
 test("a task the user asks to hear about while a card waits is answered on its own, not as an answer to the card", async () => {

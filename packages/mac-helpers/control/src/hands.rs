@@ -489,7 +489,9 @@ impl Hands {
         let first = text.lines().next().unwrap_or_default().trim();
         let value = held.element.text("AXValue");
         if !only_looks_up(&held.element.kind(), &above) {
-            self.written.borrow_mut().wrote(held.element.clone(), held.sight.window().clone(), page_of(held.element), held.node.role == MANY_LINES && is_own_field(&above));
+            let window = held.sight.window();
+            let is_document = held.node.role == MANY_LINES && is_own_field(&above) && window.text("AXDocument").is_some_and(|d| d.starts_with("file:"));
+            self.written.borrow_mut().wrote(held.element.clone(), window.clone(), page_of(held.element), is_document);
         }
         let there = value.is_some_and(|v| v.contains(first));
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))

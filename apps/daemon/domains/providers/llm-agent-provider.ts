@@ -27,18 +27,11 @@ import {
   type MemoryActionResult,
   type MemoryActionTurnContext,
 } from "../memory/index.js";
+import { Unsaid } from "./unsaid.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
-import {
-  ConnectorTurn,
-  ConnectorTurnBudget,
-  goOnAfter,
-  refusal,
-  answerNow,
-  withSpokenOutcome,
-  type ConnectorToolPort,
-} from "../connectors/index.js";
+import { answerNow, ConnectorTurn, ConnectorTurnBudget, goOnAfter, refusal, withSpokenOutcome, type ConnectorToolPort } from "../connectors/index.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
@@ -377,7 +370,6 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
       let rounds = 0;
-      let unsaid = "";
       let requestTools = useTools;
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
@@ -420,6 +412,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const onlyReads = (name: string): boolean => name === "memory_search" || connectorTurn?.onlyReads(name) === true || enginePort?.onlyReads?.(name) === true;
       const tapText = hooks?.onReplyText;
+      const unsaid = new Unsaid((text) => tapText?.({ type: "delta", text }));
       if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
         for (;;) {
@@ -453,15 +446,18 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               replyText = MEMORY_CORRECTION_TEXT;
               break;
             }
+            unsaid.beforeFailing();
             tapText?.({ type: "done" });
             return fail(res.detail);
           }
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
-          const text = res.text || (lastRound ? unsaid : "");
-          if (quiet && !lastRound) unsaid = text || unsaid;
-          if (quiet && lastRound && text !== "") tapText?.({ type: "delta", text });
+          if (quiet && lastRound && requestTools && res.text === "") {
+            requestTools = false;
+            continue;
+          }
+          const text = unsaid.textOf({ said: res.text, quiet, last: lastRound });
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }
@@ -552,6 +548,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           return takenBack();
         }
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);
+        unsaid.beforeFailing();
         tapText?.({ type: "done" });
         if ((await settleHeld()) === "taken back") return takenBack();
         if (!toCorrect) return fail("provider unavailable");

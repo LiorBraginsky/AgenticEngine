@@ -60,7 +60,7 @@
 .st-shell .wc-kinds { margin: 0; }
 .st-shell .wc-kinds label > span { padding: 0 10px; font-size: var(--ds-text-caption); }
 @media (max-width: 680px) {
-  .st-shell .wc-kinds label > span { padding: 0 6px; }
+  .st-shell .wc-kinds label > span { gap: 4px; padding: 0 4px; }
 }
 .st-shell .wc-mix-foot { font-size: var(--ds-text-caption); }
 .st-shell .wc-mix-foot button { width: 32px; }

@@ -110,7 +110,7 @@ const STATE_WORDS: Record<TaskStatus, string> = {
   stopped: "stopped",
 };
 
-const FAILURE_WORDS: Record<TaskFailure, string> = {
+export const FAILURE_WORDS: Record<TaskFailure, string> = {
   key: "the AI connection did not accept its key or sign-in",
   credit: "the AI account needs credit",
   model: "the AI model could not do this",

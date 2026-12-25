@@ -46,7 +46,7 @@ import { EV_IS_ONBOARDING_OPEN, EV_ONBOARDING_OPEN } from "./onboarding/open-sta
 import { EV_ONBOARDING_DONE, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
 import { memoryUnanswered } from "./onboarding/memory-step.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
-import { loadSettings, loadVoiceModels, requestVoiceDownload, stopVoiceModel } from "./settings/api.js";
+import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
@@ -504,7 +504,7 @@ async function loadOnboardingSettings(): Promise<void> {
     if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
       usage: parseUsage(usage) ?? DEFAULT_USAGE,
-      voice: { stt: voice.stt, voices: { ...voice.tts.languages } },
+      voice,
       voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),
@@ -532,7 +532,6 @@ async function showOnboarding(only?: "memory"): Promise<void> {
   const voiceModels = {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
-    stop: async (model: string) => stopVoiceModel(await connectorsDeps(), model),
   };
   onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {

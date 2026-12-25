@@ -879,12 +879,12 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
     const e = await start();
     const main = await openMain(e);
     const asked: { model: string; saved: boolean }[] = [];
-    const saved = (): boolean => (e.readData("settings.json") ?? "").includes("whisper-large-v3-turbo");
+    const saved = (): boolean => (e.readData("settings.json") ?? "").includes("holos-uk");
     await main.route((u) => u.pathname === "/settings/voice-models/download", async (route) => {
       asked.push({ model: (route.request().postDataJSON() as { model: string }).model, saved: saved() });
       await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
     });
-    await deliver(main, "usage-chosen", { voice: { languages: ["en", "uk"], stt: "whisper-large-v3-turbo", voices: { en: "kokoro-en", uk: "holos-uk" } } });
+    await deliver(main, "usage-chosen", { voice: { add: ["uk"], remove: [] } });
     await waitFor("every model asked for", () => asked.length >= 5 || undefined);
     expect(asked.every((a) => a.saved)).toBe(true);
     expect(asked.map((a) => a.model).sort()).toEqual(["holos-uk", "kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);

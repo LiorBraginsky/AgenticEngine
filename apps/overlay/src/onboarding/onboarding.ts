@@ -1,11 +1,14 @@
-import { defaultColor, type WindowFill } from "@agentic/contracts";
+import { defaultColor, type VoiceChoices, type WindowFill } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
-import type { VoiceChoice } from "./language.js";
-import { createLanguageStep, type StoredVoices, type VoiceModelsApi } from "./language-step.js";
+import type { VoiceChoice } from "./voice-choice.js";
+import { createLanguageStep } from "./language-step.js";
+import { createVoiceLoad, type VoiceModelsApi } from "./voice-load.js";
+import { createVoiceStatus, voiceReady } from "./voice-status.js";
+import { el } from "./voice-rows.js";
 import { cycleOrb } from "./orb-cycle.js";
 import { LOOK_TITLE, renderLookStep } from "./look-step.js";
 import { createColorStep } from "./color-step.js";
@@ -57,13 +60,6 @@ const WAYS: readonly { way: MainWay; hotkey: HotkeyId; icon: IconName; blurb: st
 
 const SHORTCUT_NAMES: Readonly<Record<HotkeyId, string>> = { palette: "Open Engine", voice: "Talk to Engine" };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
 function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElement; container?: HTMLElement }>(
   cls: string,
   label: string,
@@ -98,7 +94,7 @@ export interface OnboardingHandle {
   setSettings(s: {
     usage?: UsageMode;
     hotkeys?: Readonly<Record<HotkeyId, string>>;
-    voice?: StoredVoices;
+    voice?: VoiceChoices;
     voiceOn?: boolean;
     memory?: MemorySwitches;
     fill?: WindowFill;
@@ -133,6 +129,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   let voiceWasOn: boolean | undefined;
   let talkSent = false;
   let refocus: string | undefined;
+  let typeFirst = false;
   const storedWay = (): MainWay => mainWayOf(stored);
   const shownWay = (): MainWay => way ?? storedWay();
   const hotkeys = (): Record<HotkeyId, string> => withRecorded(engineKeys, edits);
@@ -148,6 +145,20 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   });
 
   const live: Pick<PresenceHandle, "destroy">[] = [];
+
+  let kept: { step: number; pref: PresencePref; place: HTMLElement; orb: PresenceHandle | undefined } | undefined;
+  const bandOrb = (): HTMLElement => {
+    if (kept === undefined) {
+      const place = el("div", "ob-band-orb");
+      place.hidden = pref.mode !== "orb";
+      kept = { step, pref, place, orb: place.hidden ? undefined : mountHero(place, pref, init.presenceDeps) };
+    }
+    return kept.place;
+  };
+  const dropOrb = (): void => {
+    kept?.orb?.destroy();
+    kept = undefined;
+  };
 
   const hello = (body: HTMLElement): void => {
     const hero = el("div", "ob-hero");
@@ -238,33 +249,47 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   };
 
   const think = (body: HTMLElement): void => {
+    const talk = shownWay() === "voice";
+    if (talk) status.render(body, bandOrb());
     body.append(
-      el("h1", "ob-title", "Your memory stays yours"),
+      el(talk ? "h2" : "h1", talk ? "ob-subtitle" : "ob-title", "Your memory stays yours"),
       el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see what I know and to edit or delete any fact. I only speak first if you allow it."),
     );
-    const talk = shownWay() === "voice";
+    if (talk) return;
     const open = el("p", "ob-hint ob-open");
-    open.dataset["usage"] = shownWay();
-    open.append(
-      keycaps(acceleratorKeys(hotkeys()[talk ? "voice" : "palette"])),
-      `${talk ? " starts a talk any time." : " opens my window any time."} ${way === "voice" ? "Start begins the first one now." : talk ? "Start opens my window now." : "Start opens it now."}`,
-    );
+    open.append(keycaps(acceleratorKeys(hotkeys().palette)), " opens my window any time. Start opens it now.");
     body.appendChild(open);
   };
 
   let ended = false;
-  const languages = createLanguageStep({
-    ...(init.voiceModels !== undefined ? { api: init.voiceModels } : {}),
-    talk: () => shownWay() === "voice",
-    onBlocked: (blocked) => {
-      const next = host.querySelector<HTMLButtonElement>(".ob-next");
-      if (at("language") && next !== null) holdNext(next, blocked);
+  const load = init.voiceModels === undefined ? undefined : createVoiceLoad({
+    api: init.voiceModels,
+    waiting: () => shownWay() === "voice" && !isVoiceReady(),
+    onChange: () => {
+      if (at("language")) languages.update();
+      if (at("thinking")) {
+        status.update();
+        holdStart();
+        cb.onRender?.();
+      }
     },
+  });
+  const languages = createLanguageStep({
+    view: () => load?.view() ?? null,
     redraw: (focus) => {
       if (!at("language")) return;
       refocus = focus;
       draw();
     },
+    onResize: () => cb.onRender?.(),
+  });
+  const isVoiceReady = (): boolean => voiceReady({ load, models: languages.models });
+  const status = createVoiceStatus({
+    load,
+    voice: languages.voice,
+    models: languages.models,
+    shortcut: () => formatAccelerator(hotkeys().voice),
+    startOpens: () => (way === "voice" ? "Start begins our first talk now." : "Start opens my window now."),
   });
   const model =
     init.thinking === undefined
@@ -289,7 +314,7 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   const steps: readonly Step[] = init.only === "memory" ? [askMemory] : [
     { name: "hello", render: hello },
     { name: "way", render: mode },
-    { name: "language", render: (b) => languages.render(b) },
+    { name: "language", render: (b) => { load?.watch(); languages.render(b, bandOrb()); } },
     ...(model !== undefined ? [{ name: "model" as const, render: (b: HTMLElement) => model.render(b) }] : []),
     { name: "look", render: look },
     { name: "color", render: dress },
@@ -297,13 +322,20 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     { name: "thinking", render: think },
   ];
   const at = (name: StepName): boolean => steps[step]?.name === name;
-  const holdNext = (next: HTMLButtonElement, blocked: boolean): void => {
-    next.disabled = blocked;
-    next.title = blocked ? "Waiting for my voice to be on this Mac" : "";
+  const holdStart = (): void => {
+    const held = at("thinking") && way === "voice" && !isVoiceReady();
+    const next = host.querySelector<HTMLButtonElement>(".ob-next");
+    const type = host.querySelector<HTMLButtonElement>(".ob-type");
+    if (next !== null) {
+      next.disabled = held;
+      next.title = held ? "Waiting for my voice to be on this Mac" : "";
+    }
+    if (type !== null) type.hidden = !held;
   };
   const draw = (): void => {
     if (ended) return;
     for (const p of live.splice(0)) p.destroy();
+    if (kept?.step !== step || kept.pref !== pref) dropOrb();
     const card = dsRoot("glass");
     card.classList.add("onboarding-card");
     card.dataset["step"] = String(step);
@@ -314,7 +346,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     top.appendChild(skip);
 
     const body = el("div", "ob-body");
-    if (!at("language")) languages.pause();
     steps[step]?.render(body);
 
     const nav = el("div", "ob-nav");
@@ -322,6 +353,14 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     dots.setAttribute("aria-label", `Step ${step + 1} of ${steps.length}`);
     for (let i = 0; i < steps.length; i++) dots.appendChild(el("span", i === step ? "ob-dot ob-dot-on" : "ob-dot"));
     nav.append(...(steps.length > 1 ? [dots] : []), el("span", "ob-spacer"));
+    if (at("thinking")) {
+      const type = button("Type for now", { kind: "plain", onClick: () => {
+        typeFirst = true;
+        cb.onDone(result());
+      } });
+      type.classList.add("ob-type");
+      nav.appendChild(type);
+    }
     if (step > 0) {
       const back = button("Back", { onClick: () => {
         if (at("model") && model?.back() === true) return;
@@ -347,12 +386,15 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       },
     });
     next.classList.add("ob-next");
-    if (at("language")) holdNext(next, languages.blocked());
     if (at("model")) next.disabled = model?.canNext() === false;
     nav.appendChild(next);
 
     card.append(top, body, nav);
     host.replaceChildren(card);
+    if (at("thinking")) {
+      load?.watch();
+      holdStart();
+    }
     if (refocus !== undefined) {
       host.querySelector<HTMLElement>(refocus)?.focus();
       refocus = undefined;
@@ -364,7 +406,8 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
   return {
     destroy(): void {
       ended = true;
-      languages.pause();
+      load?.destroy();
+      dropOrb();
       model?.destroy();
       for (const p of live.splice(0)) p.destroy();
     },
@@ -373,8 +416,6 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       draw();
     },
     setSettings(s): void {
-      const wayBefore = shownWay();
-      const blockedBefore = languages.blocked();
       const searching = host.querySelector(".ob-langsearch:focus") !== null;
       if (s.hotkeys !== undefined) engineKeys = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
       if (s.usage !== undefined) stored = s.usage;
@@ -386,16 +427,17 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
         if (at("memory")) draw();
       }
       if (host.querySelector(".ob-key.recording") !== null) return;
-      if (at("language") && (shownWay() !== wayBefore || languages.blocked() !== blockedBefore)) {
+      if (at("language") && s.voice !== undefined) {
         if (searching) refocus = ".ob-langsearch";
         draw();
       }
+      if (at("thinking")) draw();
       if (!at("way")) return;
       const focused = host.querySelector<HTMLElement>(".ob-mode:focus");
       if (focused !== null) refocus = `.ob-mode[data-usage="${shownWay()}"]`;
       draw();
     },
     result,
-    opens: () => (way === "voice" && !languages.blocked() ? "voice" : "keyboard"),
+    opens: () => (way === "voice" && !typeFirst && isVoiceReady() ? "voice" : "keyboard"),
   };
 }

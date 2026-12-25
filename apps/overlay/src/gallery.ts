@@ -4,7 +4,7 @@ import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
 import { parseVoiceLanguage } from "./onboarding/language.js";
-import type { VoiceModelsApi } from "./onboarding/language-step.js";
+import type { VoiceModelsApi } from "./onboarding/voice-load.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
@@ -256,10 +256,6 @@ if (params.get("view") === "ds") {
           content.querySelector<HTMLElement>(".ob-add")?.click();
           content.querySelector<HTMLElement>(`.ob-addlang[data-language="${l}"]`)?.click();
         }
-        if (params.get("models") === "1") content.querySelector<HTMLElement>(".ob-choose")?.click();
-        const change = params.get("change");
-        if (change !== null && /^[a-z]{2,3}$/.test(change)) content.querySelector<HTMLElement>(`.ob-vrow[data-row="${change}"] .ob-change`)?.click();
-        if (params.get("browse") === "1") content.querySelector<HTMLElement>(".ob-browse")?.click();
         if (params.get("add") === "1") content.querySelector<HTMLElement>(".ob-add")?.click();
         const think = params.get("think");
         if (think !== null && /^[a-z]+$/.test(think)) content.querySelector<HTMLElement>(`.ob-prov[data-choice="${think}"]`)?.click();
@@ -297,6 +293,7 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
     states["smart-turn-v3"] = { state: "installed", bytes: 32 * MB };
     states[VOICE_LIBRARIES.id] = { state: "downloading", bytes: 0 };
   }
+  if (dl === "failed") states["kokoro-en"] = { state: "failed", bytes: 0, detail: "download failed (exit 1); check the network and disk space" };
   if (dl === "mixed") {
     states[DEFAULT_STT] = { state: "downloading", bytes: 1040 * MB };
     states["kokoro-en"] = { state: "installed", bytes: 345 * MB };

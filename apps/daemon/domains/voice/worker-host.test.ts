@@ -40,6 +40,31 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
   });
 
+  test("a language with its own listening model is heard a second time by that model; captions and other languages are not", async () => {
+    const gone = new Set<string>();
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const cfg = { ...CFG, listen: { en: "whisper-large-v3-turbo" } };
+    const pcm = new Int16Array(160);
+    await w.ensureLoaded(cfg);
+    expect(await w.stt(pcm, "uk")).toEqual({ text: "whisper-large-v3-turbo heard 160 samples", lang: "en" });
+    expect(await w.stt(pcm, "uk", { caption: true })).toEqual({ text: "fake transcript 160 samples", lang: "en" });
+
+    await w.ensureLoaded({ ...CFG, listen: { uk: "whisper-large-v3-turbo" } });
+    expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+
+    gone.add("whisper-large-v3-turbo");
+    await w.ensureLoaded(cfg);
+    expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+  });
+
+  test("when the second listening fails, what the automatic model heard stays", async () => {
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
+    workers.push(w);
+    await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("fake transcript 160 samples");
+  });
+
   test("the worker knows every voice of the catalogue, in every language the catalogue gives it", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     for (const m of VOICE_MODELS.filter((v) => v.stage === "tts")) {

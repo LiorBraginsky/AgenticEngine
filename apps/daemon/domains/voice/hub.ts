@@ -340,7 +340,7 @@ export class VoiceHub {
 
   private loadConfig(): LoadConfig {
     const s = this.voiceSettings();
-    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
+    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
   }
 
   async prewarm(): Promise<void> {
@@ -365,8 +365,8 @@ export class VoiceHub {
   }
 
   private allHere(): boolean {
-    const { stt, tts } = this.loadConfig();
-    return (this.opts.absent?.([stt, ...Object.values(tts)]) ?? []).length === 0;
+    const { stt, tts, listen } = this.loadConfig();
+    return (this.opts.absent?.([stt, ...Object.values(listen ?? {}), ...Object.values(tts)]) ?? []).length === 0;
   }
 
   private armIdle(): void {

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeHelper } from "./fake-helper.fixture.js";
+import { heardBy, helperScript } from "./fake-helper.fixture.js";
 import { ScreenHelper } from "./helper.js";
 
 let dir: string;
@@ -13,6 +13,11 @@ afterEach(() => {
   open = [];
   rmSync(dir, { recursive: true, force: true });
 });
+const fakeHelper = (look?: object) => {
+  const [program, heard] = [join(dir, "screen-helper"), join(dir, "heard.jsonl")];
+  writeFileSync(program, helperScript(process.execPath, heard, look), { mode: 0o755 });
+  return { program, heard: () => heardBy(existsSync(heard) ? readFileSync(heard, "utf8") : "") };
+};
 const helper = (program: string): ScreenHelper => {
   const h = new ScreenHelper([program]);
   open.push(h);
@@ -20,25 +25,25 @@ const helper = (program: string): ScreenHelper => {
 };
 
 test("the helper starts with the first look, answers, and is asked to frame that look", async () => {
-  const fake = fakeHelper(dir);
+  const fake = fakeHelper();
   const h = helper(fake.program);
   await h.clear();
   expect(await h.frame(1, [[1]])).toBe(0);
-  expect(fake.starts()).toBe(0);
+  expect(fake.heard().starts).toBe(0);
   const looked = await h.look();
   expect(looked).toMatchObject({ ok: true, seen: { window: { app: "Bank" } } });
   const id = looked.ok ? looked.seen.id : -1;
   expect(await h.frame(id, [[1], [3, 4]])).toBe(2);
-  expect(fake.asks().map((a) => a.do)).toEqual(["look", "frame"]);
-  expect(fake.starts()).toBe(1);
+  expect(fake.heard().asks.map((a) => a.do)).toEqual(["look", "frame"]);
+  expect(fake.heard().starts).toBe(1);
 });
 
 test("without permission the helper is started anew next time, so a permission given in between counts", async () => {
-  const fake = fakeHelper(dir, { ok: false, error: "no_permission" });
+  const fake = fakeHelper({ ok: false, error: "no_permission" });
   const h = helper(fake.program);
   expect(await h.look()).toEqual({ ok: false, error: "no_permission" });
   expect(await h.look()).toEqual({ ok: false, error: "no_permission" });
-  expect(fake.starts()).toBe(2);
+  expect(fake.heard().starts).toBe(2);
 });
 
 test("a program that is missing, dies or talks nonsense is a failed look, not a hanging one", async () => {

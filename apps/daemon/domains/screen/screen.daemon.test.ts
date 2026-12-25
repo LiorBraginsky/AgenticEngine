@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
-import { type FakeHelper, fakeHelper } from "./fake-helper.fixture.js";
+import { heardBy, helperScript } from "./fake-helper.fixture.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -32,12 +32,14 @@ const brainModel: ModelClient = {
 let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let dataDir: string;
-let helper: FakeHelper;
+let heard: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "screen-daemon-"));
-  helper = fakeHelper(dataDir);
+  heard = join(dataDir, "heard.jsonl");
+  const helper = join(dataDir, "screen-helper");
+  writeFileSync(helper, helperScript(process.execPath, heard), { mode: 0o755 });
   const env: Record<string, string> = {
     AGENTIC_DATA_DIR: dataDir,
     LLM_PROVIDER: "llm",
@@ -46,7 +48,7 @@ beforeAll(async () => {
     AGENTIC_VOICE_PREWARM: "0",
     AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]),
     AGENTIC_VOICE_IDLE_MS: "0",
-    AGENTIC_SCREEN_HELPER: helper.program,
+    AGENTIC_SCREEN_HELPER: helper,
   };
   for (const [k, v] of Object.entries(env)) {
     savedEnv[k] = process.env[k];
@@ -90,7 +92,7 @@ async function open(path: string): Promise<{ ws: WebSocket; frames: string[] }> 
   return { ws, frames };
 }
 
-const framed = (): number[][][] => helper.asks().flatMap((a) => (a.do === "frame" ? [a.blocks] : []));
+const framed = (): number[][][] => heardBy(readFileSync(heard, "utf8")).asks.flatMap((a) => (a.do === "frame" ? [a.blocks] : []));
 
 test("'what is on my screen?' by voice and then typed: the window is read, each block is framed with its words, no mark is seen or heard", async () => {
   const voice = await open("/voice");

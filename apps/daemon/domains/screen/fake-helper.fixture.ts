@@ -1,5 +1,3 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { ScreenAsk } from "@agentic/contracts";
 
 const RECT = { x: 0, y: 0, w: 800, h: 600 };
@@ -19,33 +17,22 @@ export const BANK_WINDOW = {
   blind: false,
 };
 
-export interface FakeHelper {
-  program: string;
-  asks(): ScreenAsk[];
-  starts(): number;
-}
-
-export function fakeHelper(dir: string, look: object = BANK_WINDOW): FakeHelper {
-  const program = join(dir, "screen-helper");
-  const heard = join(dir, "heard.jsonl");
-  const script = `#!${process.execPath}
+export function helperScript(bun: string, heard: string, look: object = BANK_WINDOW): string {
+  return `#!${bun}
 import { appendFileSync } from "node:fs";
 const note = (line) => appendFileSync(${JSON.stringify(heard)}, line + "\\n");
 note("start");
 for await (const line of console) {
   note(line);
   const ask = JSON.parse(line);
-  if (ask.do === "die") process.exit(1);
   const answer = ask.do === "look" ? ${JSON.stringify(look)} : { ok: true, shown: ask.do === "frame" ? ask.blocks.length : 0 };
   console.log(JSON.stringify({ ...answer, id: ask.id }));
 }
 `;
-  writeFileSync(program, script);
-  chmodSync(program, 0o755);
-  const lines = (): string[] => (existsSync(heard) ? readFileSync(heard, "utf8").trim().split("\n") : []);
-  return {
-    program,
-    asks: () => lines().filter((l) => l !== "start").map((l) => ScreenAsk.parse(JSON.parse(l))),
-    starts: () => lines().filter((l) => l === "start").length,
-  };
+}
+
+export function heardBy(log: string): { starts: number; asks: ScreenAsk[] } {
+  const lines = log.split("\n").filter((l) => l !== "");
+  const asks = lines.filter((l) => l !== "start");
+  return { starts: lines.length - asks.length, asks: asks.map((l) => ScreenAsk.parse(JSON.parse(l))) };
 }

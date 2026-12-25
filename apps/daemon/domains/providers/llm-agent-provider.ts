@@ -560,7 +560,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       }
       const shownApp = await connectorTurn?.showApp();
       const close =
-        engineTurn.closeWindow === true && shownApp === undefined && !engineTurn.untrustedSeen && engineTurn.used.size === 1;
+        engineTurn.closeWindow === true && shownApp === undefined && engineTurn.used.size === 1;
       const outbound = withShowApp(close ? withCloseReason(textEnvelopes) : textEnvelopes, session_id, shownApp);
       connectorTurn?.settleApproval(shownApp);
 

@@ -110,7 +110,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
   };
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
-  const move = new MoveConsent({ store, wasLocal: (ref) => deps.model(ref)?.ref.local ?? ref.includes("@"), nameOf: deps.aiName });
+  const wasLocal = (modelRef: string): boolean => {
+    const client = deps.model(modelRef);
+    return client === undefined ? modelRef.includes("@") : client.ref.local === true;
+  };
+  const move = new MoveConsent({ store, wasLocal, nameOf: deps.aiName });
   const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
     store,

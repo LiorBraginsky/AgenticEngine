@@ -345,6 +345,16 @@ test("the question about another AI names it and what leaves the Mac; Not now le
   expect(t.text()).toContain("Wants to go on with Some AI");
 });
 
+test("Not now on one task's question about another AI does not hide the next task's", async () => {
+  const moving = (n: number): TaskRow => task(n, { status: "waiting", card: card({ kind: "move", to: `AI ${n}` }, ["deny", "task"], { n: 1, hash: `move-${n}` }) });
+  const { t } = await opened([moving(1), moving(2)]);
+  const [first, second] = t.text().includes("Go on with AI 1?") ? [1, 2] : [2, 1];
+  expect(t.text()).toContain(`Go on with AI ${first}?`);
+  await t.answer("deny");
+  await t.poll();
+  expect(t.text()).toContain(`Go on with AI ${second}?`);
+});
+
 test("the question names its task, and Open task leads there", async () => {
   const { t } = await opened([asking(1)]);
   expect(t.root.querySelector(".tk-task-name")?.textContent).toBe("Compare three note apps");

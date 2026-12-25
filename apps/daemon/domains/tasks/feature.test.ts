@@ -156,18 +156,18 @@ test("a removed connector closes the card about it", async () => {
   expect(t.calls).toStrictEqual([]);
 });
 
-function twoModels(replies: ModelEvent[][]) {
+function twoModels(replies: ModelEvent[][], first = "home") {
   const sent: string[] = [];
-  let main = "home";
+  let main = first;
   const client = (model: string): ModelClient => ({
-    ref: { provider: "fake", model, ...(model === "home" ? { local: true } : {}) },
+    ref: { provider: "fake", model, ...(model === "home" ? { local: true } : {}), ...(model === "home" ? {} : { endpoint: model }) },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     async *stream() {
       sent.push(model);
       yield* replies.shift()!;
     },
   });
-  const t = setup([], "look", {}, "auto", { model: (ref) => client(ref?.replace("fake:", "") ?? main) });
+  const t = setup([], "look", {}, "auto", { model: (ref) => client(ref?.replace("fake:", "").replace(/@.*/, "") ?? main) });
   const settled = (status: string): Promise<void> => t.until(status, () => t.store.task(t.id)!.status === status);
   const card = async (): Promise<{ n: number; hash: string } | null> => {
     const list = t.tasks.routes.routes["tasks.list"] as (req: Request) => Response | Promise<Response>;
@@ -227,4 +227,27 @@ test("an AI picked for this very task needs no second question; Continue alone d
   await t.post("tasks.continue", { model: "fake:cloud" });
   await t.settled("done");
   expect(t.sent).toStrictEqual(["home", "cloud"]);
+});
+
+test("a task that never used a model on this Mac is not asked, also through an added server", async () => {
+  const t = twoModels([use("web_search"), use("web_search"), say("one")], "router");
+  await t.settled("done");
+  expect(t.sent).toStrictEqual(["router", "router", "router"]);
+});
+
+test("a second service is asked about too, and one that already got the text is not asked again", async () => {
+  const t = twoModels([say("one"), say("two"), say("three"), say("four")]);
+  await t.settled("done");
+  for (const service of ["cloud", "other"]) {
+    t.choose(service);
+    await t.post("tasks.message", { text: "more" });
+    await t.settled("waiting");
+    await t.press("task");
+    await t.settled("done");
+  }
+  t.choose("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("done");
+  await t.until("the fourth answer", () => t.sent.length === 4);
+  expect(t.sent).toStrictEqual(["home", "cloud", "other", "cloud"]);
 });

@@ -5,7 +5,6 @@ import type { TasksApi } from "./api.js";
 import { SETTLE_MS, type TaskCardView } from "./card.js";
 import { cardKey, createCardDesk } from "./card-desk.js";
 import { asks, isActive, renderTaskList, type AskingTask, type FoldedGroups } from "./list.js";
-import { canWait } from "./words.js";
 
 export const OPEN_POLL_MS = 2_000;
 export const HIDDEN_POLL_MS = 5_000;
@@ -76,8 +75,9 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
       reply = { ...reply, tasks: reply.tasks.map((t) => (t.id === task.id ? task : t)) };
       settleScreen();
     },
-    onLater: () => {
-      for (const task of waiting()) if (canWait(task.card.ask)) offered.add(cardKey(task));
+    onLater: (put) => {
+      offered.add(cardKey(put));
+      if (put.card.ask.kind === "plan") for (const task of waiting()) if (task.card.ask.kind === "plan") offered.add(cardKey(task));
       if (openedItself) hide();
       else toList();
       settleScreen();

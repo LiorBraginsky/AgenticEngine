@@ -9,6 +9,7 @@ import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
+const CHECKED_PRESS_NEEDS_MS = 3_000;
 
 export interface ConnectorGateOpts {
   store: ConnectorStore;
@@ -58,7 +59,7 @@ export class ConnectorGate implements ApprovalGatePort {
       const startedAt = this.o.now();
       const safe = (await this.canBeTakenBack?.(asked.look)) === true;
       console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      return safe && this.work.turn === turn && until > this.o.now() ? send(asked.then) : first;
+      return safe && this.work.turn === turn && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
     });
   }
 

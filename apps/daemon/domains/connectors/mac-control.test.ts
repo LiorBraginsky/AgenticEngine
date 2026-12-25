@@ -407,3 +407,22 @@ test("the first press, allowed with the whole work on a card, gets its second lo
   expect((await allow(turn)).outcome.ok).toBe(true);
   expect(calls()).toEqual(["press", "press_checked"]);
 });
+
+test("without time left for a press after the second look, nothing more is pressed", async () => {
+  manager.approvals.canBeTakenBack = async () => true;
+  await atWork();
+  const { id: connectorId } = store.list()[0]!;
+  const run = (deadlineMs: number) => manager.approvals.run({ connectorId, toolName: "press", arguments: BUY, connectorInstance: store.instanceOf(connectorId), threadId: "t" }, deadlineMs);
+  expect(await run(2_900)).toMatchObject({ ok: true, result: { isError: true } });
+  expect(calls()).toEqual(["press"]);
+  await run(60_000);
+  expect(calls()).toEqual(["press", "press", "press_checked"]);
+});
+
+test("the press after a second look is not shown in Settings and only Engine itself can call it", async () => {
+  await atWork();
+  const record = store.list()[0]!;
+  expect(manager.view(record).tools.map((t) => t.name)).not.toContain("press_checked");
+  expect(await manager.callChecked(record.id, "press_checked", BUY, { allowAsk: false, deadlineMs: 10_000 })).toMatchObject({ ok: false, error: "not_allowed" });
+  expect(calls()).toEqual([]);
+});

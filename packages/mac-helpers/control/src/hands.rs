@@ -16,7 +16,8 @@ use objc2_foundation::{NSBundle, NSString};
 use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::input;
-use crate::listing::{around, best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, needs_second_look, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
+use crate::second_look::{clickable_between, look_at, looks_final, page_of};
+use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -74,6 +75,7 @@ pub struct Hands {
     written: RefCell<Drafts<Element>>,
     on: RefCell<Option<String>>,
     look: RefCell<Option<Look>>,
+    looked: RefCell<Option<(Element, Look)>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -195,20 +197,11 @@ fn reachable(held: &Held, rect: &Rect) -> Result<(), Failed> {
 
 fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
     reachable(held, rect)?;
+    if clickable_between(held.element, rect) {
+        return failed("another_part", "Nothing was pressed. Another button or link lies in the middle of this element: take that one by its own id.");
+    }
     input::click(rect);
     Ok(())
-}
-
-fn page_of(element: &Element) -> Option<Element> {
-    element.parents().filter(|e| e.text("AXRole").as_deref() == Some("AXWebArea")).last()
-}
-
-fn looks_final(element: &Element) -> bool {
-    let parents: Vec<Element> = element.parents().collect();
-    let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
-    let in_page = || std::iter::once(element).chain(parents.iter().zip(&above).take_while(|(_, k)| k.role != "AXWebArea").map(|(e, _)| e));
-    let link = in_page().find(|e| e.kind().role == "AXLink").and_then(Element::address);
-    needs_second_look(&element.kind(), &above, link.as_deref(), in_page().any(|e| e.can("AXPress")))
 }
 
 fn text_at_cursor_in_page(pid: i32) -> bool {
@@ -221,7 +214,7 @@ fn text_at_cursor_in_page(pid: i32) -> bool {
 impl Hands {
     pub fn new() -> Self {
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default() }
     }
 
     pub fn act(&mut self, call: Call) -> Answered {
@@ -464,12 +457,6 @@ impl Hands {
         may_send(&element.kind(), &above, &around)
     }
 
-    fn look_at(&self, held: &Held, target: &Target) -> Look {
-        let nodes = self.readings.iter().find(|r| std::ptr::eq(&r.sight, held.sight)).map(|r| around(&r.nodes, held.n)).unwrap_or_default();
-        let page = page_of(held.element).and_then(|p| p.address()).unwrap_or_default();
-        Look { app: target.app.clone(), window: title(held.sight.window()), page: shortened(page.split(['?', '#']).next().unwrap_or_default(), 200), role: held.element.kind().role, name: target.name.clone(), around: nodes }
-    }
-
     fn press(&self, target: &Target, how: Press) -> Done {
         let held = self.held(target)?;
         self.touches(&held);
@@ -478,8 +465,16 @@ impl Hands {
         }
         let rect = self.rect(&held)?;
         if how == Press::Asked && looks_final(held.element) {
-            self.look.replace(Some(self.look_at(&held, target)));
+            let look = look_at(held.element, &target.app, &self.ignored).ok_or_else(changed)?;
+            self.look.replace(Some(look.clone()));
+            self.looked.replace(Some((held.element.clone(), look)));
             return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final, it asks the user.");
+        }
+        if how == Press::Checked {
+            let (element, look) = self.looked.take().ok_or_else(changed)?;
+            if !element.is(held.element) || look_at(held.element, &target.app, &self.ignored) != Some(look) {
+                return Err(changed());
+            }
         }
         if how == Press::Allowed {
             self.written.borrow_mut().allowed_in(held.sight.window());

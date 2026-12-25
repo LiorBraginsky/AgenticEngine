@@ -11,6 +11,8 @@ mod rpc;
 mod hands;
 #[cfg(target_os = "macos")]
 mod input;
+#[cfg(target_os = "macos")]
+mod second_look;
 
 #[cfg(target_os = "macos")]
 fn main() {

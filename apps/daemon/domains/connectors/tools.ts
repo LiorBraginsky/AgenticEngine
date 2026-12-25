@@ -10,6 +10,7 @@ export interface ConnectorTool {
   destructive?: true;
   appUri?: string;
   modelVisible: boolean;
+  hidden?: true;
   conversationOnly?: true;
 }
 
@@ -59,6 +60,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       ...(t.data.annotations?.destructiveHint === true ? { destructive: true as const } : {}),
       ...(appUri ? { appUri } : {}),
       modelVisible: visibility === undefined || visibility.includes("model"),
+      ...(visibility?.length === 0 ? { hidden: true as const } : {}),
       ...(isConversationOnly(t.data._meta?.["engine"]) ? { conversationOnly: true as const } : {}),
     });
   }
@@ -66,5 +68,6 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
 }
 
 export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
+  if (tool.hidden) return "ask";
   return chosenPolicy(record, tool.name) ?? (tool.readOnly && !tool.destructive ? "auto" : "ask");
 }

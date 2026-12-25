@@ -120,8 +120,10 @@ test("parseTools: drops malformed tools, defaults the schema, reads legacy ui/re
     { name: "legacy", _meta: { "ui/resourceUri": "ui://x/y" } },
     { name: "apponly", _meta: { ui: { resourceUri: "ui://x/z", visibility: ["app"] } } },
     { name: "ok" },
+    { name: "inside", annotations: { readOnlyHint: true }, _meta: { ui: { visibility: [] } } },
   ]);
-  expect(tools.map((t) => t.name)).toEqual(["ok", "legacy", "apponly"]);
+  expect(tools.map((t) => t.name)).toEqual(["ok", "legacy", "apponly", "inside"]);
+  expect(tools[3]).toMatchObject({ modelVisible: false, hidden: true });
   expect(tools[1]).toMatchObject({ appUri: "ui://x/y", modelVisible: true, inputSchema: { type: "object", properties: {} } });
   expect(tools[2]).toMatchObject({ modelVisible: false });
   expect(appUriFromMeta({ ui: { resourceUri: "https://not-ui" } })).toBeUndefined();

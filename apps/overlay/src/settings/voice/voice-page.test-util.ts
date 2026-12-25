@@ -1,4 +1,4 @@
-import { VOICE_MODELS, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
+import { DEFAULT_STT, recommendedVoice, VOICE_MODELS, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
 import { createFallbackSlots } from "../../voice/fallback.js";
 import type { SettingsApiDeps } from "../api.js";
 import { createSettingsController } from "../controller.js";
@@ -46,7 +46,7 @@ export async function openVoice(o: OpenOptions = {}) {
   const models = o.models ?? VOICE_MODELS;
   const start: SettingsView = sampleView();
   start.catalog.voiceModels = [...models];
-  start.settings.voice = { ...start.settings.voice, enabled: true, stt: "whisper-large-v3-turbo", tts: { default: "macos-say", languages: { en: "kokoro-en" } }, ...o.voice };
+  start.settings.voice = { ...start.settings.voice, enabled: true, stt: DEFAULT_STT, tts: { default: "macos-say", languages: { en: recommendedVoice("en") } }, ...o.voice };
   const engine = revisioned(start);
   let states = o.states ?? {};
   let up = true;

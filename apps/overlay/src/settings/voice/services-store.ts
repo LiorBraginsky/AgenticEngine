@@ -1,16 +1,11 @@
-import type { VoiceServiceReason, VoiceServiceView } from "@agentic/contracts";
+import type { VoiceServiceReason, VoiceServiceView, VoiceServiceVoicesReply } from "@agentic/contracts";
 import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
 import { loadServiceVoices, loadVoiceServices } from "./api.js";
 
 const SEARCH_WAIT_MS = 250;
 
-export interface CloudVoiceRow {
-  id: string;
-  name: string;
-  note?: string | undefined;
-  sample: boolean;
-}
+export type CloudVoiceRow = Extract<VoiceServiceVoicesReply, { reachable: true }>["voices"][number];
 
 export interface VoicePage {
   rows: CloudVoiceRow[];

@@ -38,9 +38,9 @@ pub fn look_at(element: &Element, app: &str, ignored: &[i32]) -> Option<Look> {
 pub fn clickable_between(element: &Element, rect: &Rect) -> bool {
     let Some(hit) = Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0).filter(|hit| !hit.is(element)) else { return false };
     let chain: Vec<Element> = std::iter::once(hit.clone()).chain(hit.parents()).collect();
-    let inside = chain.iter().position(|e| e.is(element));
-    match inside {
-        Some(at) => chain[..at].iter().any(|e| ["AXButton", "AXLink"].contains(&e.kind().role.as_str()) || e.can("AXPress")),
-        None => !element.parents().any(|e| e.is(&hit)) && page_of(element).is_some(),
+    let presses = |e: &Element| ["AXButton", "AXLink"].contains(&e.kind().role.as_str()) || e.can("AXPress");
+    match chain.iter().position(|e| e.is(element)) {
+        Some(at) => chain[..at].iter().any(presses),
+        None => !element.parents().any(|e| e.is(&hit)) && (page_of(element).is_some() || chain.iter().any(presses)),
     }
 }

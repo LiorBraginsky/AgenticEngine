@@ -464,16 +464,13 @@ impl Hands {
             return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
         }
         let rect = self.rect(&held)?;
-        if how == Press::Asked && looks_final(held.element) {
-            let look = look_at(held.element, &target.app, &self.ignored).ok_or_else(changed)?;
-            self.look.replace(Some(look.clone()));
-            self.looked.replace(Some((held.element.clone(), look)));
-            return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final, it asks the user.");
-        }
-        if how == Press::Checked {
-            let (element, look) = self.looked.take().ok_or_else(changed)?;
-            if !element.is(held.element) || look_at(held.element, &target.app, &self.ignored) != Some(look) {
-                return Err(changed());
+        if how != Press::Allowed && looks_final(held.element) {
+            let look = look_at(held.element, &target.app, &self.ignored);
+            let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
+            if !same {
+                self.looked.replace(look.clone().filter(|_| how == Press::Asked).map(|look| (held.element.clone(), look)));
+                self.look.replace(look.filter(|_| how == Press::Asked));
+                return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final, it asks the user.");
             }
         }
         if how == Press::Allowed {

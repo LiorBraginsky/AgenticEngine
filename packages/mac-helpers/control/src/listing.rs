@@ -13,6 +13,7 @@ const PAGE: &str = "AXWebArea";
 const CHOOSES: [&str; 11] = ["AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
 const QUESTIONS: [&str; 3] = ["AXSheet", "AXSystemDialog", "AXApplicationAlertDialog"];
 const ROOTS: [&str; 3] = ["AXWindow", "AXSheet", "AXApplication"];
+const TOGGLES: [&str; 2] = ["AXToggle", "AXToggleButton"];
 const NEAR_BEFORE: usize = 40;
 const NEAR_AFTER: usize = 20;
 const ENOUGH: usize = 8;
@@ -163,7 +164,7 @@ pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
 
 pub fn needs_second_look(pressed: &Kind, above: &[Kind], link: Option<&str>, pressable: bool) -> bool {
     let Some(page) = above.iter().position(|k| k.role == PAGE) else { return false };
-    if pressed.role != "AXMenuItem" && pressed.subrole != "AXToggle" && CHOOSES.contains(&pressed.role.as_str()) {
+    if pressed.role != "AXMenuItem" && !TOGGLES.contains(&pressed.subrole.as_str()) && CHOOSES.contains(&pressed.role.as_str()) {
         return false;
     }
     let first = std::iter::once(pressed).chain(&above[..page]).find(|k| ["AXButton", "AXLink"].contains(&k.role.as_str()));
@@ -196,7 +197,7 @@ pub fn around(nodes: &[Node], n: usize) -> Vec<String> {
     for (at, p) in above.iter().enumerate() {
         let wider = words_in(nodes, &children, *p);
         let place = wider.iter().position(|(m, _)| *m == n).unwrap_or(0);
-        near = wider.into_iter().enumerate().filter(|(w, _)| (place.saturating_sub(NEAR_BEFORE)..place + NEAR_AFTER).contains(w)).map(|(_, w)| w).collect();
+        near = wider.into_iter().enumerate().filter(|(w, (m, _))| (place.saturating_sub(NEAR_BEFORE)..place + NEAR_AFTER).contains(w) || above[..=at].contains(m)).map(|(_, w)| w).collect();
         if near.iter().filter(|(_, w)| !w.is_empty()).count() > ENOUGH {
             near.extend(above[at + 1..].iter().map(|p| (*p, own(&nodes[*p]))));
             break;
@@ -318,8 +319,10 @@ mod tests {
         ] {
             assert_eq!(needs_second_look(&kinds(&[role])[0], &kinds(above), link, pressable), expected, "{role} in {above:?} to {link:?}");
         }
-        let follow = Kind { role: "AXCheckBox".into(), subrole: "AXToggle".into() };
-        assert!(needs_second_look(&follow, &kinds(&page), None, true));
+        for subrole in ["AXToggle", "AXToggleButton"] {
+            let follow = Kind { role: "AXCheckBox".into(), subrole: subrole.into() };
+            assert!(needs_second_look(&follow, &kinds(&page), None, true), "{subrole}");
+        }
     }
 
     #[test]
@@ -338,6 +341,17 @@ mod tests {
         assert_eq!(&words[words.len() - 2..], ["Basket", "Shop"]);
         assert!(!words.iter().any(|w| w.starts_with("far") || w == "Yes"), "{words:?}");
         assert_eq!(around(&mail(), 2), ["New message", "Send now", "To"]);
+    }
+
+    #[test]
+    fn a_second_look_keeps_what_every_part_around_the_button_is_called() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Drive", ""), node(1, Some(0), "AXWebArea", "My files", ""), node(2, Some(1), "AXGroup", "Delete these files for ever?", ""), node(3, Some(2), "AXGroup", "Files", "")];
+        nodes.extend((4..60).map(|n| node(n, Some(3), "AXStaticText", "", &format!("file {n}"))));
+        nodes.push(node(60, Some(2), "AXButton", "Continue", ""));
+        let words = around(&nodes, 60);
+        for name in ["Delete these files for ever?", "My files", "Drive", "file 59"] {
+            assert!(words.iter().any(|w| w == name), "{name} in {words:?}");
+        }
     }
 
     #[test]

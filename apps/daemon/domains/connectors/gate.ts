@@ -9,7 +9,7 @@ import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
-const CHECKED_PRESS_NEEDS_MS = 3_000;
+const CHECKED_PRESS_NEEDS_MS = 9_000;
 
 export interface ConnectorGateOpts {
   store: ConnectorStore;

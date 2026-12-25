@@ -81,7 +81,7 @@ const NEXT = { ...SEND, name: "Next" };
 const yes = () => Promise.resolve("yes" as const);
 const allow = async (turn: ConnectorTurn) => {
   const approval = manager.approvals.pending.take(turn.pendingApproval!.id)!;
-  return { approval, outcome: await manager.approvals.run(approval, 5_000) };
+  return { approval, outcome: await manager.approvals.run(approval, 20_000) };
 };
 
 test("looking is free; one yes covers the whole work, but not what cannot be taken back", async () => {
@@ -413,7 +413,7 @@ test("without time left for a press after the second look, nothing more is press
   await atWork();
   const { id: connectorId } = store.list()[0]!;
   const run = (deadlineMs: number) => manager.approvals.run({ connectorId, toolName: "press", arguments: BUY, connectorInstance: store.instanceOf(connectorId), threadId: "t" }, deadlineMs);
-  expect(await run(2_900)).toMatchObject({ ok: true, result: { isError: true } });
+  expect(await run(8_900)).toMatchObject({ ok: true, result: { isError: true } });
   expect(calls()).toEqual(["press"]);
   await run(60_000);
   expect(calls()).toEqual(["press", "press", "press_checked"]);

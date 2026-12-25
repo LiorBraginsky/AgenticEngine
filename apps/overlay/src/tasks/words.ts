@@ -56,6 +56,7 @@ function wants(ask: TaskAsk): string {
     case "change": return `Wants to ${CHANGES[ask.action].toLowerCase()} a file`;
     case "command": return "Wants to run a command";
     case "plan": return `Wants to use your ${nameText(ask.plan)} plan`;
+    case "move": return `Wants to go on with ${nameText(ask.to)}`;
   }
 }
 
@@ -209,8 +210,17 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
       };
     case "plan":
       return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };
+    case "move":
+      return {
+        title: `Go on with ${nameText(ask.to)}?`,
+        lines: [],
+        forTask: true,
+        notes: ["So far this task used a model on this Mac. Now what it has read, files included, would leave the Mac.", "To keep it here, choose the local model again in Settings."],
+      };
   }
 }
+
+export const canWait = (ask: TaskAsk): boolean => ask.kind === "plan" || ask.kind === "move";
 
 const ORDER: readonly TaskAnswer[] = ["deny", "always", "task", "once"];
 const LABELS: Readonly<Record<TaskAnswer, string>> = { deny: "Deny", always: "Always allow", task: "Allow for this task", once: "Allow once" };
@@ -221,7 +231,7 @@ export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { a
       const verb = ask.starts === "task" ? "start" : "add";
       return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
     }
-    if (ask.kind === "plan") return answer === "deny" ? "Not now" : "Allow";
+    if (canWait(ask)) return answer === "deny" ? "Not now" : "Allow";
     if (ask.kind === "internet" && answer !== "deny") return "Allow";
     return LABELS[answer];
   };

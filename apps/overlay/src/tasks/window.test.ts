@@ -331,6 +331,20 @@ test("Not now on the plan question sends nothing, hides it for every task and le
   expect(t.text()).toContain("Save a file to Documents?");
 });
 
+test("the question about another AI names it and what leaves the Mac; Not now leaves the task waiting", async () => {
+  const moving = task(1, { status: "waiting", card: card({ kind: "move", to: "Some AI" }, ["deny", "task"], { n: 1, hash: "move" }) });
+  const { t, tasks } = await opened([moving]);
+  expect(t.text()).toContain("Go on with Some AI?");
+  expect(t.text()).toContain("what it has read, files included, would leave the Mac");
+  expect([...t.root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(expect.arrayContaining(["Not now", "Allow"]));
+  await t.answer("deny");
+  await t.poll();
+  expect([t.answers, t.shell]).toStrictEqual([[], ["show", "hide"]]);
+  tasks.showList();
+  await flush();
+  expect(t.text()).toContain("Wants to go on with Some AI");
+});
+
 test("the question names its task, and Open task leads there", async () => {
   const { t } = await opened([asking(1)]);
   expect(t.root.querySelector(".tk-task-name")?.textContent).toBe("Compare three note apps");

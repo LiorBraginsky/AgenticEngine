@@ -136,6 +136,10 @@ test("the card paints its own text colour for both themes on a transparent page"
   expect(css).toContain(':root[data-theme="dark"]');
 });
 
+test("the card says that Always allow counts for tasks too", () => {
+  expect(loadCard().win.document.querySelector(".note")?.textContent).toBe("“Always allow” lets Engine use this tool without asking, here and in tasks.");
+});
+
 test("Always allow → one tools/call approve_always with the approval id; every button locks", async () => {
   const c = loadCard();
   await initialized(c);

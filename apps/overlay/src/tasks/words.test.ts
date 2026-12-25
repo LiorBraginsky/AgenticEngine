@@ -92,7 +92,7 @@ describe("card words", () => {
     const w = words(ask, ["deny", "always", "once"]);
     expect(w.title).toBe("Delete page in Notion?");
     expect(w.code).toEqual({ text: "{\"page\":\"Old ideas\"}", truncated: true });
-    expect(w.notes).toEqual(["“Always allow” lets tasks use this tool without asking."]);
+    expect(w.notes).toEqual(["“Always allow” lets Engine use this tool without asking, in tasks and in conversations."]);
     expect(words(ask).notes).toEqual([]);
   });
 

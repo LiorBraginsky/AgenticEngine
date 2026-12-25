@@ -183,7 +183,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         lines: [],
         code: { text: blockText(ask.input.text), truncated: ask.input.truncated },
         forTask: true,
-        notes: always ? ["“Always allow” lets tasks use this tool without asking."] : [],
+        notes: always ? ["“Always allow” lets Engine use this tool without asking, in tasks and in conversations."] : [],
       };
     case "change":
       return {

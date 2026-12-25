@@ -50,6 +50,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
   pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sel); color: var(--text);
         white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; max-height: 140px; overflow: auto; }
+  .note { margin: 10px 0 0; color: var(--text-2); font-size: 12px; }
   .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ctl); color: var(--text);
            box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: default; }
@@ -66,6 +67,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   <h1 id="heading">Allow this action?</h1>
   <div class="kv"><span class="k">Action</span><span class="v" id="tool"></span></div>
   <pre id="args"></pre>
+  <p class="note">“Always allow” lets Engine use this tool without asking, here and in tasks.</p>
   <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div>
   <div id="status" role="status"></div>
 <script>

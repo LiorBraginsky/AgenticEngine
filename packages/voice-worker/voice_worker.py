@@ -316,14 +316,14 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "") -> tuple[str, str]:
         if model is not None:
             if model not in self.loaded:
                 raise BadRequest(f"{model} is not loaded")
             return f"{model} heard {len(raw) // 2} samples", prior
-        return f"fake transcript {len(raw) // 2} samples", "en"
+        return f"fake transcript {len(raw) // 2} samples", lang or "en"
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
         silence = bytes(2 * FAKE_TTS_CHUNK)
         left = len(text) * FAKE_TTS_SAMPLES_PER_CHAR
         while left > 0:
@@ -475,7 +475,7 @@ class Parakeet:
         self.model = ParakeetForTDT.from_pretrained(source, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "") -> tuple[str, str]:
         if audio.size < 1600:
             return "", ""
         inputs = self.proc(audio, sampling_rate=IN_RATE, return_tensors="pt").to("mps", self.torch.float16)
@@ -489,7 +489,8 @@ class Parakeet:
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
-    Nothing is locked: each utterance is heard in whatever language it is in."""
+    Nothing is locked: each utterance is heard in whatever language it is in. Only a live caption
+    names its language, so that the words on screen do not switch it inside one phrase."""
 
     added: tuple[str, ...] = ()
 
@@ -502,7 +503,7 @@ class WhisperMLX:
         self.model = ModelHolder.get_model(repo, mx.float16)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "") -> tuple[str, str]:
         from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
         from mlx_whisper.decoding import DecodingOptions, decode, detect_language
 
@@ -511,7 +512,7 @@ class WhisperMLX:
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
         feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
-        lang = pick_language(probs[0], prior, self.added)
+        lang = lang or pick_language(probs[0], prior, self.added)
         out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
         return out.text.strip(), lang
 
@@ -996,17 +997,19 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "") -> tuple[str, str]:
         own = model is not None and model != self.stt_id
         engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
-        text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
+        text, lang = engine.call(engine.model.transcribe, to_float(raw), prior, *([lang] if lang else []))
         if not text:
             return "", prior if prior in LANGS else "en"
         return text, lang if lang in LANGS else ""
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
-        engine = self.tts_by_lang.get(lang)
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
+        langs = CATALOG.get(self.tts_ids.get(voice_of or "", ""), ModelSpec("tts", None)).langs
+        shared = None if langs is not None and lang not in langs else self.tts_by_lang.get(voice_of or lang)
+        engine = shared or self.tts_by_lang.get(lang)
         if engine is None:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
@@ -1164,20 +1167,26 @@ class Worker:
             model = msg.get("model")
             if model is not None and not is_listening_model(model):
                 raise BadRequest("unknown stt model")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior, model))
+            lang = msg.get("lang", "")
+            if lang not in (*LANGS, ""):
+                raise BadRequest(f"lang must be empty or one of {list(LANGS)}")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
                 raise BadRequest(f"lang must be one of {list(LANGS)}")
+            voice_of = msg.get("voice_of")
+            if voice_of is not None and voice_of not in LANGS:
+                raise BadRequest(f"voice_of must be one of {list(LANGS)}")
             speed = msg.get("speed", "normal")
             if not isinstance(speed, str) or speed not in SPEEDS:
                 raise BadRequest(f"speed must be one of {list(SPEEDS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()
-            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed]))
+            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed], voice_of))
         elif op == "load":
             self.spawn(rid, op, self.run_load(rid, parse_load(msg)))
         elif op == "download":
@@ -1193,15 +1202,15 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str) -> None:
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model)
+        text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked)
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 
-    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0) -> None:
+    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0, voice_of: str | None = None) -> None:
         flag = self.tts_cancel[rid]
-        gen = self.models.tts(text, lang, self.out)
+        gen = self.models.tts(text, lang, self.out, **({"voice_of": voice_of} if voice_of else {}))
         if factor != 1.0:
             gen = self.models.at_speed(gen, factor)
         t0 = time.monotonic()

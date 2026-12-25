@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { ENGINE_LOCAL_SERVER } from "./local-servers.js";
 import type { AnswersNow } from "./answers-now.js";
 import { mountMyModels, type MyModelsPanel } from "./my-models-panel.js";
@@ -77,12 +78,31 @@ test("tools are offered for a model of ours not suggested, with the warning, and
 test("memory can use another of my models or follow the one that talks", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  const pick = q<HTMLSelectElement>('[name="my-memory-model"]');
-  expect([...pick.options].map((o) => o.text)).toEqual(["Same as talking", "Model A · Router", "Ours · Router"]);
-  pick.value = OURS;
-  pick.dispatchEvent(new window.Event("change"));
+  const pick = listOn(host, "my-memory-model");
+  expect(pick.labels()).toEqual(["Same as talking", "Model A · Router", "Ours · Router"]);
+  pick.pick("Ours · Router");
+  expect(listOn(host, "my-memory-model").trigger.disabled).toBe(true);
   await flush();
   expect(e.view.settings.models).toEqual({ brain: A, fast: A, memory: OURS });
+  const again = listOn(host, "my-memory-model");
+  expect([again.trigger.disabled, again.trigger.value, document.activeElement === again.trigger]).toEqual([false, OURS, true]);
+  again.open();
+  await panel.refresh();
+  expect(document.activeElement === listOn(host, "my-memory-model").trigger).toBe(true);
+  expect(e.view.settings.models.memory).toBe(OURS);
+});
+
+test("a long memory list is searched; a reload without news leaves it open, one with news closes it, saves nothing and leaves the keyboard on it", async () => {
+  const e = fakeEngine(routerView({ models: { brain: A, fast: A, memory: null }, myModels: [A, ...Array.from({ length: 11 }, (_, i) => B.replace("maker/b", `m${i}`))].map((ref, i) => ({ ref, name: `Model ${i}` })) }));
+  await mount(e);
+  listOn(host, "my-memory-model").open();
+  expect(document.activeElement?.className).toBe("dd-input");
+  await panel.refresh();
+  expect(listOn(host, "my-memory-model").isOpen()).toBe(true);
+  e.view.settings.myModels?.pop();
+  await panel.refresh();
+  const list = listOn(host, "my-memory-model");
+  expect([list.isOpen(), document.activeElement === list.trigger, e.view.settings.models.memory]).toEqual([false, true, null]);
 });
 
 test("Add a model: ticks from every connected service, saved at once, the model in use stays ticked", async () => {

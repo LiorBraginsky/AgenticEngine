@@ -275,8 +275,8 @@ test("a service that failed in a language outside the table says why, and Try ag
 });
 
 test("in Cloud with the voice of this Mac, its own voices can be chosen, and every listening model it needs is asked for", async () => {
-  const p = await open({ voice: { listen: { en: "parakeet-tdt-0.6b-v3" } } });
-  expect(p.has("menu speaker cloud kokoro-en")).toBe(true);
+  const p = await open({ voice: { listen: { en: "parakeet-tdt-0.6b-v3" }, tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
+  expect(p.has("menu speaker cloud pokka")).toBe(true);
   await p.click("load cloud-hear");
   expect(p.posts.map((x) => x.body)).toEqual([{ model: "whisper-large-v3-turbo" }, { model: "parakeet-tdt-0.6b-v3" }]);
 });

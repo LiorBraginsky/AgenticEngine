@@ -10,6 +10,7 @@ import * as debugLog from "./debug-log.js";
 import * as distillerRegistration from "./distiller-registration.js";
 import * as embeddingDrain from "./embedding/embedding-drain.js";
 import * as embeddingProviderSelector from "./embedding/embedding-provider-selector.js";
+import * as engineSays from "./engine-says.js";
 import * as fixtureEmbeddingProvider from "./embedding/fixture-embedding-provider.js";
 import * as hybridRanker from "./embedding/hybrid-ranker.js";
 import * as localWasmEmbeddingProvider from "./embedding/local-wasm-embedding-provider.js";
@@ -41,6 +42,7 @@ describe("memory door", () => {
       "DumbTailProvider",
       "ENGINE_PLACE",
       "EmbeddingDrain",
+      "EngineSays",
       "FixtureEmbeddingProvider",
       "Hatch",
       "HybridRanker",
@@ -79,6 +81,7 @@ describe("memory door", () => {
       distillerRegistration,
       embeddingDrain,
       embeddingProviderSelector,
+      engineSays,
       fixtureEmbeddingProvider,
       hybridRanker,
       localWasmEmbeddingProvider,

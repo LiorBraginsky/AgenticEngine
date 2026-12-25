@@ -17,6 +17,8 @@
   --ds-space-1: 4px;  --ds-space-2: 8px;  --ds-space-3: 12px;
   --ds-space-4: 16px; --ds-space-5: 20px; --ds-space-6: 24px; --ds-space-7: 28px;
 
+  --ds-ctl-drop:      0 1px 1px rgba(0, 0, 0, 0.06);
+
   --ds-row-min:       40px;
   --ds-ctl-h:         24px;
   --ds-side-item-h:   28px;

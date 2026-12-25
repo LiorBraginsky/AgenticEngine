@@ -48,7 +48,7 @@ OUT_RATE = 24000
 FRAME = 512
 
 DEFAULT_STT = "whisper-large-v3-turbo"
-DEFAULT_TTS = {"uk": "holos-uk", "en": "kokoro-en", "ru": "qwen3-tts-ru"}
+DEFAULT_TTS = {"uk": "pokka", "en": "pokka", "ru": "pokka"}
 
 PHRASES: list[tuple[str, str]] = [
     ("uk", "Привіт! Нагадай мені завтра о дев'ятій про зустріч."),

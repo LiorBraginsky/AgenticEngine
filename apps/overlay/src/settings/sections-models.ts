@@ -1,5 +1,5 @@
-import { button } from "../ui/ds.js";
-import { choice, field, h, row, section, select, setting, textInput, yesNo, type Option } from "./dom.js";
+import { button, type DropdownOption } from "../ui/index.js";
+import { choice, field, h, row, section, select, setting, textInput, yesNo } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
 import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
 import { buildRef, needsEndpoint, parseRef } from "./refs.js";
@@ -41,7 +41,7 @@ export function assistantSection(view: SettingsView, draft: EngineSettings, cb: 
 function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const parts = parseRef(draft.models[role]);
   const endpoints = Object.keys(draft.endpoints);
-  const providerOptions: Option[] = [
+  const providerOptions: DropdownOption[] = [
     { value: "", label: role === "memory" ? "Same as conversation" : "Engine default" },
     ...view.catalog.providers.map((p) => ({
       value: p.vendor,
@@ -49,8 +49,13 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
       disabled: p.comingSoon === true,
     })),
   ];
-  const provider = select(`provider-${role}`, providerOptions, parts?.vendor ?? "", (vendor) =>
-    cb.edit((d) => {
+  const { title, hint } = ROLE_LABELS[role];
+  const provider = select({
+    label: `${title}: provider`,
+    name: `provider-${role}`,
+    options: providerOptions,
+    value: parts?.vendor ?? "",
+    onChange: (vendor) => cb.edit((d) => {
       if (vendor === "") {
         d.models[role] = null;
         return;
@@ -59,9 +64,7 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
       const keep = parts && parts.vendor === vendor ? parts.model : "";
       d.models[role] = buildRef({ vendor, model: keep || entry?.suggestedModels[0] || "", endpoint: endpoints[0] ?? "" });
     }),
-  );
-  const { title, hint } = ROLE_LABELS[role];
-  provider.setAttribute("aria-label", `${title}: provider`);
+  });
   const children: (Node | null)[] = [field(title, provider, hint)];
   if (parts) {
     const listId = `models-${role}`;
@@ -78,13 +81,13 @@ function roleRow(role: Role, view: SettingsView, draft: EngineSettings, cb: Call
     }));
     children.push(field("Model", model), datalist);
     if (needsEndpoint(parts.vendor)) {
-      const ep = select(
-        `endpoint-${role}`,
-        endpoints.map((e) => ({ value: e, label: e })),
-        parts.endpoint,
-        (v) => cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, endpoint: v }); }),
-      );
-      ep.setAttribute("aria-label", `${title}: server`);
+      const ep = select({
+        label: `${title}: server`,
+        name: `endpoint-${role}`,
+        options: endpoints.map((e) => ({ value: e, label: e })),
+        value: parts.endpoint,
+        onChange: (v) => cb.edit((d) => { const cur = parseRef(d.models[role]) ?? parts; d.models[role] = buildRef({ ...cur, endpoint: v }); }),
+      });
       children.push(field("Server", ep, endpoints.length ? undefined : "Add a server below first."));
     }
   }

@@ -16,7 +16,7 @@ export interface TaskTool {
   finished?: (step: TaskStep) => boolean;
 }
 
-export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T | undefined } }, step: TaskStep): T | undefined {
+export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T | undefined } }, step: Pick<TaskStep, "input">): T | undefined {
   try {
     return schema.safeParse(JSON.parse(step.input ?? "null")).data;
   } catch {

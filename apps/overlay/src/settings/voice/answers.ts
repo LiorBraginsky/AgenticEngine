@@ -1,5 +1,6 @@
 import { voiceMode } from "@agentic/contracts";
 import { byEnglishName, LANGUAGE_PACKS } from "../../onboarding/language.js";
+import type { DropdownOption } from "../../ui/index.js";
 import { block, choice, row, select } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import { SPEECH_SPEEDS, type ReplyLanguage, type SpeechSpeed } from "../types.js";
@@ -10,10 +11,10 @@ export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this o
 
 const SPEED_LABELS: Readonly<Record<SpeechSpeed, string>> = { slow: "Slow", normal: "Normal", fast: "Fast" };
 
-const languageLabel = (l: ReplyLanguage): string => {
-  if (l === "auto") return "Same as I speak";
+const languageOption = (l: ReplyLanguage): DropdownOption<ReplyLanguage> => {
+  if (l === "auto") return { value: l, label: "Same as I speak" };
   const { english, name } = LANGUAGE_PACKS[l];
-  return english === name ? english : `${english} · ${name}`;
+  return { value: l, label: english, ...(english === name ? {} : { aside: name, lang: l }) };
 };
 
 function speedNote(s: Screen): string {
@@ -24,7 +25,12 @@ function speedNote(s: Screen): string {
 export function answers(s: Screen): HTMLElement {
   const speeds = choice("voice-speed", nameOf("speaking-speed"), SPEECH_SPEEDS.map((v) => ({ value: v, label: SPEED_LABELS[v] })), s.voice.speed ?? "normal", (v) => s.edit((voice) => { voice.speed = v; }));
   const languages = byEnglishName(s.view.catalog.replyLanguages.filter((l) => l !== "auto"));
-  const reply = select("replyLanguage", ["auto" as const, ...languages].map((l) => ({ value: l, label: languageLabel(l) })), s.voice.replyLanguage, (v) =>
-    s.edit((voice) => { voice.replyLanguage = v as ReplyLanguage; }));
+  const reply = select<ReplyLanguage>({
+    label: nameOf("reply-language"),
+    name: "replyLanguage",
+    options: ["auto" as const, ...languages].map(languageOption),
+    value: s.voice.replyLanguage,
+    onChange: (v) => s.edit((voice) => { voice.replyLanguage = v; }),
+  });
   return block("Answers", [row("speaking-speed", speeds, speedNote(s)), row("reply-language", reply, REPLY_LANGUAGE_NOTE)]);
 }

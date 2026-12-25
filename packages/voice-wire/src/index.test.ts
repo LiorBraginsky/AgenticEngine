@@ -55,6 +55,7 @@ describe("caption messages (additive)", () => {
   };
   const newFrames = [
     { type: "user_partial", text: "what's on my" },
+    { type: "user_partial", text: "what's on my", draft_chars: 2 },
     { type: "speak_text", turn_id: "t1", text: "Two things." },
     { type: "activity", turn_id: "t1", label: "Searching memory…" },
   ];
@@ -78,11 +79,13 @@ describe("caption messages (additive)", () => {
 
   test("oversized caption text is rejected", () => {
     expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x".repeat(4_001) }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x", draft_chars: 0 }))).toBeUndefined();
   });
 
   test("voice_end parses; an old parser without it ignores the frame (additive)", () => {
     const frame = JSON.stringify({ type: "voice_end", reason: "user_asked" });
     expect(parseServerMessage(frame)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "silence" }))).toEqual({ type: "voice_end", reason: "silence" });
     expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "other" }))).toBeUndefined();
     const Old = z.discriminatedUnion("type", [VoiceStateMsg, UserTurn, TurnRetracted, BargeIn, SpeakStarted, SpeakDone, VoiceError]);
     expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);

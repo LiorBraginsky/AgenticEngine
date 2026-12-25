@@ -25,6 +25,7 @@ export class ClaudeCodeBridge {
   private fallback: BridgeFallback | undefined;
   private answerTaker: ((text: string, startedAt: number) => boolean) | undefined;
   private waitingFn: (() => boolean) | undefined;
+  private workingFn: (() => boolean) | undefined;
   private readonly listeners = new Set<(connected: boolean) => void>();
   private nextUtterance = 1;
   private sink: SpeechSink = () => ({ spoken: false, reason: "voice is not ready" });
@@ -44,6 +45,14 @@ export class ClaudeCodeBridge {
 
   consumeAnswer(text: string, startedAt: number): boolean {
     return this.answerTaker?.(text, startedAt) ?? false;
+  }
+
+  setWorking(working: () => boolean): void {
+    this.workingFn = working;
+  }
+
+  working(): boolean {
+    return this.workingFn?.() ?? false;
   }
 
   setFallback(fallback: BridgeFallback): void {

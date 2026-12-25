@@ -491,7 +491,7 @@ html, body {
   align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 4px; overflow-x: auto;
   background: var(--ds-sel); color: var(--ds-text); font: 12px var(--ds-font-mono); user-select: text; -webkit-user-select: text;
 }
-.ob-flow input, .ob-flow select {
+.ob-flow input {
   height: var(--ds-ctl-h); box-sizing: border-box; margin: 0; padding: 0 8px; border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
   font: 400 var(--ds-text-body)/1 var(--ds-font);

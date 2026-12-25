@@ -16,9 +16,9 @@ const SPOKEN = "This is your balance. Here you send money or ask for it.";
 const requests: ModelRequest[] = [];
 const rounds: ModelEvent[][] = [
   LOOK,
-  [..."⟦s1⟧ This is your balance. ⟦s3,s4⟧ Here you send money or ask for it.".match(/.{1,5}/gu)!.map((delta): ModelEvent => ({ type: "text", delta })), DONE("end")],
+  [..."{s1} This is your balance. {s3,s4} Here you send money or ask for it.".match(/.{1,5}/gu)!.map((delta): ModelEvent => ({ type: "text", delta })), DONE("end")],
   LOOK,
-  [{ type: "text", delta: "Press ⟦s3⟧ Send." }, DONE("end")],
+  [{ type: "text", delta: "Press {s3} Send." }, DONE("end")],
 ];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
@@ -115,7 +115,7 @@ test("'what is on my screen?' by voice and then typed: the window is read, each 
   await until(() => (session.frames.some((f) => f.includes("Press Send.")) ? true : undefined), "typed reply");
   await until(() => (framed().length === 3 ? true : undefined), "the button framed");
   expect(framed()[2]).toEqual([[3]]);
-  expect(JSON.stringify([...session.frames, ...voice.frames])).not.toContain("⟦");
+  expect(JSON.stringify([...session.frames, ...voice.frames])).not.toMatch(/[⟦⟩{]s\d/);
   expect(JSON.stringify(requests[2]!.messages.slice(0, -1))).not.toContain("$ 1,204");
   expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("$ 1,204");
   voice.ws.close();

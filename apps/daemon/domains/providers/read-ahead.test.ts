@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ModelClient, ModelEvent } from "../models/index.js";
+import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import { OutsideText } from "./outside-text.js";
@@ -55,4 +55,27 @@ test("before the model acts, it is asked again without the window, so the window
   expect(ran).toEqual([{ name: "ritual_add", untrusted: false }]);
   expect(outsideBeforeNext).toBe(false);
   expect(result.ok && result.finalText).toBe("Done.");
+});
+
+test("a mark left in an earlier answer is not shown to the model, which would copy it; the person's own words stay", async () => {
+  let seen: ModelRequest["messages"] = [];
+  const model: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req) {
+      seen = structuredClone(req.messages);
+      yield { type: "text", delta: "Yes." };
+      yield DONE("end");
+    },
+  };
+  const engineToolPort: EngineToolPort = {
+    tools: () => [],
+    handles: () => false,
+    call: () => Promise.resolve({ content: "{}" }),
+    withoutMarks: (text) => text.replaceAll("<mark>", ""),
+  };
+  const provider = createLlmAgentProvider({ id: "llm", model, engineToolPort });
+  const said = [{ role: "user" as const, content: "what is <mark>?" }, { role: "assistant" as const, content: "<mark>The balance." }];
+  await provider.advance({ phase: "done", session_id: "s", messages: said }, { type: "session_start", trigger: "user", text: "and this?", client_session_id: "c" });
+  expect(seen.map((m) => ("content" in m ? m.content : ""))).toEqual(["what is <mark>?", "The balance.", "and this?"]);
 });

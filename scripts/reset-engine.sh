@@ -21,8 +21,13 @@ del() {
 }
 FAILED=0
 
-case "$DATA_DIR" in
-  ""|"/"|"$HOME"|"$HOME/") echo "refusing: data folder is $DATA_DIR" >&2; exit 2 ;;
+refuse() { echo "refusing: $1" >&2; exit 2; }
+if [ -d "$DATA_DIR" ]; then
+  DATA_DIR=$(CDPATH='' cd -P -- "$DATA_DIR" 2>/dev/null && pwd -P) || refuse "the data folder cannot be opened"
+fi
+[ "$(basename -- "$DATA_DIR")" = ".agentic-engine" ] || refuse "$DATA_DIR is not Engine's data folder; its name must be .agentic-engine"
+case "$(CDPATH='' cd -P -- "$HOME" && pwd -P)/" in
+  "$DATA_DIR"/*) refuse "$DATA_DIR holds the home folder" ;;
 esac
 if [ -d "$DATA_DIR" ] && [ ! -e "$DATA_DIR/settings.json" ] && [ ! -e "$DATA_DIR/auth-token" ] && [ ! -e "$DATA_DIR/memory.sqlite" ]; then
   echo "refusing: $DATA_DIR has no settings.json, auth-token or memory.sqlite; is it really Engine's data folder?" >&2

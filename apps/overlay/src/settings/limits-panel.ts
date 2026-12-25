@@ -1,7 +1,8 @@
-import { DEFAULT_SILENCE_MINUTES, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup } from "@agentic/contracts";
+import { DEFAULT_SILENCE_MINUTES, LIMIT_CHOICES, LIMIT_KEYS, type LimitAmounts, type LimitKey, limitText, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup } from "@agentic/contracts";
 import { el } from "../ui/ds.js";
 import { loadUsage, type SettingsApiDeps } from "./api.js";
-import { block, row, select } from "./dom.js";
+import { block, row, select, setting } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
 import type { EngineSettings } from "./types.js";
 import { aboutUsd, calls } from "./usage-view.js";
 
@@ -18,6 +19,48 @@ export function monthText(now: Date): string {
   return `Everything together in ${now.toLocaleDateString("en-GB", { month: "long" })}, ${left === 1 ? "the last day" : `${left} days left`}`;
 }
 
+const spentText = (usd: number, limit: number | undefined, unlimited: string): string => `${aboutUsd(usd)}${limit === undefined ? unlimited : ` of ${limitText(limit)}`}`;
+
+interface LimitPart {
+  pick: HTMLSelectElement;
+  bar: HTMLElement;
+  spent: HTMLElement;
+  show(usd: number | undefined, limit: number | undefined, others: boolean): void;
+}
+
+function limitPart(key: LimitKey, edit: LimitsPanelDeps["edit"]): LimitPart {
+  const options = (limit?: number): { value: string; label: string }[] => [
+    { value: "", label: "No limit" },
+    ...[...new Set([...LIMIT_CHOICES, ...(limit === undefined ? [] : [limit])])].sort((a, b) => a - b).map((usd) => ({ value: String(usd), label: limitText(usd) })),
+  ];
+  const pick = select(`limit-${key}`, options(), "", (value) =>
+    edit((d) => { d.limits = { ...d.limits, usd: { ...d.limits?.usd, [key]: value === "" ? undefined : Number(value) } }; }));
+  pick.setAttribute("aria-label", nameOf(`limit-${key}`));
+  const fill = el("span", "lm-fill");
+  const bar = el("span", "lm-bar", [fill]);
+  const spent = el("div", "lm-spent");
+  return {
+    pick,
+    bar,
+    spent,
+    show(usd, limit, others) {
+      const value = limit === undefined ? "" : String(limit);
+      if (![...pick.options].some((o) => o.value === value)) pick.replaceChildren(...options(limit).map((o) => {
+        const option = el("option", undefined, [o.label]);
+        option.value = o.value;
+        return option;
+      }));
+      pick.value = value;
+      const part = usd === undefined || limit === undefined ? 0 : Math.min(1, usd / limit);
+      fill.style.width = `${part * 100}%`;
+      fill.hidden = part === 0;
+      bar.dataset["full"] = String(part === 1);
+      bar.hidden = key === "total" && (limit === undefined || usd === undefined);
+      spent.textContent = usd === undefined ? "" : spentText(usd, limit, others ? ", no limit of its own" : "");
+    },
+  };
+}
+
 export interface LimitsPanelDeps {
   api: SettingsApiDeps;
   edit(change: (draft: EngineSettings) => void): void;
@@ -27,12 +70,17 @@ export interface LimitsPanelDeps {
 export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new Date() }: LimitsPanelDeps): { show(draft: EngineSettings): void; refresh(): Promise<void> } {
   let spend: Spend | string | undefined;
   let asked = 0;
+  let limits: LimitAmounts = {};
 
   const total = el("div", "lm-total");
   const when = el("div", "lm-when");
-  const band = el("div", "lm-band", [el("div", "lm-band-row", [el("div", "lm-band-text", [total, when])])]);
-  const groups = { task: el("div", "lm-spent"), conversation: el("div", "lm-spent"), memory: el("div", "lm-spent") } satisfies Record<SpendGroup, HTMLElement>;
-  const rows = SPEND_GROUPS.map((g) => el("div", "lm-row", [el("div", "lm-name", [GROUPS[g][0], el("small", undefined, [GROUPS[g][1]])]), el("div", "lm-count", [groups[g]])]));
+  const parts = Object.fromEntries(LIMIT_KEYS.map((key) => [key, limitPart(key, edit)])) as Record<LimitKey, LimitPart>;
+  const band = setting("limit-total", el("div", "lm-band", [el("div", "lm-band-row", [el("div", "lm-band-text", [total, when]), parts.total.pick]), parts.total.bar]));
+  const rows = SPEND_GROUPS.map((g) => setting(`limit-${g}`, el("div", "lm-row", [
+    el("div", "lm-name", [GROUPS[g][0], el("small", undefined, [GROUPS[g][1]])]),
+    el("div", "lm-count", [parts[g].bar, parts[g].spent]),
+    parts[g].pick,
+  ])));
   const silence = select("microphone-silence", SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })), String(DEFAULT_SILENCE_MINUTES), (value) =>
     edit((d) => { d.voice.silenceMinutes = SILENCE_MINUTES.find((m) => String(m) === value); }));
   const unknown = el("span");
@@ -44,10 +92,11 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
   );
 
   function paint(): void {
-    when.textContent = typeof spend === "object" ? monthText(now()) : "";
-    total.textContent = typeof spend === "object" ? aboutUsd(spend.usd.total) : (spend ?? "Counting…");
-    for (const g of SPEND_GROUPS) groups[g].textContent = typeof spend === "object" ? aboutUsd(spend.usd[g]) : "";
-    const missing = typeof spend === "object" ? spend.unknownCalls : 0;
+    const known = typeof spend === "object" ? spend : undefined;
+    when.textContent = known ? monthText(now()) : "";
+    total.textContent = known ? spentText(known.usd.total, limits.total, "") : typeof spend === "string" ? spend : "Counting…";
+    for (const key of LIMIT_KEYS) parts[key].show(known?.usd[key], limits[key], LIMIT_KEYS.some((k) => limits[k] !== undefined));
+    const missing = known?.unknownCalls ?? 0;
     unknown.textContent = missing === 0 ? "" : ` ${calls(missing)} this month ${missing === 1 ? "has" : "have"} no known price and ${missing === 1 ? "is" : "are"} not counted.`;
   }
   paint();
@@ -55,6 +104,8 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
   return {
     show(draft) {
       silence.value = String(draft.voice.silenceMinutes ?? DEFAULT_SILENCE_MINUTES);
+      limits = draft.limits?.usd ?? {};
+      paint();
     },
     async refresh() {
       const mine = ++asked;

@@ -208,6 +208,13 @@ test("a settings save can neither give nor drop the consent to use a plan, and a
   }
 });
 
+test("a settings save sets limits but not what the person was already told", async () => {
+  const { settings } = await get();
+  expect((await put({ ...settings, limits: { usd: { task: 5 }, told: { month: "2026-12", usd: { task: 5 } } } })).status).toBe(200);
+  expect((await get()).settings).toMatchObject({ limits: { usd: { task: 5 } } });
+  expect(onDisk()).not.toContain("told");
+});
+
 test("a general save does not change how tasks work", async () => {
   const { settings } = await get();
   const saved = await put({ ...settings, tasks: { mode: "manual" } });

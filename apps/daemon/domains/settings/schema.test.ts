@@ -45,6 +45,19 @@ test("the microphone goes off after 1, 2, 5 or 10 quiet minutes or never; an old
   expect(bad.ok && [bad.value.voice.silenceMinutes, bad.value.voice.replyLanguage]).toStrictEqual([undefined, "uk"]);
 });
 
+test("limits are optional money amounts; a save with a bad one is refused, and a bad one in the file costs only itself", () => {
+  expect(defaultSettings().limits).toBeUndefined();
+  expect(parseSettings({ limits: { usd: { total: 20, task: 2.5 } } })).toMatchObject({ ok: true, value: { limits: { usd: { total: 20, task: 2.5 } } } });
+  for (const usd of [0, -1, "5", 1e9]) expect(parseSettings({ limits: { usd: { total: usd } } }).ok).toBe(false);
+  const read = (limits: unknown): unknown => {
+    const r = parseSettingsFile({ limits, usage: "voice" });
+    return r.ok && r.value.usage === "voice" ? JSON.parse(JSON.stringify(r.value.limits ?? null)) : "the file was refused";
+  };
+  expect(read({ usd: { total: 20, task: -1 }, told: "x" })).toStrictEqual({ usd: { total: 20 } });
+  expect(read({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } })).toStrictEqual({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } });
+  expect([read(7), read({ usd: 7 })]).toStrictEqual([null, { usd: {} }]);
+});
+
 test("model refs are checked with the model layer's parser", () => {
   expect(parseSettings({ models: { brain: "anthropic:claude-haiku-5-5" } }).ok).toBe(true);
   const bad = parseSettings({ models: { brain: "nonsense" } });

@@ -577,7 +577,7 @@ proactive = createProactiveHost({
   forgetContent: () => { lastRenderKind = undefined; },
   arrived: tasksSide.arrived,
   seen: tasksSide.seen,
-  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual }),
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openLimits: () => invoke("open_window", { label: "settings", section: "limits" }).then(() => true, () => false), openTask: tasksSide.open, startRitual }),
 });
 proactive.start();
 

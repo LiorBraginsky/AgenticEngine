@@ -8,6 +8,8 @@ export { defaultSettings, parseSettings } from "./schema.js";
 export type { EngineSettings } from "./schema.js";
 export { RuleBook } from "./rules.js";
 export type { RuleResult } from "./rules.js";
+export { MonthLimitsWatch } from "./month-limits.js";
+export type { ReachedLimit } from "./month-limits.js";
 export { SettingsStore } from "./store.js";
 export type { SaveResult } from "./store.js";
 export { newlyChosenModels, uvDownloader, uvLibraries, VoiceModelLibrary, voiceModelsNeeded } from "./voice-models.js";

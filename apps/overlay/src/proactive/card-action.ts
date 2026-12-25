@@ -4,6 +4,7 @@ export interface CardActionDeps {
   busy(): boolean;
   openPalette(): Promise<boolean>;
   openRituals(): void;
+  openLimits(): Promise<boolean>;
   openTask(taskId: string): Promise<boolean>;
   startRitual(runId: string): Promise<boolean>;
 }
@@ -11,6 +12,7 @@ export interface CardActionDeps {
 export function cardAction(d: CardActionDeps): (action: ProactiveAction) => Promise<boolean> {
   return async (action) => {
     if (action.kind === "open_task") return d.openTask(action.taskId);
+    if (action.kind === "open_limits") return d.openLimits();
     if (action.kind === "open_commitments") {
       if (!(await d.openPalette())) return false;
       d.openRituals();

@@ -123,3 +123,12 @@ test("a card about a task opens that task", async () => {
   await until(() => t.closed() === 1, "closed");
   expect([t.actions, t.events]).toEqual([[action], ["opened"]]);
 });
+
+test("the news about a reached limit leads to the Limits page", async () => {
+  const t = harness();
+  renderProactiveCard(t.host, item({ text: "You reached your $10 limit for tasks this month.", trigger: { kind: "limit", label: "Tasks this month" }, action: { kind: "open_limits" } }), t.h);
+  expect([t.host.querySelector(".proactive-kind")?.textContent, btn(t.host, "action")?.textContent]).toStrictEqual(["Limit · Tasks this month", "Open Limits"]);
+  btn(t.host, "action")?.click();
+  await until(() => t.closed() === 1, "the card to close");
+  expect(t.actions).toStrictEqual([{ kind: "open_limits" }]);
+});

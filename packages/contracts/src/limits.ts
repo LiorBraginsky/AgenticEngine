@@ -26,3 +26,31 @@ export function spendOf(rows: readonly UsageRow[]): Spend {
 }
 
 export const monthStart = (now: Date): number => new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+export const LIMIT_KEYS = ["total", ...SPEND_GROUPS] as const;
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+export type LimitAmounts = { [K in LimitKey]?: number | undefined };
+export const LIMIT_CHOICES = [2, 5, 10, 20, 50, 100] as const;
+export const MAX_LIMIT_USD = 100_000;
+
+export interface MonthMark {
+  month: string;
+  usd: LimitAmounts;
+}
+
+export interface MonthLimits {
+  usd: LimitAmounts;
+  told?: MonthMark | undefined;
+}
+
+export const monthName = (now: Date): string => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+export const limitText = (usd: number): string => `$${Number.isInteger(usd) ? usd.toLocaleString("en-US") : usd.toFixed(2)}`;
+
+export function marked(mark: MonthMark | undefined, month: string, key: LimitKey, limit: number): boolean {
+  return mark?.month === month && (mark.usd[key] ?? 0) >= limit;
+}
+
+export function withMark(mark: MonthMark | undefined, month: string, key: LimitKey, limit: number): MonthMark {
+  return { month, usd: { ...(mark?.month === month ? mark.usd : {}), [key]: limit } };
+}

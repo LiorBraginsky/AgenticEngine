@@ -62,6 +62,10 @@ export const SETTINGS = [
   { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
   { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
 
+  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
+  { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
+  { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
+  { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },
   { id: "microphone-silence", name: "Turn the microphone off after silence", page: "limits", words: "mic mute quiet minutes never stop listening automatically" },
 
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },

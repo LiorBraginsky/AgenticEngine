@@ -62,3 +62,20 @@ test("the microphone goes off after two minutes until the person picks another t
   p.pick("microphone-silence", "5");
   expect([p.draft.voice.silenceMinutes, p.valueOf("microphone-silence")]).toStrictEqual([5, "5"]);
 });
+
+test("a limit for the month and one for each kind: the page shows how much of each is used, and No limit takes it off", async () => {
+  const p = page(() => Response.json({ since: 1, rows: SPENT }));
+  await p.panel.refresh();
+  const bars = (): (string | undefined)[] => [...host!.querySelectorAll<HTMLElement>(".lm-bar")].map((b) => (b.hidden ? "hidden" : `${b.querySelector<HTMLElement>(".lm-fill")!.style.width}${b.dataset["full"] === "true" ? " full" : ""}`));
+  expect([p.valueOf("limit-total"), p.valueOf("limit-task"), ...bars()]).toStrictEqual(["", "", "hidden", "0%", "0%", "0%"]);
+  p.pick("limit-total", "20");
+  p.pick("limit-task", "10");
+  p.pick("limit-conversation", "2");
+  p.pick("limit-conversation", "");
+  expect(JSON.parse(JSON.stringify(p.draft.limits))).toStrictEqual({ usd: { total: 20, task: 10 } });
+  expect([...p.text(".lm-total"), ...p.text(".lm-spent")]).toStrictEqual(["About $2.68 of $20", "About $1.84 of $10", "About $0.79, no limit of its own", "About $0.05, no limit of its own"]);
+  expect(bars().map((b) => (b?.endsWith("%") ? `${Number.parseFloat(b).toFixed(1)}%` : b))).toStrictEqual(["13.4%", "18.4%", "0.0%", "0.0%"]);
+  p.draft.limits = { usd: { task: 1.5 } };
+  p.panel.show(p.draft);
+  expect([p.valueOf("limit-task"), ...p.text(".lm-spent").slice(0, 1), bars()[1]]).toStrictEqual(["1.5", "About $1.84 of $1.50", "100% full"]);
+});

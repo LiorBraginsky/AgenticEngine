@@ -10,7 +10,7 @@ export interface CardHandlers {
   onLayoutChange?(): void;
 }
 
-const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task" };
+const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task", limit: "Limit" };
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   const { note, links, why, actions } = cardParts(item, h);
@@ -67,7 +67,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why
   }
   if (item.action) {
     const a = item.action;
-    const act = button(a.kind === "start_ritual" ? "Start" : a.kind === "open_task" ? "Open task" : "Open", {
+    const act = button(a.kind === "start_ritual" ? "Start" : a.kind === "open_task" ? "Open task" : a.kind === "open_limits" ? "Open Limits" : "Open", {
       kind: "primary",
       onClick: () => {
         act.disabled = true;

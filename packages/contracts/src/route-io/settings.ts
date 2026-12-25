@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ReplyLanguage, SpeechSpeed, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
+import type { MonthLimits } from "../limits.js";
 import type { VoiceModeSettings } from "../voice-modes.js";
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
 
@@ -53,6 +54,7 @@ export interface EngineSettings {
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
+  limits?: MonthLimits;
   tasks?: { mode: "manual" | "auto" };
   proactivity: {
     prepare: Permission;

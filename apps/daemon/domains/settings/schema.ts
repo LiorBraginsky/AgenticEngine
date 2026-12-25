@@ -22,6 +22,7 @@ import {
   type VoiceLanguage,
   type WindowKind,
 } from "./catalog.js";
+import { dropBadLimits, LimitFields } from "./limit-fields.js";
 import { dropBadVoiceFields, VoiceFields } from "./voice-fields.js";
 
 export const SETTINGS_VERSION = 1;
@@ -244,6 +245,7 @@ export const EngineSettingsSchema = z
       .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto") })
       .catch({ mode: "manual" })
       .default({}),
+    limits: LimitFields.optional(),
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
       .object({
@@ -317,7 +319,7 @@ export function neverRemembers(file: unknown): boolean {
 export type SettingsParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[] };
 
 export function parseSettingsFile(file: unknown): SettingsParse {
-  return parseSettings(dropBadVoiceFields(file));
+  return parseSettings(dropBadLimits(dropBadVoiceFields(file)));
 }
 
 export function parseSettings(input: unknown): SettingsParse {

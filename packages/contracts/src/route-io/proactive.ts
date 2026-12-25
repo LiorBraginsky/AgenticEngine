@@ -3,6 +3,7 @@ import { z } from "zod";
 export const ProactiveAction = z.union([
   z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("open_commitments") }),
+  z.object({ kind: z.literal("open_limits") }),
   z.object({ kind: z.literal("open_task"), taskId: z.uuid(), asks: z.literal(true).optional() }),
 ]);
 export type ProactiveAction = z.infer<typeof ProactiveAction>;
@@ -12,7 +13,7 @@ export const OutboxItem = z.object({
   seq: z.number().int().nonnegative(),
   createdAt: z.string(),
   text: z.string().max(400),
-  trigger: z.object({ kind: z.enum(["ritual", "reminder", "handoff", "task"]), label: z.string().max(200) }),
+  trigger: z.object({ kind: z.enum(["ritual", "reminder", "handoff", "task", "limit"]), label: z.string().max(200) }),
   action: ProactiveAction.optional(),
   state: z.enum(["card", "waiting_cue", "speaking_soon", "spoken"]),
   canSay: z.boolean(),

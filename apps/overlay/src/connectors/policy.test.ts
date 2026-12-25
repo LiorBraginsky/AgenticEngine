@@ -279,3 +279,55 @@ test("when a save got no answer and the list cannot be read, the list is read ag
   await until(() => s.list("notes").trigger.value === "off");
   expect(relists.length).toBe(1);
 });
+
+test("coming back to the window does not wipe why a permission was refused, whether the list can be read or not", async () => {
+  let away = false;
+  const s = await open([connector("notes", "ask")], { list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connector("notes", "ask")] }))) });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  s.list("notes").pick("Auto");
+  await until(() => !s.list("notes").trigger.disabled);
+  await s.panel.refresh();
+  expect(status()).toBe("not saved");
+  away = true;
+  await s.panel.refresh();
+  away = false;
+  await s.panel.refresh();
+  expect([status(), s.list("notes").trigger.value]).toEqual(["not saved", "ask"]);
+});
+
+test("a refresh that began before a save was refused does not wipe the reason when it ends", async () => {
+  const waiting: (() => void)[] = [];
+  let slow = false;
+  const answer = (): Response => json({ connectors: [connector("notes", "ask")] });
+  const s = await open([connector("notes", "ask")], { list: () => (slow ? new Promise((done) => waiting.push(() => done(answer()))) : Promise.resolve(answer())) });
+  slow = true;
+  const refreshed = s.panel.refresh();
+  await until(() => waiting.length === 1);
+  slow = false;
+  s.list("notes").pick("Auto");
+  await until(() => !s.list("notes").trigger.disabled);
+  waiting[0]?.();
+  await refreshed;
+  expect(s.el.querySelector(".cx-status")?.textContent).toBe("not saved");
+});
+
+test("a save that worked does not hide that another permission could not be read again", async () => {
+  let away = false;
+  const s = await open([connector("notes", "ask"), connector("mail", "ask")], {
+    scheduleSettle: () => () => undefined,
+    list: () => (away ? Promise.reject(new TypeError("away")) : Promise.resolve(json({ connectors: [connector("notes", "ask"), connector("mail", "ask")] }))),
+    patch: ({ path }) => {
+      if (path === "/connectors/mail") return json({ connector: connector("mail", "off") });
+      away = true;
+      return json({ error: "internal", message: "no answer" }, 500);
+    },
+  });
+  const status = (): string => s.el.querySelector(".cx-status")?.textContent ?? "";
+  s.list("notes").pick("Off");
+  await until(() => !s.list("notes").trigger.disabled && status() !== "");
+  await afterClick();
+  const reason = status();
+  s.list("mail").pick("Off");
+  await until(() => !s.list("mail").trigger.disabled && s.list("mail").trigger.value === "off");
+  expect(status()).toBe(reason);
+});

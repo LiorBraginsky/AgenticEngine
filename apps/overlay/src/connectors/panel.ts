@@ -126,17 +126,23 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   root.append(head, status, summary, list, addArea);
   el.appendChild(root);
 
-  let isAway = false;
+  let told: "action" | "refused" | "away" = "action";
   let relistFailed = false;
   const say = (text: string, kind: "info" | "error" = "info") => {
-    isAway = false;
+    told = "action";
     status.textContent = text;
     status.dataset.kind = kind;
   };
 
-  const sayAway = (text: string) => {
+  const sayRefused = (text: string) => {
     say(text, "error");
-    isAway = true;
+    told = "refused";
+  };
+
+  const sayAway = (text: string) => {
+    if (told === "refused") return;
+    say(text, "error");
+    told = "away";
   };
 
   const focus = keepFocus(list, addBtn);
@@ -147,43 +153,43 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let unsaved = false;
   let saves: Promise<void> = Promise.resolve();
   const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
-  async function reload(keepRows = false): Promise<boolean> {
+  async function reload(keepRows = false): Promise<"listed" | "failed" | "superseded"> {
     const seq = ++listSeq;
     const rowsThen = rowSeq;
     const r = await listConnectors(api);
     const superseded = seq !== listSeq;
-    if (superseded) return true;
+    if (superseded) return "superseded";
     if (r.kind === "ok" && rowsThen !== rowSeq) return reload(keepRows);
     if (r.kind !== "ok" && keepRows) {
-      if (destroyed) return false;
-      if (status.dataset.kind !== "error") sayAway(describeFailure(r));
+      if (destroyed) return "failed";
+      sayAway(describeFailure(r));
       relistFailed = true;
       afterRender();
-      return false;
+      return "failed";
     }
     if (r.kind !== "ok") {
       list.replaceChildren();
       shown = [];
       summary.textContent = "";
       sayAway(describeFailure(r));
-      return false;
+      return "failed";
     }
-    if (isAway) say("");
+    if (told === "away") say("");
     relistFailed = false;
     renderList(r.data);
     if (catalogOpen) await reloadCatalog();
-    return true;
+    return "listed";
   }
 
   async function refresh(): Promise<void> {
     settleCount = 0;
-    if (await reload()) say(shown.length === 0 ? "No connectors yet." : "");
+    if ((await reload()) === "listed" && told !== "refused") say(shown.length === 0 ? "No connectors yet." : "");
   }
 
   async function mutate<T>(op: () => Promise<ApiResult<T>>, okMessage?: (data: T) => string): Promise<ApiResult<T>> {
     const r = await op();
     settleCount = 0;
-    const listed = await reload();
+    const listed = (await reload()) !== "failed";
     if (r.kind !== "ok") say(describeFailure(r), "error");
     else if (listed) say(okMessage !== undefined ? okMessage(r.data) : "");
     return r;
@@ -204,8 +210,8 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     const r = await updateConnector(api, c.id, patch).finally(() => { saving--; });
     if (r.kind !== "ok") {
       unsaved = true;
-      say(describeFailure(r), "error");
-    } else if (!unsaved) say("");
+      sayRefused(describeFailure(r));
+    } else if (!unsaved && !relistFailed) say("");
     replaceRow(r.kind === "ok" ? r.data : latest(c));
   }
 

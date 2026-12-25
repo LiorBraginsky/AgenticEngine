@@ -50,7 +50,7 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
 | `stt {pcm, prior}` | `{id, text, lang}` |
-| `tts {text, lang}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}` |
+| `tts {text, lang, speed}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |
 | `ping` | `{id, ok}` |
@@ -121,8 +121,8 @@ with your own voice shows the real error rate. Record a 16-bit WAV with QuickTim
 ## Tests
 
 ```
-cd packages/voice-worker && python3 -m unittest test_protocol -v
+cd packages/voice-worker && python3 -m unittest test_protocol test_speed -v
 ```
 
 The tests run the worker with `--fake` and fail if it imports numpy, MLX, torch or transformers. `bun test` runs them too (`apps/daemon/domains/voice/worker-python.test.ts`), so CI
-covers them.
+covers them. `test_speed` listens to the slower and faster speech itself and needs numpy; `bun test` runs it where `python3` has numpy.

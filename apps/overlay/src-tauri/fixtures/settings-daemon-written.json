@@ -21,7 +21,8 @@
         "en": "kokoro-en"
       }
     },
-    "replyLanguage": "auto"
+    "replyLanguage": "auto",
+    "speed": "normal"
   },
   "presence": {
     "mode": "orb",

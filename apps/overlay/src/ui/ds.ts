@@ -147,8 +147,7 @@ export interface Segments<T extends string> {
   show(value: T): void;
 }
 
-export function segments<T extends string>(label: string, options: readonly Segment<T>[], onChange: (value: T) => void): Segments<T> {
-  const name = nextId("ds-segments");
+export function segments<T extends string>(label: string, options: readonly Segment<T>[], onChange: (value: T) => void, name = nextId("ds-segments")): Segments<T> {
   const inputs = options.map(({ value }) => {
     const input = el("input");
     input.type = "radio";

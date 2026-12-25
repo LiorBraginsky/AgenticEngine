@@ -23,6 +23,7 @@ export interface DropdownGroup<T extends string = string> {
 
 export interface DropdownOptions<T extends string = string> {
   label: string;
+  name?: string;
   value: T;
   groups: readonly DropdownGroup<T>[];
   action?: { label: string; onSelect: () => void };
@@ -35,6 +36,7 @@ export interface DropdownOptions<T extends string = string> {
 export interface Dropdown<T extends string = string> {
   el: HTMLElement;
   readonly value: T;
+  disabled: boolean;
   open(): void;
   close(): void;
   update(groups: readonly DropdownGroup<T>[], value: T): void;
@@ -73,6 +75,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
 
   root.dataset["size"] = opts.size ?? "regular";
   trigger.type = "button";
+  trigger.name = opts.name ?? "";
   trigger.disabled = opts.disabled ?? false;
   input.type = "text";
   input.placeholder = "Search";
@@ -169,6 +172,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     const now = chosen();
     const text = now?.option?.label ?? "Choose…";
     shown.textContent = text;
+    trigger.value = value;
     trigger.setAttribute("aria-label", `${opts.label}: ${text}`);
     for (const r of rows) if (r.option !== null) r.node.setAttribute("aria-selected", String(r === now));
   }
@@ -291,6 +295,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     const index = visible().findIndex((r) => r === was);
     groups = nextGroups;
     value = nextValue;
+    press = null;
     render();
     if (!pop.isOpen()) return arrange();
     const left = filter();
@@ -305,7 +310,8 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   root.addEventListener("keydown", (e) => {
     if (composing(e) || e.metaKey || e.ctrlKey) return;
     const printable = e.key.length === 1 && !e.altKey;
-    if (!(pop.isOpen() ? keyOpen(e, printable) : keyClosed(e, printable))) return;
+    const held = e.repeat && (e.key === "Enter" || (e.key === " " && e.target !== input));
+    if (!held && !(pop.isOpen() ? keyOpen(e, printable) : keyClosed(e, printable))) return;
     e.preventDefault();
     e.stopPropagation();
   });
@@ -323,7 +329,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     else open();
   });
   panel.addEventListener("mousedown", (e) => { if (e.target !== input) e.preventDefault(); });
-  list.addEventListener("pointerdown", (e) => { press = under(e) ? { x: e.clientX, y: e.clientY, slack: 0 } : null; });
+  panel.addEventListener("pointerdown", (e) => { press = under(e) ? { x: e.clientX, y: e.clientY, slack: 0 } : null; });
   list.addEventListener("pointermove", (e) => {
     const row = under(e);
     if (row && row !== active && (e.movementX !== 0 || e.movementY !== 0)) setActive(row, { scroll: false });
@@ -333,10 +339,22 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     press = null;
     if (e.button === 0 && from !== null && Math.hypot(e.clientX - from.x, e.clientY - from.y) >= from.slack) pick(under(e));
   });
+  list.addEventListener("click", (e) => { if (e.detail === 0) pick(under(e)); });
   input.addEventListener("input", search);
 
   render();
   arrange();
   setActive(null);
-  return { el: root, get value() { return value; }, open: () => open(), close: () => pop.close(), update };
+  return {
+    el: root,
+    get value() { return value; },
+    get disabled() { return trigger.disabled; },
+    set disabled(off) {
+      if (off) pop.close();
+      trigger.disabled = off;
+    },
+    open: () => open(),
+    close: () => pop.close(),
+    update,
+  };
 }

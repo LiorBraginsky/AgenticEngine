@@ -68,6 +68,24 @@ describe("the closed control", () => {
     expect(mount({ value: "gone" }).shown()).toBe("Choose…");
   });
 
+  test("carries its name and value, so that a page can find it again after a redraw", () => {
+    const m = mount({ name: "permission" });
+    expect([m.trigger.name, m.trigger.value]).toEqual(["permission", "ask"]);
+    m.d.update(PERMISSIONS, "off");
+    expect(m.trigger.value).toBe("off");
+  });
+
+  test("can be disabled later: an open list closes and does not open until it is enabled", () => {
+    const m = mount();
+    m.d.open();
+    m.d.disabled = true;
+    m.d.open();
+    expect([m.isOpen(), m.trigger.disabled, m.d.disabled]).toEqual([false, true, true]);
+    m.d.disabled = false;
+    m.d.open();
+    expect(m.isOpen()).toBe(true);
+  });
+
   test.each(["ArrowDown", "ArrowUp", "Enter", " "])("%p opens on the current value", (key) => {
     const m = mount();
     m.trigger.focus();
@@ -105,6 +123,17 @@ describe("the closed control", () => {
 });
 
 describe("the open list", () => {
+  test("a held Enter or Space neither chooses nor opens again", () => {
+    const m = mount();
+    m.trigger.focus();
+    for (const key of ["Enter", " "]) {
+      press(key);
+      expect([press(key, { repeat: true }).defaultPrevented, m.isOpen()]).toEqual([true, true]);
+      press(key);
+      expect([press(key, { repeat: true }).defaultPrevented, m.isOpen()]).toEqual([true, false]);
+    }
+  });
+
   test("arrows, Home, End and paging move and stop at the ends", () => {
     const m = mount();
     m.trigger.focus();
@@ -255,6 +284,31 @@ describe("the pointer", () => {
     pointer(m.trigger, "pointerdown", 50, 20);
     pointer(m.row("Default"), "pointerup", 50, 60);
     expect([m.isOpen(), m.changes]).toEqual([false, ["off", "default"]]);
+  });
+
+  test("a list that changes during a click chooses nothing", () => {
+    const m = mount();
+    m.d.open();
+    pointer(m.row("Off"), "pointerdown");
+    m.d.update([{ options: [{ value: "new", label: "New" }, ...PERMISSIONS[0]!.options] }], "ask");
+    pointer(m.row("Ask first"), "pointerup");
+    expect([m.isOpen(), m.changes]).toEqual([true, []]);
+  });
+
+  test("a drag that starts in the search field chooses nothing", () => {
+    const m = mount({ groups: [{ options: LANGUAGES }], value: "en" });
+    pointer(m.trigger, "pointerdown");
+    pointer(m.trigger, "pointerup");
+    pointer(m.input, "pointerdown", 0, 40);
+    pointer(m.row("Dutch"), "pointerup", 0, 90);
+    expect([m.isOpen(), m.changes]).toEqual([true, []]);
+  });
+
+  test("a click on a row without a pointer, as assistive technology sends, chooses it", () => {
+    const m = mount();
+    m.d.open();
+    fire(m.row("Off"), "click", { detail: 0 });
+    expect([m.isOpen(), m.changes]).toEqual([false, ["off"]]);
   });
 
   test("closing forgets a press that was not released", () => {

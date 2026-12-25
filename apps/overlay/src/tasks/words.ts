@@ -176,7 +176,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         title: `Let commands in ${baseName(ask.folder)} use the internet?`,
         lines: placeOf(ask.folder),
         forTask: true,
-        notes: ["They could send this folder’s contents anywhere.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
+        notes: ["They could send out this folder and anything else this task can read.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
       };
     case "connector":
       return {
@@ -202,7 +202,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.keepRunning ? ["It keeps running until the task ends or you stop it."] : []),
-          ...(ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : []),
+          ...(ask.internet ? ["It can use the internet and could send out this folder and anything else this task can read."] : []),
         ],
       };
     case "plan":

@@ -82,8 +82,8 @@ describe("card words", () => {
   test("the internet for a folder", () => {
     const ask: TaskAsk = { kind: "internet", folder: "/Users/dana/demo", lasting: true };
     expect(words(ask).title).toBe("Let commands in demo use the internet?");
-    expect(words(ask).notes).toEqual(["They could send this folder’s contents anywhere.", "Engine remembers this for the folder."]);
-    expect(words({ ...ask, lasting: false }).notes).toEqual(["They could send this folder’s contents anywhere."]);
+    expect(words(ask).notes).toEqual(["They could send out this folder and anything else this task can read.", "Engine remembers this for the folder."]);
+    expect(words({ ...ask, lasting: false }).notes).toEqual(["They could send out this folder and anything else this task can read."]);
     expect(labels(ask, ["deny", "always"])).toEqual(["Deny", "Allow"]);
     expect(labels(ask, ["deny", "task"])).toEqual(["Deny", "Allow"]);
   });
@@ -128,7 +128,7 @@ describe("card words", () => {
     expect(words({ ...ask, argv: ["sh", "-c", "bun test\n\n\tcurl 'x\\y'"] }).code?.text).toBe("sh -c $'bun test\\n\\n\\tcurl \\'x\\\\y\\''");
     expect(words({ ...ask, argv: ["rm", "fo\u200Do\uFE0F"] }).code?.text).toBe("rm 'fo\uFFFDo\uFFFD'");
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
-    expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
+    expect(w.notes).toEqual(["It can use the internet and could send out this folder and anything else this task can read."]);
   });
 
   test("a command that goes on after its step says so", () => {

@@ -423,10 +423,11 @@ export async function resolveSpokenApproval(
   threadId: string | undefined,
   text: string,
   deadlineMs: number = CONNECTOR_TURN_BUDGET_MS,
+  spokenFrom?: number,
 ): Promise<SpokenApprovalOutcome | undefined> {
   if (threadId === undefined) return undefined;
   const answer = classifyAnswer(text);
-  const approval = gate.pending.takeSpoken(threadId, answer !== "unclear");
+  const approval = gate.pending.takeSpoken(threadId, answer !== "unclear", spokenFrom);
   if (!approval) return undefined;
   const what = { connector: approval.connectorName, tool: approval.toolName };
   if (answer === "no") {

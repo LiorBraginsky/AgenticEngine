@@ -76,7 +76,7 @@ export class ProactivePoller {
           this.after = item.seq;
           const at = this.now();
           this.firstSeen.set(item.id, at);
-          this.queue.push({ item, at });
+          if (!(item.trigger.kind === "task" && item.state === "spoken")) this.queue.push({ item, at });
           this.deps.arrived?.(item);
         }
         this.queue = this.queue.slice(-MAX_QUEUE);

@@ -1,4 +1,5 @@
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
+import { pressKey } from "../../ui/dropdown/dropdown.test-util.js";
 import { createFallbackSlots } from "../../voice/fallback.js";
 import type { SettingsApiDeps } from "../api.js";
 import { createSettingsController } from "../controller.js";
@@ -113,12 +114,18 @@ export async function openVoice(o: OpenOptions = {}) {
     if (found === undefined) throw new Error(`no control named ${name}`);
     return found;
   };
+  const openList = (): HTMLElement | null => host.querySelector<HTMLElement>(".dd-panel[data-open]");
+  const pickRow = (id: string): HTMLElement => {
+    const found = [...(openList()?.querySelectorAll<HTMLElement>("[data-pick]") ?? [])].find((n) => n.dataset["pick"] === id);
+    if (found === undefined) throw new Error(`no row ${id} in an open list`);
+    return found;
+  };
   const click = async (name: string): Promise<void> => {
-    named(name).click();
+    (name.startsWith("pick ") ? pickRow(name.slice(5)) : named(name)).click();
     await settle();
   };
   return {
-    host, main, library, named, click, posts, gets, timers, live, c,
+    host, main, library, named, click, openList, pickRow, posts, gets, timers, live, c,
     voice: () => engine.get().voice,
     opened: () => opened,
     has: (name: string) => [...host.querySelectorAll("[name]")].some((n) => n.getAttribute("name") === name),
@@ -146,6 +153,22 @@ export async function openVoice(o: OpenOptions = {}) {
       input.dispatchEvent(new window.Event("input", { bubbles: true }));
       await settle();
     },
+    async find(value: string) {
+      const input = openList()?.querySelector<HTMLInputElement>(".dd-input");
+      if (!input || input.closest("[hidden]") !== null) throw new Error("no search in an open list");
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await settle();
+    },
+    async key(key: string) {
+      pressKey(key);
+      await settle();
+    },
+    atKeyboard(): string | null | undefined {
+      const id = document.activeElement?.getAttribute("aria-activedescendant");
+      return id === null || id === undefined ? id : document.getElementById(id)?.textContent;
+    },
     async tick() {
       timers.shift()?.();
       await settle();
@@ -159,4 +182,4 @@ export async function settle(): Promise<void> {
   for (let i = 0; i < 60; i++) await Promise.resolve();
 }
 
-export const picks = (p: VoicePageUnderTest): string[] => [...p.host.querySelectorAll<HTMLElement>("[data-popover] [data-pick]")].map((n) => n.dataset["pick"] ?? "");
+export const picks = (p: VoicePageUnderTest): string[] => [...(p.openList()?.querySelectorAll<HTMLElement>("[data-pick]") ?? [])].map((n) => n.dataset["pick"] ?? "");

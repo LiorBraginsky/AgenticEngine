@@ -1,6 +1,6 @@
-# AgenticEngine Mac host (overlay)
+# Engine Mac host (overlay)
 
-The Mac host for AgenticEngine (Tauri v2). Today: a global hotkey opens a text input panel; the
+The Mac host for Engine (Tauri v2). Today: a global hotkey opens a text input panel; the
 Engine's answer renders in a widget window; the tray opens the Memory window.
 
 ## Prerequisites

@@ -132,3 +132,20 @@ test("the news about a reached limit leads to the Limits page", async () => {
   await until(() => t.closed() === 1, "the card to close");
   expect(t.actions).toStrictEqual([{ kind: "open_limits" }]);
 });
+
+test("a limit that holds work asks: go on this month, or open Limits", async () => {
+  const ask = { limit: "task", month: "2026-12", usd: 10 } as const;
+  const news = item({ trigger: { kind: "limit", label: "Tasks this month" }, action: { kind: "open_limits", ask } });
+  const yes = harness();
+  renderProactiveCard(yes.host, news, yes.h);
+  expect([...yes.host.querySelectorAll(".proactive-actions button")].map((b) => b.textContent)).toStrictEqual(["Say it", "Open Limits", "Go on this month"]);
+  btn(yes.host, "action")?.click();
+  await until(() => yes.closed() === 1, "the card to close");
+  expect(yes.actions).toStrictEqual([{ kind: "go_on_this_month", ...ask }]);
+
+  const failed = harness("ok", false);
+  renderProactiveCard(failed.host, news, failed.h);
+  btn(failed.host, "action")?.click();
+  await until(() => failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
+  expect([failed.closed(), failed.host.querySelector(".proactive-note")?.textContent]).toStrictEqual([0, "Couldn't save that. Try Settings → Limits."]);
+});

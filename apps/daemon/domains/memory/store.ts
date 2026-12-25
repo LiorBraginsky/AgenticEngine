@@ -806,6 +806,18 @@ export class MemoryStore {
     );
   }
 
+  threadsToDistill(saidSince: number): string[] {
+    const rows = this.db
+      .query(
+        `SELECT s.thread_id AS id FROM thread_distill_state s JOIN threads t ON t.thread_id = s.thread_id
+           WHERE s.distilled_through < s.marker AND t.status != 'forgotten'
+             AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.created_at >= ?)
+           ORDER BY t.created_at`,
+      )
+      .all(saidSince) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   readThreadDistillState(threadId: string): ThreadDistillState {
     if (!this._hasDistilledThroughTurnColumn()) {
       const row = this.db.query("SELECT marker, distilled_through FROM thread_distill_state WHERE thread_id = ?").get(threadId) as { marker: number; distilled_through: number } | null;

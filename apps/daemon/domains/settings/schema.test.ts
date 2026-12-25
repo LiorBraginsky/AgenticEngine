@@ -55,6 +55,8 @@ test("limits are optional money amounts; a save with a bad one is refused, and a
   };
   expect(read({ usd: { total: 20, task: -1 }, told: "x" })).toStrictEqual({ usd: { total: 20 } });
   expect(read({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } })).toStrictEqual({ usd: { memory: 5 }, told: { month: "2026-12", usd: { memory: 5 } } });
+  expect(read({ usd: {}, reached: "explode" })).toStrictEqual({ usd: {} });
+  expect(read({ usd: {}, reached: "pause", goOn: 1 })).toStrictEqual({ usd: {}, reached: "pause" });
   expect([read(7), read({ usd: 7 })]).toStrictEqual([null, { usd: {} }]);
 });
 

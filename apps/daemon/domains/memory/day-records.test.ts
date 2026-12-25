@@ -25,7 +25,7 @@ function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortS
   const store = new MemoryStore({ dataDir });
   cleanups.push(() => { store.close(); rmSync(dataDir, { recursive: true, force: true }); });
   const thread = store.createThread();
-  const world = { now: SINCE, zone: "UTC", setting: { on: true, since: over.since ?? SINCE } as SummariesSetting };
+  const world = { waits: false, now: SINCE, zone: "UTC", setting: { on: true, since: over.since ?? SINCE } as SummariesSetting };
   const asked: string[] = [];
   const model: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -47,6 +47,7 @@ function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortS
   const worker = new DayRecords({
     records: store.periodRecords!, scanner: new RuleBasedScanner(), model: () => model,
     setting: () => world.setting, now: () => world.now, timeZone: () => world.zone,
+    waits: () => world.waits,
     ...(over.endedTasks ? { endedTasks: over.endedTasks } : {}),
   });
   cleanups.push(() => worker.stop());
@@ -74,6 +75,19 @@ describe("which days are built", () => {
     expect([w.asked.length, most]).toEqual([3, 1]);
     await w.worker.kick();
     expect(w.asked).toHaveLength(3);
+  });
+
+  test("over the month's limit nothing is built and no day is lost: they come once it may go on", async () => {
+    const w = setup();
+    w.say("2026-12-02T09:00:00Z", "first");
+    w.say("2026-12-03T09:00:00Z", "second");
+    w.world.now = at("2026-12-05T08:00:00Z");
+    w.world.waits = true;
+    await w.worker.kick();
+    expect([w.asked, w.labels()]).toStrictEqual([[], []]);
+    w.world.waits = false;
+    await w.worker.kick();
+    expect(w.labels()).toStrictEqual(["2026-12-02", "2026-12-03"]);
   });
 
   test("today waits for its end, and a day waits for three quiet minutes", async () => {

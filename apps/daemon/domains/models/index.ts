@@ -20,7 +20,7 @@ export {
   SUPPORTED_PROVIDERS,
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
-export { withCostRecording } from "./cost.js";
+export { billingOf, withCostRecording } from "./cost.js";
 export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";

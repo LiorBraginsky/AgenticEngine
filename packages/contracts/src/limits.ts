@@ -33,6 +33,10 @@ export type LimitAmounts = { [K in LimitKey]?: number | undefined };
 export const LIMIT_CHOICES = [2, 5, 10, 20, 50, 100] as const;
 export const MAX_LIMIT_USD = 100_000;
 
+export const LIMIT_ACTIONS = ["tell", "ask", "pause"] as const;
+export type LimitAction = (typeof LIMIT_ACTIONS)[number];
+export const DEFAULT_LIMIT_ACTION = "ask" satisfies LimitAction;
+
 export interface MonthMark {
   month: string;
   usd: LimitAmounts;
@@ -40,7 +44,9 @@ export interface MonthMark {
 
 export interface MonthLimits {
   usd: LimitAmounts;
+  reached?: LimitAction | undefined;
   told?: MonthMark | undefined;
+  goOn?: MonthMark | undefined;
 }
 
 export const monthName = (now: Date): string => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -53,4 +59,17 @@ export function marked(mark: MonthMark | undefined, month: string, key: LimitKey
 
 export function withMark(mark: MonthMark | undefined, month: string, key: LimitKey, limit: number): MonthMark {
   return { month, usd: { ...(mark?.month === month ? mark.usd : {}), [key]: limit } };
+}
+
+export function reachedLimits(limits: MonthLimits | undefined, spent: Spend["usd"]): { key: LimitKey; limit: number }[] {
+  return LIMIT_KEYS.flatMap((key) => {
+    const limit = limits?.usd[key];
+    return limit !== undefined && spent[key] >= limit ? [{ key, limit }] : [];
+  });
+}
+
+export function holdsWork(limits: MonthLimits | undefined, month: string, key: LimitKey, limit: number): boolean {
+  const action = limits?.reached ?? DEFAULT_LIMIT_ACTION;
+  if (action === "tell" || key === "conversation") return false;
+  return action === "pause" || !marked(limits?.goOn, month, key, limit);
 }

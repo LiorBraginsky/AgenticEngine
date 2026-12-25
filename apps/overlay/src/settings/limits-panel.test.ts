@@ -79,3 +79,20 @@ test("a limit for the month and one for each kind: the page shows how much of ea
   p.panel.show(p.draft);
   expect([p.valueOf("limit-task"), ...p.text(".lm-spent").slice(0, 1), bars()[1]]).toStrictEqual(["1.5", "About $1.84 of $1.50", "100% full"]);
 });
+
+test("work that waits is said beside its limit; the person lets it go on this month, or picks what happens", async () => {
+  const p = page(() => Response.json({ since: 1, rows: SPENT }));
+  await p.panel.refresh();
+  p.draft.limits = { usd: { task: 1, conversation: 0.5 } };
+  p.panel.show(p.draft);
+  const held = (): (string | null)[] => [...host!.querySelectorAll<HTMLElement>(".lm-held")].filter((n) => !n.hidden).map((n) => [...n.children].filter((c) => !(c as HTMLElement).hidden).map((c) => c.textContent).join(" | "));
+  const choose = (value: string): void => host!.querySelector<HTMLInputElement>(`input[name="limit-reached"][value="${value}"]`)!.click();
+  expect([host!.querySelector<HTMLInputElement>('input[name="limit-reached"]:checked')?.value, held()]).toStrictEqual(["ask", ["Tasks wait. | Go on this month"]]);
+  choose("pause");
+  expect([p.draft.limits.reached, held()]).toStrictEqual(["pause", ["Tasks wait."]]);
+  choose("tell");
+  expect(held()).toStrictEqual([]);
+  choose("ask");
+  host!.querySelector<HTMLButtonElement>(".lm-row .lm-held button")!.click();
+  expect([p.draft.limits.goOn, held()]).toStrictEqual([{ month: "2026-12", usd: { task: 1 } }, []]);
+});

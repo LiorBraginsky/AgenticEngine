@@ -42,6 +42,7 @@ export interface TasksDeps {
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
+  overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
   serverLabel: (endpoint: string) => string | undefined;
@@ -132,6 +133,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     system: (task) => taskPrompt(now(), renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
+    overLimit: (task) => {
+      const client = deps.overLimit && model(task);
+      return client !== undefined && deps.overLimit?.(client) === true;
+    },
     onChange: tell,
     onEnd: (id) => background(servers.stop(id), "tasks"),
   });
@@ -178,7 +183,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     modeChanged: () => background(bypass.modeChanged(), "tasks"),
     conversationTurn: () => slot.conversationTurn(),
-    settingsChanged: () => runner.planChanged(),
+    settingsChanged: () => {
+      runner.planChanged();
+      runner.limitChanged();
+    },
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },

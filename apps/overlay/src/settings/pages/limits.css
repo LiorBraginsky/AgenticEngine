@@ -12,4 +12,5 @@
 .lm-bar[data-full="true"] .lm-fill { background: var(--ds-warn); }
 .lm-count { display: flex; flex-direction: column; gap: 7px; }
 .lm-spent { font-size: var(--ds-text-caption); color: var(--ds-text-2); }
+.lm-held { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: var(--ds-text-caption); }
 .lm-foot { margin: 0; font-size: var(--ds-text-caption); line-height: 1.45; color: var(--ds-text-2); }

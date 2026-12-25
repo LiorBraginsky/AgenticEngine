@@ -41,6 +41,7 @@ export interface DayRecordsOptions {
   scanner: MemoryScanner;
   setting: () => SummariesSetting;
   model: () => ModelClient;
+  waits?: () => boolean;
   endedTasks?: (fromMs: number, toMs: number) => EndedTask[];
   now?: () => number;
   timeZone?: () => string;
@@ -109,7 +110,7 @@ export class DayRecords {
   private async drain(): Promise<void> {
     while (!this.stopping.signal.aborted) {
       const { on, since } = this.opts.setting();
-      if (!on || since === null) return;
+      if (!on || since === null || this.opts.waits?.() === true) return;
       const due = this.nextDue(since);
       if (due === undefined || !(await this.build(due, since))) return;
     }

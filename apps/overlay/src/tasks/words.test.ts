@@ -12,6 +12,7 @@ describe("the line under a task", () => {
     [{ status: "waiting" }, "Waiting for you · about $0.14 so far"],
     [{ status: "failed", reason: "credit" }, "Didn't finish: your account needs credit"],
     [{ status: "failed", reason: null }, "Didn't finish: something went wrong"],
+    [{ pausedBy: "limit" }, "Paused: this month’s limit is reached · about $0.14 so far"],
     [{ pausedBy: "offline", retryAt: NOW, cost: { usd: null, unknownCalls: 1 } }, "Paused: no internet · cost unknown"],
     [{ pausedBy: "away", awayFrom: "Notion", retryAt: NOW }, "Paused: can’t reach Notion · about $0.14 so far"],
     [{ pausedBy: "away", retryAt: NOW }, "Paused: can’t reach this task’s AI · about $0.14 so far"],

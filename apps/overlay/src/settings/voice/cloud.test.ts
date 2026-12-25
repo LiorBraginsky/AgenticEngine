@@ -255,10 +255,10 @@ test("an address the engine refuses is not kept, and the key is not sent to the 
   expect(p.c.unsaved()).toBe(false);
 });
 
-test("while a service speaks, the speed row says that it does not change that voice", async () => {
+test("while a service speaks, the speed row says that the service may keep its own speed", async () => {
   const cloud = { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } };
   const p = await open({ voice: { cloud } });
-  expect(hint(p, "speaking-speed")).toBe("Only for voices on this Mac. Northwind speaks at its own speed.");
+  expect(hint(p, "speaking-speed")).toBe("For every voice. Northwind may keep its own speed in some languages.");
   await p.choose("cloud-speak", "local");
   expect(hint(p, "speaking-speed")).toBe("For every voice.");
   const manual = await open({ voice: { mode: "manual", cloud } });

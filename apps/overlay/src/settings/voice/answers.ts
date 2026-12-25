@@ -18,7 +18,7 @@ const languageLabel = (l: ReplyLanguage): string => {
 
 function speedNote(s: Screen): string {
   const away = voiceMode(s.voice) === "cloud" ? cloudOf(s.voice).speak : undefined;
-  return away === undefined ? "For every voice." : `Only for voices on this Mac. ${serviceLabel(s, away.service)} speaks at its own speed.`;
+  return away === undefined ? "For every voice." : `For every voice. ${serviceLabel(s, away.service)} may keep its own speed in some languages.`;
 }
 
 export function answers(s: Screen): HTMLElement {

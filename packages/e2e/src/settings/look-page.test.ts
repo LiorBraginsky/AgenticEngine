@@ -80,6 +80,13 @@ test("the preview shows every choice of the page before anything is saved, and n
   expect([saved(engine!), await below()]).toEqual([LOOK, distance]);
 }, T);
 
+test("in the smallest window every kind of window can be pressed", async () => {
+  const s = await openLook({ ...LOOK, color: { ...defaultColor(), same: false } });
+  await s.setViewportSize({ width: 640, height: 480 });
+  const [kinds, same] = [await s.locator(".wc-kinds").boundingBox(), await s.getByRole("switch", { name: "Same colour everywhere" }).boundingBox()];
+  expect(kinds!.x + kinds!.width).toBeLessThanOrEqual(same!.x);
+}, T);
+
 test("a window that kept the plain colour looks plain in the preview, though Settings itself is coloured", async () => {
   const plain = await openLook(LOOK);
   const seen = async (s: Page): Promise<string[]> => [await css(s.locator("#voice-pill"), "background-color"), await css(s.locator("#voice-pill"), "color"), await css(s.locator(".lk-palette .pl-search"), "color")];

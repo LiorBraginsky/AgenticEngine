@@ -222,7 +222,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
-    note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    note: "Experimental. One voice for three languages, but its preset voice is English: a listening test on a Mac (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {

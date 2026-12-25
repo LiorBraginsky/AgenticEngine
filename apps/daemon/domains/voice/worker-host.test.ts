@@ -162,6 +162,32 @@ describe("ProcessVoiceWorker", () => {
     expect(loaded.slice(5)).toEqual(["qwen3-tts-ru"]);
   });
 
+  test("a voice changed while the one before it still loads is the one that speaks, with its speaker", async () => {
+    const script = [
+      "import json, sys",
+      "now = {}",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m['op'] == 'load':",
+      "        now.update({l: v + ' ' + m['speakers'].get(v, '') for l, v in m['tts'].items()})",
+      "    else:",
+      "        print(json.dumps({'ev': 'loading', 'model': now[m['lang']]}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True, 'done': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const spoke: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && spoke.push(e.model));
+    const say = (): Promise<void> => w.tts("Hello.", "en", () => undefined).done;
+    await w.ensureLoaded({ ...CFG, speakFirst: ["uk"] });
+    w.warm("en");
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "pokka" }, speakFirst: ["uk"] });
+    await say();
+    w.warm("en");
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "pokka" }, speakers: { pokka: "pl" }, speakFirst: ["uk"] });
+    await say();
+    expect(spoke).toEqual(["pokka ", "pokka pl"]);
+  });
+
   test("speech cancelled while its voice still loads ends at once and never sounds; a voice that falls back on the way is asked again later", async () => {
     const script = [
       "import json, sys",
@@ -184,7 +210,7 @@ describe("ProcessVoiceWorker", () => {
     s.cancel();
     await s.done;
     await w.tts("Hello.", "en", () => undefined).done;
-    expect(asked).toEqual(["load uk", "load en", "tts "]);
+    expect(asked).toEqual(["load uk", "load uk en", "tts "]);
     await w.ensureLoaded(cfg);
     expect(asked).toHaveLength(3);
     t = 1000;

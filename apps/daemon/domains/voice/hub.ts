@@ -370,13 +370,15 @@ export class VoiceHub {
   private expectedLang(): SpokenLang {
     const { replyLang, added = [] } = this.voiceSettings();
     if (replyLang !== "auto") return replyLang;
+    if (this.heardLang) return this.heardLang;
     const words = this.opts.lastWords?.();
-    return this.heardLang ?? (words ? identifyLang(words, added) : added[0]) ?? "en";
+    return (words ? identifyLang(words, added) : added[0]) ?? "en";
   }
 
   private loadConfig(tried?: string): LoadConfig {
     const s = this.voiceSettings();
-    const speakFirst = SpokenLang.options.filter((l) => l === this.expectedLang() || (tried !== undefined && s.tts[l] === tried));
+    const expected = this.expectedLang();
+    const speakFirst = SpokenLang.options.filter((l) => l === expected || (tried !== undefined && s.tts[l] === tried));
     return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
   }
 

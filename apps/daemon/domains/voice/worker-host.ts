@@ -169,6 +169,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly stoodIn = new Set<string>();
   private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
   private readonly voices = new Map<string, string>();
+  private readonly wantedLangs = new Set<string>();
   private readonly warming = new Map<string, Promise<void>>();
   private dead = false;
   private stopReason: string | undefined;
@@ -264,7 +265,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.degraded = undefined;
     this.warming.clear();
     this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) } };
-    const promise = this.load(this.plan, [...first, ...this.voices.keys()]).then(
+    const promise = this.load(this.plan, first).then(
       (degraded) => {
         if (!degraded) {
           this.loadedKey = key;
@@ -283,8 +284,9 @@ export class ProcessVoiceWorker implements VoiceWorker {
   }
 
   private async load(plan: NonNullable<typeof this.plan>, langs: readonly string[]): Promise<boolean> {
+    for (const lang of langs) this.wantedLangs.add(lang);
     const chosen = Object.entries(plan.tts);
-    const models = new Set(chosen.flatMap(([lang, model]) => (langs.includes(lang) ? [model] : [])));
+    const models = new Set(chosen.flatMap(([lang, model]) => (this.wantedLangs.has(lang) ? [model] : [])));
     const tts = chosen.filter(([, model]) => models.has(model));
     const { degraded } = await this.simple("load", { ...plan.rest, tts: Object.fromEntries(tts) });
     for (const [lang, model] of tts) this.voices.set(lang, model);

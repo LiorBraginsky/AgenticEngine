@@ -314,7 +314,7 @@ export function startDaemon(
       console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
       voiceHub.warmAfter(voiceModels.settled());
     }
-    const changed = relayerSettings(next, prev, baseEnv, env);
+    const changed = relayerSettings(next, prev, baseEnv, env, settingsStore.modelsUnread());
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
       rebuildPending = true;
@@ -437,7 +437,7 @@ export function main(): void {
     });
     installCrashHandlers();
     const settings = new SettingsStore(dataDir);
-    const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
+    const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env, settings.modelsUnread());
     if (bootLayer.overriddenByEnv.length > 0) {
       console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
     }

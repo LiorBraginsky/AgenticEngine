@@ -8,11 +8,13 @@ export { createChatGPTTokenSource } from "./chatgpt-auth/token-source.js";
 export { openaiJwks, signIn } from "./chatgpt-auth/sign-in.js";
 export { complete, searchWeb, type WebSearchResult } from "./complete.js";
 export {
+  CHOOSE_MODEL_AGAIN,
   DEFAULT_ROLE_MODELS,
   ENDPOINT_PROFILES,
   endpointBaseUrlVar,
   endpointToolsVar,
   endpointProfileVar,
+  MODEL_CHOICE_UNREAD,
   parseBaseUrl,
   parseModelRef,
   roleIsSet,

@@ -2,7 +2,7 @@ import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
-import { setServer, useModels } from "./my-models.js";
+import { modelUnchosen, setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
 import { h, heading } from "./dom.js";
@@ -71,7 +71,7 @@ export function optionFor(view: SettingsView | null, choice: SetupChoice | null 
 }
 
 function usedChoice(view: SettingsView | null): SetupChoice | null {
-  if (view === null) return null;
+  if (view === null || modelUnchosen(view)) return null;
   const current = currentChoice(view.settings, view.catalog.providers, view.catalog.localServers);
   return view.status.keys.some((k) => k.provider === current && k.state === "missing") ? null : current;
 }

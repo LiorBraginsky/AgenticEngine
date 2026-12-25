@@ -1451,6 +1451,52 @@ describe("turn trace — who heard and who spoke", () => {
       }
     });
 
+    test("other news and the answer are both heard, whichever speaks first, and speaking over them stops both", async () => {
+      const t = await talking();
+      const finish = async () => {
+        t.worker.finishTts();
+        await t.tick();
+      };
+      try {
+        t.hub.goOn("c1");
+        t.tap.publish("c1", { type: "delta", text: "Opening Safari." });
+        t.tap.publish("c1", { type: "round_end", toolUse: true, tools: ["mac__open_app"] });
+        t.hub.announce("Claude Code is done.");
+        await t.tick();
+        await finish();
+        await finish();
+        t.hub.wentOn("c1", "It is open.");
+        await t.tick();
+        await finish();
+        expect(t.worker.ttsTexts).toEqual(["Opening Safari.", "Claude Code is done.", "It is open."]);
+
+        t.worker.ttsTexts = [];
+        t.hub.goOn("c2");
+        t.hub.announce("Two files changed.");
+        await t.tick();
+        t.hub.wentOn("c2", "The note is saved.");
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Two files changed."]);
+        await finish();
+        expect(t.worker.ttsTexts).toEqual(["Two files changed.", "The note is saved."]);
+        expect(t.worker.ttsCancelled).toBe(0);
+        await finish();
+
+        t.worker.ttsTexts = [];
+        t.hub.goOn("c3");
+        t.hub.announce("Three files changed.");
+        await t.tick();
+        t.hub.wentOn("c3", "The page is open.");
+        t.hub.message(t.ws, JSON.stringify({ type: "playback_stopped" }));
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Three files changed."]);
+        expect(t.worker.ttsCancelled).toBe(1);
+        expect(t.states().at(-1)).toBe("listening");
+      } finally {
+        await t.hub.stop();
+      }
+    });
+
     test("ends quietly when there was nothing to say, and is announced when the voice began only later", async () => {
       const t = await talking();
       try {

@@ -11,7 +11,7 @@ import {
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { CueTimeline } from "./speech-cues.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
-import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
+import { ANNOUNCE_BUSY, heard, silence, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { TurnGate } from "./continuation.js";
@@ -172,7 +172,8 @@ export class VoiceSession {
     if (!opts.exclusive && ((current?.exclusive && !current.cancelled) || this.deps.bridge?.questionWaiting?.())) {
       return { spoken: false, reason: "Engine is asking the user a question" };
     }
-    if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined) {
+    const takesMore = current?.turnId.startsWith(GO_ON_PREFIX) || (current?.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && current.langFromText === undefined);
+    if (!opts.exclusive && current && takesMore && !current.cancelled) {
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
       current.queue.push(...sentences);
       current.said.push(...sentences);
@@ -196,7 +197,7 @@ export class VoiceSession {
     this.speech = job;
     this.enqueue(job, sentences);
     job.ended = true;
-    background(this.pump(job, this.taker, this.worker), "voice");
+    this.play(job, this.taker, this.worker);
     return { spoken: true };
   }
 
@@ -432,11 +433,17 @@ export class VoiceSession {
       return undefined;
     }
     if (!taker.beginReply(turnId)) return undefined;
-    this.cancelSpeech();
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    const before = turnId.startsWith(GO_ON_PREFIX) && this.speech?.turnId.startsWith(BRIDGE_SPEECH_PREFIX) ? this.speech : undefined;
+    if (!before) this.cancelSpeech();
+    const job: SpeechJob = { before, turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
     this.speech = job;
-    background(this.pump(job, taker, worker), "voice");
+    this.play(job, taker, worker);
     return job;
+  }
+
+  private play(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): void {
+    job.over = this.pump(job, taker, worker);
+    background(job.over, "voice");
   }
 
   private enqueue(job: SpeechJob, sentences: string[]): void {
@@ -453,6 +460,8 @@ export class VoiceSession {
     let ttsFailed = false;
     let next = 0;
     try {
+      if (job.before) await job.before.over;
+      job.before = undefined;
       for (;;) {
         while (job.queue.length === 0 && !job.ended && !job.cancelled) {
           await new Promise<void>((r) => (job.wake = r));
@@ -543,11 +552,9 @@ export class VoiceSession {
     const job = this.speech;
     if (!job) return;
     if (this.link?.turnId === job.turnId) this.unlink();
-    job.cancelled = true;
-    job.stream?.cancel();
-    job.wake?.();
     this.speech = undefined;
-    heard(job, undefined);
+    if (job.before) silence(job.before);
+    silence(job);
   }
 
   private schedulePlaybackTick(): void {

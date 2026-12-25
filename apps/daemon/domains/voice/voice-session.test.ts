@@ -1451,7 +1451,7 @@ describe("VoiceHub in Cloud", () => {
     const answers: boolean[] = [];
     const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
-      speaking: () => ({ id: "speech:x", label: "Ex", speak }),
+      speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
     };
     const bridge = { connected: false, forward: () => false, consumeAnswer: (_text: string, _at: number, heardAway: boolean) => (answers.push(heardAway), false) };
     const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, bridge });
@@ -1566,6 +1566,9 @@ describe("VoiceHub in Cloud", () => {
       await t.start();
       t.worker.emit({ ev: "warning", message: "kokoro-en failed", model: DEFAULT_VOICE_SETTINGS.tts.en ?? "", lang: "en", fallback: "macos-say" });
       expect(t.hub.voiceHealth().fallbacks).toEqual([]);
+      const uk = DEFAULT_VOICE_SETTINGS.tts.uk ?? "";
+      t.worker.emit({ ev: "warning", message: "the Ukrainian voice failed", model: uk, lang: "uk", fallback: "macos-say" });
+      expect(t.hub.voiceHealth().fallbacks).toMatchObject([{ lang: "uk", model: uk, fallback: "macos-say" }]);
     } finally {
       t.stop();
       error.mockRestore();

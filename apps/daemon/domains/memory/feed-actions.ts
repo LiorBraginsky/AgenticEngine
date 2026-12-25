@@ -115,7 +115,7 @@ function recalledActions(store: MemoryStore, ids: readonly string[] | undefined)
 
 function auditAction(ev: EventRow, tie: (ev: EventRow) => { id: string; fact: string } | undefined): ConversationAction[] {
   const kind = ev.action === "forget" ? "forgot" : "remembered";
-  if (ev.outcome === "refused-duplicate" || ev.outcome === "refused-not_asked") return [];
+  if (ev.outcome === "refused-duplicate" || ev.outcome === "refused-not_asked" || ev.outcome === "refused-switched_off") return [];
   if (ev.outcome !== "applied") return [{ kind, failed: true }];
   if (kind === "forgot") return [{ kind }];
   const fact = tie(ev);

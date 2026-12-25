@@ -30,8 +30,10 @@ must not be mixed with memory.
    after the port is bound. A day is a local day; its label is text only and need not be unique.
 4. **Two switches.** `memory.facts` (automatic facts) and `memory.summaries` (period records) are
    each unanswered, on or off, and never change each other. Unanswered and off mean no background
-   model call for that work. The conversation is always kept, "remember this" always works,
-   existing facts stay. Summaries start from the moment they are turned on.
+   model call for that work. With facts off nothing new is saved, also when the person asks:
+   Engine says that it is off and where to turn it on. Unanswered, a direct "remember this" is
+   saved. The conversation is always kept, existing facts stay. Summaries start from the moment
+   they are turned on.
 5. **Who does it.** The `memory` role is the person's main model unless they chose another.
 6. **Deleting.** The person can delete only facts. Messages, days, records and tasks are kept; a full
    reset removes everything.

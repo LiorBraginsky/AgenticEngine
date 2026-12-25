@@ -5,7 +5,8 @@ import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, U
 import { setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
+import { setupFields } from "./setup-fields.js";
 import { icon } from "../ui/ds.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
@@ -160,6 +161,7 @@ const KEY_HINT: Record<string, string> = {
 };
 
 export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): ProviderSetup {
+  const fields = setupFields(deps.embedded === true);
   let screen: Screen = { kind: "choose" };
   let destroyed = false;
   let view: SettingsView | null = null;
@@ -314,6 +316,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const now = modelOf(vendor);
     const tools = s.tools ?? (server !== undefined && s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true);
     const picker = remoteModelPicker({
+      fields,
       models: s.models,
       suggested: suggestedModels(view, vendor).map((m) => m.id),
       selected: s.selected ?? now,
@@ -455,7 +458,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     });
     return [
       h("p", { className: "hint", text: keyHint(vendor) }),
-      input,
+      fields.key(input),
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
       row([mainButton(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key"), back]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
@@ -519,7 +522,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         body = signInScreen();
         break;
       case "custom":
-        body = customServerForm({ view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => background(saveCustom(form, key), "settings/provider-setup"), (submit) =>
+        body = customServerForm({ fields, view, form: screen.form, error: screen.error, keySaved: saved(`compat:${CUSTOM_ENDPOINT}`), savedModel: modelOn(view?.settings.models.brain, CUSTOM_ENDPOINT), onResize: deps.onRender }, (form, key) => background(saveCustom(form, key), "settings/provider-setup"), (submit) =>
           row([mainButton("Save and use", submit, "use-custom"), backButton()]));
         break;
       case "remote":
@@ -540,7 +543,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       el.replaceChildren(...body);
     } else {
       const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in Advanced." });
-      el.replaceChildren(h("h2", { className: "card-title", text: screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks" }), h("div", { className: "card-body" }, body));
+      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks"), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }
     el.dataset["screen"] = screen.kind;

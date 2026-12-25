@@ -715,7 +715,7 @@ test("remote server: after the key, its tool models are offered, suggested first
   expect(e.reqs.some((r) => r.path === "/settings/remote-models?endpoint=router")).toBe(true);
   expect([...host.querySelectorAll(".ml-group")].map((g) => g.textContent)).toEqual(["Suggested", "All models · 1"]);
   expect(rows()).toEqual(["lab/big", "lab/small", "other/free-one"]);
-  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(true);
+  expect(host.querySelector('[name="remote-tools"]')!.closest<HTMLElement>(".field")!.hidden).toBe(true);
   await click('[data-action="use-remote"]');
   await flush();
   const s = e.current().settings;
@@ -727,7 +727,7 @@ test("remote server: another model gets tools only with the switch on, after the
   const e = remoteEngine(remoteList);
   await keyFor(e);
   await pickRow("other/free-one");
-  expect(host.querySelector<HTMLElement>(".check")!.hidden).toBe(false);
+  expect(host.querySelector('[name="remote-tools"]')!.closest<HTMLElement>(".field")!.hidden).toBe(false);
   expect(host.querySelector<HTMLElement>('[data-note="tools-warning"]')!.hidden).toBe(true);
   expect(host.querySelector<HTMLElement>('[data-note="free"]')!.hidden).toBe(false);
   const box = host.querySelector<HTMLInputElement>('[name="remote-tools"]')!;
@@ -842,4 +842,34 @@ test("a brain set up before with a key or with the subscription is in use under 
     setup?.destroy();
     host.remove();
   }
+});
+
+test("the first run keeps its own form markup; the same form in Settings has rows and a switch", async () => {
+  const form = async (embedded: boolean): Promise<string[]> => {
+    host = document.createElement("section");
+    document.body.appendChild(host);
+    setup = mountProviderSetup(host, { api: fakeEngine().api, embedded });
+    await flush();
+    setup.open("custom");
+    await flush();
+    const seen = [...host.querySelectorAll<HTMLInputElement>("input")].map((i) => {
+      const row = i.parentElement!;
+      return `${i.name}: ${row.tagName}.${row.className} > ${[...row.children].map((c) => [c.tagName, ...c.classList].join(".")).join(" + ")}`;
+    });
+    setup.destroy();
+    host.remove();
+    return seen;
+  };
+  expect(await form(true)).toStrictEqual([
+    "custom-url: LABEL.field > SPAN.field-label + INPUT",
+    "custom-model: LABEL.field > SPAN.field-label + INPUT",
+    "custom-key: LABEL.field > SPAN.field-label + INPUT",
+    "custom-tools: LABEL.check > INPUT + SPAN",
+  ]);
+  expect(await form(false)).toStrictEqual([
+    "custom-url: LABEL.field wide > SPAN.field-text + INPUT",
+    "custom-model: LABEL.field wide > SPAN.field-text + INPUT",
+    "custom-key: LABEL.field wide > SPAN.field-text + INPUT",
+    "custom-tools: LABEL.field > SPAN.field-text + INPUT.ds-switch",
+  ]);
 });

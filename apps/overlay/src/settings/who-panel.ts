@@ -1,5 +1,5 @@
 import { loadTurns, type SettingsApiDeps, type TurnEntry, type TurnsView } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
 import { background } from "../lifecycle/background.js";
 
 export interface WhoPanelDeps {
@@ -77,7 +77,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
   let applied = 0;
 
   function render(view: TurnsView | null, note: string): void {
-    const children: (Node | null)[] = [h("h2", { className: "card-title", text: "Who answers you" })];
+    const children: (Node | null)[] = [heading("Who answers you")];
     const body: (Node | null)[] = [];
     if (note) body.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {

@@ -1,3 +1,5 @@
+import { segments, toggle, type Segment } from "../ui/ds.js";
+
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: { className?: string; text?: string; title?: string; attrs?: Record<string, string> } = {},
@@ -45,17 +47,53 @@ export function textInput(name: string, value: string, onInput: (v: string) => v
   return i;
 }
 
-export function field(label: string, control: Node, hint?: string): HTMLElement {
-  return h("label", { className: "field" }, [
-    h("span", { className: "field-label", text: label }),
+let rows = 0;
+
+function nameControl(control: HTMLElement, name: string, help: string | undefined): void {
+  const targets = control.matches("input, select, textarea, [role=radiogroup]") ? [control] : [...control.querySelectorAll("input, select, textarea")];
+  if (targets[0]?.hasAttribute("aria-label") === false) targets[0].setAttribute("aria-labelledby", name);
+  if (help !== undefined) for (const t of targets) t.setAttribute("aria-describedby", help);
+}
+
+export function field(label: string, control: HTMLElement, hint?: string, wide = false): HTMLElement {
+  const id = `st-row-${++rows}`;
+  const help = hint === undefined ? undefined : `${id}-help`;
+  nameControl(control, id, help);
+  return h(control.matches("input, select, textarea") ? "label" : "div", { className: wide ? "field wide" : "field" }, [
+    h("span", { className: "field-text" }, [
+      h("span", { className: "field-label", text: label, attrs: { id } }),
+      help === undefined ? null : h("span", { className: "hint", text: hint ?? "", attrs: { id: help } }),
+    ]),
     control,
-    hint ? h("span", { className: "hint", text: hint }) : null,
   ]);
 }
 
-export function section(id: string, title: string, children: (Node | null)[]): HTMLElement {
-  return h("section", { className: "card", attrs: { "data-section": id } }, [
-    h("h2", { className: "card-title", text: title }),
-    h("div", { className: "card-body" }, children),
-  ]);
+export function yesNo(name: string, checked: boolean, onChange?: (on: boolean) => void): HTMLInputElement {
+  const input = toggle({ checked, ...(onChange ? { onChange } : {}) });
+  input.name = name;
+  return input;
+}
+
+const MOST_SEGMENTS = 3;
+
+export function choice<T extends string>(name: string, label: string, options: readonly Segment<T>[], value: T, onChange: (v: T) => void): HTMLElement {
+  if (options.length > MOST_SEGMENTS) return select(name, [...options], value, (v) => onChange(v as T));
+  const picks = segments(label, options, onChange, name);
+  picks.show(value);
+  return picks.el;
+}
+
+export function heading(title: string, action?: HTMLElement | null): HTMLElement {
+  return h("div", { className: "card-head" }, [h("h2", { className: "card-title", text: title, attrs: { id: `st-title-${++rows}` } }), action ?? null]);
+}
+
+export function block(title: string, children: (Node | null)[], action?: HTMLElement | null): HTMLElement {
+  const head = heading(title, action);
+  return h("section", { className: "card", attrs: { "aria-labelledby": head.querySelector("h2")?.id ?? "" } }, [head, h("div", { className: "card-body" }, children)]);
+}
+
+export function section(id: string, title: string, children: (Node | null)[], action?: HTMLElement | null): HTMLElement {
+  const box = block(title, children, action);
+  box.dataset["section"] = id;
+  return box;
 }

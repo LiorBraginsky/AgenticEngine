@@ -1,5 +1,6 @@
 import type { ModelActivity, UsageRow } from "@agentic/contracts";
-import { el, group } from "../ui/ds.js";
+import { el } from "../ui/ds.js";
+import { block } from "./dom.js";
 
 export interface UsageSum {
   calls: number;
@@ -63,9 +64,7 @@ function grouped<K>(rows: readonly UsageRow[], keyOf: (r: UsageRow) => K): [Usag
 }
 
 function total(sum: UsageSum): HTMLElement {
-  return group({}, [
-    el("div", "us-total", [el("strong", undefined, [costOf(sum)]), el("span", undefined, [[missingCost(sum), calls(sum.calls), tokensOf(sum)].filter(Boolean).join(" · ")])]),
-  ]);
+  return el("div", "us-total", [el("strong", undefined, [costOf(sum)]), el("span", undefined, [[missingCost(sum), calls(sum.calls), tokensOf(sum)].filter(Boolean).join(" · ")])]);
 }
 
 function kinds(rows: readonly UsageRow[]): HTMLElement {
@@ -88,7 +87,7 @@ function kinds(rows: readonly UsageRow[]): HTMLElement {
     item.setAttribute("aria-describedby", tip.id);
     return item;
   }));
-  return group({ title: "What it went on" }, [list]);
+  return block("What it went on", [list]);
 }
 
 function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement {
@@ -112,7 +111,7 @@ function models(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): H
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", "By model");
-  return group({ title: "By model" }, [scroll]);
+  return block("By model", [scroll]);
 }
 
 export function renderUsage(rows: readonly UsageRow[], sourceOf: (r: UsageRow) => string): HTMLElement[] {

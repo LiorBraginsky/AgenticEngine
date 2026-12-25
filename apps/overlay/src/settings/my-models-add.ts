@@ -1,6 +1,6 @@
 import type { MyModel } from "@agentic/contracts";
 import type { SettingsApiDeps } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
 import { findLocalModels } from "./local-servers.js";
 import { modelList, type ListModel, type ModelList } from "./model-list.js";
 import { serviceMark, serviceOf } from "./model-service.js";
@@ -64,7 +64,7 @@ export function createAddScreen(deps: AddScreenDeps): AddScreen {
   said.hidden = true;
   const el = h("div", { className: "mm-add" }, [
     back,
-    h("h2", { className: "card-title", text: "Add a model" }),
+    heading("Add a model"),
     h("p", { className: "hint", text: "From the services you connected. Tick as many as you like." }),
     body,
     said,

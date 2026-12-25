@@ -68,7 +68,19 @@ function q<T extends Element>(r: HTMLElement, sel: string): T {
 }
 function change(r: HTMLElement, name: string, value: string): void {
   const s = q<HTMLSelectElement | HTMLInputElement>(r, `[name="${name}"]`);
+  if (s.type === "radio") return pick(r, name, value);
   s.value = value;
+  s.dispatchEvent(new window.Event("change") as unknown as Event);
+}
+function pick(r: HTMLElement, name: string, value: string): void {
+  const s = q<HTMLInputElement>(r, `[name="${name}"][value="${value}"]`);
+  s.checked = true;
+  s.dispatchEvent(new window.Event("change") as unknown as Event);
+}
+const picked = (r: HTMLElement, name: string): string | undefined => r.querySelector<HTMLInputElement>(`[name="${name}"]:checked`)?.value;
+function flip(r: HTMLElement, name: string, on: boolean): void {
+  const s = q<HTMLInputElement>(r, `input[type="checkbox"][role="switch"][name="${name}"]`);
+  s.checked = on;
   s.dispatchEvent(new window.Event("change") as unknown as Event);
 }
 function type(r: HTMLElement, name: string, value: string): void {
@@ -229,7 +241,7 @@ test("coming-soon providers are shown but not selectable", async () => {
 test("presence offers only Orb and Voice only: no character picker (characters removed)", async () => {
   const { root: r } = await loaded();
   expect(r.querySelector('[name="presence-character"]')).toBeNull();
-  const opts = [...q<HTMLSelectElement>(r, '[name="presence-mode"]').options].map((o) => o.value);
+  const opts = [...r.querySelectorAll<HTMLInputElement>('[name="presence-mode"]')].map((o) => o.value);
   expect(opts).toEqual(["orb", "voice-only"]);
 });
 
@@ -415,7 +427,7 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
 
   const bad = setup({ putStatus: 400, putIssues: ["nope"], onSaved: (st) => saved.push(st) });
   await bad.c.load();
-  change(bad.root, "presence-mode", "character");
+  change(bad.root, "presence-mode", "voice-only");
   await bad.c.flush();
   expect(saved.length).toBe(1);
 });
@@ -423,9 +435,9 @@ test("onSaved reports what the Engine stored (presence repaints live), and not o
 test("the Voice section turns voice conversation on in the draft (off by default)", async () => {
   const { c, root: r } = await loaded();
   expect(c.draft()!.voice.enabled).toBe(false);
-  change(r, "voice-enabled", "on");
+  flip(r, "voice-enabled", true);
   expect(c.draft()!.voice.enabled).toBe(true);
-  change(r, "voice-enabled", "off");
+  flip(r, "voice-enabled", false);
   expect(c.draft()!.voice.enabled).toBe(false);
 });
 
@@ -555,9 +567,21 @@ test("an Engine still on the removed character look shows it, and picking Orb sa
   view.settings.presence = { mode: "character", character: "bit" };
   const s = setup({ view });
   await s.c.load();
-  const sel = q<HTMLSelectElement>(s.root, '[name="presence-mode"]');
-  expect(sel.value).toBe("character");
+  expect(picked(s.root, "presence-mode")).toBe("character");
   change(s.root, "presence-mode", "orb");
   await settle(s.c);
   expect(s.puts.at(-1)!.body.presence).toEqual({ mode: "orb", character: "bit" });
+});
+
+test("a choice made on segments is saved, and the picked segment keeps the keyboard focus after the repaint", async () => {
+  const s = await loaded();
+  const before = q<HTMLInputElement>(s.root, '[name="speakFirst"][value="once"]');
+  before.focus();
+  pick(s.root, "speakFirst", "once");
+  await settle(s.c);
+  expect(s.puts.at(-1)!.body.proactivity.speakFirst).toBe("once");
+  const after = q<HTMLInputElement>(s.root, '[name="speakFirst"][value="once"]');
+  expect(after === before).toBe(false);
+  expect(after.checked).toBe(true);
+  expect(document.activeElement === after).toBe(true);
 });

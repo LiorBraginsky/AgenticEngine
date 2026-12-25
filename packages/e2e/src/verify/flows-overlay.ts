@@ -296,7 +296,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await ctx.shot(s, "4-settings-voice-tab");
     const view = await engineApi<{ settings: { voice: { enabled: boolean } } }>(h.engine, "GET", "/settings");
     ctx.check("after changing the Talk shortcut and the pill's place, voice is still off", !voiceOn() && view.body.settings.voice.enabled === false, settingsOf(h.engine).voice);
-    await s.locator('select[name="voice-enabled"]').selectOption("on");
+    await s.locator('input[name="voice-enabled"]').check();
     await until("voice switched on by its own switch", () => (voiceOn() ? true : undefined));
     ctx.check("the Voice switch itself turns voice on (control)", voiceOn());
     ctx.note("the voice hotkey not being bound while voice is off is the Mac shell's (hotkeys.rs plan()): see the manual checklist");

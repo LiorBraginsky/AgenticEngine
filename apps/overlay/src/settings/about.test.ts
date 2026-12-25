@@ -15,7 +15,7 @@ function mount(version: () => Promise<string>) {
 
 test("shows the installed version in a grouped row", async () => {
   await mount(() => Promise.resolve("0.1.0"));
-  expect(host!.querySelector(".ds-group .ds-row")?.textContent).toContain("Version");
+  expect(host!.querySelector(".card .field")?.textContent).toContain("Version");
   expect(host!.querySelector("[data-version]")?.textContent).toBe("0.1.0");
 });
 

@@ -1,5 +1,5 @@
 import { loadVoiceModels, removeVoiceModel, requestVoiceDownload, type SettingsApiDeps, type VoiceModelsResult } from "./api.js";
-import { h } from "./dom.js";
+import { h, heading } from "./dom.js";
 import type { ModelState, VoiceModelsView } from "./types.js";
 import { background } from "../lifecycle/background.js";
 
@@ -138,7 +138,7 @@ export function mountVoiceModelsPanel(el: HTMLElement, deps: VoiceModelsPanelDep
   }
 
   function render(): void {
-    const children: (Node | null)[] = [h("h2", { text: "Voice models" })];
+    const children: (Node | null)[] = [heading("Voice models")];
     children.push(h("p", { className: "hint", text: "Voice runs on this Mac. Engine uses the models under Used now, and fetches a model as soon as you pick it in Voice. Other models only take disk space: Remove deletes one from the Hugging Face cache on this Mac, which other apps can share." }));
     if (view && !view.canDownload) children.push(h("p", { className: "hint", text: "Downloads are available on macOS only." }));
     if (note) children.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));

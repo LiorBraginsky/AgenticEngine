@@ -4,7 +4,7 @@ import { background } from "../lifecycle/background.js";
 import { createTasksApi, jsonOf } from "../tasks/api.js";
 import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { button } from "../ui/ds.js";
-import { h } from "./dom.js";
+import { field, h, heading } from "./dom.js";
 
 type Choice = TaskModeRequest["mode"];
 
@@ -42,16 +42,12 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
     input.addEventListener("change", () => picked(mode));
     return input;
   });
-  const choices = h("span", { className: "ds-segments", attrs: { role: "radiogroup", "aria-labelledby": "tasks-mode-label", "aria-describedby": "tasks-mode-about" } },
+  const choices = h("span", { className: "ds-segments", attrs: { role: "radiogroup" } },
     CHOICES.map(({ label }, i) => h("label", {}, [inputs[i] ?? null, h("span", { text: label })])));
   root.replaceChildren(
-    h("h2", { className: "card-title", text: "Tasks" }),
+    heading("Tasks"),
     h("div", { className: "card-body" }, [
-      h("div", { className: "field" }, [
-        h("span", { className: "field-label", text: "How tasks work", attrs: { id: "tasks-mode-label" } }),
-        choices,
-        h("span", { className: "hint", text: ABOUT, attrs: { id: "tasks-mode-about" } }),
-      ]),
+      field("How tasks work", choices, ABOUT),
       warning,
       said,
     ]),

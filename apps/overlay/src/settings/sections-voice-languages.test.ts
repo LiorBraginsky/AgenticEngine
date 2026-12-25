@@ -35,7 +35,7 @@ test("English alone by default: no other language has a row until the user adds 
   const s = sampleView().settings;
   s.voice.tts = { default: "macos-say", languages: { en: "kokoro-en" } };
   const m = mount(s);
-  expect(rowsOf(m.host)).toEqual(["tts-en", "tts-add"]);
+  expect(rowsOf(m.host)).toEqual(["tts-add", "tts-en"]);
   expect(m.sel("tts-en")?.value).toBe("kokoro-en");
   expect(m.host.querySelector("[data-remove-voice]")).toBeNull();
   expect(m.sel("tts-add")?.value).toBe("");
@@ -58,7 +58,7 @@ test("adding a language gives it its voice; removing it takes only that language
   m.host.remove();
 
   const two = mount(m.edits.at(-1)!);
-  expect(rowsOf(two.host)).toEqual(["tts-en", "tts-uk", "tts-add"]);
+  expect(rowsOf(two.host)).toEqual(["tts-add", "tts-en", "tts-uk"]);
   expect(values(two.sel("tts-add"))).toContain("ru");
   expect(values(two.sel("tts-add"))).not.toContain("uk");
   two.host.querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
@@ -68,7 +68,7 @@ test("adding a language gives it its voice; removing it takes only that language
   const none = sampleView().settings;
   none.voice.tts = { default: "zonos3-mini", languages: { uk: "holos-uk", ru: "qwen3-tts-ru" } };
   const all = mount(none);
-  expect(rowsOf(all.host)).toEqual(["tts-en", "tts-uk", "tts-ru", "tts-add"]);
+  expect(rowsOf(all.host)).toEqual(["tts-add", "tts-en", "tts-uk", "tts-ru"]);
   expect(all.sel("tts-en")?.value).toBe("zonos3-mini");
 });
 

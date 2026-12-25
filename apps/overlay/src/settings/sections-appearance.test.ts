@@ -20,20 +20,26 @@ function mount(draft: EngineSettings) {
   document.body.appendChild(host);
   host.append(lookSection(view, draft, cb), pillSection(view, draft, cb));
   const sel = (name: string) => host!.querySelector<HTMLSelectElement>(`select[name=${name}]`)!;
+  const radio = (name: string) => host!.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value;
+  const pick = (name: string, value: string) => {
+    const input = host!.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!;
+    input.checked = true;
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
   const choose = (name: string, value: string) => {
     sel(name).value = value;
     sel(name).dispatchEvent(new window.Event("change", { bubbles: true }));
   };
-  return { edits, sel, choose };
+  return { edits, sel, choose, radio, pick };
 }
 
 const values = (s: HTMLSelectElement) => [...s.options].map((o) => o.value);
 
 test("no saved appearance: system theme, pill top right with captions, no dragged place offered", () => {
   const m = mount(sampleView().settings);
-  expect(m.sel("theme").value).toBe("system");
+  expect(m.radio("theme")).toBe("system");
   expect(m.sel("pill-position").value).toBe("top-right");
-  expect(m.sel("pill-style").value).toBe("captions");
+  expect(m.radio("pill-style")).toBe("captions");
   expect(values(m.sel("pill-position"))).not.toContain("custom");
   expect(values(m.sel("pill-position"))).toHaveLength(6);
 });
@@ -42,7 +48,7 @@ test("picking a point puts the whole appearance object in the draft", () => {
   const m = mount(sampleView().settings);
   m.choose("pill-position", "bottom-left");
   expect(m.edits.at(-1)?.appearance).toEqual({ theme: "system", pill: { position: "bottom-left", custom: null, style: "captions" }, color: DEFAULT_APPEARANCE.color });
-  m.choose("theme", "dark");
+  m.pick("theme", "dark");
   expect(m.edits.at(-1)?.appearance?.theme).toBe("dark");
 });
 
@@ -51,7 +57,7 @@ test("after a drag the dragged place is offered and kept when the style changes"
   s.appearance = { theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "captions" }, color: CHOSEN_COLOR };
   const m = mount(s);
   expect(m.sel("pill-position").value).toBe("custom");
-  m.choose("pill-style", "compact");
+  m.pick("pill-style", "compact");
   expect(m.edits.at(-1)?.appearance).toEqual({ theme: "light", pill: { position: "custom", custom: { x: 0.25, y: 0.5 }, style: "compact" }, color: CHOSEN_COLOR });
 });
 
@@ -59,6 +65,6 @@ test("changing the theme keeps the chosen colour", () => {
   const s = sampleView().settings;
   s.appearance = { ...DEFAULT_APPEARANCE, color: CHOSEN_COLOR };
   const m = mount(s);
-  m.choose("theme", "dark");
+  m.pick("theme", "dark");
   expect(m.edits.at(-1)?.appearance).toEqual({ ...DEFAULT_APPEARANCE, theme: "dark", color: CHOSEN_COLOR });
 });

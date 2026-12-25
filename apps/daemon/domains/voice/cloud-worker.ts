@@ -97,16 +97,16 @@ export class CloudVoiceWorker implements VoiceWorker {
     }
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
     const speaking = this.cloud.speaking();
-    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed);
+    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed, voiceOf);
     if (this.failure?.id === speaking.id && this.now() - this.failure.at < CLOUD_RETRY_MS) {
       this.tell(speaking, this.failure, lang);
-      return this.local.tts(text, lang, onChunk, speed);
+      return this.local.tts(text, lang, onChunk, speed, voiceOf);
     }
     const cancelled = new AbortController();
     let standIn: TtsStream | undefined;
-    const done = this.speak(speaking, text, lang, FACTOR[speed ?? "normal"], onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed)));
+    const done = this.speak(speaking, text, lang, FACTOR[speed ?? "normal"], onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed, voiceOf)));
     return {
       done,
       cancel: () => {

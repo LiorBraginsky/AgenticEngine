@@ -20,6 +20,7 @@ class FakeWorker implements VoiceWorker {
   ttsTexts: string[] = [];
   ttsLangs: SpokenLang[] = [];
   ttsSpeeds: (string | undefined)[] = [];
+  ttsVoices: (SpokenLang | undefined)[] = [];
   ttsBroken = false;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
@@ -50,7 +51,8 @@ class FakeWorker implements VoiceWorker {
     this.sttPriors.push(prior);
     return this.heard;
   }
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: string): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: string, voiceOf?: SpokenLang): TtsStream {
+    this.ttsVoices.push(voiceOf);
     this.ttsTexts.push(text);
     this.ttsSpeeds.push(speed);
     this.ttsLangs.push(lang);
@@ -394,6 +396,14 @@ describe("VoiceSession — reply language", () => {
     const reply = "Зробив commit і відкрив pull request. Готово. Що далі з GitHub?";
     expect(await exchange(t, { text: "do it", lang: "en" }, reply)).toEqual(["uk", "uk", "uk"]);
     expect(await exchange(t, { text: "Answer in Ukrainian please", lang: "en" }, "Добре, ось статус GitHub. Усе працює.")).toEqual(["uk", "uk"]);
+  });
+
+  test("auto: a sentence that reads as a language not in the table keeps the voice of the conversation", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, tts: { ...DEFAULT_VOICE_SETTINGS.tts, en: "pokka", uk: "pokka" }, added: ["uk", "en"] });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Привіт, як справи?", lang: "uk" }, "Все работает хорошо, это уже готово.")).toEqual(["ru"]);
+    expect(t.worker.ttsVoices).toEqual(["uk"]);
   });
 
   test("auto: an announcement (not an answer to the user) never changes the user's language", async () => {

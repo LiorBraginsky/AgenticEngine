@@ -1,9 +1,9 @@
-import { voiceMode } from "@agentic/contracts";
+import { listensWith, voiceMode } from "@agentic/contracts";
 import { formatAccelerator } from "../../hotkeys/accelerator.js";
 import { h, setting, yesNo } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import { DEFAULT_HOTKEYS } from "../types.js";
-import { listed, listensWith, neededModels, tableLanguages } from "./choices.js";
+import { listed, neededModels, tableLanguages } from "./choices.js";
 import type { Screen } from "./live.js";
 import { isReady } from "./load.js";
 import { loadFor } from "./load-control.js";

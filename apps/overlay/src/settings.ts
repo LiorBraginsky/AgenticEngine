@@ -40,6 +40,7 @@ async function main(): Promise<void> {
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
+    onPress: () => finder.close(),
     onChange: (id) => {
       finder.close();
       showTitle(id);

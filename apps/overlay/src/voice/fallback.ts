@@ -10,10 +10,9 @@ const POLL_MS = 1_000;
 const WATCH_MS = 5_000;
 
 const labelOf = (view: VoiceModelsView, id: string): string => view.models.find((m) => m.id === id)?.label ?? id;
-const nameIn = (view: VoiceModelsView, f: VoiceFallbackView): string => ("label" in f && typeof f.label === "string" ? f.label : labelOf(view, f.model));
 
 export function fallbackText(view: VoiceModelsView, f: VoiceFallbackView): { stands: string | null; reason: string } {
-  const label = nameIn(view, f);
+  const label = f.label ?? labelOf(view, f.model);
   const files = view.states[f.model]?.state;
   const reason = files !== undefined && !ON_DISK.has(files) ? `${label} is not downloaded yet.`
     : f.during === "speaking" ? `${label} stopped while speaking (${f.why}).`

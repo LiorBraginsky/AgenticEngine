@@ -19,6 +19,7 @@ export interface TabsDeps {
   keyTarget?: Pick<Window, "addEventListener">;
   header?: HTMLElement;
   onChange?: (id: PageId) => void;
+  onPress?: () => void;
 }
 
 export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps = {}): Tabs {
@@ -39,6 +40,7 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   });
   for (const { id } of TABS) {
     bar.el.querySelector(`[data-id="${id}"]`)?.addEventListener("click", () => {
+      deps.onPress?.();
       if (page !== id) apply(id);
     });
   }

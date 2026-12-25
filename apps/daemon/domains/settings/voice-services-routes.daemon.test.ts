@@ -20,6 +20,9 @@ afterAll(() => {
 const asked: unknown[][] = [];
 const services: VoiceServices = {
   list: () => [{ id: "fake", label: "Fake", hears: true, speaks: true, listsVoices: true, key: "present", connected: true }],
+  keyName: () => undefined,
+  hearing: () => undefined,
+  speaking: () => undefined,
   voices: (...a) => {
     asked.push(a);
     return Promise.resolve({ reachable: true, voices: [{ id: "v1", name: "Anna", sample: true }], next: "2" });

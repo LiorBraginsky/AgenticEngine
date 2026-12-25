@@ -2,3 +2,25 @@ AgenticEngine
 Copyright 2026 Lior Braginsky
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Voices
+------
+Engine can download the Pokka speech model (https://huggingface.co/bgub/pokka, Apache License 2.0;
+its voice encoder comes from Kyutai's Mimi, CC BY 4.0). Its ready voices were made from these
+recordings:
+
+- CSTR VCTK Corpus, Christophe Veaux, Junichi Yamagishi, Kirsten MacDonald, University of Edinburgh (CC BY 4.0)
+- LibriSpeech ASR Corpus, Vassil Panayotov et al., enhanced by Kyutai (CC BY 4.0)
+- Hi-Fi Multi-Speaker English TTS, Evelina Bakhturina et al., NVIDIA (CC BY 4.0)
+- FLEURS-R, Yuma Koizumi et al. (CC BY 4.0)
+- Lux Japanese Speech Corpus, Lami (CC BY 4.0)
+- Czech Speech Combined, chosenek (CC BY 4.0)
+- SIWIS French Speech Synthesis Database, Idiap Research Institute, Honnet et al. (CC BY 4.0)
+- Thorsten-Voice, Thorsten Müller (CC BY 4.0)
+- SYSPIN Hindi, SPIRE Lab, IISc Bangalore (CC BY 4.0)
+- Rasa, AI4Bharat (CC BY 4.0)
+- AISHELL-3, Yao Shi et al., Beijing Shell Shell Technology Co., Ltd. (Apache License 2.0)
+- OpenTTS Ukrainian, Yehor Smoliakov (Apache License 2.0)
+- Kyutai voice donations and Voice-Zero (CC0 1.0)
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

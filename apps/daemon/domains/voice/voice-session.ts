@@ -13,7 +13,9 @@ import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang,
 import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
+import { speakerFor, voiceOf, type Talk } from "./leading-voice.js";
 import { TurnGate } from "./continuation.js";
+import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -52,11 +54,27 @@ export class VoiceSession {
   private target: VoiceTargetName = "engine";
   private announceSeq = 0;
   private endTurnId: string | undefined;
+  private awaitsBridge = false;
+  private awaitsReply: string | undefined;
+  private readonly silence: SilenceTimer;
   readonly gate = new TurnGate(() => this.taker, () => this.now());
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.silence = new SilenceTimer({
+      now: this.now,
+      activity: () => this.activity(),
+      onSilence: () => this.endNow("silence"),
+    });
+  }
+
+  private activity(): TalkActivity {
+    const state = this.taker?.state;
+    const speech = this.speech;
+    if (state === "hearing" || speech?.stream || speech?.queue.length || this.now() < (this.taker?.playbackEndsAt ?? 0)) return "talking";
+    const bridge = this.deps.bridge;
+    return speech || this.awaitsBridge || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
   }
 
   handleText(raw: string): void {
@@ -84,6 +102,7 @@ export class VoiceSession {
         return;
       case "voice_target":
         this.target = msg.target;
+        if (msg.target === "engine") this.awaitsBridge = false;
         this.sendBridgeStatus();
         return;
       case "playback_stopped":
@@ -131,11 +150,11 @@ export class VoiceSession {
     return true;
   }
 
-  private endNow(): void {
+  private endNow(reason: "user_asked" | "silence"): void {
     this.endTurnId = undefined;
     if (this.closed || this.phase !== "active") return;
-    this.deps.send({ type: "voice_end", reason: "user_asked" });
-    this.stop("voice_end: the user asked to end");
+    this.deps.send({ type: "voice_end", reason });
+    this.stop(`voice_end: ${reason}`);
   }
 
   bridgeChanged(): void {
@@ -210,7 +229,8 @@ export class VoiceSession {
   private toBridge(turnId: string, text: string): void {
     this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
     this.taker?.endReply(turnId);
-    if (!this.deps.bridge?.forward(text)) {
+    this.awaitsBridge = this.deps.bridge?.forward(text) ?? false;
+    if (!this.awaitsBridge) {
       this.deps.send({
         type: "voice_error",
         code: "bridge_not_connected",
@@ -270,6 +290,7 @@ export class VoiceSession {
         onState: (s) => this.onTakerState(s),
         onUserTurn: (t) => {
           this.endTurnId = undefined;
+          this.silence.talked();
           this.sessionLang = t.lang;
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
@@ -279,10 +300,14 @@ export class VoiceSession {
             this.deps.trace?.record({ kind: "routed", to: "claude-code" });
             this.toBridge(t.turnId, t.text);
           }
-          else this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
+          else {
+            this.awaitsReply = t.turnId;
+            this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
+          }
         },
         onRetract: (id) => {
           this.endTurnId = undefined;
+          if (this.awaitsReply === id) this.awaitsReply = undefined;
           if (this.link?.turnId === id) this.unlink();
           this.deps.send({ type: "turn_retracted", turn_id: id });
           if (this.speech?.turnId === id) { this.cancelSpeech(); this.deps.send({ type: "barge_in" }); }
@@ -308,13 +333,19 @@ export class VoiceSession {
     this.phase = "active";
     console.log(`[voice] session started (stt ${worker.hearsWith?.() ?? settings.stt}${this.muted ? ", muted" : ""})`);
     if (this.muted) this.sendState("idle", "muted");
-    else this.sendState("listening");
+    else {
+      this.silence.restart();
+      this.sendState("listening");
+    }
   }
 
   private stop(why: string): void {
     if (this.phase === "loading" || this.phase === "active") console.log(`[voice] session ended (${why})`);
     this.gen++;
     this.endTurnId = undefined;
+    this.awaitsBridge = false;
+    this.awaitsReply = undefined;
+    this.silence.stop();
     this.phase = "off";
     this.cancelSpeech();
     this.unlink();
@@ -337,9 +368,11 @@ export class VoiceSession {
     this.muted = muted;
     if (this.phase !== "active") return;
     if (muted) {
+      this.silence.stop();
       this.taker?.reset();
       this.sendState("idle", "muted");
     } else {
+      this.silence.restart(this.taker?.playbackEndsAt);
       this.sendState(this.taker?.state ?? "listening");
     }
   }
@@ -394,6 +427,7 @@ export class VoiceSession {
   }
 
   private speakFinal(turnId: string, text: string): void {
+    if (this.awaitsReply === turnId) this.awaitsReply = undefined;
     if (this.link?.turnId === turnId) this.unlink();
     let job: SpeechJob | undefined = this.speech?.turnId === turnId ? this.speech : undefined;
     if (!job) {
@@ -435,6 +469,7 @@ export class VoiceSession {
     let lang: SpokenLang | undefined;
     let traced: SpokenLang | undefined;
     let ttsFailed = false;
+    let tts: string | undefined;
     try {
       for (;;) {
         while (job.queue.length === 0 && !job.ended && !job.cancelled) {
@@ -449,13 +484,15 @@ export class VoiceSession {
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
         const voice = lang;
+        const like = voiceOf(voice, this.talk);
+        const speaker = speakerFor(voice, this.talk, worker);
+        tts = speaker.model;
         job.stream = worker.tts(sentence, voice, (pcm) => {
           if (job.cancelled || this.closed) return;
           if (traced !== voice) {
             traced = voice;
-            const tts = worker.speaksWith?.(voice) ?? this.ttsByLang?.[voice];
             if (tts) {
-              const fallback = this.deps.fallbackFor?.(voice, tts);
+              const fallback = this.deps.fallbackFor?.(speaker.lang, tts);
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
             }
           }
@@ -465,15 +502,15 @@ export class VoiceSession {
           }
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
-        }, this.deps.settings().speed);
+        }, this.deps.settings().speed, like);
         await job.stream.done;
+        job.stream = undefined;
       }
     } catch (err) {
       ttsFailed = true;
       if (!job.cancelled && !this.closed) {
         const message = err instanceof Error ? err.message : String(err);
         console.error("[voice] tts failed:", message);
-        const tts = worker.speaksWith?.(lang) ?? (lang ? this.ttsByLang?.[lang] : undefined);
         const what = traced === undefined ? "reply not spoken" : "reply cut short";
         this.deps.trace?.record({ kind: "voice-warning", message: `${what}: speech with ${tts ?? "the voice"} failed (lang ${lang ?? "?"})` });
         this.deps.send({ type: "voice_error", code: "tts_failed", message });
@@ -484,16 +521,21 @@ export class VoiceSession {
       job.cancelled = true;
       heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
+      this.silence.talked(taker.playbackEndsAt);
       if (!this.closed) {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
         this.schedulePlaybackTick();
         if (this.endTurnId === job.turnId) {
-          if (!cut && !this.deps.bridge?.questionWaiting?.()) this.endNow();
+          if (!cut && !this.deps.bridge?.questionWaiting?.()) this.endNow("user_asked");
           else this.endTurnId = undefined;
         }
       }
     }
+  }
+
+  private get talk(): Talk {
+    return { tts: this.ttsByLang, added: this.added, recent: this.langs };
   }
 
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {

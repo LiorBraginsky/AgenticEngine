@@ -1,4 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { ERROR_HINTS, describeChecked, toolsText } from "./connector-row.js";
 import { mountConnectorsPanel, parseArgLines, summarize, type ConnectorsPanel } from "./panel.js";
 import type { CatalogEntryView, ConnectorView, ImportCandidate } from "./connectors-api.js";
@@ -74,8 +75,8 @@ test("renders the connector list with status, transport, enable state and tool p
   expect(q(w, ".cx-state").textContent).toBe("Ready");
   expect(q(w, ".cx-transport").textContent).toBe("https://mcp.example.com/mcp");
   expect(q<HTMLInputElement>(w, ".cx-enable").checked).toBe(true);
-  expect(q<HTMLSelectElement>(w, '.cx-tool[data-tool="forecast"] .cx-policy').value).toBe("auto");
-  expect(q<HTMLSelectElement>(w, '.cx-tool[data-tool="set_alert"] .cx-policy').value).toBe("ask");
+  expect(listOn(w, "policy-forecast").trigger.value).toBe("auto");
+  expect(listOn(w, "policy-set_alert").trigger.value).toBe("ask");
   expect(q(w, '.cx-tool[data-tool="forecast"]').textContent).toContain("read-only");
   const f = q<HTMLElement>(el, '.cx-connector[data-id="files"]');
   expect(q(f, ".cx-transport").textContent).toBe("npx -y server-fs");
@@ -159,8 +160,8 @@ test("the keyboard stays on what was pressed when its row is drawn again, and is
   await redrawn(".cx-enable", (box) => { box.checked = false; change(box); });
   expect(document.activeElement).toBe(find(".cx-enable"));
   reply = () => weather;
-  await redrawn('[data-tool="set_alert"] .cx-policy', (menu) => { menu.value = "off"; change(menu); });
-  expect(document.activeElement).toBe(find('[data-tool="set_alert"] .cx-policy'));
+  await redrawn('[name="policy-set_alert"]', () => listOn(el, "policy-set_alert").pick("Off"));
+  expect(document.activeElement).toBe(find('[name="policy-set_alert"]'));
   await redrawn(".cx-enable", (box) => { change(box); q<HTMLElement>(el, ".cx-add-toggle").focus(); });
   expect(document.activeElement).toBe(q(el, ".cx-add-toggle"));
   await redrawn(".cx-enable", (box) => {
@@ -183,9 +184,9 @@ test("changing a tool's policy sends PATCH {tools: {name: policy}}", async () =>
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: weather }) });
   const el = mount(d);
   await waitFor(() => el.querySelector('.cx-tool[data-tool="set_alert"]') !== null);
-  const sel = q<HTMLSelectElement>(el, '.cx-tool[data-tool="set_alert"] .cx-policy');
-  sel.value = "off";
-  change(sel);
+  const policy = listOn(el, "policy-set_alert");
+  policy.pick("Off");
+  expect(policy.trigger.disabled).toBe(true);
   await waitFor(() => d.reqs.some((r) => r.method === "PATCH"));
   expect(d.reqs.find((r) => r.method === "PATCH")!.body).toEqual({ tools: { set_alert: "off" } });
 });
@@ -194,14 +195,14 @@ test("a tool nobody chose a permission for shows Default, a chosen one shows the
   const d = fakeDaemon({ "PATCH /connectors/weather": () => json(200, { connector: { ...weather, default_tools: ["forecast", "set_alert"] } }) });
   d.state.connectors = [{ ...weather, default_tools: ["forecast"] }];
   const el = mount(d);
-  const select = (tool: string) => q<HTMLSelectElement>(el, `.cx-tool[data-tool="${tool}"] .cx-policy`);
+  const list = (tool: string) => listOn(el, `policy-${tool}`);
   await waitFor(() => el.querySelector('.cx-tool[data-tool="set_alert"]') !== null);
-  expect([select("forecast").selectedOptions[0]!.textContent, select("set_alert").selectedOptions[0]!.textContent]).toEqual(["Default", "Ask first"]);
-  select("set_alert").value = "default";
-  change(select("set_alert"));
+  expect([list("forecast").trigger.textContent, list("set_alert").trigger.textContent]).toEqual(["Default", "Ask first"]);
+  expect(list("forecast").labels()).toEqual(["Default", "Auto", "Ask first", "Off"]);
+  list("set_alert").pick("Default");
   await waitFor(() => d.reqs.some((r) => r.method === "PATCH"));
   expect(d.reqs.find((r) => r.method === "PATCH")!.body).toEqual({ default_tools: ["set_alert"] });
-  await waitFor(() => select("set_alert").value === "default");
+  await waitFor(() => list("set_alert").trigger.value === "default");
 });
 
 test("a failed PATCH reports the daemon's message", async () => {

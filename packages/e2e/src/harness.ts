@@ -266,6 +266,8 @@ export class Engine {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    await this.context.setOffline(true).catch(() => {});
+    await this.context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
     await this.context.close().catch(() => {});
     const quit = await killAndWait(this.proc);
     rmSync(this.scratch, { recursive: true, force: true });

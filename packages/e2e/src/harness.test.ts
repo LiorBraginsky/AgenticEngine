@@ -101,3 +101,47 @@ test("a daemon that quits with an error code is reported when it is stopped", as
   await expect(e.stop()).rejects.toThrow("could not stop cleanly and exited with code 1");
   expect(existsSync(dirname(e.dataDir))).toBe(false);
 }, T);
+
+test("an answer still being passed on while an engine stops fails no test", async () => {
+  const e = await start({ llmProvider: null });
+  const asked = Promise.withResolvers<void>();
+  const closing = Promise.withResolvers<void>();
+  const passedOn = Promise.withResolvers<unknown>();
+  await e.context.route((u) => u.pathname === "/slow", async (route) => {
+    const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/health` });
+    asked.resolve();
+    await closing.promise;
+    await response.dispose();
+    const sent = route.fulfill({ response });
+    void sent.then(() => passedOn.resolve("sent"), (err: unknown) => passedOn.resolve(err));
+    return sent;
+  });
+  const page = await e.open("main", "index.html");
+  await page.evaluate("void fetch('/slow').catch(() => undefined)");
+  await asked.promise;
+  const close = e.context.close.bind(e.context);
+  e.context.close = async () => {
+    closing.resolve();
+    await passedOn.promise;
+    await close();
+  };
+  await e.stop();
+  expect(String(await passedOn.promise)).toMatch(/disposed|already handled/);
+}, T);
+
+test("a request still held while an engine stops is refused, not let through to the network", async () => {
+  const e = await start({ llmProvider: null });
+  const held = Promise.withResolvers<void>();
+  await e.context.route((u) => u.pathname === "/held", () => { held.resolve(); });
+  const page = await e.open("main", "index.html");
+  const refused = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/held"));
+  await page.evaluate("void fetch('http://127.0.0.1:7777/held', { mode: 'no-cors' }).catch(() => undefined)");
+  await held.promise;
+  const close = e.context.close.bind(e.context);
+  e.context.close = async () => {
+    await refused;
+    await close();
+  };
+  await e.stop();
+  expect((await refused).failure()?.errorText).toBe("net::ERR_INTERNET_DISCONNECTED");
+}, T);

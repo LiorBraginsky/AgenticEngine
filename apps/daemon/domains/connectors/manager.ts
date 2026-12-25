@@ -10,7 +10,7 @@ import {
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
-import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider, SavedSignInUnreadableError } from "./oauth.js";
+import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuth, SavedSignInUnreadableError, type RunningRefreshes } from "./oauth.js";
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
@@ -265,6 +265,7 @@ export class ConnectorManager implements ConnectorToolPort {
   private readonly now: () => number;
   private readonly fetchFn: typeof globalThis.fetch | undefined;
   private readonly port: () => number;
+  private readonly refreshes: RunningRefreshes = new Map();
   readonly pendingOAuth: PendingOAuthFlows;
   readonly approvals: ApprovalGatePort;
   private closed = false;
@@ -495,9 +496,8 @@ export class ConnectorManager implements ConnectorToolPort {
     if (!headers.ok) throw new Error(`missing secret ${headers.missing}`);
     const oauth = new ConnectorOAuthProvider(rec.id, this.store.secretStore, this.redirectUrl);
     const common = {
-      authProvider: backgroundAuthProvider(oauth, this.fetchFn),
+      ...backgroundAuth(oauth, this.refreshes, this.connectTimeout, this.fetchFn),
       requestInit: { headers: headers.values },
-      ...(this.fetchFn ? { fetch: this.fetchFn } : {}),
     };
     const target = new URL(url.value.url);
     try {

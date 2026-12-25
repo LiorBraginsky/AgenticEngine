@@ -1,6 +1,7 @@
 import { UnauthorizedError, auth } from "@modelcontextprotocol/client";
 import type {
   AuthProvider,
+  FetchLike,
   OAuthClientMetadata,
   OAuthClientProvider,
   OAuthDiscoveryState,
@@ -43,7 +44,7 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   private unreadable = false;
 
   constructor(
-    private readonly connectorId: string,
+    readonly connectorId: string,
     private readonly secrets: ConnectorSecrets,
     private readonly redirect: string,
     private readonly flowState?: string,
@@ -70,6 +71,10 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   private read(): StoredOAuth {
     this.stored ??= this.parseStored();
     return this.stored;
+  }
+
+  reread(): void {
+    if (!this.unreadable) this.stored = undefined;
   }
 
   get savedSignInUnreadable(): boolean {
@@ -158,15 +163,49 @@ export class ConnectorOAuthProvider implements OAuthClientProvider {
   }
 }
 
-export function backgroundAuthProvider(oauth: ConnectorOAuthProvider, fetchFn?: typeof globalThis.fetch): AuthProvider {
+export type RunningRefreshes = Map<string, Promise<boolean>>;
+
+export function backgroundAuth(
+  oauth: ConnectorOAuthProvider,
+  refreshes: RunningRefreshes,
+  timeoutMs: number,
+  fetchFn?: typeof globalThis.fetch,
+): { authProvider: AuthProvider; fetch: FetchLike } {
+  const sentWith = new WeakMap<Response, string | null>();
+  const refresh = (serverUrl: URL, fallback: FetchLike): Promise<boolean> => {
+    const running = refreshes.get(oauth.connectorId);
+    if (running) return running;
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const send = fetchFn ?? fallback;
+    const started = auth(oauth, {
+      serverUrl,
+      fetchFn: (url, init) => send(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline }),
+    })
+      .then((r) => r === "AUTHORIZED", () => false)
+      .finally(() => refreshes.delete(oauth.connectorId));
+    refreshes.set(oauth.connectorId, started);
+    return started;
+  };
   return {
-    token: async () => oauth.tokens()?.access_token,
-    async onUnauthorized(ctx) {
-      if (oauth.tokens()?.refresh_token && oauth.clientInformation()) {
-        const r = await auth(oauth, { serverUrl: ctx.serverUrl, fetchFn: fetchFn ?? ctx.fetchFn }).catch(() => "REDIRECT" as const);
-        if (r === "AUTHORIZED") return;
-      }
-      throw oauth.savedSignInUnreadable ? new SavedSignInUnreadableError() : new UnauthorizedError("sign-in required");
+    fetch: async (url, init) => {
+      const res = await (fetchFn ?? globalThis.fetch)(url, init);
+      sentWith.set(res, new Headers(init?.headers).get("authorization"));
+      return res;
+    },
+    authProvider: {
+      token: async () => oauth.tokens()?.access_token,
+      async onUnauthorized(ctx) {
+        oauth.reread();
+        const saved = oauth.tokens();
+        const refused = sentWith.get(ctx.response);
+        if (saved && refused && refused !== `Bearer ${saved.access_token}`) return;
+        if (saved?.refresh_token && oauth.clientInformation()) {
+          const refreshed = await refresh(ctx.serverUrl, ctx.fetchFn);
+          oauth.reread();
+          if (refreshed) return;
+        }
+        throw oauth.savedSignInUnreadable ? new SavedSignInUnreadableError() : new UnauthorizedError("sign-in required");
+      },
     },
   };
 }

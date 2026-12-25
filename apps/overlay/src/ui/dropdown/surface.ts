@@ -8,6 +8,7 @@ export interface SurfaceOptions {
   anchor: HTMLElement;
   panel: HTMLElement;
   scroller: HTMLElement;
+  returnTo?: HTMLElement;
   minWidth?: () => number;
   onClose?: () => void;
   onReturn?: () => void;
@@ -26,7 +27,7 @@ export const focusLost = (): boolean => document.activeElement === null || docum
 
 let current: Surface | null = null;
 
-export function surface({ root, anchor, panel, scroller, minWidth, onClose, onReturn }: SurfaceOptions): Surface {
+export function surface({ root, anchor, panel, scroller, returnTo, minWidth, onClose, onReturn }: SurfaceOptions): Surface {
   const topLayer = typeof panel.showPopover === "function";
   if (topLayer) panel.popover = "manual";
   let listening: AbortController | null = null;
@@ -115,7 +116,7 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
     listening.abort();
     listening = null;
     if (current === self) current = null;
-    if (refocus && root.contains(document.activeElement)) anchor.focus({ preventScroll: true });
+    if (refocus && (root.contains(document.activeElement) || (returnTo !== undefined && focusLost()))) (returnTo ?? anchor).focus({ preventScroll: true });
     panel.removeAttribute("data-open");
     if (topLayer) panel.hidePopover();
     onClose?.();

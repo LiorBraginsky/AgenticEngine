@@ -10,14 +10,19 @@ export type ApiKeyName =
   | "ANTHROPIC_API_KEY"
   | "OPENAI_API_KEY"
   | "GOOGLE_API_KEY"
-  | `COMPAT_${string}_API_KEY`;
+  | `COMPAT_${string}_API_KEY`
+  | `SPEECH_${string}_API_KEY`;
 
-const API_KEY_NAME = /^(?:(?:ANTHROPIC|OPENAI|GOOGLE)_API_KEY|COMPAT_[A-Z0-9]+(?:_[A-Z0-9]+)*_API_KEY)$/;
+const API_KEY_NAME = /^(?:(?:ANTHROPIC|OPENAI|GOOGLE)_API_KEY|(?:COMPAT|SPEECH)_[A-Z0-9]+(?:_[A-Z0-9]+)*_API_KEY)$/;
 
 export const COMPAT_ENDPOINT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function compatSecretName(endpoint: string): ApiKeyName {
   return `COMPAT_${endpoint.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+}
+
+export function speechSecretName(service: string): ApiKeyName {
+  return `SPEECH_${service.toUpperCase().replaceAll("-", "_")}_API_KEY`;
 }
 
 export function isApiKeyName(name: string): name is ApiKeyName {
@@ -28,8 +33,8 @@ function fixCommandFor(name: ApiKeyName): string {
   if (name === "ANTHROPIC_API_KEY") return FIX_COMMAND;
   if (name === "OPENAI_API_KEY") return `${FIX_COMMAND} openai`;
   if (name === "GOOGLE_API_KEY") return `${FIX_COMMAND} google`;
-  const compat = name.slice("COMPAT_".length, -"_API_KEY".length).toLowerCase().replaceAll("_", "-");
-  return `${FIX_COMMAND} compat:${compat}`;
+  const [kind, prefix] = name.startsWith("SPEECH_") ? ["speech", "SPEECH_"] : ["compat", "COMPAT_"];
+  return `${FIX_COMMAND} ${kind}:${name.slice(prefix.length, -"_API_KEY".length).toLowerCase().replaceAll("_", "-")}`;
 }
 
 export type KeychainSuccess = { ok: true; value: string };

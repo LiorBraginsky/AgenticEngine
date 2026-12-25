@@ -1080,6 +1080,8 @@ class TtsFallbackRetryTest(unittest.TestCase):
             self.assertTrue(asyncio.run(m.load(both, Events())))
             self.assertIn("warning", seen)
             self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+            self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt=None, tts={}), Events())))
+            self.assertIsNone(m.stt_model)
         finally:
             vw.to_float = to_float
             vw.STT_MODELS.clear()

@@ -29,6 +29,7 @@ export interface LoadConfig {
   tts: Readonly<Partial<Record<SpokenLang, string>>>;
   added?: readonly SpokenLang[];
   listen?: ListenModels;
+  cloudHears?: boolean;
   speakers?: Readonly<Record<string, string>>;
 }
 
@@ -37,7 +38,7 @@ export type WorkerEvent =
   | { ev: "loading"; model: string }
   | { ev: "loaded"; model: string }
   | { ev: "fatal"; message: string }
-  | { ev: "warning"; message: string; model?: string | undefined; lang?: string | undefined; fallback?: string | undefined; why?: string | undefined; during?: "loading" | "speaking" | undefined }
+  | { ev: "warning"; message: string; model?: string | undefined; label?: string | undefined; lang?: string | undefined; fallback?: string | undefined; why?: string | undefined; during?: "loading" | "speaking" | undefined }
   | { ev: "exited" };
 
 export interface TtsStream {
@@ -53,6 +54,10 @@ export interface VoiceWorker {
   stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean }): Promise<Heard>;
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
+  readonly sendsAudioAway?: boolean;
+  hearsWith?(): string | undefined;
+  speaksWith?(): string | undefined;
+  retryCloud?(): void;
   readonly exited: boolean;
   readonly pid: number | undefined;
   dispose(reason?: string): Promise<void>;
@@ -223,9 +228,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return () => this.listeners.delete(listener);
   }
 
-  ensureLoaded(wanted: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
-    const absent = this.absent?.([...HELPER_IDS, wanted.stt, ...Object.values(wanted.listen ?? {}), ...Object.values(wanted.tts)]) ?? [];
-    const needed = [...HELPER_IDS, wanted.stt].find((id) => absent.includes(id));
+  ensureLoaded(asked: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
+    const wanted = asked.cloudHears ? { ...asked, listen: {} } : asked;
+    const listener = wanted.cloudHears ? [] : [wanted.stt];
+    const absent = this.absent?.([...HELPER_IDS, ...listener, ...Object.values(wanted.listen ?? {}), ...Object.values(wanted.tts)]) ?? [];
+    const needed = [...HELPER_IDS, ...listener].find((id) => absent.includes(id));
     if (needed !== undefined) {
       return Promise.reject(new VoiceWorkerError("model_missing", `${needed} is not downloaded: download it in Settings → Voice`));
     }
@@ -239,7 +246,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const ears = [...new Set(Object.values(listen))].sort();
     const added = [...(cfg.added ?? [])].sort();
     const speakers = Object.fromEntries(Object.entries(cfg.speakers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
-    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers });
+    const key = JSON.stringify({ stt: listener, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers });
     this.ears = { listen, added };
     if (!opts.again && this.loadedKey === key) return Promise.resolve();
     const d = this.degraded;
@@ -248,7 +255,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     if (this.loading?.key === key) return this.loading.promise;
     this.loadedKey = undefined;
     this.degraded = undefined;
-    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) }).then(
+    const promise = this.simple("load", { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), tts: cfg.tts, added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) }).then(
       (r) => {
         if (r.degraded !== true) {
           this.loadedKey = key;

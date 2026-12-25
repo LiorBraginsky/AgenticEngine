@@ -34,7 +34,7 @@ export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
 
 export interface TurnTakerEvents {
   onState(state: TakerState): void;
-  onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang; startedAt: number }): void;
+  onUserTurn(turn: { turnId: string; text: string; lang: SpokenLang; startedAt: number; away?: boolean }): void;
   onRetract(turnId: string): void;
   onTurnKept?(turnId: string): void;
   onBargeIn(): void;
@@ -43,7 +43,7 @@ export interface TurnTakerEvents {
   onPartial?(text: string): void;
 }
 
-export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt">;
+export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt" | "sendsAudioAway">;
 
 export interface TurnTakerOptions {
   worker: TurnWorker;
@@ -56,6 +56,8 @@ export interface TurnTakerOptions {
   interim?: boolean;
 }
 
+type Part = { text: string; away: boolean };
+
 type TurnRecord = {
   id: string;
   audio: Int16Array;
@@ -67,11 +69,11 @@ type TurnRecord = {
   replying: boolean;
   done: boolean;
   forced: boolean;
-  parts: Promise<string>[];
+  parts: Promise<Part>[];
   text?: string;
 };
 
-type Speculation = { audio: Int16Array; stt: Promise<{ text: string; lang: string }> };
+type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined };
 
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
 const MAX_TURN_RECORDS = 32;
@@ -108,7 +110,7 @@ export class TurnTaker {
   private carryStartedAt = 0;
   private carryText = "";
   private partFrom = 0;
-  private parts: Promise<string>[] = [];
+  private parts: Promise<Part>[] = [];
   private partsText = "";
   private partsStartedAt: number | undefined;
   private utterance = 0;
@@ -309,12 +311,12 @@ export class TurnTaker {
 
   private speculate(end: number): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
-    const stt = this.worker.stt(audio, this.prior());
-    stt.catch(() => undefined);
+    const stt = this.worker.sendsAudioAway === true ? undefined : this.worker.stt(audio, this.prior());
+    stt?.catch(() => undefined);
     const spec: Speculation = { audio, stt };
     this.spec = spec;
     const gen = this.gen;
-    if (this.events.onPartial) {
+    if (stt && this.events.onPartial) {
       const utterance = this.utterance;
       stt.then(
         (r) => {
@@ -328,7 +330,8 @@ export class TurnTaker {
       this.worker.turn(audio).then(
         (prob) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-          if (prob >= TURN.TURN_DONE) {
+          if (prob >= TURN.TURN_DONE && !spec.stt) this.endTurn();
+          else if (prob >= TURN.TURN_DONE && spec.stt) {
             this.track(spec.stt.then(
               (r) => {
                 if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
@@ -401,13 +404,13 @@ export class TurnTaker {
     this.partsStartedAt ??= this.carry ? Math.min(this.carryStartedAt, this.speechStartWall) : this.speechStartWall;
     this.carry = undefined;
     const utterance = this.utterance;
-    const text = this.worker.stt(audio, this.prior()).then((r) => {
+    const part = this.worker.stt(audio, this.prior()).then((r) => {
       const t = r.text.trim();
       if (this.utterance === utterance) this.partsText = joinText(this.partsText, t);
-      return t;
+      return { text: t, away: r.away === true };
     });
-    text.catch(() => undefined);
-    this.parts.push(text);
+    part.catch(() => undefined);
+    this.parts.push(part);
     this.partFrom = cut;
     this.spec = undefined;
   }
@@ -415,10 +418,7 @@ export class TurnTaker {
   private endTurn(forced = false): void {
     const audio = this.withCarry(this.audio.slice(this.partFrom, this.lastFrameEnd));
     const parts = this.parts;
-    let stt = this.spec?.stt;
-    if (!stt) {
-      stt = this.worker.stt(audio, this.prior());
-    }
+    const stt = this.spec?.stt ?? this.worker.stt(audio, this.prior());
     const rec: TurnRecord = {
       id: this.newId(),
       audio,
@@ -445,7 +445,7 @@ export class TurnTaker {
       Promise.all([Promise.all(parts), stt]).then(
         ([head, r]) => {
           if (this.disposed || rec.retracted) return;
-          const text = joinText(...head, r.text.trim());
+          const text = joinText(...head.map((p) => p.text), r.text.trim());
           rec.text = text;
           if (!text) {
             if (this.current === rec) this.current = undefined;
@@ -456,7 +456,7 @@ export class TurnTaker {
           rec.emitted = true;
           const parsed = SpokenLang.safeParse(r.text.trim() === "" ? "" : r.lang);
           const lang = parsed.success ? parsed.data : this.langOf(text);
-          this.events.onUserTurn({ turnId: rec.id, text, lang, startedAt: rec.startedAt });
+          this.events.onUserTurn({ turnId: rec.id, text, lang, startedAt: rec.startedAt, ...(r.away === true || head.some((p) => p.away) ? { away: true } : {}) });
         },
         (err: unknown) => {
           if (this.disposed || rec.retracted) return;
@@ -471,7 +471,7 @@ export class TurnTaker {
   }
 
   private maybeInterim(end: number): void {
-    if (!this.interim || !this.events.onPartial || this.interimBusy || this.paused) return;
+    if (!this.interim || this.worker.sendsAudioAway === true || !this.events.onPartial || this.interimBusy || this.paused) return;
     if (sec(end - this.interimAt) < TURN.INTERIM_S) return;
     this.interimAt = end;
     this.interimBusy = true;

@@ -35,12 +35,13 @@ function creditLines(m: VoiceModel): string[] {
     const words = `${v.credit.replace(/\.$/, "")} (${v.license})`;
     credited.set(words, [...(credited.get(words) ?? []), v.label]);
   }
-  return [...credited].map(([words, labels]) => `${labels.length === voices.length ? m.label : labels.join("; ")}: ${words}`);
+  const own = m.credit === undefined ? [] : [`${m.label}: ${m.credit} (${m.license})`];
+  return [...own, ...[...credited].map(([words, labels]) => `${labels.length === voices.length ? m.label : labels.join("; ")}: ${words}`)];
 }
 
-function credits(s: Screen): HTMLElement | null {
-  const lines = s.view.catalog.voiceModels.flatMap(creditLines);
-  return lines.length === 0 ? null : block("Voice credits", [h("ul", { className: "v-credits" }, lines.map((text) => h("li", { text })))]);
+function credits(s: Screen, stage: VoiceModel["stage"]): HTMLElement | null {
+  const lines = s.view.catalog.voiceModels.filter((m) => m.stage === stage).flatMap(creditLines);
+  return lines.length === 0 ? null : block(stage === "tts" ? "Voice credits" : "Model credits", [h("ul", { className: "v-credits" }, lines.map((text) => h("li", { text })))]);
 }
 
 export function library(s: Screen): (Node | null)[] {
@@ -63,7 +64,7 @@ export function library(s: Screen): (Node | null)[] {
       modelsProblem(s),
       h("ul", { className: "v-models" }, s.view.catalog.voiceModels.filter((m) => m.stage === stage).map((m) => modelRow(s, m))),
     ])),
-    stage === "tts" ? credits(s) : null,
+    credits(s, stage),
     h("div", { className: "v-disk" }, [diskLine(s)]),
   ];
 }

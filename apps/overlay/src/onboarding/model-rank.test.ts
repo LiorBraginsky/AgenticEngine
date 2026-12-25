@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { betterListening, offered, rankFor, suggestions } from "./model-rank.js";
+import { betterListening, offered, rankFor } from "./model-rank.js";
 import type { VoiceModel } from "../settings/types.js";
 
 const m = (id: string, stage: "stt" | "tts", languages: VoiceModel["languages"], extra: Partial<VoiceModel> = {}): VoiceModel => ({
@@ -44,13 +44,6 @@ test("listening: hearing every added language comes before being tuned for one o
 test("a voice: only the ones that speak the language; made for it first, then the default", () => {
   expect(ids(rankFor(models, "uk", ["en", "uk"]))).toEqual(["uk-voice", "say", "any"]);
   expect(ids(rankFor(models, "en", ["en"]))).toEqual(["en-voice", "say", "any"]);
-});
-
-test("the short list is the best three, and always holds the model in use", () => {
-  const ranked = rankFor(models, "stt", ["en", "uk"]);
-  expect(ids(suggestions(ranked, "base"))).toEqual(["base", "tuned-uk", "tuned-ru"]);
-  expect(ids(suggestions(ranked, "en-only"))).toEqual(["base", "tuned-uk", "en-only"]);
-  expect(ids(suggestions(ranked, "gone"))).toEqual(["base", "tuned-uk", "tuned-ru"]);
 });
 
 test("another listening model is offered only when it hears more of the user's languages", () => {

@@ -2,6 +2,7 @@ import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
+import { createLiveWords, type LiveWords } from "./live-words.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 import { pillLabel } from "./quick-voice.js";
 
@@ -81,7 +82,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   let captions: Captions = EMPTY_CAPTIONS;
   let state: VoiceIndicatorState = "idle";
   let detail: string | undefined;
-  const nodes = new Map<number, HTMLElement>();
+  const nodes = new Map<number, { node: HTMLElement; words: LiveWords }>();
   let heights: number[] = [...FLAT_WAVE];
   let lastStep = 0;
 
@@ -97,20 +98,23 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
     const offset = showStatus ? 1 : 0;
     captions.lines.forEach((line, i) => {
       seen.add(line.id);
-      let node = nodes.get(line.id);
-      if (node === undefined) {
-        node = document.createElement("span");
-        node.className = "vp-line";
-        nodes.set(line.id, node);
+      let entry = nodes.get(line.id);
+      if (entry === undefined) {
+        const span = document.createElement("span");
+        span.className = "vp-line";
+        entry = { node: span, words: createLiveWords(span) };
+        nodes.set(line.id, entry);
       }
-      node.textContent = line.text;
+      const { node, words } = entry;
+      if (line.kind === "user") words.set(line.text, line.draft);
+      else node.textContent = line.text;
       node.dataset["kind"] = line.kind;
       node.dataset["age"] = String(n - 1 - i + offset);
       if (line.live) node.setAttribute("aria-hidden", "true");
       else node.removeAttribute("aria-hidden");
-      text.insertBefore(node, status);
+      if (node.parentNode !== text) text.insertBefore(node, status);
     });
-    for (const [id, node] of nodes) {
+    for (const [id, { node }] of nodes) {
       if (!seen.has(id)) {
         node.remove();
         nodes.delete(id);

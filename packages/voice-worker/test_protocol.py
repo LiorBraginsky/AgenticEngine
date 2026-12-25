@@ -175,6 +175,13 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
         self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
 
+    def test_stt_in_a_named_language(self) -> None:
+        ask = {"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "en"}
+        self.w.send({**ask, "lang": "uk"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "uk"})
+        self.w.send({**ask, "lang": "xx"})
+        self.assertIn("lang must be", self.w.next()["error"])
+
     def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
         ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
         self.w.send({**ask, "id": "early"})
@@ -345,6 +352,27 @@ class SttLanguageTest(unittest.TestCase):
 
     def test_a_models_own_language_id_is_passed_on(self) -> None:
         self.assertEqual(self.stt(("Привет как дела", "ru")), ("Привет как дела", "ru"))
+
+
+class FixedVersionTest(unittest.TestCase):
+    def test_a_model_fixed_to_one_version_loads_exactly_the_files_that_were_downloaded(self) -> None:
+        import voice_worker as vw
+
+        hub, transformers = mock.MagicMock(), mock.MagicMock()
+        hub.snapshot_download.return_value = "/cache/fixed"
+        with (
+            mock.patch.dict(sys.modules, {"huggingface_hub": hub, "transformers": transformers, "torch": mock.MagicMock(), "numpy": mock.MagicMock()}),
+            mock.patch.object(vw.Parakeet, "transcribe"),
+        ):
+            vw.RealModels.download(mock.MagicMock(), "engine-parakeet")
+            vw.STT_MODELS["engine-parakeet"]()
+            vw.STT_MODELS["parakeet-tdt-0.6b-v3"]()
+        fetched, loaded = hub.snapshot_download.call_args_list
+        spec = vw.CATALOG["engine-parakeet"]
+        self.assertEqual(fetched.kwargs, {"revision": spec.revision, "allow_patterns": list(spec.allow_patterns)})
+        self.assertEqual((loaded.args, loaded.kwargs), (fetched.args, {**fetched.kwargs, "local_files_only": True}))
+        for part in (transformers.AutoProcessor, transformers.ParakeetForTDT):
+            self.assertEqual([c.args[0] for c in part.from_pretrained.call_args_list], ["/cache/fixed", "nvidia/parakeet-tdt-0.6b-v3"])
 
 
 class _Events:

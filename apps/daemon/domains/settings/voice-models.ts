@@ -131,12 +131,17 @@ export function isInstalled(cacheRoot: string, source: HfSource): { installed: b
   if (!existsSync(dir) || incomplete || existsSync(join(dir, UNFINISHED))) return { installed: false, bytes };
   let ref: string;
   try {
-    ref = readFileSync(join(dir, "refs", "main"), "utf8").trim();
+    ref = source.revision ?? readFileSync(join(dir, "refs", "main"), "utf8").trim();
   } catch {
     return { installed: false, bytes };
   }
   if (!/^[0-9a-f]{7,64}$/.test(ref)) return { installed: false, bytes };
   return { installed: snapshotComplete(listFiles(join(dir, "snapshots", ref)), source), bytes };
+}
+
+function hasOtherVersion(dir: string, source: HfSource): boolean {
+  const snapshots = join(dir, "snapshots");
+  return source.revision !== undefined && existsSync(snapshots) && readdirSync(snapshots).some((v) => v !== source.revision);
 }
 
 export interface VoiceLibraryDeps {
@@ -326,6 +331,7 @@ export class VoiceModelLibrary {
   private async fetchModel(downloader: VoiceModelDownloader, source: HfSource, signal: AbortSignal): Promise<void> {
     const dir = repoDir(hfCacheRoot(this.deps.env), source.repo);
     const unfinished = join(dir, UNFINISHED);
+    if (hasOtherVersion(dir, source)) rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     writeFileSync(unfinished, "");
     try {
@@ -378,10 +384,10 @@ export function downloadEnv(env: Record<string, string | undefined>): Record<str
 
 export const HF_HUB_REQUIREMENT = "huggingface_hub==2.6.0";
 
-const SNAPSHOT_PY = "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1], allow_patterns=sys.argv[2:] or None)\n";
+const SNAPSHOT_PY = "import sys\nfrom huggingface_hub import snapshot_download\nrepo, _, revision = sys.argv[1].partition('@')\nsnapshot_download(repo, revision=revision or None, allow_patterns=sys.argv[2:] or None)\n";
 
 export function downloadArgv(source: HfSource, uv = "uv"): string[] {
-  return [uv, "run", "--no-project", "--no-config", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c", SNAPSHOT_PY, source.repo, ...(source.include ?? [])];
+  return [uv, "run", "--no-project", "--no-config", "--quiet", "--with", HF_HUB_REQUIREMENT, "python", "-I", "-c", SNAPSHOT_PY, source.revision === undefined ? source.repo : `${source.repo}@${source.revision}`, ...(source.include ?? [])];
 }
 
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;

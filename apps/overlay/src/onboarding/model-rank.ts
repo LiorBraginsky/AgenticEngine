@@ -40,13 +40,6 @@ export function offered(ranked: readonly VoiceModel[], languages: readonly Voice
   return ranked.filter((m) => m.id === current || !isForOthers(m, languages));
 }
 
-export function suggestions(ranked: readonly VoiceModel[], current: string, n = 3): VoiceModel[] {
-  const top = ranked.slice(0, n);
-  const used = ranked.find((m) => m.id === current);
-  if (used !== undefined && !top.includes(used)) top[top.length - 1] = used;
-  return top;
-}
-
 export function betterListening(models: readonly VoiceModel[], languages: readonly VoiceLanguage[], current: string): VoiceModel | undefined {
   const best = rankFor(models, "stt", languages)[0];
   if (best === undefined || best.id === current) return undefined;

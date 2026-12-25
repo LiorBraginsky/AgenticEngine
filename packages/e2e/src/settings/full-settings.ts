@@ -9,6 +9,7 @@ interface Names {
   house: string;
   ears: string;
   voices: { en: string; uk: string };
+  unused: string;
 }
 
 const CONNECTORS: ConnectorView[] = [
@@ -74,8 +75,9 @@ function namesFrom({ providers, voiceModels }: SettingsView["catalog"]): Names {
   const ears = voiceModels.find((m) => m.stage === "stt" && m.isDefault);
   const speaks = (lang: VoiceLanguage): string | undefined => voiceModels.find((m) => m.stage === "tts" && m.sizeMb > 0 && m.languages.includes(lang))?.id;
   const [en, uk] = [speaks("en"), speaks("uk")];
-  if (!paid || !local || !ears || en === undefined || uk === undefined) throw new Error("the catalogue has no model for the full settings");
-  return { paid, local, house: `${local.vendor}:house-model@studio`, ears: ears.id, voices: { en, uk } };
+  const unused = voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault);
+  if (!unused || !paid || !local || !ears || en === undefined || uk === undefined) throw new Error("the catalogue has no model for the full settings");
+  return { paid, local, house: `${local.vendor}:house-model@studio`, ears: ears.id, voices: { en, uk }, unused: unused.id };
 }
 
 async function fillIn(e: Engine): Promise<Names> {
@@ -113,7 +115,7 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       "/settings/rules": { rules: ["Always include prices.", "Answer in two sentences unless I ask for more."], unused: 0, notices: [] },
       "/settings/turns": turns(names),
       "/settings/usage": usage(names),
-      "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 } } },
+      "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 }, [names.unused]: { state: "installed", bytes: 90_000_000 } } },
       "/settings/engine-models": { ...own, canDownload: true, usedBytes: local?.bytes ?? 0, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
       "/settings/local-models": { reachable: true, models: ["house-mini"] },
       "/tasks": { mode: "manual", tasks: [] },

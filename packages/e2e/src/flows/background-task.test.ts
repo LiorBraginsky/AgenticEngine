@@ -9,7 +9,7 @@ import { McpServer } from "../safety-net/mcp-server.js";
 import { ScriptedModel, type ModelReply, type SeenRequest } from "../safety-net/scripted-model.js";
 
 const REPORT = "Bear is cheaper. https://bear.example/";
-const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read"];
+const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read", "task_find"];
 
 const isTask = (req: SeenRequest): boolean => req.messages[0]!.content.startsWith("You are doing one background task");
 
@@ -33,6 +33,7 @@ async function brain(req: SeenRequest): Promise<ModelReply> {
   if (asked.includes("notebook") && lookUp) steps.push({ toolCalls: [{ name: lookUp.name, arguments: { topic: "apps" } }] });
   if (asked.includes("background")) steps.push({ toolCalls: [{ name: "task_start", arguments: { title: asked, brief: asked.startsWith("Tell") ? "Send a message to Dana." : asked.startsWith("Write") ? "Write into Engine's folder." : "Compare two note apps and save a report." } }] });
   if (asked.includes("result")) steps.push({ toolCalls: [{ name: "task_read", arguments: { task: "Compare in the background" } }] });
+  if (asked.includes("Where is")) steps.push({ toolCalls: [{ name: "task_find", arguments: { query: "report" } }] });
   return steps[done] ?? { text: last.role === "tool" ? `Tool said: ${last.content}` : "ok" };
 }
 
@@ -110,6 +111,7 @@ test("a task asked for in the conversation saves its file after the person's yes
 
   expect(await say("What is the result?")).toContain("Bear is cheaper.");
   expect(requestOfTurn(model.requests, "What is the result?").messages[0]!.content).not.toContain("Open background tasks");
+  expect(await say("Where is the file?")).toContain(JSON.stringify([file]));
 }, 60_000);
 
 test("a task's model sees only the brief and the task's own tools", () => {

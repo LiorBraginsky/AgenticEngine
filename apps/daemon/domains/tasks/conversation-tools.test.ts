@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agentic/contracts";
@@ -9,7 +9,7 @@ import type { EngineToolTurn } from "../providers/index.js";
 import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
-import { readStepText } from "./texts.js";
+import { readStepText, writeStepText } from "./texts.js";
 
 const noConnectors: TasksDeps["connectors"] = {
   list: () => Promise.resolve([]),
@@ -91,6 +91,17 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+interface Found {
+  task: string;
+  title: string;
+  state: string;
+  started: string;
+  ended?: string;
+  files?: string[];
+  files_no_longer_there?: string[];
+  waits_for?: Record<string, string>;
+  result_begins?: string;
+}
 interface Answer {
   ok: boolean;
   task?: string;
@@ -100,7 +111,19 @@ interface Answer {
   note?: string;
   error?: string;
   recent?: { task: string; title: string; state: string }[];
-  tasks?: { task: string; title: string; state: string; started: string }[];
+  tasks?: Found[];
+  found?: number;
+  more?: number;
+  next_skip?: number;
+  why?: string;
+  files?: string[];
+  waits_for?: Record<string, string>;
+  steps?: { n: number; asked?: string; did?: string; with?: string; got?: string; said?: string; denied?: string; state?: string; full_length?: number }[];
+  step?: Record<string, unknown>;
+  others_with_this_title?: string[];
+  earlier_steps?: number;
+  later_steps?: number;
+  files_no_longer_there?: string[];
 }
 
 const own = (said = ""): EngineToolTurn => ({ model: client(true), untrustedSeen: false, onlyOwnWords: true, said, used: new Set(), threadId: "th" });
@@ -253,7 +276,7 @@ test("task_read gives the result as outside text and says when it is only the be
   const read = await use("task_read", { task: "Compare apps" });
   expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
   expect(read.note).toContain("Only the beginning");
-  expect(["task_start", "task_message", "task_stop", "task_read", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+  expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
 });
 
 test("an unknown task gets the list of recent ones", async () => {
@@ -388,4 +411,154 @@ test("when a title fits several tasks nothing is changed and each is named with 
   expect(await use("task_stop", { task: "Check mail" })).toMatchObject({ ok: true, task: short[1]! });
   expect((await use("task_stop", { task: "Check mail" })).error).toContain("not running: stopped");
   expect((await use("task_message", { task: "Check mail", text: "go on" })).tasks).toHaveLength(2);
+});
+
+const home = (): string => realpathSync(join(dir, "home"));
+const tool = (id: string, name: string, input: unknown, output: string): void => void store.addStep(id, { kind: "tool", status: "done", name, callId: "c", input: JSON.stringify(input), output: writeStepText({ text: output }) }, 1);
+const madeTask = (title: string, brief: string, result: string, work: (id: string) => void = () => {}): string => {
+  const { id } = store.create({ threadId: "th", title }, { text: brief }, 1);
+  work(id);
+  db.query("UPDATE tasks SET status = 'done', result = ?, ended_at = 2, updated_at = ? WHERE id = ?").run(result, ++clock, id);
+  return id;
+};
+let clock = 10;
+
+test("a file is found in the task that wrote it, not only in the task the title points to", async () => {
+  const recipe = madeTask("Рецепт ванільного пломбіру", "Знайди рецепт і коротко запиши.", "Рецепт готовий.", (id) => {
+    writeFileSync(join(home(), "plombir_vanilnyi.md"), "x");
+    tool(id, "write_file", { path: "~/plombir_vanilnyi.md", content: "x" }, `Saved ${join(home(), "plombir_vanilnyi.md")}`);
+  });
+  madeTask("Історія пломбіру", "Розкажи історію.", "# Коротка історія пломбіру\nФайлів я не зберігав.");
+  const found = await use("task_find", { query: "ПЛОМБІР файл md" });
+  expect(found).toMatchObject({ ok: true, untrusted: true, found: 2 });
+  expect(found.tasks!.find((t) => t.task === recipe.slice(0, 8))!.files).toStrictEqual([join(home(), "plombir_vanilnyi.md")]);
+  expect((await use("task_find", { query: "vanilnyi" })).tasks!.map((t) => t.title)).toStrictEqual(["Рецепт ванільного пломбіру"]);
+  expect((await use("task_read", { task: recipe })).files).toStrictEqual([join(home(), "plombir_vanilnyi.md")]);
+});
+
+test("old and stopped tasks are listed by pages, and one state can be asked for", async () => {
+  for (let i = 0; i < 17; i++) madeTask(`Old ${i}`, "x", "y");
+  const stopped = await begin("Dropped");
+  await use("task_stop", { task: stopped });
+  const first = await use("task_find", {});
+  expect([first.found, first.tasks!.length, first.more, first.next_skip, first.tasks![0]!.title]).toStrictEqual([18, 10, 8, 10, "Dropped"]);
+  const next = await use("task_find", { query: null, state: "", skip: "15" });
+  expect([next.tasks!.map((t) => t.title), next.more]).toStrictEqual([["Old 2", "Old 1", "Old 0"], undefined]);
+  expect((await use("task_find", { state: "stopped" })).tasks!.map((t) => t.title)).toStrictEqual(["Dropped"]);
+  expect((await use("task_find", { state: "lost" })).ok).toBe(false);
+});
+
+test("words that match nothing still show the newest tasks, so the model does not say there are none", async () => {
+  madeTask("Weather", "x", "Sunny.");
+  const found = await use("task_find", { query: "zebra" });
+  expect([found.ok, found.found, found.tasks!.map((t) => t.title)]).toStrictEqual([true, 0, ["Weather"]]);
+  expect(found.note).toContain("Nothing has these words");
+});
+
+test("before the first task the search says there are none", async () => {
+  expect(await use("task_find", { query: "zebra" })).toStrictEqual({ ok: true, untrusted: true, found: 0, tasks: [] });
+});
+
+test("task_read shows the steps with their errors, and the rest of a long task and of a long result", async () => {
+  const id = madeTask("Long", "Do it.", `${"a".repeat(8000)}the end`, (task) => {
+    tool(task, "read_page", { url: "https://a.example/" }, "The page could not be opened.");
+    for (let i = 0; i < 30; i++) tool(task, "read_file", { path: `~/f${i}` }, "text");
+  });
+  const read = await use("task_read", { task: id });
+  expect([read.steps!.length, read.earlier_steps, read.later_steps]).toStrictEqual([15, 17, undefined]);
+  const early = await use("task_read", { task: id, from_step: 1 });
+  expect(early.steps!.slice(0, 2)).toStrictEqual([
+    { n: 1, asked: "Do it." },
+    { n: 2, did: "read_page", with: "https://a.example/", got: "The page could not be opened." },
+  ]);
+  expect([early.later_steps, early.note]).toStrictEqual([17, expect.stringContaining("Go on with from_character 8000")]);
+  const rest = await use("task_read", { task: id, from_character: "8000" });
+  expect([rest.result, rest.note]).toStrictEqual(["the end", undefined]);
+  expect((await use("task_read", { task: id, from_step: 100 })).steps!.map((x) => x.n)).toStrictEqual([32]);
+});
+
+test("a waiting task says which permission it needs and that only a button gives it", async () => {
+  await begin("T", { ...own(), untrustedSeen: true });
+  const expected = { permission: "to start", answer: "only the user can answer, with a button on the task's card" };
+  expect((await use("task_read", { task: "T" })).waits_for).toStrictEqual(expected);
+  expect((await use("task_find", { state: "waiting" })).tasks![0]!.waits_for).toStrictEqual(expected);
+});
+
+test("a task older than hundreds of others can still be read by the id the search gave", async () => {
+  const oldest = madeTask("Oldest", "x", "Here it is.");
+  const others = store.db.prepare("INSERT INTO tasks (id, thread_id, title, status, created_at, updated_at) VALUES (?, 'th', 'Other', 'done', 2, 1000000)");
+  for (let i = 0; i < 600; i++) others.run(crypto.randomUUID());
+  const { task } = (await use("task_find", { query: "oldest" })).tasks![0]!;
+  expect([task, (await use("task_read", { task })).result, (await use("task_read", { task: "OLDEST" })).ok]).toStrictEqual([oldest.slice(0, 8), "Here it is.", true]);
+});
+
+test("words found only in another state are shown from there", async () => {
+  const zebra = madeTask("Zebra report", "x", "y");
+  db.query("UPDATE tasks SET status = 'stopped' WHERE id = ?").run(zebra);
+  madeTask("Weather", "x", "Sunny.");
+  for (const state of ["done", "failed"]) {
+    const found = await use("task_find", { query: "zebra", state });
+    expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Zebra report"], expect.stringContaining("other states have them")]);
+  }
+});
+
+test("the best match comes first and the rest by pages", async () => {
+  madeTask("Zebra and giraffe", "x", "y");
+  for (let i = 0; i < 11; i++) madeTask(`Zebra ${i}`, "x", "y");
+  const first = await use("task_find", { query: "zebra giraffe" });
+  expect([first.tasks![0]!.title, first.found, first.next_skip]).toStrictEqual(["Zebra and giraffe", 12, 10]);
+  expect((await use("task_find", { query: "zebra giraffe", skip: 10 })).tasks!.map((t) => t.title)).toStrictEqual(["Zebra 1", "Zebra 0"]);
+});
+
+test("task_read by a shared title names the others", async () => {
+  const older = madeTask("Dup", "x", "old");
+  madeTask("Dup", "x", "new");
+  const read = await use("task_read", { task: "dup" });
+  expect([read.result, read.others_with_this_title]).toStrictEqual(["new", [older.slice(0, 8)]]);
+});
+
+test("a number that is not one is named, and the task is not called missing", async () => {
+  const id = madeTask("T", "x", "y");
+  const reply = await use("task_read", { task: id, from_step: -1 });
+  expect([reply.ok, reply.error]).toStrictEqual([false, expect.stringContaining("from_step")]);
+});
+
+test("one step can be read in full, and an answer that a later message replaced is still found", async () => {
+  const id = madeTask("T", "x", "y", (task) => {
+    tool(task, "run_command", { argv: ["make"] }, `${"log ".repeat(200)}the real error`);
+    store.addStep(task, { kind: "model", status: "done", output: "The first answer names a giraffe." }, 1);
+  });
+  db.query("UPDATE tasks SET status = 'failed', result = NULL WHERE id = ?").run(id);
+  expect((await use("task_read", { task: id })).steps![1]!.full_length).toBe(814);
+  const { step } = await use("task_read", { task: id, from_step: 2, from_character: 0 });
+  expect(step).toMatchObject({ n: 2, did: "run_command", got: expect.stringContaining("the real error") });
+  expect((await use("task_find", { query: "giraffe" })).tasks!.map((t) => t.task)).toStrictEqual([id.slice(0, 8)]);
+});
+
+test("a file that is gone is not given as a file that is there", async () => {
+  const path = join(home(), "gone.md");
+  const id = madeTask("T", "x", "y", (task) => tool(task, "write_file", { path, content: "x" }, `Saved ${path}`));
+  const read = await use("task_read", { task: id });
+  expect([read.files, read.files_no_longer_there]).toStrictEqual([undefined, [path]]);
+});
+
+test("words are found whatever way their letters are stored", async () => {
+  madeTask("йогурт".normalize("NFD"), "x", "y");
+  madeTask("रिपोर्ट", "x", "y");
+  madeTask("र ट", "x", "y");
+  expect((await use("task_find", { query: "йогурт".normalize("NFC") })).found).toBe(1);
+  expect((await use("task_read", { task: "йогурт".normalize("NFC") })).ok).toBe(true);
+  expect((await use("task_find", { query: "रिपोर्ट" })).found).toBe(1);
+});
+
+test("hidden characters in a title and a result are made visible", async () => {
+  const id = madeTask("T\u202Eitle", "x", "y\u{E0041}z");
+  const read = await use("task_read", { task: id });
+  expect(JSON.stringify([read, await use("task_find", {})])).not.toMatch(/[\u202E\u{E0041}]/u);
+});
+
+test("a state with no tasks says so and shows the others", async () => {
+  madeTask("Weather", "x", "Sunny.");
+  const found = await use("task_find", { state: "failed" });
+  expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });

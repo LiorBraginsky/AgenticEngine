@@ -536,3 +536,25 @@ test("dropQuestions closes an armed fact Forget unsent", async () => {
   expect(c.asking()).toBe(false);
   expect(d.posts).toEqual([]);
 });
+
+test("Facts: an edit that Engine refuses keeps the list and the typed text, says so in the row, and can be saved again", async () => {
+  const d = daemon();
+  const { els } = make(d);
+  section(els, "facts").click();
+  await settle();
+  const row = els.facts.querySelector<HTMLElement>('[data-fact-id="F1"]')!;
+  row.querySelector<HTMLButtonElement>(".act-edit")!.click();
+  const ta = row.querySelector("textarea")!;
+  ta.value = "Prefers green tea";
+  d.postStatus = 413;
+  row.querySelector<HTMLButtonElement>(".act-save")!.click();
+  await settle();
+  expect(els.facts.querySelectorAll(".fact-row")).toHaveLength(2);
+  expect(row.isConnected).toBe(true);
+  expect(ta.value).toBe("Prefers green tea");
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("Engine did not save this. Change the text and try again.");
+  d.postStatus = undefined;
+  row.querySelector<HTMLButtonElement>(".act-save")!.click();
+  await settle();
+  expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.firstChild?.textContent)).toEqual(["Prefers green tea", "Lives in Kyiv"]);
+});

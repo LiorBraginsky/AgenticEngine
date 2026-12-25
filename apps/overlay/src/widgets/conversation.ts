@@ -1,4 +1,5 @@
 import { closeButton } from "./card-chrome.js";
+import { freeText } from "../ui/ds.js";
 import { actionSummary, type FeedAction } from "../conversation/action-line.js";
 
 export type TurnRole = "user" | "engine";
@@ -42,7 +43,7 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
     el.className = `turn turn-${turn.role}`;
     if (i < lastUser) el.classList.add("turn-past");
     el.textContent = turn.text;
-    list.appendChild(el);
+    list.appendChild(freeText(el));
     if (turn.role === "engine" && turn.actions !== undefined && turn.actions.length > 0) {
       const line = document.createElement("div");
       line.className = "turn-acts";

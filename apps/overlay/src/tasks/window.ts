@@ -124,7 +124,7 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
 
   function paintList(): void {
     const tasks = reply?.tasks ?? [];
-    const list = renderTaskList({ tasks, now: now(), folded, onOpen: (t) => onOpen?.(t.id) });
+    const list = reply === undefined && !off ? null : renderTaskList({ tasks, now: now(), folded, onOpen: (t) => onOpen?.(t.id) });
     const left = tasks.filter((t) => isActive(t) && notStopped.includes(t.id)).length;
     const note = !reached ? NOT_REACHED : left > 0 ? `Couldn’t stop ${tasksCount(left)}. Try again.` : undefined;
     const body = el("div", undefined, [note === undefined ? null : el("p", "tk-said", [note]), list]);

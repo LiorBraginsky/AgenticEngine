@@ -10,6 +10,7 @@ import type {
   ProviderSessionState,
   SessionMessage,
 } from "./provider.js";
+import { inTurns } from "./in-turns.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -361,8 +362,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const convo: ModelMessage[] = [...conversation, userMessage].map((m) => ({ role: m.role, content: m.content }));
-      if (spoken) convo[convo.length - 1] = { role: "user", content: withSpokenOutcome(userMessage.content, spoken) };
+      const convo = inTurns([...conversation, spoken ? { ...userMessage, content: withSpokenOutcome(userMessage.content, spoken) } : userMessage]);
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");

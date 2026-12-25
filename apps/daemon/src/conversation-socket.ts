@@ -95,11 +95,14 @@ export function createSocketHandlers(deps: SocketDeps) {
       let hydratedCount = 0;
       if (inbound.type === "session_start") {
         let begin: Awaited<ReturnType<ThreadLifecycle["beginTurn"]>>;
+        const begun = deps.conversationTurn();
         try {
           begin = await lifecycle.beginTurn(inbound);
         } catch (err) {
           endTurnWithError(ws, "turn start", err, inbound.client_session_id, undefined);
           return;
+        } finally {
+          begun();
         }
         turnThreadId = begin.threadId;
         ws.data.activeThreadId = turnThreadId;

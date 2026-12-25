@@ -1,5 +1,6 @@
 import { startProcessGroup, type Sandbox, type SandboxOptions } from "@agentic/kernel";
 import type { TasksDeps } from "./feature.js";
+import { noTalk } from "./tool-fixtures.js";
 
 export interface Ran {
   argv: readonly string[];
@@ -37,4 +38,5 @@ export const unused = {
   serverLabel: () => undefined,
   saveMode: () => false,
   toolSupport: () => Promise.resolve("no"),
+  says: noTalk,
 } satisfies Partial<TasksDeps>;

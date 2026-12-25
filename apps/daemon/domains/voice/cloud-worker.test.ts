@@ -30,7 +30,7 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
   };
   const worker = new CloudVoiceWorker(local, cloud, () => CFG, () => clock);
   worker.onEvent((e) => events.push(e));
-  return { worker, cloud, log, events, later: (ms: number) => (clock += ms) };
+  return { worker, local, cloud, log, events, later: (ms: number) => (clock += ms) };
 }
 
 describe("hearing", () => {

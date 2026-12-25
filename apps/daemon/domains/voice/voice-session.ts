@@ -13,7 +13,7 @@ import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang,
 import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
-import { speakerFor, voiceOf, type Talk } from "./leading-voice.js";
+import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { TurnGate } from "./continuation.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -268,7 +268,9 @@ export class VoiceSession {
     this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
     this.added = settings.added ?? [];
     const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}), ...(settings.speakers ? { speakers: settings.speakers } : {}) };
+    const expected = this.replyLang !== "auto" ? this.replyLang : this.deps.expectedLang?.();
     this.ttsByLang = settings.tts;
+    if (expected !== undefined) cfg.speakFirst = voicesAhead(expected, this.talk, worker);
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
     } catch (err) {
@@ -292,6 +294,8 @@ export class VoiceSession {
           this.endTurnId = undefined;
           this.silence.talked();
           this.sessionLang = t.lang;
+          for (const lang of voicesAhead(this.spokenLang ?? t.lang, this.talk, worker)) worker.warm?.(lang);
+          this.deps.onHeardLang?.(t.lang);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);

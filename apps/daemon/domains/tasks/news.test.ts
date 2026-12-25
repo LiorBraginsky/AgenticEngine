@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { TaskAsk } from "@agentic/contracts";
 import { openDb, type Database } from "@agentic/kernel";
 import type { ModelClient, ModelRequest } from "../models/index.js";
 import { LocalSlot } from "./local-slot.js";
@@ -17,7 +16,6 @@ let said: string[];
 let cards: { title: string; words: string }[];
 let requests: ModelRequest[];
 let answer: (n: number, signal: AbortSignal | undefined) => Promise<string> | string;
-let asks: Map<string, TaskAsk>;
 let open: TaskNews[];
 
 const client: ModelClient = {
@@ -44,9 +42,8 @@ function news(over: Partial<NewsDeps> = {}): TaskNews {
     },
     model: () => client,
     rules: () => "",
-    ask: (task) => asks.get(task.id),
     failure: (task) => (task.reason === null ? undefined : `failed: ${task.reason}`),
-    fixedLine: (task) => `“${task.title}” is ${task.status}.`,
+    stateLine: (task, titleChars) => `“${task.title.slice(0, titleChars)}” is ${task.status}.`,
     ended: (task, words) => cards.push({ title: task.title, words }),
     now: () => clock,
     ...over,
@@ -64,7 +61,6 @@ beforeEach(() => {
   said = [];
   cards = [];
   requests = [];
-  asks = new Map();
   open = [];
   answer = () => "Bear is the cheapest.";
 });
@@ -170,10 +166,10 @@ test.each<[string, () => Partial<NewsDeps>, () => string]>([
 ])("the fixed line is said when %s", async (_why, over, reply) => {
   answer = reply;
   const n = news(over());
-  add("Compare apps", "done");
+  add("Compare apps", "done", { result: "# Report\n\nBear costs $30.\nMore." });
   n.poke();
   await until("the message", () => said.length === 1);
-  expect(said).toStrictEqual(["“Compare apps” is done."]);
+  expect(said).toStrictEqual(["“Compare apps” is done. Bear costs $30."]);
   expect(cards).toHaveLength(1);
 });
 
@@ -206,15 +202,44 @@ test("the message waits for the end of a running turn, also of one that began du
   await until("the message", () => said.length === 1);
 });
 
-test("a waiting task is told by the kind of its question, without a path, and gets no card of an ended task", async () => {
+test("a waiting task is not told of: its question is asked on its card", async () => {
   const n = news();
-  asks.set(add("Save it", "waiting"), { kind: "file", path: "/Users/dana/secret.md", exists: false, cloud: false, content: { text: "x", truncated: false } });
-  asks.set(add("New one", "waiting"), { kind: "start", starts: "task", text: "x", folder: null });
+  add("Save it", "waiting");
+  n.poke();
+  await n.stop();
+  expect([requests.length, said.length, cards.length]).toStrictEqual([0, 0, 0]);
+});
+
+test("without the model's words every ended task is still named, and the ones that do not fit are counted", async () => {
+  const n = news({ model: () => undefined });
+  const titles = Array.from({ length: 6 }, (_, i) => `${i} ${"long title ".repeat(10)}`);
+  for (const title of titles) add(title, "done", { result: "x".repeat(300) });
   n.poke();
   await until("the message", () => said.length === 1);
-  expect(sent().tasks).toStrictEqual([{ title: "Save it", state: "waiting", needs: "permission to use a file" }]);
-  expect(JSON.stringify(requests)).not.toContain("secret.md");
-  expect(cards).toStrictEqual([]);
+  expect(said[0]!.match(/“\d/g)).toStrictEqual(["“5", "“4", "“3", "“2"]);
+  expect(said[0]).toEndWith("And 2 more.");
+  expect(said[0]!.length).toBeLessThanOrEqual(400);
+});
+
+test("the card comes also when the conversation could not be written", async () => {
+  const failing = { recent: () => [], say: () => { throw new Error("database is locked"); }, lastSaidAt: () => 0 };
+  const n = news({ says: failing });
+  add("Compare apps", "done");
+  n.poke();
+  await until("the card", () => cards.length === 1);
+});
+
+test("a task that goes on meanwhile is not told as ended", async () => {
+  const n = news();
+  add("A", "done");
+  const b = add("B", "done");
+  answer = (count) => {
+    db.query("UPDATE tasks SET status = 'working', ended_at = NULL WHERE id = ?").run(b);
+    return count === 1 ? "Both are ready." : "A is ready.";
+  };
+  n.poke();
+  await until("the message", () => said.length === 1);
+  expect(said).toStrictEqual(["A is ready."]);
 });
 
 test("words are one line without invisible marks, and not longer than the card holds", async () => {

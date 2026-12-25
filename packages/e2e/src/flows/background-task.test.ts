@@ -14,7 +14,7 @@ const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read", "tas
 
 const isTask = (req: SeenRequest): boolean => req.messages[0]!.content.startsWith("You are doing one background task");
 
-const isNews = (req: SeenRequest): boolean => req.messages[0]!.content.includes("Background tasks that the user gave you have changed");
+const isNews = (req: SeenRequest): boolean => req.messages[0]!.content.includes("Background tasks that the user gave you have ended");
 
 let taskModel: Promise<void> | undefined;
 let newsModel: Promise<void> | undefined;

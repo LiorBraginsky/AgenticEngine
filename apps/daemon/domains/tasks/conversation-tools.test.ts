@@ -34,11 +34,14 @@ let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
 let rules: string[];
+let plan: ModelClient["taskPlan"];
+let consent: string | undefined;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
   ref: { provider: "fake", model: "m" },
   capabilities: { tools, streaming: true, promptCaching: false },
+  ...(plan === undefined ? {} : { taskPlan: plan }),
   async *stream(request, signal) {
     requests.push(structuredClone(request));
     if (answer === undefined) await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
@@ -59,6 +62,8 @@ beforeEach(() => {
   actions = [];
   models = [];
   rules = [];
+  plan = undefined;
+  consent = undefined;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -73,7 +78,7 @@ beforeEach(() => {
     },
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
-    planConsent: () => undefined,
+    planConsent: () => consent,
     savePlanConsent: () => false,
     saveMode: () => true,
     connectors: noConnectors,
@@ -361,7 +366,6 @@ test("the person can stop, continue with another AI and write to a task", async 
 });
 
 test("a title with sentence marks still leaves one sentence for the notice", async () => {
-  answer = () => "ready";
   answer = (request) => (request.tools === undefined ? "" : "ready");
   await ended(await begin("Ask Dr. Smith? Then buy v1.2!"));
   await toldOf(1);
@@ -578,4 +582,31 @@ test("a state with no tasks says so and shows the others", async () => {
   madeTask("Weather", "x", "Sunny.");
   const found = await use("task_find", { state: "failed" });
   expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
+});
+
+const endBefore = (): void => {
+  const { id } = store.create({ threadId: "th", title: "Compare apps" }, { text: "work" }, Date.now());
+  saidAt = Date.now() - 1;
+  db.query("UPDATE tasks SET status = 'done', result = 'Bear is cheaper.', ended_at = ? WHERE id = ?").run(Date.now(), id);
+};
+
+test("a task that ended just before Engine quit is told of at the next start", async () => {
+  answer = () => "Bear came out cheaper.";
+  endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect(said).toStrictEqual(["Bear came out cheaper."]);
+});
+
+test.each([
+  ["is not used before the person allowed it", undefined, 0, "“Compare apps” is ready. Bear is cheaper."],
+  ["is used once the person allowed it", "me", 1, "Bear came out cheaper."],
+])("to tell of a task, the person's plan %s", async (_what, allowed, calls, words) => {
+  answer = () => "Bear came out cheaper.";
+  plan = { name: "Plan", signInId: () => "me" };
+  consent = allowed;
+  endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([calls, [words]]);
 });

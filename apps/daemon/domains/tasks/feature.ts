@@ -29,7 +29,7 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { lineOf, listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { cut, listRoute, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -104,11 +104,8 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const commands = { store, home, work, servers, mode, bypass, toolFolders };
   const offer = (task: Task, text: string): void =>
     background(deps.proactivity().offer({ trigger: { kind: "task", id: task.id, label: "Background tasks", muteKey: "all" }, text, action: { kind: "open_task", taskId: task.id, ...(task.status === "waiting" ? { asks: true as const } : {}) } }), "tasks");
-  const news = (task: Task): string => `“${inOneSentence(task.title)}” ${NEWS[task.status]}`;
-  const tell = (task: Task): void => {
-    if (task.status === "waiting") offer(task, news(task));
-    teller.poke();
-  };
+  const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${NEWS[task.status]}`;
+  const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
   const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
@@ -154,9 +151,8 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       return planState(client, deps.planConsent()) === "free" ? client : undefined;
     },
     rules: () => renderRules(deps.rules),
-    ask: (task) => row(task.id).card?.ask,
     failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
-    fixedLine: (task) => [`${news(task)}.`, lineOf(task.result?.replace(/^\s*#+\s.*$/gm, "") ?? null) ?? ""].join(" ").trim(),
+    stateLine: (task, titleChars) => `${stateLine(task, titleChars)}.`,
     ended: offer,
     now,
   });

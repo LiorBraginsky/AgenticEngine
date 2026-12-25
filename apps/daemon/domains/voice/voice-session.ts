@@ -15,10 +15,7 @@ import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
 
-export interface VoiceSettings {
-  stt: string;
-  tts: Readonly<Partial<Record<SpokenLang, string>>>;
-  added?: readonly SpokenLang[];
+export interface VoiceSettings extends LoadConfig {
   replyLang: ReplyLang;
 }
 
@@ -295,7 +292,7 @@ export class VoiceSession {
     });
     this.sendState("loading", settings.stt);
     this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added };
+    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.speakers ? { speakers: settings.speakers } : {}) };
     this.ttsByLang = settings.tts;
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);

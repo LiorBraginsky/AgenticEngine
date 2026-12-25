@@ -11,6 +11,7 @@ import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHu
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
+import { createScreen, type Screen } from "../domains/screen/index.js";
 import { homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -153,6 +154,11 @@ export function startDaemon(
     proactivity,
     openSandbox: () => openSandbox({ dataDir, enginePort: boundPort }),
   });
+  const screen: Screen | undefined = createScreen({
+    helper: env["AGENTIC_SCREEN_HELPER"],
+    appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
+    spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
+  });
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
@@ -160,6 +166,7 @@ export function startDaemon(
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
     ...(tasks ? [tasks.tools] : []),
+    ...(screen ? [screen.tools] : []),
     ritualTools,
     ruleTool,
   ];
@@ -172,6 +179,7 @@ export function startDaemon(
     returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
+    finishReply: (text, turn) => enginePlanes().reduce((t, p) => p.finishReply?.(t, turn) ?? t, text),
   };
   const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
@@ -252,6 +260,7 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    ...(screen ? { cues: screen.cues } : {}),
     settings: () => {
       const v = settingsStore.get().voice;
       return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage };
@@ -376,6 +385,7 @@ export function startDaemon(
     external?.stop();
     speakFirst.stop();
     voiceHub.stop();
+    screen?.stop();
     modelServer.stop();
     replyTap.clear();
     await Promise.all([connectorManager.closeAll(), rawStop(closeActiveConnections)]);

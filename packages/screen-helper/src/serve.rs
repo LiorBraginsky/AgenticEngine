@@ -1,0 +1,133 @@
+use std::io::{stdin, stdout, BufRead, Write};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::thread;
+
+use objc2::rc::autoreleasepool;
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+
+use crate::eyes::{look, Place, Sight};
+use crate::frames::Frames;
+use crate::wire::{Answer, Ask, Problem};
+
+const FOLLOW_EVERY_S: f64 = 0.06;
+
+struct Helper {
+    ignored: Vec<i32>,
+    frames: Frames,
+    sight: Option<Sight>,
+    framed: Vec<Vec<usize>>,
+}
+
+impl Helper {
+    fn answer(&mut self, ask: Ask) -> Answer {
+        match ask {
+            Ask::Look { id } => {
+                self.clear();
+                self.sight = None;
+                match look(id, &self.ignored) {
+                    Ok(seen) => {
+                        self.sight = Some(seen.sight);
+                        Answer::Seen { id, ok: true, window: seen.window, nodes: seen.nodes, partial: seen.partial, blind: seen.blind }
+                    }
+                    Err(problem) => Answer::failed(id, problem),
+                }
+            }
+            Ask::Frame { id, look, blocks } => {
+                if !self.sight.as_ref().is_some_and(|s| s.look == look && s.knows(&blocks)) {
+                    return Answer::failed(id, Problem::Stale);
+                }
+                self.framed = blocks;
+                Answer::done(id, self.follow())
+            }
+            Ask::Clear { id } => {
+                self.clear();
+                Answer::done(id, 0)
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.framed.clear();
+        self.frames.hide();
+    }
+
+    fn follow(&mut self) -> usize {
+        let Some(sight) = self.sight.as_ref().filter(|_| !self.framed.is_empty()) else { return 0 };
+        match sight.place(&self.framed, &self.ignored) {
+            Place::At(rects) => {
+                self.frames.show(&rects);
+                rects.len()
+            }
+            Place::Covered => {
+                self.frames.hide();
+                0
+            }
+            Place::Gone => {
+                self.clear();
+                0
+            }
+        }
+    }
+}
+
+pub fn run() {
+    let mtm = MainThreadMarker::new().expect("main runs on the main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    app.finishLaunching();
+
+    let lines = read_lines();
+    let ignored = std::env::args().skip(1).filter_map(|a| a.parse().ok()).chain([std::process::id() as i32]).collect();
+    let mut helper = Helper { ignored, frames: Frames::new(mtm), sight: None, framed: Vec::new() };
+    loop {
+        let line = if helper.framed.is_empty() { lines.recv().map_err(|_| TryRecvError::Disconnected) } else { lines.try_recv() };
+        let go_on = autoreleasepool(|_| {
+            match line {
+                Ok(line) => write(&serde_json::from_str(&line).map_or_else(|_| Answer::failed(0, Problem::BadRequest), |ask| helper.answer(ask))),
+                Err(TryRecvError::Disconnected) => return false,
+                Err(TryRecvError::Empty) => {
+                    helper.follow();
+                }
+            }
+            draw(&app);
+            true
+        });
+        if !go_on {
+            return;
+        }
+    }
+}
+
+fn draw(app: &NSApplication) {
+    let until = NSDate::dateWithTimeIntervalSinceNow(FOLLOW_EVERY_S);
+    while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&until), unsafe { NSDefaultRunLoopMode }, true) {
+        app.sendEvent(&event);
+    }
+}
+
+fn read_lines() -> Receiver<String> {
+    let (send, lines) = channel();
+    thread::spawn(move || {
+        for line in stdin().lock().lines() {
+            match line {
+                Ok(line) if line.trim().is_empty() => {}
+                Ok(line) => {
+                    if send.send(line).is_err() {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    lines
+}
+
+fn write(answer: &Answer) {
+    let mut out = stdout().lock();
+    if let Ok(line) = serde_json::to_string(answer) {
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    }
+}

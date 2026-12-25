@@ -393,7 +393,7 @@ fn supervise(app: tauri::AppHandle) {
     });
 }
 
-const NOT_INHERITED: [&str; 7] = [
+const NOT_INHERITED: [&str; 8] = [
     "AGENTIC_ENV",
     "MEMORY_DEBUG",
     "AGENTIC_ORT_WASM_DIR",
@@ -401,6 +401,7 @@ const NOT_INHERITED: [&str; 7] = [
     "AGENTIC_VOICE_WORKER_SCRIPT",
     "AGENTIC_DAEMON_PORT",
     "AGENTIC_MODEL_SERVER",
+    "AGENTIC_SCREEN_HELPER",
 ];
 
 fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&Path>) -> Command {
@@ -422,6 +423,10 @@ fn daemon_command(bin: &Path, data_dir: &Path, path: String, resources: Option<&
         let server = res.join("model-server").join("llama-server");
         if server.is_file() {
             cmd.env("AGENTIC_MODEL_SERVER", server);
+        }
+        let screen = res.join("screen").join("screen-helper");
+        if screen.is_file() {
+            cmd.env("AGENTIC_SCREEN_HELPER", screen);
         }
         let voice = res.join("voice-worker").join("voice_worker.py");
         if voice.is_file() {
@@ -735,6 +740,7 @@ mod tests {
             "AGENTIC_VOICE_WORKER_SCRIPT",
             "AGENTIC_DAEMON_PORT",
             "AGENTIC_MODEL_SERVER",
+            "AGENTIC_SCREEN_HELPER",
         ] {
             assert_eq!(env_of(&cmd, name), Some(None), "{name}");
         }
@@ -746,7 +752,7 @@ mod tests {
     #[test]
     fn the_daemon_gets_the_helpers_the_app_carries() {
         let res = temp_dir("resources");
-        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "voice-worker/voice_worker.py"] {
+        for file in ["bin/uv", "ort-wasm/ort.wasm", "model-server/llama-server", "screen/screen-helper", "voice-worker/voice_worker.py"] {
             fs::create_dir_all(res.join(file).parent().unwrap()).unwrap();
             fs::write(res.join(file), "").unwrap();
         }
@@ -754,6 +760,7 @@ mod tests {
         assert_eq!(env_of(&cmd, "PATH"), Some(Some(format!("{}:/usr/bin", res.join("bin").display()).into())));
         assert_eq!(env_of(&cmd, "AGENTIC_ORT_WASM_DIR"), Some(Some(res.join("ort-wasm"))));
         assert_eq!(env_of(&cmd, "AGENTIC_MODEL_SERVER"), Some(Some(res.join("model-server/llama-server"))));
+        assert_eq!(env_of(&cmd, "AGENTIC_SCREEN_HELPER"), Some(Some(res.join("screen/screen-helper"))));
         assert_eq!(env_of(&cmd, "AGENTIC_VOICE_WORKER_SCRIPT"), Some(Some(res.join("voice-worker/voice_worker.py"))));
         let _ = fs::remove_dir_all(&res);
     }

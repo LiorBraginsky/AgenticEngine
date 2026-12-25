@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+export const ScreenRect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
+export type ScreenRect = z.infer<typeof ScreenRect>;
+
+export const ScreenNode = z.object({
+  n: z.number().int().nonnegative(),
+  parent: z.number().int().nonnegative().nullable(),
+  role: z.string(),
+  label: z.string().default(""),
+  value: z.string().default(""),
+  rect: ScreenRect,
+  marks: z.array(z.string()).default([]),
+});
+export type ScreenNode = z.infer<typeof ScreenNode>;
+
+export const ScreenSeen = z.object({
+  id: z.number().int(),
+  ok: z.literal(true),
+  window: z.object({ app: z.string(), title: z.string(), rect: ScreenRect }),
+  nodes: z.array(ScreenNode),
+  partial: z.boolean(),
+  blind: z.boolean(),
+});
+export type ScreenSeen = z.infer<typeof ScreenSeen>;
+
+export const ScreenProblem = z.enum(["no_permission", "no_window", "stale", "bad_request"]);
+export type ScreenProblem = z.infer<typeof ScreenProblem>;
+
+export const ScreenAnswer = z.union([
+  ScreenSeen,
+  z.object({ id: z.number().int(), ok: z.literal(true), shown: z.number().int() }),
+  z.object({ id: z.number().int(), ok: z.literal(false), error: ScreenProblem }),
+]);
+export type ScreenAnswer = z.infer<typeof ScreenAnswer>;
+
+export const ScreenAsk = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("look"), id: z.number().int() }),
+  z.object({ do: z.literal("frame"), id: z.number().int(), look: z.number().int(), blocks: z.array(z.array(z.number().int())) }),
+  z.object({ do: z.literal("clear"), id: z.number().int() }),
+]);
+export type ScreenAsk = z.infer<typeof ScreenAsk>;

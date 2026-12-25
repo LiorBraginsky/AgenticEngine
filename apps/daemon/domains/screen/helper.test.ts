@@ -1,0 +1,47 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fakeHelper } from "./fake-helper.fixture.js";
+import { ScreenHelper } from "./helper.js";
+
+let dir: string;
+let open: ScreenHelper[] = [];
+beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "screen-helper-"))));
+afterEach(() => {
+  for (const h of open) h.stop();
+  open = [];
+  rmSync(dir, { recursive: true, force: true });
+});
+const helper = (program: string): ScreenHelper => {
+  const h = new ScreenHelper([program]);
+  open.push(h);
+  return h;
+};
+
+test("the helper starts with the first look, answers, and is asked to frame that look", async () => {
+  const fake = fakeHelper(dir);
+  const h = helper(fake.program);
+  await h.clear();
+  expect(await h.frame(1, [[1]])).toBe(0);
+  expect(fake.starts()).toBe(0);
+  const looked = await h.look();
+  expect(looked).toMatchObject({ ok: true, seen: { window: { app: "Bank" } } });
+  const id = looked.ok ? looked.seen.id : -1;
+  expect(await h.frame(id, [[1], [3, 4]])).toBe(2);
+  expect(fake.asks().map((a) => a.do)).toEqual(["look", "frame"]);
+  expect(fake.starts()).toBe(1);
+});
+
+test("without permission the helper is started anew next time, so a permission given in between counts", async () => {
+  const fake = fakeHelper(dir, { ok: false, error: "no_permission" });
+  const h = helper(fake.program);
+  expect(await h.look()).toEqual({ ok: false, error: "no_permission" });
+  expect(await h.look()).toEqual({ ok: false, error: "no_permission" });
+  expect(fake.starts()).toBe(2);
+});
+
+test("a program that is missing, dies or talks nonsense is a failed look, not a hanging one", async () => {
+  expect(await helper(join(dir, "nothing-here")).look()).toEqual({ ok: false, error: "helper_failed" });
+  expect(await helper("/bin/false").look()).toEqual({ ok: false, error: "helper_failed" });
+});

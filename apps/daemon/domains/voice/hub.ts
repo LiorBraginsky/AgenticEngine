@@ -4,6 +4,7 @@ import type { VoiceFallbackView } from "@agentic/contracts";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
+import type { SpeechCues } from "./speech-cues.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
@@ -18,6 +19,7 @@ export interface VoiceHubOptions {
   settings?: () => VoiceSettings;
   bridge?: BridgeLink;
   trace?: TraceSink;
+  cues?: SpeechCues;
   createWorker?: (command: readonly string[]) => VoiceWorker;
 }
 
@@ -232,6 +234,7 @@ export class VoiceHub {
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
+      ...(this.opts.cues ? { cues: this.opts.cues } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id) => this.noteSpoken(id),
     });

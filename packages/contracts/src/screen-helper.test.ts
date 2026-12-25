@@ -1,0 +1,15 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ScreenAnswer, ScreenAsk } from "./screen-helper.js";
+
+const fixture = (name: string): unknown[] =>
+  readFileSync(join(import.meta.dir, "../../screen-helper/fixtures", name), "utf8").trim().split("\n").map((l): unknown => JSON.parse(l));
+
+test("the daemon and the screen helper speak the same lines: both sides are tested against these files", () => {
+  for (const ask of fixture("asks.jsonl")) expect(ScreenAsk.parse(ask) as unknown).toEqual(ask);
+  const [seen, done, failed] = fixture("answers.jsonl").map((a) => ScreenAnswer.parse(a));
+  expect(seen).toMatchObject({ id: 1, window: { app: "Notes" }, nodes: [{ n: 0, parent: null, value: "", marks: [] }, { n: 1, parent: 0, value: "1", marks: ["focused"] }] });
+  expect(done).toEqual({ id: 2, ok: true, shown: 1 });
+  expect(failed).toEqual({ id: 3, ok: false, error: "no_permission" });
+});

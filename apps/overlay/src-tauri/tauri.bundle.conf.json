@@ -7,7 +7,8 @@
       "target/sidecar/ort-wasm/": "ort-wasm/",
       "target/sidecar/voice-worker/": "voice-worker/",
       "target/sidecar/bin/": "bin/",
-      "target/sidecar/model-server/": "model-server/"
+      "target/sidecar/model-server/": "model-server/",
+      "target/sidecar/screen/": "screen/"
     },
     "macOS": {
       "hardenedRuntime": false

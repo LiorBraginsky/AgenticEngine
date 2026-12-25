@@ -5,18 +5,19 @@ point down (apps -> domains -> kernel -> contracts); a domain is imported only t
 Exceptions to the checked rules (doors, domain order, kernel door, domain to app) are listed in `packages/e2e/src/arch/baseline.json`.
 ```mermaid
 flowchart TD
-  overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; voice_worker[/"voice-worker (process)"/]
-  subgraph domains["domains, lowest first: secrets < models < memory < connectors < settings < providers < voice < bridge < proactivity < projects < tasks < rituals < evals"]
-    secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; tasks["tasks"]; rituals["rituals"]; evals["evals"]
+  overlay["overlay"]; daemon["daemon"]; kernel["kernel"]; contracts["contracts"]; protocol["protocol"]; voice_wire["voice-wire"]; daemon_client["daemon-client"]; e2e["e2e"]; screen_helper[/"screen-helper (process)"/]; voice_worker[/"voice-worker (process)"/]
+  subgraph domains["domains, lowest first: secrets < models < memory < connectors < settings < providers < screen < voice < bridge < proactivity < projects < tasks < rituals < evals"]
+    secrets["secrets"]; models["models"]; memory["memory"]; connectors["connectors"]; settings["settings"]; providers["providers"]; screen["screen"]; voice["voice"]; bridge["bridge"]; proactivity["proactivity"]; projects["projects"]; tasks["tasks"]; rituals["rituals"]; evals["evals"]
   end
   overlay --> contracts & protocol & voice_wire & daemon_client
-  daemon --> secrets & models & memory & connectors & settings & providers & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol
+  daemon --> secrets & models & memory & connectors & settings & providers & screen & voice & bridge & proactivity & projects & tasks & rituals & evals & kernel & contracts & protocol
   secrets --> kernel
   models --> secrets & kernel & contracts
   memory --> secrets & models & kernel & contracts & protocol
   connectors --> secrets & models & kernel & contracts & protocol
   settings --> secrets & models & kernel & contracts
   providers --> secrets & models & memory & connectors & settings & kernel & contracts & protocol
+  screen --> models & providers & kernel & contracts
   voice --> models & providers & kernel & contracts & voice_wire
   voice -.->|runs| voice_worker
   bridge --> models & connectors & providers & voice & kernel & contracts & voice_wire
@@ -39,13 +40,14 @@ flowchart TD
 | 4 | connectors | secrets … memory | secrets, models |
 | 5 | settings | secrets … connectors | secrets, models |
 | 6 | providers | secrets … settings | secrets, models, memory, connectors, settings |
-| 7 | voice | secrets … providers | models, providers |
-| 8 | bridge | secrets … voice | models, connectors, providers, voice |
-| 9 | proactivity | secrets … bridge | settings, voice |
-| 10 | projects | secrets … proactivity | models, providers, bridge |
-| 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
-| 12 | rituals | secrets … tasks | models, providers, proactivity |
-| 13 | evals | secrets … rituals | models, memory, providers |
+| 7 | screen | secrets … providers | models, providers |
+| 8 | voice | secrets … screen | models, providers |
+| 9 | bridge | secrets … voice | models, connectors, providers, voice |
+| 10 | proactivity | secrets … bridge | settings, voice |
+| 11 | projects | secrets … proactivity | models, providers, bridge |
+| 12 | tasks | secrets … projects | models, connectors, providers, proactivity |
+| 13 | rituals | secrets … tasks | models, providers, proactivity |
+| 14 | evals | secrets … rituals | models, memory, providers |
 ## Routes (`packages/contracts/src/http-routes.ts`, 61 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |

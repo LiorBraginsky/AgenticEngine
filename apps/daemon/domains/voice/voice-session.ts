@@ -10,10 +10,12 @@ import {
   type VoiceTargetName,
 } from "@agentic/voice-wire";
 import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import { CueTimeline, type SpeechCues } from "./speech-cues.js";
+import { heard, type SpeechJob } from "./speech-job.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import { TurnGate } from "./continuation.js";
-import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
+import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export interface VoiceSettings {
   stt: string;
@@ -45,6 +47,7 @@ export interface VoiceSessionDeps {
   trace?: TraceSink;
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string) => void;
+  cues?: SpeechCues;
 }
 
 export interface BridgeLink {
@@ -59,19 +62,6 @@ export const BRIDGE_SPEECH_PREFIX = "cc-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
 
 type Phase = "off" | "loading" | "active" | "error";
-
-type SpeechJob = {
-  turnId: string;
-  cancelled: boolean;
-  stream: TtsStream | undefined;
-  queue: string[];
-  said: string[];
-  ended: boolean;
-  wake: (() => void) | undefined;
-  onHeard?: ((heardAt: number | undefined) => void) | undefined;
-  exclusive?: boolean;
-  langFromText?: string;
-};
 
 export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
 export interface AnnounceOptions {
@@ -106,11 +96,13 @@ export class VoiceSession {
   private target: VoiceTargetName = "engine";
   private announceSeq = 0;
   private endTurnId: string | undefined;
+  private readonly timeline: CueTimeline;
   readonly gate = new TurnGate(() => this.taker, () => this.now());
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.timeline = new CueTimeline(deps.cues, this.now);
   }
 
   handleText(raw: string): void {
@@ -404,7 +396,7 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.langs, ...this.added])), unsubscribe: () => undefined, dead: false };
+    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(this.timeline.plain(opening), this.timeline.plain(next), [...this.langs, ...this.added])), unsubscribe: () => undefined, dead: false };
     this.link = link;
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
@@ -472,8 +464,9 @@ export class VoiceSession {
 
   private enqueue(job: SpeechJob, sentences: string[]): void {
     if (job.cancelled || job.ended || sentences.length === 0) return;
-    job.queue.push(...sentences);
-    job.said.push(...sentences);
+    const texts = this.timeline.lift(job, sentences);
+    job.queue.push(...texts);
+    job.said.push(...texts);
     job.wake?.();
   }
 
@@ -481,6 +474,7 @@ export class VoiceSession {
     let lang: SpokenLang | undefined;
     let traced: SpokenLang | undefined;
     let ttsFailed = false;
+    let next = 0;
     try {
       for (;;) {
         while (job.queue.length === 0 && !job.ended && !job.cancelled) {
@@ -495,8 +489,12 @@ export class VoiceSession {
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
         const voice = lang;
+        const at = next++;
+        let began = false;
         job.stream = worker.tts(sentence, voice, (pcm) => {
           if (job.cancelled || this.closed) return;
+          if (!began) this.timeline.starts(job, at, Math.max(this.now(), taker.playbackEndsAt));
+          began = true;
           if (traced !== voice) {
             traced = voice;
             const tts = this.ttsByLang?.[voice];
@@ -530,6 +528,7 @@ export class VoiceSession {
       job.cancelled = true;
       heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
       if (this.speech === job) this.speech = undefined;
+      if (!cut) this.timeline.ends(Math.max(this.now(), taker.playbackEndsAt));
       if (!this.closed) {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
@@ -547,7 +546,7 @@ export class VoiceSession {
     if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : [...this.langs, ...this.added]);
     if (fixed) return fixed;
     const [user, known] = [this.sessionLang, [...this.langs, ...this.added]];
-    const lang = (previous ? undefined : openingLang(sentence, [...job.queue, this.link?.turnId === job.turnId ? this.link.splitter.ahead : ""], known)) ?? identifyLang(sentence, [user, previous, ...known]);
+    const lang = (previous ? undefined : openingLang(sentence, [...job.queue, this.link?.turnId === job.turnId ? this.timeline.plain(this.link.splitter.ahead) : ""], known)) ?? identifyLang(sentence, [user, previous, ...known]);
     if (user !== undefined && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) {
       if (readableBy(ownScriptText(sentence), user)) this.sessionLang = lang;
       else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)];
@@ -556,6 +555,7 @@ export class VoiceSession {
   }
 
   private cancelSpeech(): void {
+    this.timeline.cut();
     const job = this.speech;
     if (!job) return;
     if (this.link?.turnId === job.turnId) this.unlink();
@@ -591,10 +591,4 @@ export class VoiceSession {
     if (this.closed) return;
     this.deps.send(detail === undefined ? { type: "voice_state", state } : { type: "voice_state", state, detail });
   }
-}
-
-function heard(job: SpeechJob, at: number | undefined): void {
-  const fn = job.onHeard;
-  job.onHeard = undefined;
-  fn?.(at);
 }

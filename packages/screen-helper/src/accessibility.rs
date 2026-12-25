@@ -1,0 +1,154 @@
+use std::ffi::c_void;
+use std::ptr::{null, NonNull};
+
+use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType, kAXTrustedCheckOptionPrompt};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+
+use crate::geometry::Rect;
+
+const PATIENCE_S: f32 = 0.4;
+
+pub fn is_allowed(ask: bool) -> bool {
+    unsafe {
+        let options = CFDictionary::<CFString, CFBoolean>::from_slices(&[kAXTrustedCheckOptionPrompt], &[CFBoolean::new(ask)]);
+        AXIsProcessTrustedWithOptions(Some(options.as_ref()))
+    }
+}
+
+#[derive(Clone)]
+pub struct Element(CFRetained<AXUIElement>);
+
+pub struct Values(Vec<CFRetained<CFType>>);
+
+impl Element {
+    pub fn app(pid: i32) -> Self {
+        let app = unsafe { AXUIElement::new_application(pid) };
+        unsafe { app.set_messaging_timeout(PATIENCE_S) };
+        Element(app)
+    }
+
+    pub fn get(&self, attribute: &str) -> Option<CFRetained<CFType>> {
+        let mut value: *const CFType = null();
+        let err = unsafe { self.0.copy_attribute_value(&CFString::from_str(attribute), NonNull::from(&mut value)) };
+        owned(err, value)
+    }
+
+    pub fn get_all(&self, attributes: &CFArray<CFString>) -> Option<Values> {
+        let mut values: *const CFArray = null();
+        let err = unsafe { self.0.copy_multiple_attribute_values(attributes.as_ref(), AXCopyMultipleAttributeOptions(0), NonNull::from(&mut values)) };
+        let values = owned(err, values)?;
+        let values: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(values) };
+        Some(Values(values.to_vec()))
+    }
+
+    pub fn turn_on(&self, attribute: &str) -> bool {
+        let yes: &CFType = CFBoolean::new(true).as_ref();
+        unsafe { self.0.set_attribute_value(&CFString::from_str(attribute), yes) == AXError::Success }
+    }
+
+    pub fn text(&self, attribute: &str) -> Option<String> {
+        self.get(attribute).and_then(|v| as_text(&v))
+    }
+
+    pub fn rect(&self) -> Option<Rect> {
+        rect_of(as_point(&*self.get("AXPosition")?)?, as_size(&*self.get("AXSize")?)?)
+    }
+
+    pub fn visible_text(&self) -> Option<(usize, String)> {
+        let range = as_range(&*self.get("AXVisibleCharacterRange")?)?;
+        let text = self.ask("AXStringForRange", range)?;
+        Some((usize::try_from(range.location).ok()?, as_text(&text)?))
+    }
+
+    pub fn rect_of_text(&self, start: usize, len: usize) -> Option<Rect> {
+        let range = CFRange::new(isize::try_from(start).ok()?, isize::try_from(len).ok()?);
+        let found = self.ask("AXBoundsForRange", range)?;
+        let mut rect = CGRect::default();
+        read(&found, AXValueType::CGRect, &mut rect).then_some(())?;
+        rect_of(rect.origin, rect.size)
+    }
+
+    fn ask(&self, attribute: &str, mut range: CFRange) -> Option<CFRetained<CFType>> {
+        let parameter = unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast::<c_void>()) }?;
+        let mut value: *const CFType = null();
+        let err = unsafe { self.0.copy_parameterized_attribute_value(&CFString::from_str(attribute), parameter.as_ref(), NonNull::from(&mut value)) };
+        owned(err, value)
+    }
+}
+
+impl Values {
+    pub fn text(&self, at: usize) -> String {
+        self.0.get(at).and_then(|v| as_text(v)).unwrap_or_default()
+    }
+
+    pub fn is_true(&self, at: usize) -> bool {
+        self.0.get(at).and_then(|v| v.downcast_ref::<CFBoolean>()).is_some_and(CFBoolean::as_bool)
+    }
+
+    pub fn is_false(&self, at: usize) -> bool {
+        self.0.get(at).and_then(|v| v.downcast_ref::<CFBoolean>()).is_some_and(|b| !b.as_bool())
+    }
+
+    pub fn rect(&self, position: usize, size: usize) -> Option<Rect> {
+        rect_of(as_point(self.0.get(position)?)?, as_size(self.0.get(size)?)?)
+    }
+
+    pub fn elements(&self, at: usize) -> Vec<Element> {
+        self.0.get(at).map(|v| as_elements(v)).unwrap_or_default()
+    }
+}
+
+pub fn as_elements(value: &CFType) -> Vec<Element> {
+    let Some(array) = value.downcast_ref::<CFArray>() else { return Vec::new() };
+    let array: &CFArray<CFType> = unsafe { &*std::ptr::from_ref(array).cast() };
+    array.iter().filter_map(|v| v.downcast::<AXUIElement>().ok()).map(Element).collect()
+}
+
+pub fn as_element(value: CFRetained<CFType>) -> Option<Element> {
+    value.downcast::<AXUIElement>().ok().map(Element)
+}
+
+fn owned<T: objc2_core_foundation::Type>(err: AXError, value: *const T) -> Option<CFRetained<T>> {
+    let value = NonNull::new(value.cast_mut()).map(|v| unsafe { CFRetained::from_raw(v) });
+    if err == AXError::Success { value } else { None }
+}
+
+pub fn as_text(value: &CFType) -> Option<String> {
+    if let Some(text) = value.downcast_ref::<CFString>() {
+        return Some(text.to_string());
+    }
+    if let Some(flag) = value.downcast_ref::<CFBoolean>() {
+        return Some(u8::from(flag.as_bool()).to_string());
+    }
+    let number = value.downcast_ref::<CFNumber>()?.as_f64()?;
+    Some(((number * 100.0).round() / 100.0).to_string())
+}
+
+fn read<T>(value: &CFType, kind: AXValueType, into: &mut T) -> bool {
+    value.downcast_ref::<AXValue>().is_some_and(|v| unsafe { v.r#type() == kind && v.value(kind, NonNull::from(into).cast::<c_void>()) })
+}
+
+fn as_point(value: &CFType) -> Option<CGPoint> {
+    let mut point = CGPoint::default();
+    read(value, AXValueType::CGPoint, &mut point).then_some(point)
+}
+
+fn as_size(value: &CFType) -> Option<CGSize> {
+    let mut size = CGSize::default();
+    read(value, AXValueType::CGSize, &mut size).then_some(size)
+}
+
+fn as_range(value: &CFType) -> Option<CFRange> {
+    let mut range = CFRange::new(0, 0);
+    read(value, AXValueType::CFRange, &mut range).then_some(range)
+}
+
+fn rect_of(at: CGPoint, size: CGSize) -> Option<Rect> {
+    let rect = Rect { x: at.x, y: at.y, w: size.width, h: size.height };
+    [rect.x, rect.y, rect.w, rect.h].iter().all(|v| v.is_finite()).then_some(rect)
+}
+
+pub fn names(attributes: &[&str]) -> CFRetained<CFArray<CFString>> {
+    let names: Vec<CFRetained<CFString>> = attributes.iter().map(|a| CFString::from_str(a)).collect();
+    CFArray::from_retained_objects(&names)
+}

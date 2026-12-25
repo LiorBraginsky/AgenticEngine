@@ -1,0 +1,274 @@
+use std::collections::VecDeque;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use objc2_app_kit::NSRunningApplication;
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
+use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
+
+use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
+use crate::geometry::{is_blind, paragraphs, shortened, union, Leaf, Rect};
+use crate::wire::{Node, Problem, Window};
+
+const MAX_NODES: usize = 1500;
+const MAX_CHILDREN: usize = 400;
+const MAX_PARAGRAPHS: usize = 120;
+const MAX_TEXT: usize = 600;
+const READ_FOR: Duration = Duration::from_millis(2500);
+const WAKE_FOR: Duration = Duration::from_millis(3000);
+const WAKE_STEP: Duration = Duration::from_millis(250);
+const SMALLEST: (f64, f64) = (120.0, 80.0);
+const SAME_PLACE: f64 = 3.0;
+
+const ATTRIBUTES: [&str; 13] = [
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXPosition",
+    "AXSize",
+    "AXChildren",
+    "AXVisibleRows",
+    "AXPlaceholderValue",
+    "AXFocused",
+    "AXSelected",
+    "AXEnabled",
+    "AXHelp",
+];
+
+const WITH_VALUE: [&str; 13] = [
+    "AXStaticText",
+    "AXTextField",
+    "AXTextArea",
+    "AXComboBox",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXPopUpButton",
+    "AXSlider",
+    "AXHeading",
+    "AXLevelIndicator",
+    "AXProgressIndicator",
+    "AXIncrementor",
+    "AXDisclosureTriangle",
+];
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Front {
+    pid: i32,
+    number: i64,
+    rect: Rect,
+}
+
+struct Part {
+    element: Element,
+    range: Option<(usize, usize)>,
+    viewport: Option<Element>,
+}
+
+pub struct Sight {
+    pub look: u64,
+    front: Front,
+    window: Element,
+    parts: Vec<Part>,
+}
+
+pub struct Seen {
+    pub sight: Sight,
+    pub window: Window,
+    pub nodes: Vec<Node>,
+    pub partial: bool,
+    pub blind: bool,
+}
+
+pub fn front(ignored: &[i32]) -> Option<Front> {
+    let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID)?;
+    let list: CFRetained<objc2_core_foundation::CFArray<CFDictionary<CFString, CFType>>> = unsafe { CFRetained::cast_unchecked(list) };
+    let found = list.iter().find_map(|info| {
+        let number = |key: &CFString| info.get(key).and_then(|v| v.downcast_ref::<CFNumber>().and_then(CFNumber::as_f64));
+        let (layer, alpha, pid, id) = unsafe { (number(kCGWindowLayer)?, number(kCGWindowAlpha).unwrap_or(1.0), number(kCGWindowOwnerPID)? as i32, number(kCGWindowNumber)? as i64) };
+        let rect = bounds(&info)?;
+        let counts = layer == 0.0 && alpha > 0.0 && rect.w >= SMALLEST.0 && rect.h >= SMALLEST.1 && !ignored.contains(&pid);
+        counts.then_some(Front { pid, number: id, rect })
+    });
+    found
+}
+
+fn bounds(info: &CFDictionary<CFString, CFType>) -> Option<Rect> {
+    let value = info.get(unsafe { kCGWindowBounds })?;
+    let mut rect = CGRect::default();
+    let read = unsafe { CGRectMakeWithDictionaryRepresentation(value.downcast_ref::<CFDictionary>(), &mut rect) };
+    read.then_some(Rect { x: rect.origin.x, y: rect.origin.y, w: rect.size.width, h: rect.size.height })
+}
+
+fn window_of(app: &Element, front: &Front) -> Option<Element> {
+    let focused = app.get("AXFocusedWindow").and_then(as_element);
+    let here = |w: &Element| w.rect().is_some_and(|r| r.close_to(&front.rect, SAME_PLACE));
+    if let Some(w) = focused.as_ref().filter(|w| here(w)) {
+        return Some(w.clone());
+    }
+    let all = app.get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
+    all.iter().find(|w| here(w)).cloned().or(focused).or_else(|| all.first().cloned())
+}
+
+pub fn look(id: u64, ignored: &[i32]) -> Result<Seen, Problem> {
+    if !is_allowed(true) {
+        return Err(Problem::NoPermission);
+    }
+    let front = front(ignored).ok_or(Problem::NoWindow)?;
+    let app = Element::app(front.pid);
+    app.turn_on("AXManualAccessibility");
+    let window = window_of(&app, &front).ok_or(Problem::NoWindow)?;
+    let started = Instant::now();
+    let mut read = Reading::of(&window, &front);
+    if read.blind() {
+        app.turn_on("AXEnhancedUserInterface");
+        while read.blind() && started.elapsed() < WAKE_FOR {
+            sleep(WAKE_STEP);
+            read = Reading::of(&window, &front);
+        }
+    }
+    let name = NSRunningApplication::runningApplicationWithProcessIdentifier(front.pid).and_then(|a| a.localizedName()).map(|n| n.to_string());
+    let blind = read.blind();
+    Ok(Seen {
+        window: Window { app: name.unwrap_or_default(), title: shortened(&window.text("AXTitle").unwrap_or_default(), MAX_TEXT), rect: front.rect },
+        sight: Sight { look: id, front, window, parts: read.parts },
+        nodes: read.nodes,
+        partial: read.partial,
+        blind,
+    })
+}
+
+struct Reading {
+    window: Rect,
+    nodes: Vec<Node>,
+    parts: Vec<Part>,
+    partial: bool,
+}
+
+struct Next {
+    element: Element,
+    parent: Option<usize>,
+    clip: Rect,
+    viewport: Option<Element>,
+}
+
+impl Reading {
+    fn of(window: &Element, front: &Front) -> Self {
+        let mut read = Reading { window: front.rect, nodes: Vec::new(), parts: Vec::new(), partial: false };
+        let attributes = names(&ATTRIBUTES);
+        let until = Instant::now() + READ_FOR;
+        let mut queue = VecDeque::from([Next { element: window.clone(), parent: None, clip: front.rect, viewport: None }]);
+        while let Some(next) = queue.pop_front() {
+            if read.nodes.len() >= MAX_NODES || Instant::now() > until {
+                read.partial = true;
+                break;
+            }
+            let Some(v) = next.element.get_all(&attributes) else { continue };
+            let role = v.text(0);
+            let subrole = v.text(1);
+            if role == "AXColumn" || role == "AXScrollBar" {
+                continue;
+            }
+            let whole = v.rect(4, 5).filter(|r| !r.is_empty());
+            let visible = whole.and_then(|r| r.meet(&next.clip));
+            if whole.is_some() && visible.is_none() {
+                continue;
+            }
+            let mut parent = next.parent;
+            if let Some(rect) = visible {
+                let label = [2, 3, 8, 12].iter().map(|i| v.text(*i)).find(|t| !t.trim().is_empty()).unwrap_or_default();
+                let marks = [("focused", v.is_true(9)), ("selected", v.is_true(10)), ("disabled", v.is_false(11))];
+                let secret = subrole == "AXSecureTextField";
+                let at = read.nodes.len();
+                read.nodes.push(Node {
+                    n: at,
+                    parent,
+                    role: if secret || (role == "AXGroup" && !subrole.is_empty()) { subrole } else { role.clone() },
+                    label: shortened(&label, MAX_TEXT),
+                    value: String::new(),
+                    rect,
+                    marks: marks.iter().filter(|(_, on)| *on).map(|(name, _)| *name).collect(),
+                });
+                read.parts.push(Part { element: next.element.clone(), range: None, viewport: next.viewport.clone() });
+                if !secret && WITH_VALUE.contains(&role.as_str()) {
+                    read.text_of(at, &role, &next.clip);
+                }
+                parent = Some(at);
+            }
+            let scrolls = role == "AXScrollArea";
+            let clip = if scrolls { visible.unwrap_or(next.clip) } else { next.clip };
+            let viewport = if scrolls { Some(next.element.clone()) } else { next.viewport.clone() };
+            let rows = v.elements(7);
+            let children = if rows.is_empty() { v.elements(6) } else { rows };
+            read.partial |= children.len() > MAX_CHILDREN;
+            queue.extend(children.into_iter().take(MAX_CHILDREN).map(|element| Next { element, parent, clip, viewport: viewport.clone() }));
+        }
+        read
+    }
+
+    fn text_of(&mut self, at: usize, role: &str, clip: &Rect) {
+        let element = self.parts[at].element.clone();
+        let viewport = self.parts[at].viewport.clone();
+        let seen = if role == "AXTextArea" { element.visible_text() } else { None };
+        let Some((start, text)) = seen.or_else(|| element.text("AXValue").map(|t| (0, t))) else { return };
+        let found = paragraphs(&text, start);
+        if found.len() > 1 {
+            let before = self.nodes.len();
+            for p in found.iter().take(MAX_PARAGRAPHS) {
+                let Some(whole) = element.rect_of_text(p.start, p.len) else { break };
+                let Some(rect) = whole.meet(clip) else { continue };
+                self.nodes.push(Node { n: self.nodes.len(), parent: Some(at), role: "paragraph".into(), label: String::new(), value: shortened(&p.text, MAX_TEXT), rect, marks: vec![] });
+                self.parts.push(Part { element: element.clone(), range: Some((p.start, p.len)), viewport: viewport.clone() });
+            }
+            self.partial |= found.len() > MAX_PARAGRAPHS;
+            if self.nodes.len() > before {
+                return;
+            }
+        }
+        self.nodes[at].value = shortened(&text, MAX_TEXT);
+    }
+
+    fn blind(&self) -> bool {
+        let mut has_children = vec![false; self.nodes.len()];
+        for p in self.nodes.iter().filter_map(|n| n.parent) {
+            has_children[p] = true;
+        }
+        let leaves: Vec<Leaf> = self.nodes.iter().filter(|n| !has_children[n.n]).map(|n| Leaf { rect: n.rect, says_something: n.role.starts_with("AXText") || !n.label.is_empty() || !n.value.trim().is_empty() }).collect();
+        is_blind(&self.window, &leaves)
+    }
+}
+
+pub enum Place {
+    At(Vec<Rect>),
+    Covered,
+    Gone,
+}
+
+impl Sight {
+    pub fn knows(&self, blocks: &[Vec<usize>]) -> bool {
+        blocks.iter().flatten().all(|n| *n < self.parts.len())
+    }
+
+    pub fn place(&self, blocks: &[Vec<usize>], ignored: &[i32]) -> Place {
+        let Some(window) = self.window.rect() else { return Place::Gone };
+        if front(ignored).map(|f| (f.pid, f.number)) != Some((self.front.pid, self.front.number)) {
+            return Place::Covered;
+        }
+        Place::At(blocks.iter().filter_map(|b| union(b.iter().filter_map(|n| self.parts[*n].rect(&window)))).collect())
+    }
+}
+
+impl Part {
+    fn rect(&self, window: &Rect) -> Option<Rect> {
+        let whole = match self.range {
+            Some((start, len)) => self.element.rect_of_text(start, len),
+            None => self.element.rect(),
+        }?;
+        let seen = whole.meet(window)?;
+        match self.viewport.as_ref().and_then(Element::rect) {
+            Some(viewport) => seen.meet(&viewport),
+            None => Some(seen),
+        }
+    }
+}

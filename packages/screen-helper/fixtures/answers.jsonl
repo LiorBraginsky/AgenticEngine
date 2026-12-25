@@ -1,0 +1,3 @@
+{"id":1,"ok":true,"window":{"app":"Notes","title":"Trip","rect":{"x":10.0,"y":20.0,"w":300.0,"h":200.0}},"nodes":[{"n":0,"parent":null,"role":"AXWindow","label":"Trip","rect":{"x":10.0,"y":20.0,"w":300.0,"h":200.0}},{"n":1,"parent":0,"role":"AXCheckBox","label":"Packed","value":"1","rect":{"x":10.0,"y":20.0,"w":300.0,"h":200.0},"marks":["focused"]}],"partial":false,"blind":false}
+{"id":2,"ok":true,"shown":1}
+{"id":3,"ok":false,"error":"no_permission"}

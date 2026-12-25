@@ -542,6 +542,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();
 
+      replyText = enginePort?.finishReply?.(replyText, engineTurn) ?? replyText;
       const marked = takeMemoryMarks(replyText, facts.length);
       const ordinalMap = state?.memoryActionSlice?.ordinalMap;
       const recalled = (marked.used ? markedOrdinals(replyText, facts.length) : []).flatMap((n) => {

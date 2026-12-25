@@ -223,10 +223,11 @@ const FULL_PATH_MESSAGE = "PATH decides which program this runs. Write the full 
 
 const SHELL_MESSAGE = "A shell reads its text as a program, so a quote in a value runs as a command. Start the program itself with a list of arguments: runProcess([\"/usr/bin/open\", path]).";
 const SHELL_SYNTAX = [
-  { selector: "ArrayExpression:has(> Literal.elements[value=/(^|\\/)(sh|bash|zsh|dash|ksh|fish|csh|tcsh)$/]):has(> Literal.elements[value=/^-[a-z]*c$/])", message: SHELL_MESSAGE },
-  { selector: "Property[key.name='shell']:matches([value.value=true], [value.value=/./])", message: SHELL_MESSAGE },
+  { selector: "ArrayExpression:has(> Literal.elements[value=/(^|\\/)(sh|bash|zsh|dash|ksh|fish|csh|tcsh)$/]):has(> Literal.elements[value=/^-[a-z]*c[a-z]*$/])", message: SHELL_MESSAGE },
+  { selector: "CallExpression > Literal.arguments:first-child[value=/^(.*\\/)?(sh|bash|zsh|dash|ksh|fish|csh|tcsh)$/]", message: SHELL_MESSAGE },
+  { selector: "Property:matches([key.name='shell'], [key.value='shell']):matches([value.value=true], [value.value=/./])", message: SHELL_MESSAGE },
   { selector: "TaggedTemplateExpression:matches([tag.name='$'], [tag.object.name='Bun'][tag.property.name='$'])", message: SHELL_MESSAGE },
-  { selector: "CallExpression[callee.name=/^(exec|execSync)$/]", message: SHELL_MESSAGE },
+  { selector: "CallExpression:matches([callee.name=/^(exec|execSync)$/], [callee.property.name='execSync'])", message: SHELL_MESSAGE },
 ];
 
 const HTML_MESSAGE = "Text put in as HTML can carry a script. Use textContent, or build the elements with h().";

@@ -281,6 +281,7 @@ describe("text never becomes code", () => {
     const code = `declare const Bun: { $: (t: TemplateStringsArray, ...v: string[]) => void };
 declare function start(argv: string[], opts?: object): void;
 declare function execSync(command: string): void;
+declare const cp: { execSync(command: string): void; spawn(program: string, args: string[]): void };
 export function run(path: string): void {
   start(["sh", "-c", path]);
   start(["/bin/zsh", "-lc", "ls"]);
@@ -288,9 +289,12 @@ export function run(path: string): void {
   start(["/bin/ls"], { shell: true });
   Bun.$\`ls \${path}\`;
   execSync(path);
+  cp.execSync(path);
+  cp.spawn("/bin/sh", ["-c", path]);
+  start(["/bin/bash", "-ce", path], { "shell": "/bin/zsh" });
 }
 `;
-    for (const file of [PRODUCT_FILE, "apps/daemon/scripts/build-app.ts"]) expect(await syntax(code, file)).toEqual([5, 6, 7, 8, 9, 10]);
+    for (const file of [PRODUCT_FILE, "apps/daemon/scripts/build-app.ts"]) expect(await syntax(code, file)).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 14]);
   });
 
   test("a program started with a list of arguments is not", async () => {

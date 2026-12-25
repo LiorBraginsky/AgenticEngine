@@ -2,6 +2,7 @@ import { MAX_FEED_MESSAGES, type ConversationFeed, type FeedLoad, type FeedMessa
 import { interleave, isNews, placesOf, type FeedMarker, type FeedMarkers, type FeedTask } from "./feed-markers.js";
 import { createActionLines, type ActionLineDeps } from "./action-line.js";
 import { button, freeText, icon } from "../ui/ds.js";
+import { fileWords } from "../tasks/words.js";
 import { background } from "../lifecycle/background.js";
 
 export interface FeedViewOptions {
@@ -107,6 +108,20 @@ function forgottenRunRow(run: readonly FeedMessage[], now: number, locale?: stri
   return row;
 }
 
+function fileButton(title: string, file: NonNullable<FeedTask["file"]>): HTMLButtonElement {
+  const words = fileWords(file.opens);
+  const open = button(words, { onClick: () => {
+    open.disabled = true;
+    background(file.open().then((ok) => {
+      open.disabled = false;
+      open.textContent = ok ? words : "Couldn’t open";
+    }), "conversation/feed-view");
+  } });
+  open.title = file.name;
+  open.setAttribute("aria-label", `${words}: ${title}`);
+  return open;
+}
+
 function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
   const row = div(`feed-row feed-task${isNews(task.status) ? " feed-news" : ""}`);
   row.dataset.key = mk.key;
@@ -117,7 +132,7 @@ function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
   words.append(freeText(div("feed-task-title", mk.text)), div("feed-task-line", task.line));
   const open = button("Open task", { onClick: task.open });
   open.setAttribute("aria-label", `Open task: ${mk.text}`);
-  row.append(dot, words, ...(isNews(task.status) ? [div("feed-time", when)] : []), open);
+  row.append(dot, words, ...(isNews(task.status) ? [div("feed-time", when)] : []), ...(task.file === undefined ? [] : [fileButton(mk.text, task.file)]), open);
   return row;
 }
 

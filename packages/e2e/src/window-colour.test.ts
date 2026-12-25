@@ -265,8 +265,6 @@ test("a slow save of one colour does not show it again over the next one", async
 const stored = (e: Engine): { appearance?: { color?: ColorPref }; memory?: { facts?: string } } => JSON.parse(e.readData("settings.json") ?? "{}") as ReturnType<typeof stored>;
 const inCoral = (color: ColorPref): ColorPref => ({ ...color, fills: { ...color.fills, windows: CORAL.fills.windows } });
 
-type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
-
 async function toTheColourStep(settings: Record<string, unknown> = {}): Promise<{ e: Engine; palette: Locator; widget: Page; next: Locator; card: Locator }> {
   const e = await openEngine({ settings: { version: 1, ...settings } });
   const main = await e.open("main", "index.html");
@@ -301,23 +299,53 @@ test("first run, with the keyboard: the stored colour is chosen, a picked one is
   expect(saved).toEqual(look(inCoral(before)));
 }, T);
 
-test("first run: every step is a Graphite window with its content on the sunken panel, Skip above it and the buttons below, all inside the window", async () => {
+interface FirstRun { fill: string; shadow: string; sides: number[]; inOrder: boolean; spare: number }
+async function firstRun(): Promise<{ e: Engine; widget: Page; looksLike(step: number, wanted: (now: FirstRun) => boolean): Promise<true> }> {
   const e = await openEngine({ settings: { version: 1 } });
   await e.open("main", "index.html");
   const widget = await e.open("widget", "widget.html");
   await widget.emulateMedia({ colorScheme: "light" });
-  const [card, panel, skip, next] = [".onboarding-card", ".ob-body", ".ob-skip", ".ob-next"].map((at) => widget.locator(at)) as [Locator, Locator, Locator, Locator];
   await widget.setViewportSize({ width: 496, height: 875 });
+  const now = async (step: number): Promise<FirstRun | null> => {
+    const page = await widget.evaluate<(Omit<FirstRun, "spare"> & { height: number }) | null>(`(() => {
+      const card = document.querySelector('.onboarding-card[data-step="${step}"]');
+      if (card === null) return null;
+      const panel = card.querySelector(".ob-body");
+      const [outer, inner, top, bottom] = [card, panel, card.querySelector(".ob-skip"), card.querySelector(".ob-next")].map((el) => el.getBoundingClientRect());
+      return {
+        fill: getComputedStyle(card).backgroundColor,
+        shadow: getComputedStyle(panel).boxShadow,
+        sides: [inner.left - outer.left, outer.right - inner.right],
+        inOrder: outer.top <= top.top && top.bottom <= inner.top && inner.bottom <= bottom.top && bottom.bottom <= outer.bottom,
+        height: outer.height,
+      };
+    })()`);
+    const size = e.callsOf("plugin:window|set_size").findLast((call) => call.from === "widget")?.args as { value: { Logical: { height: number } } } | undefined;
+    return page === null || size === undefined ? null : { ...page, spare: Math.abs(size.value.Logical.height - page.height) };
+  };
+  const looksLike = async (step: number, wanted: (now: FirstRun) => boolean): Promise<true> => {
+    let last: FirstRun | null = null;
+    return waitFor(`step ${step} as wanted`, async () => {
+      last = await now(step);
+      return (last !== null && wanted(last)) || undefined;
+    }).catch((error: unknown) => { throw new Error(`step ${step} stayed ${JSON.stringify(last)}`, { cause: error }); });
+  };
+  return { e, widget, looksLike };
+}
+
+test("first run: every step is a Graphite window as high as its card, with the content on the sunken panel, Skip above it and the buttons below", async () => {
+  const { widget, looksLike } = await firstRun();
   for (let step = 0; step < 8; step += 1) {
-    await widget.locator(`.onboarding-card[data-step="${step}"]`).waitFor();
-    await settled(widget);
-    expect(await background(card)).toBe(GRAPHITE_LIGHT);
-    expect(await widget.evaluate("getComputedStyle(document.querySelector('.ob-body')).boxShadow")).toContain("inset");
-    const [outer, inner, top, bottom] = (await Promise.all([card, panel, skip, next].map((at) => at.boundingBox()))).map((box) => box!) as [Box, Box, Box, Box];
-    expect([inner.x - outer.x, outer.x + outer.width - inner.x - inner.width]).toEqual([12, 12]);
-    expect([top.y >= outer.y, top.y + top.height <= inner.y, inner.y + inner.height <= bottom.y, bottom.y + bottom.height <= outer.y + outer.height]).toEqual([true, true, true, true]);
-    if (step < 7) await next.click();
+    await looksLike(step, (now) => now.fill === GRAPHITE_LIGHT && now.shadow.includes("inset") && Bun.deepEquals(now.sides, [12, 12]) && now.inOrder && now.spare < 1);
+    if (step < 7) await widget.locator(".ob-next").click();
   }
+}, T);
+
+test("first run: the window follows the card when the inner panel is turned off", async () => {
+  const { widget, looksLike } = await firstRun();
+  await looksLike(0, (now) => now.shadow.includes("inset") && now.spare < 1);
+  await send(widget, "appearance-pref", look({ ...defaultColor(), panel: { ...defaultColor().panel, kind: "off" } }));
+  await looksLike(0, (now) => now.shadow === "none" && now.spare < 1);
 }, T);
 
 test("first run: Skip keeps a colour that was picked, and the palette wears it", async () => {

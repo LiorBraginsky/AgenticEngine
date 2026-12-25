@@ -31,7 +31,7 @@ const SAVE_ONLY_WHEN_ASKED =
 const FACTS_SWITCHED_OFF =
   'The user turned remembering facts OFF in Settings: nothing new about them is saved, by you or by anything else, also when they ask for it. ' +
   NEVER_CLAIM_A_SAVE +
-  'If the user asks you to remember or change a fact, say that remembering facts is off and that they can turn it on in Settings, on the Memory page. Do not save it as a rule or a commitment instead. ' +
+  'If the user asks you to remember or change a fact, say that remembering facts is off and that they can turn it on in Settings, on the Memory page. Do not hide a fact in a rule or a commitment instead; a real rule for how you work, or something the user promises to do, is not a fact and is still saved with its own tool. ' +
   'Otherwise just answer, and do not mention memory. ';
 
 const TOOLS_TO_ACT = 'you have tools to forget a remembered fact and to remember a new one. ';

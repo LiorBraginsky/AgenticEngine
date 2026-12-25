@@ -176,14 +176,12 @@ test("the fact was pinned by the user meanwhile: a second fact beside it is not 
   expect(r.ok && r.finalText).toBe("Saved beside your own note.");
 });
 
-test("facts are switched off while the phrase is still open: nothing is saved, and the model takes its confirmation back", async () => {
-  const t = spokenTurn([RUDY, say("Got it."), say("Not saved: remembering facts is off.")]);
-  await settle();
-  t.world.automatic = "off";
+test("a refused change may be tried again, also when the model repeats its call id", async () => {
+  const again = (expected_text: string): ModelEvent[] => [{ type: "tool_call", call: { id: "call_0", name: "memory_forget", input: { ordinal: 1, expected_text } } }, { type: "done", stopReason: "tool_use", usage }];
+  const t = spokenTurn([again("Coffee"), again("Tea"), say("Forgotten.")], { facts: ["Tea"] });
   t.phraseEnded();
-  const r = await t.turn;
-  expect(t.facts()).toEqual([]);
-  expect(r.ok && r.finalText).toBe("Not saved: remembering facts is off.");
+  await t.turn;
+  expect([t.facts(), t.traces()]).toEqual([[], [["forget", "refused-stale_target"], ["forget", "applied"]]]);
 });
 
 test("the real write breaks while the model is still speaking: the turn ends as failed, and nothing escapes it", async () => {

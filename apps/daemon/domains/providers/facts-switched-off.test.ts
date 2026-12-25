@@ -102,6 +102,7 @@ test("the model gets no tool to save with facts off, and is told what to answer 
     expect(off.system).not.toContain("to remember a new one");
     const unanswered = await told(null);
     expect(unanswered.system).toContain("Automatic memory is OFF");
+    expect(unanswered.system).toContain(unanswered.saves ? "ONLY when the user asks" : "you cannot save it");
     expect(unanswered.system).not.toContain("captured automatically");
     expect(unanswered.saves).toBe(unanswered.forgets);
     expect(off.forgets).toBe(unanswered.forgets);

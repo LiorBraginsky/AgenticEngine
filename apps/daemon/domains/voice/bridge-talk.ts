@@ -6,7 +6,10 @@ export class BridgeTalk {
   target: VoiceTargetName = "engine";
   awaits = false;
 
-  constructor(private readonly deps: Pick<VoiceSessionDeps, "bridge" | "send">) {}
+  constructor(
+    private readonly deps: Pick<VoiceSessionDeps, "bridge" | "send">,
+    private readonly unreached: string,
+  ) {}
 
   turnTo(target: VoiceTargetName): void {
     this.target = target;
@@ -26,7 +29,7 @@ export class BridgeTalk {
       this.deps.send({
         type: "voice_error",
         code: "bridge_not_connected",
-        message: this.deps.bridge?.unavailableReason ?? "Claude Code could not be reached.",
+        message: this.deps.bridge?.unavailableReason ?? this.unreached,
       });
     }
   }

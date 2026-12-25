@@ -43,7 +43,7 @@ export function voicePlan(voice: VoiceChoices): VoicePlan {
   const added = addedLanguages(voice);
   if (voiceMode(voice) === "easy") {
     const languages = Object.fromEntries(added.map((l) => [l, recommendedVoice(l)]));
-    return { stt: DEFAULT_STT, tts: resolveTts({ default: defaultTts(), languages }), listen: {} };
+    return { stt: DEFAULT_STT, tts: resolveTts({ default: voice.tts.default, languages }), listen: {} };
   }
   const listen = Object.fromEntries(added.flatMap((l) => {
     const model = voice.listen?.[l];

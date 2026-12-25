@@ -647,13 +647,14 @@ class Locked:
         self.pool = pool or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
 
     @classmethod
-    def build(cls, ctor: Callable[[], Any]) -> Locked:
-        """Runs `ctor` (the load and its warm-up) on the model's own thread. Blocks."""
-        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
+    def build(cls, ctor: Callable[[], Any], shared: ThreadPoolExecutor | None = None) -> Locked:
+        """Runs `ctor` (the load and its warm-up) on the model's own thread, or on a `shared` one. Blocks."""
+        pool = shared or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
         try:
             return cls(pool.submit(ctor).result(), pool)
         except BaseException:
-            pool.shutdown(wait=False)
+            if shared is None:
+                pool.shutdown(wait=False)
             raise
 
     def call(self, fn: Callable[..., Any], *args: Any) -> Any:
@@ -677,6 +678,8 @@ class RealModels:
         self.stt_id: str | None = None
         self.stt_model: Locked | None = None
         self.more_ears: dict[str, Locked] = {}
+        # Listening models take turns on one thread: a caption may still run on one while another starts.
+        self.ears_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ears")
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}
@@ -705,19 +708,22 @@ class RealModels:
         if self.turn_model is None:
             self.turn_model = await self._load_one("smart-turn-v3", SmartTurn, out)
         if self.stt_id != cfg.stt:
+            before, was = self.stt_id, self.stt_model
             try:
-                model = await self._load_one(cfg.stt, lambda: Locked.build(STT_MODELS[cfg.stt]), out)
+                model = self.more_ears.get(cfg.stt) or await self._load_one(cfg.stt, partial(Locked.build, STT_MODELS[cfg.stt], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", cfg.stt, type(e).__name__, exc_info=DEBUG)
                 raise BadRequest(f"stt model {cfg.stt} failed to load ({type(e).__name__})") from None
             self.stt_id, self.stt_model = cfg.stt, model
+            if before is not None and was is not None:
+                self.more_ears[before] = was
         self.added = cfg.added
-        self.more_ears = {m: ear for m, ear in self.more_ears.items() if m in cfg.listen}
+        self.more_ears = {m: ear for m, ear in self.more_ears.items() if m in cfg.listen and m != cfg.stt}
         for ear_id in cfg.listen:
             if ear_id == cfg.stt or ear_id in self.more_ears:
                 continue
             try:
-                self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id]), out)
+                self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", ear_id, type(e).__name__, exc_info=DEBUG)
                 out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages")

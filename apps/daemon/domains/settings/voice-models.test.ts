@@ -272,6 +272,15 @@ test("newlyChosenModels: a newly chosen model plus the helpers; nothing for an u
   expect(newlyChosenModels(next, prev)).toEqual(["parakeet-tdt-0.6b-v3", "zonos3-mini", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
+test("newlyChosenModels: going back to a recommended model fetches it, though the choices read as Easy then", () => {
+  const prev = defaultSettings();
+  prev.voice.stt = "parakeet-tdt-0.6b-v3";
+  prev.voice.tts.languages.uk = "macos-say";
+  const next = defaultSettings();
+  next.voice.tts.languages.uk = "holos-uk";
+  expect(newlyChosenModels(next, prev)).toEqual(["whisper-large-v3-turbo", "holos-uk", ...VOICE_HELPERS.map((h) => h.id)]);
+});
+
 test("the models in use follow the mode; switching the mode downloads nothing by itself", () => {
   const manual = defaultSettings();
   manual.voice.mode = "manual";

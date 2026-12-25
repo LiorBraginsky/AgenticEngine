@@ -12,10 +12,16 @@ test("a file without a mode plans exactly what it did before the modes", () => {
   expect(Object.keys(plan.tts).sort()).toEqual([...VOICE_LANGUAGES].sort());
 });
 
+test("a hand-written default voice keeps speaking the languages nobody added, also when the rest is recommended", () => {
+  const { voice } = defaultSettings();
+  voice.tts.default = "zonos3-mini";
+  expect(voicePlan(voice).tts).toMatchObject({ en: "kokoro-en", ru: "zonos3-mini" });
+});
+
 test("Easy uses the recommended models for the added languages and keeps the Manual choices untouched", () => {
   const { voice } = defaultSettings();
   Object.assign(voice, { mode: "easy", stt: "parakeet-tdt-0.6b-v3", listen: { uk: "parakeet-tdt-0.6b-v3-uk" } });
-  voice.tts = { default: "zonos3-mini", languages: { en: "zonos3-mini", uk: "macos-say" } };
+  voice.tts = { default: "macos-say", languages: { en: "zonos3-mini", uk: "macos-say" } };
   const before = structuredClone(voice);
   expect(voicePlan(voice)).toMatchObject({ stt: "whisper-large-v3-turbo", listen: {}, tts: { en: "kokoro-en", uk: "holos-uk", ru: "macos-say" } });
   expect(voice).toEqual(before);

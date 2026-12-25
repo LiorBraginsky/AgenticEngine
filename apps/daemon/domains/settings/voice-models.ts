@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
-import { voiceMode } from "@agentic/contracts";
 import type { EngineSettings } from "./schema.js";
 
 export function voiceModelsInUse(s: EngineSettings): string[] {
@@ -11,7 +10,8 @@ export function voiceModelsInUse(s: EngineSettings): string[] {
 }
 
 export function newlyChosenModels(next: EngineSettings, prev: EngineSettings): string[] {
-  const before = new Set(voiceModelsInUse({ ...prev, voice: { ...prev.voice, mode: voiceMode(next.voice) } }));
+  const modeOnly = next.voice.mode !== prev.voice.mode;
+  const before = new Set([...voiceModelsInUse(prev), ...(modeOnly ? voiceModelsInUse({ ...prev, voice: { ...prev.voice, mode: next.voice.mode } }) : [])]);
   const added = voiceModelsInUse(next).filter((id) => !before.has(id));
   return added.length > 0 ? [...added, ...VOICE_HELPERS.map((h) => h.id)] : [];
 }

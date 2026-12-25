@@ -808,12 +808,21 @@ class TtsFallbackRetryTest(unittest.TestCase):
         m = vw.RealModels()
         m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", vw.Locked(Ear("first"))
         try:
-            vw.STT_MODELS["whisper-large-v3-turbo"] = lambda: Ear("second")
+            threads: list[str] = []
+            vw.STT_MODELS["whisper-large-v3-turbo"] = lambda: (threads.append(vw.threading.current_thread().name), Ear("second"))[1]
             both = vw.LoadConfig(stt="s", tts={}, listen=("whisper-large-v3-turbo",))
             self.assertFalse(asyncio.run(m.load(both, Events())))
+            self.assertEqual([name[:4] for name in threads], ["ears"])
             self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
             self.assertEqual(m.stt(b"", "uk", "whisper-large-v3-turbo"), ("second", "uk"))
             self.assertEqual(m.stt(b"", "uk", "s"), ("first", "uk"))
+            second = m.more_ears["whisper-large-v3-turbo"]
+            swapped = vw.LoadConfig(stt="whisper-large-v3-turbo", tts={}, listen=("s",))
+            seen.clear()
+            self.assertFalse(asyncio.run(m.load(swapped, Events())))
+            self.assertEqual((m.stt_model, m.stt(b"", "uk", "s"), seen), (second, ("first", "uk"), []))
+            self.assertFalse(asyncio.run(m.load(both, Events())))
+            self.assertEqual(seen, [])
             self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}), Events())))
             self.assertEqual(m.more_ears, {})
             with self.assertRaises(vw.BadRequest):

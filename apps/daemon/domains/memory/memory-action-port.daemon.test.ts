@@ -55,7 +55,7 @@ test("MEMORY_ACTIONS_MAX_PER_TURN is 3", () => {
   expect(MEMORY_ACTIONS_MAX_PER_TURN).toBe(3);
 });
 
-test("forget: durably deletes the row, cleans fact_fts/fact_topics, records forgotten_facts + audit; messages/mutations untouched (B1)", () => {
+test("forget: durably deletes the row, cleans fact_fts/fact_topics, records its fingerprint + audit; messages/mutations untouched (B1)", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
   store.appendMessages(t, [{ role: "user", content: "hello" }], "s1");
@@ -84,7 +84,7 @@ test("forget: durably deletes the row, cleans fact_fts/fact_topics, records forg
   expect(store.isForgottenNormalizedText("user's favorite color is blue")).toBe(true);
   const events = store.readMemoryActionEvents(t);
   expect(events.length).toBe(1);
-  expect(events[0]).toMatchObject({ action: "forget", outcome: "applied", fact_text: "User's favorite color is blue", actor: "agent" });
+  expect(events[0]).toMatchObject({ action: "forget", outcome: "applied", fact_text: "[forgotten]", actor: "agent" });
 
   expect(countRows(store, "messages")).toBe(messagesBefore);
   expect(countRows(store, "mutations")).toBe(mutationsBefore);
@@ -92,7 +92,7 @@ test("forget: durably deletes the row, cleans fact_fts/fact_topics, records forg
   store.close();
 });
 
-test("R2: forget writes the fact's fact_fts.canonical into forgotten_facts.canonical (captured before the delete)", () => {
+test("R2: forget remembers the English match key too (taken before the delete), so the fact is known in another language", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
   const id = store.insertFact({
@@ -102,8 +102,7 @@ test("R2: forget writes the fact's fact_fts.canonical into forgotten_facts.canon
   const ctx = freshCtx(t, new Map([[1, id]]));
   const result = port.forget(ctx, { ordinal: 1, expected_text: "мій улюблений колір синій" });
   expect(result.ok).toBe(true);
-  const row = store.rawDb().query("SELECT canonical FROM forgotten_facts").get() as { canonical: string | null };
-  expect(row.canonical).toBe("favorite color blue");
+  expect(store.isForgottenNormalizedText("favorite color is blue", "favorite color blue")).toBe(true);
   store.close();
 });
 
@@ -303,7 +302,7 @@ test("remember: explicit human target with changed attribute → competing machi
   store.close();
 });
 
-test("D6e: forget X then remember(X) → action:'reassert', forgotten_facts row cleared, X present", () => {
+test("D6e: forget X then remember(X) → action:'reassert', fingerprint cleared, X present", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
 
@@ -374,7 +373,7 @@ test("FIX1: forget X ('...is blue') then remember a connector-word REPHRASE ('..
 test("R2 D6e: a cross-language remember re-asserting a forgotten fact fires 'reassert' + clears via the canonical axis", () => {
   const { store, port } = freshHarness();
   const t = store.createThread();
-  store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: `thread:${t}`, actor: "agent", authored_by: "machine" });
+  store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
   const ctx = freshCtx(t);
   const result = port.remember(ctx, { fact: "favorite color blue" });
   expect(result.ok).toBe(true);
@@ -734,7 +733,7 @@ test("remember: a replacement that cannot be recorded leaves the old fact as it 
 });
 
 test("forget: when any part of it cannot be written, the model hears a failure and the fact is still there", () => {
-  for (const table of ["memory_action_events", "forgotten_facts"]) {
+  for (const table of ["memory_action_events", "forgotten_fingerprints"]) {
     const { store, port } = freshHarness();
     const t = store.createThread();
     const { factId } = port.remember(freshCtx(t), { fact: "User lives in Berlin" }) as { factId: string };
@@ -742,7 +741,7 @@ test("forget: when any part of it cannot be written, the model hears a failure a
     const { result } = quietly(() => port.forget(freshCtx(t, new Map([[1, factId]])), { ordinal: 1, expected_text: "User lives in Berlin" }));
     expect(result).toMatchObject({ ok: false });
     expect(store.readFactById(factId)?.fact).toBe("User lives in Berlin");
-    expect(countRows(store, "forgotten_facts")).toBe(0);
+    expect(countRows(store, "forgotten_fingerprints")).toBe(0);
     store.close();
   }
 });

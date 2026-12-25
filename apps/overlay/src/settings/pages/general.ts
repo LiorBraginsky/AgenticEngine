@@ -23,7 +23,13 @@ export const general: SettingsPage = {
     const applyHotkeys = (): void => {
       invoke<unknown>("apply_hotkeys").then((r) => ctx.controller().setHotkeyNotes(parseHotkeyNotes(r)), () => {});
     };
-    applyHotkeys();
-    return { onSaved: applyHotkeys };
+    let applied = false;
+    return {
+      onSaved: applyHotkeys,
+      onLoaded: () => {
+        if (!applied) applyHotkeys();
+        applied = true;
+      },
+    };
   },
 };

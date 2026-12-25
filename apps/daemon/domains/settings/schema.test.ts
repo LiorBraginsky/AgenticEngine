@@ -232,20 +232,18 @@ test("claudeCode.folder: absent in an older file → null; absolute path ok; rel
 });
 
 test("the mode of tasks is Auto by default, and an unknown one reads as Manual without losing the other settings", () => {
-  expect(defaultSettings().tasks).toStrictEqual({ mode: "auto", keepAwake: false });
+  expect(defaultSettings().tasks).toStrictEqual({ mode: "auto" });
   for (const tasks of [{ mode: "all" }, { mode: 7 }, "x", null, []]) {
     const r = parseSettings({ tasks, usage: "voice" });
-    expect(r.ok && [r.value.usage, r.value.tasks]).toStrictEqual(["voice", { mode: "manual", keepAwake: false }]);
+    expect(r.ok && [r.value.usage, r.value.tasks]).toStrictEqual(["voice", { mode: "manual" }]);
   }
   const manual = parseSettings({ tasks: { mode: "manual" } });
   expect(manual.ok && manual.value.tasks.mode).toBe("manual");
 });
 
-test("keeping the Mac awake is off by default, and a damaged value is off without touching the mode", () => {
-  for (const [tasks, kept] of [[{ mode: "auto" }, false], [{ mode: "auto", keepAwake: "yes" }, false], [{ mode: "auto", keepAwake: true }, true]] as const) {
-    const r = parseSettings({ tasks });
-    expect(r.ok && r.value.tasks).toStrictEqual({ mode: "auto", keepAwake: kept });
-  }
+test("a file that still has the old keep-awake switch loads, and the switch is dropped", () => {
+  const r = parseSettings({ tasks: { mode: "bypass", keepAwake: true }, usage: "voice" });
+  expect(r.ok && [r.value.usage, r.value.tasks]).toStrictEqual(["voice", { mode: "bypass" }]);
 });
 
 test("my models: kept as saved, absent in an older file, and refused when a ref is broken or listed twice", () => {

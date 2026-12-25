@@ -42,7 +42,7 @@ export function wireExternalAgents(o: {
     ask: (tool, input, signal, session): Promise<Decision> => voiceApprovals.ask(tool, input, signal, projectWorkers.askContext(session)),
   });
   claudeCodeBridge.setAnswerTaker(
-    (text, startedAt) => voiceApprovals.answer(text, startedAt),
+    (text, startedAt, heardAway) => voiceApprovals.answer(text, startedAt, heardAway),
     () => voiceApprovals.waiting,
   );
   claudeCodeBridge.setFallback(projectWorkers.voiceFallback);

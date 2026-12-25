@@ -13,11 +13,11 @@ Press a shortcut and talk, or type. Engine answers in a small window over whatev
 
 ## What it does
 
-| | |
-|---|---|
-| <img src="docs/images/voice.webp" width="400" alt="The orb speaking an answer, with captions below it"> | **Talks with you.** Speech recognition and voices run on your Mac. You can interrupt an answer, switch language in the middle of a conversation, or say goodbye to end it. It understands 40 languages. English is the default voice and you add others. |
-| <img src="docs/images/tasks.webp" width="400" alt="A task asking to save a file, with Deny, Always allow and Allow once"> | **Finishes tasks in the background.** A task can search the web, read pages, work with files, run commands and use your connected services. You see every step and an approximate cost. It asks before it touches a folder you have not allowed, and Manual mode asks before every change. |
-| <img src="docs/images/memory.webp" width="400" alt="The list of facts Engine remembers, each with Edit and Forget"> | **Remembers, in the open.** There is one ongoing conversation, and the facts Engine keeps are a list you can read, edit and delete. Finding the right memory happens on your Mac. |
+<table><tr valign="top">
+<td width="33%"><img src="docs/images/voice.webp" width="400" alt="The orb speaking an answer, with captions below it"><br><b>Talks with you.</b><br>Speech recognition and voices run on your Mac. You can interrupt an answer, switch language in the middle of a conversation, or say goodbye to end it. It understands 40 languages. English is the default voice and you add others.</td>
+<td width="33%"><img src="docs/images/tasks.webp" width="400" alt="A task asking to save a file, with Deny, Always allow and Allow once"><br><b>Finishes tasks in the background.</b><br>A task can search the web, read pages, work with files, run commands and use your connected services. You see every step and an approximate cost. It asks before it touches a folder you have not allowed, and Manual mode asks before every change.</td>
+<td width="33%"><img src="docs/images/memory.webp" width="400" alt="The list of facts Engine remembers, each with Edit and Forget"><br><b>Remembers, in the open.</b><br>There is one ongoing conversation, and the facts Engine keeps are a list you can read, edit and delete. Finding the right memory happens on your Mac.</td>
+</tr></table>
 
 - **Any model.** Anthropic, OpenAI, Google, OpenRouter or any compatible server, with your own key. Or run local: Engine has its own local model server and also finds Ollama and LM Studio.
 - **Connectors.** Any [MCP](https://modelcontextprotocol.io) server plugs in, with a built-in list that includes GitHub, Notion, Linear, Jira and Stripe. Services can show their own cards through MCP Apps.

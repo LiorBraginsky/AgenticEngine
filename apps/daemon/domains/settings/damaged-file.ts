@@ -30,7 +30,8 @@ export function sameDamage(copy: string, models: unknown, memoryWasRead: boolean
   return same("brain") && same("fast") && (memoryWasRead || same("memory"));
 }
 
-export const unreadWith = (models: unknown, memory: string | null): unknown => (memory === null ? models : { ...rawModels(models), memory });
+export const unreadWith = (models: unknown, memory: string | null, memoryWasRead: boolean): unknown =>
+  (memory === null && !memoryWasRead ? models : { ...rawModels(models), memory });
 
 export function readSections(file: unknown): SettingsRead {
   let r = parseSettingsFile(file);

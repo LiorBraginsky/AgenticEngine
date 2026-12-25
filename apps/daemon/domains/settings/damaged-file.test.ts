@@ -130,3 +130,14 @@ for (const [name, file] of [...NO_MODEL, ["a model that is no reference, beside 
     expect(new SettingsStore(f.dir).get().models.memory).toBe(LOCAL);
   });
 }
+
+test("while the main choice is unreadable, a memory model that was cleared stays cleared", () => {
+  const f = folder({ models: { brain: 5, memory: LOCAL } });
+  const s = new SettingsStore(f.dir);
+  expect(s.get().models.memory).toEqual(LOCAL);
+  expect(s.save({ ...s.get(), models: { brain: null, fast: null, memory: null } }).ok).toBe(true);
+  expect(s.save({ ...s.get(), usage: "voice" }).ok).toBe(true);
+  const again = new SettingsStore(f.dir);
+  expect(again.get().models.memory).toBeNull();
+  expect(again.modelsUnread()).toBe(true);
+});

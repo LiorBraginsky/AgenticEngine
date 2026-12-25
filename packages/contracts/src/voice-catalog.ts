@@ -235,7 +235,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: {
       repo: "mlx-community/ZONOS3-Mini",
-      required: ["config.json", "model.safetensors", "tokenizer.json", "voices.json", "codec/config.json", "codec/model.safetensors"],
+      required: ["config.json", "model.safetensors", "tokenizer.json", "voices.json", "codec/config.json", "codec/model.safetensors", "voices/Jett_en-energetic_M_1.embedding.npz"],
     },
   },
   {

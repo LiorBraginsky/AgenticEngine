@@ -30,7 +30,7 @@ export class SettingsStore {
   private rev: string;
   private damaged: Loaded["damaged"];
   private unread: boolean;
-  private readonly unreadModels: unknown;
+  private unreadModels: unknown;
   private readonly listeners = new Set<SettingsListener>();
   readonly loadError: string | null;
 
@@ -84,8 +84,10 @@ export class SettingsStore {
     r.value.memory.since = starts ? this.now() : was.since;
     try {
       this.keepDamagedCopy();
-      const file = unread ? { ...r.value, models: unreadWith(this.unreadModels, r.value.models.memory) } : r.value;
+      const unreadModels = unread ? unreadWith(this.unreadModels, r.value.models.memory, this.current.models.memory !== null) : null;
+      const file = unread ? { ...r.value, models: unreadModels } : r.value;
       writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
+      this.unreadModels = unreadModels;
     } catch (err: unknown) {
       return { ok: false, issues: [`could not write ${SETTINGS_FILENAME}: ${err instanceof Error ? err.message : String(err)}`] };
     }

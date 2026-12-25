@@ -12,7 +12,7 @@ export function taskFiles(api: Pick<TasksApi, "view">): (tasks: readonly TaskRow
     await Promise.all(newest.map(async ({ id, endedAt }) => {
       if (known.get(id)?.endedAt === endedAt) return;
       const loaded = await api.view(id);
-      if (loaded.kind === "ok") known.set(id, { endedAt, file: loaded.reply.file });
+      if (loaded.kind !== "unreachable") known.set(id, { endedAt, file: loaded.kind === "ok" ? loaded.reply.file : undefined });
     }));
     return new Map(newest.flatMap(({ id }) => {
       const file = known.get(id)?.file;

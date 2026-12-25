@@ -117,6 +117,7 @@ function fileButton(title: string, file: NonNullable<FeedTask["file"]>): HTMLBut
       open.textContent = ok ? words : "Couldn’t open";
     }), "conversation/feed-view");
   } });
+  open.classList.add("feed-task-file");
   open.title = file.name;
   open.setAttribute("aria-label", `${words}: ${title}`);
   return open;
@@ -131,6 +132,7 @@ function taskRow(mk: FeedMarker, task: FeedTask, when: string): HTMLElement {
   const words = div("feed-task-words");
   words.append(freeText(div("feed-task-title", mk.text)), div("feed-task-line", task.line));
   const open = button("Open task", { onClick: task.open });
+  open.classList.add("feed-task-open");
   open.setAttribute("aria-label", `Open task: ${mk.text}`);
   row.append(dot, words, ...(isNews(task.status) ? [div("feed-time", when)] : []), ...(task.file === undefined ? [] : [fileButton(mk.text, task.file)]), open);
   return row;

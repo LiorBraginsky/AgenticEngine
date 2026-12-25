@@ -55,5 +55,6 @@ test("until someone chooses, a model speaks with a voice made for a language the
   expect(speakerOf(voice({ pl: "pokka" }), "pokka")).toBe("pl");
   expect(speakerOf(voice({ ja: "macos-say" }), "pokka")).toBe("en-us-f");
   expect(speakerOf(voice({ ru: "qwen3-tts-ru" }), "qwen3-tts-ru")).toBe("serena");
+  expect(speakerOf(voice({ de: "qwen3-tts-ru", ja: "qwen3-tts-ru" }), "qwen3-tts-ru")).toBe("ono_anna");
   expect(speakerOf(voice({ pl: "pokka" }, { speakers: { pokka: "en-gb-m" } }), "pokka")).toBe("en-gb-m");
 });

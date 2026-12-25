@@ -76,8 +76,9 @@ export function speakerIn(model: Pick<VoiceModel, "id" | "languages" | "voices" 
   const spoken = addedLanguages(voice).filter((l) => model.languages.includes(l));
   const usual = model.voices?.find((v) => v.id === model.defaultVoice);
   if (usual !== undefined && spoken.includes(usual.lang)) return usual.id;
-  const main = spoken.find((l) => l !== DEFAULT_VOICE_LANGUAGE) ?? DEFAULT_VOICE_LANGUAGE;
-  return model.voices?.find((v) => v.lang === main)?.id ?? model.defaultVoice;
+  const added = spoken.filter((l) => l !== DEFAULT_VOICE_LANGUAGE);
+  const own = (added.length > 0 ? added : [DEFAULT_VOICE_LANGUAGE]).flatMap((l) => model.voices?.find((v) => v.lang === l) ?? []);
+  return own[0]?.id ?? model.defaultVoice;
 }
 
 export function speakerOf(voice: Pick<VoiceChoices, "speakers" | "tts">, modelId: string): string | undefined {

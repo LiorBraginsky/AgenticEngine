@@ -60,7 +60,7 @@ function rowsOf(s: Screen, model: VoiceModel & { voices: readonly Speaker[] }, w
     ? h("div", { className: "v-only-voice" }, [h("span", { text: voiceName(now) }), listen(now, "row")])
     : s.list({
       name: voiceMenu,
-      label: `${languageName(now.lang)} voices of ${model.label}`,
+      label: `Voices of ${model.label}`,
       size: "small",
       trigger: { text: voiceName(now), about: `Voice of ${model.label}: ${voiceName(now)}. Change` },
       foot: NEXT_NOTE,

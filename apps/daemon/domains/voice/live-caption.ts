@@ -123,11 +123,13 @@ export function splitWords(text: string): string[] {
   return words;
 }
 
+const COST = { addedBefore: 2, added: 3, changed: 5 } as const;
+
 function prefixLikest(sure: readonly string[], words: readonly string[]): number {
-  let edits = [0, ...words.map((_, j) => j + 1)];
+  let edits = [0, ...words.map((_, j) => (j + 1) * COST.addedBefore)];
   sure.forEach((word, i) => {
-    const next = [i + 1];
-    words.forEach((other, j) => next.push(Math.min(edits[j]! + (word === other ? 0 : 1), edits[j + 1]! + 1, next[j]! + 1)));
+    const next = [(i + 1) * COST.changed];
+    words.forEach((other, j) => next.push(Math.min(edits[j]! + (word === other ? 0 : COST.changed), edits[j + 1]! + COST.changed, next[j]! + COST.added)));
     edits = next;
   });
   const cost = (cut: number) => [edits[cut]!, words[cut - 1] === sure.at(-1) ? 0 : 1, Math.abs(cut - sure.length)] as const;

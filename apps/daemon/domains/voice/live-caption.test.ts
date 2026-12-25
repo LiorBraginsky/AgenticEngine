@@ -57,6 +57,9 @@ test("a changed last sure word does not send the next words to its other places 
   };
   expect(says("I want to go to", "I want to go to the", "I want to go into the shop today")).toBe("I want to go to the shop today");
   expect(says("turn on the", "turn on the", "turn on a light in the kitchen")).toBe("turn on the light in the kitchen");
+  expect(says("the cat and the", "the cat and the dog", "the cat and a dog is sleeping")).toBe("the cat and the dog is sleeping");
+  expect(says("okay", "okay so", "yes that's okay so")).toBe("okay so");
+  expect(says("I think", "I think that", "well I think that works")).toBe("I think that works");
   expect(says("no no no", "no no no no", "no no no no no")).toBe("no no no no no");
 });
 

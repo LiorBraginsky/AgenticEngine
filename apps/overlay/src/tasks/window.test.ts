@@ -15,13 +15,13 @@ afterEach(() => {
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-async function opened(tasks: TaskRow[], mode: TaskMode = "auto") {
+async function opened(tasks: TaskRow[], mode: TaskMode = "auto", first?: TasksLoad) {
   const root = document.createElement("main");
   document.body.appendChild(root);
   const t = {
     root,
     at: NOW,
-    load: { kind: "ok", reply: { mode, tasks } } as TasksLoad,
+    load: first ?? ({ kind: "ok", reply: { mode, tasks } } as TasksLoad),
     set: (next: TaskRow[]) => { t.load = { kind: "ok", reply: { mode, tasks: next } }; },
     answers: [] as [string, TaskAnswerRequest][],
     result: { kind: "gone" } as AnswerResult,
@@ -337,4 +337,19 @@ test("the question names its task, and Open task leads there", async () => {
   expect(t.text()).not.toContain("For: ");
   t.press('[data-do="open"]');
   expect(t.opened).toEqual([idOf(1)]);
+});
+
+test("the window says there are no tasks only after Engine has answered so", async () => {
+  const { t, tasks } = await opened([]);
+  expect(t.text()).toContain("No tasks yet");
+  tasks.stop();
+  const { t: lost, tasks: waiting } = await opened([], "auto", { kind: "unreachable" });
+  waiting.showList();
+  await flush();
+  expect(lost.text()).toContain("Engine isn’t answering");
+  expect(lost.text()).not.toContain("No tasks yet");
+  lost.set([]);
+  await lost.poll();
+  expect(lost.text()).toContain("No tasks yet");
+  expect(lost.text()).not.toContain("Engine isn’t answering");
 });

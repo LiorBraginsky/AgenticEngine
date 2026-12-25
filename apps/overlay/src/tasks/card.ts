@@ -1,5 +1,5 @@
 import type { TaskAnswer, TaskCard, TaskMode, TaskRow } from "@agentic/contracts";
-import { button, el } from "../ui/ds.js";
+import { button, el, freeText } from "../ui/ds.js";
 import { answerButtons, cardWords, lineText } from "./words.js";
 
 export const SETTLE_MS = 500;
@@ -69,7 +69,7 @@ export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }
   title.id = "tk-card-title";
   title.tabIndex = -1;
   const root = el("section", "tk-ask", [
-    ...(open ? [el("div", "tk-state", ["Needs your answer", open]), el("p", "tk-name tk-task-name", [lineText(task.title)])] : []),
+    ...(open ? [el("div", "tk-state", ["Needs your answer", open]), freeText(el("p", "tk-name tk-task-name", [lineText(task.title)]))] : []),
     title,
     ...words.lines.map((line) => el("p", "tk-line", [line])),
     ...(words.code ? exactText(words.code) : []),

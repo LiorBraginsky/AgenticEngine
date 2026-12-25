@@ -18,8 +18,13 @@ export interface CustomSpeech {
   speakModel?: string | undefined;
 }
 
+export type LiveSocket = WebSocket & { terminate(): void };
+const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => LiveSocket;
+export type ConnectFn = (url: string, headers: Record<string, string>) => LiveSocket;
+
 export interface SpeechCall {
   fetch: FetchFn;
+  connect: ConnectFn;
   key: string | undefined;
   signal?: AbortSignal | undefined;
   custom?: CustomSpeech | undefined;
@@ -41,7 +46,8 @@ export interface SpeechAdapter {
   hearModel?(custom: CustomSpeech | undefined): string;
   hear?(pcm: Int16Array, opts: { model: string }, call: SpeechCall): Promise<HeardSpeech>;
   speakModel?(custom: CustomSpeech | undefined): string;
-  speak?(text: string, opts: { model: string; voice: string; lang: string }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
+  speak?(text: string, opts: { model: string; voice: string; lang: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
+  speaks?(lang: string, opts: { model: string; voice: string }): boolean;
   voices?(q: string, cursor: string | undefined, call: SpeechCall): Promise<SpeechVoices>;
   sample?(voice: string, call: SpeechCall): Promise<SpeechSample>;
 }
@@ -55,7 +61,8 @@ export interface CloudHearing {
 export interface CloudSpeaking {
   id: string;
   label: string;
-  speak(text: string, lang: string, onPcm: OnPcm, signal?: AbortSignal): Promise<void>;
+  speaks(lang: string): boolean;
+  speak(text: string, lang: string, onPcm: OnPcm, signal?: AbortSignal, speed?: number): Promise<void>;
 }
 
 export interface SpeechConnection {
@@ -70,6 +77,7 @@ export interface SpeechServicesOptions {
   adapters: readonly SpeechAdapter[];
   ledger: SpeechLedger;
   fetch?: FetchFn;
+  connect?: ConnectFn;
   resolveKey?: (name: ApiKeyName) => string | undefined;
 }
 
@@ -80,10 +88,12 @@ export function speechName(id: string): string {
 export class SpeechServices {
   readonly adapters: readonly SpeechAdapter[];
   private readonly fetch: FetchFn;
+  private readonly connect: ConnectFn;
 
   constructor(private readonly opts: SpeechServicesOptions) {
     this.adapters = opts.adapters;
     this.fetch = opts.fetch ?? ((u, i) => fetch(u, i));
+    this.connect = opts.connect ?? ((url, headers) => new HeaderSocket(url, { headers }));
   }
 
   hearing(id: string, choice: { model?: string | undefined }, at: SpeechConnection): CloudHearing | undefined {
@@ -104,8 +114,9 @@ export class SpeechServices {
     return {
       id: speechName(id),
       label: adapter.label,
-      speak: (text, lang, onPcm, signal) =>
-        this.paid(adapter, model, at, signal, (call) => adapter.speak?.(text, { model, voice: choice.voice, lang }, onPcm, call) ?? failed()),
+      speaks: (lang) => adapter.speaks?.(lang, { model, voice: choice.voice }) ?? true,
+      speak: (text, lang, onPcm, signal, speed = 1) =>
+        this.paid(adapter, model, at, signal, (call) => adapter.speak?.(text, { model, voice: choice.voice, lang, speed }, onPcm, call) ?? failed()),
     };
   }
 
@@ -146,7 +157,7 @@ export class SpeechServices {
     const key = name === null ? undefined : (this.opts.resolveKey ?? keyInKeychain)(name);
     if (name !== null && key === undefined && !adapter.keyOptional) throw new SpeechError("no_key");
     try {
-      return await run({ fetch: this.fetch, key, signal, custom: at.custom });
+      return await run({ fetch: this.fetch, connect: this.connect, key, signal, custom: at.custom });
     } catch (err) {
       const code = faultOf(err);
       if (code === "refused" && name !== null) forgetResolved(name);

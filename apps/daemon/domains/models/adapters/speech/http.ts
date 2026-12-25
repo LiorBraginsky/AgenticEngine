@@ -1,6 +1,6 @@
 import { readCapped } from "@agentic/kernel";
 import type { z } from "zod";
-import { SpeechError, type OnPcm, type SpeechCall } from "../../speech.js";
+import { SpeechError, type OnPcm, type SpeechCall, type SpeechFault } from "../../speech.js";
 
 export const HEAR_TIMEOUT_MS = 30_000;
 export const SILENCE_TIMEOUT_MS = 10_000;
@@ -13,6 +13,10 @@ export type SpeechRequest = Pick<RequestInit, "method" | "headers" | "body">;
 
 const FAULTS: Readonly<Record<number, "refused" | "limit">> = { 401: "refused", 403: "refused", 402: "limit", 429: "limit" };
 
+export function faultOfStatus(status: number): SpeechFault {
+  return FAULTS[status] ?? "failed";
+}
+
 async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: AbortSignal): Promise<Response> {
   let res: Response;
   try {
@@ -22,10 +26,10 @@ async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: 
   }
   if (res.ok) return res;
   await res.body?.cancel().catch(() => undefined);
-  throw new SpeechError(FAULTS[res.status] ?? "failed");
+  throw new SpeechError(faultOfStatus(res.status));
 }
 
-function within(call: SpeechCall, ms: number): AbortSignal {
+export function within(call: SpeechCall, ms: number): AbortSignal {
   return AbortSignal.any([AbortSignal.timeout(ms), ...(call.signal ? [call.signal] : [])]);
 }
 
@@ -132,5 +136,19 @@ export function wavOf(pcm: Int16Array, rate = 16_000): Blob {
   header.writeUInt16LE(16, 34);
   header.write("data", 36);
   header.writeUInt32LE(pcm.byteLength, 40);
-  return new Blob([header, new Uint8Array(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength)], { type: "audio/wav" });
+  return new Blob([header, bytesOf(pcm)], { type: "audio/wav" });
+}
+
+export function bytesOf(pcm: Int16Array): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength);
+}
+
+export const withSpeed = (speed: number): { speed?: number } => (speed === 1 ? {} : { speed });
+
+export function shortCode(tag: string | null | undefined): string {
+  try {
+    return new Intl.Locale(tag ?? "").language;
+  } catch {
+    return "";
+  }
 }

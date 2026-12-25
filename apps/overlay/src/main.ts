@@ -100,7 +100,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
       }
       case "settings": openOutside("settings"); break;
       case "model": background(modelSwitch.open(), "main"); break;
-      case "hide": hidePanel().catch(() => {}); break;
+      case "hide": background(leavePalette(), "main"); break;
     }
   },
   onCopy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },

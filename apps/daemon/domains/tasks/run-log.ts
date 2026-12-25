@@ -169,7 +169,7 @@ export class RunLog {
             .run(writeStepText({ text: NOT_RUN }), now, taskId);
         }
         if (task.status !== "working") this.reopen(taskId, now);
-        if (!afterCard) this.db.query("UPDATE tasks SET result = NULL WHERE id = ?").run(taskId);
+        if (!afterCard) this.db.query("UPDATE tasks SET result = NULL, retry_at = NULL WHERE id = ?").run(taskId);
         this.store.addStep(taskId, { kind: "user", status: afterCard ? "queued" : "done", said }, now);
         if (task.status === "waiting") this.db.query("UPDATE tasks SET status = 'waiting' WHERE id = ?").run(taskId);
         return true;

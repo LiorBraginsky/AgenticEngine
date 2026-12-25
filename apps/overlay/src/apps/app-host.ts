@@ -73,6 +73,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
   const textEl = document.createElement("div");
   textEl.className = "app-text";
   textEl.hidden = true;
+  textEl.dir = "auto";
   card.appendChild(textEl);
 
   const iframe = document.createElement("iframe");

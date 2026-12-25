@@ -1,5 +1,5 @@
 import type { TaskStepLine, TaskViewReply } from "@agentic/contracts";
-import { button, el } from "../ui/ds.js";
+import { button, el, freeText } from "../ui/ds.js";
 import type { FoldedGroups } from "./list.js";
 import { blockText, helpText, lineText, stepText } from "./words.js";
 
@@ -79,7 +79,7 @@ function sourcesLine(urls: readonly string[], openLink: (url: string) => void): 
 }
 
 function selectable(look: string, text: string): HTMLElement {
-  const box = el("div", look, [blockText(text)]);
+  const box = freeText(el("div", look, [blockText(text)]));
   box.dataset["noDrag"] = "";
   return box;
 }
@@ -93,7 +93,7 @@ export function renderThread({ reply: { task, result, steps, sources }, box, fol
   const done = task.status === "done" ? result : null;
   const help = helpText(task);
   return [
-    el("h2", "tk-title", [lineText(task.title)]),
+    freeText(el("h2", "tk-title", [lineText(task.title)])),
     ...parts.flatMap(({ said, refused, tools, answer }, i) => [
       said === null ? null : selectable("tk-you", said),
       refused ? el("p", "tk-note tk-not-added", ["Not added: you didn’t allow it."]) : null,

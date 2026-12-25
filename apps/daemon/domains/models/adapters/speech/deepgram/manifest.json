@@ -1,0 +1,6 @@
+{
+  "id": "deepgram",
+  "kind": "model-connection",
+  "summary": "Listens and speaks through Deepgram with the person's own API key.",
+  "uses": []
+}

@@ -11,6 +11,8 @@ export interface CloudVoice {
 
 export const CLOUD_RETRY_MS = 30_000;
 
+const FACTOR: Readonly<Record<SpeechSpeed, number>> = { slow: 0.85, normal: 1, fast: 1.2 };
+
 const WHY: Readonly<Record<SpeechFault, string>> = {
   no_key: "it has no key",
   refused: "it did not accept the key",
@@ -51,8 +53,9 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.cloud.hearing()?.id;
   }
 
-  speaksWith(): string | undefined {
-    return this.cloud.speaking()?.id;
+  speaksWith(lang?: SpokenLang): string | undefined {
+    const speaking = this.cloud.speaking();
+    return lang === undefined || speaking?.speaks(lang) ? speaking?.id : undefined;
   }
 
   retryCloud(): void {
@@ -96,14 +99,14 @@ export class CloudVoiceWorker implements VoiceWorker {
 
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
     const speaking = this.cloud.speaking();
-    if (!speaking) return this.local.tts(text, lang, onChunk, speed);
+    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed);
     if (this.failure?.id === speaking.id && this.now() - this.failure.at < CLOUD_RETRY_MS) {
       this.tell(speaking, this.failure, lang);
       return this.local.tts(text, lang, onChunk, speed);
     }
     const cancelled = new AbortController();
     let standIn: TtsStream | undefined;
-    const done = this.speak(speaking, text, lang, onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed)));
+    const done = this.speak(speaking, text, lang, FACTOR[speed ?? "normal"], onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed)));
     return {
       done,
       cancel: () => {
@@ -113,7 +116,7 @@ export class CloudVoiceWorker implements VoiceWorker {
     };
   }
 
-  private async speak(speaking: CloudSpeaking, text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, cancelled: AbortSignal, local: () => TtsStream): Promise<void> {
+  private async speak(speaking: CloudSpeaking, text: string, lang: SpokenLang, factor: number, onChunk: (pcm: Int16Array) => void, cancelled: AbortSignal, local: () => TtsStream): Promise<void> {
     let sounded = false;
     let why: SpeechFault = "failed";
     try {
@@ -125,7 +128,7 @@ export class CloudVoiceWorker implements VoiceWorker {
         }
         sounded = true;
         onChunk(pcm);
-      }, AbortSignal.any([cancelled, this.stop.signal]));
+      }, AbortSignal.any([cancelled, this.stop.signal]), factor);
       if (sounded || cancelled.aborted) return;
     } catch (err) {
       if (cancelled.aborted) return;

@@ -885,9 +885,9 @@ describe("onboarding's picks are saved by the main window (main.ts)", () => {
       await route.fulfill({ status: 503, headers: CORS, json: { error: "no downloads in tests" } });
     });
     await deliver(main, "usage-chosen", { voice: { add: ["uk"], remove: [] } });
-    await waitFor("every model asked for", () => asked.length >= 6 || undefined);
+    await waitFor("every model asked for", () => asked.length >= 5 || undefined);
     expect(asked.every((a) => a.saved)).toBe(true);
-    expect(asked.map((a) => a.model).sort()).toEqual(["kokoro-en", "macos-say", "pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
+    expect(asked.map((a) => a.model).sort()).toEqual(["kokoro-en", "pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
 
     const stopped: string[] = [];
     await main.route((u) => u.pathname === "/settings/voice-models/stop", async (route) => {

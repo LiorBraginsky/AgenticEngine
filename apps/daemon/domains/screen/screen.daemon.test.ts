@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import { TokenStore } from "@agentic/kernel";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
+import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { heardBy, helperScript } from "./fake-helper.fixture.js";
 
 const ORIGIN = "tauri://localhost";
@@ -19,6 +20,7 @@ const rounds: ModelEvent[][] = [
   [..."{s1} This is your balance. {s3,s4} Here you send money or ask for it.".match(/.{1,5}/gu)!.map((delta): ModelEvent => ({ type: "text", delta })), DONE("end")],
   LOOK,
   [{ type: "text", delta: "Press {s3} Send." }, DONE("end")],
+  [{ type: "text", delta: "I do not see it." }, DONE("end")],
 ];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
@@ -119,5 +121,23 @@ test("'what is on my screen?' by voice and then typed: the window is read, each 
   expect(JSON.stringify(requests[2]!.messages.slice(0, -1))).not.toContain("$ 1,204");
   expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("$ 1,204");
   voice.ws.close();
+  session.ws.close();
+});
+
+test("'See the screen' turned off in Settings takes the tool away and stops the helper at once, without a restart", async () => {
+  const call = (method: string, body?: unknown) =>
+    fetch(`http://127.0.0.1:${server.port!}/settings`, { method, headers: { Origin: ORIGIN, Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const names = (r: ModelRequest) => (r.tools ?? []).map((t) => t.name);
+  expect(requests.some((r) => names(r).includes("screen_look"))).toBe(true);
+  const asksBefore = heardBy(readFileSync(heard, "utf8")).asks.filter((a) => a.do === "look").length;
+  const { settings } = (await (await call("GET")).json()) as { settings: object };
+  expect((await call("PUT", { ...settings, seeScreen: false })).status).toBe(200);
+  const session = await open("/");
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "what is here?", client_session_id: "off" }));
+  await until(() => (session.frames.some((f) => f.includes("I do not see it.")) ? true : undefined), "the reply without the screen");
+  const asked = requestOfTurn(requests, "what is here?");
+  expect(names(asked)).not.toContain("screen_look");
+  expect(JSON.stringify(asked.messages.at(-1))).not.toContain("$ 1,204");
+  expect(heardBy(readFileSync(heard, "utf8")).asks.filter((a) => a.do === "look")).toHaveLength(asksBefore);
   session.ws.close();
 });

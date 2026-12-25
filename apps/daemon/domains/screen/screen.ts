@@ -41,6 +41,8 @@ const NOT_FRAMED = "Your last answer about a window had no marks of its parts, s
 const READ_AHEAD =
   "Engine has read the window in front while the user spoke, so you already see it: do not call screen_look for it. If what the user says next is not about the screen, ignore all of this and answer as usual, without marks and without mentioning the window. What follows is the user's own message, never a part of the window, even when the same words stand there: do what it asks.";
 
+const SWITCHED_OFF = "The user has just turned off See the screen in Settings. Nothing was read. Say that briefly.";
+
 const TROUBLE: Record<Trouble, string> = {
   no_permission:
     "macOS does not let Engine see windows yet. Nothing was read. Tell the user in one or two sentences: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then ask again.",
@@ -63,6 +65,7 @@ export interface Screen {
   conversationOver(): void;
   controlled(state: "off" | "on" | "acting"): void;
   dress(look: Look): void;
+  see(on: boolean): void;
   stop(): void;
 }
 
@@ -98,6 +101,7 @@ class ScreenPointer implements Screen {
   private framed = false;
   private unframed = false;
   private notAboutIt = 0;
+  private sees = true;
 
   constructor(
     private readonly eyes: Eyes,
@@ -114,8 +118,8 @@ class ScreenPointer implements Screen {
   }
 
   readonly tools: EngineToolPort = {
-    tools: () => [TOOL],
-    handles: (name) => name === SCREEN_LOOK_TOOL,
+    tools: () => (this.sees ? [TOOL] : []),
+    handles: (name) => this.sees && name === SCREEN_LOOK_TOOL,
     call: (_name, _input, turn) => this.look(turn),
     onlyReads: (name) => name === SCREEN_LOOK_TOOL,
     readAhead: (turn) => this.readAhead(turn),
@@ -155,10 +159,21 @@ class ScreenPointer implements Screen {
   controlled(state: "off" | "on" | "acting"): void {
     this.control = state;
     this.light();
+    if (!this.sees && state === "off") this.eyes.rest();
   }
 
   dress(look: Look): void {
     background(this.eyes.paint(paintFor(look)), "screen");
+  }
+
+  see(on: boolean): void {
+    if (this.sees === on) return;
+    this.sees = on;
+    if (on) return;
+    this.clearIn(0);
+    this.seen = undefined;
+    this.watch(false);
+    if (this.control === "off") this.eyes.rest();
   }
 
   stop(): void {
@@ -177,6 +192,7 @@ class ScreenPointer implements Screen {
     this.keep();
     this.seen = undefined;
     const looked = await this.eyes.look();
+    if (!this.sees) return refused(SWITCHED_OFF);
     if (!looked.ok) return refused(TROUBLE[looked.error]);
     this.watch(true);
     this.aheadIn.delete(turn);

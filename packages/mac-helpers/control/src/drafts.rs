@@ -9,7 +9,14 @@ struct Draft<F> {
     field: F,
     window: F,
     page: Option<F>,
+    is_document: bool,
     readable: bool,
+}
+
+pub struct Place<'a, F> {
+    pub window: &'a F,
+    pub page: Option<&'a F>,
+    pub in_toolbar: bool,
 }
 
 pub struct Drafts<F>(Vec<Draft<F>>);
@@ -19,20 +26,20 @@ impl<F: Field> Drafts<F> {
         Drafts(Vec::new())
     }
 
-    pub fn wrote(&mut self, field: F, window: F, page: Option<F>) {
+    pub fn wrote(&mut self, field: F, window: F, page: Option<F>, is_document: bool) {
         self.0.retain(|d| !d.field.same(&field));
         let readable = field.holds() != Holds::Nothing;
-        self.0.push(Draft { field, window, page, readable });
+        self.0.push(Draft { field, window, page, is_document, readable });
     }
 
-    pub fn wait_in(&mut self, window: &F, page: Option<&F>) -> bool {
+    pub fn wait_at(&mut self, place: &Place<F>) -> bool {
         self.0.retain(|d| match d.field.holds() {
             Holds::Text | Holds::Silent => true,
             Holds::Nothing => !d.readable,
             Holds::Blank | Holds::Gone => false,
         });
-        let here = |d: &Draft<F>| d.page.as_ref().zip(page).map_or(true, |(a, b)| a.same(b));
-        self.0.iter().any(|d| d.window.same(window) && here(d))
+        let here = |d: &Draft<F>| d.page.as_ref().zip(place.page).map_or(true, |(a, b)| a.same(b)) && !(d.is_document && place.in_toolbar);
+        self.0.iter().any(|d| d.window.same(place.window) && here(d))
     }
 
     pub fn allowed_in(&mut self, window: &F) {
@@ -62,22 +69,36 @@ mod tests {
         Fake(name, Rc::new(Cell::new(Holds::Text)))
     }
 
+    fn waits(drafts: &mut Drafts<Fake>, window: &Fake, page: Option<&Fake>) -> bool {
+        drafts.wait_at(&Place { window, page, in_toolbar: false })
+    }
+
+    #[test]
+    fn what_is_written_in_a_document_does_not_hold_the_toolbar_of_its_app() {
+        let window = fake("window");
+        for (is_document, in_toolbar, expected) in [(true, true, false), (true, false, true), (false, true, true)] {
+            let mut drafts = Drafts::new();
+            drafts.wrote(fake("field"), window.clone(), None, is_document);
+            assert_eq!(drafts.wait_at(&Place { window: &window, page: None, in_toolbar }), expected);
+        }
+    }
+
     #[test]
     fn a_draft_waits_until_its_field_is_empty_or_gone_also_after_an_allowed_press() {
         for end in [Holds::Blank, Holds::Gone, Holds::Nothing] {
             let (field, window) = (fake("field"), fake("window"));
             let mut drafts = Drafts::new();
-            assert!(!drafts.wait_in(&window, None));
-            drafts.wrote(field.clone(), window.clone(), None);
-            assert!(drafts.wait_in(&window, None));
+            assert!(!waits(&mut drafts, &window, None));
+            drafts.wrote(field.clone(), window.clone(), None, false);
+            assert!(waits(&mut drafts, &window, None));
             drafts.allowed_in(&window);
-            assert!(drafts.wait_in(&window, None));
+            assert!(waits(&mut drafts, &window, None));
             field.1.set(Holds::Silent);
-            assert!(drafts.wait_in(&window, None));
+            assert!(waits(&mut drafts, &window, None));
             field.1.set(end);
-            assert!(!drafts.wait_in(&window, None), "{end:?}");
+            assert!(!waits(&mut drafts, &window, None), "{end:?}");
             field.1.set(Holds::Text);
-            assert!(!drafts.wait_in(&window, None), "{end:?}");
+            assert!(!waits(&mut drafts, &window, None), "{end:?}");
         }
     }
 
@@ -86,21 +107,21 @@ mod tests {
         let (field, window) = (fake("field"), fake("window"));
         field.1.set(Holds::Nothing);
         let mut drafts = Drafts::new();
-        drafts.wrote(field, window.clone(), None);
-        assert!(drafts.wait_in(&window, None));
+        drafts.wrote(field, window.clone(), None, false);
+        assert!(waits(&mut drafts, &window, None));
         drafts.allowed_in(&fake("other"));
-        assert!(drafts.wait_in(&window, None));
+        assert!(waits(&mut drafts, &window, None));
         drafts.allowed_in(&window);
-        assert!(!drafts.wait_in(&window, None));
+        assert!(!waits(&mut drafts, &window, None));
     }
 
     #[test]
     fn a_draft_waits_only_in_its_own_window_and_page() {
         let mut drafts = Drafts::new();
-        drafts.wrote(fake("field"), fake("window"), Some(fake("page")));
-        assert!(drafts.wait_in(&fake("window"), Some(&fake("page"))));
-        assert!(drafts.wait_in(&fake("window"), None));
-        assert!(!drafts.wait_in(&fake("window"), Some(&fake("other page"))));
-        assert!(!drafts.wait_in(&fake("other window"), Some(&fake("page"))));
+        drafts.wrote(fake("field"), fake("window"), Some(fake("page")), false);
+        assert!(waits(&mut drafts, &fake("window"), Some(&fake("page"))));
+        assert!(waits(&mut drafts, &fake("window"), None));
+        assert!(!waits(&mut drafts, &fake("window"), Some(&fake("other page"))));
+        assert!(!waits(&mut drafts, &fake("other window"), Some(&fake("page"))));
     }
 }

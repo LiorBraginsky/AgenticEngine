@@ -462,7 +462,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
           const text = res.text || (lastRound ? unsaid : "");
-          unsaid = quiet && !lastRound ? text : "";
+          if (quiet && !lastRound) unsaid = text || unsaid;
           if (quiet && lastRound && text !== "") tapText?.({ type: "delta", text });
           tapText?.(
             lastRound

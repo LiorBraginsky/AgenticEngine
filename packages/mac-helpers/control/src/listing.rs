@@ -143,6 +143,7 @@ pub struct Around {
     pub written: bool,
     pub at_cursor: bool,
     pub asked: bool,
+    pub pressable: bool,
 }
 
 pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
@@ -153,7 +154,7 @@ pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
         return false;
     }
     let asked = around.asked || above.iter().any(|k| QUESTIONS.contains(&k.role.as_str()) || QUESTIONS.contains(&k.subrole.as_str()));
-    let is_text = pressed.role == "AXStaticText" && !inside(&["AXButton", "AXLink"]);
+    let is_text = pressed.role == "AXStaticText" && !around.pressable && !inside(&["AXButton", "AXLink"]);
     (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
 }
 
@@ -297,7 +298,7 @@ mod tests {
         assert!(!looks_up("AXButton", &["AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]));
     }
 
-    const QUIETLY: Around = Around { written: false, at_cursor: false, asked: false };
+    const QUIETLY: Around = Around { written: false, at_cursor: false, asked: false, pressable: false };
     const WRITTEN: Around = Around { written: true, ..QUIETLY };
     const AT_CURSOR: Around = Around { at_cursor: true, ..QUIETLY };
     const ASKED: Around = Around { asked: true, ..QUIETLY };
@@ -320,6 +321,7 @@ mod tests {
             }
         }
         assert!(asks("AXStaticText", &["AXButton", "AXWebArea", "AXWindow"], &WRITTEN));
+        assert!(asks("AXStaticText", &IN_PAGE, &Around { pressable: true, ..WRITTEN }));
     }
 
     #[test]

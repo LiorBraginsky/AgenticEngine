@@ -14,7 +14,7 @@ use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWork
 use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Answered, Call, Direction, Failed, Target};
-use crate::drafts::{Drafts, Field};
+use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::input;
 use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
 
@@ -432,15 +432,16 @@ impl Hands {
         let element = held.element;
         let parents: Vec<Element> = element.parents().collect();
         let leaves = |e: &Element| ["AXCancelButton", "AXCloseButton"].iter().filter_map(|b| e.get(b).and_then(as_element)).any(|b| b.is(element));
-        let chooses_a_file = |e: &Element| e.text("AXIdentifier").is_some_and(|id| FILE_PANELS.contains(&id.as_str()));
-        if element.has("AXExpanded") || parents.iter().any(|e| leaves(e) || chooses_a_file(e)) {
+        let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
+        let panel = parents.iter().zip(&above).find(|(_, k)| ["AXSheet", "AXWindow"].contains(&k.role.as_str())).and_then(|(e, _)| e.text("AXIdentifier"));
+        if panel.is_some_and(|id| FILE_PANELS.contains(&id.as_str())) || parents.iter().any(leaves) {
             return false;
         }
-        let above: Vec<Kind> = parents.iter().map(Element::kind).collect();
         let around = Around {
-            written: self.written.borrow_mut().wait_in(held.sight.window(), page_of(element).as_ref()),
-            at_cursor: is_in_page(&above) && text_at_cursor_in_page(held.sight.front.pid),
+            written: self.written.borrow_mut().wait_at(&Spot { window: held.sight.window(), page: page_of(element).as_ref(), in_toolbar: above.iter().any(|k| k.role == "AXToolbar") }),
+            at_cursor: is_in_page(&above) && !element.has("AXExpanded") && text_at_cursor_in_page(held.sight.front.pid),
             asked: parents.iter().zip(&above).any(|(e, k)| k.subrole == "AXDialog" && e.is_on("AXModal")),
+            pressable: parents.iter().zip(&above).take_while(|(_, k)| !["AXWebArea", "AXWindow"].contains(&k.role.as_str())).any(|(e, _)| e.can("AXPress")),
         };
         may_send(&element.kind(), &above, &around)
     }
@@ -488,7 +489,7 @@ impl Hands {
         let first = text.lines().next().unwrap_or_default().trim();
         let value = held.element.text("AXValue");
         if !only_looks_up(&held.element.kind(), &above) {
-            self.written.borrow_mut().wrote(held.element.clone(), held.sight.window().clone(), page_of(held.element));
+            self.written.borrow_mut().wrote(held.element.clone(), held.sight.window().clone(), page_of(held.element), held.node.role == MANY_LINES && is_own_field(&above));
         }
         let there = value.is_some_and(|v| v.contains(first));
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))

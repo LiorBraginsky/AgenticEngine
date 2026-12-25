@@ -357,9 +357,10 @@ test("the result said together with the last step is not lost when nothing comes
   const { said, answer } = atWork([
     [PRESS("1"), DONE("tool_use")],
     [TEXT("It is done."), PRESS("2"), DONE("tool_use")],
+    [PRESS("3"), DONE("tool_use")],
     [DONE("end")],
   ]);
   const r = await answer;
-  expect(said).toEqual(["round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(said).toEqual(["round_end", "round_end", "round_end", "It is done.", "round_end", "done"]);
   expect(r.ok && r.finalText).toBe("It is done.");
 });

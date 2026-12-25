@@ -237,9 +237,17 @@ describe("baselineGrowth, places outside the design system", () => {
     expect(grown({ "o/a.css colour": 1 })).toStrictEqual([]);
   });
 
-  test("one more place in an old file, or a first one in a new file, fails", () => {
-    expect(grown({ "o/a.css colour": 4, "o/b.ts element": 1 })).toStrictEqual([expect.stringContaining("take the look from the design system instead of raising its cap")]);
-    expect(grown({ "o/a.css colour": 3, "o/b.ts element": 1, "o/new.css colour": 1 })).toStrictEqual([expect.stringContaining("R18 has 3 entries, 2 on the base branch")]);
+  test("a file split in two passes, because each kind keeps its total", () => {
+    expect(grown({ "o/a.css colour": 1, "o/a2.css colour": 2, "o/b.ts element": 1 })).toStrictEqual([]);
+  });
+
+  test.each([
+    ["one more in an old file", { "o/a.css colour": 4, "o/b.ts element": 1 }, 'R18 has 4 "colour" finding(s) in all files, 3 on the base branch'],
+    ["a first one in a new file", { "o/a.css colour": 3, "o/b.ts element": 1, "o/new.css colour": 1 }, 'R18 has 4 "colour"'],
+    ["a kind swapped for another", { "o/a.css colour": 2, "o/b.ts element": 2 }, 'R18 has 2 "element"'],
+    ["a kind the base does not have", { "o/a.css text size": 3, "o/b.ts element": 1 }, 'R18 has 3 "text size" finding(s) in all files, 0 on'],
+  ])("%s fails", (_name, next, message) => {
+    expect(grown(next)).toStrictEqual([expect.stringContaining(message)]);
   });
 });
 

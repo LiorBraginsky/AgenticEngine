@@ -17,7 +17,8 @@ import {
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
 import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
-import { collectDesign, isDesignScanned, r18Design } from "./design-rules.js";
+import { DESIGN_DOOR } from "./design-kinds.js";
+import { collectDesign, designParts, isDesignScanned, r18Design } from "./design-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
@@ -182,7 +183,7 @@ describe("architecture", () => {
     const scanned = graph.tracked.filter(isDesignScanned);
     const imports = [...graph.files.values()].filter((f) => !f.isTest).flatMap((f) => f.imports.flatMap(({ target }) => (target === null ? [] : [{ from: f.path, to: target }])));
     const findings = collectDesign(scanned.map((path) => [path, readFileSync(posix.join(root, path), "utf8")] as const), imports);
-    const found = r18Design(findings, baseline.R18);
+    const found = r18Design(findings, baseline.R18, designParts(readFileSync(posix.join(root, DESIGN_DOOR), "utf8")));
     console.log(`R18 design system: ${scanned.length} files, ${findings.length} finding(s) left, ${found.length} problem(s)`);
     if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
   });

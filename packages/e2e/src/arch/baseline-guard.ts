@@ -51,8 +51,7 @@ function caps(path: string, base: unknown, next: Record<string, number>, out: st
   for (const [k, v] of Object.entries(next)) {
     const was = old[k];
     if (typeof was === "number" && v > was) {
-      const back = path === "R18" ? "take the look from the design system" : `shrink the file back to ${was} lines`;
-      out.push(`${path}["${k}"] is ${v}, above ${was} on the base branch; ${back} instead of raising its cap.`);
+      out.push(`${path}["${k}"] is ${v}, above ${was} on the base branch; shrink the file back to ${was} lines instead of raising its cap.`);
     }
   }
   const wasCaps = Object.values(old).filter((x): x is number => typeof x === "number").sort((a, b) => b - a);
@@ -63,9 +62,28 @@ function caps(path: string, base: unknown, next: Record<string, number>, out: st
   }
 }
 
+function kindTotals(entries: unknown): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const [key, count] of Object.entries(isRecord(entries) ? entries : {})) {
+    const kind = key.slice(key.indexOf(" ") + 1);
+    if (typeof count === "number") totals.set(kind, (totals.get(kind) ?? 0) + count);
+  }
+  return totals;
+}
+
+function designTotals(base: unknown, next: unknown, out: string[]): void {
+  const before = kindTotals(base);
+  for (const [kind, now] of kindTotals(next)) {
+    const was = before.get(kind) ?? 0;
+    if (now > was) out.push(`R18 has ${now} "${kind}" finding(s) in all files, ${was} on the base branch; take the look from the design system instead of raising the baseline.`);
+  }
+}
+
 function walk(path: string, base: unknown, next: unknown, out: string[], newRules: ReadonlySet<string> = new Set(), newKeys: ReadonlySet<string> = new Set()): void {
   if (path === "R7" && isRecord(next)) {
     floors(path, base, next, out);
+  } else if (path === "R18") {
+    designTotals(base, next, out);
   } else if (Array.isArray(next)) {
     if (!Array.isArray(base)) {
       if (next.length > 0) out.push(`${path} is new, with ${next.length} entries, and absent on the base branch; ${NO_RAISE}.`);

@@ -81,7 +81,7 @@ export const layout: Layout = {
     "GOTCHAS.md",
     "RUNNING.md",
     "SECURITY.md",
-    "apps/overlay/README.md",
+    "docs/how-it-works.md",
     "packages/voice-worker/README.md",
   ],
   allowedDocFolders: ["orchestration/docs/adr"],

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "how-it-works",
+  "styles": { "theme": { "sizes": { "sm": { "width": 170, "height": 70 } } } }
+}

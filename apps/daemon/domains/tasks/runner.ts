@@ -138,21 +138,43 @@ export class TaskRunner {
     try {
       do {
         run.again = false;
-        while (!signal.aborted && (await this.advance(taskId, signal)));
+        try {
+          while (!signal.aborted && (await this.advance(taskId, signal)));
+        } catch (err) {
+          console.error(`[tasks] a task stopped on an unexpected error: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+          await this.failAfterCrash(taskId, run);
+        }
       } while (run.again && !signal.aborted);
-    } catch (err) {
-      console.error(`[tasks] a task stopped on an unexpected error: ${err instanceof Error ? err.name : "non-Error thrown"}`);
-      if (!signal.aborted) this.failAfterCrash(taskId);
     } finally {
       if (this.runs.get(taskId) === run) this.runs.delete(taskId);
     }
   }
 
-  private failAfterCrash(taskId: string): void {
+  private async failAfterCrash(taskId: string, run: Run): Promise<void> {
+    const { signal } = run.abort;
+    run.again = false;
+    for (let tries = 0; !signal.aborted && !run.again; tries++) {
+      if (this.savedCrash(taskId)) return this.tellCrash(taskId);
+      await this.nap(Math.min(RETRY_MS[tries] ?? LONGEST_NAP_MS, LONGEST_NAP_MS), signal);
+    }
+  }
+
+  private savedCrash(taskId: string): boolean {
     try {
-      this.fail(taskId, "crashing");
+      this.log.fail(taskId, "crashing", this.now());
+      this.pauses.delete(taskId);
+      return true;
     } catch (err) {
       console.error(`[tasks] the failure could not be saved: ${err instanceof Error ? err.name : "non-Error thrown"}`);
+      return false;
+    }
+  }
+
+  private tellCrash(taskId: string): void {
+    try {
+      this.tell(taskId);
+    } catch (err) {
+      console.error(`[tasks] the news about a failure was not taken: ${err instanceof Error ? err.name : "non-Error thrown"}`);
     }
   }
 

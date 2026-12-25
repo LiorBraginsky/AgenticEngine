@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -863,4 +863,49 @@ test("a request that failed and a clock that jumped by hours: the task goes on f
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
   expect([reads, naps]).toStrictEqual([1, 1]);
   expect(t.requests[2]!.messages).toStrictEqual(t.requests[1]!.messages);
+});
+
+test("a task that breaks while nothing can be saved is saved as failed once saving works, and Continue finishes it", async () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const naps: number[] = [];
+    const t = setup(
+      [
+        async function* () {
+          t.db.exec("PRAGMA query_only = ON");
+          yield* text("lost");
+        },
+        text("the report"),
+      ],
+      {
+        nap: (ms) => {
+          naps.push(ms);
+          if (naps.length === 3) t.db.exec("PRAGMA query_only = OFF");
+          return Promise.resolve();
+        },
+      },
+    );
+    const id = t.start();
+    expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "crashing" });
+    await until(() => t.changes.length > 0);
+    expect([naps, t.changes, t.requests.length]).toEqual([[5_000, 30_000, 30_000], ["failed:crashing"], 1]);
+    expect(t.runner.resume(id)).toBe(true);
+    expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  } finally {
+    said.mockRestore();
+  }
+});
+
+test("a listener that throws at the news of a failure hears it once more and no further", async () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    let heard = 0;
+    const t = setup([failure("auth")], { onChange: () => { heard++; throw new Error("x"); } });
+    const id = t.start();
+    expect(await t.settled(id)).toMatchObject({ status: "failed", reason: "key" });
+    await t.runner.close();
+    expect([heard, t.naps]).toEqual([2, []]);
+  } finally {
+    said.mockRestore();
+  }
 });

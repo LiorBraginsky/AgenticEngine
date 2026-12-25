@@ -7,6 +7,9 @@
   --ds-text-body:     13px;
   --ds-text-group:    13px;
   --ds-text-title:    20px;
+  --ds-text-ctl:      13px;
+  --ds-title-line:    1.2;
+  --ds-title-track:   normal;
 
   --ds-radius-window: 12px;
   --ds-radius-group:  10px;
@@ -22,6 +25,18 @@
   --ds-ctl-h:         24px;
   --ds-side-item-h:   28px;
   --ds-sidebar-w:     190px;
+  --ds-side-item-gap: 8px;
+  --ds-side-icon:     15px;
+  --ds-btn-gap:       5px;
+  --ds-btn-pad:       10px;
+  --ds-btn-plain-pad: 4px;
+  --ds-switch-w:      32px;
+  --ds-switch-h:      19px;
+  --ds-switch-inset:  2px;
+  --ds-segments-pad:  2px;
+  --ds-segment-h:     auto;
+  --ds-segment-pad:   2px 12px;
+  --ds-segment-on:    500;
 
   --ds-ease:          cubic-bezier(0.2, 0.8, 0.2, 1);
   --ds-fast:          140ms;

@@ -142,7 +142,7 @@ test("a row's menu lists the Engine's models for that row; the pick is what Cont
   const used = host.querySelector<HTMLElement>('.ob-menu[data-pick="stt"] [aria-checked="true"]')!;
   expect(used.dataset["model"]).toBe("whisper-large-v3-turbo");
   expect(document.activeElement).toBe(used);
-  expect(items("stt")).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3"]);
+  expect(items("stt")).toEqual(["whisper-large-v3-turbo", "engine-parakeet", "parakeet-tdt-0.6b-v3"]);
   expect(items("stt")[0]).toBe("whisper-large-v3-turbo");
   click(host, '.ob-menu[data-pick="stt"] .ob-menuitem[data-model="parakeet-tdt-0.6b-v3"]');
   expect(host.querySelector(".ob-menu")).toBeNull();
@@ -357,7 +357,7 @@ test("adding a language keeps the default listening model, recommended and first
   expect(h.result().voice?.stt).toBeUndefined();
   click(host, '.ob-vrow[data-row="stt"] .ob-change');
   const items = [...host.querySelectorAll<HTMLElement>('.ob-menu[data-pick="stt"] .ob-menuitem[data-model]')].map((i) => i.dataset["model"]);
-  expect(items).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3"]);
+  expect(items).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "engine-parakeet"]);
 });
 
 test("Add language is searchable by the English name and the language's own; Polish gets the Mac's voice, German a downloaded one", async () => {
@@ -467,7 +467,7 @@ test("Browse all models opens the row's whole catalogue: best fits for the user'
   expect(host.querySelector(".ob-title")!.textContent).toBe("Listening model");
   expect(host.querySelector(".ob-cathead")!.textContent).toBe("Best for English + Українська");
   const shown = (): string[] => [...host.querySelectorAll<HTMLElement>(".ob-catrow")].map((r) => r.dataset["model"] ?? "");
-  expect(shown()).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "parakeet-tdt-0.6b-v3"]);
+  expect(shown()).toEqual(["whisper-large-v3-turbo", "parakeet-tdt-0.6b-v3-uk", "engine-parakeet", "parakeet-tdt-0.6b-v3"]);
   expect(host.querySelector('.ob-catrow[data-model="parakeet-tdt-0.6b-v3-uk"]')!.textContent).toContain("Tuned for Українська");
   const used = host.querySelector<HTMLElement>('.ob-catrow[aria-checked="true"]')!;
   expect(used.dataset["model"]).toBe("whisper-large-v3-turbo");

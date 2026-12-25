@@ -3,6 +3,18 @@ Copyright 2026 Lior Braginsky
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
+Hearing model
+-------------
+Engine can download its own hearing model (https://huggingface.co/libradev/engine-parakeet, CC BY 4.0).
+It was made by merging these models, changing their weights and training the result further:
+
+- Parakeet TDT 0.6B v3, NVIDIA (CC BY 4.0), https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+- Parakeet Ultra, Moondream (CC BY 4.0), https://huggingface.co/moondream/parakeet-ultra
+- Parakeet TDT 0.6B v3 UK, Yuri Ihnatov (CC BY 4.0), https://huggingface.co/ihnatov-yuri/parakeet-tdt-0.6b-v3-uk
+- Training data: YODAS-Granary, ESPnet (CC BY 3.0), https://huggingface.co/datasets/espnet/yodas-granary
+
+CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+
 Voices
 ------
 Engine can download the Pokka speech model (https://huggingface.co/bgub/pokka, Apache License 2.0;

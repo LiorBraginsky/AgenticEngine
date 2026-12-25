@@ -46,13 +46,13 @@ flowchart TD
 | 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
-## Routes (`packages/contracts/src/http-routes.ts`, 61 routes; auth level per route)
+## Routes (`packages/contracts/src/http-routes.ts`, 65 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |
 | memory | 6 | token 6 |
 | rituals | 8 | token 8 |
-| settings | 18 | token 18 |
+| settings | 22 | token 22 |
 | proactive | 6 | token 6 |
 | tasks | 8 | token 8 |
 | socket | 3 | socket 2, socket-local 1 |

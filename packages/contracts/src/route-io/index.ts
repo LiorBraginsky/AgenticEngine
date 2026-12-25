@@ -52,6 +52,11 @@ import {
   type KeyRequest,
   type LocalModelsQuery,
   type LocalModelsReply,
+  VoiceSampleReply,
+  VoiceServicesReply,
+  VoiceServiceVoicesReply,
+  type VoiceSampleQuery,
+  type VoiceServiceVoicesQuery,
   type RemoteModelsReply,
   type SettingsView,
   type TurnsView,
@@ -133,7 +138,11 @@ export interface RouteTypes {
   "settings.key": { request: KeyRequest; reply: SettingsView };
   "settings.voice-models": { request: undefined; reply: VoiceModelsView };
   "settings.voice-models-download": { request: VoiceModelRequest; reply: VoiceModelsView };
+  "settings.voice-models-stop": { request: VoiceModelRequest; reply: VoiceModelsView };
   "settings.voice-models-remove": { request: VoiceModelRequest; reply: VoiceModelsView };
+  "settings.voice-services": { request: undefined; reply: VoiceServicesReply };
+  "settings.voice-services-voices": { request: VoiceServiceVoicesQuery; reply: VoiceServiceVoicesReply };
+  "settings.voice-sample": { request: VoiceSampleQuery; reply: VoiceSampleReply };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
   "settings.remote-models": { request: LocalModelsQuery; reply: RemoteModelsReply };
   "settings.engine-models": { request: undefined; reply: EngineModelsView };
@@ -214,7 +223,11 @@ export const ROUTE_IO = Object.freeze({
   "settings.key": settings({ "2xx": SettingsViewReply }, "json"),
   "settings.voice-models": settings({ "2xx": VoiceModelsReply }),
   "settings.voice-models-download": settings({ "2xx": VoiceModelsReply }, "json"),
+  "settings.voice-models-stop": settings({ "2xx": VoiceModelsReply }, "json"),
   "settings.voice-models-remove": settings({ "2xx": VoiceModelsReply }, "json"),
+  "settings.voice-services": settings({ 200: VoiceServicesReply }),
+  "settings.voice-services-voices": settings({ 200: VoiceServiceVoicesReply }, "query"),
+  "settings.voice-sample": settings({ 200: VoiceSampleReply }, "query"),
   "settings.local-models": settings({ "2xx": unchecked }, "query"),
   "settings.remote-models": settings({ "2xx": unchecked }, "query"),
   "settings.engine-models": settings({ "2xx": EngineModelsReply }),

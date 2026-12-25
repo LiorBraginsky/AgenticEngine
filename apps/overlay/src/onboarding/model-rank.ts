@@ -1,3 +1,4 @@
+import { madeFor } from "@agentic/contracts";
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 
 export type RowKey = "stt" | VoiceLanguage;
@@ -7,9 +8,6 @@ export function tunedCount(m: VoiceModel, languages: readonly VoiceLanguage[]): 
 }
 
 export const isForOthers = (m: VoiceModel, languages: readonly VoiceLanguage[]): boolean => m.fineTune === true && tunedCount(m, languages) === 0;
-
-export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
-  (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
 
 export const unheard = (m: VoiceModel, languages: readonly VoiceLanguage[]): VoiceLanguage[] => languages.filter((l) => !m.languages.includes(l));
 

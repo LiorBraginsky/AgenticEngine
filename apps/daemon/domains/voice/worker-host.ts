@@ -29,6 +29,7 @@ export interface LoadConfig {
   tts: Readonly<Partial<Record<SpokenLang, string>>>;
   added?: readonly SpokenLang[];
   listen?: ListenModels;
+  speakers?: Readonly<Record<string, string>>;
 }
 
 export type WorkerEvent =
@@ -237,7 +238,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const listen = Object.fromEntries(Object.entries(wanted.listen ?? {}).filter(([, model]) => model !== cfg.stt && !absent.includes(model)));
     const ears = [...new Set(Object.values(listen))].sort();
     const added = [...(cfg.added ?? [])].sort();
-    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears });
+    const speakers = Object.fromEntries(Object.entries(cfg.speakers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const key = JSON.stringify({ stt: cfg.stt, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers });
     this.ears = { listen, added };
     if (!opts.again && this.loadedKey === key) return Promise.resolve();
     const d = this.degraded;
@@ -246,7 +248,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     if (this.loading?.key === key) return this.loading.promise;
     this.loadedKey = undefined;
     this.degraded = undefined;
-    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added, ...(ears.length > 0 ? { listen: ears } : {}) }).then(
+    const promise = this.simple("load", { stt: cfg.stt, tts: cfg.tts, added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) }).then(
       (r) => {
         if (r.degraded !== true) {
           this.loadedKey = key;

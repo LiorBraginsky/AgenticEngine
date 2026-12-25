@@ -419,7 +419,7 @@ describe("settings: model", () => {
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
     await tab(s, "Models");
-    await s.getByRole("button", { name: "Connect another service" }).click();
+    await s.getByRole("button", { name: "Connect a service" }).click();
     await s.locator('[data-choice="anthropic"]').click();
     await s.locator('[data-note="key-saved"]').waitFor();
     await e.shot(s, "settings-saved-key");
@@ -751,11 +751,11 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
     const settings = await e.open("settings", "settings.html");
     await tab(settings, "Look");
-    const position = settings.locator('select[name="pill-position"]');
-    await waitFor("Look shows the dragged place", async () => (await position.inputValue()) === "custom" || undefined);
+    await settings.getByText("You dragged the voice pill here.").waitFor();
+    expect(await settings.locator('[data-place][aria-pressed="true"]').count()).toBe(0);
 
     const n = positions(e, "main", "main").length;
-    await position.selectOption("bottom-left");
+    await settings.getByRole("button", { name: "Bottom left" }).click();
     const back = await waitFor("the pill moved to the picked corner", () => { const p = positions(e, "main", "main"); return p.length > n ? p : undefined; });
     expect(back.at(-1)!).toBeGreaterThanOrEqual(1728);
     expect(back.at(-1)!).toBeLessThan(1728 + 60);

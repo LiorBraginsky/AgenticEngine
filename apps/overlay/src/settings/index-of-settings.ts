@@ -32,12 +32,13 @@ export const SETTINGS = [
   { id: "speaks-with", name: "Speaks with", page: "voice", words: `voices sound speech languages add a language ${LANGUAGES}` },
   { id: "voice-models", name: "Voice models", page: "voice", words: "download remove delete disk space storage" },
 
+  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
   { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
   { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
-  { id: "services", name: "Connected services", page: "models", words: "connect a service another provider account sign in subscription plan how engine thinks" },
-  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete disk space" },
-  { id: "api-keys", name: "API keys", page: "models", words: "key token password secret keychain" },
+  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
+  { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
 
   { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },

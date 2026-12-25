@@ -543,7 +543,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       el.replaceChildren(...body);
     } else {
       const foot = h("p", { className: "hint qs-foot", text: "Roles and custom servers are in General → Advanced." });
-      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "How Engine thinks"), h("div", { className: "card-body" }, body));
+      el.replaceChildren(heading(screen.kind === "ways" ? `Connect ${optionFor(view, screen.choice)?.name ?? ""}` : "Connect a service"), h("div", { className: "card-body" }, body));
       if (screen.kind === "choose") el.appendChild(foot);
     }
     el.dataset["screen"] = screen.kind;

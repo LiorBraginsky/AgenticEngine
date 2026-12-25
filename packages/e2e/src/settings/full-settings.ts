@@ -97,7 +97,7 @@ async function fillIn(e: Engine): Promise<Names> {
 const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
   ...view,
   keyEntry: true,
-  status: { ...view.status, keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
+  status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
 });
 
 export async function startFull(settings: Record<string, unknown> = {}): Promise<Engine> {
@@ -114,7 +114,7 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       "/settings/turns": turns(names),
       "/settings/usage": usage(names),
       "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 } } },
-      "/settings/engine-models": { ...own, canDownload: true, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
+      "/settings/engine-models": { ...own, canDownload: true, usedBytes: local?.bytes ?? 0, states: { ...own.states, ...(local === undefined ? {} : { [local.id]: { state: "installed", bytes: local.bytes } }) } },
       "/settings/local-models": { reachable: true, models: ["house-mini"] },
       "/tasks": { mode: "manual", tasks: [] },
     };

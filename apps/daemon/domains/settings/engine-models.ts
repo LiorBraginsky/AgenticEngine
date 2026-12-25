@@ -1,4 +1,4 @@
-import { background, DownloadError, downloadToFile, ensureDir, removeFile, type DownloadOptions } from "@agentic/kernel";
+import { background, DownloadError, downloadToFile, ensureDir, listFiles, removeFile, type DownloadOptions } from "@agentic/kernel";
 import { join } from "node:path";
 import { MODEL_FILE_SUFFIX, type ModelServer } from "../models/index.js";
 import { ENGINE_MODELS, ENGINE_SERVER, type EngineModel } from "./catalog.js";
@@ -75,6 +75,11 @@ export class EngineModelLibrary {
     return Object.fromEntries(
       this.catalogue().map((m) => [m.id, this.busy.get(m.id) ?? (files.has(m.file) ? { state: "installed", bytes: m.bytes } : { state: "missing", bytes: m.bytes })]),
     );
+  }
+
+  usedBytes(): number {
+    const ours = listFiles(this.opts.modelsDir).filter((f) => [MODEL_FILE_SUFFIX, `${MODEL_FILE_SUFFIX}.part`].some((end) => f.name.endsWith(end)));
+    return ours.reduce((sum, f) => sum + f.bytes, 0);
   }
 
   request(id: string): boolean {

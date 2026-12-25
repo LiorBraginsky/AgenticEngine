@@ -47,7 +47,7 @@ test("Settings has the three task modes only while tasks are on, and a press on 
   expect(state.sent).toStrictEqual([{ mode: "auto" }]);
   await e.shot(page, "tasks-mode");
   await page.getByRole("button", { name: "Remove: /Users/me/Projects/demo" }).click();
-  await page.getByText("Removed. Tasks will ask before they work in /Users/me/Projects/demo again.").waitFor();
+  await page.getByText("Removed: /Users/me/Projects/demo.").waitFor();
   expect(await page.getByRole("button", { name: /^Remove: / }).count()).toBe(1);
   await page.getByRole("radio", { name: "Auto" }).press("ArrowLeft");
   await waitFor("Manual saved", () => state.sent.length === 2 || undefined);

@@ -31,6 +31,8 @@ export function mountTaskFolders(root: HTMLElement, api: SettingsApiDeps): TaskF
   const list = h("div", { attrs: { role: "list" } });
   const said = h("p", { className: "hint", attrs: { role: "status", tabindex: "-1" } });
   let latest = 0;
+  let removing = false;
+  let shown = "";
   root.replaceChildren(setting("task-folders", h("div", {}, [heading(nameOf("task-folders")), h("div", { className: "card-body" }, [about, list, said])])));
 
   function rowOf(folder: AllowedFolder, index: number): HTMLElement {
@@ -44,17 +46,19 @@ export function mountTaskFolders(root: HTMLElement, api: SettingsApiDeps): TaskF
   }
 
   function draw(folders: readonly AllowedFolder[]): void {
+    shown = JSON.stringify(folders);
     about.textContent = folders.length === 0 ? NONE : ABOUT;
     list.replaceChildren(...folders.map(rowOf));
     said.textContent = "";
   }
 
   async function removeFolder(folder: AllowedFolder, index: number): Promise<void> {
-    const mine = ++latest;
+    latest += 1;
+    removing = true;
     const buttons = [...list.querySelectorAll("button")];
     for (const b of buttons) b.disabled = true;
     const result = await toFolders("tasks.folders-remove", reached(await clientOf(api).send("tasks.folders-remove", { body: { id: folder.id } }, timeoutOf(api))));
-    if (mine !== latest) return;
+    removing = false;
     if (result.kind !== "ok") {
       for (const b of buttons) b.disabled = false;
       said.textContent = NOT_REMOVED;
@@ -62,18 +66,20 @@ export function mountTaskFolders(root: HTMLElement, api: SettingsApiDeps): TaskF
       return;
     }
     draw(result.folders);
-    said.textContent = `Removed. Tasks will ask before they work in ${nameText(folder.path)} again.`;
+    said.textContent = `Removed: ${nameText(folder.path)}. What is already running or allowed in another way can still use it.`;
     const left = list.querySelectorAll("button");
     (left[Math.min(index, left.length - 1)] ?? said).focus();
   }
 
   return {
     async refresh() {
+      if (removing) return;
       const mine = ++latest;
       const result = await toFolders("tasks.folders", reached(await clientOf(api).send("tasks.folders", undefined, timeoutOf(api))));
       if (mine !== latest) return;
       root.hidden = result.kind === "off";
-      if (result.kind === "ok") return draw(result.folders);
+      if (result.kind === "ok") return JSON.stringify(result.folders) === shown ? undefined : draw(result.folders);
+      shown = "";
       about.textContent = "";
       list.replaceChildren();
       said.replaceChildren(NOT_READ, " ", button("Try again", { onClick: () => background(this.refresh(), "settings/task-folders") }));

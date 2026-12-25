@@ -3,6 +3,20 @@ import type { TraceSink } from "@agentic/kernel";
 export const MIN_ANSWER_MS = 120;
 export const CLEAR_VOICE_PROB = 0.95;
 
+export const ECHO_MARGIN_MS = 300;
+
+export class Aloud {
+  until = 0;
+
+  stopped(at: number): void {
+    this.until = Math.min(this.until, at);
+  }
+
+  mayEcho(startedAt: number): boolean {
+    return startedAt < this.until + ECHO_MARGIN_MS;
+  }
+}
+
 export interface CardWords {
   waiting(startedAt: number): boolean;
   isAnswer(text: string): boolean;
@@ -31,7 +45,7 @@ export function shortWords(card: CardWords | undefined, trace: TraceSink | undef
   return {
     onShort(words) {
       const why = whyNot(words);
-      if (why === undefined) return (text) => card?.isAnswer(text) ?? false;
+      if (why === undefined) return (text) => toCard() && card?.waiting(words.startedAt) === true && card.isAnswer(text);
       trace?.record({ kind: "unheard", why, ms: words.ms });
       return undefined;
     },

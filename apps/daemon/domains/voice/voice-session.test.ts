@@ -1486,13 +1486,14 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
 describe("short words while a card waits for a yes or no", () => {
   type Unheard = Extract<import("@agentic/kernel").TraceEntry, { kind: "unheard" }>;
   async function talk(opts: { card?: boolean; bridge?: BridgeLink } = {}) {
-    const now = 1_000_000;
+    let now = 1_000_000;
+    let waits = opts.card ?? true;
     const asked: number[] = [];
     const unheard: Unheard[] = [];
     const t = setup(undefined, DEFAULT_VOICE_SETTINGS, undefined, {
       now: () => now,
       ...(opts.bridge ? { bridge: opts.bridge } : {}),
-      card: { waiting: (at) => (asked.push(at), opts.card ?? true), isAnswer: (text) => text === "Yes." },
+      card: { waiting: (at) => (asked.push(at), waits), isAnswer: (text) => text === "Yes." },
       trace: { record: (e) => void (e.kind === "unheard" && unheard.push(e)) },
     });
     const stt = spyOn(t.worker, "stt");
@@ -1505,14 +1506,14 @@ describe("short words while a card waits for a yes or no", () => {
       await t.flush();
     };
     const turns = () => t.out.flatMap((m) => (m.type === "user_turn" ? [m.text] : []));
-    return { ...t, sound, turns, unheard, asked, stt, now };
+    return { ...t, sound, turns, unheard, asked, stt, now, pass: (ms: number) => void (now += ms), answered: () => void (waits = false) };
   }
 
   test("a clear short yes becomes the user's words, and the card is asked about the moment they began", async () => {
     const t = await talk();
     await t.sound(5);
     expect(t.turns()).toEqual(["Yes."]);
-    expect(t.asked).toEqual([t.now]);
+    expect(new Set(t.asked)).toEqual(new Set([t.now]));
     expect(t.unheard).toEqual([]);
   });
 
@@ -1561,6 +1562,67 @@ describe("short words while a card waits for a yes or no", () => {
     target.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
     await target.sound(5);
     expect(answers).toEqual([]);
+  });
+
+  test("a second noise while the first is still being recognized does not slip past the yes or no", async () => {
+    const t = await talk();
+    const { promise, resolve } = Promise.withResolvers<{ text: string; lang: string }>();
+    t.stt.mockImplementation(() => promise);
+    const sound = async (frames: number) => {
+      t.mic(9_500, frames);
+      t.mic(0, 20);
+      await t.session.turnTaker?.vadSettled();
+    };
+    await sound(5);
+    await sound(7);
+    expect(t.stt).toHaveBeenCalledTimes(2);
+    resolve({ text: "Thank you.", lang: "en" });
+    await t.flush();
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 224 }]);
+  });
+
+  test("a sound that may be the echo of Engine's last word does not answer the card, also when its speech was just stopped", async () => {
+    for (const stopped of [false, true]) {
+      const t = await talk();
+      t.session.announce("Shall I open it?");
+      await t.flush();
+      t.worker.chunk(24_000);
+      t.worker.finishTts();
+      await t.flush();
+      if (stopped) t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+      else t.pass(1_000);
+      t.pass(299);
+      await t.sound(5);
+      expect(t.turns()).toEqual([]);
+      expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+      t.pass(1);
+      await t.sound(5);
+      expect(t.turns()).toEqual(["Yes."]);
+    }
+  });
+
+  test("a card answered, or a talk turned to Claude Code, while the short word is being recognized: the word is dropped", async () => {
+    for (const change of ["answered", "claude_code"]) {
+      const forwarded: string[] = [];
+      const t = await talk({ bridge: { connected: true, forward: (x) => forwarded.push(x) > 0 } });
+      t.stt.mockImplementation(async () => {
+        if (change === "answered") t.answered();
+        else t.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+        return { text: "Yes.", lang: "en" };
+      });
+      await t.sound(5);
+      expect(t.turns()).toEqual([]);
+      expect(forwarded).toEqual([]);
+    }
+  });
+
+  test("a short sound that could not be recognized shows no error", async () => {
+    const t = await talk();
+    t.stt.mockImplementation(async () => Promise.reject(new VoiceWorkerError("worker_error", "stt failed")));
+    await t.sound(5);
+    expect(t.out.some((m) => m.type === "voice_error")).toBe(false);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 160 }]);
   });
 
   test("a longer sound in which nothing was recognized is logged too", async () => {

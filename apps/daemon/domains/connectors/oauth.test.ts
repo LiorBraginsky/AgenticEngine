@@ -10,7 +10,7 @@ import { createMemoryConnectorSecrets } from "./secrets.js";
 const ACCESS = "fake-access-token-for-tests";
 
 function fakeOAuthMcpServer() {
-  const seen = { registrations: 0, tokenRequests: [] as URLSearchParams[] };
+  const seen = { registrations: 0, clientNames: [] as unknown[], tokenRequests: [] as URLSearchParams[] };
   let base = "";
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -35,6 +35,7 @@ function fakeOAuthMcpServer() {
       if (url.pathname === "/register") {
         seen.registrations++;
         const body = (await req.json()) as Record<string, unknown>;
+        seen.clientNames.push(body["client_name"]);
         return Response.json({ ...body, client_id: "fake-client-id" }, { status: 201 });
       }
       if (url.pathname === "/token") {
@@ -96,6 +97,7 @@ test("401 ⇒ needs_auth without registering a client; start → callback stores
 
   const start = await m.startOAuth("remote");
   expect(start.ok).toBe(true);
+  expect(seen.clientNames).toEqual(["Engine"]);
   if (!start.ok) return;
   const authUrl = new URL(start.authorization_url);
   expect(authUrl.pathname).toBe("/authorize");

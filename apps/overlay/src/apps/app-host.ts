@@ -116,7 +116,7 @@ export function mountApp(host: HTMLElement, app: AppPayload, deps: AppHostDeps):
 
   const b = new AppBridge(
     null,
-    { name: "AgenticEngine", version: deps.hostVersion ?? "0.1.0" },
+    { name: "Engine", version: deps.hostVersion ?? "0.1.0" },
     { openLinks: {}, serverTools: {} },
     { hostContext: hostContext(deps, firstParty) },
   );

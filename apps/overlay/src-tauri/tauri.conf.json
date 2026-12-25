@@ -85,7 +85,7 @@
       {
         "label": "memory",
         "url": "memory.html",
-        "title": "AgenticEngine \u2014 Memory",
+        "title": "Engine \u2014 Memory",
         "width": 760,
         "height": 560,
         "minWidth": 480,
@@ -101,7 +101,7 @@
       {
         "label": "settings",
         "url": "settings.html",
-        "title": "AgenticEngine \u2014 Settings",
+        "title": "Engine \u2014 Settings",
         "width": 960,
         "height": 720,
         "minWidth": 640,

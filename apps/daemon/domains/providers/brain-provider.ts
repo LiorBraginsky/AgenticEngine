@@ -4,7 +4,7 @@ import type { MemoryActionPort } from "../memory/index.js";
 import type { ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createRoleModelClient, type ModelClient, type ModelLedger, withCostRecording } from "../models/index.js";
-import type { AutomaticFacts } from "./asked-to-save.js";
+import type { AutomaticFacts } from "./system-prompt.js";
 import type { OutsideText } from "./outside-text.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 

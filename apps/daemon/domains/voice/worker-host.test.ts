@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
+import { VOICE_MODELS } from "@agentic/contracts";
 import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -37,6 +38,19 @@ describe("ProcessVoiceWorker", () => {
     expect(err).toBeInstanceOf(VoiceWorkerError);
     expect((err as VoiceWorkerError).code).toBe("worker_unavailable");
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
+  });
+
+  test("the worker knows every voice of the catalogue, in every language the catalogue gives it", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    for (const m of VOICE_MODELS.filter((v) => v.stage === "tts")) {
+      await w.ensureLoaded({ stt: CFG.stt, tts: Object.fromEntries(m.languages.map((l) => [l, m.id])) });
+    }
+  });
+
+  test("without a choice the worker speaks with the voice the catalogue calls the default", async () => {
+    const script = await Bun.file(FAKE_WORKER).text();
+    const own = [...script.matchAll(/^ {4}VOICE = "([\w-]+)"$/gm)].map((m) => m[1]!);
+    expect(own).toEqual(VOICE_MODELS.flatMap((m) => m.defaultVoice ?? []));
   });
 
   test("a model whose files are gone is never fetched by the worker: no listening model is an error, a missing voice is the system one until it is back", async () => {

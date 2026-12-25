@@ -25,7 +25,7 @@ import { paintWindows } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
-import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
+import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
 const params = new URLSearchParams(location.search);
@@ -285,10 +285,17 @@ function galleryEngine(): SettingsApiDeps {
 function galleryVoiceModels(dl: string): VoiceModelsApi {
   const MB = 1_000_000;
   const states: Record<string, ModelState> = {};
-  for (const m of [...VOICE_MODELS, ...VOICE_HELPERS]) {
+  for (const m of [...VOICE_MODELS, ...VOICE_HELPERS, VOICE_LIBRARIES]) {
     const installed: ModelState = { state: "installed", bytes: m.sizeMb * MB };
     const builtin = "source" in m && m.source === undefined;
     states[m.id] = builtin ? { state: "builtin" } : dl === "done" ? installed : { state: "missing", bytes: 0 };
+  }
+  if (dl === "libraries") {
+    states[DEFAULT_STT] = { state: "installed", bytes: 1615 * MB };
+    states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
+    states["silero-vad"] = { state: "installed", bytes: 2 * MB };
+    states["smart-turn-v3"] = { state: "installed", bytes: 32 * MB };
+    states[VOICE_LIBRARIES.id] = { state: "downloading", bytes: 0 };
   }
   if (dl === "mixed") {
     states[DEFAULT_STT] = { state: "downloading", bytes: 1040 * MB };
@@ -298,7 +305,7 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
     canDownload: true,
     inUse: [],
     models: VOICE_MODELS.map(({ source, ...m }) => ({ ...m, languages: [...m.languages], ...(source ? { source: { repo: source.repo } } : {}) })),
-    helpers: VOICE_HELPERS.map((h) => ({ id: h.id, label: h.label, sizeMb: h.sizeMb, license: h.license })),
+    helpers: [...VOICE_HELPERS, VOICE_LIBRARIES].map((h) => ({ id: h.id, label: h.label, sizeMb: h.sizeMb, license: h.license })),
     states,
   };
   return {

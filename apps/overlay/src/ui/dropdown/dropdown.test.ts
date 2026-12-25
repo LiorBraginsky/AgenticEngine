@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dropdown, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions } from "../index.js";
+import { dropdown, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "../index.js";
 
 const CSS = readFileSync(join(import.meta.dir, "dropdown.css"), "utf8");
 const DS_CSS = readFileSync(join(import.meta.dir, "../ds.css"), "utf8");
@@ -19,7 +19,7 @@ afterEach(() => {
   setSystemTime();
 });
 
-function mount(opts: Partial<DropdownOptions> = {}) {
+function mount(opts: Partial<DropdownOptions & SavingDropdownOptions> = {}) {
   const changes: string[] = [];
   const d = dropdown({ label: "Permission", value: "ask", groups: PERMISSIONS, onChange: (v) => changes.push(v), ...opts });
   mounted.push(d);

@@ -13,6 +13,7 @@ export interface ActionListOptions {
   id: string;
   label: string;
   anchor: HTMLElement;
+  returnTo: HTMLElement;
   rows: () => readonly ActionRow[];
   onMove: () => void;
   onRan: () => void;
@@ -97,7 +98,9 @@ export function actionList(opts: ActionListOptions): ActionList {
   });
   list.addEventListener("click", (e) => {
     const to = under(e);
-    if (to >= 0) run(rows[to]);
+    if (to < 0) return;
+    opts.returnTo.focus();
+    run(rows[to]);
   });
 
   return { el: root, list, isOpen, open, close, refresh, key };

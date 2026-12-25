@@ -7,7 +7,7 @@ afterEach(() => made?.el.remove());
 function mount(ids: string[] = ["one", "two", "three"]) {
   const heard: string[] = [];
   const row = (id: string): ActionRow => ({ id, label: `Do ${id}`, lead: "gear", run: () => heard.push(`${id} ${a.isOpen() ? "open" : "closed"}`), ...(id === "one" ? { keys: keycaps(["⌘", "1"]) } : {}) });
-  const a = actionList({ id: "acts", label: "Actions", anchor: document.createElement("button"), rows: () => ids.map(row), onMove: () => undefined, onRan: () => heard.push("ran") });
+  const a = actionList({ id: "acts", label: "Actions", anchor: document.createElement("button"), returnTo: document.createElement("input"), rows: () => ids.map(row), onMove: () => undefined, onRan: () => heard.push("ran") });
   made = a;
   document.body.append(a.el);
   const chosen = (): string[] => [...a.list.querySelectorAll('[data-active][aria-selected="true"]')].map((r) => r.id);

@@ -35,9 +35,12 @@ export interface DropdownOptions<T extends string = string> {
   foot?: string;
   returnTo?: HTMLElement;
   disabled?: boolean;
-  onChange?: (value: T) => void;
-  save?: (value: T) => Promise<string | undefined>;
+  onChange: (value: T) => void;
   onClose?: () => void;
+}
+
+export interface SavingDropdownOptions<T extends string = string> extends Omit<DropdownOptions<T>, "onChange"> {
+  save: (value: T) => Promise<string | undefined>;
 }
 
 export interface Dropdown<T extends string = string> {
@@ -70,7 +73,7 @@ let uid = 0;
 export const controlOf = (node: Element | null): Element | null => node?.closest(".dd")?.querySelector(".dd-trigger") ?? node;
 export const hasOpenList = (page: Element): boolean => page.querySelector(".dd-panel[data-open]") !== null;
 
-export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T> {
+export function dropdown<T extends string>(opts: DropdownOptions<T> | SavingDropdownOptions<T>): Dropdown<T> {
   const id = `dd-${++uid}`;
   const mark = el("span", "dd-lead");
   const shown = el("span", "dd-value");
@@ -250,13 +253,13 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   function pick(row: Row<T> | null | undefined): void {
     if (!row || row.option?.disabled === true) return;
     const next = row.option?.value;
-    if (opts.save !== undefined && next !== undefined && next !== value) return save(next, opts.save);
+    if ("save" in opts && next !== undefined && next !== value) return save(next, opts.save);
     pop.close();
     if (next === undefined) return opts.action?.onSelect();
     if (next === value) return;
     value = next;
     showValue();
-    opts.onChange?.(value);
+    if ("onChange" in opts) opts.onChange(value);
   }
 
   function setBusy(on: boolean): void {

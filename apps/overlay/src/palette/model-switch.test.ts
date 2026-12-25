@@ -26,6 +26,18 @@ const active = (): string | null | undefined => menu().querySelector("[data-acti
 const key = (target: Element, k: string): boolean => target.dispatchEvent(new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
 const two = () => routerView({ models: { brain: A, fast: A, memory: null }, myModels: [{ ref: A, name: "Model A" }, { ref: OURS, name: "Ours" }] });
 
+test("a click on an action while the model list is open leaves the typing to the question, not to the models", async () => {
+  const e = fakeEngine(two());
+  await mount(e);
+  host.querySelector<HTMLButtonElement>(".pl-actions-btn")?.click();
+  chip().click();
+  const row = host.querySelector<HTMLElement>("#pl-actions-settings");
+  row?.dispatchEvent(new window.Event("pointerdown", { bubbles: true }) as unknown as Event);
+  row?.click();
+  expect([list().isOpen(), document.activeElement?.id]).toEqual([false, "query-input"]);
+  expect(e.view.settings.models.brain).toBe(A);
+});
+
 test("the chip names the model in use; one click in its menu switches and closes it", async () => {
   const e = fakeEngine(two());
   await mount(e);

@@ -184,6 +184,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     id: "pl-actions",
     label: "Actions",
     anchor: actionsBtn,
+    returnTo: input,
     rows: () => currentActions().map(({ id, title, shortcut, run }) => ({ id, label: title, lead: ICONS[id], run, ...(shortcut === undefined ? {} : { keys: shortcutEl(shortcut) }) })),
     onMove: syncAria,
     onRan: () => render(),

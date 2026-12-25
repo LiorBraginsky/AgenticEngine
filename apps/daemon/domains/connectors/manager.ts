@@ -89,7 +89,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
 }
 
 export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
-  return chosenPolicy(record, tool.name) ?? (tool.readOnly ? "auto" : "ask");
+  return chosenPolicy(record, tool.name) ?? (tool.readOnly && !tool.destructive ? "auto" : "ask");
 }
 
 export interface ConnectorCallOpts {

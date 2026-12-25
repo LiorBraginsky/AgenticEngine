@@ -83,6 +83,37 @@ const POKKA_VOICES: readonly BuiltInVoice[] = [
   { id: "bn", label: "Bengali, female", lang: "bn", gender: "female", license: "CC-BY-4.0", credit: "Rasa, AI4Bharat" },
 ];
 
+const KOKORO_VOICES: readonly BuiltInVoice[] = [
+  { id: "af_heart", label: "Heart, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_alloy", label: "Alloy, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_aoede", label: "Aoede, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_bella", label: "Bella, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_kore", label: "Kore, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_nicole", label: "Nicole, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_nova", label: "Nova, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_sarah", label: "Sarah, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "af_sky", label: "Sky, English (US), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "am_fenrir", label: "Fenrir, English (US), male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "am_michael", label: "Michael, English (US), male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "am_puck", label: "Puck, English (US), male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "bf_emma", label: "Emma, English (UK), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "bf_isabella", label: "Isabella, English (UK), female", lang: "en", gender: "female", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "bm_fable", label: "Fable, English (UK), male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+  { id: "bm_george", label: "George, English (UK), male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Kokoro-82M, hexgrad" },
+];
+
+const QWEN3_VOICES: readonly BuiltInVoice[] = [
+  { id: "serena", label: "Serena, Chinese, female", lang: "zh", gender: "female", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "vivian", label: "Vivian, Chinese, female", lang: "zh", gender: "female", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "uncle_fu", label: "Uncle Fu, Chinese, male", lang: "zh", gender: "male", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "dylan", label: "Dylan, Chinese (Beijing), male", lang: "zh", gender: "male", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "eric", label: "Eric, Chinese (Sichuan), male", lang: "zh", gender: "male", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "ryan", label: "Ryan, English, male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "aiden", label: "Aiden, English, male", lang: "en", gender: "male", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "ono_anna", label: "Ono Anna, Japanese, female", lang: "ja", gender: "female", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+  { id: "sohee", label: "Sohee, Korean, female", lang: "ko", gender: "female", license: "Apache-2.0", credit: "Qwen3-TTS, Alibaba Cloud" },
+];
+
 export const VOICE_MODELS: readonly VoiceModel[] = [
   {
     id: "parakeet-tdt-0.6b-v3-uk",
@@ -145,6 +176,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "Apache-2.0",
     isDefault: true,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
+    voices: KOKORO_VOICES,
+    defaultVoice: "af_heart",
   },
   {
     id: "qwen3-tts-ru",
@@ -156,6 +189,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "Apache-2.0",
     isDefault: false,
     source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
+    voices: QWEN3_VOICES,
+    defaultVoice: "serena",
   },
   {
     id: "zonos3-mini",

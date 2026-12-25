@@ -69,6 +69,8 @@ import {
   type VoiceModelsView,
 } from "./settings.js";
 import {
+  AllowedFoldersReply,
+  type FolderRemoveRequest,
   TaskReply,
   TasksReply,
   TASKS_TIMEOUT_MS,
@@ -166,6 +168,8 @@ export interface RouteTypes {
 
   "tasks.list": { request: undefined; reply: TasksReply };
   "tasks.mode": { request: TaskModeRequest; reply: TaskModeReply };
+  "tasks.folders": { request: undefined; reply: AllowedFoldersReply };
+  "tasks.folders-remove": { request: FolderRemoveRequest; reply: AllowedFoldersReply };
   "tasks.view": { request: undefined; reply: TaskViewReply };
   "tasks.answer": { request: TaskAnswerRequest; reply: TaskReply };
   "tasks.stop": { request: EmptyRequest; reply: TaskReply };
@@ -251,6 +255,8 @@ export const ROUTE_IO = Object.freeze({
 
   "tasks.list": tasks({ 200: TasksReply }, "none"),
   "tasks.mode": tasks({ 200: TaskModeReply }),
+  "tasks.folders": tasks({ 200: AllowedFoldersReply }, "none"),
+  "tasks.folders-remove": tasks({ 200: AllowedFoldersReply }),
   "tasks.view": tasks({ 200: TaskViewReply }, "none"),
   "tasks.answer": tasks({ 200: TaskReply }),
   "tasks.stop": tasks({ 200: TaskReply }),

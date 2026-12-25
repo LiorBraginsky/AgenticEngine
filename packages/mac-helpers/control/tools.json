@@ -158,7 +158,7 @@
         "element": { "type": "string", "maxLength": 32, "description": "The field's id from read_window." },
         "text": { "type": "string", "maxLength": 4000, "description": "What to type." },
         "replace": { "type": "boolean", "description": "true replaces what is in the field; otherwise the text goes where the cursor is." },
-        "take": { "type": "boolean", "description": "true also makes the field take what was typed, as Tab does: for a recipient, a tag or a value in a form. It sends nothing." }
+        "take": { "type": "boolean", "description": "true also makes the field take what was typed, as Tab does: for a recipient, a tag or a value in a form. Afterwards check what the field took: the app may choose a suggestion." }
       },
       "required": ["app", "name", "element", "text"],
       "additionalProperties": false

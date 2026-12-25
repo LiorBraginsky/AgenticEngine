@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use mac_windows::accessibility::{as_elements, Element};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSString, NSURL};
 
 const STEP: Duration = Duration::from_millis(50);
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -52,10 +52,10 @@ fn bring_forward(pid: i32, window: Option<&Element>) {
 }
 
 fn in_dock(pid: i32) -> Option<Element> {
-    let place = |url: &str| url.trim_end_matches('/').to_string();
-    let app = place(&app_of(pid)?.0.bundleURL()?.absoluteString()?.to_string());
+    let app = std::fs::canonicalize(app_of(pid)?.0.bundleURL()?.path()?.to_string()).ok()?;
+    let place = |url: &str| std::fs::canonicalize(NSURL::URLWithString(&NSString::from_str(url))?.path()?.to_string()).ok();
     let parts = |e: &Element| e.get("AXChildren").map(|v| as_elements(&v)).unwrap_or_default();
-    parts(&Element::app(running(DOCK)?)).iter().flat_map(parts).find(|item| item.address().is_some_and(|url| place(&url) == app))
+    parts(&Element::app(running(DOCK)?)).iter().flat_map(parts).find(|item| item.address().and_then(|url| place(&url)).is_some_and(|path| path == app))
 }
 
 pub fn goes_to_its_space(pid: i32, there: impl Fn() -> bool) -> bool {

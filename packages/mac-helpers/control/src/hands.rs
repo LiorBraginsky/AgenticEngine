@@ -33,6 +33,7 @@ const HIDDEN: &str = "Nothing was done. Another window lies over this element: a
 const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
 const READY_FOR: Duration = Duration::from_millis(2000);
 const ELSEWHERE: &str = "Nothing was done. The app is open, but its window did not come to the front: it is on another desktop or hidden, and macOS did not switch to it. Say that to the user and ask them to click the app in the Dock; then go on. macOS switches by itself when \"When switching to an application, switch to a Space with open windows for the application\" is on in System Settings, Desktop & Dock.";
+const NOT_HERE: &str = "The app is in front, but no window with this title is on this desktop. It may be on another desktop, where Engine cannot take it from: tell the user and ask them to go there, or go on in the window that is here if it will do.";
 const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
 const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 const LISTED_CHARS: usize = 200;
@@ -335,13 +336,12 @@ impl Hands {
                 let (pid, _) = self.find(app, None, false, true)?;
                 allowed(pid)?;
                 comes_forward(pid, None, || front(&self.ignored).is_some_and(|f| f.pid == pid));
-                self.find(app, window, false, true)?
+                self.find(app, window, false, true).map_err(|why| if why.code == "no_such_window" { Failed::new("no_such_window", NOT_HERE) } else { why })?
             }
             found => found?,
         };
         allowed(pid)?;
-        let is_used = |w: &Element| ["AXFocusedWindow", "AXMainWindow"].iter().filter_map(|name| Element::app(pid).get(name).and_then(as_element)).any(|used| used.is(w));
-        let there = || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().map_or(true, |w| w.rect().is_some_and(|r| r.close_to(&f.rect(), SAME_FIELD)) || is_used(w)));
+        let there = || front(&self.ignored).is_some_and(|f| f.pid == pid && chosen.as_ref().and_then(Element::rect).map_or(true, |r| r.close_to(&f.rect(), SAME_FIELD)));
         if comes_forward(pid, chosen.as_ref(), there) {
             return Ok(Did::Acted("It is in front now.", pid));
         }
@@ -365,7 +365,7 @@ impl Hands {
         wait_until(OPEN_FOR, || there() || (asked.elapsed() > READY_FOR && running(&bundle).is_some_and(is_ready)));
         match running(&bundle) {
             Some(pid) if there() || (is_ready(pid) && goes_to_its_space(pid, there)) => Ok(Did::Acted("The app is open and in front.", pid)),
-            Some(pid) if is_ready(pid) => failed("not_in_front", ELSEWHERE),
+            Some(pid) if is_ready(pid) && owners(&self.ignored).contains(&pid) => failed("not_in_front", ELSEWHERE),
             _ => Ok(Did::Said("The app is starting, but it shows no window yet. Call read_window to see it.".into())),
         }
     }
@@ -488,8 +488,11 @@ impl Hands {
         }
         let there = value.is_some_and(|v| v.contains(first));
         if take {
+            if !there || held.node.role == MANY_LINES || !self.has_focus(&held) {
+                return Ok(Did::Acted("Typed, but the field was not asked to take it: it is a field of several lines, lost the cursor, or does not show the text. Check what is in it.", pid));
+            }
             input::tab(pid);
-            return Ok(Did::Acted("Typed, and the field was asked to take it, as Tab does. Nothing was sent. Check that it did.", pid));
+            return Ok(Did::Acted("Typed, and Tab was pressed so that the field takes it. The app may have chosen a suggestion: check that it is exactly the one the user meant before you go on.", pid));
         }
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: its card asks them. Never ask with words instead." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }

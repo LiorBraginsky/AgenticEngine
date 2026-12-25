@@ -23,6 +23,7 @@ const WAKE_FOR: Duration = Duration::from_millis(3000);
 const WAKE_AGAIN_FOR: Duration = Duration::from_millis(500);
 const WAKE_STEP: Duration = Duration::from_millis(250);
 const SMALLEST: (f64, f64) = (120.0, 80.0);
+const PANEL: (f64, f64) = (480.0, 320.0);
 const SAME_PLACE: f64 = 3.0;
 
 const ATTRIBUTES: [&str; 13] = [
@@ -145,20 +146,30 @@ fn windows_of(app: &Element) -> Vec<Element> {
     app.get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default()
 }
 
+fn of_others(ignored: &[i32]) -> Vec<Front> {
+    on_screen().into_iter().filter(|w| w.layer == 0.0 && !ignored.contains(&w.pid)).collect()
+}
+
+fn used_window(app: &Element) -> Option<Element> {
+    app.get("AXFocusedWindow").and_then(as_element)
+}
+
 pub fn front(ignored: &[i32]) -> Option<Front> {
-    let shown: Vec<Front> = on_screen().into_iter().filter(|w| w.layer == 0.0 && !ignored.contains(&w.pid)).collect();
+    let shown = of_others(ignored);
     let pid = shown.first()?.pid;
     let of_app: Vec<Front> = shown.into_iter().filter(|w| w.pid == pid).collect();
     let rects: Vec<Rect> = of_app.iter().map(Front::rect).collect();
-    let own = || windows_of(&Element::app(pid)).iter().filter_map(Element::rect).collect();
+    let app = Element::app(pid);
+    let own = || used_window(&app).iter().chain(&windows_of(&app)).filter_map(Element::rect).collect();
     of_app.get(real_window(&rects, own)).copied()
 }
 
 fn engine_window(engine: &[i32]) -> Option<Front> {
     let shown: Vec<Front> = on_screen().into_iter().filter(|w| engine.contains(&w.pid)).collect();
-    let used = engine.iter().find_map(|pid| Element::app(*pid).get("AXFocusedWindow").and_then(as_element)?.rect());
+    let used = engine.iter().find_map(|pid| used_window(&Element::app(*pid))?.rect());
     let largest = || shown.iter().max_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
-    used.and_then(|r| shown.iter().find(|w| w.rect.close_to(&r, SAME_PLACE))).or_else(largest).copied()
+    let on_top = || shown.iter().find(|w| w.rect.w >= PANEL.0 && w.rect.h >= PANEL.1);
+    used.and_then(|r| shown.iter().find(|w| w.rect.close_to(&r, SAME_PLACE))).or_else(on_top).or_else(largest).copied()
 }
 
 pub fn owners(ignored: &[i32]) -> Vec<i32> {
@@ -184,7 +195,7 @@ pub fn text_now(element: &Element) -> String {
 }
 
 fn window_of(app: &Element, front: &Front) -> Option<Element> {
-    let focused = app.get("AXFocusedWindow").and_then(as_element);
+    let focused = used_window(app);
     let here = |w: &Element| w.rect().is_some_and(|r| r.close_to(&front.rect, SAME_PLACE));
     if let Some(w) = focused.as_ref().filter(|w| here(w)) {
         return Some(w.clone());
@@ -359,7 +370,8 @@ impl Sight {
         if ignored.contains(&self.front.pid) {
             return on_screen().iter().any(|w| w.number == self.front.number);
         }
-        front(ignored).map(|f| (f.pid, f.number)) == Some((self.front.pid, self.front.number))
+        let mine = |f: &Front| (f.pid, f.number) == (self.front.pid, self.front.number);
+        of_others(ignored).first().is_some_and(mine) || front(ignored).is_some_and(|f| mine(&f))
     }
 
     pub fn window(&self) -> &Element {

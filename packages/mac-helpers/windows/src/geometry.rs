@@ -211,6 +211,8 @@ mod tests {
         let (list, safari, other) = (at(300.0, 60.0, 500.0, 240.0), at(100.0, 25.0, 1200.0, 800.0), at(50.0, 50.0, 900.0, 700.0));
         assert_eq!(real_window(&[list, safari, other], || vec![other, safari]), 1);
         assert_eq!(real_window(&[other, safari], || vec![safari, other]), 0);
+        let (sheet, small) = (at(80.0, 60.0, 700.0, 500.0), at(100.0, 25.0, 600.0, 300.0));
+        assert_eq!(real_window(&[sheet, small], || vec![sheet, small]), 0);
         assert_eq!(real_window(&[list, safari], Vec::new), 0);
         assert_eq!(real_window(&[safari], || panic!("one window needs no question")), 0);
     }

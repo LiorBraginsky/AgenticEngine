@@ -160,7 +160,7 @@ export function startDaemon(
     appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
-  connectorManager.approvals.switches = () => (screen && settingsStore.get().seeScreen === false ? [{ ...SEE_SCREEN, turnOn: () => settingsStore.save({ ...settingsStore.get(), seeScreen: true }).ok }] : []);
+  connectorManager.approvals.switches = () => (screen ? [{ ...SEE_SCREEN, isOn: settingsStore.get().seeScreen !== false, turnOn: () => settingsStore.save({ ...settingsStore.get(), seeScreen: true }).ok }] : []);
   connectorManager.approvals.canBeTakenBack = canBeTakenBack(() => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }));
   connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
   const voiceMoment = (moment: VoiceMoment): void => {

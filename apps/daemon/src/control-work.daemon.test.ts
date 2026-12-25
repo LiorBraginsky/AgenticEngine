@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { TokenStore } from "@agentic/kernel";
+import { CatalogEntry, ConnectorManager, ConnectorStore, createMemoryConnectorSecrets, macControlEntry } from "../domains/connectors/index.js";
 import type { ModelClient, ModelEvent } from "../domains/models/index.js";
 
 const ORIGIN = "tauri://localhost";
@@ -49,14 +50,15 @@ for await (const line of console) {
     AGENTIC_VOICE_PREWARM: "0",
     AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]),
     AGENTIC_VOICE_IDLE_MS: "0",
-    AGENTIC_MAC_CONTROL: program,
   };
   for (const [k, v] of Object.entries(env)) {
     savedEnv[k] = process.env[k];
     process.env[k] = v;
   }
   const { startDaemon } = await import("./index.js");
-  server = startDaemon(0, undefined, undefined, null, { brainModel });
+  const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets() });
+  const manager = new ConnectorManager({ store, port: () => server.port!, catalog: macControlEntry(program).map((e) => CatalogEntry.parse(e)) });
+  server = startDaemon(0, undefined, undefined, null, { brainModel, connectors: { store, manager } });
   token = new TokenStore(dataDir).token();
 });
 

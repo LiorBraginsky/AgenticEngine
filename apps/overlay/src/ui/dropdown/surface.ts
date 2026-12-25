@@ -18,6 +18,7 @@ export interface Surface {
   open(): boolean;
   close(refocus?: boolean): void;
   place(): void;
+  keepScroll(): void;
 }
 
 export const composing = (e: KeyboardEvent): boolean => e.isComposing || Reflect.get(e, "keyCode") === 229;
@@ -30,15 +31,17 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
   if (topLayer) panel.popover = "manual";
   let listening: AbortController | null = null;
   let width = 0;
-  let hadBox = false;
+  let scrolled = 0;
+
+  const hasBox = (node: HTMLElement): boolean => node.getClientRects().length > 0;
+  const keepScroll = (): void => { if (root.isConnected) scrolled = scroller.scrollTop; };
 
   function place(): void {
-    if (listening === null) return;
+    if (listening === null || !root.isConnected) return;
     const at = anchor.getBoundingClientRect();
-    if (!root.isConnected || (hadBox && at.width === 0) || at.bottom < 0 || at.top > window.innerHeight) return close();
-    hadBox ||= at.width > 0;
+    if (!hasBox(anchor) || at.bottom < 0 || at.top > window.innerHeight) return close();
     if (topLayer && !panel.matches(":popover-open")) panel.showPopover();
-    const scrolled = scroller.scrollTop;
+    if (!hasBox(panel)) return close();
     const widest = Math.min(window.innerWidth - 2 * EDGE, Math.max(MAX_WIDTH, at.width));
     Object.assign(panel.style, { left: "0px", top: "0px", width: "max-content", maxWidth: `${widest}px`, maxHeight: "none" });
     width = Math.ceil(Math.min(widest, Math.max(width, panel.offsetWidth + 1, at.width, minWidth?.() ?? 0)));
@@ -57,11 +60,15 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
       maxHeight: `${height}px`,
     });
     scroller.scrollTop = scrolled;
+    keepScroll();
   }
 
-  function redrawn(): void {
-    if (root.isConnected && root.contains(document.activeElement)) return;
-    if (!root.isConnected || !focusLost()) return close(false);
+  function redrawn(changes: MutationRecord[]): void {
+    const focused = root.contains(document.activeElement);
+    if (!root.isConnected || !(focused || focusLost())) return close(false);
+    const moved = changes.some(({ addedNodes }) => [...addedNodes].some((node) => node.contains(root)));
+    if (focused && !moved) return;
+    if (moved) panel.setAttribute("data-moved", "");
     place();
     if (listening !== null) onReturn?.();
   }
@@ -72,17 +79,21 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
     window.addEventListener("resize", () => { width = 0; place(); }, { signal });
     window.addEventListener("scroll", (e) => { if (!(e.target instanceof Node && panel.contains(e.target))) place(); }, { capture: true, signal });
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || composing(e)) return;
+      if (composing(e)) return e.stopPropagation();
+      if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
       close();
     }, { capture: true, signal });
+    scroller.addEventListener("scroll", keepScroll, { signal });
     root.addEventListener("focusout", (e) => { if (e.relatedTarget instanceof Node && !root.contains(e.relatedTarget)) close(false); }, { signal });
     const redraws = new window.MutationObserver(redrawn);
     redraws.observe(document, { childList: true, subtree: true });
     const boxes = "ResizeObserver" in window ? new window.ResizeObserver(place) : null;
     boxes?.observe(anchor);
-    signal.addEventListener("abort", () => { redraws.disconnect(); boxes?.disconnect(); });
+    const views = "IntersectionObserver" in window ? new window.IntersectionObserver((seen) => { if (seen.at(-1)?.isIntersecting === false) close(); }) : null;
+    views?.observe(anchor);
+    signal.addEventListener("abort", () => { redraws.disconnect(); boxes?.disconnect(); views?.disconnect(); });
   }
 
   function open(): boolean {
@@ -91,10 +102,10 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
     current = self;
     listening = new AbortController();
     listen(listening.signal);
-    if (topLayer) panel.showPopover();
+    panel.removeAttribute("data-moved");
     panel.setAttribute("data-open", "");
     width = 0;
-    hadBox = false;
+    scrolled = 0;
     place();
     return listening !== null;
   }
@@ -110,6 +121,6 @@ export function surface({ root, anchor, panel, scroller, minWidth, onClose, onRe
     onClose?.();
   }
 
-  const self: Surface = { isOpen: () => listening !== null, open, close, place };
+  const self: Surface = { isOpen: () => listening !== null, open, close, place, keepScroll };
   return self;
 }

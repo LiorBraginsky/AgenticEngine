@@ -186,8 +186,12 @@ describe("the open list", () => {
     m.trigger.focus();
     press("Enter");
     press("Home");
+    const heard: string[] = [];
+    const listen = (e: KeyboardEvent): void => { heard.push(e.key); };
+    window.addEventListener("keydown", listen);
     expect(press(key, { keyCode: 229 }).defaultPrevented).toBe(false);
-    expect([m.isOpen(), m.changes]).toEqual([true, []]);
+    window.removeEventListener("keydown", listen);
+    expect([m.isOpen(), m.changes, heard]).toEqual([true, [], []]);
   });
 
   test("a disabled option can be reached but not chosen", () => {

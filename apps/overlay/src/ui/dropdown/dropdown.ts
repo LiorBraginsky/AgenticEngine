@@ -108,7 +108,8 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
       arrange();
     },
     onReturn: () => {
-      setActive(active, { jump: true });
+      press = null;
+      setActive(active, { jump: true, scroll: false });
       regain();
     },
   });
@@ -185,6 +186,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     if (!scroll) return;
     if (next === visible()[0]) list.scrollTop = 0;
     else next.node.scrollIntoView({ block: "nearest" });
+    pop.keepScroll();
   }
 
   function filter(): Row<T>[] {
@@ -221,6 +223,7 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
     const start = where === "last" ? all.at(-1) : where === "value" ? (chosen() ?? all[0]) : all[0];
     setActive(start ?? null, { jump: true, scroll: false });
     if (active !== null) list.scrollTop = active.node.offsetTop - (list.clientHeight - active.node.offsetHeight) / 2;
+    pop.keepScroll();
     holder().focus({ preventScroll: true });
   }
 
@@ -286,18 +289,16 @@ export function dropdown<T extends string>(opts: DropdownOptions<T>): Dropdown<T
   function update(nextGroups: readonly DropdownGroup<T>[], nextValue: T): void {
     const was = active;
     const index = visible().findIndex((r) => r === was);
-    const scrolled = list.scrollTop;
     groups = nextGroups;
     value = nextValue;
     render();
     if (!pop.isOpen()) return arrange();
     const left = filter();
     if (said.textContent !== "") say(left.length);
-    list.scrollTop = scrolled;
     pop.place();
     if (!pop.isOpen()) return;
     const same = was === null ? undefined : left.find((r) => r.option?.value === was.option?.value);
-    setActive(same ?? left[Math.min(Math.max(index, 0), left.length - 1)] ?? null, { jump: true, scroll: scrolled === 0 });
+    setActive(same ?? left[Math.min(Math.max(index, 0), left.length - 1)] ?? null, { jump: true, scroll: same === undefined });
     regain();
   }
 

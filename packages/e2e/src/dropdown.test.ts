@@ -272,6 +272,57 @@ for (const [name, scripts] of [["in the top layer", []], ["without the Popover A
   }, T);
 }
 
+for (const [name, scripts] of [["in the top layer", []], ["without the Popover API", [NO_POPOVER]]] as const) {
+  test(`${name}: a redraw keeps the scroll of the open list, chooses nothing and does not fade it in again`, async () => {
+    const page = await openSettings([...scripts]);
+    const list = (): Promise<{ top: number; fades: number; open: boolean }> => page.evaluate("(() => { const p = host.querySelector('.dd-panel'); return { top: p.querySelector('.dd-list').scrollTop, fades: p.getAnimations().length, open: p.checkVisibility() }; })()");
+    for (const again of ["redraw(40, 'v0')", "document.querySelector('.st-shell').append(host)", "host.remove(); dd.update([{ options: Array.from({ length: 40 }, (_, i) => ({ value: 'v' + i, label: 'Option ' + i, note: 'Second line' })) }], 'v0'); document.querySelector('main').append(host)"]) {
+      await openAt(page, SEARCHED);
+      await page.locator(".dd-option").nth(16).scrollIntoViewIfNeeded();
+      await page.locator(".dd-option").nth(16).hover();
+      await page.evaluate("host.querySelector('.dd-list').scrollTop += 7; new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      const { top } = await list();
+      expect(top).toBeGreaterThan(100);
+      await page.mouse.down();
+      await page.evaluate(`(() => { ${again}; })()`);
+      expect(await list()).toEqual({ top, fades: 0, open: true });
+      await page.mouse.up();
+      expect([(await list()).open, await page.evaluate("changes"), await focused(page)]).toEqual([true, [], "dd-input"]);
+      expect(await placed(page)).toMatchObject({ gap: 5, onTop: true });
+    }
+    await page.locator(".dd-option").nth(16).click();
+    expect(await page.evaluate("changes")).toEqual(["v16"]);
+  }, T);
+
+  test(`${name}: a list or a control without a box does not stay open`, async () => {
+    const page = await openSettings([...scripts]);
+    await page.evaluate("globalThis.escapes = 0; window.addEventListener('keydown', (e) => { if (e.key === 'Escape') escapes += 1; })");
+    for (const hidden of ["host", "host.querySelector('.dd-trigger')", "host.querySelector('.dd-panel')"]) {
+      await mount(page, SEARCHED);
+      expect(await page.evaluate(`(() => { ${hidden}.style.display = "none"; dd.open(); return host.querySelector(".dd-trigger").getAttribute("aria-expanded"); })()`)).toBe("false");
+      await page.keyboard.press("Escape");
+    }
+    expect(await page.evaluate("escapes")).toBe(3);
+  }, T);
+}
+
+test("the list closes when its control is scrolled out of its own box, still inside the window", async () => {
+  const page = await openSettings();
+  await page.evaluate(`(() => {
+    const box = document.createElement("div");
+    box.id = "scroller";
+    box.style.cssText = "position:fixed;left:300px;top:200px;width:300px;height:200px;overflow:auto";
+    box.innerHTML = "<div style='height:3000px'></div>";
+    document.querySelector("main").append(box);
+  })()`);
+  await openAt(page, { into: "#scroller", at: { position: "absolute", top: "100px" } });
+  await page.evaluate("document.getElementById('scroller').scrollTop = 80");
+  await waitFor("the list to follow", async () => (await placed(page)).gap === 5 || undefined);
+  await page.evaluate("document.getElementById('scroller').scrollTop = 180");
+  await page.locator(".dd-panel").waitFor({ state: "hidden" });
+  expect([(await page.locator(".dd-trigger").boundingBox())!.y > 0, await focused(page)]).toEqual([true, "dd-trigger"]);
+}, T);
+
 test("a very long name stays inside its row, and right-to-left text keeps its order", async () => {
   const page = await openSettings();
   const label = "A very long model name ".repeat(8);

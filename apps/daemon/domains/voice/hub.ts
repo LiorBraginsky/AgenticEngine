@@ -4,7 +4,9 @@ import type { VoiceFallbackView } from "@agentic/contracts";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
-import { DEFAULT_VOICE_SETTINGS, VoiceSession, type AnnounceOptions, type AnnounceResult, type BridgeLink, type VoiceSettings } from "./voice-session.js";
+import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
+import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 

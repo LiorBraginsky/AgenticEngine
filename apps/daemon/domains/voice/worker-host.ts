@@ -56,7 +56,7 @@ export interface VoiceWorker {
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
   hearsWith?(): string | undefined;
-  speaksWith?(): string | undefined;
+  speaksWith?(lang?: SpokenLang): string | undefined;
   retryCloud?(): void;
   readonly exited: boolean;
   readonly pid: number | undefined;

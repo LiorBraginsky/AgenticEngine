@@ -1,0 +1,6 @@
+{
+  "id": "elevenlabs",
+  "kind": "model-connection",
+  "summary": "Listens and speaks through ElevenLabs with the person's own API key.",
+  "uses": []
+}

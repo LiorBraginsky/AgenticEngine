@@ -90,6 +90,9 @@ test("the services are listed, and a key is stored only under a service's own na
   const body = (await res.json()) as { services: unknown[] };
   expect(checkReply("settings.voice-services", res.status, body)).toMatchObject({ ok: true });
   expect(body.services).toMatchObject([
+    { id: "elevenlabs", hears: true, speaks: true, listsVoices: true, key: "missing" },
+    { id: "soniox", hears: true, speaks: true, listsVoices: true, key: "missing" },
+    { id: "deepgram", hears: true, speaks: true, listsVoices: true, key: "missing" },
     { id: "openai", hears: true, speaks: false, key: "missing", connected: false },
     { id: "custom", hears: true, speaks: true, custom: true, key: "present", connected: true },
   ]);

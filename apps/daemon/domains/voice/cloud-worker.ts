@@ -50,8 +50,9 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.cloud.hearing()?.id;
   }
 
-  speaksWith(): string | undefined {
-    return this.cloud.speaking()?.id;
+  speaksWith(lang?: SpokenLang): string | undefined {
+    const speaking = this.cloud.speaking();
+    return lang === undefined || speaking?.speaks(lang) ? speaking?.id : undefined;
   }
 
   retryCloud(): void {
@@ -95,7 +96,7 @@ export class CloudVoiceWorker implements VoiceWorker {
 
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
     const speaking = this.cloud.speaking();
-    if (!speaking) return this.local.tts(text, lang, onChunk);
+    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk);
     if (this.failure?.id === speaking.id && this.now() - this.failure.at < CLOUD_RETRY_MS) {
       this.tell(speaking, this.failure, lang);
       return this.local.tts(text, lang, onChunk);

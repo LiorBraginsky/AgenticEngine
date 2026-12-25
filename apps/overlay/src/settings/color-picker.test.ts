@@ -55,7 +55,7 @@ const everywhereIn = (name: string): ColorPref => ({ ...defaultColor(), fills: {
 
 test("picking a preset is one save of the colour alone: the inner panel stays unchosen and shows Glass", () => {
   const m = mount();
-  expect([m.chosen("Inner panel"), m.named("Graphite")]).toEqual([["Off"], true]);
+  expect([m.chosen("Inner panel"), m.named("Graphite")]).toEqual([["Glass"], true]);
   m.preset("Reef").click();
   expect(m.commits).toEqual([everywhereIn("Reef")]);
   expect(m.commits[0]!.panel.kind).toBeNull();
@@ -74,11 +74,12 @@ test("a colour that is no preset is Your own, and a grey one is Graphite whateve
   expect([m.named("Graphite"), m.preset("Graphite").getAttribute("aria-pressed")]).toEqual([true, "true"]);
 });
 
-test("Graphite has no intensity and no grain to change; a colour has both", () => {
+test("Graphite has an intensity and a grain to change, like a colour", () => {
   const m = mount();
-  expect([m.slider("Intensity").disabled, m.slider("Grain").disabled]).toEqual([true, true]);
-  m.preset("Coral").click();
   expect([m.slider("Intensity").disabled, m.slider("Grain").disabled]).toEqual([false, false]);
+  m.slide("Intensity", 40);
+  m.letGo("Intensity");
+  expect(m.commits.map((c) => c.fills.windows)).toEqual([{ ...filled("Graphite"), intensity: 0.4 }]);
 });
 
 test("a slider previews every step, is saved once when let go, and says its value", () => {
@@ -177,7 +178,7 @@ test("the switch changes nothing but itself once a kind has a colour of its own"
 
 test("the inner panel shown is that of the kind being edited, and its own controls follow it", () => {
   const m = mount({ ...defaultColor(), same: false, fills: { ...defaultColor().fills, palette: filled("Sky") } });
-  expect([m.chosen("Inner panel"), m.shown(m.slider("Depth"))]).toEqual([["Off"], false]);
+  expect([m.chosen("Inner panel"), m.shown(m.slider("Depth"))]).toEqual([["Glass"], true]);
   m.pick(m.radio("Which windows", "Palette"));
   expect([m.chosen("Inner panel"), m.shown(m.slider("Depth")), m.shown(m.preset("Sky panel"))]).toEqual([["Glass"], true, false]);
   m.slide("Depth", 90);

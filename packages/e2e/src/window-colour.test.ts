@@ -29,6 +29,7 @@ const send = (from: Page, event: string, payload: unknown): Promise<void> =>
   from.evaluate(([name, value]) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: name, payload: value }), [event, payload] as const);
 
 const CORAL_LIGHT = "oklch(0.896 0.068 35)";
+const GRAPHITE_LIGHT = "oklch(0.94 0 255)";
 const background = (at: Locator): Promise<string> =>
   at.first().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor);
 
@@ -38,7 +39,7 @@ async function openEngine(options: EngineOptions = { memoryQuestion: true, initS
   return e;
 }
 
-test("a chosen colour fills the open windows at once and a window opened later, and choosing none brings back today's look", async () => {
+test("a chosen colour fills the open windows at once and a window opened later, and choosing none brings back Graphite", async () => {
   const e = await openEngine();
   const main = await e.open("main", "index.html");
   const settings = await e.open("settings", "settings.html");
@@ -48,6 +49,7 @@ test("a chosen colour fills the open windows at once and a window opened later, 
   await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
   await settled(settings);
   const before = await colours();
+  expect(new Set(Object.values(before))).toEqual(new Set([GRAPHITE_LIGHT]));
 
   await send(settings, "appearance-pref", look(CORAL));
   await waitFor("every window in the chosen colour", async () => (Object.values(await colours()).every((colour) => colour === CORAL_LIGHT) ? true : undefined));
@@ -59,7 +61,7 @@ test("a chosen colour fills the open windows at once and a window opened later, 
   await waitFor("every window as before", async () => (Bun.deepEquals(await colours(), before) ? true : undefined));
 }, T);
 
-test("in a coloured palette one tile slides behind the selected row, with the keys and with the pointer", async () => {
+test("in the palette one tile slides behind the selected row, with the keys and with the pointer", async () => {
   const e = await openEngine();
   const main = await e.open("main", "index.html");
   await main.locator(".pl-item").nth(3).waitFor();
@@ -68,8 +70,6 @@ test("in a coloured palette one tile slides behind the selected row, with the ke
     const { top, transitionDuration } = (globalThis as unknown as { getComputedStyle(e: unknown, part: string): { top: string; transitionDuration: string } }).getComputedStyle(el, "::before");
     return { top, seconds: transitionDuration };
   });
-  expect((await tile()).top).toBe("auto");
-  await send(main, "appearance-pref", look(CORAL));
   const behindTheSelectedRow = async (row: number): Promise<void> => {
     await waitFor(`the tile behind row ${row}`, async () => {
       const [selected, { top }] = [await list.locator('[aria-selected="true"]').evaluate((el) => (el as unknown as { offsetTop: number }).offsetTop), await tile()];
@@ -104,7 +104,7 @@ test("an approval card on screen takes the cards' accent and follows the next co
   await next("the accent of the chosen colour");
   await widget.emulateMedia({ colorScheme: "dark" });
   await next("the accent for dark");
-  expect(seen).toEqual(["rgb(0, 122, 255)", "oklch(0.46 0.111 35)", "oklch(0.82 0.102 35)"]);
+  expect(seen).toEqual(["oklch(0.46 0 255)", "oklch(0.46 0.111 35)", "oklch(0.82 0.102 35)"]);
 }, T);
 
 async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: Page; saves: () => number }> {
@@ -202,7 +202,7 @@ test("dragging a dot repaints Settings at every step, reaches every window as on
   await becomes(page, today.page);
 }, T);
 
-test("a dot dragged slowly through the middle turns grey once and stays under the pointer, though the page moves; hidden mid-drag it keeps its colour", async () => {
+test("a dot dragged slowly through the middle turns grey once and stays under the pointer, and the page stays still; hidden mid-drag it keeps its colour", async () => {
   const { settings } = await openAppearance(await openEngine());
   const dot = settings.getByRole("slider", { name: "Colour 1, use arrow keys" });
   const main = settings.locator("#settings-main");
@@ -226,7 +226,7 @@ test("a dot dragged slowly through the middle turns grey once and stays under th
     furthest = Math.max(furthest, Math.hypot(at.x + at.width / 2 - x, at.y + at.height / 2 - middle.y));
   }
   expect(seen).toEqual(["teal", "grey", "orange"]);
-  expect(tops.size).toBe(2);
+  expect(tops.size).toBe(1);
   expect(furthest).toBeLessThan(10);
   await settings.keyboard.press("Control+1");
   expect(await dot.isVisible()).toBe(false);
@@ -265,6 +265,8 @@ test("a slow save of one colour does not show it again over the next one", async
 const stored = (e: Engine): { appearance?: { color?: ColorPref }; memory?: { facts?: string } } => JSON.parse(e.readData("settings.json") ?? "{}") as ReturnType<typeof stored>;
 const inCoral = (color: ColorPref): ColorPref => ({ ...color, fills: { ...color.fills, windows: CORAL.fills.windows } });
 
+type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+
 async function toTheColourStep(settings: Record<string, unknown> = {}): Promise<{ e: Engine; palette: Locator; widget: Page; next: Locator; card: Locator }> {
   const e = await openEngine({ settings: { version: 1, ...settings } });
   const main = await e.open("main", "index.html");
@@ -297,6 +299,25 @@ test("first run, with the keyboard: the stored colour is chosen, a picked one is
   await becomes(page, CORAL_LIGHT);
   const saved = await waitFor("the colour saved by main", () => (Bun.deepEquals(stored(e).appearance?.color, before) ? undefined : stored(e).appearance));
   expect(saved).toEqual(look(inCoral(before)));
+}, T);
+
+test("first run: every step is a Graphite window with its content on the sunken panel, Skip above it and the buttons below, all inside the window", async () => {
+  const e = await openEngine({ settings: { version: 1 } });
+  await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  await widget.emulateMedia({ colorScheme: "light" });
+  const [card, panel, skip, next] = [".onboarding-card", ".ob-body", ".ob-skip", ".ob-next"].map((at) => widget.locator(at)) as [Locator, Locator, Locator, Locator];
+  await widget.setViewportSize({ width: 496, height: 875 });
+  for (let step = 0; step < 8; step += 1) {
+    await widget.locator(`.onboarding-card[data-step="${step}"]`).waitFor();
+    await settled(widget);
+    expect(await background(card)).toBe(GRAPHITE_LIGHT);
+    expect(await widget.evaluate("getComputedStyle(document.querySelector('.ob-body')).boxShadow")).toContain("inset");
+    const [outer, inner, top, bottom] = (await Promise.all([card, panel, skip, next].map((at) => at.boundingBox()))).map((box) => box!) as [Box, Box, Box, Box];
+    expect([inner.x - outer.x, outer.x + outer.width - inner.x - inner.width]).toEqual([12, 12]);
+    expect([top.y >= outer.y, top.y + top.height <= inner.y, inner.y + inner.height <= bottom.y, bottom.y + bottom.height <= outer.y + outer.height]).toEqual([true, true, true, true]);
+    if (step < 7) await next.click();
+  }
 }, T);
 
 test("first run: Skip keeps a colour that was picked, and the palette wears it", async () => {
@@ -373,7 +394,8 @@ test("first run: a card that comes while a dot is moved by a held key leaves no 
   await widget.keyboard.up("ArrowRight");
   await send(main, "appearance-pref", look(defaultColor()));
   await settled(widget);
-  expect(await widget.evaluate("document.getElementById('window-look').textContent")).toBe("");
+  const written = (page: Page): Promise<unknown> => page.evaluate("document.getElementById('window-look').textContent");
+  expect(await written(widget)).toBe(await written(main));
 }, T);
 
 test("first run on a small screen: the voice menu of a language opens where it can be seen", async () => {
@@ -403,7 +425,7 @@ const at = (page: Page, x: number, y: number): Promise<"drags" | "page"> =>
 const titleBarCalls = (e: Engine): unknown[] => e.callsOf("set_page_under_title_bar").map(({ from, args }) => [from, args["under"]]);
 const LIGHTS = { right: 80, bottom: 28 };
 
-test("in a colour Settings and Memory reach under the title bar: the window drags by the top, the lights cover nothing, and Graphite has none of it", async () => {
+test("Settings and Memory reach under the title bar, in Graphite as in a colour: the window drags by the top and the lights cover nothing", async () => {
   const e = await openEngine();
   const settings = await e.open("settings", "settings.html");
   const memory = await e.open("memory", "memory.html");
@@ -411,11 +433,6 @@ test("in a colour Settings and Memory reach under the title bar: the window drag
   await settings.locator("#settings-root .card").first().waitFor({ state: "attached" });
   const tops = async (): Promise<number[]> => Promise.all(Object.values(first).map(async (el) => (await el.boundingBox())!.y));
   const overTheTop = async (): Promise<string[]> => Promise.all([at(settings, 100, 10), at(settings, 500, 10), at(memory, 40, 10), at(memory, 500, 10)]);
-  const before = await tops();
-  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
-  expect(titleBarCalls(e)).toEqual([]);
-
-  await send(settings, "appearance-pref", look(CORAL));
   await waitFor("both windows told", async () => (titleBarCalls(e).length === 2 ? true : undefined));
   expect(titleBarCalls(e).toSorted()).toEqual([["memory", true], ["settings", true]]);
   expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
@@ -433,10 +450,11 @@ test("in a colour Settings and Memory reach under the title bar: the window drag
   expect(box.y).toBeLessThan(LIGHTS.bottom);
   expect(await at(settings, box.x + box.width / 2, box.y + box.height / 2)).toBe("page");
 
-  await send(settings, "appearance-pref", look(defaultColor()));
-  await waitFor("both windows told again", async () => (titleBarCalls(e).length === 4 ? true : undefined));
-  expect(titleBarCalls(e).slice(2).toSorted()).toEqual([["memory", false], ["settings", false]]);
   await settings.locator('.ds-side-item[data-id="general"]').click();
-  expect(await tops()).toEqual(before);
-  expect(await overTheTop()).toEqual(["page", "page", "page", "page"]);
+  const inGraphite = await tops();
+  await send(settings, "appearance-pref", look(CORAL));
+  await Promise.all([becomes(settings.locator("body"), CORAL_LIGHT), becomes(memory.locator("body"), CORAL_LIGHT)]);
+  expect(await tops()).toEqual(inGraphite);
+  expect(await overTheTop()).toEqual(["drags", "drags", "drags", "drags"]);
+  expect(titleBarCalls(e)).toHaveLength(2);
 }, T);

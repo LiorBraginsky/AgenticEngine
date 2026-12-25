@@ -22,11 +22,10 @@ afterEach(() => {
   delete shell.__TAURI_INTERNALS__;
 });
 
-test("nobody chose a colour: no rule is written and no window is marked", () => {
-  expect(lookCss(defaultColor())).toBe("");
+test("nobody chose a colour: every window is painted in Graphite, with a glass panel like in any colour", () => {
   paintWindows(defaultColor());
-  expect(written()).toBe("");
-  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual([undefined, undefined]);
+  for (const kind of ["windows", "palette", "pill", "cards"]) expect(rulesFor(written(), kind)[0]).toContain(`--ds-fill: ${tones(PLAIN, OFF, false)["--ds-fill"]};`);
+  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual(["windows palette pill cards", "windows palette"]);
 });
 
 test("one colour for all windows is the windows' own, each in light and dark", () => {
@@ -39,26 +38,24 @@ test("one colour for all windows is the windows' own, each in light and dark", (
   }
 });
 
-test("a colour per window kind reaches only that kind, and choosing none again clears it", () => {
+test("a colour per window kind reaches only that kind, and choosing none again brings Graphite back", () => {
   const chosen: ColorPref = { ...defaultColor(), same: false, fills: { windows: PLAIN, palette: fill(240, 0.75), pill: PLAIN, cards: fill(80, 0.85) } };
   paintWindows(chosen);
-  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual(["palette cards", "palette"]);
-  expect(rulesFor(written(), "windows").concat(rulesFor(written(), "pill"))).toEqual([]);
+  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual(["windows palette pill cards", "windows palette"]);
+  for (const kind of ["windows", "pill"]) expect(rulesFor(written(), kind)[0]).toContain(`--ds-fill: ${tones(PLAIN, OFF, false)["--ds-fill"]};`);
   expect(rulesFor(written(), "palette")[0]).toContain(tones(fill(240, 0.75), OFF, false)["--ds-fill"]!);
   expect(rulesFor(written(), "cards")[0]).toContain(tones(fill(80, 0.85), OFF, false)["--ds-fill"]!);
   paintWindows(defaultColor());
-  expect(written()).toBe("");
-  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual([undefined, undefined]);
+  expect(written()).toBe(lookCss(defaultColor()));
 });
 
-test("a panel picked on a plain window adds the panel and leaves the window as it is", () => {
+test("a panel picked for Graphite changes the panel and leaves the window's fill as it is", () => {
   const picked: ColorPref = { ...defaultColor(), panel: { kind: "solid", depth: 0.5, dot: { h: 120, s: 0.8 } } };
   paintWindows(picked);
-  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual([undefined, "windows palette"]);
+  expect([root.dataset["tinted"], root.dataset["panels"]]).toStrictEqual(["windows palette pill cards", "windows palette"]);
   const [light] = rulesFor(written(), "palette");
   expect(light).toContain("--ds-sheet: oklch(");
-  expect(light).not.toContain("--ds-fill");
-  expect(light).not.toContain("--ds-accent");
+  expect(light).toContain(`--ds-fill: ${tones(PLAIN, OFF, false)["--ds-fill"]};`);
 });
 
 function shellCalls(): unknown[][] {
@@ -68,22 +65,16 @@ function shellCalls(): unknown[][] {
 }
 const all = (one: WindowFill): ColorPref => ({ ...defaultColor(), fills: { windows: one, palette: one, pill: one, cards: one } });
 
-test("Settings and Memory go under their title bar once when a colour comes, and back once when it goes", () => {
+test("Settings and Memory go under their title bar once, in Graphite too, and stay there in every colour", () => {
   const calls = shellCalls();
   root.dataset["window"] = "windows";
-  paintWindows(defaultColor());
-  paintWindows({ ...defaultColor(), panel: { kind: "glass", depth: 0.5, dot: { h: 0, s: 0 } } });
-  expect(calls).toEqual([]);
-  for (const color of [all(fill(35, 0.8)), all(fill(240, 0.7)), all(fill(240, 0.7)), defaultColor(), defaultColor()]) paintWindows(color);
-  expect(calls.map(([cmd, args]) => [cmd, args])).toEqual([["set_page_under_title_bar", { under: true }], ["set_page_under_title_bar", { under: false }]]);
+  for (const color of [defaultColor(), all(fill(35, 0.8)), all(fill(240, 0.7)), defaultColor()]) paintWindows(color);
+  expect(calls.map(([cmd, args]) => [cmd, args])).toEqual([["set_page_under_title_bar", { under: true }]]);
 });
 
-test("a page without a title bar, and a colour for other windows only, leave the title bar alone", () => {
+test("a page without a title bar leaves the title bar alone", () => {
   const calls = shellCalls();
   paintWindows(all(fill(35, 0.8)));
   paintWindows(defaultColor());
-  root.dataset["window"] = "windows";
-  paintWindows({ ...all(fill(35, 0.8)), same: false, fills: { ...all(fill(35, 0.8)).fills, windows: PLAIN } });
-  expect(root.dataset["tinted"]).toBe("palette pill cards");
   expect(calls).toEqual([]);
 });

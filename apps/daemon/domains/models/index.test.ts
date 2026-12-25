@@ -67,6 +67,7 @@ describe("models door", () => {
       "roleTarget",
       "searchWeb",
       "signIn",
+      "subscriptionSignedIn",
       "withCostRecording",
     ]);
   });

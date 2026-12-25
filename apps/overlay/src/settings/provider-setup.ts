@@ -55,7 +55,7 @@ export function setupOptions(view: SettingsView | null): SetupOption[] {
   const current = usedChoice(view);
   const soon = !signIn || signIn.comingSoon === true;
   const ways: SetupWay[] = [
-    { choice: "chatgpt", name: "Subscription", note: soon ? "Soon" : "Sign in with your ChatGPT plan", disabled: soon, inUse: current === "chatgpt" },
+    { choice: "chatgpt", name: "Subscription", note: !soon ? "Sign in with your ChatGPT plan" : current === "chatgpt" ? "Your ChatGPT plan" : "Soon", disabled: soon, inUse: current === "chatgpt" },
     { choice: "openai", name: "API key", note: "Pay per use with a key from OpenAI", disabled: false, inUse: current === "openai" },
   ];
   const fixed = (choice: SetupChoice, logo?: string, inside?: readonly SetupWay[]): SetupOption => ({

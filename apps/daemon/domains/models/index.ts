@@ -2,7 +2,7 @@ export { createGoogleModelClient } from "./adapters/google.js";
 export { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 export type { StallWatchOptions } from "./adapters/stall-watch.js";
 export { chatgptLockPath } from "./chatgpt-auth/file-lock.js";
-export { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, keychainItem } from "./chatgpt-auth/oauth-item-store.js";
+export { CHATGPT_HOST_ID_ACCOUNT, CHATGPT_OAUTH_ACCOUNT, chunkedKeychainItem, keychainItem, subscriptionSignedIn } from "./chatgpt-auth/oauth-item-store.js";
 export { encodeRecord } from "./chatgpt-auth/record.js";
 export { createChatGPTTokenSource } from "./chatgpt-auth/token-source.js";
 export { openaiJwks, signIn } from "./chatgpt-auth/sign-in.js";

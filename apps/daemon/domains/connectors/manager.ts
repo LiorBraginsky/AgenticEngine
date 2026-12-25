@@ -10,7 +10,8 @@ import {
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
-import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuthProvider, SavedSignInUnreadableError } from "./oauth.js";
+import { ConnectorOAuthProvider, OAUTH_CALLBACK_PATH, PendingOAuthFlows, backgroundAuth, type RunningRefreshes } from "./oauth.js";
+import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient } from "./remote-calls.js";
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
@@ -89,7 +90,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
 }
 
 export function effectivePolicy(record: ConnectorRecord, tool: ConnectorTool): Policy {
-  return chosenPolicy(record, tool.name) ?? (tool.readOnly ? "auto" : "ask");
+  return chosenPolicy(record, tool.name) ?? (tool.readOnly && !tool.destructive ? "auto" : "ask");
 }
 
 export interface ConnectorCallOpts {
@@ -101,16 +102,9 @@ export type CheckedCall =
   | { ok: true; result: unknown }
   | { ok: false; error: "not_found" | "not_allowed" | "call_failed" | "expired"; message: string };
 
-interface Runtime {
-  status: Exclude<ConnectorStatus, "disabled">;
-  error?: string;
-  errorKind?: ConnectorErrorKind;
-  checkedAt?: number;
-  client?: Client;
-  transport?: Transport;
+interface Runtime extends Connection {
   tools?: ConnectorTool[];
   connecting?: Promise<boolean>;
-  failedAt?: number;
 }
 
 export interface ConnectorManagerOpts {
@@ -242,6 +236,10 @@ function isAuthError(err: unknown): boolean {
   return err instanceof SdkHttpError && err.status === 401;
 }
 
+function hasOwnKey(rec: ConnectorRecord | undefined): boolean {
+  return rec?.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => CREDENTIAL_HEADER_RE.test(h));
+}
+
 export async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -265,6 +263,17 @@ export class ConnectorManager implements ConnectorToolPort {
   private readonly now: () => number;
   private readonly fetchFn: typeof globalThis.fetch | undefined;
   private readonly port: () => number;
+  private readonly refreshes: RunningRefreshes = new Map();
+  private readonly calls = new RemoteCalls<Runtime>({
+    ready: (id, opts) => this.readyClient(id, opts),
+    current: (id) => this.runtimes.get(id),
+    drop: (id) => void this.runtimes.delete(id),
+    instanceOf: (id) => this.store.instanceOf(id),
+    isRefusal: isAuthError,
+    hasOwnKey: (id) => hasOwnKey(this.store.get(id)),
+    confirmTimeoutMs: () => this.connectTimeout,
+    now: () => this.now(),
+  });
   readonly pendingOAuth: PendingOAuthFlows;
   readonly approvals: ApprovalGatePort;
   private closed = false;
@@ -377,16 +386,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   private async connect(rec: ConnectorRecord, rt: Runtime): Promise<boolean> {
-    const fail = (status: "error" | "needs_auth", error: string, kind: ConnectorErrorKind): false => {
-      rt.status = status;
-      rt.error = error;
-      rt.errorKind = kind;
-      rt.failedAt = this.now();
-      rt.checkedAt = this.now();
-      delete rt.client;
-      delete rt.transport;
-      return false;
-    };
+    const fail = (status: "error", error: string, kind: ConnectorErrorKind): false => markFailed(rt, this.now(), status, error, kind);
     const superseded = () => this.runtimes.get(rec.id) !== rt || this.closed || this.store.get(rec.id)?.enabled !== true;
     const dropIfMine = () => {
       if (this.runtimes.get(rec.id) === rt) this.runtimes.delete(rec.id);
@@ -424,12 +424,9 @@ export class ConnectorManager implements ConnectorToolPort {
         dropIfMine();
         return false;
       }
-      if (isAuthError(err) && rec.transport.type === "http" && Object.keys(rec.transport.headers).some((h) => CREDENTIAL_HEADER_RE.test(h))) {
-        return fail("error", "the server refused the access token", "key_rejected");
-      }
       if (isAuthError(err)) {
-        this.store.setOAuth(rec.id, true);
-        return fail("needs_auth", err instanceof SavedSignInUnreadableError ? err.message : "sign-in required", "auth");
+        if (!hasOwnKey(rec)) this.store.setOAuth(rec.id, true);
+        return markRefused(rt, this.now(), hasOwnKey(rec), err);
       }
       const reason = shortReason(err);
       console.error(`[connectors] ${rec.id} connect failed:`, reason);
@@ -495,9 +492,8 @@ export class ConnectorManager implements ConnectorToolPort {
     if (!headers.ok) throw new Error(`missing secret ${headers.missing}`);
     const oauth = new ConnectorOAuthProvider(rec.id, this.store.secretStore, this.redirectUrl);
     const common = {
-      authProvider: backgroundAuthProvider(oauth, this.fetchFn),
+      ...backgroundAuth(oauth, this.refreshes, this.connectTimeout, this.fetchFn),
       requestInit: { headers: headers.values },
-      ...(this.fetchFn ? { fetch: this.fetchFn } : {}),
     };
     const target = new URL(url.value.url);
     try {
@@ -628,16 +624,19 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   async callTool(id: string, name: string, args: Record<string, unknown>, opts: ConnectorCallOpts = {}): Promise<unknown> {
-    const { client, timeout } = await this.readyClient(id, opts);
-    return client.callTool({ name, arguments: args }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
+    const send = ({ client, timeout }: ReadyClient<Runtime>) => client.callTool({ name, arguments: args }, { timeout, ...(opts.signal ? { signal: opts.signal } : {}) });
+    return this.calls.request(id, opts, send, (rt) => {
+      const tool = rt.tools?.find((t) => t.name === name);
+      const rec = this.store.get(id);
+      return { key: JSON.stringify(tool), policy: tool && rec ? effectivePolicy(rec, tool) : "off" };
+    });
   }
 
   async readResource(id: string, uri: string, opts: ConnectorCallOpts = {}): Promise<unknown> {
-    const { client, timeout } = await this.readyClient(id, opts);
-    return client.readResource({ uri }, { timeout });
+    return this.calls.request(id, opts, ({ client, timeout }) => client.readResource({ uri }, { timeout }));
   }
 
-  private async readyClient(id: string, opts: ConnectorCallOpts): Promise<{ client: Client; timeout: number }> {
+  private async readyClient(id: string, opts: ConnectorCallOpts): Promise<ReadyClient<Runtime>> {
     const start = this.now();
     const total = opts.timeoutMs;
     if (total === undefined) {
@@ -646,11 +645,12 @@ export class ConnectorManager implements ConnectorToolPort {
       const s = this.status(id);
       throw new Error(s.status === "connecting" || total <= 0 ? `connect timed out after ${Math.round(total / 100) / 10}s` : (s.error ?? "connector not available"));
     }
-    const client = this.runtimes.get(id)?.client;
+    const rt = this.runtimes.get(id);
+    const client = rt?.client;
     if (!client) throw new Error("connector not available");
     const left = total === undefined ? this.callTimeout : Math.min(this.callTimeout, total - (this.now() - start));
     if (left <= 0) throw new Error("call timed out: no time left");
-    return { client, timeout: left };
+    return { rt, client, timeout: left };
   }
 
   async startOAuth(

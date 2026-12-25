@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectorStore, CONNECTORS_FILENAME } from "./store.js";
@@ -72,6 +72,24 @@ test("remove() deletes the record and every Keychain account of that connector",
   expect(store.list()).toHaveLength(0);
   expect(secrets.dump().size).toBe(0);
   expect(await store.remove("s")).toBe(false);
+});
+
+test("remove() that cannot be saved keeps the connector, its instance and its key", async () => {
+  const secrets = createMemoryConnectorSecrets();
+  const store = new ConnectorStore({ dataDir: dir, secrets });
+  await store.add({ name: "a", transport: { type: "stdio", command: "x", env: { A_KEY: "1" } } });
+  await store.add({ name: "b", transport: { type: "stdio", command: "x" } });
+  const instance = store.instanceOf("a");
+  const file = join(dir, CONNECTORS_FILENAME);
+  rmSync(file);
+  mkdirSync(join(file, "in-the-way"), { recursive: true });
+  await expect(store.remove("a")).rejects.toThrow();
+  expect(store.list().map((c) => c.id)).toEqual(["a", "b"]);
+  expect(store.instanceOf("a")).toBe(instance);
+  expect(secrets.get("connector.a.env.A_KEY")).toBe("1");
+  rmSync(file, { recursive: true });
+  expect(await store.remove("a")).toBe(true);
+  expect(secrets.dump().size).toBe(0);
 });
 
 test("a connectors.json that fails to parse is moved aside and the store starts empty", () => {
@@ -183,6 +201,22 @@ test("Keychain secrets: a write that reports success but did not store the value
     });
     expect(await s.set(account, "sk-ant-test-new")).toBe(false);
     expect(s.get(account)).toBe(kept === undefined ? undefined : "sk-ant-test-old");
+  }
+});
+
+test("Keychain secrets: a refused read is not remembered; the key is found once the Keychain answers", () => {
+  const account = "connector.x.env.API_KEY";
+  for (const reason of ["acl_denied", "cli_not_found"] as const) {
+    let locked = true;
+    const s = createKeychainConnectorSecrets({
+      service: "agentic-engine-test",
+      keychainGet: () => (locked ? { ok: false, reason } : { ok: true, value: Buffer.from("sk-ant-test-x").toString("base64") }),
+      keychainSet: async () => ({ ok: true }),
+      keychainDelete: async () => {},
+    });
+    expect(s.get(account)).toBeUndefined();
+    locked = false;
+    expect(s.get(account)).toBe("sk-ant-test-x");
   }
 });
 

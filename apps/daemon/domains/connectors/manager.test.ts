@@ -299,6 +299,13 @@ test("effectivePolicy: Object.prototype member names behave like any other tool 
   expect(effectivePolicy(record, t("toString", true))).toBe("off");
 });
 
+test("effectivePolicy: a tool marked both read-only and destructive asks, unless the person chose otherwise", () => {
+  const record = { id: "x", name: "x", enabled: true, source: "manual" as const, transport: { type: "stdio" as const, command: "c", args: [], env: {} }, tools: {} };
+  const [wipe] = parseTools([{ name: "wipe", annotations: { readOnlyHint: true, destructiveHint: true } }]);
+  expect(effectivePolicy(record, wipe!)).toBe("ask");
+  expect(effectivePolicy({ ...record, tools: { wipe: "auto" } }, wipe!)).toBe("auto");
+});
+
 test("health: a command that is not installed is error_kind not_installed, with checked_at; ready clears the kind", async () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {

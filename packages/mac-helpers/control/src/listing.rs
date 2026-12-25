@@ -108,9 +108,19 @@ pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
     if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
 }
 
-pub fn only_looks_up(role: &str, is_search: bool, above: &[String]) -> bool {
+pub fn is_own_field(above: &[String]) -> bool {
     let inside = |role: &str| above.iter().any(|r| r == role);
-    ONE_LINE.contains(&role) && inside("AXWindow") && !inside("AXWebArea") && (is_search || inside("AXToolbar"))
+    inside("AXWindow") && !inside("AXWebArea")
+}
+
+pub fn titled(wanted: &str, titles: &[String]) -> Vec<usize> {
+    let which = |fits: &dyn Fn(&str) -> bool| titles.iter().enumerate().filter(|(_, t)| fits(&t.trim().to_lowercase())).map(|(n, _)| n).collect::<Vec<_>>();
+    let exact = which(&|t| t == wanted);
+    if exact.is_empty() { which(&|t| t.contains(wanted)) } else { exact }
+}
+
+pub fn only_looks_up(role: &str, is_search: bool, above: &[String]) -> bool {
+    ONE_LINE.contains(&role) && is_own_field(above) && (is_search || above.iter().any(|r| r == "AXToolbar"))
 }
 
 pub fn only_goes_to_the_web(typed: &str) -> bool {
@@ -228,6 +238,16 @@ mod tests {
         assert!(!looks("AXButton", false, &["AXToolbar", "AXWindow"]));
         assert!(!looks("AXTextField", true, &["AXToolbar", "AXWebArea", "AXToolbar", "AXWindow"]));
         assert!(!looks("AXTextField", true, &["AXToolbar"]));
+    }
+
+    #[test]
+    fn a_window_is_found_by_its_whole_title_first() {
+        let titles = ["Report 2", "Report", "Notes", "Notes"].map(String::from);
+        assert_eq!(titled("report", &titles), [1]);
+        assert_eq!(titled("rep", &titles), [0, 1]);
+        assert_eq!(titled("notes", &titles), [2, 3]);
+        assert!(titled("mail", &titles).is_empty());
+        assert!(!is_own_field(&["AXGroup".into()]));
     }
 
     #[test]

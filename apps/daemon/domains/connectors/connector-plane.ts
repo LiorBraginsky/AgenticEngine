@@ -422,6 +422,7 @@ export class ConnectorTurn {
     const allowed = whole && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) return this.askApproval(e, input);
     if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
+    if (whole && !e.tool.readOnly && this.threadId !== undefined) gate?.pending.dropFinal(this.threadId);
     if (whole && !allowed && !this.mayRead) return notRun(e, "not_asked", NOT_ASKED);
     if (e.tool.policy === "off") return notRun(e, "off", "this tool is turned off");
     if (!isPlainObject(input)) return notRun(e, "bad_arguments", "arguments must be a JSON object");

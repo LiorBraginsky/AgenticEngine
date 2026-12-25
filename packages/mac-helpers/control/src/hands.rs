@@ -14,7 +14,7 @@ use objc2_foundation::{NSBundle, NSString};
 
 use crate::calls::{Call, Direction, Failed, Target};
 use crate::input;
-use crate::listing::{best_match, change, element_id, listing, names, only_goes_to_the_web, only_looks_up, same_name, same_text, Change, Match, Name};
+use crate::listing::{best_match, change, element_id, listing, names, is_own_field, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Change, Match, Name};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -30,6 +30,9 @@ const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
 const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
+const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
+const LISTED_CHARS: usize = 200;
+const MAX_SHOWN: usize = 4_000;
 const UNTITLED: &str = "a window without a title";
 const NO_APP: &str = "No installed app has this name.";
 const APP_FOLDERS: [&str; 4] = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities"];
@@ -270,7 +273,9 @@ impl Hands {
         let names = names(&nodes);
         let text = listing(self.last, &nodes, &names);
         let limits = if blind || partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };
-        let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{limits}", window.app, window.title);
+        let typed = nodes.iter().find(|node| node.marks.contains(&"focused") && EDITABLE.contains(&node.role.as_str())).and_then(|node| Some((node.n, sight.element(node.n)?.text("AXValue")?)));
+        let whole = typed.filter(|(_, v)| (LISTED_CHARS + 1..=MAX_SHOWN).contains(&v.chars().count())).map(|(n, v)| format!("\nThe whole text in {}-{n}: {v:?}", self.last)).unwrap_or_default();
+        let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{whole}{limits}", window.app, window.title);
         Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial) }, out))
     }
 
@@ -281,7 +286,7 @@ impl Hands {
         }
     }
 
-    fn find(&self, app: &str, window: Option<&str>, loosely: bool) -> Result<(i32, Option<Element>), Failed> {
+    fn find(&self, app: &str, window: Option<&str>, loosely: bool, any: bool) -> Result<(i32, Option<Element>), Failed> {
         let (pids, names): (Vec<i32>, Vec<String>) = owners(&self.ignored).into_iter().filter_map(|pid| Some((pid, app_of(pid)?.1))).unzip();
         let pid = match best_match(app, &names) {
             Match::One(n) => pids[n],
@@ -295,12 +300,17 @@ impl Hands {
         if windows.is_empty() && part == UNTITLED {
             return Ok((pid, None));
         }
-        let chosen = windows.into_iter().find(|w| if part == UNTITLED { title(w).is_empty() } else { title(w).to_lowercase().contains(&part) }).ok_or_else(|| Failed::new("no_such_window", "This app has no window with this title. Use a title from list_windows."))?;
-        Ok((pid, Some(chosen)))
+        let titles: Vec<String> = windows.iter().map(|w| Some(title(w)).filter(|t| !t.is_empty()).unwrap_or_else(|| UNTITLED.into())).collect();
+        let found = titled(&part, &titles);
+        match found[..] {
+            [] => failed("no_such_window", "This app has no window with this title. Use a title from list_windows."),
+            [_, _, ..] if !any => failed("several_windows", format!("Several windows fit this title: {}. Nothing was done: the user has to choose.", listed(&titles, &found))),
+            [first, ..] => Ok((pid, windows.get(first).cloned())),
+        }
     }
 
     fn close(&self, app: &str, window: Option<&str>) -> Done {
-        let (pid, chosen) = self.find(app, window, false)?;
+        let (pid, chosen) = self.find(app, window, false, false)?;
         allowed(pid)?;
         if window.is_some() && chosen.is_none() {
             return failed("no_such_window", "Nothing was closed. This app does not show which windows it has.");
@@ -316,9 +326,9 @@ impl Hands {
     }
 
     fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
-        let (pid, chosen) = match self.find(app, window, false) {
+        let (pid, chosen) = match self.find(app, window, false, true) {
             Err(Failed { code: "app_not_open", .. }) if window.is_none() && installed_as(app).is_some() => return self.open(app),
-            Err(Failed { code: "app_not_open", .. }) => match self.find(app, window, true) {
+            Err(Failed { code: "app_not_open", .. }) => match self.find(app, window, true, true) {
                 Err(Failed { code: "app_not_open", .. }) if window.is_none() => return self.open(app),
                 found => found?,
             },
@@ -406,7 +416,7 @@ impl Hands {
             input::select_all(pid);
         }
         let one_line;
-        let text = if held.node.role == MANY_LINES && !held.element.roles_above().iter().any(|role| role == "AXWebArea") {
+        let text = if held.node.role == MANY_LINES && is_own_field(&held.element.roles_above()) {
             text
         } else {
             one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
@@ -431,7 +441,9 @@ impl Hands {
         self.focus(&held)?;
         let typed = held.element.text("AXValue").ok_or_else(|| Failed::new("unreadable", "Nothing was pressed. The field does not tell what is in it: the user has to press Enter."))?;
         match shown {
-            Some(text) if !same_text(text, &typed) => return failed("text_changed", "Nothing was pressed. The field holds another text than the one given here. Read the window and give exactly the text that is in the field."),
+            Some(text) if !same_text(text, &typed) => {
+                return if typed.chars().count() > MAX_SHOWN { failed("too_long", "Nothing was pressed. The text is too long to show on a card: the user has to press Enter.") } else { failed("text_changed", format!("Nothing was pressed. The field holds another text than the one given here. It holds: {typed:?}")) };
+            }
             None if !only_goes_to_the_web(&typed) => return failed("not_the_web", "Nothing was pressed. The field is empty, or holds something else than a web address or words to search for."),
             _ => {}
         }

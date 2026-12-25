@@ -123,6 +123,19 @@ test("while a button is waited for, nothing changes what the user was shown", as
   expect(calls()).toEqual(["press", "read_window"]);
 });
 
+test("a button shown before something else was done allows nothing any more", async () => {
+  const first = await open();
+  await first.call("press", NEXT);
+  await allow(first.turn);
+  const asked = await open();
+  await asked.call("press_final", SEND);
+  const next = await open();
+  await next.call("read_window", {});
+  expect(manager.approvals.pending.forThread("t")).toHaveLength(1);
+  await next.call("type_text", { ...NEXT, text: "other words" });
+  expect(manager.approvals.pending.take(asked.turn.pendingApproval!.id)).toBeUndefined();
+});
+
 test("what cannot be taken back is never allowed by words, only by the button", async () => {
   const { turn, call } = await open();
   await call("press_final", SEND);

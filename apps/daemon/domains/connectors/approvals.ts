@@ -68,6 +68,10 @@ export class PendingApprovals {
     this.items.delete(id);
   }
 
+  dropFinal(threadId: string): void {
+    for (const a of this.forThread(threadId)) if (a.kind === "final") this.items.delete(a.id);
+  }
+
   markShown(id: string): void {
     const a = this.items.get(id);
     if (a && this.fresh(a)) a.cardShownAt = this.now();

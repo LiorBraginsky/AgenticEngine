@@ -340,16 +340,19 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(runs).toBe(1);
 });
 
-function atWork(rounds: ModelEvent[][]) {
+type Answered = NonNullable<ReturnType<ApprovalGatePort["takeAnswered"]>>;
+function atWork(rounds: ModelEvent[][], answered?: Answered["kind"]) {
   const tool = { name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
   const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool] }];
   const work = new Work();
   work.allow("th", "mac", undefined);
-  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }] } }) };
+  const approval = new PendingApprovals().create({ threadId: "th", connectorId: "mac", connectorName: "Control this Mac", toolName: "press_final", arguments: {} });
+  const done: Answered | undefined = answered && { kind: answered, approval, note: "{}" };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }] } }) };
   const { client, requests } = scriptedModel(rounds);
   const said: string[] = [];
   const answer = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } })
-    .advance(undefined, START, { threadId: "th", onReplyText: (ev) => said.push(ev.type === "delta" ? ev.text : ev.type) })
+    .advance(undefined, answered ? { type: "session_start", trigger: "external", client_session_id: "c" } : START, { threadId: "th", onReplyText: (ev) => said.push(ev.type === "delta" ? ev.text : ev.type) })
     .finally(() => work.end());
   return { said, requests, answer };
 }
@@ -398,6 +401,14 @@ for (const [when, rounds] of [
     expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
     expect(said.slice(-3)).toStrictEqual([WORK_INTERRUPTED_TEXT, "round_end", "done"]);
     expect(JSON.stringify(r.nextState?.messages)).toContain("press");
+  });
+}
+
+for (const kind of ["ran", "failed"] as const) {
+  test(`a model that fails right after an allowed press that ${kind} does not lose that it was allowed`, async () => {
+    const r = await atWork([[OUT]], kind).answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press_final");
   });
 }
 

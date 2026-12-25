@@ -413,7 +413,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const onlyReads = (name: string): boolean => name === "memory_search" || connectorTurn?.onlyReads(name) === true || enginePort?.onlyReads?.(name) === true;
       const tapText = hooks?.onReplyText;
       const unsaid = new Unsaid((text) => tapText?.({ type: "delta", text }));
-      const didWork = (): boolean => connectorTurn?.atWork === true && (rounds > 0 || settled?.kind === "ran");
+      const didWork = (): boolean => connectorTurn?.atWork === true && (rounds > 0 || settled?.kind === "ran" || settled?.kind === "failed");
       if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
         for (;;) {

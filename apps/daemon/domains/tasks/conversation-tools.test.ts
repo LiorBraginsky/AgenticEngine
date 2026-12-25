@@ -249,6 +249,21 @@ test("in Bypass a message after outside text waits for a card and does not wake 
   expect(actions.at(-1)).toStrictEqual({ kind: "open_task", taskId: id, asks: true });
 });
 
+test.each(["auto", "manual"] as const)("in %s a message after outside text does not wake a stopped or failed task; the person's own words do", async (now) => {
+  mode = now;
+  const id = await begin();
+  await use("task_stop", { task: id });
+  for (const status of ["stopped", "failed"] as const) {
+    db.query("UPDATE tasks SET status = ? WHERE id = ?").run(status, id);
+    expect((await use("task_message", { task: id, text: "from a page" }, { ...own(), untrustedSeen: true })).error).toContain("Only the user");
+    expect(store.task(id)!.status).toBe(status);
+  }
+  answer = () => "done";
+  await use("task_message", { task: id, text: "go on" });
+  await ended(id);
+  expect(store.task(id)!.result).toBe("done");
+});
+
 test("task_stop stops only what runs", async () => {
   const id = await begin();
   expect(await use("task_stop", { task: id })).toStrictEqual({ ok: true, task: id.slice(0, 8) });

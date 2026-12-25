@@ -25,7 +25,7 @@ import { paintWindows } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
 import { isDarkTheme } from "./widgets/card-chrome.js";
 import { ShowAppArgs, type AppPayload } from "@agentic/protocol";
-import { approvalCardArgs, DEFAULT_STT, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
+import { approvalCardArgs, DEFAULT_STT, recommendedVoice, VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import { background } from "./lifecycle/background.js";
 
 const params = new URLSearchParams(location.search);
@@ -288,15 +288,15 @@ function galleryVoiceModels(dl: string): VoiceModelsApi {
   }
   if (dl === "libraries") {
     states[DEFAULT_STT] = { state: "installed", bytes: 1615 * MB };
-    states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
+    states[recommendedVoice("en")] = { state: "installed", bytes: 497 * MB };
     states["silero-vad"] = { state: "installed", bytes: 2 * MB };
     states["smart-turn-v3"] = { state: "installed", bytes: 32 * MB };
     states[VOICE_LIBRARIES.id] = { state: "downloading", bytes: 0 };
   }
-  if (dl === "failed") states["kokoro-en"] = { state: "failed", bytes: 0, detail: "download failed (exit 1); check the network and disk space" };
+  if (dl === "failed") states[recommendedVoice("en")] = { state: "failed", bytes: 0, detail: "download failed (exit 1); check the network and disk space" };
   if (dl === "mixed") {
     states[DEFAULT_STT] = { state: "downloading", bytes: 1040 * MB };
-    states["kokoro-en"] = { state: "installed", bytes: 345 * MB };
+    states[recommendedVoice("en")] = { state: "installed", bytes: 497 * MB };
   }
   const view: VoiceModelsView = {
     canDownload: true,

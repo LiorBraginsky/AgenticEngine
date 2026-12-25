@@ -34,6 +34,21 @@ test("Easy says a language nobody added with the same voice, when that voice kno
   expect(voicePlan(voice).tts).toMatchObject({ en: "pokka", ru: "macos-say" });
 });
 
+test("Easy chosen on the page forgets the voice Automatic has in Manual", () => {
+  const { voice } = defaultSettings();
+  Object.assign(voice, { mode: "easy" });
+  voice.tts.default = "zonos3-mini";
+  expect(voicePlan(voice).tts).toMatchObject({ en: "pokka", ru: "pokka", ja: "macos-say" });
+});
+
+test("an Easy file from before Pokka speaks with Pokka, a Manual one with what it names", () => {
+  const { voice } = defaultSettings();
+  voice.tts.languages = { en: "kokoro-en", uk: "holos-uk" };
+  expect(voicePlan(voice).tts).toMatchObject({ en: "pokka", uk: "pokka" });
+  Object.assign(voice, { mode: "manual" });
+  expect(voicePlan(voice).tts).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
+});
+
 test("Manual listens to an added language with its own model, and drops one that is the automatic model anyway", () => {
   const { voice } = defaultSettings();
   Object.assign(voice, { mode: "manual", listen: { uk: "parakeet-tdt-0.6b-v3-uk", en: "whisper-large-v3-turbo", pl: "parakeet-tdt-0.6b-v3" } });

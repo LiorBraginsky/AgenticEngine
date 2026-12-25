@@ -175,6 +175,13 @@ test("a voice that failed says why under the switch, and Try again asks for the 
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
 });
 
+test("a voice that failed for many languages is named once, under an added one", async () => {
+  const f = { model: "pokka", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
+  const p = await openVoice({ states: ready, view: { fallbacks: ["ar", "en", "uk"].map((lang) => ({ ...f, lang })) } });
+  const said = [...p.main().querySelectorAll<HTMLElement>("[data-fallback]")].filter((n) => n.textContent !== "");
+  expect(said.map((n) => n.dataset["fallback"])).toEqual(["en"]);
+});
+
 test("All voice models credits the voices that ask for it", async () => {
   const p = await openVoice({ models: twoVoices });
   expect(p.library().textContent).not.toContain("Voice credits");

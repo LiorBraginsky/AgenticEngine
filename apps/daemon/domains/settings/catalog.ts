@@ -43,7 +43,7 @@ export function usesCloud(voice: VoiceChoices, part: "hear" | "speak"): boolean 
 export function voicePlan(voice: VoiceChoices): VoicePlan {
   const added = addedLanguages(voice);
   if (voiceMode(voice) === "easy") {
-    const covered = voice.tts.default === defaultTts() ? VOICE_LANGUAGES : added;
+    const covered = voice.mode === "easy" || voice.tts.default === defaultTts() ? VOICE_LANGUAGES : added;
     const languages = Object.fromEntries(covered.map((l) => [l, recommendedVoice(l)]));
     return { stt: DEFAULT_STT, tts: resolveTts({ default: voice.tts.default, languages }), listen: {} };
   }

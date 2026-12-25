@@ -150,7 +150,7 @@ export function createSocketHandlers(deps: SocketDeps) {
       let ackedSid: string | undefined;
       let result: Awaited<ReturnType<AgentProvider["advance"]>>;
       const turnEnded = deps.conversationTurn();
-      const goesOn = inbound.type === "session_start" && goesOnByItself(inbound) ? inbound.client_session_id : undefined;
+      const goesOn = inbound.type === "session_start" && goesOnByItself(inbound) ? (inbound.client_session_id ?? crypto.randomUUID()) : undefined;
       if (goesOn !== undefined) voiceHub.goOn(goesOn);
       try {
         result = await turnProvider.advance(priorState, inbound, {

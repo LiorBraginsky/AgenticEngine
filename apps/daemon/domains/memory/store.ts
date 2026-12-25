@@ -4,6 +4,7 @@ import { mkdirSync, appendFileSync, readFileSync, openSync, ftruncateSync, fstat
 import { join } from "node:path";
 import { SCHEMA_DDL, REDACTION_MARKER } from "./schema.js";
 import { ensureMessageInputColumn } from "./action-records.js";
+import { ForgottenFacts } from "./forgotten-facts.js";
 import { ErasedText } from "./erased-text.js";
 import { PeriodRecords } from "./period-records.js";
 import type { SessionMessage, TailMeta } from "./memory-provider.js";
@@ -67,21 +68,6 @@ export interface QuarantineMarkerInput {
   rule: string;
 }
 
-export interface ForgottenFactInput {
-  raw_text: string;
-  canonical?: string | null;
-  provenance: string | null;
-  actor: string;
-  reason?: string;
-  authored_by: "human" | "machine";
-}
-
-export interface ForgottenFactRow {
-  normalized_text: string;
-  raw_text: string;
-  provenance: string | null;
-}
-
 export interface MemoryActionEventInput {
   thread_id: string;
   action: "forget" | "remember" | "reassert";
@@ -139,6 +125,7 @@ export class MemoryStore {
   private readonly db: Database;
   readonly periodRecords: PeriodRecords | null;
   private readonly erasedText: ErasedText;
+  private readonly forgotten: ForgottenFacts;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
   private factRanker: FactCandidateRanker | null = null;
@@ -151,7 +138,7 @@ export class MemoryStore {
     this.db = openDb(join(opts.dataDir, "memory.sqlite"));
     this.erasedText = new ErasedText(this.db);
     this.db.exec(SCHEMA_DDL);
-    this.ensureForgottenFactsCanonicalColumn();
+    this.forgotten = new ForgottenFacts(this.db);
     ensureMessageInputColumn(this.db);
     this.erasedText.cleanOldFile();
     this.periodRecords = PeriodRecords.open(this.db);
@@ -256,73 +243,20 @@ export class MemoryStore {
     return rows;
   }
 
-  recordForgottenFact(e: ForgottenFactInput): void {
-    const normalized = normalizeFactText(e.raw_text);
-    this.db
-      .query(
-        "INSERT INTO forgotten_facts (id, normalized_text, raw_text, canonical, provenance, actor, reason, authored_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .run(
-        crypto.randomUUID(),
-        normalized,
-        e.raw_text,
-        e.canonical ?? null,
-        e.provenance ?? null,
-        e.actor,
-        e.reason ?? null,
-        e.authored_by,
-        Date.now(),
-      );
+  recordForgottenFact(text: string, canonical?: string | null): void {
+    this.forgotten.record(text, canonical);
   }
 
-  readForgottenFacts(limit?: number): ForgottenFactRow[] {
-    if (limit === undefined) {
-      return this.db
-        .query("SELECT normalized_text, raw_text, provenance FROM forgotten_facts")
-        .all() as ForgottenFactRow[];
-    }
-    return this.db
-      .query("SELECT normalized_text, raw_text, provenance FROM forgotten_facts ORDER BY created_at DESC, rowid DESC LIMIT ?")
-      .all(limit) as ForgottenFactRow[];
+  forgottenCount(): number {
+    return this.forgotten.count();
   }
 
   isForgottenNormalizedText(text: string, canonical?: string): boolean {
-    const norm = normalizeFactText(text);
-    if (norm === "") return false;
-    const conn = dedupConnectorKey(text);
-    const canonNorm = canonical ? normalizeFactText(canonical) : "";
-    const canonConn = canonical ? dedupConnectorKey(canonical) : "";
-    const rows = this.db
-      .query("SELECT normalized_text, canonical FROM forgotten_facts")
-      .all() as { normalized_text: string; canonical: string | null }[];
-    return rows.some((r) => {
-      if (r.normalized_text === norm || dedupConnectorKey(r.normalized_text) === conn) return true;
-      if (r.canonical !== null && r.canonical !== "" && canonNorm !== "") {
-        if (normalizeFactText(r.canonical) === canonNorm || dedupConnectorKey(r.canonical) === canonConn) return true;
-      }
-      return false;
-    });
+    return this.forgotten.has(text, canonical);
   }
 
   clearForgottenByNormalizedText(text: string, canonical?: string): number {
-    const norm = normalizeFactText(text);
-    const conn = dedupConnectorKey(text);
-    const canonNorm = canonical ? normalizeFactText(canonical) : "";
-    const canonConn = canonical ? dedupConnectorKey(canonical) : "";
-    const rows = this.db
-      .query("SELECT id, normalized_text, canonical FROM forgotten_facts")
-      .all() as { id: string; normalized_text: string; canonical: string | null }[];
-    const toDelete = rows.filter((r) => {
-      if (r.normalized_text === norm || dedupConnectorKey(r.normalized_text) === conn) return true;
-      if (r.canonical !== null && r.canonical !== "" && canonNorm !== "") {
-        if (normalizeFactText(r.canonical) === canonNorm || dedupConnectorKey(r.canonical) === canonConn) return true;
-      }
-      return false;
-    });
-    if (toDelete.length === 0) return 0;
-    const del = this.db.query("DELETE FROM forgotten_facts WHERE id = ?");
-    for (const r of toDelete) del.run(r.id);
-    return toDelete.length;
+    return this.forgotten.clear(text, canonical);
   }
 
   deleteMachineFactsByForget(provenance: string, normalizedText: string): number {
@@ -757,10 +691,18 @@ export class MemoryStore {
     return true;
   }
 
-  private ensureForgottenFactsCanonicalColumn(): void {
-    const cols = this.db.query("PRAGMA table_info(forgotten_facts)").all() as { name: string }[];
-    if (cols.some((c) => c.name === "canonical")) return;
-    this.db.exec("ALTER TABLE forgotten_facts ADD COLUMN canonical TEXT;");
+  forgetFactById(id: string): boolean {
+    const forgotten = this.db.transaction((): boolean => {
+      const row = this.readFactById(id);
+      if (row === null) return false;
+      const canonical = this.readCanonicalForFact(id);
+      if (!this.deleteFactById(id)) return false;
+      this.forgotten.record(row.fact, canonical);
+      this.forgotten.eraseTraces(id, row.fact);
+      return true;
+    })();
+    if (forgotten) this.erasedText.purgeSoon();
+    return forgotten;
   }
 
   deleteFactById(id: string): boolean {

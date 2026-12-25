@@ -1184,13 +1184,13 @@ describe("v2-06 FIX-A: whenIdle()", () => {
   });
 });
 
-describe("2c chunk-01 D6b: forgotten_facts consult", () => {
+describe("2c chunk-01 D6b: forgotten facts consult", () => {
   test("(i) op:'new' re-deriving a forgotten fact is suppressed — no insert", async () => {
     const { store } = freshStore();
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
 
-    store.recordForgottenFact({ raw_text: "user's password is hunter2", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("user's password is hunter2");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "my password is hunter2" }], "s1");
@@ -1223,7 +1223,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "loves jogging", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("loves jogging");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "also loves jogging" }], "s1");
@@ -1260,7 +1260,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "works at Acme Corp", canonical: "works at acme corp", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "works at BetaCo", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("works at BetaCo");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "actually still works at BetaCo" }], "s1");
@@ -1301,7 +1301,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     store.rawDb().query(
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
     ).run(crypto.randomUUID(), "loves jogging", "human-pin", "cross-thread", null, 1, "human", Date.now(), "manual");
-    store.recordForgottenFact({ raw_text: "loves jogging", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("loves jogging");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "also loves jogging" }], "s1");
@@ -1334,7 +1334,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
 
-    store.recordForgottenFact({ raw_text: "favorite color is blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("favorite color is blue");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "still favorite color blue" }], "s1");
@@ -1367,7 +1367,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "is a fan of jogging", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("is a fan of jogging");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "also a fan of jogging" }], "s1");
@@ -1404,7 +1404,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
       fact: "works at Acme Corp", canonical: "works at acme corp", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "works at the BetaCo", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("works at the BetaCo");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "actually still works at BetaCo" }], "s1");
@@ -1445,7 +1445,7 @@ describe("2c chunk-01 D6b: forgotten_facts consult", () => {
     store.rawDb().query(
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
     ).run(crypto.randomUUID(), "is a fan of jogging", "human-pin", "cross-thread", null, 1, "human", Date.now(), "manual");
-    store.recordForgottenFact({ raw_text: "fan of jogging", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("fan of jogging");
 
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "also a fan of jogging" }], "s1");
@@ -1479,7 +1479,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
     const { store } = freshStore();
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
-    store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "my favorite color is blue" }], "s1");
     const provider: MemoryProvider = {
@@ -1507,7 +1507,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
       fact: "enjoys hiking", canonical: "enjoys hiking", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "my favorite color is blue" }], "s1");
     const provider: MemoryProvider = {
@@ -1536,7 +1536,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
       fact: "works at Acme Corp", canonical: "works at acme corp", provenance: "thread:seed",
       scope: "cross-thread", expiry: null, confidence: 1, authored_by: "machine", topics: [],
     }, "seed");
-    store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "my favorite color is blue" }], "s1");
     const provider: MemoryProvider = {
@@ -1571,7 +1571,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
       "INSERT INTO distilled_facts (id, fact, provenance, scope, expiry, confidence, authored_by, derived_at, distiller_version) VALUES (?,?,?,?,?,?,?,?,?)",
     ).run(hid, "мій улюблений колір синій", "human-pin", "cross-thread", null, 1, "human", Date.now(), "manual");
     store.rawDb().query("INSERT INTO fact_fts (fact_id, canonical, topic) VALUES (?, ?, ?)").run(hid, "favorite color blue", "");
-    store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "my favorite color is blue" }], "s1");
     const provider: MemoryProvider = {
@@ -1596,7 +1596,7 @@ describe("hybrid-retrieval chunk-02 R2: two-axis D6b consult (canonical closes t
     const { store } = freshStore();
     const hook = new ConsolidationHook(store);
     const scanner = new RuleBasedScanner();
-    store.recordForgottenFact({ raw_text: "мій улюблений колір синій", canonical: "favorite color blue", provenance: "thread:x", actor: "agent", authored_by: "machine" });
+    store.recordForgottenFact("мій улюблений колір синій", "favorite color blue");
     const t = store.createThread();
     store.appendMessages(t, [{ role: "user", content: "I prefer cool shades" }], "s1");
     const provider: MemoryProvider = {

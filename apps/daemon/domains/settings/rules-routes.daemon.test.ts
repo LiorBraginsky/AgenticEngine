@@ -87,7 +87,7 @@ test("said in the conversation, in force at once, undone with the button, and no
   expect(await turn("hello again")).toBe("rules seen: none");
   const db = new Database(join(dataDir, "memory.sqlite"), { readonly: true });
   try {
-    expect(db.query("SELECT raw_text, provenance FROM forgotten_facts").all()).toStrictEqual([{ raw_text: "Always include prices when you compare apps.", provenance: "rules" }]);
+    expect(db.query("SELECT text_print FROM forgotten_fingerprints").all()).toStrictEqual([{ text_print: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
   } finally {
     db.close();
   }

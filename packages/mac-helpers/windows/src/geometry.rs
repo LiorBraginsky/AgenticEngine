@@ -49,6 +49,23 @@ pub fn union(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
     rects.into_iter().reduce(|a, b| a.join(&b))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+pub fn edges(screen: &Rect, wide: f64) -> [(Side, Rect); 4] {
+    [
+        (Side::Bottom, Rect { h: wide, ..*screen }),
+        (Side::Top, Rect { y: screen.y + screen.h - wide, h: wide, ..*screen }),
+        (Side::Left, Rect { w: wide, ..*screen }),
+        (Side::Right, Rect { x: screen.x + screen.w - wide, w: wide, ..*screen }),
+    ]
+}
+
 pub struct Leaf {
     pub rect: Rect,
     pub says_something: bool,
@@ -100,6 +117,17 @@ mod tests {
 
     const fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn the_light_at_the_edge_covers_only_thin_strips() {
+        let screen = r(100.0, 50.0, 1500.0, 1000.0);
+        let strips = edges(&screen, 26.0);
+        assert!(strips.iter().all(|(_, s)| s.meet(&screen) == Some(*s)));
+        assert_eq!(strips.iter().map(|(_, s)| *s).reduce(|a, b| a.join(&b)), Some(screen));
+        assert!(strips.iter().map(|(_, s)| s.area()).sum::<f64>() < screen.area() * 0.1);
+        assert_eq!(strips[1], (Side::Top, r(100.0, 1024.0, 1500.0, 26.0)));
+        assert_eq!(strips[3], (Side::Right, r(1574.0, 50.0, 26.0, 1000.0)));
     }
 
     #[test]

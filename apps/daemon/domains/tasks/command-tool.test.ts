@@ -521,12 +521,12 @@ test("a server gets a port where nothing answers, and still gets one when a prox
 });
 
 describe("the tool alone", () => {
-  const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000): Promise<string> => {
+  const use = async (argv: string[], silentMs = 60_000, maxChars = 10_000, now = Date.now): Promise<string> => {
     allow(demo);
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
     const step: TaskStep = store.step(id, n)!;
-    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [], silentMs });
+    const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [], silentMs, now });
     const prepared = tool.prepare(step);
     if ("refused" in prepared) return prepared.refused;
     return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
@@ -536,6 +536,16 @@ describe("the tool alone", () => {
     expect(await use(sh("echo first; sleep 60"), 300)).toMatch(/^Stopped: it wrote nothing for \d+ minutes\.\nfirst\n$/);
     db.exec("DELETE FROM grants");
     expect(await use(sh("for i in 1 2 3 4 5; do echo $i; sleep 0.4; done"), 1_500)).toBe("Exit code 0.\n1\n2\n3\n4\n5\n");
+  }, 15_000);
+
+  test("the hours a Mac slept are no silence of the command; silence after it woke still stops it", async () => {
+    const overnight = (): (() => number) => {
+      const times = [0];
+      return () => times.shift() ?? 8 * 3_600_000;
+    };
+    expect(await use(sh("sleep 1.5; echo built"), 1_000, 10_000, overnight())).toBe("Exit code 0.\nbuilt\n");
+    db.exec("DELETE FROM grants");
+    expect(await use(sh("sleep 60"), 300, 10_000, overnight())).toStartWith("Stopped: it wrote nothing for");
   }, 15_000);
 
   test("a command whose number cannot be saved is stopped and says so", async () => {

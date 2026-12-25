@@ -1,6 +1,6 @@
 import { resolveTts } from "./catalog.js";
 import { test, expect } from "bun:test";
-import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings } from "./schema.js";
+import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings, parseSettingsFile } from "./schema.js";
 
 test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only default language, reply language auto", () => {
   const s = defaultSettings();
@@ -34,6 +34,15 @@ test("the speaking speed is slow, normal or fast; an older file without it speak
   expect(parseSettings({ voice: { replyLanguage: "uk" } })).toMatchObject({ ok: true, value: { voice: { speed: "normal" } } });
   for (const speed of ["slow", "normal", "fast"]) expect(parseSettings({ voice: { speed } })).toMatchObject({ ok: true, value: { voice: { speed } } });
   for (const speed of ["faster", 1.2, null]) expect(parseSettings({ voice: { speed } }).ok).toBe(false);
+});
+
+test("the microphone goes off after 1, 2, 5 or 10 quiet minutes or never; an older file does not say, and a bad value in the file costs only itself", () => {
+  const old = parseSettings({ voice: { replyLanguage: "uk" } });
+  expect(old.ok && old.value.voice.silenceMinutes).toBeUndefined();
+  for (const silenceMinutes of [1, 2, 5, 10, "never"]) expect(parseSettings({ voice: { silenceMinutes } })).toMatchObject({ ok: true, value: { voice: { silenceMinutes } } });
+  expect(parseSettings({ voice: { silenceMinutes: 3 } }).ok).toBe(false);
+  const bad = parseSettingsFile({ voice: { silenceMinutes: 3, replyLanguage: "uk" } });
+  expect(bad.ok && [bad.value.voice.silenceMinutes, bad.value.voice.replyLanguage]).toStrictEqual([undefined, "uk"]);
 });
 
 test("model refs are checked with the model layer's parser", () => {

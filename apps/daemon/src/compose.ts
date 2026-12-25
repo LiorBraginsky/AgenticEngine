@@ -281,7 +281,7 @@ export function startDaemon(
           return voice === undefined ? [] : [[model, voice]];
         }),
       );
-      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
+      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, silenceMinutes: v.silenceMinutes, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge

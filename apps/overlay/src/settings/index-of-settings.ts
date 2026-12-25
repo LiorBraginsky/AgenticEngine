@@ -62,6 +62,8 @@ export const SETTINGS = [
   { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
   { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
 
+  { id: "microphone-silence", name: "Turn the microphone off after silence", page: "limits", words: "mic mute quiet minutes never stop listening automatically" },
+
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
   { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },
   { id: "test-agent", name: "Test agent", page: "advanced", words: "developer who answers mock offline real model default" },

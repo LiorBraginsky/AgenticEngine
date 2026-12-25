@@ -36,24 +36,29 @@ hold text written to mislead the model.
    is taken away and the model is asked again, so a window cannot start an action.
 7. **Control is off until a button turns it on.** After that one yes covers one piece of work in the
    conversation. It ends when the conversation closes, on Stop, or after five minutes without actions;
-   the program is stopped with it. Background tasks cannot use control.
+   the program is stopped with it. A voice talk that closes does not end it. Background tasks cannot use control.
 8. **A spoken yes** is understood by the model in any language. Turning control on, and anything that
    sends, pays or deletes, needs the button every time. So does Enter, except in an address field and
    in a search field; in a web page that is a field the page itself marks as search. If it is not
    clear, Engine asks.
-9. **Closed apps.** Password apps are never read. Control is also closed to System Settings, terminals,
-   code editors, automation apps and Engine itself. The list is code, not a setting.
+9. **Closed apps.** Password apps are never read. Control is also closed to System Settings,
+   terminals, code editors and automation apps. Engine's own windows are read when the person asks
+   about them, but never pressed or typed in: its permission cards are there. The list is code, not a
+   setting.
 
 ## Consequences
 
+- macOS gives no public way to move a window from another desktop. Engine asks macOS to go there, and
+  says so when that does not happen.
 - An app that tells Accessibility nothing (a video, a drawing area) cannot be explained; Engine says so.
-- The program asks by itself before a press when written text waits in a field or an app's dialog is
-  open. `SECURITY.md` lists the limits.
-- **Buy and Delete.** A press on a web page that may not be undone gets a second look: a separate
-  question to the model, which sees only that element and the words around it. Unless it plainly says
-  that the press can be taken back, and on any error or delay, the button asks. It costs about a second
-  per press and, with a cloud model, a little money. The owner preferred this to no guard, and to a
-  question before every button. A list of words was no way out: it would be one per language.
+- The program asks by itself before a press when written text waits in a field. `SECURITY.md` lists
+  the limits.
+- **Buy and Delete.** A press on a web page, or in an app's own dialog, that may not be undone gets a
+  second look: a separate question to the model, which sees only that element and the words around it.
+  Unless it plainly says that the press can be taken back, and on any error or delay, the button asks.
+  It costs about a second per press and, with a cloud model, a little money. The owner preferred this
+  to no guard, and to a question before every button. A list of words was no way out: it would be one
+  per language.
 - **What stays open.** That second look is a model's judgement, and a page can write misleading words
   around a button. Links that lead to an address, and buttons in an app's ordinary window, do not get it.
 

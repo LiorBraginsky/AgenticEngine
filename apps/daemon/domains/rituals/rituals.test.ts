@@ -237,6 +237,37 @@ describe("scheduler", () => {
     });
   }
 
+  for (const [what, change] of [
+    ["started", (s: SqliteRitualStore, runId: string) => s.startRun(runId, "thread", Date.now())],
+    ["skipped", (s: SqliteRitualStore, runId: string) => s.setRunStatus(runId, "skipped")],
+    ["deleted", (s: SqliteRitualStore, runId: string) => s.deleteRitual(s.getRun(runId)!.ritualId)],
+  ] as const) {
+    test(`the waiting card of a ritual that was ${what} goes away`, async () => {
+      const t = reminders(0);
+      const due = new Date(Date.now() + 60_000);
+      const time = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+      t.store.createRitual({ name: "Close", purpose: "", times: [time] }, 1);
+      await t.sched.tick();
+      t.later(60_000);
+      await t.sched.tick();
+      expect(t.cards().map((c) => c.text)).toEqual(["Close"]);
+      change(t.store, t.store.listRuns(["due"], 1)[0]!.id);
+      expect(t.cards()).toEqual([]);
+    });
+  }
+
+  test("a reminder that was seen, moved away and moved back is offered again", async () => {
+    const t = reminders(1);
+    const { id } = t.store.openCommitments(1)[0]!;
+    await t.sched.tick();
+    t.outbox.event(t.cards()[0]!.id, "dismissed");
+    t.store.updateCommitment(id, { dueAt: Date.now() + 60 * 60_000 }, 1);
+    await t.sched.tick();
+    t.store.updateCommitment(id, { dueAt: 1000 }, 1);
+    await t.sched.tick();
+    expect(t.cards().map((c) => c.text)).toEqual(["r0"]);
+  });
+
   test("more due reminders than the outbox holds: each is shown once, none is lost", async () => {
     const t = reminders(25);
     const shown: string[] = [];

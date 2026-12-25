@@ -79,7 +79,7 @@ export class ProactivePoller {
           this.waits.clear();
         }
         const kept = new Set(r.items.map((i) => i.id));
-        this.queue = this.queue.filter((q) => kept.has(q.item.id));
+        this.queue = this.queue.filter((q) => q.item.seq <= after || kept.has(q.item.id));
         for (const item of r.items) {
           if (item.seq <= this.after) continue;
           this.after = item.seq;

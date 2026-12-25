@@ -93,9 +93,19 @@ export class RitualScheduler {
     }
   }
 
+  private isRunDue(runId: string): boolean {
+    try {
+      return this.opts.store.getRun(runId)?.status === "due";
+    } catch {
+      return true;
+    }
+  }
+
   private reminded(c: Commitment): void {
     try {
-      if (this.opts.store.getCommitment(c.id)?.dueAt === c.dueAt) this.opts.store.markReminded(c.id);
+      if (this.opts.store.getCommitment(c.id)?.dueAt !== c.dueAt) return;
+      this.opts.store.markReminded(c.id);
+      this.offered.delete(c.id);
     } catch (err) {
       console.error("[rituals] a reminder was not marked as seen:", err instanceof Error ? err.message : "non-Error thrown");
     }
@@ -119,7 +129,7 @@ export class RitualScheduler {
               trigger: { kind: "ritual", id: run.id, label: ritual.name, muteKey: ritual.id },
               text: ritual.purpose !== "" ? `${ritual.name}: ${ritual.purpose}` : ritual.name,
               action: { kind: "start_ritual", runId: run.id },
-            }),
+            }, { seen: () => {}, gone: () => {}, wanted: () => this.isRunDue(run.id) }),
           );
         }
       }

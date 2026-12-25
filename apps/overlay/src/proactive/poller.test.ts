@@ -124,6 +124,18 @@ test("requeue: a card the window could not take comes back first on the next dra
   expect(t.shown).toEqual([1, 1, 2]);
 });
 
+test("requeue while the outbox is being asked: the card is not lost", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1)] }]);
+  await t.poller.tick();
+  t.setFree(false);
+  const asking = t.poller.tick();
+  t.poller.requeue(item(1));
+  await asking;
+  t.setFree(true);
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1]);
+});
+
 test("requeue keeps the first arrival time: a card that keeps failing still expires", async () => {
   const t = setup([{ epoch: "e1", items: [item(1, "handoff")] }]);
   await t.poller.tick();

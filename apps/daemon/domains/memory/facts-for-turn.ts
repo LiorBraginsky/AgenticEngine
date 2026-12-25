@@ -99,6 +99,7 @@ async function chosenFacts(store: MemoryStore, threadId: string, said: string): 
       left -= costOf(fact);
     }
   };
+  take(recent.filter((r) => r.asked).slice(0, 1).map((r) => r.id), left);
   take(fitting, FITTING_SHARE);
   take(recent.map((r) => r.id), NEWEST_SHARE);
   take(standing, left);

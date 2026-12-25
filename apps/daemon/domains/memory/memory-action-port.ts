@@ -251,7 +251,7 @@ export class MemoryActionPort {
     }
 
     const expectedNorm = normalizeExpectedText(input.expected_text ?? "");
-    if (expectedNorm !== normalizeFactText(row.fact)) {
+    if (![row.fact, cutFact(row.fact)].map(normalizeFactText).includes(expectedNorm)) {
       return { ok: false, code: "stale_target", message: "That fact has changed since I last saw it — I won't replace it based on stale text." };
     }
 

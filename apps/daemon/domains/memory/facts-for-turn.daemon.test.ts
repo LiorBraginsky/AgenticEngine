@@ -42,7 +42,7 @@ function talk(embedding: EmbeddingProvider | null = null) {
       port.forget({ threadId, ordinalMap: new Map(begun.injectedFactIds.map((id, i) => [i + 1, id])), actionsUsed: 0 }, { ordinal: facts.indexOf(fact) + 1, expected_text: fact });
     return { facts, ids: begun.injectedFactIds, forget };
   };
-  return { store, threadId, noticed, remember, turn };
+  return { store, port, threadId, noticed, remember, turn };
 }
 
 test("while everything Engine knows is short, every fact is in every turn", async () => {
@@ -144,6 +144,25 @@ test("a very long note the person asked to keep is used, cut with a mark, and ca
   expect(turn.facts[0]).toStartWith("Boat manual: check the ropes");
   expect(turn.facts[0]).toMatch(/… \[cut here: \d+ more characters are saved in Memory\]$/);
   expect(turn.forget(turn.facts[0]!)).toMatchObject({ ok: true, message: "Forgotten." });
+});
+
+test("a long note shown cut can be corrected in the conversation", async () => {
+  const t = talk();
+  t.remember(`Boat manual: ${"check the ropes and the engine oil. ".repeat(60)}`.trim());
+  t.noticed(300);
+  const turn = await t.turn("what does the boat manual say?");
+  const shown = turn.facts.findIndex((f) => f.startsWith("Boat manual"));
+  expect(turn.facts[shown]).toContain("[cut here:");
+  expect(t.port.remember({ threadId: t.threadId, ordinalMap: new Map([[1, turn.ids[shown]!]]), actionsUsed: 0 }, { fact: "Boat manual: check the ropes only", replaces_ordinal: 1, expected_text: turn.facts[shown]! })).toMatchObject({ ok: true, message: "Remembered." });
+  expect((await t.turn("what does the boat manual say?")).facts).toContain("Boat manual: check the ropes only");
+});
+
+test("a longer note just asked for is in the next turn too, also when many facts were edited by hand", async () => {
+  const t = talk();
+  for (const id of t.noticed(200)) t.store.editFactById(id, `${t.store.readFactById(id)!.fact}, corrected`, { actor: "user" });
+  const note = `Door code ${"and which key to turn first ".repeat(25)}`.trim();
+  t.remember(note);
+  expect((await t.turn("hello")).facts).toContain(note);
 });
 
 test("long facts that fit the question do not push out what the person asked to remember", async () => {

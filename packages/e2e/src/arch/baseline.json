@@ -130,6 +130,7 @@
     "network": [
       "packages/e2e/src/safety-net/refusing-proxy.ts"
     ],
+    "ffi": [],
     "worker": []
   },
   "R5": {

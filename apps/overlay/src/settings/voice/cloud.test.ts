@@ -105,6 +105,22 @@ test("voices are searched by name in the service, and Listen stands only where a
   expect([field.getAttribute("aria-label"), field.value]).toEqual(["Find a voice", "ad a"]);
 });
 
+test("Enter after a search that a service could not answer does not choose a voice, there or of another provider", async () => {
+  const custom = { baseUrl: "https://voice.invalid/v1", speakModel: "mouth-1", voice: "own-1" };
+  for (const voices of [{ reachable: false, reason: "offline" } as const, { ...VOICES, voices: [] }]) {
+    const engine: Parameters<typeof open>[0] = { services: [NORTH, OWN], voice: { cloud: { services: ["north", "own"], custom } }, voices: VOICES };
+    const p = await open(engine);
+    await p.click("menu cloud-speak");
+    engine.voices = voices;
+    await p.find("zzz");
+    await p.tick();
+    await p.key("Enter");
+    await p.c.flush();
+    expect([p.openList() === null, p.voice().cloud?.speak]).toEqual([false, undefined]);
+    closePages();
+  }
+});
+
 test("a service that does not answer says why in the list of voices", async () => {
   for (const reason of VOICE_SERVICE_REASONS) {
     const p = await open({ voice: { cloud: { services: ["north"] } }, voices: { reachable: false, reason } });

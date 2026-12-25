@@ -29,7 +29,7 @@ function ownVoice(s: Screen, key: string, service: VoiceServiceView): PickGroup 
   const id = service.custom === true ? cloudOf(s.voice).custom?.voice : undefined;
   return id === undefined
     ? { rows: [], status: `${service.label} does not list its voices.` }
-    : { rows: [voiceRow(s, key, service, { id, name: id, sample: false })] };
+    : { rows: [voiceRow(s, key, service, { id, name: id, sample: false })], isUnfiltered: true };
 }
 
 function statusOf(page: VoicePage): Pick<PickGroup, "status" | "isProblem"> {

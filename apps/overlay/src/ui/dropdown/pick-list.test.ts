@@ -141,6 +141,14 @@ describe("the button in a row", () => {
     expect([m.done.at(-1), m.isOpen()]).toEqual(["Clio", false]);
   });
 
+  test("a press that began on it and ends on the row chooses nothing", () => {
+    const m = mount();
+    m.open();
+    fire(m.get(".dd-side button"), "pointerdown");
+    fire(m.get('[data-pick="Ada"]'), "pointerup", { clientX: 40 });
+    expect([m.done, m.isOpen()]).toEqual([[], true]);
+  });
+
   test("the pointer marks what it would press", () => {
     const m = mount();
     m.open();
@@ -200,6 +208,37 @@ describe("while it is open", () => {
     pressKey("ArrowDown");
     pressKey("Enter");
     expect(m.done).toEqual(["This Mac"]);
+  });
+
+  test("rows that the search did not find are never ready for Enter, and a problem is said although they stay", () => {
+    const found: PickContent = { groups: [{ rows: [] }] };
+    let now = found;
+    const m = mount({ find: { label: "Find" }, content: (q) => (q === "" ? m.voices() : now) });
+    m.open();
+    for (const groups of [
+      [{ rows: [m.row("Ada")], status: "It did not work.", isProblem: true }],
+      [{ rows: [], status: "Nothing" }, { rows: [m.row("Own")], isUnfiltered: true }],
+    ]) {
+      now = { groups };
+      m.write("zzz");
+      pressKey("Enter");
+      expect([m.done, m.isOpen(), m.get("[role=status]").textContent]).toEqual([[], true, groups[0]?.status ?? ""]);
+    }
+    now = { groups: [{ rows: [m.row("Own")], isUnfiltered: true }, { rows: [m.row("Zed")] }] };
+    m.write("z");
+    expect([m.at(), m.get("[role=status]").textContent]).toEqual(["Zed", "1 result"]);
+  });
+
+  test("an answer without the row the arrows were on starts again at the first one found", () => {
+    let names = ["Ada", "Bruno", "Clio"];
+    const m = mount({ find: { label: "Find" }, content: () => ({ groups: [{ rows: names.map((n) => m.row(n)) }] }) });
+    m.open();
+    m.write("x");
+    pressKey("ArrowDown");
+    expect(m.at()).toBe("Bruno");
+    names = ["Xa", "Xb", "Xc"];
+    m.list.refresh();
+    expect(m.at()).toBe("Xa");
   });
 
   test("a row for more keeps the list open, waits, and hands its place to the first new row", () => {

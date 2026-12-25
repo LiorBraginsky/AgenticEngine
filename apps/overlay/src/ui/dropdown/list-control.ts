@@ -261,7 +261,10 @@ export function listControl<R extends ListRow>(opts: ListControlOptions<R>): Lis
     else open();
   });
   panel.addEventListener("mousedown", (e) => { if (e.target !== input) e.preventDefault(); });
-  panel.addEventListener("pointerdown", (e) => { press = under(e) ? { x: e.clientX, y: e.clientY, slack: 0 } : null; });
+  panel.addEventListener("pointerdown", (e) => { 
+    const row = under(e);
+    press = row && !within(e, row.side) ? { x: e.clientX, y: e.clientY, slack: 0 } : null;
+  });
   whole.addEventListener("pointermove", (e) => {
     const row = under(e);
     if (!row || (e.movementX === 0 && e.movementY === 0)) return;

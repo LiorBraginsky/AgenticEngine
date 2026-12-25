@@ -26,7 +26,6 @@ export interface ServicesStore {
   list(): VoiceServiceView[];
   loaded(): boolean;
   refresh(): Promise<void>;
-  query(): string;
   search(services: readonly string[], q: string, wait?: boolean): void;
   more(service: string): void;
   voices(service: string): VoicePage;
@@ -76,7 +75,6 @@ export function createServices(deps: ServicesDeps): ServicesStore {
       list = next;
       deps.onChange();
     },
-    query: () => query,
     search(services, q, wait = false) {
       cancel();
       search++;

@@ -20,6 +20,7 @@ export interface PickGroup {
   rows: readonly PickRow[];
   status?: string;
   isProblem?: boolean;
+  isUnfiltered?: boolean;
 }
 
 export interface PickContent {
@@ -56,6 +57,7 @@ export interface PickList {
 
 interface Row extends ListRow {
   row: PickRow;
+  isFound: boolean;
 }
 
 export function pickList(first: PickListOptions): PickList {
@@ -113,11 +115,12 @@ export function pickList(first: PickListOptions): PickList {
 
   function start(): Row | null {
     if (isWaiting) return null;
-    const chosen = ctl.input.value === "" ? rows.find((r) => r.row.isChosen) : undefined;
-    return chosen ?? rows.find((r) => list.contains(r.node)) ?? null;
+    const above = rows.filter((r) => list.contains(r.node));
+    if (ctl.input.value !== "") return above.find((r) => r.isFound) ?? null;
+    return rows.find((r) => r.row.isChosen) ?? above[0] ?? null;
   }
 
-  function addRow(row: PickRow): HTMLElement {
+  function addRow(row: PickRow, isFound: boolean): HTMLElement {
     const { node, cell, side } = gridRowNode({ ...row, tick: row.isChosen !== undefined }, row.side);
     const at = `${id}-${rows.length}`;
     cell.id = at;
@@ -125,7 +128,7 @@ export function pickList(first: PickListOptions): PickList {
     node.dataset["pick"] = row.id;
     const selected = row.isChosen === undefined ? null : String(row.isChosen);
     for (const n of [node, cell]) setAttrs(n, { "aria-selected": selected, "aria-disabled": row.isDisabled === true ? "true" : null });
-    rows.push({ node, cell, label: plain(row.label), row, isAction: row.isChosen === undefined, ...(side === undefined ? {} : { side }) });
+    rows.push({ node, cell, label: plain(row.label), row, isFound, isAction: row.isChosen === undefined, ...(side === undefined ? {} : { side }) });
     return node;
   }
 
@@ -142,21 +145,21 @@ export function pickList(first: PickListOptions): PickList {
     const now = opts.content(ctl.input.value);
     isWaiting = now.isWaiting === true;
     rows = [];
-    const groups = now.groups.map(({ name, rows: own, status, isProblem }, i) => groupNode(`${id}-name-${i}`, "rowgroup", name, [
-      ...own.map(addRow),
+    const groups = now.groups.map(({ name, rows: own, status, isProblem, isUnfiltered }, i) => groupNode(`${id}-name-${i}`, "rowgroup", name, [
+      ...own.map((row) => addRow(row, isProblem !== true && isUnfiltered !== true)),
       ...(status === undefined ? [] : [statusNode(status, isProblem === true)]),
     ]));
     list.replaceChildren(tile, ...groups);
     const last = now.pinned ?? [];
     pinned.hidden = last.length === 0;
-    pinned.replaceChildren(...(last.length === 0 ? [] : [groupNode("", "rowgroup", undefined, last.map(addRow))]));
+    pinned.replaceChildren(...(last.length === 0 ? [] : [groupNode("", "rowgroup", undefined, last.map((row) => addRow(row, false)))]));
   }
 
   function report(): void {
     if (opts.find === undefined) return;
-    const said = [...list.querySelectorAll(".dd-status")].map((n) => n.textContent);
-    const count = rows.filter((r) => r.row.staysOpen !== true && list.contains(r.node)).length;
-    ctl.say(isWaiting || count === 0 ? said.join(" ") : `${count} ${count === 1 ? "result" : "results"}`);
+    const count = isWaiting ? 0 : rows.filter((r) => r.row.staysOpen !== true && (ctl.input.value === "" ? list.contains(r.node) : r.isFound)).length;
+    const told = [...list.querySelectorAll(count === 0 ? ".dd-status" : ".dd-status [data-problem]")].map((n) => n.textContent);
+    ctl.say([...(count === 0 ? [] : [`${count} ${count === 1 ? "result" : "results"}`]), ...told].join(". "));
   }
 
   function refresh(): void {
@@ -166,7 +169,8 @@ export function pickList(first: PickListOptions): PickList {
     ctl.forgetPress();
     draw();
     const same = was === null || was.row.staysOpen === true ? undefined : rows.find((r) => r.row.id === was.row.id);
-    const next = same ?? (was === null ? start() : rows[Math.min(at, rows.length - 1)]);
+    const isGone = was !== null && was.row.staysOpen !== true && ctl.input.value !== "";
+    const next = same ?? (was === null || isGone ? start() : rows[Math.min(at, rows.length - 1)]);
     ctl.redrawn(next ?? null, same !== undefined);
     report();
   }

@@ -732,4 +732,31 @@ test("a microphone that keeps going away ends the conversation; one that worked 
   };
   expect(run(1)).toBe(false);
   expect(run(MIC_STEADY_FRAMES)).toBe(true);
+
+test("a question asked with a button waits for the session to be ready, then its reply is linked and spoken", async () => {
+  const asked: string[] = [];
+  const { ctl, fake, server } = setup({ brain: (text, onSent) => (asked.push(text), onSent?.("c1"), Promise.resolve("Bear is cheaper.")) });
+  ctl.ask("“Compare apps”?");
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "loading" });
+  await settle();
+  expect(asked).toEqual([]);
+  server({ type: "voice_state", state: "listening" });
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(asked).toEqual(["“Compare apps”?"]);
+  const [link, speak] = fake.json().slice(-2) as { type: string; turn_id: string }[];
+  expect([link!.type, speak!.type, link!.turn_id === speak!.turn_id, link!.turn_id.startsWith("ask-")]).toEqual(["turn_link", "speak", true, true]);
+});
+
+test("a question asked with a button is forgotten when the conversation ends before it was ready", async () => {
+  const { ctl, brainCalls, server } = setup();
+  ctl.start("auto");
+  ctl.ask("“Compare apps”?");
+  ctl.stop();
+  ctl.start("auto");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual([]);
 });

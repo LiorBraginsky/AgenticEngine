@@ -239,6 +239,38 @@ describe("VoiceSession — continuation gate (a pause inside a phrase)", () => {
   });
 });
 
+describe("VoiceSession — a turn the person asked for with a button", () => {
+  const asked = async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "ask-1", client_session_id: "c1" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "ask-1", text: "Bear is cheaper." }));
+    await t.flush();
+    return t;
+  };
+
+  test("its reply is spoken, and the person can talk over it", async () => {
+    const t = await asked();
+    expect(t.out).toContainEqual({ type: "speak_text", turn_id: "ask-1", text: "Bear is cheaper." });
+    t.worker.chunk(24000 * 2);
+    expect(t.out).toContainEqual({ type: "voice_state", state: "speaking" });
+    t.mic(9000, 16);
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+  });
+
+  test("a reply to a turn that nobody asked for is still not spoken", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "other-1", client_session_id: "c1" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "other-1", text: "Bear is cheaper." }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "speak_text")).toBe(false);
+  });
+});
+
 describe("VoiceSession — reply language", () => {
   const spokenLang = async (overlay: string, setting: VoiceSettings["replyLang"]) => {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: setting });

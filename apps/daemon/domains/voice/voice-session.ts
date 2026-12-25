@@ -1,6 +1,7 @@
 import { DEFAULT_STT } from "@agentic/contracts";
 import { background } from "@agentic/kernel";
 import {
+  ASKED_TURN,
   parseClientMessage,
   SPEECH_SAMPLE_RATE,
   type ReplyLang,
@@ -392,6 +393,7 @@ export class VoiceSession {
   }
 
   private linkReply(turnId: string, clientSessionId: string): void {
+    if (turnId.startsWith(ASKED_TURN)) this.taker?.openTurn(turnId);
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();

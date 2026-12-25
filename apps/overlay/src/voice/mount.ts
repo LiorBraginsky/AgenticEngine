@@ -52,6 +52,7 @@ export interface MountedVoice {
   readonly active: boolean;
   toggle(): void;
   start(): void;
+  ask(text: string): void;
   stop(): void;
   readonly target: VoiceTargetName;
   setTarget(target: VoiceTargetName): void;
@@ -190,6 +191,7 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     toggle,
     start,
+    ask: (text) => controller.ask(text),
     stop,
     get target() {
       return controller.voiceTarget;

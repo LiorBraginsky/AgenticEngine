@@ -1,4 +1,4 @@
-import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
+import { ASKED_TURN, type ReplyLang, type ServerMessage, type VoiceState, type VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 import type { PlaybackCounters } from "./playback-meter.js";
@@ -88,6 +88,7 @@ interface Session {
 export class VoiceController {
   private session: Session | undefined;
   private muted = false;
+  private asked: string | undefined;
   private gen = 0;
   private target: VoiceTargetName = "engine";
   private readonly levelOf = createMicLevel();
@@ -109,6 +110,21 @@ export class VoiceController {
   setTarget(target: VoiceTargetName): void {
     this.target = target;
     this.session?.client.send({ type: "voice_target", target });
+  }
+
+  ask(text: string): void {
+    this.asked = text;
+    this.runAsked();
+  }
+
+  private runAsked(): void {
+    const s = this.session;
+    const text = this.asked;
+    if (s === undefined || text === undefined || s.lastState.state === "loading") return;
+    this.asked = undefined;
+    const turnId = `${ASKED_TURN}${crypto.randomUUID()}`;
+    if (s.brainBusy) s.pending ??= { turn_id: turnId, text };
+    else background(this.runTurn(s, turnId, text), "voice/voice-controller");
   }
 
   start(replyLang: ReplyLang): void {
@@ -262,6 +278,7 @@ export class VoiceController {
 
   private teardown(): void {
     const s = this.session;
+    this.asked = undefined;
     if (s === undefined) return;
     this.reportCut(s);
     this.session = undefined;
@@ -300,6 +317,7 @@ export class VoiceController {
         }
         s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
         if (!this.muted) this.deps.onState(msg.state, msg.detail);
+        this.runAsked();
         return;
       case "voice_error":
         this.deps.onState("error", msg.message);

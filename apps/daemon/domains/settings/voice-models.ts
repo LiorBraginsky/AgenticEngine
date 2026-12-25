@@ -145,11 +145,6 @@ function hasOtherVersion(dir: string, source: HfSource): boolean {
   return source.revision !== undefined && existsSync(snapshots) && readdirSync(snapshots).some((v) => v !== source.revision);
 }
 
-function onDisk(cacheRoot: string, source: HfSource): { installed: boolean; bytes: number } {
-  const disk = isInstalled(cacheRoot, source);
-  return !disk.installed && putBackWholeSnapshot(cacheRoot, source) ? isInstalled(cacheRoot, source) : disk;
-}
-
 function putBackWholeSnapshot(cacheRoot: string, source: HfSource): boolean {
   const dir = repoDir(cacheRoot, source.repo);
   const main = join(dir, "refs", "main");

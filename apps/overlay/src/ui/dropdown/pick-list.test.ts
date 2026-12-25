@@ -241,6 +241,26 @@ describe("while it is open", () => {
     expect(m.at()).toBe("Xa");
   });
 
+  test("more that brings nothing leaves no other row ready for Enter", () => {
+    let more = true;
+    const m = mount({ content: () => ({ groups: [{ rows: [m.row("Ada"), ...(more ? [m.row("more", { staysOpen: true, pick: () => undefined })] : [])] }, { rows: [m.row("Own")] }], pinned: [m.row("This Mac")] }) });
+    m.open();
+    pressKey("ArrowDown");
+    expect(m.at()).toBe("more");
+    pressKey("Enter");
+    more = false;
+    m.list.refresh();
+    pressKey("Enter");
+    expect([m.done, m.isOpen()]).toEqual([[], true]);
+  });
+
+  test("rows left from before a problem are not ready for Enter when the list opens", () => {
+    const m = mount({ content: () => ({ groups: [{ rows: [m.row("Ada")], status: "It did not work.", isProblem: true }] }) });
+    m.open();
+    pressKey("Enter");
+    expect([m.done, m.isOpen()]).toEqual([[], true]);
+  });
+
   test("a row for more keeps the list open, waits, and hands its place to the first new row", () => {
     let rows = ["Ada"];
     let isLoading = false;

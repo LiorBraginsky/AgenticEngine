@@ -122,6 +122,23 @@ test("Enter after a search that a service could not answer does not choose a voi
   }
 });
 
+test("more voices that could not be loaded can be asked for again from the same place, and nothing is chosen", async () => {
+  const answer = { ...VOICES, next: "2" };
+  const speak = { service: "north", voice: "v2", name: "Bruno" };
+  const p = await open({ services: [NORTH, OWN], voice: { cloud: { services: ["north", "own"], speak, custom: { baseUrl: "https://voice.invalid/v1", speakModel: "mouth-1", voice: "own-1" } } }, voices: answer });
+  await p.click("menu cloud-speak");
+  await p.key("ArrowDown");
+  Object.assign(answer, { reachable: false, reason: "offline" });
+  for (let i = 0; i < 2; i++) {
+    const asked = p.gets.length;
+    await p.key("Enter");
+    expect(p.gets.slice(asked)).toEqual(["/settings/voice-services/voices?service=north&q=&cursor=2"]);
+    expect(p.openList()?.textContent).toContain(REASON_WORDS.offline);
+  }
+  await p.c.flush();
+  expect(p.voice().cloud?.speak).toEqual(speak);
+});
+
 test("a service that does not answer says why in the list of voices", async () => {
   for (const reason of VOICE_SERVICE_REASONS) {
     const p = await open({ voice: { cloud: { services: ["north"] } }, voices: { reachable: false, reason } });

@@ -52,7 +52,7 @@ export function createServices(deps: ServicesDeps): ServicesStore {
     if (mine !== search) return;
     pages.set(service, reply.reachable
       ? { rows: [...(cursor === undefined ? [] : before.rows), ...reply.voices], next: reply.next, loading: false }
-      : { rows: before.rows, loading: false, problem: reply.reason });
+      : { rows: before.rows, next: cursor, loading: false, problem: reply.reason });
     deps.onVoices();
   }
 

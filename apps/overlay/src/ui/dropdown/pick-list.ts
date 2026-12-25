@@ -57,7 +57,7 @@ export interface PickList {
 
 interface Row extends ListRow {
   row: PickRow;
-  isFound: boolean;
+  group: number;
 }
 
 export function pickList(first: PickListOptions): PickList {
@@ -78,6 +78,7 @@ export function pickList(first: PickListOptions): PickList {
 
   let opts = first;
   let rows: Row[] = [];
+  let groups: readonly PickGroup[] = [];
   let isWaiting = false;
 
   const ctl = listControl<Row>({
@@ -113,14 +114,18 @@ export function pickList(first: PickListOptions): PickList {
   });
   const { list, tile } = ctl;
 
-  function start(): Row | null {
-    if (isWaiting) return null;
-    const above = rows.filter((r) => list.contains(r.node));
-    if (ctl.input.value !== "") return above.find((r) => r.isFound) ?? null;
-    return rows.find((r) => r.row.isChosen) ?? above[0] ?? null;
+  function isFound({ group }: Row): boolean {
+    const from = groups[group];
+    return from !== undefined && from.isProblem !== true && (from.isUnfiltered !== true || ctl.input.value === "");
   }
 
-  function addRow(row: PickRow, isFound: boolean): HTMLElement {
+  function start(): Row | null {
+    if (isWaiting) return null;
+    const chosen = ctl.input.value === "" ? rows.find((r) => r.row.isChosen) : undefined;
+    return chosen ?? rows.find(isFound) ?? null;
+  }
+
+  function addRow(row: PickRow, group: number): HTMLElement {
     const { node, cell, side } = gridRowNode({ ...row, tick: row.isChosen !== undefined }, row.side);
     const at = `${id}-${rows.length}`;
     cell.id = at;
@@ -128,7 +133,7 @@ export function pickList(first: PickListOptions): PickList {
     node.dataset["pick"] = row.id;
     const selected = row.isChosen === undefined ? null : String(row.isChosen);
     for (const n of [node, cell]) setAttrs(n, { "aria-selected": selected, "aria-disabled": row.isDisabled === true ? "true" : null });
-    rows.push({ node, cell, label: plain(row.label), row, isFound, isAction: row.isChosen === undefined, ...(side === undefined ? {} : { side }) });
+    rows.push({ node, cell, label: plain(row.label), row, group, isAction: row.isChosen === undefined, ...(side === undefined ? {} : { side }) });
     return node;
   }
 
@@ -145,19 +150,20 @@ export function pickList(first: PickListOptions): PickList {
     const now = opts.content(ctl.input.value);
     isWaiting = now.isWaiting === true;
     rows = [];
-    const groups = now.groups.map(({ name, rows: own, status, isProblem, isUnfiltered }, i) => groupNode(`${id}-name-${i}`, "rowgroup", name, [
-      ...own.map((row) => addRow(row, isProblem !== true && isUnfiltered !== true)),
+    groups = now.groups;
+    const boxes = groups.map(({ name, rows: own, status, isProblem }, i) => groupNode(`${id}-name-${i}`, "rowgroup", name, [
+      ...own.map((row) => addRow(row, i)),
       ...(status === undefined ? [] : [statusNode(status, isProblem === true)]),
     ]));
-    list.replaceChildren(tile, ...groups);
+    list.replaceChildren(tile, ...boxes);
     const last = now.pinned ?? [];
     pinned.hidden = last.length === 0;
-    pinned.replaceChildren(...(last.length === 0 ? [] : [groupNode("", "rowgroup", undefined, last.map((row) => addRow(row, false)))]));
+    pinned.replaceChildren(...(last.length === 0 ? [] : [groupNode("", "rowgroup", undefined, last.map((row) => addRow(row, groups.length)))]));
   }
 
   function report(): void {
     if (opts.find === undefined) return;
-    const count = isWaiting ? 0 : rows.filter((r) => r.row.staysOpen !== true && (ctl.input.value === "" ? list.contains(r.node) : r.isFound)).length;
+    const count = isWaiting ? 0 : rows.filter((r) => r.row.staysOpen !== true && (ctl.input.value === "" ? list.contains(r.node) : isFound(r))).length;
     const told = [...list.querySelectorAll(count === 0 ? ".dd-status" : ".dd-status [data-problem]")].map((n) => n.textContent);
     ctl.say([...(count === 0 ? [] : [`${count} ${count === 1 ? "result" : "results"}`]), ...told].join(". "));
   }
@@ -169,8 +175,8 @@ export function pickList(first: PickListOptions): PickList {
     ctl.forgetPress();
     draw();
     const same = was === null || was.row.staysOpen === true ? undefined : rows.find((r) => r.row.id === was.row.id);
-    const isGone = was !== null && was.row.staysOpen !== true && ctl.input.value !== "";
-    const next = same ?? (was === null || isGone ? start() : rows[Math.min(at, rows.length - 1)]);
+    const inPlace = was?.row.staysOpen === true && rows[at]?.group === was.group ? rows[at] : undefined;
+    const next = same ?? inPlace ?? (was?.row.staysOpen === true ? null : start());
     ctl.redrawn(next ?? null, same !== undefined);
     report();
   }

@@ -15,7 +15,7 @@ import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
-import { renderThisTurn, REPLY_LANGUAGE_SECTION } from "./this-turn.js";
+import { renderReplyLanguage, renderThisTurn } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
@@ -318,7 +318,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? renderReplyLanguage(await hooks?.language?.()) : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =

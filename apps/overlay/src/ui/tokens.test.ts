@@ -22,7 +22,7 @@ test("every design token is read by a style, so a dead one cannot stay", () => {
 
 test("a density only gives other values to tokens that the normal one has", () => {
   const css = (path: string): string => readFileSync(join(import.meta.dir, path), "utf8");
-  const [normal, roomy] = ["tokens.css", "theme/roomy.css"].map((path) => [...css(path).matchAll(/^\s+([a-z-][\w-]*):/gm)].map((m) => m[1] ?? ""));
+  const [normal, roomy] = ["tokens.css", "theme/roomy.css"].map((path) => [...css(path).matchAll(/(?<=[{;]\s*)([a-z-][\w-]*)\s*:/g)].map((m) => m[1] ?? ""));
   expect(roomy?.length).toBeGreaterThan(10);
   expect(roomy?.filter((name) => !normal?.includes(name))).toEqual([]);
 });

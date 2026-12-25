@@ -14,6 +14,12 @@ export function statusForEndReason(reason: string): EndReasonStatus | undefined 
         message: "Something went wrong. Try again.",
         ms: 2000,
       };
+    case "too_long":
+      return {
+        variant: "error" satisfies StatusVariant,
+        message: "This is too long for the model. Send a shorter message, or pick another model.",
+        ms: 8000,
+      };
     case "timeout":
       return {
         variant: "timeout" satisfies StatusVariant,

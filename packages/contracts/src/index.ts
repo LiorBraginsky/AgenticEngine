@@ -6,3 +6,4 @@ export * from "./approval-card.js";
 export * from "./route-io/index.js";
 export * from "./route-path.js";
 export * from "./manifest.js";
+export * from "./answer-problem.js";

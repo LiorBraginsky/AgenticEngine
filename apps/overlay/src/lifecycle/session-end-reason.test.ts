@@ -44,3 +44,9 @@ test("a spoken turn, a live voice session or any other reason closes nothing", (
     expect(closesWindow({ reason, spoken: false, voiceActive: false })).toBe(false);
   }
 });
+
+test("a message that is too long is named as such, and stays long enough to read", () => {
+  const status = statusForEndReason("too_long")!;
+  expect(status.message).toBe("This is too long for the model. Send a shorter message, or pick another model.");
+  expect(status.ms).toBeGreaterThan(5000);
+});

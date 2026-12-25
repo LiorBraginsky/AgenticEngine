@@ -59,6 +59,6 @@ export async function hearLive(pcm: Int16Array, model: string, headers: Record<s
     return await promise;
   } finally {
     signal.removeEventListener("abort", offline);
-    socket.close();
+    socket.terminate();
   }
 }

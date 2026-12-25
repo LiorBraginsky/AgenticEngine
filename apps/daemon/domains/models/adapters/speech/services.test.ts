@@ -192,6 +192,35 @@ describe("Soniox", () => {
     await expect(listening((send) => send([1])).hear()).rejects.toMatchObject({ code: "failed" });
   });
 
+  test("the line is cut at once even when the service never answers the goodbye", async () => {
+    const gone = Promise.withResolvers<void>();
+    const text = '{"error_code":401}';
+    const server = Bun.listen<{ head: string }>({
+      port: 0,
+      hostname: "127.0.0.1",
+      socket: {
+        open: (s) => void (s.data = { head: "" }),
+        data(s, chunk) {
+          if (s.data.head.includes("\r\n\r\n")) return;
+          s.data.head += chunk.toString("latin1");
+          const key = /sec-websocket-key: (\S+)/i.exec(s.data.head)?.[1];
+          if (!s.data.head.includes("\r\n\r\n") || key === undefined) return;
+          const accept = new Bun.CryptoHasher("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+          s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+          s.write(new Uint8Array([0x81, text.length, ...Buffer.from(text)]));
+        },
+        close: () => gone.resolve(),
+      },
+    });
+    try {
+      const t = answering(() => new Response(), (_url, headers) => new WebSocket(`ws://127.0.0.1:${server.port}`, { headers }));
+      await expect(t.speech.hearing("soniox", {}, {})?.hear(PCM)).rejects.toMatchObject({ code: "refused" });
+      await gone.promise;
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("a long phrase goes in messages the service accepts", async () => {
     const t = listening((send) => send({ finished: true }));
     await t.hear(undefined, new Int16Array(1_600_000));

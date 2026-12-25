@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { TaskRow, TaskViewReply } from "@agentic/contracts";
 import type { Page } from "playwright-core";
-import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "./harness.js";
+import { CLEANUP_LIMIT_MS, closeBrowser, Engine, type FrameTap, waitFor } from "./harness.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -33,8 +33,8 @@ const STEPS: TaskViewReply["steps"] = [
   { n: 4, kind: "tool", status: "waiting", tool: "write_file", target: "Note apps comparison.md", text: null },
 ];
 
-async function palettePage(prepare?: (e: Engine) => Promise<void>) {
-  const e = (engine = await Engine.start());
+async function palettePage(prepare?: (e: Engine) => Promise<void>, onFrame?: FrameTap) {
+  const e = (engine = await Engine.start(onFrame === undefined ? {} : { onFrame }));
   await prepare?.(e);
   for (const [cmd, answer] of Object.entries({ cursor_position: { x: 700, y: 400 }, primary_monitor: MONITOR, available_monitors: [MONITOR], current_monitor: MONITOR, scale_factor: 1, get_all_windows: ["main", "tasks"] })) {
     e.handlers.set(`plugin:window|${cmd}`, () => answer);
@@ -346,6 +346,17 @@ test("the card about a task opens its thread in the palette", async () => {
   await page.getByRole("heading", { name: "Save a file to Documents?" }).waitFor();
   await waitFor("the answer to the card", () => e.calls.some((c) => c.args.event === "proactive-action-done" && (c.args.payload as { ok?: unknown }).ok === true) || undefined);
   expect(e.callsOf("open_window").some((c) => c.args.label === "main")).toBe(true);
+}, T);
+
+test("Tell me with voice off opens the palette and asks there, in Engine's words and not the person's", async () => {
+  const sent: string[] = [];
+  const { e, page } = await palettePage(undefined, ({ dir, data }) => { if (dir === "up") sent.push(String(data)); });
+  await deliver(page, "proactive-action", { req: 1, action: { kind: "tell_task", title: "Compare three note apps" } });
+  await waitFor("the answer to the card", () => e.calls.some((c) => c.args.event === "proactive-action-done" && (c.args.payload as { ok?: unknown }).ok === true) || undefined);
+  expect(e.callsOf("open_window").some((c) => c.args.label === "main")).toBe(true);
+  const start = await waitFor("the question sent", () => sent.find((t) => t.includes("session_start")));
+  expect(JSON.parse(start)).toMatchObject({ trigger: "external" });
+  expect(start).toContain("“Compare three note apps”?");
 }, T);
 
 test("a waiting task's news brings no second card: the Tasks window asks the question", async () => {

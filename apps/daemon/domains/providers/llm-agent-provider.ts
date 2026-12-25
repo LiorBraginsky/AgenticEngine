@@ -315,15 +315,15 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
+      const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
         gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown ? "" : inbound.text ?? "", connectorBudget.remaining())
+          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown || inbound.trigger !== "user" ? "" : inbound.text ?? "", connectorBudget.remaining())
           : undefined;
       if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
       connectorTurn = connectorPort

@@ -8,7 +8,7 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await P
 const ITEM: TaskItem = {
   id: "11111111-1111-4111-8111-111111111111", seq: 1, createdAt: "2026-12-24T12:00:00.000Z",
   text: "<b>Bear</b> came out cheaper. The report is saved.", trigger: { kind: "task", label: "Background tasks" },
-  action: { kind: "open_task", taskId: idOf(1) }, state: "card", canSay: false, why: "Speak first is off.",
+  action: { kind: "open_task", taskId: idOf(1) }, state: "card", canSay: true, why: "Speak first is off.",
 };
 
 async function shown(row: TaskRow | undefined, file?: TaskViewReply["file"], opens = true) {
@@ -73,6 +73,14 @@ test("a file the task wrote opens from the card; one that is not plain text is s
   await settle();
   expect([shell.at(".proactive-note").textContent, reveal.disabled, shell.closed()]).toEqual(["Couldn't open the file.", false, 0]);
   expect((await shown(done)).host.querySelector('[data-proactive="file"]')).toBeNull();
+});
+
+test("Tell me asks Engine about the task by its title; the fixed text is not read aloud any more", async () => {
+  const t = await shown(task(1, { status: "done", endedAt: NOW }));
+  expect(t.host.querySelector('[data-proactive="say"]')).toBeNull();
+  t.at('[data-proactive="tell"]').click();
+  await settle();
+  expect([t.opened, t.events, t.closed()]).toEqual([[{ kind: "tell_task", title: "Compare three note apps" }], ["opened"], 1]);
 });
 
 test("only news of a task gets this card", () => {

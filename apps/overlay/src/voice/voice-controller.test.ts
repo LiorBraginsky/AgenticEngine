@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, setSystemTime } from "bun:test";
 import type { ClientMessage } from "@agentic/voice-wire";
 import { makeFakeSocket } from "./fake-voice-socket.js";
 import type { CaptionEvent } from "./captions.js";
@@ -732,4 +732,94 @@ test("a microphone that keeps going away ends the conversation; one that worked 
   };
   expect(run(1)).toBe(false);
   expect(run(MIC_STEADY_FRAMES)).toBe(true);
+});
+
+test("a question asked with a button waits for the session to be ready, then its reply is linked and spoken", async () => {
+  const asked: string[] = [];
+  const { ctl, fake, server } = setup({ brain: (text, onSent) => (asked.push(text), onSent?.("c1"), Promise.resolve("Bear is cheaper.")) });
+  ctl.ask("“Compare apps”?");
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "loading" });
+  await settle();
+  expect(asked).toEqual([]);
+  server({ type: "voice_state", state: "listening" });
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(asked).toEqual(["“Compare apps”?"]);
+  const [link, speak] = fake.json().slice(-2) as { type: string; turn_id: string }[];
+  expect([link!.type, speak!.type, link!.turn_id === speak!.turn_id, link!.turn_id.startsWith("ask-")]).toEqual(["turn_link", "speak", true, true]);
+});
+
+test("a question asked with a button is forgotten when the conversation ends before it was ready", async () => {
+  const { ctl, brainCalls, server } = setup();
+  ctl.start("auto");
+  ctl.ask("“Compare apps”?");
+  ctl.stop();
+  ctl.start("auto");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual([]);
+});
+
+test("a question asked while Engine talks or hears the person stops the talk and waits until it is quiet", async () => {
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "speaking" });
+  ctl.ask("“Compare apps”?");
+  expect(fake.json().at(-1)).toEqual({ type: "playback_stopped" });
+  server({ type: "voice_state", state: "hearing" });
+  await settle();
+  expect(brainCalls).toEqual([]);
+  server(turn("t1", "one more thing"));
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["one more thing"]);
+  brainReplies[0]!.resolve("Sure.");
+  await settle();
+  expect(brainCalls).toEqual(["one more thing", "“Compare apps”?"]);
+});
+
+test("a question asked during the goodbye is asked in the conversation opened next", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_end", reason: "user_asked" });
+  ctl.ask("“Compare apps”?");
+  expect(ctl.active).toBe(false);
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["“Compare apps”?"]);
+});
+
+test("a question asked during a running turn comes after it", async () => {
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  server(turn("t1", "first"));
+  ctl.ask("“Compare apps”?");
+  expect(brainCalls).toEqual(["first"]);
+  brainReplies[0]!.resolve("Done.");
+  await settle();
+  expect(brainCalls).toEqual(["first", "“Compare apps”?"]);
+});
+
+test("a question that could not be asked in time is not asked in a later conversation", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  const before = Date.now();
+  ctl.ask("“Compare apps”?");
+  setSystemTime(before + 61_000);
+  try {
+    ctl.start("auto");
+    fake.fire("open");
+    server({ type: "voice_state", state: "listening" });
+    await settle();
+    expect(brainCalls).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
 });

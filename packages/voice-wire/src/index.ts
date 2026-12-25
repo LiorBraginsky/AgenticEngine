@@ -40,6 +40,7 @@ export const Speak = z.object({
   turn_id: z.string().min(1).check(maxUnits(100)),
   text: z.string().check(maxUnits(20_000)),
 });
+export const ASKED_TURN = "ask-";
 export const TurnLink = z.object({
   type: z.literal("turn_link"),
   turn_id: z.string().min(1).check(maxUnits(100)),

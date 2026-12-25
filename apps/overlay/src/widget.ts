@@ -552,7 +552,12 @@ async function showOnboarding(only?: "memory"): Promise<void> {
       onboarding?.destroy();
       content.replaceChildren();
       background(getCurrentWindow().setSize(new LogicalSize(WIDGET_WIDTH_LOGICAL, 200)), "widget");
-      background(getCurrentWindow().hide().finally(() => (currentMode === "onboarding" ? undefined : wearGlass(false))), "widget");
+      background(getCurrentWindow().hide().finally(() => {
+        if (currentMode === "onboarding") return;
+        const off = wearGlass(false);
+        if (currentMode !== undefined) resizeToContent();
+        return off;
+      }), "widget");
       if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
     },
     onRender: resizeToContent,

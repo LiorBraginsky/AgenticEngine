@@ -101,9 +101,11 @@ test("the first run is glass that macOS blurs, like the palette: put on before i
   await widget.setViewportSize({ width: lastSize().width, height: 900 });
   for (let step = 0; step < 4; step += 1) {
     await widget.locator(`.onboarding-card[data-step="${step}"]`).waitFor();
-    const box = (await card.boundingBox())!;
+    const box = await waitFor(`the window to fit step ${step}`, async () => {
+      const at = await card.boundingBox();
+      return at !== null && Math.abs(lastSize().height - at.height) <= 1 ? at : undefined;
+    });
     expect({ x: box.x, y: box.y, width: box.width }).toEqual({ x: 0, y: 0, width: lastSize().width });
-    await waitFor(`the window to fit step ${step}`, async () => (Math.abs(lastSize().height - (await card.boundingBox())!.height) <= 1 ? true : undefined));
     expect(await widget.evaluate("getComputedStyle(document.querySelector('.onboarding-card')).backdropFilter")).toBe("none");
     await widget.locator(".ob-next").click();
   }
@@ -113,6 +115,29 @@ test("the first run is glass that macOS blurs, like the palette: put on before i
   expect(bare()).toEqual([false, true]);
   expect(own("set_window_bare")[1]!).toBeGreaterThan(own("plugin:window|hide").at(-1)!);
   expect(await widget.locator("#widget-host").getAttribute("data-glass")).toBeNull();
+}, T);
+
+test("a card that comes while the first run is still hiding is measured again once the glass is off", async () => {
+  const e = (engine = await Engine.start({ llmProvider: null }));
+  const main = await e.open("main", "index.html");
+  const widget = await e.open("widget", "widget.html");
+  let hidden = (): void => {};
+  let hiding = false;
+  e.handlers.set("plugin:window|hide", () => {
+    hiding = true;
+    return new Promise<null>((resolve) => { hidden = () => resolve(null); });
+  });
+  await widget.locator(".ob-skip").click();
+  await waitFor("the first run hiding", () => hiding || undefined);
+  await main.evaluate((payload) => (globalThis as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: object): Promise<void> } }).__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "widget" }, event: "show-status", payload }), { variant: "error", message: "No answer" });
+  await widget.locator(".status-card").waitFor();
+  hidden();
+  await waitFor("the window around the whole card", async () => {
+    const host = await widget.locator("#widget-host[data-glass]").count() === 0 ? await widget.locator("#widget-host").boundingBox() : null;
+    const sizes = e.calls.filter((c) => c.from === "widget" && c.cmd === "plugin:window|set_size");
+    const height = Number(/"height":([\d.]+)/.exec(JSON.stringify(sizes.at(-1)?.args))?.[1]);
+    return (host !== null && height >= host.height) || undefined;
+  });
 }, T);
 
 test("an answer card and a rule card under it leave the window's edge clear", async () => {

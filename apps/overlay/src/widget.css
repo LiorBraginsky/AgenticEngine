@@ -19,7 +19,7 @@ html, body {
   box-sizing: border-box;
 }
 
-#widget-host[data-glass] { display: flow-root; padding: 0; }
+#widget-host[data-glass] { display: flow-root; width: 496px; padding: 0; }
 #widget-host[data-glass] #presence-strip { margin: 12px 12px 8px; }
 #widget-host[data-glass] .rule-note { margin: var(--ds-space-2) 12px 12px; -webkit-backdrop-filter: none; backdrop-filter: none; }
 

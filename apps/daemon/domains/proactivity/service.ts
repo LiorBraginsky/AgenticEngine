@@ -134,14 +134,14 @@ export class Proactivity implements ProactivityPort {
     offer: (raw, watch) =>
       new Promise<Delivery>((resolve) => {
         const queued = (): void => resolve({ delivered: "queued", reason: "speak_after_cue" });
-        this.offer(raw, watch, queued).then((d) => {
+        this.offer(raw, queued, watch).then((d) => {
           if (d.delivered === "dropped") console.warn(`[proactivity] offer dropped: ${d.reason}`);
           resolve(d);
         }, () => resolve({ delivered: "dropped", reason: "error" }));
       }),
   };
 
-  async offer(raw: ProactiveOffer, watch?: CardWatch, onQueued?: () => void): Promise<Delivery> {
+  async offer(raw: ProactiveOffer, onQueued?: () => void, watch?: CardWatch): Promise<Delivery> {
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
     const parsed = ProactiveOfferSchema.safeParse(raw);
     if (!parsed.success) return { delivered: "dropped", reason: "bad_offer" };

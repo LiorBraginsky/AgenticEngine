@@ -5,6 +5,7 @@ use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsPr
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 
 use crate::geometry::Rect;
+use crate::window::Kind;
 
 const PATIENCE_S: f32 = 0.4;
 const MAX_PARENTS: usize = 60;
@@ -45,8 +46,16 @@ impl Element {
         std::iter::successors(Some(self.clone()), Element::parent).take(MAX_PARENTS).any(|e| e.pid() == Some(app))
     }
 
-    pub fn roles_above(&self) -> Vec<String> {
-        std::iter::successors(self.parent(), Element::parent).take(MAX_PARENTS).map(|e| e.text("AXRole").unwrap_or_default()).collect()
+    pub fn parents(&self) -> impl Iterator<Item = Element> {
+        std::iter::successors(self.parent(), Element::parent).take(MAX_PARENTS)
+    }
+
+    pub fn above(&self) -> Vec<Kind> {
+        self.parents().map(|e| e.kind()).collect()
+    }
+
+    pub fn kind(&self) -> Kind {
+        Kind { role: self.text("AXRole").unwrap_or_default(), subrole: self.text("AXSubrole").unwrap_or_default() }
     }
 
     fn parent(&self) -> Option<Element> {

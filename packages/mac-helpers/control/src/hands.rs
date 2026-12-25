@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::process::Command;
 use std::thread::sleep;
@@ -12,9 +13,9 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Call, Direction, Failed, Target};
+use crate::calls::{Answered, Call, Direction, Failed, Target};
 use crate::input;
-use crate::listing::{best_match, change, element_id, listing, names, is_own_field, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Change, Match, Name};
+use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Change, Drafts, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
@@ -22,10 +23,9 @@ const OPEN_FOR: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(250);
 const CHANGE_FOR: Duration = Duration::from_millis(1000);
 const STEP: Duration = Duration::from_millis(50);
-const FOCUS_WAIT: Duration = Duration::from_millis(200);
+const FOCUS_WAIT: Duration = Duration::from_millis(600);
 const PAGE_SHARE: f64 = 0.8;
 const SAME_FIELD: f64 = 12.0;
-const MANY_LINES: &str = "AXTextArea";
 const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
 const HIDDEN: &str = "Nothing was done. Another window lies over this element: ask the user to move it, then call read_window again.";
@@ -69,6 +69,23 @@ pub struct Hands {
     ignored: Vec<i32>,
     readings: VecDeque<Reading>,
     last: u64,
+    written: RefCell<Vec<Written>>,
+    on: RefCell<Option<String>>,
+}
+
+struct Written {
+    pid: i32,
+    field: Element,
+    readable: bool,
+}
+
+impl Written {
+    fn is_there(&self) -> bool {
+        match self.field.text("AXValue") {
+            Some(text) => !text.trim().is_empty(),
+            None => !self.readable && self.field.text("AXRole").is_some(),
+        }
+    }
 }
 
 struct Held<'a> {
@@ -181,10 +198,16 @@ fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
 impl Hands {
     pub fn new() -> Self {
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0 }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::default(), on: RefCell::default() }
     }
 
-    pub fn act(&mut self, call: Call) -> Result<String, Failed> {
+    pub fn act(&mut self, call: Call) -> Answered {
+        self.on.take();
+        let result = self.done(call);
+        Answered { result, on: self.on.take() }
+    }
+
+    fn done(&mut self, call: Call) -> Result<String, Failed> {
         if !is_allowed(true) {
             return failed("no_permission", NOT_ALLOWED);
         }
@@ -200,7 +223,8 @@ impl Hands {
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
-            Call::Press(target) | Call::PressFinal(target) => self.press(&target),
+            Call::Press(target) => self.press(&target, false),
+            Call::PressFinal(target) => self.press(&target, true),
             Call::PressEnter(target) => self.press_enter(&target, None),
             Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
@@ -392,15 +416,49 @@ impl Hands {
         }
     }
 
-    fn press(&self, target: &Target) -> Done {
+    fn touches(&self, held: &Held) {
+        let role = held.element.kind().role;
+        self.on.replace(Some(if is_in_page(&held.element.above()) { format!("{role} in page") } else { role }));
+    }
+
+    fn sent(&self, pid: i32) {
+        self.written.borrow_mut().retain(|w| w.pid != pid);
+    }
+
+    fn sends(&self, held: &Held) -> bool {
+        let pid = held.sight.front.pid;
+        self.written.borrow_mut().retain(Written::is_there);
+        if held.element.parents().any(|e| e.get("AXCancelButton").and_then(as_element).is_some_and(|b| b.is(held.element))) {
+            return false;
+        }
+        let cursor = Element::app(pid).get("AXFocusedUIElement").and_then(as_element);
+        let at_cursor_in_page = cursor.is_some_and(|field| {
+            let (kind, above) = (field.kind(), field.above());
+            EDITABLE.contains(&kind.role.as_str()) && is_in_page(&above) && !only_looks_up(&kind, &above) && field.text("AXValue").is_some_and(|t| !t.trim().is_empty())
+        });
+        let drafts = Drafts { written: self.written.borrow().iter().any(|w| w.pid == pid), at_cursor_in_page };
+        may_send(&held.element.kind(), &held.element.above(), &drafts)
+    }
+
+    fn press(&self, target: &Target, allowed: bool) -> Done {
         let held = self.held(target)?;
+        self.touches(&held);
+        if !allowed && self.sends(&held) {
+            return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
+        }
         let rect = self.rect(&held)?;
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
         if pressed == Performed::Unsure {
+            if allowed {
+                self.sent(held.sight.front.pid);
+            }
             return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
         }
         if pressed == Performed::Unsupported {
             click(&held, &rect)?;
+        }
+        if allowed {
+            self.sent(held.sight.front.pid);
         }
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
@@ -411,12 +469,14 @@ impl Hands {
             return failed("password_field", "Nothing was typed. This is a password field: ask the user to type it.");
         }
         let pid = held.sight.front.pid;
+        self.touches(&held);
         self.focus(&held)?;
         if replace {
             input::select_all(pid);
         }
         let one_line;
-        let text = if held.node.role == MANY_LINES && is_own_field(&held.element.roles_above()) {
+        let above = held.element.above();
+        let text = if held.node.role == MANY_LINES && is_own_field(&above) {
             text
         } else {
             one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
@@ -424,7 +484,13 @@ impl Hands {
         };
         input::type_text(pid, text);
         let first = text.lines().next().unwrap_or_default().trim();
-        let there = held.element.text("AXValue").is_some_and(|v| v.contains(first));
+        let value = held.element.text("AXValue");
+        if !only_looks_up(&held.element.kind(), &above) {
+            let mut written = self.written.borrow_mut();
+            written.retain(|w| !w.field.is(held.element));
+            written.push(Written { pid, field: held.element.clone(), readable: value.is_some() });
+        }
+        let there = value.is_some_and(|v| v.contains(first));
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }
 
@@ -433,9 +499,8 @@ impl Hands {
         if held.node.role == PASSWORD {
             return failed("password_field", "Nothing was pressed. This is a password field: the user has to do this step.");
         }
-        let role = held.element.text("AXRole").unwrap_or_default();
-        let is_search = held.element.text("AXSubrole").as_deref() == Some("AXSearchField");
-        if shown.is_none() && !only_looks_up(&role, is_search, &held.element.roles_above()) {
+        self.touches(&held);
+        if shown.is_none() && !only_looks_up(&held.element.kind(), &held.element.above()) {
             return failed("may_send", "Nothing was pressed. Enter in this field may send something: use press_enter_final, it asks the user.");
         }
         self.focus(&held)?;
@@ -452,18 +517,19 @@ impl Hands {
         }
         let pid = held.sight.front.pid;
         input::enter(pid);
+        if shown.is_some() {
+            self.sent(pid);
+        }
         Ok(Did::Acted("Enter is pressed. Look at what changed before you say that it worked.", pid))
     }
 
     fn focus(&self, held: &Held) -> Result<(), Failed> {
         held.element.turn_on("AXFocused");
-        sleep(FOCUS_WAIT);
-        if self.has_focus(held) {
+        if wait_until(FOCUS_WAIT, || self.has_focus(held)) {
             return Ok(());
         }
         click(held, &self.rect(held)?)?;
-        sleep(FOCUS_WAIT);
-        if self.has_focus(held) { Ok(()) } else { failed("no_cursor", "Nothing was done. The field did not take the cursor.") }
+        if wait_until(FOCUS_WAIT, || self.has_focus(held)) { Ok(()) } else { failed("no_cursor", "Nothing was done. The field did not take the cursor.") }
     }
 
     fn has_focus(&self, held: &Held) -> bool {

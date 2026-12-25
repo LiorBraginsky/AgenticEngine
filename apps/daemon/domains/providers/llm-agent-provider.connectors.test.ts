@@ -325,3 +325,26 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
   expect(runs).toBe(1);
 });
+
+test("while Engine works in the user's apps only the words before the first step and the result are said, not the ones between steps", async () => {
+  const tool = { name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
+  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool] }];
+  const work = new Work();
+  work.allow("th", "mac", undefined);
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }] } }) };
+  const press = (id: string): ModelEvent => CALL(id, "mac__press", {});
+  const { client, requests } = scriptedModel([
+    [TEXT("I will do it."), press("1"), DONE("tool_use")],
+    [TEXT("Now I press "), TEXT("the next one."), press("2"), DONE("tool_use")],
+    [TEXT("It is "), TEXT("done."), DONE("end")],
+  ]);
+  const said: string[] = [];
+  const r = await createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } }).advance(undefined, START, {
+    threadId: "th",
+    onReplyText: (ev) => said.push(ev.type === "delta" ? ev.text : ev.type),
+  });
+  work.end();
+  expect(said).toEqual(["I will do it.", "round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is done.");
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
+});

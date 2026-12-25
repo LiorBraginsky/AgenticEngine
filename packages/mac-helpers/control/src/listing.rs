@@ -1,11 +1,17 @@
 use mac_windows::geometry::shortened;
-use mac_windows::window::Node;
+use mac_windows::window::{Kind, Node};
 
 const MAX_NAME: usize = 100;
 const MAX_VALUE: usize = 200;
 const MAX_CHARS: usize = 12_000;
 const CUT_FROM: usize = 500;
 const ONE_LINE: [&str; 2] = ["AXTextField", "AXComboBox"];
+pub const MANY_LINES: &str = "AXTextArea";
+const SEARCH_FIELD: &str = "AXSearchField";
+const SEARCH_BLOCK: &str = "AXLandmarkSearch";
+const PAGE: &str = "AXWebArea";
+const CHOOSES: [&str; 10] = ["AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
+const QUESTIONS: [&str; 3] = ["AXDialog", "AXSystemDialog", "AXApplicationAlertDialog"];
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,9 +114,9 @@ pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
     if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
 }
 
-pub fn is_own_field(above: &[String]) -> bool {
-    let inside = |role: &str| above.iter().any(|r| r == role);
-    inside("AXWindow") && !inside("AXWebArea")
+pub fn is_own_field(above: &[Kind]) -> bool {
+    let inside = |role: &str| above.iter().any(|k| k.role == role);
+    inside("AXWindow") && !is_in_page(above)
 }
 
 pub fn titled(wanted: &str, titles: &[String]) -> Vec<usize> {
@@ -119,8 +125,28 @@ pub fn titled(wanted: &str, titles: &[String]) -> Vec<usize> {
     if exact.is_empty() { which(&|t| t.contains(wanted)) } else { exact }
 }
 
-pub fn only_looks_up(role: &str, is_search: bool, above: &[String]) -> bool {
-    ONE_LINE.contains(&role) && is_own_field(above) && (is_search || above.iter().any(|r| r == "AXToolbar"))
+pub fn only_looks_up(field: &Kind, above: &[Kind]) -> bool {
+    let one_line = ONE_LINE.contains(&field.role.as_str());
+    let is_search = one_line && field.subrole == SEARCH_FIELD;
+    match above.iter().position(|k| k.role == PAGE) {
+        Some(page) => is_search || ((one_line || field.role == MANY_LINES) && above[..page].iter().any(|k| k.subrole == SEARCH_BLOCK)),
+        None => is_own_field(above) && (is_search || (one_line && above.iter().any(|k| k.role == "AXToolbar"))),
+    }
+}
+
+pub fn is_in_page(above: &[Kind]) -> bool {
+    above.iter().any(|k| k.role == PAGE)
+}
+
+pub struct Drafts {
+    pub written: bool,
+    pub at_cursor_in_page: bool,
+}
+
+pub fn may_send(pressed: &Kind, above: &[Kind], drafts: &Drafts) -> bool {
+    let answers = above.iter().any(|k| k.role == "AXSheet" || QUESTIONS.contains(&k.subrole.as_str()));
+    let beside_the_cursor = drafts.at_cursor_in_page && pressed.role == "AXButton" && is_in_page(above);
+    !CHOOSES.contains(&pressed.role.as_str()) && (answers || drafts.written || beside_the_cursor)
 }
 
 pub fn only_goes_to_the_web(typed: &str) -> bool {
@@ -228,16 +254,57 @@ mod tests {
         assert!(!same_name("\"", "…"));
     }
 
+    fn kinds(all: &[&str]) -> Vec<Kind> {
+        let kind = |text: &&str| {
+            let (role, subrole) = text.split_once('/').unwrap_or((text, ""));
+            Kind { role: role.into(), subrole: subrole.into() }
+        };
+        all.iter().map(kind).collect()
+    }
+
+    fn looks_up(field: &str, above: &[&str]) -> bool {
+        only_looks_up(&kinds(&[field])[0], &kinds(above))
+    }
+
     #[test]
-    fn enter_needs_no_question_only_where_it_looks_something_up() {
-        let looks = |role: &str, is_search: bool, above: &[&str]| only_looks_up(role, is_search, &above.iter().map(ToString::to_string).collect::<Vec<_>>());
-        assert!(looks("AXTextField", false, &["AXGroup", "AXToolbar", "AXWindow"]));
-        assert!(looks("AXTextField", true, &["AXSplitGroup", "AXWindow"]));
-        assert!(!looks("AXTextField", false, &["AXGroup", "AXWindow"]));
-        assert!(!looks("AXTextArea", true, &["AXToolbar", "AXWindow"]));
-        assert!(!looks("AXButton", false, &["AXToolbar", "AXWindow"]));
-        assert!(!looks("AXTextField", true, &["AXToolbar", "AXWebArea", "AXToolbar", "AXWindow"]));
-        assert!(!looks("AXTextField", true, &["AXToolbar"]));
+    fn enter_in_an_app_needs_no_question_only_where_it_looks_something_up() {
+        assert!(looks_up("AXTextField", &["AXGroup", "AXToolbar", "AXWindow"]));
+        assert!(looks_up("AXTextField/AXSearchField", &["AXSplitGroup", "AXWindow"]));
+        assert!(!looks_up("AXTextField", &["AXGroup", "AXWindow"]));
+        assert!(!looks_up("AXTextArea/AXSearchField", &["AXToolbar", "AXWindow"]));
+        assert!(!looks_up("AXButton", &["AXToolbar", "AXWindow"]));
+        assert!(!looks_up("AXTextField/AXSearchField", &["AXToolbar"]));
+    }
+
+    #[test]
+    fn enter_in_a_web_page_needs_no_question_only_in_what_the_page_marks_as_search() {
+        let page = ["AXGroup", "AXWebArea", "AXGroup", "AXToolbar", "AXWindow"];
+        assert!(looks_up("AXTextField/AXSearchField", &page));
+        for field in ["AXTextField", "AXComboBox", "AXTextArea"] {
+            assert!(looks_up(field, &["AXGroup", "AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]), "{field}");
+            assert!(!looks_up(field, &page), "{field}");
+            assert!(!looks_up(field, &["AXToolbar", "AXWebArea", "AXWindow"]), "{field}");
+            assert!(!looks_up(field, &["AXGroup", "AXWebArea", "AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]), "{field}");
+        }
+        assert!(!looks_up("AXTextArea/AXSearchField", &page));
+        assert!(!looks_up("AXButton", &["AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]));
+    }
+
+    #[test]
+    fn a_press_asks_when_there_is_something_to_send_or_to_confirm() {
+        let asks = |pressed: &str, above: &[&str], written: bool, at_cursor_in_page: bool| may_send(&kinds(&[pressed])[0], &kinds(above), &Drafts { written, at_cursor_in_page });
+        let (page, app) = (["AXGroup", "AXWebArea", "AXWindow"], ["AXToolbar", "AXWindow"]);
+        for above in [&page[..], &app[..]] {
+            assert!(!asks("AXButton", above, false, false));
+            assert!(asks("AXButton", above, true, false) && asks("AXLink", above, true, false) && asks("AXGroup", above, true, false));
+            assert!(!asks("AXTextArea", above, true, true) && !asks("AXCheckBox", above, true, true) && !asks("AXRow", above, true, true));
+        }
+        assert!(asks("AXButton", &page, false, true));
+        assert!(!asks("AXLink", &page, false, true) && !asks("AXButton", &app, false, true));
+        assert!(asks("AXButton", &["AXSheet", "AXWindow"], false, false));
+        assert!(asks("AXButton", &["AXWindow/AXDialog"], false, false));
+        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], false, false));
+        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], false, false));
     }
 
     #[test]
@@ -247,7 +314,7 @@ mod tests {
         assert_eq!(titled("rep", &titles), [0, 1]);
         assert_eq!(titled("notes", &titles), [2, 3]);
         assert!(titled("mail", &titles).is_empty());
-        assert!(!is_own_field(&["AXGroup".into()]));
+        assert!(!is_own_field(&kinds(&["AXGroup"])));
     }
 
     #[test]

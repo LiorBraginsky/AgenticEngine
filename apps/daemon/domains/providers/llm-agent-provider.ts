@@ -425,6 +425,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       try {
         for (;;) {
           modelCalls++;
+          const quiet = connectorTurn?.atWork === true;
           const res = await complete(
             model,
             {
@@ -436,7 +437,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               maxTokens: useTools ? 1024 : 512,
             },
             phraseWentOn.signal,
-            tapText ? (delta) => tapText({ type: "delta", text: delta }) : undefined,
+            tapText && !quiet ? (delta) => tapText({ type: "delta", text: delta }) : undefined,
           );
 
           if (phraseWentOn.signal.aborted) {
@@ -459,6 +460,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
           const lastRound = !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
+          if (quiet && lastRound && res.text !== "") tapText?.({ type: "delta", text: res.text });
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }

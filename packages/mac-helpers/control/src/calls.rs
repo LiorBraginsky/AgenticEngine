@@ -4,6 +4,11 @@ pub const TOOLS: &str = include_str!("../tools.json");
 const MAX_TYPED: usize = 4000;
 const MAX_PAGES: u32 = 5;
 
+pub struct Answered {
+    pub result: Result<String, Failed>,
+    pub on: Option<String>,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Failed {
     pub code: &'static str,

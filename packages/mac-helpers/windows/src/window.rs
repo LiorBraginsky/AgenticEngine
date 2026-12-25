@@ -10,6 +10,12 @@ pub enum Unseen {
     Closed(Closed),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kind {
+    pub role: String,
+    pub subrole: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Node {
     pub n: usize,

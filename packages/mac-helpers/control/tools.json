@@ -10,7 +10,7 @@
   {
     "name": "read_window",
     "title": "Read the window in front",
-    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
+    "description": "Reads the window in front so that you can act in it: every part gets an element id and a name. Engine's own windows are never read. Call it first whenever the user asks you to do something in an app or on the screen (\"send this\", \"attach a file here\", \"open the second tab\"): look at what they have in front of them, do not ask back what they mean. Call it before press, press_final, type_text or scroll, and again when you have not seen the window for a while. The actions below answer with the window as it is after them, with new element ids: go on from that answer, do not call read_window after each of them. Call it without a word before it: never say that you will look. To only explain what is on the screen, use another tool if you have one.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
     "annotations": { "readOnlyHint": true },
     "_meta": { "engine": { "conversationOnly": true } }
@@ -63,7 +63,7 @@
   {
     "name": "press",
     "title": "Press",
-    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final.",
+    "description": "Presses a button, link, tab, checkbox or menu in the window you read with read_window. Do NOT use it for a press that sends, publishes, pays, buys, deletes, or cannot be taken back: that is press_final. When text is waiting in a field or the app is asking something, it presses nothing and says so.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -97,7 +97,7 @@
   {
     "name": "press_enter",
     "title": "Press Enter",
-    "description": "Presses Enter in a browser's address field or in an app's own search field, to open the web address or search for the words in it. It works in no other field and never inside a web page.",
+    "description": "Presses Enter in a search field, of an app or of a web page, or in a browser's address field, to search for the words in it or open the web address. To search, use this one, not press_enter_final: in a field that is not for searching it presses nothing and says so.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -114,7 +114,7 @@
   {
     "name": "press_enter_final",
     "title": "Press Enter where it may send something",
-    "description": "Presses Enter in any other field, also inside a web page, where it may send, submit or buy.",
+    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form.",
     "inputSchema": {
       "type": "object",
       "properties": {

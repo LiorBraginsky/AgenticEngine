@@ -41,7 +41,8 @@ for await (const line of console) {
     method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
     : method === "tools/list" ? { tools: ${TOOLS} }
     : params.arguments?.name === "Gone" ? { content: [{ type: "text", text: "The window has changed: private words" }], isError: true, _meta: { engine: { code: "window_changed" } } }
-    : { content: [{ type: "text", text: "Pressed." }] };
+    : params.arguments?.name === "Odd" ? { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { on: "private words" } } }
+    : { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { code: null, on: "AXButton in page" } } };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 }
 `,
@@ -340,11 +341,13 @@ test("the log tells which tool ran, how it ended and how long it took, and nothi
   try {
     await call("press", NEXT);
     await call("press", { ...NEXT, name: "Gone" });
+    await call("press", { ...NEXT, name: "Odd" });
     await call("press", "not an object");
     const lines = log.mock.calls.map((c) => c.join(" ").replace(/^(\[connectors\] )[^/]+/, "$1id"));
     expect(lines.map((l) => l.replace(/\d+ ms$/, "N ms"))).toEqual([
-      "[connectors] id/press ok N ms",
+      "[connectors] id/press ok on AXButton in page N ms",
       "[connectors] id/press failed window_changed N ms",
+      "[connectors] id/press ok N ms",
       "[connectors] id/press not run: bad_arguments",
     ]);
   } finally {

@@ -1,4 +1,4 @@
-import type { ReplyLang, ServerMessage, VoiceState, VoiceTargetName } from "@agentic/voice-wire";
+import { ASKED_TURN, type ReplyLang, type ServerMessage, type VoiceState, type VoiceTargetName } from "@agentic/voice-wire";
 import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 import type { PlaybackCounters } from "./playback-meter.js";
@@ -8,7 +8,7 @@ import { background } from "../lifecycle/background.js";
 export type VoiceIndicatorState = VoiceState | "muted";
 
 export interface MicCaptureLike {
-  start(onFrame: (frame: Int16Array) => void): Promise<void>;
+  start(onFrame: (frame: Int16Array) => void, onOtherMic?: () => void): Promise<void>;
   stop(): void;
 }
 
@@ -36,7 +36,7 @@ export interface VoiceControllerDeps {
   token: string;
   createCapture(): MicCaptureLike;
   createPlayer(): SpeechPlayerLike;
-  askBrain(text: string, onSent?: (clientSessionId: string) => void): Promise<string | undefined>;
+  askBrain(text: string, onSent?: (clientSessionId: string) => void, asked?: boolean): Promise<string | undefined>;
   onState(state: VoiceIndicatorState, detail?: string): void;
   onCaption?(ev: CaptionEvent): void;
   onLevel?(level: number): void;
@@ -49,6 +49,9 @@ export interface VoiceControllerDeps {
 export const END_DRAIN_MAX_MS = 15_000;
 const END_DRAIN_SLACK_MS = 150;
 const REPORT_RETRY_MS = 50;
+export const MIC_REOPEN_MS = 300;
+export const MIC_REOPEN_TRIES = 5;
+export const MIC_STEADY_FRAMES = 125;
 
 const MAX_SPEAK_CHARS = 20_000;
 const NORMAL_CLOSURE = 1000;
@@ -65,11 +68,15 @@ export const VOICE_STATE_LABELS: Record<VoiceIndicatorState, string> = {
   error: "error",
 };
 
+const QUIET: ReadonlySet<VoiceState> = new Set(["listening", "idle"]);
+const ASKED_LIVES_MS = 60_000;
+
 interface Session {
   gen: number;
   client: VoiceClient;
   player: SpeechPlayerLike;
   capture: MicCaptureLike | undefined;
+  micWorked: boolean;
   retracted: Set<string>;
   pending: { turn_id: string; text: string } | undefined;
   brainBusy: boolean;
@@ -84,6 +91,7 @@ interface Session {
 export class VoiceController {
   private session: Session | undefined;
   private muted = false;
+  private asked: { text: string; until: number } | undefined;
   private gen = 0;
   private target: VoiceTargetName = "engine";
   private readonly levelOf = createMicLevel();
@@ -107,6 +115,21 @@ export class VoiceController {
     this.session?.client.send({ type: "voice_target", target });
   }
 
+  ask(text: string): void {
+    if (this.session?.ending === true) this.stop();
+    this.asked = { text, until: Date.now() + ASKED_LIVES_MS };
+    this.hush();
+    this.runAsked();
+  }
+
+  private runAsked(): void {
+    const s = this.session;
+    const asked = this.asked;
+    if (s === undefined || asked === undefined || s.brainBusy || !QUIET.has(s.lastState.state)) return;
+    this.asked = undefined;
+    if (Date.now() < asked.until) background(this.runTurn(s, `${ASKED_TURN}${crypto.randomUUID()}`, asked.text), "voice/voice-controller");
+  }
+
   start(replyLang: ReplyLang): void {
     if (this.session !== undefined) return;
     const gen = ++this.gen;
@@ -126,6 +149,7 @@ export class VoiceController {
       client,
       player,
       capture: undefined,
+      micWorked: false,
       retracted: new Set(),
       pending: undefined,
       brainBusy: false,
@@ -208,23 +232,45 @@ export class VoiceController {
     s.playedTimer = undefined;
   }
 
-  private openMic(s: Session): void {
+  private openMic(s: Session, triesBefore = 0): void {
     const cap = this.deps.createCapture();
     s.capture = cap;
+    let tries = triesBefore;
+    let frames = 0;
+    let closed = false;
+    const fail = (why: string): void => {
+      this.teardown();
+      this.deps.onState("error", `Microphone unavailable: ${why}`);
+    };
+    const reopen = (why: string): void => {
+      closed = true;
+      cap.stop();
+      if (tries >= MIC_REOPEN_TRIES) return fail(why);
+      (this.deps.timers ?? realTimers).set(() => {
+        if (this.isLive(s) && s.capture === cap) this.openMic(s, tries + 1);
+      }, MIC_REOPEN_MS * 2 ** tries);
+    };
     cap.start((frame) => {
       if (!this.isLive(s) || s.capture !== cap) return;
+      s.micWorked = true;
+      if (++frames === MIC_STEADY_FRAMES) tries = 0;
       s.client.sendAudio(frame);
       this.deps.onLevel?.(LISTENS.has(s.lastState.state) ? this.levelOf(frame) : 0);
+    }, () => {
+      if (!this.isLive(s) || s.capture !== cap) return;
+      this.reportPlayback(s);
+      reopen("it keeps going away");
     }).then(
       () => {
         if (!this.isLive(s) || s.capture !== cap) cap.stop();
       },
       (err: unknown) => {
         cap.stop();
-        if (!this.isLive(s) || s.capture !== cap) return;
+        if (closed || !this.isLive(s) || s.capture !== cap) return;
         const why = err instanceof Error ? err.message : String(err);
-        this.teardown();
-        this.deps.onState("error", `Microphone unavailable: ${why}`);
+        const denied = err instanceof Error && err.name === "NotAllowedError";
+        if (!denied && (s.micWorked || triesBefore > 0)) reopen(why);
+        else fail(why);
       },
     );
   }
@@ -235,6 +281,7 @@ export class VoiceController {
 
   private teardown(): void {
     const s = this.session;
+    this.asked = undefined;
     if (s === undefined) return;
     this.reportCut(s);
     this.session = undefined;
@@ -273,6 +320,7 @@ export class VoiceController {
         }
         s.lastState = msg.detail === undefined ? { state: msg.state } : { state: msg.state, detail: msg.detail };
         if (!this.muted) this.deps.onState(msg.state, msg.detail);
+        this.runAsked();
         return;
       case "voice_error":
         this.deps.onState("error", msg.message);
@@ -366,7 +414,7 @@ export class VoiceController {
         if (this.isLive(s)) {
           s.client.send({ type: "turn_link", turn_id: turnId, client_session_id: clientSessionId });
         }
-      });
+      }, turnId.startsWith(ASKED_TURN));
     } catch {
       reply = undefined;
     }
@@ -378,5 +426,6 @@ export class VoiceController {
     const next = s.pending;
     s.pending = undefined;
     if (next !== undefined) await this.runTurn(s, next.turn_id, next.text);
+    else this.runAsked();
   }
 }

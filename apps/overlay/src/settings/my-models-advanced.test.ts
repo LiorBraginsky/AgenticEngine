@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { createSettingsController, type SettingsController } from "./controller.js";
 import { allowTools, switchModel } from "./my-models.js";
 import { A, B, ROUTER, fakeEngine, flush, routerView, type FakeEngine } from "./my-models.test-util.js";
@@ -169,7 +170,8 @@ test("Undo of an unrelated server edit leaves the tools of the model switched to
 test("a remote server's tools switch waits for a model in use there", async () => {
   await open([{ ref: A, name: "A" }], false);
   expect(root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.disabled).toBe(false);
-  await change("provider-brain", "", "change");
+  listOn(root, "provider-brain").pick("Engine default");
+  await save();
   expect(root.querySelector<HTMLInputElement>('[name="endpoint-tools-router"]')!.disabled).toBe(true);
 });
 

@@ -1,5 +1,6 @@
 import { background } from "../../lifecycle/background.js";
 import type { SettingsApiDeps } from "../api.js";
+import { controlOf } from "../../ui/index.js";
 import { h } from "../dom.js";
 import type { EngineSettings, SettingsView } from "../types.js";
 import type { Callbacks } from "../ui-types.js";
@@ -76,14 +77,15 @@ const byName = (host: HTMLElement, name: string): Named | undefined =>
   [...host.querySelectorAll<Named>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked === true));
 
 function keepingFocus(host: HTMLElement, redraw: () => void): void {
-  const active = document.activeElement as Named | null;
+  const holder = document.activeElement;
+  const active = controlOf(holder) as Named | null;
   const name = active !== null && host.contains(active) ? active.getAttribute("name") : null;
   const caret = typeof active?.selectionStart === "number" ? active.selectionStart : null;
   const scroll = host.querySelector(`${POPOVER} [data-scroll]`)?.scrollTop ?? 0;
   redraw();
   const list = host.querySelector(`${POPOVER} [data-scroll]`);
   if (list !== null) list.scrollTop = scroll;
-  if (name === null || document.activeElement?.getAttribute("name") === name) return;
+  if (name === null || document.activeElement === holder || document.activeElement?.getAttribute("name") === name) return;
   const again = byName(host, name);
   again?.focus({ preventScroll: true });
   if (caret !== null && again?.matches("input:not([type=radio], [type=checkbox])")) again.setSelectionRange?.(caret, caret);
@@ -194,7 +196,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
     ui = { ...ui, open: null };
     for (const host of Object.values(hosts)) {
       for (const pop of host.querySelectorAll(POPOVER)) pop.remove();
-      for (const b of host.querySelectorAll("[aria-expanded=true]")) b.setAttribute("aria-expanded", "false");
+      for (const b of host.querySelectorAll("[data-menu] > [aria-expanded=true]")) b.setAttribute("aria-expanded", "false");
     }
   }
   document.addEventListener("pointerdown", closeMenu);

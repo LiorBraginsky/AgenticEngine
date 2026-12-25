@@ -14,11 +14,12 @@ export interface RecorderOptions {
 let activeStop: (() => void) | null = null;
 let activeButton: HTMLButtonElement | null = null;
 let waiting: (() => void) | null = null;
-let pressed = false;
+let pressing = false;
+let clickPending = false;
 
 export function whenNotRecording(repaint: () => void): void {
   waiting = null;
-  if (pressed || (activeStop && activeButton?.isConnected)) waiting = repaint;
+  if (clickPending || (activeStop && activeButton?.isConnected)) waiting = repaint;
   else repaint();
 }
 
@@ -26,14 +27,24 @@ function repaintWaiting(): void {
   if (waiting) whenNotRecording(waiting);
 }
 
-const onPress = (): void => { pressed = true; };
-
-const onRelease = (): void => {
-  setTimeout(() => {
-    pressed = false;
-    repaintWaiting();
-  });
+const onPress = (e: PointerEvent): void => {
+  if (e.button !== 0) return;
+  pressing = true;
+  setTimeout(() => { pressing = false; });
 };
+
+function letClickLand(doc: Document): void {
+  clickPending = true;
+  const released = new AbortController();
+  const onRelease = (): void => {
+    released.abort();
+    setTimeout(() => {
+      clickPending = false;
+      repaintWaiting();
+    });
+  };
+  for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, onRelease, { capture: true, signal: released.signal });
+}
 
 export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): void {
   let recording = false;
@@ -57,6 +68,7 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
       queueMicrotask(repaintWaiting);
     }
     b.ownerDocument.removeEventListener("keydown", onKey, true);
+    b.ownerDocument.removeEventListener("pointerdown", onPress, true);
     b.classList.remove("recording");
     b.replaceChildren(...idle);
   };
@@ -74,12 +86,14 @@ export function attachRecorder(b: HTMLButtonElement, opts: RecorderOptions): voi
     b.focus();
     b.ownerDocument.addEventListener("keydown", onKey, true);
     b.ownerDocument.addEventListener("pointerdown", onPress, true);
-    b.ownerDocument.addEventListener("pointerup", onRelease, true);
-    b.ownerDocument.addEventListener("pointercancel", onRelease, true);
   });
   const cancel = (): void => {
     stop();
     opts.onCancel?.();
   };
-  b.addEventListener("blur", () => { if (recording) cancel(); });
+  b.addEventListener("blur", () => {
+    if (!recording) return;
+    if (pressing) letClickLand(b.ownerDocument);
+    cancel();
+  });
 }

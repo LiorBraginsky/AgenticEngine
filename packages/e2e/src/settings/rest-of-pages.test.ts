@@ -80,6 +80,18 @@ test("a click that ends a recording still lands, though the page has news to sho
   await s.getByRole("button", { name: "Talk to Engine: change shortcut, now ⌥J" }).waitFor();
 }, T);
 
+test("the window moved by its top strip during a recording: the new keys show at once", async () => {
+  const e = (engine = await Engine.start({ settings: { version: 1, voice: { enabled: true } } }));
+  const s = await openPage(e, "General");
+  await s.getByRole("button", { name: "Type to Engine: change shortcut" }).click();
+  await s.evaluate("document.addEventListener('mousedown', (e) => e.preventDefault(), { once: true })");
+  const strip = (await s.locator("[data-tauri-drag-region]").first().boundingBox())!;
+  await s.mouse.move(strip.x + strip.width / 2, strip.y + 3);
+  await s.mouse.down();
+  await s.keyboard.press("Alt+KeyK");
+  await s.getByRole("button", { name: "Type to Engine: change shortcut, now ⌥K" }).waitFor();
+}, T);
+
 test("the pages fit a small window: nothing is wider than the page", async () => {
   const color = defaultColor();
   const e = (engine = await startFull({ appearance: { theme: "dark", color: { ...color, fills: { ...color.fills, windows: { dots: [{ h: 190, s: 0.85 }, { h: 240, s: 0.85 }], intensity: 0.8, grain: 0.2 } } } } }));

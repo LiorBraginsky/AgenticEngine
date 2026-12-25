@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createCompanionView } from "../companion-view.js";
+import { createCompanionView, MIC_OFF_SHOWN_MS } from "../companion-view.js";
 
 const ORB = { mode: "orb", character: "ember" } as const;
 
@@ -9,6 +9,8 @@ function mount() {
   let clicks = 0;
   let doubles = 0;
   let menus = 0;
+  let micOns = 0;
+  const waits: number[] = [];
   const bubbles: boolean[] = [];
   const pending = new Map<number, () => void>();
   let nextTimer = 1;
@@ -21,8 +23,9 @@ function mount() {
     onOrbClick: () => clicks++,
     onOrbDoubleClick: () => doubles++,
     onMenu: () => menus++,
+    onMicOn: () => micOns++,
     timers: {
-      set: (fn) => { pending.set(nextTimer, fn); return nextTimer++; },
+      set: (fn, ms) => { waits.push(ms); pending.set(nextTimer, fn); return nextTimer++; },
       clear: (id) => { pending.delete(id as number); },
     },
     onBubble: (shown) => bubbles.push(shown),
@@ -36,7 +39,7 @@ function mount() {
     target.dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true, button: 0, screenX: from[0], screenY: from[1] }));
     target.dispatchEvent(new w.MouseEvent("click", { bubbles: true, screenX: to[0], screenY: to[1] }));
   };
-  return { host, v, bubble, orb, text, press, elapse, clicks: () => clicks, doubles: () => doubles, menus: () => menus, bubbles };
+  return { host, v, bubble, orb, text, press, elapse, clicks: () => clicks, doubles: () => doubles, menus: () => menus, micOns: () => micOns, waits, bubbles };
 }
 
 test("a large orb and a bubble, and nothing else: no wave, no dots, no buttons", () => {
@@ -148,4 +151,77 @@ test("the bubble marks the user's draft words, and shows what Engine says as pla
   t.v.caption({ type: "engine", text: "Two things." });
   expect(t.text()).toBe("Two things.");
   expect(t.bubble.querySelector(".lw")).toBeNull();
+});
+
+test("muted is a crossed-out microphone, its word only for screen readers; it goes when the mic is back", () => {
+  const t = mount();
+  t.v.setState("muted");
+  expect(t.bubble.dataset["kind"]).toBe("muted");
+  expect(t.bubble.querySelectorAll("svg")).toHaveLength(1);
+  expect(t.text()).toBe("Muted");
+  t.v.setState("speaking");
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.bubble.dataset["kind"]).toBe("engine");
+  expect(t.bubble.querySelector("svg")).toBeNull();
+});
+
+test("the crossed-out microphone leaves 5 seconds after it appeared, and comes again with the next mute", () => {
+  const t = mount();
+  t.v.setState("muted");
+  t.v.setState("muted");
+  expect(t.waits).toEqual([MIC_OFF_SHOWN_MS]);
+  expect(MIC_OFF_SHOWN_MS).toBe(5000);
+  expect(t.text()).toBe("Muted");
+  t.elapse();
+  expect(t.text()).toBeUndefined();
+  expect(t.bubbles).toEqual([true, false]);
+  t.v.setState("listening");
+  t.v.setState("muted");
+  expect(t.text()).toBe("Muted");
+  t.v.setState("loading");
+  t.elapse();
+  expect(t.text()).toBe("Starting…");
+});
+
+test("a press on the crossed-out microphone asks for the mic back, and is not a click on the orb", () => {
+  const t = mount();
+  t.v.setState("muted");
+  t.press(t.bubble.querySelector("button")!, [100, 100], [100, 100]);
+  expect(t.micOns()).toBe(1);
+  t.elapse();
+  expect([t.clicks(), t.doubles()]).toEqual([0, 0]);
+});
+
+test("the 5 seconds count only while the crossed-out microphone can be seen", () => {
+  const t = mount();
+  t.v.setVisible(false);
+  t.v.setState("muted");
+  expect(t.waits).toEqual([]);
+  t.v.setVisible(true);
+  expect(t.waits).toEqual([MIC_OFF_SHOWN_MS]);
+  t.v.setTucked("right");
+  t.elapse();
+  t.v.setTucked(null);
+  expect(t.text()).toBe("Muted");
+  t.elapse();
+  expect(t.text()).toBeUndefined();
+});
+
+test("words that arrive while muted leave the microphone's button in place, so a press on it is not lost", () => {
+  const t = mount();
+  t.v.setState("muted");
+  const button = t.bubble.querySelector("button")!;
+  button.focus();
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.bubble.querySelector("button")).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
+
+test("a click on the orb still waiting for a second one is dropped by a press on the microphone", () => {
+  const t = mount();
+  t.v.setState("muted");
+  t.press(t.orb, [100, 100], [100, 100]);
+  t.press(t.bubble.querySelector("button")!, [100, 100], [100, 100]);
+  t.elapse();
+  expect([t.clicks(), t.micOns()]).toEqual([0, 1]);
 });

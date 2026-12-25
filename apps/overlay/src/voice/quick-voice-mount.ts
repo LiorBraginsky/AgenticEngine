@@ -114,6 +114,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     onOrbClick: () => cstep({ type: "orb-click" }),
     onOrbDoubleClick: () => cstep({ type: "orb-double-click" }),
     onMenu: () => openMenu(),
+    onMicOn: () => { if (opts.voice()?.active === true) setMic(false); },
     onBubble: (shown) => {
       queue(async () => {
         if (cmode !== "shown" && cmode !== "closing") return;
@@ -122,7 +123,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
       });
     },
   });
-  companion.el.hidden = true;
+  companion.setVisible(false);
   let bubbleWords = readBubbleWords();
   companion.setWords(bubbleWords);
   let orbMuted = false;
@@ -159,7 +160,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     }
     layout = next;
     pill.hidden = next !== "pill";
-    companion.el.hidden = next !== "companion";
+    companion.setVisible(next === "companion");
     if (next === "palette") delete document.documentElement.dataset["layout"];
     else document.documentElement.dataset["layout"] = next;
     if (next === "pill") presence.wake();
@@ -176,7 +177,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     return place(PALETTE, m === null ? null : centeredPosition(m, PALETTE.width, PALETTE.height));
   };
   const toPalette = async (m: Monitor | null): Promise<void> => {
-    companion.el.hidden = true;
+    companion.setVisible(false);
     try {
       await placePalette(m);
     } finally {
@@ -185,19 +186,19 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   };
   const toCompanion = async (size: { width: number; height: number }, at: Point | null): Promise<void> => {
     if (layout === "companion") {
-      companion.el.hidden = false;
+      companion.setVisible(true);
       companion.presence.wake();
       return place(size, at);
     }
     const bare = setLayoutTo("companion");
-    companion.el.hidden = true;
+    companion.setVisible(false);
     let pose: OrbPose | undefined;
     try {
       await bare;
       await place(size, at);
       pose = await opts.orb?.pose();
     } finally {
-      companion.el.hidden = false;
+      companion.setVisible(true);
       companion.presence.paint(pose);
     }
   };

@@ -1,24 +1,20 @@
-import { DEFAULT_STT, type SpeechSpeed } from "@agentic/contracts";
-import { background, type TraceSink } from "@agentic/kernel";
+import { DEFAULT_STT } from "@agentic/contracts";
+import { background } from "@agentic/kernel";
 import {
   parseClientMessage,
   SPEECH_SAMPLE_RATE,
   type ReplyLang,
-  type ServerMessage,
   SpokenLang,
   type VoiceState,
   type VoiceTargetName,
 } from "@agentic/voice-wire";
-import type { ReplyTap, ReplyTextEvent } from "./reply-tap.js";
+import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
+import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { TurnGate } from "./continuation.js";
-import { bytesToPcm, VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker } from "./worker-host.js";
-
-export interface VoiceSettings extends LoadConfig {
-  replyLang: ReplyLang;
-  speed?: SpeechSpeed;
-}
+import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   stt: DEFAULT_STT,
@@ -29,58 +25,10 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 export const MAX_MIC_FRAME_BYTES = 64 * 1024;
 const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
-export interface VoiceSessionDeps {
-  send(msg: ServerMessage): void;
-  sendAudio(pcm: Uint8Array): void;
-  acquireWorker(): VoiceWorker;
-  settings(): VoiceSettings;
-  now?: () => number;
-  bargeIn?: boolean;
-  newId?: () => string;
-  replies?: ReplyTap;
-  interim?: boolean;
-  bridge?: BridgeLink;
-  trace?: TraceSink;
-  fallbackFor?: (lang: string, model: string) => string | undefined;
-  onLinked?: (clientSessionId: string) => void;
-}
-
-export interface BridgeLink {
-  readonly connected: boolean;
-  readonly unavailableReason?: string | undefined;
-  consumeAnswer?(text: string, startedAt: number): boolean;
-  questionWaiting?(): boolean;
-  forward(text: string): boolean;
-}
-
 export const BRIDGE_SPEECH_PREFIX = "cc-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
 
 type Phase = "off" | "loading" | "active" | "error";
-
-type SpeechJob = {
-  turnId: string;
-  cancelled: boolean;
-  stream: TtsStream | undefined;
-  queue: string[];
-  said: string[];
-  ended: boolean;
-  wake: (() => void) | undefined;
-  onHeard?: ((heardAt: number | undefined) => void) | undefined;
-  exclusive?: boolean;
-  langFromText?: string;
-};
-
-export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
-export interface AnnounceOptions {
-  exclusive?: boolean;
-  onHeard?: (heardAt: number | undefined) => void;
-  polite?: boolean;
-  requireUnmuted?: boolean;
-  langFromText?: boolean;
-}
-
-export const ANNOUNCE_BUSY = "busy";
 
 type ReplyLink = { turnId: string; clientSessionId: string; splitter: SentenceStream; unsubscribe: () => void; dead: boolean };
 
@@ -591,10 +539,4 @@ export class VoiceSession {
     if (this.closed) return;
     this.deps.send(detail === undefined ? { type: "voice_state", state } : { type: "voice_state", state, detail });
   }
-}
-
-function heard(job: SpeechJob, at: number | undefined): void {
-  const fn = job.onHeard;
-  job.onHeard = undefined;
-  fn?.(at);
 }

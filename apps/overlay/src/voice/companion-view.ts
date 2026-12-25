@@ -1,15 +1,19 @@
 import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
+import { icon } from "../ui/ds.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
 import { createLiveWords } from "./live-words.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 
+export const MIC_OFF_SHOWN_MS = 5000;
+
 export interface CompanionViewOptions {
   onOrbClick(): void;
   onOrbDoubleClick?(): void;
+  onMicOn?(): void;
   onMenu?(): void;
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   onBubble?(shown: boolean): void;
@@ -24,6 +28,7 @@ export interface CompanionView {
   caption(ev: CaptionEvent): void;
   setTucked(side: TuckSide | null): void;
   setWords(on: boolean): void;
+  setVisible(on: boolean): void;
 }
 
 export function createCompanionView(host: HTMLElement, pref: PresencePref, opts: CompanionViewOptions): CompanionView {
@@ -46,6 +51,12 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   words.className = "cp-words";
   clip.appendChild(words);
   bubble.appendChild(clip);
+  const micOff = document.createElement("button");
+  micOff.type = "button";
+  micOff.className = "cp-mic-off";
+  micOff.setAttribute("aria-label", "Unmute microphone");
+  micOff.title = "Unmute microphone";
+  micOff.appendChild(icon("micOff", 18));
 
   el.append(orb, bubble);
   host.appendChild(el);
@@ -55,6 +66,14 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     clear: (id: unknown): void => clearTimeout(id as ReturnType<typeof setTimeout>),
   };
   let pendingClick: unknown;
+  const dropPendingClick = (): void => {
+    if (pendingClick !== undefined) timers.clear(pendingClick);
+    pendingClick = undefined;
+  };
+  micOff.addEventListener("click", () => {
+    dropPendingClick();
+    opts.onMicOn?.();
+  });
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
     const onOrb = e.button === 0 && e.target instanceof Node && orb.contains(e.target);
@@ -65,8 +84,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     press = null;
     if (p === null || Math.hypot(e.screenX - p.x, e.screenY - p.y) >= DRAG_SLOP) return;
     if (pendingClick !== undefined) {
-      timers.clear(pendingClick);
-      pendingClick = undefined;
+      dropPendingClick();
       opts.onOrbDoubleClick?.();
       return;
     }
@@ -87,13 +105,33 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   let detail: string | undefined;
   let tucked = false;
   let shown = false;
+  let micOffTimer: unknown;
+  let micOffOver = false;
+  let visible = true;
+
+  const countMicOff = (): void => {
+    const onScreen = state === "muted" && visible && !tucked && !micOffOver;
+    if (onScreen === (micOffTimer !== undefined)) return;
+    if (!onScreen) {
+      timers.clear(micOffTimer);
+      micOffTimer = undefined;
+      return;
+    }
+    micOffTimer = timers.set(() => {
+      micOffTimer = undefined;
+      micOffOver = true;
+      render();
+    }, MIC_OFF_SHOWN_MS);
+  };
   let wordsOn = true;
 
   const render = (): void => {
     el.dataset["state"] = state;
-    const text = tucked ? "" : bubbleText(state, detail, captions, wordsOn);
+    const text = tucked || (state === "muted" && micOffOver) ? "" : bubbleText(state, detail, captions, wordsOn);
     const next = text !== "";
-    bubble.dataset["kind"] = state === "error" ? "error" : state === "speaking" ? "engine" : "user";
+    bubble.dataset["kind"] = state === "error" ? "error" : state === "muted" ? "muted" : state === "speaking" ? "engine" : "user";
+    if (state !== "muted" || !next) micOff.remove();
+    else if (micOff.parentElement !== bubble) bubble.appendChild(micOff);
     const last = captions.lines.at(-1);
     if (last?.kind === "user" && last.text === text) {
       if (last.id !== liveId) live.set("");
@@ -110,6 +148,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       shown = next;
       opts.onBubble?.(next);
     }
+    countMicOff();
   };
   render();
 
@@ -120,6 +159,7 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       return shown;
     },
     setState(next, d) {
+      if (next !== "muted") micOffOver = false;
       state = next;
       detail = d;
       captions = reduceCaptions(captions, { type: "state", state: next });
@@ -138,6 +178,11 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
     setWords(on) {
       wordsOn = on;
       render();
+    },
+    setVisible(on) {
+      visible = on;
+      el.hidden = !on;
+      countMicOff();
     },
   };
 }

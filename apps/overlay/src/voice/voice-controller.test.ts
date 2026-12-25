@@ -5,6 +5,9 @@ import type { CaptionEvent } from "./captions.js";
 import type { PlaybackCounters } from "./playback-meter.js";
 import { encodePcm16LE } from "./pcm.js";
 import {
+  MIC_REOPEN_MS,
+  MIC_REOPEN_TRIES,
+  MIC_STEADY_FRAMES,
   VoiceController,
   type MicCaptureLike,
   type SpeechPlayerLike,
@@ -26,8 +29,10 @@ class FakeCapture implements MicCaptureLike {
   stopped = false;
   onFrame: ((f: Int16Array) => void) | undefined;
   readonly ready = deferred<void>();
-  start(onFrame: (f: Int16Array) => void): Promise<void> {
+  onOtherMic: (() => void) | undefined;
+  start(onFrame: (f: Int16Array) => void, onOtherMic?: () => void): Promise<void> {
     this.onFrame = onFrame;
+    this.onOtherMic = onOtherMic;
     return this.ready.promise;
   }
   stop(): void {
@@ -646,4 +651,85 @@ test("a reply that is cut short is still reported, and leaves no timer behind", 
   t.ctl.stop();
   expect(t.pendingTimers()).toBe(0);
   expect(t.fake.json().slice(-2).map((m) => m?.type)).toEqual(["playback_report", "voice_stop"]);
+});
+
+test("another microphone in the middle of a conversation is opened after a moment, and the old one is closed at once", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  expect(t.captures).toHaveLength(1);
+  expect(t.captures[0]!.stopped).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  expect(t.captures).toHaveLength(2);
+  t.captures[0]!.onFrame!(Int16Array.from([1]));
+  t.captures[1]!.onFrame!(Int16Array.from([2]));
+  expect(t.fake.binary().map((b) => Array.from(new Int16Array(b)))).toEqual([[2]]);
+  t.captures[1]!.onOtherMic!();
+  t.ctl.setMuted(true);
+  t.fire(60_000);
+  expect(t.captures).toHaveLength(2);
+});
+
+test("a microphone that went away gets some time to come back; the conversation ends only when none does", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  for (let i = 1; i <= MIC_REOPEN_TRIES; i++) {
+    t.fire(MIC_REOPEN_MS * 2 ** (i - 1));
+    expect(t.captures).toHaveLength(i + 1);
+    expect(t.ctl.active).toBe(true);
+    t.captures[i]!.ready.reject(new Error("no device"));
+    await settle();
+  }
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Microphone unavailable: no device" });
+  t.fire(60_000);
+  expect(t.captures).toHaveLength(MIC_REOPEN_TRIES + 1);
+});
+
+test("a microphone that changes while it is still opening does not end the conversation when that opening fails", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  t.captures[0]!.ready.reject(new Error("Context is closed"));
+  await settle();
+  expect(t.ctl.active).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  expect(t.captures).toHaveLength(2);
+});
+
+test("after unmute a missing microphone gets time to come back, a denied one ends the conversation at once", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onFrame!(Int16Array.from([1]));
+  t.ctl.setMuted(true);
+  t.ctl.setMuted(false);
+  t.captures[1]!.ready.reject(new Error("no device"));
+  await settle();
+  expect(t.ctl.active).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  t.captures[2]!.ready.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+  await settle();
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Microphone unavailable: denied" });
+});
+
+test("a microphone that keeps going away ends the conversation; one that worked steadily starts the count again", () => {
+  const run = (frames: number): boolean => {
+    const t = setup();
+    t.ctl.start("auto");
+    t.fake.fire("open");
+    for (let i = 0; i <= MIC_REOPEN_TRIES; i++) {
+      for (let f = 0; f < frames; f++) t.captures[i]!.onFrame!(Int16Array.from([1]));
+      t.captures[i]!.onOtherMic!();
+      t.fire(60_000);
+    }
+    return t.ctl.active;
+  };
+  expect(run(1)).toBe(false);
+  expect(run(MIC_STEADY_FRAMES)).toBe(true);
 });

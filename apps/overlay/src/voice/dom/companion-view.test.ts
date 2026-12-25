@@ -179,3 +179,37 @@ test("a press on the crossed-out microphone asks for the mic back, and is not a 
   t.elapse();
   expect([t.clicks(), t.doubles()]).toEqual([0, 0]);
 });
+
+test("the 5 seconds count only while the crossed-out microphone can be seen", () => {
+  const t = mount();
+  t.v.setVisible(false);
+  t.v.setState("muted");
+  expect(t.waits).toEqual([]);
+  t.v.setVisible(true);
+  expect(t.waits).toEqual([MIC_OFF_SHOWN_MS]);
+  t.v.setTucked("right");
+  t.elapse();
+  t.v.setTucked(null);
+  expect(t.text()).toBe("Muted");
+  t.elapse();
+  expect(t.text()).toBeUndefined();
+});
+
+test("words that arrive while muted leave the microphone's button in place, so a press on it is not lost", () => {
+  const t = mount();
+  t.v.setState("muted");
+  const button = t.bubble.querySelector("button")!;
+  button.focus();
+  t.v.caption({ type: "engine", text: "Two things." });
+  expect(t.bubble.querySelector("button")).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
+
+test("a click on the orb still waiting for a second one is dropped by a press on the microphone", () => {
+  const t = mount();
+  t.v.setState("muted");
+  t.press(t.orb, [100, 100], [100, 100]);
+  t.press(t.bubble.querySelector("button")!, [100, 100], [100, 100]);
+  t.elapse();
+  expect([t.clicks(), t.micOns()]).toEqual([0, 1]);
+});

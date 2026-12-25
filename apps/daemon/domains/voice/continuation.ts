@@ -92,6 +92,7 @@ export class TurnGate {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly linkWaiters = new Set<() => void>();
   private sent: string | undefined;
+  private away: string[] = [];
 
   constructor(
     private readonly taker: () => GateTaker | undefined,
@@ -104,6 +105,14 @@ export class TurnGate {
 
   retracted(turnId: string): void {
     if (this.sent === turnId) this.sent = undefined;
+  }
+
+  markAway(turnId: string): void {
+    this.away = [...this.away, turnId].slice(-MAX_LINKS);
+  }
+
+  wasAway(turnId: string): boolean {
+    return this.away.includes(turnId);
   }
 
   linked(clientSessionId: string): Promise<void> | undefined {

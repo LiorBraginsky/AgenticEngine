@@ -160,6 +160,15 @@ class SpeedTest(unittest.TestCase):
         speech.close()
         self.assertEqual((len(asked), closed), (1, [True]))
 
+    def test_a_voice_that_is_still_thinking_can_be_cancelled(self) -> None:
+        def voice() -> Generator[bytes, None, None]:
+            while True:
+                yield b""
+
+        speech = vw.RealModels().at_speed(voice(), 1.2)
+        self.assertEqual(next(speech), b"")
+        speech.close()
+
 
 if __name__ == "__main__":
     unittest.main()

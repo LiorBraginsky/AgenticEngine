@@ -17,6 +17,8 @@ import * as ledger from "./ledger.js";
 import * as modelServer from "./model-server.js";
 import * as observe from "./observe.js";
 import * as roleClient from "./role-client.js";
+import * as speech from "./speech.js";
+import * as speechAdapters from "./adapters/speech/index.js";
 import * as toolSupport from "./tool-support.js";
 import * as types from "./types.js";
 
@@ -36,7 +38,10 @@ describe("models door", () => {
       "MODEL_SERVER_URL",
       "ModelLedger",
       "ModelServer",
+      "SPEECH_ADAPTERS",
       "SUPPORTED_PROVIDERS",
+      "SpeechError",
+      "SpeechServices",
       "UNKNOWN_USAGE",
       "chatgptLockPath",
       "chunkedKeychainItem",
@@ -50,6 +55,7 @@ describe("models door", () => {
       "endpointBaseUrlVar",
       "endpointProfileVar",
       "endpointToolsVar",
+      "faultOf",
       "keychainItem",
       "modelServerArgv",
       "observeModelClient",
@@ -66,7 +72,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, ledger, modelServer, observe, roleClient, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

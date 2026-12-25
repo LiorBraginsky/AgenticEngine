@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { speechSecretName } from "../../../../secrets/index.js";
 import type { SpeechAdapter, SpeechCall } from "../../../speech.js";
-import { askJson, LIST_TIMEOUT_MS, streamPcm } from "../http.js";
+import { askJson, LIST_TIMEOUT_MS, streamPcm, withSpeed } from "../http.js";
 import { hearLive } from "./hear-live.js";
 
 const SPEAK_MODEL = "tts-rt-v2";
@@ -29,11 +29,11 @@ export const sonioxSpeech: SpeechAdapter = {
   hearModel: () => "stt-rt-v6",
   hear: (pcm, { model }, call) => hearLive(pcm, model, auth(call), call),
   speakModel: () => SPEAK_MODEL,
-  speak: (text, { model, voice, lang }, onPcm, call) =>
+  speak: (text, { model, voice, lang, speed }, onPcm, call) =>
     streamPcm(call, "https://tts-rt.soniox.com/tts", {
       method: "POST",
       headers: { ...auth(call), "content-type": "application/json" },
-      body: JSON.stringify({ model, language: lang, voice, audio_format: "pcm_s16le", sample_rate: 24_000, text }),
+      body: JSON.stringify({ model, language: lang, voice, audio_format: "pcm_s16le", sample_rate: 24_000, text, ...withSpeed(speed) }),
     }, onPcm),
   async voices(q, cursor, call) {
     const ask = new URLSearchParams({ model: SPEAK_MODEL, limit: "200", ...(cursor ? { cursor } : {}) });

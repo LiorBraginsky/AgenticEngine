@@ -47,12 +47,12 @@ export const elevenlabsSpeech: SpeechAdapter = {
   },
   speakModel: () => SPEAK_MODEL,
   speaks: (lang, { model }) => model !== SPEAK_MODEL || SPOKEN.has(lang),
-  async speak(text, { model, voice, lang }, onPcm, call) {
+  async speak(text, { model, voice, lang, speed }, onPcm, call) {
     if (!VOICE_ID.test(voice)) throw new SpeechError("unavailable");
     await streamPcm(call, `${API}/v1/text-to-speech/${voice}/stream?output_format=pcm_24000`, {
       method: "POST",
       headers: { ...auth(call), "content-type": "application/json" },
-      body: JSON.stringify({ text, model_id: model, language_code: lang }),
+      body: JSON.stringify({ text, model_id: model, language_code: lang, ...(speed === 1 ? {} : { voice_settings: { speed } }) }),
     }, onPcm);
   },
   async voices(q, cursor, call) {

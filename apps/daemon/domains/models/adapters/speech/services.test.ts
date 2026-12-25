@@ -34,10 +34,10 @@ function answering(answer: (sent: Sent) => Response, connect?: ConnectFn) {
 
 const sound = (type: string) => () => new Response(new Uint8Array(PCM.buffer), { headers: { "content-type": type } });
 
-async function said(service: string, voice: string, lang: string, type: string) {
+async function said(service: string, voice: string, lang: string, type: string, speed?: number) {
   const t = answering(sound(type));
   const got: number[] = [];
-  await t.speech.speaking(service, { voice }, {})?.speak("hello", lang, (pcm) => got.push(...pcm));
+  await t.speech.speaking(service, { voice }, {})?.speak("hello", lang, (pcm) => got.push(...pcm), undefined, speed);
   expect(got).toEqual([...PCM]);
   const [one] = t.sent;
   if (!one) throw new Error("nothing was sent");
@@ -47,6 +47,13 @@ async function said(service: string, voice: string, lang: string, type: string) 
 
 const speaks = (service: string, voice: string, lang: string, model?: string) =>
   answering(() => new Response()).speech.speaking(service, { voice, model }, {})?.speaks(lang);
+
+test("the speaking speed goes where each service wants it, and only where its voice can change speed", async () => {
+  expect((await said("elevenlabs", "JBFq", "uk", "audio/pcm", 1.2)).json).toMatchObject({ voice_settings: { speed: 1.2 } });
+  expect((await said("soniox", "Maya", "uk", "audio/pcm", 0.85)).json).toMatchObject({ speed: 0.85 });
+  const deepgram = async (voice: string, lang: string) => (await said("deepgram", voice, lang, "audio/l16", 0.85)).url.searchParams.get("speed");
+  expect([await deepgram("aura-2-zeus-en", "en"), await deepgram("aura-2-nestor-es", "es"), await deepgram("aura-2-rhea-nl", "nl"), await deepgram("aura-asteria-en", "en")]).toEqual(["0.85", "0.9", null, null]);
+});
 
 describe("ElevenLabs", () => {
   test("hears: raw sound with its own key, and a three-letter language becomes ours", async () => {

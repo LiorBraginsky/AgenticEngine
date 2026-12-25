@@ -121,6 +121,15 @@ describe("speaking", () => {
     expect([t.worker.speaksWith("uk"), t.worker.speaksWith("en")]).toStrictEqual([undefined, "speech:x"]);
   });
 
+  test("a service speaks at the chosen speed, and a language it does not know keeps the speed in the local voice", async () => {
+    const speeds: (number | undefined)[] = [];
+    const t = setup({ speaks: (lang) => lang === "en", speak: (_text, _lang, onPcm, _signal, speed) => (speeds.push(speed), onPcm(PCM), Promise.resolve()) });
+    for (const speed of ["slow", "normal", "fast", undefined] as const) await t.worker.tts("hello", "en", () => undefined, speed).done;
+    expect(speeds).toEqual([0.85, 1, 1.2, 1]);
+    await t.worker.tts("привіт", "uk", () => undefined, "slow").done;
+    expect(t.log).toEqual(["local says привіт slow"]);
+  });
+
   test("a failure after the first sound cuts the reply: no word is said twice", async () => {
     const t = setup({ speak: (_text, _lang, onPcm) => (onPcm(PCM), Promise.reject(new SpeechError("offline"))) });
     await expect(t.worker.tts("one", "en", () => undefined).done).rejects.toThrow("Ex stopped in the middle");

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ReplyLanguage, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
+import type { ReplyLanguage, SpeechSpeed, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
 import type { VoiceModeSettings } from "../voice-modes.js";
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
 
@@ -46,7 +46,7 @@ export interface EngineSettings {
   models: Record<Role, string | null>;
   myModels?: MyModel[];
   endpoints: Record<string, EndpointSettings>;
-  voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage } & VoiceModeSettings;
+  voice: { enabled: boolean; stt: string; tts: TtsChoice; replyLanguage: ReplyLanguage; speed?: SpeechSpeed } & VoiceModeSettings;
   presence: { mode: PresenceMode; character: Character };
   appearance?: AppearancePref;
   hotkeys?: Record<HotkeyId, string>;

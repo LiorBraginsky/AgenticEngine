@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
-import { VOICE_HELPERS } from "@agentic/contracts";
+import { VOICE_HELPERS, type SpeechSpeed } from "@agentic/contracts";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
 import { background, hostEnv, startProcess, which } from "@agentic/kernel";
 
@@ -52,7 +52,7 @@ export interface VoiceWorker {
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
   stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean }): Promise<Heard>;
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream;
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
   hearsWith?(): string | undefined;
@@ -316,13 +316,13 @@ export class ProcessVoiceWorker implements VoiceWorker {
     });
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
     const id = String(this.nextId++);
     let settle: { resolve: () => void; reject: (e: VoiceWorkerError) => void } | undefined;
     const done = new Promise<void>((resolve, reject) => {
       settle = { resolve, reject };
     });
-    this.start(id, "tts", { text, lang }, (r) => {
+    this.start(id, "tts", { text, lang, speed }, (r) => {
       if (r.pcm !== undefined) {
         onChunk(base64ToPcm(r.pcm));
         return r.done ? "done" : "more";

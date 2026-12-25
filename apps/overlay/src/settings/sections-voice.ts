@@ -25,8 +25,8 @@ const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "A
 
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
   const levels = view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] }));
-  const permission = (key: "prepare" | "speakFirst", id: SettingId, hint: string): HTMLElement =>
-    row(id, choice(key, nameOf(id), levels, draft.proactivity[key], (v) => cb.edit((d) => { d.proactivity[key] = v; })), hint);
+  const permission = (key: "prepare" | "speakFirst", id: SettingId, hint: string, offered = levels, shown = draft.proactivity[key]): HTMLElement =>
+    row(id, choice(key, nameOf(id), offered, shown, (v) => cb.edit((d) => { d.proactivity[key] = v; })), hint);
   const start = textInput("quiet-start", draft.proactivity.quietHours.start, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
   const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
@@ -38,7 +38,7 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
     permission("speakFirst", "speak-first", "Only for your rituals and reminders. Otherwise Engine shows a silent card."),
     row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours."),
     row("private-place", place, "Without headphones, Engine speaks first only where you marked the place private."),
-    permission("prepare", "prepare", "Only when you set a trigger."),
+    permission("prepare", "prepare", "Only when you set a trigger.", levels.filter((l) => l.value !== "once"), draft.proactivity.prepare === "armed" ? "armed" : "never"),
     cb.proactive ? speakFirstNow(cb.proactive) : null,
   ]);
 }

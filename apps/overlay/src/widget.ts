@@ -50,7 +50,7 @@ import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
 import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
-import { OutboxItem, postCardEvent, type CardEvent, type CardEventResult, type ProactiveAction } from "./proactive/api.js";
+import { OutboxItem, postCardEvent, type CardAction, type CardEvent, type CardEventResult } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/task-card.js";
 import { createTasksApi } from "./tasks/api.js";
@@ -377,7 +377,7 @@ background(listen<unknown>(EV_PROACTIVE_ACTION_DONE, (event) => {
   actionWaits.get(p.req)?.(p.ok === true);
   actionWaits.delete(p.req);
 }), "widget");
-function runProactiveAction(action: ProactiveAction): Promise<boolean> {
+function runProactiveAction(action: CardAction): Promise<boolean> {
   const req = ++actionReq;
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {

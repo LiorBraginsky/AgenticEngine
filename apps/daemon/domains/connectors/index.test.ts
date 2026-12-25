@@ -36,6 +36,7 @@ describe("connectors door", () => {
       "PendingApprovals",
       "TaskConnectors",
       "Work",
+      "answerNow",
       "approvalCardApp",
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
@@ -45,7 +46,6 @@ describe("connectors door", () => {
       "oauthAccount",
       "openLinkMacOS",
       "refusal",
-      "resolveSpokenApproval",
       "runEngineExamplesServer",
       "withSpokenOutcome",
     ]);

@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
@@ -138,7 +138,7 @@ export function startDaemon(
         const asked = envWithBrain(env, modelRef);
         if (!opts.brainModel && roleTarget("brain", asked).configError !== undefined) return undefined;
         const client = opts.brainModel ?? createRoleModelClient("brain", { env: asked });
-        return taskId === undefined ? client : ledger.record(client, { activity: "task", taskId });
+        return ledger.record(client, { activity: "task", ...(taskId === undefined ? {} : { taskId }) });
       } catch (err) {
         console.error("[tasks] no AI model:", err instanceof Error ? err.message : "non-Error thrown");
         return undefined;
@@ -152,6 +152,7 @@ export function startDaemon(
     serverLabel: localServerLabel,
     toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
+    says: new EngineSays(store, gate),
     openSandbox: () => openSandbox({ dataDir, enginePort: boundPort }),
   });
   const screen: Screen | undefined = createScreen({
@@ -290,6 +291,10 @@ export function startDaemon(
     ...(screen ? { cues: screen.cues } : {}),
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
+    lastWords: () => {
+      const thread = currentConversation();
+      return thread === null ? undefined : store.readThreadTail(thread, 6).findLast((m) => m.role === "user")?.content;
+    },
     settings: () => {
       const v = settingsStore.get().voice;
       const plan = voicePlan(v);

@@ -1,4 +1,7 @@
+import { SPEECH_SAMPLE_RATE } from "@agentic/voice-wire";
 import type { TtsStream } from "./worker-host.js";
+
+const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
 export type SpeechJob = {
   turnId: string;
@@ -15,6 +18,17 @@ export type SpeechJob = {
   before?: SpeechJob | undefined;
   over?: Promise<void>;
 };
+
+export function newJob(turnId: string, more: Partial<SpeechJob> = {}): SpeechJob {
+  return { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined, ...more };
+}
+
+export function sendInFrames(pcm: Int16Array, send: (bytes: Uint8Array) => void): void {
+  for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
+    const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
+    send(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
+  }
+}
 
 export type AnnounceResult = { spoken: true } | { spoken: false; reason: string };
 export interface AnnounceOptions {

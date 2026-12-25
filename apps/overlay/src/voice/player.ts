@@ -1,5 +1,6 @@
 import { SPEECH_SAMPLE_RATE } from "@agentic/voice-wire";
 import { int16ToFloat } from "./pcm.js";
+import { PlaybackMeter, type PlaybackCounters } from "./playback-meter.js";
 import type { SpeechPlayerLike } from "./voice-controller.js";
 
 const START_LEAD_S = 0.03;
@@ -9,12 +10,22 @@ export class SpeechPlayer implements SpeechPlayerLike {
   private readonly sources = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private epoch = 0;
+  private textAt = 0;
+  private readonly meter: PlaybackMeter;
 
   constructor(
     private readonly onDrained: () => void = () => {},
     private readonly sampleRate: number = SPEECH_SAMPLE_RATE,
   ) {
     this.ctx = new AudioContext();
+    this.meter = new PlaybackMeter({
+      wall: () => performance.now(),
+      audio: () => this.ctx.currentTime * 1000,
+      repeat: (fn, ms) => {
+        const timer = setInterval(fn, ms);
+        return () => clearInterval(timer);
+      },
+    });
   }
 
   enqueue(pcm: Int16Array): void {
@@ -27,6 +38,7 @@ export class SpeechPlayer implements SpeechPlayerLike {
     src.connect(this.ctx.destination);
     const at = Math.max(this.nextTime, this.ctx.currentTime + START_LEAD_S);
     src.start(at);
+    this.meter.queued(buffer.duration * 1000, (at - Math.max(this.nextTime, this.textAt)) * 1000, this.ctx.sampleRate);
     this.nextTime = at + buffer.duration;
     const epoch = this.epoch;
     this.sources.add(src);
@@ -42,7 +54,16 @@ export class SpeechPlayer implements SpeechPlayerLike {
     return Math.max(0, (this.nextTime - this.ctx.currentTime) * 1000);
   }
 
+  takeCounters(): PlaybackCounters | undefined {
+    return this.meter.take(this.pendingMs());
+  }
+
+  textCame(): void {
+    this.textAt = this.ctx.currentTime;
+  }
+
   flush(): void {
+    this.meter.drop();
     this.epoch += 1;
     for (const src of this.sources) {
       try {

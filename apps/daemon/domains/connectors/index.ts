@@ -1,4 +1,4 @@
-export { goOnAfter, resolveSpokenApproval, withSpokenOutcome } from "./answers.js";
+export { answerNow, goOnAfter, withSpokenOutcome } from "./answers.js";
 export type { YesOrNo } from "./answers.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";

@@ -124,6 +124,6 @@ test("a failed Unmute says so instead of looking done", async () => {
 
 test("the section has no row about remembering: Memory has the switches", () => {
   mount(null, false);
-  const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, input:not([type=time])")].map((s) => s.name))];
+  const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, .dd-trigger, input:not([type=time])")].map((s) => s.name))];
   expect(labels).toStrictEqual(["speakFirst", "private-place", "prepare"]);
 });

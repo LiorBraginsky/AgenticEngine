@@ -1,7 +1,7 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
 import type { WidgetWindow } from "../widgets/window.js";
 import { WIDGET_LABEL } from "../widgets/events.js";
-import { ProactiveAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
+import { CardAction, type OutboxItem, type ProactiveApiDeps } from "./api.js";
 import { EV_PROACTIVE_ACTION, EV_PROACTIVE_ACTION_DONE, EV_PROACTIVE_CLOSED, EV_PROACTIVE_DROP, EV_PROACTIVE_REFUSED, EV_PROACTIVE_SHOWN, EV_SHOW_PROACTIVE } from "./events.js";
 import { canShowCard, ProactivePoller } from "./poller.js";
 import { background } from "../lifecycle/background.js";
@@ -17,7 +17,7 @@ export interface ProactiveHostDeps {
   forgetContent(): void;
   arrived(item: OutboxItem): void;
   seen(item: OutboxItem): boolean;
-  run(action: ProactiveAction): Promise<boolean>;
+  run(action: CardAction): Promise<boolean>;
 }
 
 export interface ProactiveHost {
@@ -104,7 +104,7 @@ export function createProactiveHost({ api, widget, turnRunning, paletteOpen, con
       const req = p?.req;
       if (typeof req !== "number") return;
       const reply = (ok: boolean): void => void emitTo(WIDGET_LABEL, EV_PROACTIVE_ACTION_DONE, { req, ok }).catch(() => {});
-      const parsed = ProactiveAction.safeParse(p?.action);
+      const parsed = CardAction.safeParse(p?.action);
       if (!parsed.success) return reply(false);
       run(parsed.data).then(reply, () => reply(false));
     }), "proactive/host");

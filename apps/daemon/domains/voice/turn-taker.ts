@@ -188,6 +188,11 @@ export class TurnTaker {
     return this.turns.has(turnId);
   }
 
+  openTurn(turnId: string): void {
+    const rec = this.turns.add({ ...withoutSpeech(turnId, this.now()), forced: false });
+    if (!this.inSpeech && !this.isBusy()) this.current = rec;
+  }
+
   beginReply(turnId: string): boolean {
     const rec = this.turns.get(turnId);
     if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;

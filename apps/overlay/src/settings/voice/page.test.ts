@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../../ui/dropdown/dropdown.test-util.js";
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS } from "@agentic/contracts";
 import type { ModelState } from "../types.js";
 import { closePages, HELPER, openVoice, picks, settle } from "./voice-page.test-util.js";
@@ -227,4 +228,19 @@ test("a credit shared by every voice of a model is said once, under the model's 
   expect(lines).toContain("Kokoro (English): Kokoro-82M, hexgrad (Apache-2.0)");
   expect(lines).toContain("Ukrainian, female: OpenTTS Ukrainian, Yehor Smoliakov (Apache-2.0)");
   expect(new Set(lines).size).toBe(lines.length);
+});
+
+test("opening the reply language closes a voice menu and stays marked as open; news about downloads leaves it open", async () => {
+  const p = await openVoice({ voice: { mode: "easy" }, states: { pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } } });
+  await p.click("menu speaker easy pokka");
+  expect(p.host.querySelector("[data-popover]")).not.toBeNull();
+  const reply = listOn(p.main(), "replyLanguage");
+  reply.open();
+  expect(p.host.querySelector("[data-popover]")).toBeNull();
+  expect(p.named("menu speaker easy pokka").getAttribute("aria-expanded")).toBe("false");
+  expect(reply.isOpen()).toBe(true);
+  p.set({ pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 1200e6 } });
+  await p.tick();
+  expect(p.load("easy-hear")?.textContent).toBe("1.2 of 1.6 GBStop");
+  expect([reply.isOpen(), reply.trigger.isConnected, document.activeElement === reply.trigger]).toEqual([true, true, true]);
 });

@@ -1,5 +1,6 @@
 import { MIC_SAMPLE_RATE } from "@agentic/voice-wire";
 import { MIC_FRAME_MS, createDownsampler, createFramer, floatToInt16 } from "./pcm.js";
+import { MicWatch } from "./mic-watch.js";
 import type { MicCaptureLike } from "./voice-controller.js";
 
 const WORKLET_SOURCE = `
@@ -37,9 +38,11 @@ export class MicCapture implements MicCaptureLike {
   private ctx: AudioContext | undefined;
   private node: AudioWorkletNode | undefined;
   private source: MediaStreamAudioSourceNode | undefined;
+  private watch: MicWatch | undefined;
 
-  async start(onFrame: (frame: Int16Array) => void): Promise<void> {
+  async start(onFrame: (frame: Int16Array) => void, onOtherMic: () => void = () => {}): Promise<void> {
     if (this.stopped) return;
+    this.watch = new MicWatch(navigator.mediaDevices, onOtherMic);
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
@@ -69,10 +72,14 @@ export class MicCapture implements MicCaptureLike {
     this.source = source;
     this.node = node;
     if (ctx.state === "suspended") await ctx.resume();
+    const track = stream.getAudioTracks()[0];
+    if (track !== undefined) this.watch?.opened(track);
   }
 
   stop(): void {
     this.stopped = true;
+    this.watch?.stop();
+    this.watch = undefined;
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     this.stream = undefined;
     if (this.node !== undefined) {

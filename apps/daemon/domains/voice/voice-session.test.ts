@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
@@ -22,6 +22,7 @@ class FakeWorker implements VoiceWorker {
   ttsSpeeds: (string | undefined)[] = [];
   ttsVoices: (SpokenLang | undefined)[] = [];
   ttsBroken = false;
+  warm?: (lang: SpokenLang) => void;
   private listeners = new Set<(ev: WorkerEvent) => void>();
   private leftover = 0;
   private openTts: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -99,7 +100,7 @@ function setup(
   acquire?: () => VoiceWorker,
   settings: VoiceSettings = DEFAULT_VOICE_SETTINGS,
   replies?: ReplyTap,
-  extra: { interim?: boolean } = {},
+  extra: { interim?: boolean; now?: () => number; bridge?: BridgeLink } = {},
 ) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
@@ -114,7 +115,7 @@ function setup(
       audio += b.byteLength;
       log.push("audio");
     },
-    ...(extra.interim !== undefined ? { interim: extra.interim } : {}),
+    ...extra,
     acquireWorker: acquire ?? (() => worker),
     settings: () => settings,
     ...(replies ? { replies } : {}),
@@ -235,6 +236,48 @@ describe("VoiceSession — continuation gate (a pause inside a phrase)", () => {
     const fate = t.session.gate.kept("c1");
     t.session.close();
     expect(await fate).toBe(true);
+  });
+});
+
+describe("VoiceSession — a turn the person asked for with a button", () => {
+  const asked = async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "ask-1", client_session_id: "c1" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "ask-1", text: "Bear is cheaper." }));
+    await t.flush();
+    return t;
+  };
+
+  test("its reply is spoken, and the person can talk over it", async () => {
+    const t = await asked();
+    expect(t.out).toContainEqual({ type: "speak_text", turn_id: "ask-1", text: "Bear is cheaper." });
+    t.worker.chunk(24000 * 2);
+    expect(t.out).toContainEqual({ type: "voice_state", state: "speaking" });
+    t.mic(9000, 16);
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "barge_in" });
+  });
+
+  test("with the microphone muted, a second question asked while Engine talks is spoken too", async () => {
+    const t = await asked();
+    t.worker.chunk(24000 * 2);
+    t.session.handleText(JSON.stringify({ type: "mute", muted: true }));
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "ask-2", client_session_id: "c2" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "ask-2", text: "The trip is planned." }));
+    await t.flush();
+    expect(t.out).toContainEqual({ type: "speak_text", turn_id: "ask-2", text: "The trip is planned." });
+  });
+
+  test("a reply to a turn that nobody asked for is still not spoken", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: "other-1", client_session_id: "c1" }));
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: "other-1", text: "Bear is cheaper." }));
+    await t.flush();
+    expect(t.out.some((m) => m.type === "speak_text")).toBe(false);
   });
 });
 
@@ -853,6 +896,52 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
 });
 
 describe("VoiceHub — prewarm", () => {
+  test("the voice loaded ahead is the one Engine will speak with: the fixed reply language, else the last language heard, else the one of the conversation", async () => {
+    const worker = new FakeWorker();
+    const warmed: string[] = [];
+    worker.warm = (lang) => warmed.push(lang);
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, added: ["uk", "en"] };
+    let words: string | undefined;
+    const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings, lastWords: () => words });
+    const waitUntil = async (ok: () => boolean): Promise<void> => {
+      for (let i = 0; i < 200 && !ok(); i++) await new Promise<void>((r) => setImmediate(r));
+      expect(ok()).toBe(true);
+    };
+    const first = async (): Promise<unknown> => {
+      await hub.prewarm();
+      return worker.loads.at(-1)!.speakFirst;
+    };
+    try {
+      expect(await first()).toEqual(["uk"]);
+      words = "What is the weather like tomorrow?";
+      expect(await first()).toEqual(["en"]);
+      const ws = { data: {}, send: () => 0 };
+      hub.opened(ws);
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+      await waitUntil(() => hub.canSpeak);
+      expect(worker.loads.at(-1)!.speakFirst).toEqual(["en"]);
+      worker.heard = { text: "Яка завтра погода?", lang: "uk" };
+      const mic = (amp: number, frames: number) => hub.message(ws, new Uint8Array(new Int16Array(frames * VAD_FRAME).fill(amp).buffer));
+      mic(9000, 20);
+      mic(0, 40);
+      await waitUntil(() => warmed.length > 0);
+      expect(warmed).toEqual(["uk"]);
+      expect(await first()).toEqual(["uk"]);
+      settings.replyLang = "pl";
+      expect(await first()).toEqual(["pl"]);
+      settings.tts = { ...settings.tts, en: "pokka", pl: "macos-say" };
+      expect(await first()).toEqual(["en"]);
+      const again = { data: {}, send: () => 0 };
+      hub.opened(again);
+      const before = worker.loads.length;
+      hub.message(again, JSON.stringify({ type: "voice_start", reply_lang: "pl" }));
+      await waitUntil(() => worker.loads.length > before);
+      expect(worker.loads.at(-1)!.speakFirst).toEqual(["en"]);
+    } finally {
+      hub.stop();
+    }
+  });
+
   test("loads the chosen models at start and then idles out", async () => {
     const worker = new FakeWorker();
     let built = 0;
@@ -861,7 +950,7 @@ describe("VoiceHub — prewarm", () => {
     try {
       await hub.prewarm();
       expect(built).toBe(1);
-      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" } }]);
+      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" }, speakFirst: ["en"] }]);
       expect(hub.stats().workerPid).toBeUndefined();
     } finally {
       hub.stop();
@@ -1377,6 +1466,18 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
 });
 
 describe("turn trace — who heard and who spoke", () => {
+  test("the app's playback counters are traced; a broken report is not", () => {
+    const trace: import("@agentic/kernel").TraceEntry[] = [];
+    const hub = new VoiceHub({ createWorker: () => new FakeWorker(), idleMs: 0, trace: { record: (e) => void trace.push(e) } });
+    const ws = { data: {}, send: () => 1 };
+    hub.opened(ws);
+    const report = { type: "playback_report", played_ms: 4000, gaps: 1, gap_ms: 300, stalls: 2, stall_ms: 180, page_late_ms: 12, sample_rate: 48_000, mic: true };
+    hub.message(ws, JSON.stringify({ ...report, gaps: "many" }));
+    hub.message(ws, JSON.stringify(report));
+    expect(trace).toEqual([{ kind: "played", ms: 4000, gaps: 1, gapMs: 300, stalls: 2, stallMs: 180, pageLateMs: 12, sampleRate: 48_000, mic: true }]);
+    hub.stop();
+  });
+
   test("a reply whose voice fails is not traced as spoken: a warning says so", async () => {
     const worker = new FakeWorker();
     worker.ttsBroken = true;
@@ -1567,13 +1668,13 @@ describe("turn trace — who heard and who spoke", () => {
 });
 
 describe("VoiceHub in Cloud", () => {
-  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink) {
+  function cloudHub(speak: () => Promise<void>, bridge?: BridgeLink, settings?: VoiceSettings) {
     const worker = new FakeWorker();
     const cloud: CloudVoice = {
       hearing: () => ({ id: "speech:x", label: "Ex", hear: () => Promise.resolve({ text: "yes", lang: "en" }) }),
       speaking: () => ({ id: "speech:x", label: "Ex", speaks: (lang) => lang !== "uk", speak }),
     };
-    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}) });
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, cloud, ...(bridge ? { bridge } : {}), ...(settings ? { settings: () => settings } : {}) });
     const sent: ServerMessage[] = [];
     const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
     const until = async (ok: () => boolean) => {
@@ -1606,8 +1707,22 @@ describe("VoiceHub in Cloud", () => {
       await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
     };
     const stop = () => (hub.close(ws), hub.stop());
-    return { hub, ws, cloud, worker, sent, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
+    return { hub, ws, cloud, worker, sent, until, start, phrase, say, stop, told: () => sent.filter((m) => m.type === "voice_fallback").length };
   }
+
+  test("leaving Cloud during a talk loads the model that hears and one voice, not every voice", async () => {
+    const t = cloudHub(() => Promise.resolve(), undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["uk", "en"], replyLang: "uk", cloudHears: true });
+    try {
+      await t.start();
+      const before = t.worker.loads.length;
+      t.cloud.hearing = () => undefined;
+      t.phrase();
+      await t.until(() => t.worker.loads.length > before);
+      expect(t.worker.loads.at(-1)!.speakFirst).toEqual(["uk"]);
+    } finally {
+      t.stop();
+    }
+  });
 
   test("a yes heard by a cloud service approves a Claude Code request, like one heard on this Mac", async () => {
     const approvals = new VoiceApprovals({ speak: (_text, opts) => (opts.onHeard?.(0), { spoken: true }), timeoutMs: 60_000 });
@@ -2100,5 +2215,221 @@ describe("VoiceHub — a voice that fell back", () => {
     } finally {
       hub.stop();
     }
+  });
+});
+
+describe("VoiceSession: silence ends the talk", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const MIN = 60_000;
+  const started = async (bridge?: BridgeLink) => {
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, new ReplyTap(), { now: () => Date.now(), ...(bridge ? { bridge } : {}) });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    return t;
+  };
+  type T = Awaited<ReturnType<typeof started>>;
+  const ended = (t: T) => t.out.some((m) => m.type === "voice_end");
+  const say = async (t: T): Promise<string> => {
+    t.mic(9000, 16);
+    t.mic(0, 60);
+    await t.flush();
+    return (t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string }).turn_id;
+  };
+  const speak = async (t: T, id: string) => {
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Fine." }));
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+  };
+
+  test("two minutes without a word end it, not sooner, and the microphone is ignored after", async () => {
+    const t = await started();
+    jest.advanceTimersByTime(2 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(t.out.at(-1)).toEqual({ type: "voice_end", reason: "silence" });
+    expect(t.session.canSpeak).toBe(false);
+    const calls = t.worker.vadCalls;
+    t.mic(9000, 16);
+    expect(t.worker.vadCalls).toBe(calls);
+  });
+
+  test("the two minutes count from the end of the answer", async () => {
+    const t = await started();
+    jest.advanceTimersByTime(MIN + MIN / 2);
+    const id = await say(t);
+    jest.advanceTimersByTime(MIN / 2);
+    await speak(t, id);
+    jest.advanceTimersByTime(2 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("a short noise is not a word and does not keep the microphone open", async () => {
+    const t = await started();
+    jest.advanceTimersByTime(MIN);
+    t.mic(9000, 3);
+    t.mic(0, 60);
+    await t.flush();
+    jest.advanceTimersByTime(MIN);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("a slow answer keeps the talk open, but a stuck one not past ten minutes", async () => {
+    const slow = await started();
+    const id = await say(slow);
+    slow.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "s1" }));
+    jest.advanceTimersByTime(5 * MIN);
+    expect(ended(slow)).toBe(false);
+    await speak(slow, id);
+    expect(slow.worker.ttsTexts).toEqual(["Fine."]);
+
+    const stuck = await started();
+    stuck.session.handleText(JSON.stringify({ type: "turn_link", turn_id: await say(stuck), client_session_id: "s2" }));
+    jest.advanceTimersByTime(10 * MIN);
+    expect(ended(stuck)).toBe(true);
+  });
+
+  test("a second question asked over a pending answer still waits for its reply", async () => {
+    const t = await started();
+    const first = await say(t);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: first, client_session_id: "s1" }));
+    jest.advanceTimersByTime(MIN);
+    const second = await say(t);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: first, text: "" }));
+    await t.flush();
+    jest.advanceTimersByTime(5 * MIN);
+    expect(ended(t)).toBe(false);
+    await speak(t, second);
+    expect(t.worker.ttsTexts).toEqual(["Fine."]);
+    jest.advanceTimersByTime(2 * MIN);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("an answer that starts just before the ten minutes is spoken to its end", async () => {
+    const t = await started();
+    const id = await say(t);
+    jest.advanceTimersByTime(10 * MIN - 1000);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Fine." }));
+    await t.flush();
+    jest.advanceTimersByTime(MIN);
+    expect(ended(t)).toBe(false);
+  });
+
+  test("unmuting while a long answer plays counts from the end of the sound", async () => {
+    const t = await started();
+    const id = await say(t);
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: id, text: "Long." }));
+    await t.flush();
+    t.worker.chunk(24_000 * 180);
+    t.worker.finishTts();
+    await t.flush();
+    t.session.handleText(JSON.stringify({ type: "mute", muted: true }));
+    t.session.handleText(JSON.stringify({ type: "mute", muted: false }));
+    jest.advanceTimersByTime(4 * MIN);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(MIN);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("the external agent may say it has started and still work: the talk waits, but not past ten quiet minutes", async () => {
+    const t = await started({ connected: true, forward: () => true });
+    t.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+    t.mic(9000, 16);
+    t.mic(0, 60);
+    await t.flush();
+    const announce = async (text: string) => {
+      expect(t.session.announce(text)).toEqual({ spoken: true });
+      await t.flush();
+      t.worker.finishTts();
+      await t.flush();
+    };
+    await announce("Working on it.");
+    jest.advanceTimersByTime(5 * MIN);
+    await announce("Done.");
+    jest.advanceTimersByTime(10 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("work the brain handed to an agent keeps the talk open; going back to Engine ends that wait", async () => {
+    let working = true;
+    const t = await started({ connected: true, forward: () => true, working: () => working });
+    jest.advanceTimersByTime(5 * MIN);
+    expect(ended(t)).toBe(false);
+    working = false;
+    jest.advanceTimersByTime(1000);
+    expect(ended(t)).toBe(true);
+
+    const u = await started({ connected: true, forward: () => true });
+    u.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+    u.mic(9000, 16);
+    u.mic(0, 60);
+    await u.flush();
+    u.session.handleText(JSON.stringify({ type: "voice_target", target: "engine" }));
+    jest.advanceTimersByTime(2 * MIN);
+    expect(ended(u)).toBe(true);
+  });
+
+  test("words said just before the ten minutes are over still get their answer", async () => {
+    const t = await started();
+    const first = await say(t);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: first, client_session_id: "s1" }));
+    jest.advanceTimersByTime(10 * MIN - 2000);
+    t.mic(9000, 16);
+    await t.flush();
+    jest.advanceTimersByTime(5000);
+    t.mic(0, 60);
+    await t.flush();
+    expect(t.out.filter((m) => m.type === "user_turn")).toHaveLength(2);
+    jest.advanceTimersByTime(5 * MIN);
+    expect(ended(t)).toBe(false);
+  });
+
+  test("an answer that stops in the middle does not keep the microphone open past ten minutes", async () => {
+    const replies = new ReplyTap();
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, replies, { now: () => Date.now() });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    const id = await say(t);
+    t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: id, client_session_id: "s1" }));
+    replies.publish("s1", { type: "delta", text: "Let me look at that. And" });
+    await t.flush();
+    t.worker.finishTts();
+    await t.flush();
+    expect(t.worker.ttsTexts).toEqual(["Let me look at that."]);
+    jest.advanceTimersByTime(10 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(ended(t)).toBe(true);
+  });
+
+  test("a permission question that waits keeps the talk open", async () => {
+    const t = await started({ connected: true, forward: () => true, questionWaiting: () => true });
+    jest.advanceTimersByTime(5 * MIN);
+    expect(ended(t)).toBe(false);
+  });
+
+  test("a talk the person stopped is not ended a second time", async () => {
+    const t = await started();
+    t.session.handleText(JSON.stringify({ type: "voice_stop" }));
+    jest.advanceTimersByTime(20 * MIN);
+    expect(ended(t)).toBe(false);
+  });
+
+  test("a muted talk is not ended; unmuting starts the two minutes again", async () => {
+    const t = await started();
+    t.session.handleText(JSON.stringify({ type: "mute", muted: true }));
+    jest.advanceTimersByTime(30 * MIN);
+    expect(ended(t)).toBe(false);
+    t.session.handleText(JSON.stringify({ type: "mute", muted: false }));
+    jest.advanceTimersByTime(2 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(ended(t)).toBe(true);
   });
 });

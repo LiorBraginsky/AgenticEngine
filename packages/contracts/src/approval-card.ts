@@ -86,7 +86,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function resize() {
-    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.offsetHeight });
   }
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
   // "create_page" -> "Create page?": a readable question; the exact name stays under Action.

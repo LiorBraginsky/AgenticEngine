@@ -89,7 +89,7 @@ function radioGroup<T extends string, I extends { value: T; node: HTMLButtonElem
   return g;
 }
 
-const STAYS = [".ob-langsearch", ".ob-add", ".ob-get", ".ob-type", ".ob-back", ".ob-next", ".ob-skip"] as const;
+const STAYS = [".ob-langsearch", ".ob-add", ".ob-type", ".ob-back", ".ob-next", ".ob-skip"] as const;
 
 export interface OnboardingHandle {
   setPref(pref: PresencePref): void;
@@ -337,7 +337,10 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
     type.hidden = !held;
     if (focused && !held) next?.focus();
   };
-  const focusedNow = (): string | undefined => STAYS.find((sel) => host.querySelector(`${sel}:focus`) !== null);
+  const focusedNow = (): string | undefined => {
+    const part = host.querySelector<HTMLElement>(".ob-get:focus")?.dataset["part"];
+    return part === undefined ? STAYS.find((sel) => host.querySelector(`${sel}:focus`) !== null) : `.ob-get[data-part="${part}"]`;
+  };
   const draw = (): void => {
     if (ended) return;
     for (const p of live.splice(0)) p.destroy();

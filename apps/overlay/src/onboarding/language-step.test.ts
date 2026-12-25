@@ -353,3 +353,16 @@ test("settings that arrive only after Talk was handed over are not mistaken for 
   click(host, '.ob-mode[data-usage="keyboard"]');
   expect(h.result().voiceOff).toBe(true);
 });
+
+test("late settings on the last step leave the focus on the same Download button", async () => {
+  const lib = library({});
+  const { host, h } = open(lib.api, "voice");
+  await settle();
+  toLast(host);
+  const second = [...host.querySelectorAll<HTMLElement>(".ob-get")][1]!;
+  second.focus();
+  h.setSettings({ usage: "voice" });
+  expect((document.activeElement as HTMLElement).dataset["part"]).toBe(second.dataset["part"]);
+  expect(second.dataset["part"]).toBe("speak");
+  h.destroy();
+});

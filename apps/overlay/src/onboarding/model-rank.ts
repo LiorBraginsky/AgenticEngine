@@ -1,4 +1,4 @@
-import { madeFor } from "@agentic/contracts";
+import { madeFor, recommendedVoice } from "@agentic/contracts";
 import type { VoiceLanguage, VoiceModel } from "../settings/types.js";
 
 export type RowKey = "stt" | VoiceLanguage;
@@ -33,7 +33,7 @@ export function rankFor(models: readonly VoiceModel[], key: RowKey, languages: r
       tunedCount(m, languages),
     ]);
   }
-  return byScores(models.filter((m) => m.stage === "tts" && m.languages.includes(key)), (m) => [madeFor(m, key) ? 1 : 0, m.isDefault ? 1 : 0]);
+  return byScores(models.filter((m) => m.stage === "tts" && m.languages.includes(key)), (m) => [m.id === recommendedVoice(key) ? 1 : 0, madeFor(m, key) ? 1 : 0, m.isDefault ? 1 : 0]);
 }
 
 export function offered(ranked: readonly VoiceModel[], languages: readonly VoiceLanguage[], current: string): VoiceModel[] {

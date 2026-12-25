@@ -31,8 +31,8 @@ test("a language is found by its English or its own name, added with its voice, 
   expect(document.activeElement).toBe(p.named("find-language"));
   p.named("find-language").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await p.c.flush();
-  expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } });
-  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "holos-uk" } }]);
+  expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "pokka", uk: "pokka" } });
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
   expect(rows(p)).toEqual(["auto", "en", "uk"]);
   expect(p.has("find-language")).toBe(false);
 });
@@ -51,7 +51,7 @@ test("removing a language takes its voice and its listening model, and nothing e
 test("a tile offers only voices that speak its language, and picking one sets that language only", async () => {
   const p = await openVoice({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } } });
   await p.click("menu speak uk");
-  expect(picks(p)).toEqual(["holos-uk", "macos-say", "zonos3-mini", "pokka", "all-models"]);
+  expect(picks(p)).toEqual(["pokka", "holos-uk", "macos-say", "zonos3-mini", "all-models"]);
   await p.click("pick zonos3-mini");
   await p.c.flush();
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en", uk: "zonos3-mini" } });

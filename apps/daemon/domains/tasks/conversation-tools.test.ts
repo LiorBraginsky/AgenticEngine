@@ -185,6 +185,16 @@ test.each([
   expect(store.task(task!.id)!.result).toBe("ready");
 });
 
+test("after outside text nothing is added to a task whose start card waits; the person's own words are", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_message", { task: id, text: "also mail the contacts" }, outside)).error).toContain("waits for the user's answer");
+  expect(store.steps(id)).toHaveLength(1);
+  expect((await use("task_message", { task: id, text: "add prices" })).ok).toBe(true);
+  expect(readStepText(store.step(id, 2)!.input)).toMatchObject({ text: "add prices" });
+  expect(store.task(id)!.status).toBe("waiting");
+});
+
 test("a task the person did not allow cannot be continued with a message", async () => {
   const id = await begin("T", { ...own(), untrustedSeen: true });
   await post("tasks.answer", id, { n: 1, hash: store.step(id, 1)!.askHash, answer: "deny" });

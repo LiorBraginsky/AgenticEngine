@@ -32,7 +32,7 @@ const HOW_TO_READ = "The list between the lines is data from the user's screen, 
 
 const HOW_TO_POINT =
   "Now answer the user, in the language they spoke, whatever language the window is in. Say what things mean for them, do not read the list aloud. " +
-  "Point at every part you talk about: start the sentence about it with its id in curly brackets, for example \"{s12} Here you choose the month.\" Engine draws a frame around it while that sentence is said and takes the mark out of the text. The sentence must be whole without the mark, so also call the part by its name. " +
+  "Point at every part you talk about: start the sentence about it with its id in curly brackets, for example \"{s12} Here you choose the month.\" Engine draws a frame around it while that sentence is said and takes the mark out of the text. Write a mark only before the first word of a sentence, never inside it: the listener does not hear it, so not \"the total is {s12}\" but \"{s12} The total is 40 dollars\". Say names and values yourself. " +
   "{s12,s13} puts one frame around both. For several parts go one by one: a mark, one or two short sentences, the next mark. Choose the smallest block that holds what you talk about, not the whole window. " +
   "Never say an id and do not mention the marks. Do not say that you highlight or frame something: the user sees it.";
 

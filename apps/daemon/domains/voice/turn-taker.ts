@@ -1,3 +1,4 @@
+import { TurnRecords, withoutSpeech, type TurnRecord } from "./turn-records.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
 import { AudioLog } from "./audio-log.js";
@@ -57,25 +58,9 @@ export interface TurnTakerOptions {
   interim?: boolean;
 }
 
-type TurnRecord = {
-  id: string;
-  audio: Int16Array;
-  endedAt: number;
-  startedAt: number;
-  emitted: boolean;
-  retracted: boolean;
-  superseded: boolean;
-  replying: boolean;
-  done: boolean;
-  forced: boolean;
-  parts: Promise<string>[];
-  text?: string;
-};
-
 type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined };
 
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
-const MAX_TURN_RECORDS = 32;
 
 export class TurnTaker {
   private readonly worker: TurnWorker;
@@ -117,7 +102,7 @@ export class TurnTaker {
   private recentFrames: { end: number; p: number }[] = [];
 
   private current: TurnRecord | undefined;
-  private readonly turns = new Map<string, TurnRecord>();
+  private readonly turns = new TurnRecords();
   private speakingUntil = 0;
   private lastState: TakerState = "listening";
 
@@ -182,6 +167,25 @@ export class TurnTaker {
     this.window.keep();
     this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
+  }
+
+  goOn(turnId: string): boolean {
+    if (this.disposed || this.inSpeech || (this.isPending() && this.current?.replying !== true)) return false;
+    this.current = this.turns.add(withoutSpeech(turnId, this.now()));
+    this.emitState();
+    return true;
+  }
+
+  stillWorking(turnId: string): void {
+    const rec = this.turns.get(turnId);
+    if (!rec || rec.done) return;
+    rec.endedAt = this.now();
+    rec.replying = false;
+    this.emitState();
+  }
+
+  knows(turnId: string): boolean {
+    return this.turns.has(turnId);
   }
 
   beginReply(turnId: string): boolean {
@@ -426,13 +430,8 @@ export class TurnTaker {
       forced,
       parts,
     };
-    this.turns.set(rec.id, rec);
     this.window.ended(rec.id, rec.endedAt, forced);
-    if (this.turns.size > MAX_TURN_RECORDS) {
-      const oldest = this.turns.keys().next().value;
-      if (oldest !== undefined) this.turns.delete(oldest);
-    }
-    this.current = rec;
+    this.current = this.turns.add(rec);
     this.dropCarry();
     this.clearSpeech();
     this.track(

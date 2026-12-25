@@ -319,7 +319,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
-      const input = inbound.trigger === "user" ? await hooks?.input?.() : undefined;
+      const input = inbound.trigger === "user" || goesOn ? await hooks?.input?.() : undefined;
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
       const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" || goesOn ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");

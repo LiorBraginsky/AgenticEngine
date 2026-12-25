@@ -27,7 +27,7 @@ export function buildOverlay(): Promise<string> {
   built ??= (async () => {
     const out = mkdtempSync(join(tmpdir(), "e2e-overlay-"));
     builtDir = out;
-    const proc = Bun.spawn(["bun", "x", "vite", "build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
+    const proc = Bun.spawn(["bun", "x", "vite", "build", "--outDir", out, "--emptyOutDir", "--bypass-lock", "--logLevel", "error"], {
       cwd: OVERLAY_DIR, stdout: "pipe", stderr: "pipe",
     });
     const code = await proc.exited;

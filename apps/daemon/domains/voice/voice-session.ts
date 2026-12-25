@@ -27,6 +27,7 @@ export const MAX_MIC_FRAME_BYTES = 64 * 1024;
 const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
 export const BRIDGE_SPEECH_PREFIX = "cc-";
+const GO_ON_PREFIX = "go-on-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
 
 type Phase = "off" | "loading" | "active" | "error";
@@ -355,9 +356,29 @@ export class VoiceSession {
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
 
+  goOn(clientSessionId: string): boolean {
+    const turnId = GO_ON_PREFIX + clientSessionId;
+    if (!this.canSpeak || !this.deps.replies || this.taker?.goOn(turnId) !== true) return false;
+    this.linkReply(turnId, clientSessionId);
+    this.deps.send({ type: "activity", turn_id: turnId, label: activityLabel([]) });
+    return true;
+  }
+
+  wentOn(clientSessionId: string, text: string): boolean {
+    const turnId = GO_ON_PREFIX + clientSessionId;
+    if (!this.canSpeak || this.taker?.knows(turnId) !== true) return false;
+    if (text !== "" || this.speech?.turnId === turnId) this.speakFinal(turnId, text);
+    else {
+      if (this.link?.turnId === turnId) this.unlink();
+      this.taker.endReply(turnId);
+    }
+    return true;
+  }
+
   private onReplyText(link: ReplyLink, ev: ReplyTextEvent): void {
     if (link.dead || this.link !== link) return;
-    if (ev.type === "round_end" && ev.toolUse && ev.tools && ev.tools.length > 0 && this.speech?.turnId !== link.turnId) {
+    const goesOn = link.turnId.startsWith(GO_ON_PREFIX);
+    if (ev.type === "round_end" && ev.toolUse && ev.tools && ev.tools.length > 0 && (goesOn || this.speech?.turnId !== link.turnId)) {
       this.deps.send({ type: "activity", turn_id: link.turnId, label: activityLabel(ev.tools) });
     }
     let sentences: string[] = [];
@@ -368,13 +389,15 @@ export class VoiceSession {
       this.unlink();
       return;
     }
-    if (sentences.length === 0) return;
-    const job = this.speech?.turnId === link.turnId ? this.speech : this.startJob(link.turnId);
-    if (!job) {
-      this.unlink();
-      return;
+    if (sentences.length > 0) {
+      const job = this.speech?.turnId === link.turnId ? this.speech : this.startJob(link.turnId);
+      if (!job) {
+        this.unlink();
+        return;
+      }
+      this.enqueue(job, sentences);
     }
-    this.enqueue(job, sentences);
+    if (goesOn && ev.type === "round_end" && ev.toolUse) this.taker?.stillWorking(link.turnId);
   }
 
   private unlink(): void {

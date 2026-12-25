@@ -15,9 +15,14 @@ export const OUTBOX_MAX = 20;
 export const IGNORES_TO_SILENCE = 2;
 export const MAX_TEXT = 200;
 
+const TASK_WORDS_MAX = 400;
+
+const plain = (text: string): string => speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " "));
+const cutTo = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).toWellFormed().trimEnd()}…`);
+const clean = (text: string): string => cutTo(plain(text), TASK_WORDS_MAX);
+
 export function oneSentence(text: string): string {
-  const first = splitSentences(speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " ")))[0] ?? "";
-  return first.length <= MAX_TEXT ? first : `${first.slice(0, MAX_TEXT - 1).trimEnd()}…`;
+  return cutTo(splitSentences(plain(text))[0] ?? "", MAX_TEXT);
 }
 
 export type ItemState = "card" | "waiting_cue" | "speaking_soon" | "spoken";
@@ -134,7 +139,7 @@ export class Proactivity implements ProactivityPort {
     const parsed = ProactiveOfferSchema.safeParse(raw);
     if (!parsed.success) return { delivered: "dropped", reason: "bad_offer" };
     const o = parsed.data;
-    const text = oneSentence(o.text);
+    const text = o.trigger.kind === "task" ? clean(o.text) : oneSentence(o.text);
     if (text.length === 0) return { delivered: "dropped", reason: "empty_text" };
     const muteKey = `${o.trigger.kind}:${o.trigger.muteKey ?? o.trigger.id}`;
     const decision = decide(await this.input(muteKey));

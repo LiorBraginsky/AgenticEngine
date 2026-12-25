@@ -30,7 +30,8 @@ afterAll(async () => {
 interface Page {
   __e2eDeliver(e: string, p: unknown): void;
   __e2eMic: { play(b: string, r: number): Promise<void> };
-  __levels: { state: string; level: number }[];
+  __levels: { state: string; level: number; at: number }[];
+  performance: { now(): number };
   document: { querySelector(s: string): { dataset: Record<string, string>; style: { getPropertyValue(n: string): string } } };
   requestAnimationFrame(cb: () => void): void;
 }
@@ -66,7 +67,7 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
       const look = (): void => {
         if (page.__levels !== seen) return;
         const el = page.document.querySelector("#companion .presence");
-        seen.push({ state: el.dataset["state"] ?? "", level: Number(el.style.getPropertyValue("--p-level")) });
+        seen.push({ state: el.dataset["state"] ?? "", level: Number(el.style.getPropertyValue("--p-level")), at: page.performance.now() });
         page.requestAnimationFrame(look);
       };
       look();
@@ -74,12 +75,22 @@ test("the orb moves with the voice in the mic: more for a louder one, and rests 
     const clip = pcmToBase64(toneBurst(16_000, 900, 1_400, amp));
     await main.evaluate(([b64]) => (globalThis as unknown as Page).__e2eMic.play(b64!, 16_000), [clip] as const);
     await resting();
-    return main.evaluate(() => (globalThis as unknown as Page).__levels);
+    return main.evaluate(() => {
+      const page = globalThis as unknown as Page;
+      return [...page.__levels, { state: "", level: 0, at: page.performance.now() }];
+    });
   };
   const peak = (seen: Page["__levels"]): number => Math.max(...seen.filter((s) => s.state === "listening").map((s) => s.level));
 
-  const quiet = peak(await speak(1_500));
-  const loud = peak(await speak(9_000));
+  const drawnAllAlong = (seen: Page["__levels"]): boolean => seen.every((s, i) => i === 0 || s.at - seen[i - 1]!.at < 200);
+  const drawnPeak = async (amp: number): Promise<number> => {
+    let seen = await speak(amp);
+    for (let again = 0; again < 3 && !drawnAllAlong(seen); again++) seen = await speak(amp);
+    return peak(seen);
+  };
+
+  const quiet = await drawnPeak(1_500);
+  const loud = await drawnPeak(9_000);
   expect(quiet).toBeGreaterThan(0.2);
   expect(loud).toBeGreaterThan(quiet + 0.2);
 }, T);

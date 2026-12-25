@@ -1,5 +1,6 @@
 import { test, expect, afterEach } from "bun:test";
 import { createSettingsController, SAVE_DELAY_TYPING_MS, TOAST_MS, type Timers } from "./controller.js";
+import { RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { revisioned, sampleView } from "./fixtures.test-util.js";
 import { REPLY_LANGUAGE_NOTE } from "./voice/answers.js";
 import { DOWNLOADS_NOTE } from "./voice/manual.js";
@@ -589,4 +590,22 @@ test("a choice made on segments is saved, and the picked segment keeps the keybo
   expect(after === before).toBe(false);
   expect(after.checked).toBe(true);
   expect(document.activeElement === after).toBe(true);
+});
+
+test("a shortcut being recorded survives a save that finishes meanwhile; what the save has to say shows after it", async () => {
+  const s = setup();
+  await s.c.load();
+  q<HTMLButtonElement>(s.root, "[data-hotkey=voice]").click();
+  s.c.setHotkeyNotes({ palette: "Taken." });
+  expect(q(s.root, "[data-hotkey=voice]").textContent).toBe(RECORDING_TEXT);
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: "KeyJ", altKey: true }));
+  expect(s.c.draft()?.hotkeys?.voice).toBe("Alt+J");
+  expect(q(s.root, "[data-hotkey=voice]").textContent).toBe("⌥J");
+  expect(q(s.root, "[data-hotkey-problem=palette]").textContent).toBe("Taken.");
+
+  q<HTMLButtonElement>(s.root, "[data-hotkey=voice]").click();
+  s.c.setHotkeyNotes({});
+  document.body.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape", code: "Escape" }));
+  await Promise.resolve();
+  expect(q(s.root, "[data-hotkey-problem=palette]").textContent).toBe("");
 });

@@ -47,6 +47,10 @@ export interface AppearancePref {
   color: ColorPref;
 }
 
+const GRAY_BELOW = 0.06;
+export const isGray = (dot: ColorDot): boolean => dot.s < GRAY_BELOW;
+export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
+
 const graphiteDot = (): ColorDot => ({ h: 255, s: 0 });
 const graphiteFill = (): WindowFill => ({ dots: [graphiteDot()], intensity: 0.8, grain: 0.2 });
 

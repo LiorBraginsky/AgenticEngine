@@ -9,5 +9,6 @@ import type { SettingsPage } from "./page.js";
 import { tasks } from "./tasks.js";
 import { usage } from "./usage.js";
 import { voice } from "./voice.js";
+import { voiceModels } from "./voice-models.js";
 
-export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, models, connectors, memory, tasks, usage, advanced };
+export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, models, connectors, memory, tasks, usage, advanced, "voice-models": voiceModels };

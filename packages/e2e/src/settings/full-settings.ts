@@ -123,8 +123,12 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
       return route.request().method() === "GET" ? route.fulfill({ json: answers[pathname] }) : route.fallback();
     });
     await e.context.route((u) => u.pathname === "/settings", async (route) => {
-      const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings` });
-      return route.fulfill({ response: res, ...(res.ok() ? { json: withKeys((await res.json()) as SettingsView, names) } : {}) });
+      try {
+        const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings` });
+        return await route.fulfill({ response: res, ...(res.ok() ? { json: withKeys((await res.json()) as SettingsView, names) } : {}) });
+      } catch (err) {
+        if (!/disposed|closed/.test(String(err))) throw err;
+      }
     });
     return e;
   } catch (err) {

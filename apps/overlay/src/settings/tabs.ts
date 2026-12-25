@@ -76,17 +76,19 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   return { current: () => page, select, footer };
 }
 
-export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId) => void): (id: PageId) => void {
+export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: PageId) => void): (id: PageId) => void {
   let up: TabId | undefined;
+  let at: PageId = "general";
   const upLabel = document.createElement("span");
   back.append(icon("back", 14), upLabel);
   back.addEventListener("click", () => {
-    if (up !== undefined) open(up);
+    if (up !== undefined) open(up, at);
   });
   return (id) => {
     const { label, inside } = pageInfo(id);
     title.textContent = label;
     up = inside;
+    at = id;
     back.hidden = inside === undefined;
     upLabel.textContent = inside === undefined ? "" : pageInfo(inside).label;
     if (inside !== undefined) back.focus();

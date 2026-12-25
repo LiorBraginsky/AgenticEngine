@@ -65,7 +65,8 @@ main[data-tab="connectors"] [data-tab]:not([data-tab="connectors"]),
 main[data-tab="memory"] [data-tab]:not([data-tab="memory"]),
 main[data-tab="tasks"] [data-tab]:not([data-tab="tasks"]),
 main[data-tab="usage"] [data-tab]:not([data-tab="usage"]),
-main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]) { display: none !important; }
+main[data-tab="advanced"] [data-tab]:not([data-tab="advanced"]),
+main[data-tab="voice-models"] [data-tab]:not([data-tab="voice-models"]) { display: none !important; }
 
 .card { background: none; border: 0; padding: 0; margin: 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: var(--ds-ctl-h); padding-bottom: 4px; }

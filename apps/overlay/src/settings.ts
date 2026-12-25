@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const reveal = createRevealer(mainEl, title);
   const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
   const back = byId<HTMLButtonElement>("settings-back");
-  const showTitle = mountTitle(title, back, (id) => { tabs.select(id); reveal("advanced"); });
+  const showTitle = mountTitle(title, back, (id, from) => { tabs.select(id); reveal(from === "voice-models" ? from : "advanced"); });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     onChange: (id) => {
       finder.close();
       showTitle(id);
+      for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.();
     },
   });

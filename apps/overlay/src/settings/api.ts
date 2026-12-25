@@ -165,6 +165,10 @@ export async function removeVoiceModel(deps: SettingsApiDeps, model: string): Pr
   return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-remove", { body: { model } }, timeoutOf(deps))));
 }
 
+export async function stopVoiceModel(deps: SettingsApiDeps, model: string): Promise<VoiceModelsResult> {
+  return toVoiceModels(reached(await clientOf(deps).send("settings.voice-models-stop", { body: { model } }, timeoutOf(deps))));
+}
+
 export type EngineModelsResult =
   | { kind: "ok"; view: EngineModelsView }
   | { kind: "unauthorized" }

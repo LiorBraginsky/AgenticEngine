@@ -48,5 +48,7 @@ export function tauriShim(label: string): string {
 }
 
 export const UNPAINTED_ORB = `(() => {
-  for (const draw of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) WebGL2RenderingContext.prototype[draw] = () => {};
+  for (const gl of [WebGLRenderingContext, WebGL2RenderingContext]) {
+    for (const draw of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) if (draw in gl.prototype) gl.prototype[draw] = () => {};
+  }
 })();`;

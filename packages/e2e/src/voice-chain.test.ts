@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { ChainRecorder, missingStep } from "./chain.js";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
-import { UNPAINTED_ORB } from "./tauri-shim.js";
 
 const T = 90_000;
 const FAKE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -42,7 +41,7 @@ test("a spoken turn runs the whole chain in order: pill, mic, STT, brain, speech
   engine = await Engine.start({
     llmProvider: "llm",
     onFrame: rec.tap,
-    initScripts: [micShim(), UNPAINTED_ORB],
+    initScripts: [micShim()],
     env: {
       AGENTIC_VOICE: "1",
       AGENTIC_VOICE_PREWARM: "0",

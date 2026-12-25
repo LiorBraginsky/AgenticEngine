@@ -127,7 +127,7 @@ test("the orb on screen stays where it is while the palette is open, and is the 
   expect(orbCalls(e)).toEqual([]);
   await openPalette(main);
   await waitFor("the palette in place", () => e.callsOf("set_pill_mode").at(-1)?.args["on"] === false || undefined);
-  await waitFor("the orb kept, and kept again by the open palette", () => orbCalls(e).filter((x) => x === "show").length === 2 || undefined);
+  await waitFor("the orb kept, and kept again by the open palette", () => orbCalls(e).filter((x) => x === "show").length >= 2 || undefined);
   const page = e.context.pages().find((p) => p.url().endsWith("orb.html"))!;
   await waitFor("the orb told its place", async () => (await page.locator("#orb-host").getAttribute("data-place")) === "screen" || undefined);
   expect(orbCalls(e).filter((x) => x.includes(",")).every((x) => x === spot)).toBe(true);

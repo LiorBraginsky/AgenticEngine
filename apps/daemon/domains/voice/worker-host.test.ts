@@ -49,6 +49,7 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded(cfg);
     expect(await w.stt(pcm, "uk")).toEqual({ text: "whisper-large-v3-turbo heard 160 samples", lang: "en" });
     expect(await w.stt(pcm, "uk", { caption: true })).toEqual({ text: "fake transcript 160 samples", lang: "en" });
+    expect(await w.stt(pcm, "uk", { caption: true, lang: "uk" })).toEqual({ text: "fake transcript 160 samples", lang: "uk" });
 
     await w.ensureLoaded({ ...CFG, listen: { uk: "whisper-large-v3-turbo" } });
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");

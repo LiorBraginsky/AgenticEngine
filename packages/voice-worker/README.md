@@ -49,7 +49,7 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
-| `stt {pcm, prior}` | `{id, text, lang}` |
+| `stt {pcm, prior, lang?}` | `{id, text, lang}`; `lang` is given only for a live caption |
 | `tts {text, lang, speed, voice_of?}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same. `voice_of` names the language whose voice says the text, if that voice knows `lang` |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |

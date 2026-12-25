@@ -175,6 +175,13 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
         self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
 
+    def test_stt_in_a_named_language(self) -> None:
+        ask = {"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "en"}
+        self.w.send({**ask, "lang": "uk"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "uk"})
+        self.w.send({**ask, "lang": "xx"})
+        self.assertIn("lang must be", self.w.next()["error"])
+
     def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
         ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
         self.w.send({**ask, "id": "early"})

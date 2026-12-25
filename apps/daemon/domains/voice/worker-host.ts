@@ -51,7 +51,7 @@ export interface VoiceWorker {
   vad(pcm: Int16Array): Promise<number[]>;
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
-  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean }): Promise<Heard>;
+  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
@@ -295,13 +295,13 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return r.prob;
   }
 
-  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean } = {}): Promise<Heard> {
+  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
-    const hear = async (body: { prior: string; model?: string }): Promise<Heard> => {
+    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang }): Promise<Heard> => {
       const r = await this.simple("stt", { pcm: audio, ...body });
       return { text: r.text ?? "", lang: r.lang ?? "" };
     };
-    const first = await hear({ prior });
+    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);

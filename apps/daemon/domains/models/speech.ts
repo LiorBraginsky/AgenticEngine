@@ -18,7 +18,8 @@ export interface CustomSpeech {
   speakModel?: string | undefined;
 }
 
-export type ConnectFn = (url: string, headers: Record<string, string>) => WebSocket;
+const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => Bun.WebSocket;
+export type ConnectFn = (url: string, headers: Record<string, string>) => Bun.WebSocket;
 
 export interface SpeechCall {
   fetch: FetchFn;
@@ -91,7 +92,7 @@ export class SpeechServices {
   constructor(private readonly opts: SpeechServicesOptions) {
     this.adapters = opts.adapters;
     this.fetch = opts.fetch ?? ((u, i) => fetch(u, i));
-    this.connect = opts.connect ?? ((url, headers) => new WebSocket(url, { headers }));
+    this.connect = opts.connect ?? ((url, headers) => new HeaderSocket(url, { headers }));
   }
 
   hearing(id: string, choice: { model?: string | undefined }, at: SpeechConnection): CloudHearing | undefined {

@@ -62,7 +62,7 @@ export class VoiceSession {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
     this.playback = new PlaybackTick(this.now);
-    this.bridge = new BridgeTalk(deps);
+    this.bridge = new BridgeTalk(deps, "Claude Code could not be reached.");
     this.silence = new SilenceTimer({
       now: this.now,
       activity: () => this.activity(),

@@ -166,6 +166,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           "It can read, change and delete anything there and run commands. Engine keeps no copy.",
+          ...(always ? [`“Always allow” lets every later task do the same in ${baseName(ask.path)}, without asking.`] : []),
           ...(mode === "manual" ? ["In Manual, each change and command still asks."] : []),
           ...(ask.cloud ? [OTHERS_SEE] : []),
         ],

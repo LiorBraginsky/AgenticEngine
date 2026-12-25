@@ -75,6 +75,7 @@ describe("card words", () => {
     expect(words(ask).title).toBe("Let this task work in Documents?");
     expect(words(ask).notes).toEqual(["It can read, change and delete anything there and run commands. Engine keeps no copy."]);
     expect(words(ask, ["deny"], "manual").notes).toContain("In Manual, each change and command still asks.");
+    expect(words(ask, ["deny", "always", "task"]).notes).toContain("“Always allow” lets every later task do the same in Documents, without asking.");
     expect(labels(ask, ["deny", "always", "task"])).toEqual(["Deny", "Always allow", "Allow for this task"]);
   });
 

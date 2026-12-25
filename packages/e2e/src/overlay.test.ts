@@ -171,7 +171,7 @@ describe("onboarding: languages and their voice models", () => {
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
     await widget.locator('.ob-vrow[data-row="stt"] .ob-change').click();
-    await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="parakeet-tdt-0.6b-v3"]').click();
+    await widget.locator('.ob-menu[data-pick="stt"] .ob-menuitem[data-model="engine-parakeet"]').click();
     await e.shot(widget, "onboarding-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("Who should do my thinking?").waitFor();
@@ -185,7 +185,7 @@ describe("onboarding: languages and their voice models", () => {
     await widget.getByText("How should I look?").waitFor();
     const voice = await waitFor("the chosen models saved by main", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
-      return v?.stt === "parakeet-tdt-0.6b-v3" ? v : undefined;
+      return v?.stt === "engine-parakeet" ? v : undefined;
     });
     expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");

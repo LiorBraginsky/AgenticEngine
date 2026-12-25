@@ -81,7 +81,7 @@ test("every control on every Settings page has a name tied to it", async () => {
     if (id === "connectors") await s.locator(".cx-enable").waitFor();
     await check(id);
     if (id !== "models") continue;
-    await s.getByRole("button", { name: "Connect another service" }).click();
+    await s.getByRole("button", { name: "Connect a service" }).click();
     await s.locator('[data-choice="custom"]').click();
     await s.locator('input[name="custom-tools"]').waitFor();
     await check("models, another server");
@@ -122,7 +122,7 @@ test("every control in Settings belongs to a setting the search knows, and every
   await show(s, "connectors");
   await s.getByRole("button", { name: "+ Add connector" }).click();
   await show(s, "models");
-  await s.getByRole("button", { name: "Connect another service" }).click();
+  await s.getByRole("button", { name: "Connect a service" }).click();
   await s.locator('[data-choice="custom"]').click();
   await s.locator('input[name="custom-tools"]').waitFor();
   await s.getByRole("button", { name: "Add a model" }).click();

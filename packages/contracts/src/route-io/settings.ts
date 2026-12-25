@@ -121,6 +121,7 @@ export interface EngineModelsView {
   server: string;
   models: EngineModelEntry[];
   states: Record<string, EngineModelState>;
+  usedBytes?: number;
 }
 
 export interface ProviderEntry {
@@ -280,6 +281,7 @@ export const EngineModelsReply = z.looseObject({
   server: z.string(),
   models: z.array(z.unknown()),
   states: z.looseObject({}),
+  usedBytes: z.number().optional(),
 });
 
 export interface ModelCatalogAddRequest {

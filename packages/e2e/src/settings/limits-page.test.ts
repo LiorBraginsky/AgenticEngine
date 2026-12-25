@@ -69,7 +69,7 @@ test("Go on this month on the card is saved, and the Limits page stops saying th
   const s = await e.open("settings", "settings.html");
   await s.locator('#settings-sidebar .ds-side-item[data-id="limits"]').click();
   await s.getByText("Tasks wait.").waitFor();
-  const widget = await cardOf(e, { kind: "open_limits", ask: { limit: "task", month, usd: 1 } });
+  const widget = await cardOf(e, { kind: "open_limits", ask: { month, usd: { task: 1 } } });
   await e.shot(widget, "limit-card-asks");
   await widget.locator(".proactive-card").getByRole("button", { name: "Go on this month" }).click();
   await waitFor("the yes on disk", () => saved(e).limits?.goOn?.usd.task === 1 || undefined);

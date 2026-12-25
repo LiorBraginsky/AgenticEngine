@@ -134,7 +134,7 @@ test("the news about a reached limit leads to the Limits page", async () => {
 });
 
 test("a limit that holds work asks: go on this month, or open Limits", async () => {
-  const ask = { limit: "task", month: "2026-12", usd: 10 } as const;
+  const ask = { month: "2026-12", usd: { total: 20, task: 10 } };
   const news = item({ trigger: { kind: "limit", label: "Tasks this month" }, action: { kind: "open_limits", ask } });
   const yes = harness();
   renderProactiveCard(yes.host, news, yes.h);

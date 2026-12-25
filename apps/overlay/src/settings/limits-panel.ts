@@ -1,4 +1,4 @@
-import { DEFAULT_LIMIT_ACTION, DEFAULT_SILENCE_MINUTES, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, withMark } from "@agentic/contracts";
+import { DEFAULT_LIMIT_ACTION, DEFAULT_SILENCE_MINUTES, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, withMark } from "@agentic/contracts";
 import { button, el, segments, type Segment } from "../ui/ds.js";
 import { loadUsage, type SettingsApiDeps } from "./api.js";
 import { block, row, select, setting } from "./dom.js";
@@ -17,7 +17,6 @@ const ACTIONS: readonly Segment<LimitAction>[] = [
   { value: "ask", label: "Ask me" },
   { value: "pause", label: "Pause it" },
 ];
-const HELD: Readonly<Record<LimitKey, string>> = { total: "Tasks and memory wait.", task: "Tasks wait.", conversation: "", memory: "Memory waits." };
 
 const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
 
@@ -33,7 +32,7 @@ interface LimitPart {
   bar: HTMLElement;
   spent: HTMLElement;
   held: HTMLElement;
-  show(usd: number | undefined, limits: MonthLimits, month: string): void;
+  show(usd: number | undefined, limits: MonthLimits, month: string, paid: readonly HeldGroup[]): void;
 }
 
 function limitPart(key: LimitKey, edit: LimitsPanelDeps["edit"]): LimitPart {
@@ -51,15 +50,16 @@ function limitPart(key: LimitKey, edit: LimitsPanelDeps["edit"]): LimitPart {
   const goOn = button("Go on this month", { onClick: () => {
     const { month, limit } = mark ?? {};
     if (month === undefined || limit === undefined) return;
-    edit((d) => { if (d.limits) d.limits.goOn = withMark(d.limits.goOn, month, key, limit); });
+    edit((d) => { if (d.limits) d.limits.goOn = withMark(d.limits.goOn, { month, usd: { [key]: limit } }); });
   } });
-  const held = el("div", "lm-held", [el("span", undefined, [HELD[key]]), goOn]);
+  const waits = el("span");
+  const held = el("div", "lm-held", [waits, goOn]);
   return {
     held,
     pick,
     bar,
     spent,
-    show(usd, limits, month) {
+    show(usd, limits, month, paid) {
       const limit = limits.usd[key];
       const others = LIMIT_KEYS.some((k) => limits.usd[k] !== undefined);
       const value = limit === undefined ? "" : String(limit);
@@ -76,7 +76,10 @@ function limitPart(key: LimitKey, edit: LimitsPanelDeps["edit"]): LimitPart {
       bar.hidden = key === "total" && (limit === undefined || usd === undefined);
       spent.textContent = usd === undefined ? "" : spentText(usd, limit, others ? ", no limit of its own" : "");
       mark = limit === undefined ? undefined : { month, limit };
-      held.hidden = limit === undefined || usd === undefined || usd < limit || !holdsWork(limits, month, key, limit);
+      const groups = heldBy(key, paid);
+      const text = heldText(groups);
+      waits.textContent = `${text[0]!.toUpperCase()}${text.slice(1)}.`;
+      held.hidden = groups.length === 0 || limit === undefined || usd === undefined || usd < limit || !holdsWork(limits, month, key, limit);
       goOn.hidden = (limits.reached ?? DEFAULT_LIMIT_ACTION) !== "ask";
     },
   };
@@ -90,6 +93,7 @@ export interface LimitsPanelDeps {
 
 export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new Date() }: LimitsPanelDeps): { show(draft: EngineSettings): void; refresh(): Promise<void> } {
   let spend: Spend | string | undefined;
+  let paid: readonly HeldGroup[] = HELD_GROUPS;
   let asked = 0;
   let limits: MonthLimits = { usd: {} };
 
@@ -117,7 +121,7 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
     const known = typeof spend === "object" ? spend : undefined;
     when.textContent = known ? monthText(now()) : "";
     total.textContent = known ? spentText(known.usd.total, limits.usd.total, "") : typeof spend === "string" ? spend : "Counting…";
-    for (const key of LIMIT_KEYS) parts[key].show(known?.usd[key], limits, monthName(now()));
+    for (const key of LIMIT_KEYS) parts[key].show(known?.usd[key], limits, monthName(now()), paid);
     const missing = known?.unknownCalls ?? 0;
     unknown.textContent = missing === 0 ? "" : ` ${calls(missing)} this month ${missing === 1 ? "has" : "have"} no known price and ${missing === 1 ? "is" : "are"} not counted.`;
   }
@@ -134,6 +138,7 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
       const mine = ++asked;
       const usage = await loadUsage(api, monthStart(now()));
       if (mine !== asked) return;
+      paid = (usage.kind === "ok" ? usage.usage.paid : undefined) ?? HELD_GROUPS;
       spend = usage.kind === "ok" ? spendOf(usage.usage.rows) : usage.kind === "off" ? "Engine can't count money right now." : "The engine is not reachable.";
       paint();
     },

@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -94,6 +94,7 @@ export function startDaemon(
   const ritualsNow = opts.ritualsNow ?? Date.now;
   const speakFirstRef: { port?: ProactivityPort } = {};
   const proactivity = (): ProactivityPort => opts.proactivity ?? speakFirstRef.port ?? NO_PROACTIVITY;
+  const brainRef = (): ModelRef => opts.brainModel?.ref ?? roleTarget("brain", env).ref;
   const prepWorker = new PrepWorker({
     store: ritualStore,
     model: () => {
@@ -104,7 +105,7 @@ export function startDaemon(
         return undefined;
       }
     },
-    permission: () => (tasksWait(opts.brainModel?.ref ?? roleTarget("brain", env).ref) ? "never" : settingsStore.get().proactivity.prepare),
+    permission: () => (tasksWait(brainRef()) ? "never" : settingsStore.get().proactivity.prepare),
     proactivity,
     now: ritualsNow,
   });
@@ -238,7 +239,10 @@ export function startDaemon(
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => ledger.usage(from),
+    usage: (from: number) => {
+      const usage = ledger.usage(from);
+      return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
+    },
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
     retryVoice: (model: string) => {
@@ -299,10 +303,16 @@ export function startDaemon(
   const tasksWait = (ref: ModelRef): boolean => paid(ref) && limits.waits("task");
   const summaryModel = (): ModelClient => opts.dayRecords?.model?.() ?? createSummaryModel(env);
   const memoryWaits = (): boolean => limits.waits("memory") && paid(summaryModel().ref);
+  const groupPaid = (group: HeldGroup): boolean => {
+    if (group === "task") return [brainRef(), ...(tasks?.workingModels() ?? [])].some(paid);
+    const { facts, summaries } = settingsStore.get().memory;
+    return (facts === "on" || summaries === "on") && paid(summaryModel().ref);
+  };
   const limits = new MonthLimitsWatch({
     settings: settingsStore,
     usage: (from) => ledger.usage(from),
-    tell: ({ key, label, text, action }) => background(proactivity().offer({ trigger: { kind: "limit", id: key, label }, text, action }), "limits"),
+    paid: groupPaid,
+    tell: async ({ id, label, text, action }) => (await proactivity().offer({ trigger: { kind: "limit", id, label }, text, action })).delivered !== "dropped",
     free: (group) => {
       if (group === "task") return kickPrep();
       const monthAgo = new Date();
@@ -321,7 +331,6 @@ export function startDaemon(
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
   });
-  const unsubscribeLimits = settingsStore.subscribe(() => limits.check());
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
     if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
@@ -344,6 +353,7 @@ export function startDaemon(
     tasks?.settingsChanged();
     if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
+  const unsubscribeLimits = settingsStore.subscribe(() => limits.check());
   const pendingDismisses = new Set<Promise<unknown>>();
   const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
     trackPending(pendingDismisses, hook.consolidate([threadId])),

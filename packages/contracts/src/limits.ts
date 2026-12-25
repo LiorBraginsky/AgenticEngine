@@ -37,6 +37,16 @@ export const LIMIT_ACTIONS = ["tell", "ask", "pause"] as const;
 export type LimitAction = (typeof LIMIT_ACTIONS)[number];
 export const DEFAULT_LIMIT_ACTION = "ask" satisfies LimitAction;
 
+export const HELD_GROUPS = ["task", "memory"] as const;
+export type HeldGroup = (typeof HELD_GROUPS)[number];
+
+export const heldBy = (key: LimitKey, paid: readonly HeldGroup[]): HeldGroup[] => paid.filter((group) => key === group || key === "total");
+
+export function heldText(groups: readonly HeldGroup[]): string {
+  if (groups.length > 1) return "tasks and memory wait";
+  return groups[0] === "task" ? "tasks wait" : "memory waits";
+}
+
 export interface MonthMark {
   month: string;
   usd: LimitAmounts;
@@ -57,8 +67,12 @@ export function marked(mark: MonthMark | undefined, month: string, key: LimitKey
   return mark?.month === month && (mark.usd[key] ?? 0) >= limit;
 }
 
-export function withMark(mark: MonthMark | undefined, month: string, key: LimitKey, limit: number): MonthMark {
-  return { month, usd: { ...(mark?.month === month ? mark.usd : {}), [key]: limit } };
+export function withMark(mark: MonthMark | undefined, { month, usd }: MonthMark): MonthMark {
+  return { month, usd: { ...(mark?.month === month ? mark.usd : {}), ...usd } };
+}
+
+export function answered(mark: MonthMark | undefined, month: string, key: LimitKey, limit: number): boolean {
+  return mark?.month === month && mark.usd[key] === limit;
 }
 
 export function reachedLimits(limits: MonthLimits | undefined, spent: Spend["usd"]): { key: LimitKey; limit: number }[] {
@@ -71,5 +85,5 @@ export function reachedLimits(limits: MonthLimits | undefined, spent: Spend["usd
 export function holdsWork(limits: MonthLimits | undefined, month: string, key: LimitKey, limit: number): boolean {
   const action = limits?.reached ?? DEFAULT_LIMIT_ACTION;
   if (action === "tell" || key === "conversation") return false;
-  return action === "pause" || !marked(limits?.goOn, month, key, limit);
+  return action === "pause" || !answered(limits?.goOn, month, key, limit);
 }

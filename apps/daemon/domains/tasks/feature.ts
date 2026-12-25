@@ -1,7 +1,7 @@
 import type { TaskMode } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import type { TaskConnectors } from "../connectors/index.js";
-import type { ModelClient, ToolSupport } from "../models/index.js";
+import type { ModelClient, ModelRef, ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import { type EngineToolPort, renderRules } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
@@ -59,6 +59,7 @@ export interface Tasks {
   routes: HttpSurfaceBinding<"tasks">;
   conversationTurn: () => () => void;
   settingsChanged: () => void;
+  workingModels: () => ModelRef[];
   connectorRemoved: (id: string) => void;
   ended: (fromMs: number, toMs: number) => EndedTask[];
   modeChanged: () => void;
@@ -67,6 +68,7 @@ export interface Tasks {
 }
 
 const CONNECTOR_SHARE = 4;
+const WORKING_MAX = 100;
 
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
@@ -187,6 +189,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       runner.planChanged();
       runner.limitChanged();
     },
+    workingModels: () => [...new Set(store.tasks(["working"], WORKING_MAX).map((t) => t.modelRef))].flatMap((ref) => deps.model(ref)?.ref ?? []),
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },

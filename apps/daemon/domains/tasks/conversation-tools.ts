@@ -75,6 +75,8 @@ const STATE_WORDS: Record<TaskStatus, string> = {
   stopped: "stopped",
 };
 
+const OVER_LIMIT = "waiting: this month's spending limit is reached; it goes on when the user raises the limit or allows it in Settings, Limits";
+
 const FAILURE_WORDS: Record<TaskFailure, string> = {
   key: "the AI connection did not accept its key or sign-in",
   credit: "the AI account needs credit",
@@ -136,7 +138,7 @@ export class ConversationTools implements EngineToolPort {
   }
 
   promptSection(_threadId: string | undefined, tools: boolean): string {
-    const line = (t: Task): string => `- [${shortId(t)}] ${JSON.stringify(t.title)}: ${STATE_WORDS[t.status]}`;
+    const line = (t: Task): string => `- [${shortId(t)}] ${JSON.stringify(t.title)}: ${this.stateOf(t)}`;
     const open = this.deps.store.tasks(["working", "waiting"], IN_PROMPT_MAX).sort((a, b) => a.createdAt - b.createdAt);
     const since = this.deps.now() - ENDED_IN_PROMPT_MS;
     const ended = this.deps.store.tasks(["done", "failed"], ENDED_IN_PROMPT_MAX).filter((t) => (t.endedAt ?? 0) >= since);
@@ -161,7 +163,7 @@ export class ConversationTools implements EngineToolPort {
       urls: addressesIn(turn.said ?? ""),
       outsideText: afterOutsideText(turn),
     });
-    return reply({ ok: task.status !== "stopped", task: shortId(task), state: STATE_WORDS[task.status], ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");
+    return reply({ ok: task.status !== "stopped", task: shortId(task), state: this.stateOf(task), ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");
   }
 
   private message(input: unknown, turn: EngineToolTurn): EngineToolResult {
@@ -184,14 +186,14 @@ export class ConversationTools implements EngineToolPort {
     const [task] = matches;
     if (task === undefined) return this.unknown();
     if (matches.length > 1 && OPEN.includes(task.status)) return this.several(matches);
-    return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }, "Stopped a task") : fail(`This task is not running: ${STATE_WORDS[task.status]}.`);
+    return this.deps.runner.stop(task.id) ? reply({ ok: true, task: shortId(task) }, "Stopped a task") : fail(`This task is not running: ${this.stateOf(task)}.`);
   }
 
   private read(input: unknown): EngineToolResult {
     const asked = TaskInput.safeParse(input);
     const task = asked.success ? this.find(asked.data.task)[0] : undefined;
     if (task === undefined) return this.unknown();
-    const { title, status, reason, result } = task;
+    const { title, reason, result } = task;
     const cut = result !== null && result.length > RESULT_CHARS_MAX;
     return {
       untrusted: true,
@@ -199,12 +201,16 @@ export class ConversationTools implements EngineToolPort {
         ok: true,
         task: shortId(task),
         title,
-        state: STATE_WORDS[status],
+        state: this.stateOf(task),
         ...(reason === null ? {} : { why: FAILURE_WORDS[reason] }),
         ...(result === null ? {} : { result: cut ? result.slice(0, RESULT_CHARS_MAX).toWellFormed() : result }),
         ...(cut ? { note: "Only the beginning; the whole result is in the Tasks window." } : {}),
       }, "Looked at a task"),
     };
+  }
+
+  private stateOf(task: Task): string {
+    return this.deps.runner.waitsForLimit(task) ? OVER_LIMIT : STATE_WORDS[task.status];
   }
 
   private toChange(name: string): Task[] {
@@ -224,12 +230,12 @@ export class ConversationTools implements EngineToolPort {
   }
 
   private several(matches: readonly Task[]): EngineToolResult {
-    const tasks = matches.slice(0, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: STATE_WORDS[t.status], started: new Date(t.createdAt).toString() }));
+    const tasks = matches.slice(0, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: this.stateOf(t), started: new Date(t.createdAt).toString() }));
     return reply({ ok: false, error: "Several tasks have this title. Nothing was changed. Use the id of the one the user means; if that is not clear, ask the user.", tasks });
   }
 
   private unknown(): EngineToolResult {
-    const recent = this.deps.store.tasks(ALL, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: STATE_WORDS[t.status] }));
+    const recent = this.deps.store.tasks(ALL, RECENT_MAX).map((t) => ({ task: shortId(t), title: t.title, state: this.stateOf(t) }));
     return reply({ ok: false, error: "There is no such task.", recent });
   }
 }

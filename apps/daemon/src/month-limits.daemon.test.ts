@@ -87,7 +87,7 @@ function engine(limits: MonthLimits) {
   };
   const goOn = (key: "task" | "total", usd: number): void => {
     const now = settings.get();
-    settings.save({ ...now, limits: { ...now.limits!, goOn: withMark(now.limits!.goOn, monthName(new Date()), key, usd) } });
+    settings.save({ ...now, limits: { ...now.limits!, goOn: withMark(now.limits!.goOn, { month: monthName(new Date()), usd: { [key]: usd } }) } });
   };
   return { settings, requests, offers, distilled, say, taskIs, goOn };
 }
@@ -112,8 +112,19 @@ test("over the limit a new task and the facts of a talk wait, the talk itself go
   await taskIs("paused by the limit", (t) => t.status === "working" && t.pausedBy === "limit");
   await say("still there?");
   expect([requests.filter(isTask), distilled]).toStrictEqual([[], []]);
-  expect(offers).toMatchObject([{ action: { kind: "open_limits", ask: { limit: "total", usd: 1 } } }]);
+  expect(offers).toMatchObject([{ action: { kind: "open_limits", ask: { usd: { total: 1 } } } }]);
   goOn("total", 1);
   await taskIs("done", (t) => t.status === "done");
+  await until("the facts", () => distilled.flat().some((m) => m.includes("Rudy")));
+}, 20_000);
+
+test("the facts that waited are saved once memory moves to a model that costs nothing", async () => {
+  const { distilled, say, settings, offers } = engine({ usd: { total: 1 }, reached: "pause" });
+  await say("my cat is Rudy");
+  await until("the news", () => offers.length > 0);
+  await say("still there?");
+  expect([offers[0]?.text.split(" until ")[0], distilled]).toStrictEqual(["You reached your $1 limit for this month, so tasks and memory wait", []]);
+  const now = settings.get();
+  settings.save({ ...now, models: { ...now.models, memory: `openai-compat:small@${Object.keys(now.endpoints)[0]}` } });
   await until("the facts", () => distilled.flat().some((m) => m.includes("Rudy")));
 }, 20_000);

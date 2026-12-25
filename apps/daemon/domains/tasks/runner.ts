@@ -76,6 +76,10 @@ export class TaskRunner {
     }
   }
 
+  waitsForLimit(task: Task): boolean {
+    return task.status === "working" && this.opts.overLimit?.(task) === true;
+  }
+
   limitChanged(): void {
     for (const [id, pause] of this.pauses) if (pause.by === "limit") this.naps.get(id)?.abort();
   }
@@ -201,7 +205,7 @@ export class TaskRunner {
   private async advance(taskId: string, signal: AbortSignal): Promise<boolean> {
     const task = this.opts.store.task(taskId);
     if (task?.status !== "working") return false;
-    if (this.opts.overLimit?.(task) === true) {
+    if (this.waitsForLimit(task)) {
       this.pauses.set(taskId, { by: "limit", count: 0 });
       await this.rest(taskId, LONGEST_NAP_MS, signal);
       return true;

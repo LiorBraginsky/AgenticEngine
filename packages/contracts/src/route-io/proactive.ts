@@ -1,13 +1,17 @@
 import { z } from "zod";
-import { LIMIT_KEYS } from "../limits.js";
+import type { LimitKey } from "../limits.js";
 
-const OverLimit = z.object({ limit: z.enum(LIMIT_KEYS), month: z.string().max(7), usd: z.number().positive() });
+const Usd = z.number().positive().optional();
+const OverLimits = z.object({
+  month: z.string().max(7),
+  usd: z.object({ total: Usd, task: Usd, conversation: Usd, memory: Usd } satisfies Record<LimitKey, typeof Usd>),
+});
 
 export const ProactiveAction = z.union([
   z.object({ kind: z.literal("start_ritual"), runId: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("open_commitments") }),
-  z.object({ kind: z.literal("open_limits"), ask: OverLimit.optional() }),
-  z.object({ kind: z.literal("go_on_this_month"), ...OverLimit.shape }),
+  z.object({ kind: z.literal("open_limits"), ask: OverLimits.optional() }),
+  z.object({ kind: z.literal("go_on_this_month"), ...OverLimits.shape }),
   z.object({ kind: z.literal("open_task"), taskId: z.uuid(), asks: z.literal(true).optional() }),
 ]);
 export type ProactiveAction = z.infer<typeof ProactiveAction>;

@@ -96,3 +96,19 @@ test("work that waits is said beside its limit; the person lets it go on this mo
   host!.querySelector<HTMLButtonElement>(".lm-row .lm-held button")!.click();
   expect([p.draft.limits.goOn, held()]).toStrictEqual([{ month: "2026-12", usd: { task: 1 } }, []]);
 });
+
+test("the page names only the work whose model costs money, and nothing waits when none does", async () => {
+  let paidWork: string[] = [];
+  const p = page(() => Response.json({ since: 1, rows: SPENT, paid: paidWork }));
+  p.draft.limits = { usd: { total: 1, memory: 0.01 } };
+  p.panel.show(p.draft);
+  const held = (): (string | null | undefined)[] => [...host!.querySelectorAll<HTMLElement>(".lm-held")].filter((n) => !n.hidden).map((n) => n.firstElementChild?.textContent);
+  await p.panel.refresh();
+  expect(held()).toStrictEqual([]);
+  paidWork = ["task"];
+  await p.panel.refresh();
+  expect(held()).toStrictEqual(["Tasks wait."]);
+  paidWork = ["task", "memory"];
+  await p.panel.refresh();
+  expect(held()).toStrictEqual(["Tasks and memory wait.", "Memory waits."]);
+});

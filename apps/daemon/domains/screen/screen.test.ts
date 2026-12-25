@@ -11,7 +11,7 @@ afterEach(() => void jest.useRealTimers());
 
 const BANK: Looked = { ok: true, seen: ScreenSeen.parse({ ...BANK_WINDOW, id: 7 }) };
 
-const say = (screen: Screen, words: string) => screen.cues.take(screen.cues.settle(words));
+const say = (screen: Screen, words: string) => screen.cues.take(screen.cues.settle(words, "c"));
 
 function setup(looked: Looked = BANK, spoken = false) {
   const log: unknown[] = [];
@@ -98,6 +98,13 @@ test("an answer frames only parts of the window it was given, also when another 
   await look(turn());
   expect(screen.tools.finishReply!("{s1} Money.", first)).toBe("Money.");
   expect(log).toEqual(["look", "look"]);
+});
+
+test("a question in another conversation does not make the marks of a running answer heard", async () => {
+  const { screen, look, turn } = setup(BANK, true);
+  await look(turn());
+  await screen.tools.readAhead!(turn({ clientSessionId: "typed" }));
+  expect(say(screen, "{s3} Here you move it.").text).toBe("Here you move it.");
 });
 
 test("without a look nothing in an answer is taken for a mark", async () => {

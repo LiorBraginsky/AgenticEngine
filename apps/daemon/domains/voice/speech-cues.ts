@@ -6,7 +6,7 @@ export interface SpeechCue {
 }
 
 export interface SpeechCues {
-  settle(raw: string): string;
+  settle(raw: string, clientSessionId: string): string;
   take(sentence: string): SpeechCue;
   over(cut: boolean): void;
   whenLost(stop: () => void): void;
@@ -26,7 +26,7 @@ export class CueTimeline {
     });
   }
 
-  readonly settle = (raw: string): string => this.cues?.settle(raw) ?? raw;
+  readonly settle = (raw: string, clientSessionId: string): string => this.cues?.settle(raw, clientSessionId) ?? raw;
 
   readonly plain = (sentence: string): string => this.cues?.take(sentence).text ?? sentence;
 

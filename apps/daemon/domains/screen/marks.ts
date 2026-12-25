@@ -14,7 +14,9 @@ const CODE = "```[\\s\\S]*?(?:```|$)|`[^`\\n]*`";
 
 const ANY = new RegExp(String.raw`(${WRAP})(?:(?<wrapped>${CLOSED})|(?<wrappedPlain>${PLAIN}))\1|${CODE}|(?<closed>${CLOSED}|${UNCLOSED})|(?<plain>${PLAIN})|(?<cut>${CUT})`, "giu");
 const SAID = new RegExp(`${CODE}|(?<bare>${BARE})`, "gu");
-const SETTLED = /[^\S\n]*(?:\uE000[\d,]+\uE001[^\S\n]*)+/g;
+const SETTLED = /([^\S\n]*)\uE000([\d,]+)\uE001([^\S\n]*)([:,.;–-]+(?=\s|$))?([^\S\n]*)/g;
+const LISTED = /^[{｛]\s*\d+(?:\s*,\s*\d+)*\s*[}｝]$/;
+const OPENS = /(?:^|[\n.!?…:])[\s*•>-]*$/;
 
 export interface Marked {
   text: string;
@@ -32,7 +34,7 @@ export function settleMarks(raw: string, known?: Known): string {
     const { wrapped, wrappedPlain, closed, plain, cut } = rest.at(-1) as Record<string, string | undefined>;
     const at = rest.at(-3) as number;
     const mark = wrapped ?? closed;
-    const taken = mark === undefined ? isKnown(wrappedPlain ?? plain ?? "") : /^[{｛]/.test(mark) ? known !== undefined && (/s\d/i.test(mark) || isKnown(mark)) : true;
+    const taken = mark === undefined ? isKnown(wrappedPlain ?? plain ?? "") : /^[{｛]/.test(mark) ? known !== undefined && (/s\d/i.test(mark) || (LISTED.test(mark) && OPENS.test(raw.slice(Math.max(0, at - 20), at)) && isKnown(mark))) : true;
     if (cut !== undefined) return known || !/^[{｛]/.test(cut) ? "" : all;
     if (!taken) return all;
     return (/[.!?…]/.test(raw[at - 1] ?? "") ? " " : "") + settled(idsIn(all));
@@ -41,13 +43,21 @@ export function settleMarks(raw: string, known?: Known): string {
 }
 
 export function liftMarks(text: string): Marked {
-  const blocks = [...text.matchAll(/\uE000([\d,]+)\uE001/g)].map(([, ids]) => idsIn(ids!));
-  const plain = text.replace(SETTLED, (all: string, at: number) => {
-    const next = text[at + all.length] ?? "\n";
-    if (at === 0 || text[at - 1] === "\n") return /^[^\S\n]*/.exec(all)![0];
-    return /[\n.,!?;:…]/.test(next) || !/^\s|\s$/.test(all) ? "" : " ";
-  });
-  return { text: plain, blocks };
+  const blocks: number[][] = [];
+  let out = "";
+  let from = 0;
+  for (const found of text.matchAll(SETTLED)) {
+    const [all, lead = "", ids = "", gap = "", stop = "", after = ""] = found;
+    blocks.push(idsIn(ids));
+    out += text.slice(from, found.index);
+    from = found.index + all.length;
+    const next = text[from] ?? "\n";
+    if (out === "" || out.endsWith("\n")) out += lead;
+    else if (OPENS.test(out.slice(-20))) out += next === "\n" || /\s$/.test(out) ? "" : " ";
+    else if (stop !== "") out += stop + (next === "\n" ? "" : after);
+    else out += /[\n.,!?;:…]/.test(next) || lead + gap === "" || /\s$/.test(out) ? "" : " ";
+  }
+  return { text: out + text.slice(from), blocks };
 }
 
 export const takeMarks = (raw: string, known?: Known): Marked => liftMarks(settleMarks(raw, known));

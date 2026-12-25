@@ -42,7 +42,16 @@ export function stage(s: Screen): HTMLElement {
   const on = yesNo("voice-enabled", s.voice.enabled, (checked) => s.edit((voice) => { voice.enabled = checked; }));
   on.setAttribute("aria-label", nameOf("voice-on"));
   const top = h("div", { className: "v-stage-row", attrs: { "data-on": String(s.voice.enabled) } }, [s.orb.el, words, on]);
-  const shown = (): string[] => [...new Set([...tableLanguages(s.voice), ...(s.models.view()?.fallbacks ?? []).map((f) => f.lang)])];
+  const shown = (): string[] => {
+    const failed = s.models.view()?.fallbacks ?? [];
+    const languages = [...new Set([...tableLanguages(s.voice), ...failed.map((f) => f.lang)])];
+    const named = new Set<string>();
+    return languages.filter((l) => {
+      const mine = failed.filter((f) => f.lang === l && !named.has(f.model));
+      for (const f of mine) named.add(f.model);
+      return mine.length > 0 || !failed.some((f) => f.lang === l);
+    });
+  };
   const troubles = s.island(() => shown().join(), () => h("div", { className: "v-troubles" }, shown().map((l) => s.fallbacks(l))));
   return setting("voice-on", h("section", { className: "v-stage", attrs: { "aria-label": nameOf("voice-on"), "data-section": "voice" } }, [top, troubles]));
 }

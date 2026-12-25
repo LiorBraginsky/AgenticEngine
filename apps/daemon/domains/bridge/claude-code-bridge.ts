@@ -23,7 +23,7 @@ export interface BridgeFallback {
 export class ClaudeCodeBridge {
   private socket: BridgeSocket | undefined;
   private fallback: BridgeFallback | undefined;
-  private answerTaker: ((text: string, startedAt: number, heardAway: boolean) => boolean) | undefined;
+  private answerTaker: ((text: string, startedAt: number) => boolean) | undefined;
   private waitingFn: (() => boolean) | undefined;
   private readonly listeners = new Set<(connected: boolean) => void>();
   private nextUtterance = 1;
@@ -33,7 +33,7 @@ export class ClaudeCodeBridge {
     this.sink = sink;
   }
 
-  setAnswerTaker(take: (text: string, startedAt: number, heardAway: boolean) => boolean, waiting?: () => boolean): void {
+  setAnswerTaker(take: (text: string, startedAt: number) => boolean, waiting?: () => boolean): void {
     this.answerTaker = take;
     this.waitingFn = waiting;
   }
@@ -42,8 +42,8 @@ export class ClaudeCodeBridge {
     return this.waitingFn?.() ?? false;
   }
 
-  consumeAnswer(text: string, startedAt: number, heardAway: boolean): boolean {
-    return this.answerTaker?.(text, startedAt, heardAway) ?? false;
+  consumeAnswer(text: string, startedAt: number): boolean {
+    return this.answerTaker?.(text, startedAt) ?? false;
   }
 
   setFallback(fallback: BridgeFallback): void {

@@ -163,7 +163,6 @@ export function spokenProjectName(name: string): string {
 }
 
 export const ANSWER_MARGIN_MS = 300;
-export const CLOUD_ANSWER = "Not approved. To approve by voice, choose listening on this Mac.";
 const MAX_CUTS = 2;
 
 export class VoiceApprovals {
@@ -195,18 +194,13 @@ export class VoiceApprovals {
     });
   }
 
-  answer(text: string, startedAt: number, heardAway: boolean): boolean {
+  answer(text: string, startedAt: number): boolean {
     const p = this.pending;
     if (!p) return false;
     if (p.armedAt === undefined) return true;
     if (startedAt < p.armedAt) {
       if (++p.cuts > MAX_CUTS) this.finish(p, { allow: false, message: "No answer after the question was heard; not approved." });
       else this.say(p, p.question);
-      return true;
-    }
-    if (heardAway) {
-      this.finish(p, { allow: false, message: "The answer was heard by a cloud service, so it does not count; not approved." });
-      this.opts.speak(CLOUD_ANSWER, {});
       return true;
     }
     const yn = parseYesNo(text);

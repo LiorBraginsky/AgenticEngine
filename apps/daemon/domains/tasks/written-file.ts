@@ -35,7 +35,7 @@ function changedBy(step: TaskStep, home: string): { path: string; deleted: boole
   return call === undefined ? undefined : { path: normalize(call.path.replace(/^~(?=\/)/, () => home)), deleted: call.delete === true };
 }
 
-export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFile | undefined {
+export function writtenPaths(steps: readonly TaskStep[], home: string): string[] {
   const paths = new Set<string>();
   for (const step of steps) {
     if (step.name !== "write_file" || step.status !== "done") continue;
@@ -44,7 +44,11 @@ export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFi
     paths.delete(path);
     if (deleted !== true) paths.add(path);
   }
-  for (const path of [...paths].reverse()) {
+  return [...paths];
+}
+
+export function writtenFile(steps: readonly TaskStep[], home: string): WrittenFile | undefined {
+  for (const path of writtenPaths(steps, home).reverse()) {
     const place = placeNow(path, home);
     if (place?.exists === true && !place.isFolder && place.path === path) return { path, opens: PLAIN_TEXT.has(extname(path).toLowerCase()) };
   }

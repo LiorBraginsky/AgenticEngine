@@ -93,6 +93,13 @@ export class TaskStore {
       .all(JSON.stringify(statuses), limit) as Task[];
   }
 
+  madeBy(taskIds: readonly string[]): Map<string, TaskStep[]> {
+    const steps = this.db
+      .query(`SELECT ${STEP_COLUMNS} FROM task_steps WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind = 'user' OR name = 'write_file') ORDER BY task_id, n`)
+      .all(JSON.stringify(taskIds)) as TaskStep[];
+    return Map.groupBy(steps, (s) => s.taskId);
+  }
+
   endedBetween(fromMs: number, toMs: number): EndedTask[] {
     return this.db
       .query(

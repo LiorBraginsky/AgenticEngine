@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskReply, TaskViewReply, type TaskFailure, type TaskMode } from "@agentic/contracts";
@@ -9,7 +9,7 @@ import type { EngineToolTurn } from "../providers/index.js";
 import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { createTasks, type Tasks, type TasksDeps } from "./feature.js";
 import { TaskStore } from "./store.js";
-import { readStepText } from "./texts.js";
+import { readStepText, writeStepText } from "./texts.js";
 
 const noConnectors: TasksDeps["connectors"] = {
   list: () => Promise.resolve([]),
@@ -91,6 +91,16 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+interface Found {
+  task: string;
+  title: string;
+  state: string;
+  started: string;
+  ended?: string;
+  files?: string[];
+  waits_for?: Record<string, string>;
+  result_begins?: string;
+}
 interface Answer {
   ok: boolean;
   task?: string;
@@ -100,7 +110,16 @@ interface Answer {
   note?: string;
   error?: string;
   recent?: { task: string; title: string; state: string }[];
-  tasks?: { task: string; title: string; state: string; started: string }[];
+  tasks?: Found[];
+  found?: number;
+  more?: number;
+  next_skip?: number;
+  why?: string;
+  files?: string[];
+  waits_for?: Record<string, string>;
+  steps?: { n: number; asked?: string; did?: string; with?: string; got?: string; said?: string; denied?: string; state?: string }[];
+  earlier_steps?: number;
+  later_steps?: number;
 }
 
 const own = (said = ""): EngineToolTurn => ({ model: client(true), untrustedSeen: false, onlyOwnWords: true, said, used: new Set(), threadId: "th" });
@@ -388,4 +407,78 @@ test("when a title fits several tasks nothing is changed and each is named with 
   expect(await use("task_stop", { task: "Check mail" })).toMatchObject({ ok: true, task: short[1]! });
   expect((await use("task_stop", { task: "Check mail" })).error).toContain("not running: stopped");
   expect((await use("task_message", { task: "Check mail", text: "go on" })).tasks).toHaveLength(2);
+});
+
+const home = (): string => realpathSync(join(dir, "home"));
+const tool = (id: string, name: string, input: unknown, output: string): void => void store.addStep(id, { kind: "tool", status: "done", name, callId: "c", input: JSON.stringify(input), output: writeStepText({ text: output }) }, 1);
+const madeTask = (title: string, brief: string, result: string, work: (id: string) => void = () => {}): string => {
+  const { id } = store.create({ threadId: "th", title }, { text: brief }, 1);
+  work(id);
+  db.query("UPDATE tasks SET status = 'done', result = ?, ended_at = 2, updated_at = ? WHERE id = ?").run(result, ++clock, id);
+  return id;
+};
+let clock = 10;
+
+test("a file is found in the task that wrote it, not only in the task the title points to", async () => {
+  const recipe = madeTask("Рецепт ванільного пломбіру", "Знайди рецепт і коротко запиши.", "Рецепт готовий.", (id) => {
+    writeFileSync(join(home(), "plombir_vanilnyi.md"), "x");
+    tool(id, "write_file", { path: "~/plombir_vanilnyi.md", content: "x" }, `Saved ${join(home(), "plombir_vanilnyi.md")}`);
+  });
+  madeTask("Історія пломбіру", "Розкажи історію.", "# Коротка історія пломбіру\nФайлів я не зберігав.");
+  const found = await use("task_find", { query: "ПЛОМБІР файл md" });
+  expect(found).toMatchObject({ ok: true, untrusted: true, found: 2 });
+  expect(found.tasks!.find((t) => t.task === recipe.slice(0, 8))!.files).toStrictEqual([join(home(), "plombir_vanilnyi.md")]);
+  expect((await use("task_find", { query: "vanilnyi" })).tasks!.map((t) => t.title)).toStrictEqual(["Рецепт ванільного пломбіру"]);
+  expect((await use("task_read", { task: recipe })).files).toStrictEqual([join(home(), "plombir_vanilnyi.md")]);
+});
+
+test("old and stopped tasks are listed by pages, and one state can be asked for", async () => {
+  for (let i = 0; i < 17; i++) madeTask(`Old ${i}`, "x", "y");
+  const stopped = await begin("Dropped");
+  await use("task_stop", { task: stopped });
+  const first = await use("task_find", {});
+  expect([first.found, first.tasks!.length, first.more, first.next_skip, first.tasks![0]!.title]).toStrictEqual([18, 15, 3, 15, "Dropped"]);
+  const next = await use("task_find", { query: null, state: null, skip: 15 });
+  expect([next.tasks!.map((t) => t.title), next.more]).toStrictEqual([["Old 2", "Old 1", "Old 0"], undefined]);
+  expect((await use("task_find", { state: "stopped" })).tasks!.map((t) => t.title)).toStrictEqual(["Dropped"]);
+  expect((await use("task_find", { state: "lost" })).ok).toBe(false);
+});
+
+test("words that match nothing still show the newest tasks, so the model does not say there are none", async () => {
+  madeTask("Weather", "x", "Sunny.");
+  const found = await use("task_find", { query: "zebra" });
+  expect([found.ok, found.found, found.tasks!.map((t) => t.title)]).toStrictEqual([true, 0, ["Weather"]]);
+  expect(found.note).toContain("Nothing has these words");
+});
+
+test("before the first task the search says there are none", async () => {
+  expect(await use("task_find", { query: "zebra" })).toStrictEqual({ ok: true, untrusted: true, found: 0, tasks: [] });
+});
+
+test("task_read shows the steps with their errors, and the rest of a long task and of a long result", async () => {
+  const id = madeTask("Long", "Do it.", `${"a".repeat(8000)}the end`, (task) => {
+    tool(task, "read_page", { url: "https://a.example/" }, "The page could not be opened.");
+    for (let i = 0; i < 30; i++) tool(task, "read_file", { path: `~/f${i}` }, "text");
+  });
+  const read = await use("task_read", { task: id });
+  expect([read.steps!.length, read.earlier_steps, read.later_steps]).toStrictEqual([25, 7, undefined]);
+  const early = await use("task_read", { task: id, from_step: 1, from_character: 8000 });
+  expect(early.steps!.slice(0, 2)).toStrictEqual([
+    { n: 1, asked: "Do it." },
+    { n: 2, did: "read_page", with: "https://a.example/", got: "The page could not be opened." },
+  ]);
+  expect([early.later_steps, early.result, early.note]).toStrictEqual([7, "the end", undefined]);
+});
+
+test("a waiting task says which permission it needs and that only a button gives it", async () => {
+  await begin("T", { ...own(), untrustedSeen: true });
+  const expected = { permission: "to start", answer: "only the user can answer, with a button on the task's card" };
+  expect((await use("task_read", { task: "T" })).waits_for).toStrictEqual(expected);
+  expect((await use("task_find", { state: "waiting" })).tasks![0]!.waits_for).toStrictEqual(expected);
+});
+
+test("a failed task says why", async () => {
+  const id = madeTask("T", "x", "y");
+  db.query("UPDATE tasks SET status = 'failed', reason = 'credit', result = NULL WHERE id = ?").run(id);
+  expect(await use("task_read", { task: "T" })).toMatchObject({ state: "did not finish", why: "the AI account needs credit" });
 });

@@ -4,6 +4,7 @@ import { createCornerOrb, ORB_LABEL } from "./palette/corner-orb.js";
 import { makePaletteDraggable, paletteRect } from "./palette/palette-window.js";
 import { orbWindowLink } from "./palette/orb-pose.js";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { browserSocket } from "./ws/browser-socket.js";
 import type { ToolCallContext } from "./ws/session-client.js";
@@ -80,7 +81,7 @@ const ritualsPanel = createRitualsPanel({
   copy: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
 });
 const memoryApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
-const tasksSide = tasksInPalette(memoryApi, { palette: () => palette, visible: () => paletteVisible, show: openPaletteForCard });
+const tasksSide = tasksInPalette(memoryApi, { palette: () => palette, visible: () => paletteVisible, show: openPaletteForCard, leave: leavePalette });
 const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   rituals: ritualsPanel,
   tasks: tasksSide,
@@ -88,7 +89,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
   memoryActions: { undo: async (factId) => ["ok", "stale"].includes((await forgetFact(memoryApi, factId)).kind), openLink: (url) => background(openLink(memoryApi, url), "main") },
   markers: joinMarkers(ritualMarkers(() => ritualsApi.view()), tasksSide.markers),
   memory: (exit) => createPaletteMemory({ api: memoryApi, exit, hostKey: (e) => hostKey(e), markers: ritualMarkers(() => ritualsApi.view()),
-    openWindow: () => { invoke("open_window", { label: "memory" }).catch(() => {}); } }),
+    openWindow: () => openOutside("memory") }),
   onAsk: (text) => background(submitText(text), "main"),
   onCommand: (id) => {
     switch (id) {
@@ -97,7 +98,7 @@ const palette = createPalette(getElement<HTMLElement>("palette-host"), {
         v?.setTarget(v.target === "claude_code" ? "engine" : "claude_code");
         break;
       }
-      case "settings": invoke("open_window", { label: "settings" }).catch(() => {}); break;
+      case "settings": openOutside("settings"); break;
       case "model": background(modelSwitch.open(), "main"); break;
       case "hide": hidePanel().catch(() => {}); break;
     }
@@ -176,7 +177,7 @@ const POP_TO_ROOT_MS = 90_000;
 
 const settingsApi = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: authToken.trim() };
 const settingsWrite = createSerial();
-const modelSwitch = mountModelSwitch({ api: settingsApi, palette, write: settingsWrite, openSettings: () => { invoke("open_window", { label: "settings" }).catch(() => {}); } });
+const modelSwitch = mountModelSwitch({ api: settingsApi, palette, write: settingsWrite, openSettings: () => openOutside("settings") });
 const presenceSync = new PresenceSync({
   read: () => readEnginePresence(settingsApi),
   write: (p) => settingsWrite(() => writeEnginePresence(settingsApi, p)),
@@ -205,9 +206,14 @@ async function hidePanel(): Promise<void> {
   if (quick?.isPill === true) return;
   if (voiceRef.current?.active === true) return;
   markPaletteHidden();
-  await invoke("hide_panel");
-  quick?.paletteHidden();
+  if (quick?.paletteHidden() !== true) await invoke("hide_panel");
 }
+async function leavePalette(): Promise<void> {
+  if (quick?.isPill === true) return;
+  if (voiceRef.current?.active === true) quick?.open();
+  else await hidePanel().catch(() => {});
+}
+const openOutside = (label: "settings" | "memory"): void => background(leavePalette().then(() => invoke("open_window", { label })), "main");
 
 let activeCtx: ToolCallContext | undefined;
 let pickerSettled = false;
@@ -219,25 +225,25 @@ let proactive: ProactiveHost | undefined = undefined;
 const onboardingOpen = watchOnboardingOpen(WIDGET_LABEL);
 const ruleNotes = mountRuleNotes({ api: settingsApi, palette: palette.root, paletteOpen: () => paletteVisible, widget: widgetWindow, widgetInUse: () => (lastRenderKind !== undefined && lastRenderKind !== "cancelled") || proactive?.showing === true });
 
-function onToolCall(ctx: ToolCallContext): void {
+function onToolCall(ctx: ToolCallContext, fromPalette: boolean): void {
   activeCtx = ctx;
   pickerSettled = false;
   lastRenderKind = "picker";
-  hidePanel().catch(() => {});
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW, { picker: ctx.picker }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
-function onShowText(content: string): void {
+function onShowText(content: string, fromPalette: boolean): void {
   if (lastRenderKind !== "app") lastRenderKind = "text";
-  hidePanel().catch(() => {});
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_TEXT, { content }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
 
-function onShowApp(app: AppPayload): void {
+function onShowApp(app: AppPayload, fromPalette: boolean): void {
   lastRenderKind = "app";
-  hidePanel().catch(() => {});
+  background(fromPalette ? leavePalette() : hidePanel(), "main");
   emitTo(WIDGET_LABEL, EV_SHOW_APP, { app }).catch(() => {});
   widgetWindow.show().catch(() => {});
 }
@@ -345,7 +351,7 @@ function submitText(
   return connection.runSession(text, {
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
-      onToolCall(ctx);
+      onToolCall(ctx, viaPalette);
     },
     onShowText: (content) => {
       shown = content;
@@ -361,12 +367,12 @@ function submitText(
         recorded = true;
         if (inChat) { viaPalette = answeredInline = true; return; }
       }
-      if (inPill()) return;
-      onShowText(content);
+      if (inPill()) { answeredInline ||= viaPalette; return; }
+      onShowText(content, viaPalette);
     },
     onShowApp: (app) => {
       if (viaPalette) palette.handedOff();
-      onShowApp(app);
+      onShowApp(app, viaPalette);
     },
     onSessionStart: (clientSessionId) => {
       onSent?.(clientSessionId);
@@ -488,7 +494,7 @@ window.addEventListener("focus", () => {
 });
 
 window.addEventListener("blur", () => {
-  if (voiceRef.current?.active === true) return;
+  if (voiceRef.current?.active === true) return background(getCurrentWindow().isVisible().then((on) => (on ? leavePalette() : undefined)), "main");
   if (inFlight && !paletteVisible) return;
   hidePanel().catch(() => {});
 });

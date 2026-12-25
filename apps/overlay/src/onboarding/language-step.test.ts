@@ -46,6 +46,7 @@ function library(states: Record<string, ModelState> = {}, canDownload = true) {
     },
   };
   const asked: string[] = [];
+  const stopped: string[] = [];
   const timers: (() => void)[] = [];
   let loads = 0;
   let answer: () => VoiceModelsResult = () => ({ kind: "ok", view });
@@ -56,11 +57,16 @@ function library(states: Record<string, ModelState> = {}, canDownload = true) {
       view.states[id] = { state: "downloading", bytes: 0 };
       return Promise.resolve(answer());
     },
+    stop: (id) => {
+      stopped.push(id);
+      view.states[id] = { state: "missing", bytes: 0 };
+      return Promise.resolve(answer());
+    },
     setTimer: (fn) => { timers.push(fn); return fn; },
     clearTimer: (id) => { const i = timers.indexOf(id as () => void); if (i >= 0) timers.splice(i, 1); },
   };
   return {
-    api, view, asked, timers,
+    api, view, asked, stopped, timers,
     loads: () => loads,
     setAnswer: (a: () => VoiceModelsResult) => { answer = a; },
     tick: async (): Promise<void> => { timers.shift()?.(); await settle(); },
@@ -248,6 +254,84 @@ test("the voice is ready only when its libraries are here too: they are asked fo
   lib.view.states["voice-libraries"] = { state: "installed", bytes: 450 * MB };
   await lib.tick();
   expect(box(host).dataset["state"]).toBe("ready");
+});
+
+test("while the voice libraries download the box names them, and a model behind them waits its turn", async () => {
+  const host = makeHost();
+  const lib = library({
+    "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB },
+    "kokoro-en": { state: "queued", bytes: 0 },
+    "voice-libraries": { state: "downloading", bytes: 0 },
+  });
+  lib.view.helpers.push({ id: "voice-libraries", label: "Voice libraries", sizeMb: 450, license: "various" });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  expect(host.querySelector(".ob-vnow")?.textContent).toContain("voice libraries, 450 MB");
+  expect(host.querySelector('.ob-vstate[data-model="kokoro-en"]')?.textContent).toBe("Waiting its turn");
+  const bar = host.querySelector(".ob-vbar-still");
+  await lib.tick();
+  expect(host.querySelector(".ob-vbar-still")).toBe(bar);
+  expect(host.querySelector(".ob-vextra")?.textContent).toBe("Also neededruns the voice · 484 MBInstalling…");
+  lib.view.states["voice-libraries"] = { state: "installed", bytes: 450 * MB };
+  lib.view.states["kokoro-en"] = { state: "downloading", bytes: 100 * MB };
+  await lib.tick();
+  expect(host.querySelector(".ob-vnow")).toBeNull();
+  expect(host.querySelector(".ob-vextra .ob-vstate")?.textContent).toBe("✓ On this Mac");
+  expect(box(host).dataset["state"]).toBe("busy");
+});
+
+test("a model that was swapped for another stops downloading; one that is here or was started elsewhere is left alone", async () => {
+  const host = makeHost();
+  const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB }, "qwen3-tts-ru": { state: "downloading", bytes: 1 } });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["kokoro-en"]);
+  pickModel(host, "en", "qwen3-tts-ru");
+  await settle();
+  expect(lib.stopped).toEqual(["kokoro-en"]);
+  pickModel(host, "stt", "parakeet-tdt-0.6b-v3");
+  await settle();
+  expect(lib.stopped).toEqual(["kokoro-en"]);
+});
+
+test("removing a language stops its voice", async () => {
+  const host = makeHost();
+  const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB }, "kokoro-en": { state: "installed", bytes: 345 * MB } });
+  renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  toLanguages(host);
+  await settle();
+  const addUkrainian = (): void => {
+    click(host, ".ob-add");
+    click(host, '.ob-addlang[data-language="uk"]');
+  };
+  addUkrainian();
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["holos-uk"]);
+  click(host, '.ob-tile[data-language="uk"] .ob-remove');
+  await settle();
+  expect(lib.stopped).toEqual(["holos-uk"]);
+});
+
+test("one voice for two languages keeps downloading when one of them is removed", async () => {
+  const host = makeHost();
+  const lib = library({ "whisper-large-v3-turbo": { state: "installed", bytes: 1615 * MB } });
+  const h = renderOnboarding(host, { ...init, voiceModels: lib.api }, { onDone: () => {} });
+  h.setSettings({ voice: { stt: "whisper-large-v3-turbo", voices: { en: "pokka", uk: "pokka" } } });
+  toLanguages(host);
+  await settle();
+  click(host, ".ob-add");
+  click(host, '.ob-addlang[data-language="uk"]');
+  click(host, ".ob-dlall");
+  await settle();
+  expect(lib.asked).toEqual(["pokka"]);
+  click(host, '.ob-tile[data-language="uk"] .ob-remove');
+  await settle();
+  expect(lib.stopped).toEqual([]);
 });
 
 test("a failed download shows Retry; where the Engine cannot download, the button is off and says why", async () => {

@@ -1,8 +1,10 @@
+import { VOICE_LIBRARIES } from "@agentic/contracts";
 import type { VoiceModelsResult } from "../settings/api.js";
 import { VOICE_LANGUAGES, type ModelState, type VoiceLanguage, type VoiceModel, type VoiceModelsView } from "../settings/types.js";
 import { isBusy } from "../settings/voice/load.js";
 import { button, icon } from "../ui/ds.js";
 import { byEnglishName, DEFAULT_LANGUAGE, formatSize, LANGUAGE_PACKS, RECOMMENDED_STT, type VoiceChoice } from "./language.js";
+import { createExtrasRow, type ExtrasRow } from "./extras-row.js";
 import { renderCatalogue } from "./language-catalogue.js";
 import { betterListening, offered, rankFor, suggestions, unheard, type RowKey } from "./model-rank.js";
 import { background } from "../lifecycle/background.js";
@@ -10,6 +12,7 @@ import { background } from "../lifecycle/background.js";
 export interface VoiceModelsApi {
   load(): Promise<VoiceModelsResult>;
   download(model: string): Promise<VoiceModelsResult>;
+  stop?(model: string): Promise<VoiceModelsResult>;
   pollMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -71,6 +74,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   let view: VoiceModelsView | null = null;
   let problem = "";
   const pending = new Set<string>();
+  const requested = new Set<string>();
   let timer: unknown = null;
   let onScreen = false;
   let seq = 0;
@@ -78,6 +82,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   let failures = 0;
   let cells: { id: string; cell: HTMLElement }[] = [];
   let box: HTMLElement | undefined;
+  let extrasRow: ExtrasRow | undefined;
   let problemEl: HTMLElement | undefined;
 
   const choice = (): VoiceChoice => ({
@@ -94,6 +99,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
   };
   const extras = (): string[] => [...(view?.helpers ?? []).map((x) => x.id), ...unlisted()];
   const known = (id: string): VoiceModel | undefined => view?.models.find((m) => m.id === id);
+  const mbOf = (id: string): number => view?.helpers.find((x) => x.id === id)?.sizeMb ?? (known(id)?.source !== undefined ? (known(id)?.sizeMb ?? 0) : 0);
   const optionsFor = (key: RowKey): VoiceModel[] => rankFor(view?.models ?? [], key, languages);
   const recommendedFor = (key: RowKey): string | undefined => optionsFor(key)[0]?.id;
   const sizeOf = (m: VoiceModel): string => (m.source === undefined || m.sizeMb <= 0 ? "no download" : formatSize(m.sizeMb));
@@ -110,6 +116,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     changing = undefined;
     browsing = undefined;
     deps.redraw(`.ob-vrow[data-row="${key}"] .ob-change`);
+    background(stopUnneeded(), "onboarding/language-step");
   }
 
   function overall(): { ids: string[]; states: ReturnType<typeof stateOf>[]; kind: "waiting" | "busy" | "failed" | "missing" | "ready" } {
@@ -137,7 +144,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     const text: Record<typeof state, string> = {
       builtin: "Built in",
       installed: "✓ On this Mac",
-      queued: "Starting…",
+      queued: s?.state === "queued" ? "Waiting its turn" : "Starting…",
       downloading: s?.state === "downloading" ? `${formatSize(s.bytes / MB)} of ${formatSize(known(id)?.sizeMb ?? 0)}` : "",
       failed: "Failed",
       missing: "Not on this Mac",
@@ -161,11 +168,8 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function paintBox(): void {
     if (box === undefined) return;
-    const helpers = view?.helpers ?? [];
     const { ids, states, kind } = overall();
     const needed = blocked();
-    const sizes = new Map(helpers.map((x) => [x.id, x.sizeMb]));
-    const mbOf = (id: string): number => sizes.get(id) ?? (known(id)?.source !== undefined ? (known(id)?.sizeMb ?? 0) : 0);
     const sized = ids.filter((id) => mbOf(id) > 0);
     const total = sized.reduce((sum, id) => sum + mbOf(id), 0);
     const have = sized.reduce((sum, id) => {
@@ -194,7 +198,11 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
       bar.max = total;
       bar.value = have;
       bar.setAttribute("aria-label", "Downloading my voice");
-      text.append(head, bar, el("span", "ob-mode-blurb", needed ? "Continue opens when all of it is on this Mac." : "You can continue. It keeps downloading in the background."));
+      const libraries = view?.states[VOICE_LIBRARIES.id]?.state === "downloading";
+      bar.classList.toggle("ob-vbar-still", libraries);
+      if (libraries) text.append(el("span", "ob-mode-blurb ob-vnow", `Now: voice libraries, ${formatSize(mbOf(VOICE_LIBRARIES.id))}. The bar stands still for a few minutes, then jumps.`));
+      text.prepend(head, bar);
+      text.append(el("span", "ob-mode-blurb", needed ? "Continue opens when all of it is on this Mac." : "You can continue. It keeps downloading in the background."));
       if (states.includes("missing") || states.includes("failed")) kids.push(start("Download the rest"));
     } else if (kind === "failed") {
       const failed = ids.map((id) => view?.states[id]).find((s) => s?.state === "failed");
@@ -213,6 +221,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     } else {
       text.append(el("span", "ob-mode-name ob-vready", "✓ My voice is on this Mac"), el("span", "ob-mode-blurb", "I'm ready to talk."));
     }
+    if (box.querySelector(".ob-vbar-still") !== null && box.textContent === kids.map((k) => k.textContent).join("")) return;
     const hadFocus = box.contains(document.activeElement);
     box.replaceChildren(...kids);
     if (hadFocus) box.querySelector<HTMLElement>("button")?.focus();
@@ -220,6 +229,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
 
   function paint(): void {
     for (const { id, cell } of cells) paintCell(id, cell);
+    extrasRow?.paint(extras().filter((id) => mbOf(id) > 0).map((id) => ({ mb: mbOf(id), state: stateOf(id) })));
     paintBox();
     deps.onBlocked?.(blocked());
     if (problemEl !== undefined) {
@@ -250,6 +260,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
           if (changing === l) changing = undefined;
           touched = true;
           deps.redraw(adding ? ".ob-langsearch" : ".ob-add");
+          background(stopUnneeded(), "onboarding/language-step");
         });
         tile.appendChild(remove);
       }
@@ -458,13 +469,34 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     for (const id of wanted) pending.add(id);
     paint();
     for (const model of ids) {
+      if (!isNeeded(model)) {
+        pending.delete(model);
+        continue;
+      }
       const hadView = view !== null;
       const n = ++seq;
+      requested.add(model);
       const r = await api.download(model);
       pending.delete(model);
       if (!apply(n, r)) continue;
       if (r.kind === "unreachable" || r.kind === "unauthorized") problem = "Engine did not answer. Try again.";
       show(hadView);
+    }
+    await stopUnneeded();
+  }
+
+  const isNeeded = (id: string): boolean => shownIds().includes(id) || extras().includes(id);
+
+  async function stopUnneeded(): Promise<void> {
+    if (api?.stop === undefined) return;
+    for (const id of [...requested]) {
+      if (isNeeded(id) || pending.has(id)) continue;
+      requested.delete(id);
+      const state = view?.states[id]?.state;
+      if (state !== "queued" && state !== "downloading") continue;
+      const hadView = view !== null;
+      const n = ++seq;
+      if (apply(n, await api.stop(id))) show(hadView);
     }
   }
 
@@ -472,6 +504,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     render(body: HTMLElement): void {
       cells = [];
       box = undefined;
+      extrasRow = undefined;
       problemEl = el("p", "ob-hint ob-problem");
       problemEl.setAttribute("role", "status");
       if (browsing !== undefined && view !== null) {
@@ -519,6 +552,8 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
         const list = el("div", "ob-vrows");
         list.hidden = !rowsOpen();
         for (const key of ["stt", ...languages] as RowKey[]) list.append(...row(key));
+        extrasRow = createExtrasRow();
+        list.append(extrasRow.row);
         body.append(choose, list);
       }
       paint();

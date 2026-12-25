@@ -370,6 +370,8 @@ html, body {
 .ob-dltext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ob-dlhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .ob-vbar { width: 100%; height: 6px; accent-color: var(--ds-accent); }
+.ob-vbar-still { animation: ob-vbar-still 1.6s ease-in-out infinite; }
+@keyframes ob-vbar-still { 50% { opacity: 0.45; } }
 .ob-nudge {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-radius: var(--ds-radius-group);
   background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-group));
@@ -381,11 +383,13 @@ html, body {
   color: var(--ds-accent); font: 500 var(--ds-text-body)/1.2 var(--ds-font);
 }
 .ob-choose[aria-expanded="false"] .ds-icon { transform: rotate(-90deg); }
-.ob-vrow {
+.ob-vrow, .ob-vextra {
   display: grid; grid-template-columns: 148px minmax(0, 1fr) 100px; align-items: center;
   column-gap: 10px; min-height: 44px; padding: 4px 12px;
 }
-.ob-vrow ~ .ob-vrow { border-top: 0.5px solid var(--ds-line); }
+.ob-vextra { grid-template-columns: minmax(0, 1fr) 100px; }
+.ob-vextra[hidden] { display: none; }
+.ob-vrow ~ .ob-vrow, .ob-vrow ~ .ob-vextra { border-top: 0.5px solid var(--ds-line); }
 .ob-vhead { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ob-vkind { font: 400 var(--ds-text-small)/1.3 var(--ds-font); color: var(--ds-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-change {
@@ -559,7 +563,7 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .ob-mode, .ob-prov, .ob-dot, .ob-choices::before, .ob-look-stage > div { transition: none; }
-  .ob-look-wave i, .ob-look-dots i { animation: none; }
+  .ob-look-wave i, .ob-look-dots i, .ob-vbar-still { animation: none; }
 }
 
 #presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }

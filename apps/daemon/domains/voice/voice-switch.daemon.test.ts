@@ -16,6 +16,8 @@ let daemon: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let hub: VoiceHub;
 const asked: string[] = [];
+const ended: string[] = [];
+let library: VoiceModelLibrary;
 let arrive: () => void = () => undefined;
 const arrived = new Promise<void>((r) => {
   arrive = r;
@@ -43,17 +45,21 @@ beforeAll(async () => {
   delete env["AGENTIC_VOICE"];
   const before = new Set(liveVoiceHubs);
   const { startDaemon } = await import("../../src/index.js");
+  library = new VoiceModelLibrary({
+    env: { HF_HUB_CACHE: join(dataDir, "hub") },
+    downloader: { download: async (source, signal) => {
+      asked.push(source.repo);
+      if (/ZONOS3|Qwen3/.test(source.repo)) {
+        await new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })).finally(() => ended.push(source.repo));
+      }
+      await arrived;
+      putOnDisk(source.repo);
+    } },
+  });
   daemon = startDaemon(0, undefined, undefined, null, {
     env,
     keyStatus: () => "missing",
-    voiceModels: new VoiceModelLibrary({
-      env: { HF_HUB_CACHE: join(dataDir, "hub") },
-      downloader: { download: async (source) => {
-        asked.push(source.repo);
-        await arrived;
-        putOnDisk(source.repo);
-      }  },
-    }),
+    voiceModels: library,
   });
   token = new TokenStore(dataDir).token();
   const mine = [...liveVoiceHubs].find((h) => !before.has(h));
@@ -193,6 +199,14 @@ describe("/voice follows Settings → Voice", () => {
     await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("holos-uk"));
     expect(asked).toHaveLength(5);
 
+    await setVoice(true, { tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
+    await waitFor("the next voice to start downloading", () => asked.length === 6);
+    library.stop("zonos3-mini");
+    await library.settled();
+    await new Promise<void>((r) => setImmediate(r));
+    expect(hub.voiceHealth().fallbacks).toEqual([]);
+    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+
     await setVoice(false);
     const { code } = await v.closed;
     expect(code).toBe(1000);
@@ -220,5 +234,12 @@ describe("/voice follows Settings → Voice", () => {
     await setVoice(false);
     expect((await v.closed).code).toBe(1000);
     expect(v.frames).toEqual([]);
+  });
+
+  test("a daemon that stops ends its running download", async () => {
+    library.request("qwen3-tts-ru");
+    await waitFor("the download to run", () => asked.some((r) => r.includes("Qwen3")));
+    await daemon.stop(true);
+    expect(ended).toHaveLength(2);
   });
 });

@@ -359,9 +359,14 @@ export class VoiceHub {
 
   warmAfter(filesReady: Promise<void>): void {
     background(
-      filesReady.then(() => (this.opts.prewarm || this.sessions.size > 0 ? this.prewarm() : undefined)),
+      filesReady.then(() => ((this.sessions.size === 0 ? this.opts.prewarm : this.allHere()) ? this.prewarm() : undefined)),
       "voice",
     );
+  }
+
+  private allHere(): boolean {
+    const { stt, tts } = this.loadConfig();
+    return (this.opts.absent?.([stt, ...Object.values(tts)]) ?? []).length === 0;
   }
 
   private armIdle(): void {

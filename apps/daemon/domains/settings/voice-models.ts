@@ -151,6 +151,7 @@ export class VoiceModelLibrary {
   private stopper = new AbortController();
   private working = false;
   private removeOnceStopped = false;
+  private closed = false;
   private readonly failures = new Map<string, string>();
   private idle: Promise<void> = Promise.resolve();
   private librariesWanted = false;
@@ -191,7 +192,7 @@ export class VoiceModelLibrary {
   }
 
   request(id: string): boolean {
-    if (!this.deps.downloader || !this.knows(id)) return false;
+    if (this.closed || !this.deps.downloader || !this.knows(id)) return false;
     if (this.sources.get(id) === null) return true;
     if (id !== VOICE_LIBRARIES.id) {
       const s = this.state(id).state;
@@ -291,6 +292,7 @@ export class VoiceModelLibrary {
   }
 
   close(): Promise<void> {
+    this.closed = true;
     this.queue.length = 0;
     this.librariesWanted = false;
     this.stopper.abort();
@@ -331,6 +333,7 @@ export class VoiceModelLibrary {
       if (this.removeOnceStopped) rmSync(dir, { recursive: true, force: true });
       throw e;
     }
+    dropPartFiles(dir);
     rmSync(unfinished, { force: true });
     if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
       throw new Error("download finished but some model files are missing");

@@ -490,6 +490,17 @@ test("part files of a download that died with the daemon do not spoil the next o
   await first.close();
 });
 
+test("fresh part files left by another program do not spoil a download that succeeds", async () => {
+  const d = hubLikeDownloader();
+  fakeRepo(dir, "mlx-community/Kokoro-82M-bf16", { incomplete: true });
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.runs === 1);
+  d.finish();
+  await lib.settled();
+  expect(lib.state("kokoro-en").state).toBe("installed");
+});
+
 test("deleting right after Stop is accepted, and nothing is left once the download has ended", async () => {
   const d = hubLikeDownloader();
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
@@ -509,6 +520,7 @@ test("close stops the running download and forgets the waiting ones", async () =
   lib.request("holos-uk");
   await until(() => d.runs === 1);
   await lib.close();
+  expect(lib.request("kokoro-en")).toBe(false);
   expect(d.runs).toBe(1);
   expect(lib.state("holos-uk").state).toBe("missing");
 });

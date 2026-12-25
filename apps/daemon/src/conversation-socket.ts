@@ -150,6 +150,8 @@ export function createSocketHandlers(deps: SocketDeps) {
       let ackedSid: string | undefined;
       let result: Awaited<ReturnType<AgentProvider["advance"]>>;
       const turnEnded = deps.conversationTurn();
+      const goesOn = inbound.type === "session_start" && goesOnByItself(inbound) ? inbound.client_session_id : undefined;
+      if (goesOn !== undefined) voiceHub.goOn(goesOn);
       try {
         result = await turnProvider.advance(priorState, inbound, {
           emitEarly: (env) => {
@@ -161,6 +163,7 @@ export function createSocketHandlers(deps: SocketDeps) {
           ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId) } : {}),
         });
       } catch (err) {
+        if (goesOn !== undefined) voiceHub.wentOn(goesOn);
         endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));
         return;
       } finally {
@@ -208,8 +211,7 @@ export function createSocketHandlers(deps: SocketDeps) {
       }
       for (const out of result.outbound) send(ws, out);
       if (result.outbound.some((e) => e.type === "session_end" && e.reason === SESSION_END_CLOSED_BY_REQUEST)) deps.conversationOver();
-      const wentOn = inbound.type === "session_start" && goesOnByItself(inbound);
-      if (wentOn && result.ok && result.finalText) voiceHub.announce(result.finalText, { langFromText: true });
+      if (goesOn !== undefined) voiceHub.wentOn(goesOn, result.ok ? result.finalText : undefined);
     },
     async close(ws: DaemonSocket) {
       ws.data.closed = true;

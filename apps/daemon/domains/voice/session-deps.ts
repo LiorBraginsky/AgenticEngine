@@ -1,6 +1,6 @@
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
-import type { ReplyLang, ServerMessage } from "@agentic/voice-wire";
+import type { ReplyLang, ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { LoadConfig, VoiceWorker } from "./worker-host.js";
 
@@ -24,6 +24,8 @@ export interface VoiceSessionDeps {
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string, turnId: string) => void;
   onLeft?: (startedAt: number) => void;
+  expectedLang?: () => SpokenLang;
+  onHeardLang?: (lang: SpokenLang) => void;
 }
 
 export interface BridgeLink {
@@ -31,5 +33,6 @@ export interface BridgeLink {
   readonly unavailableReason?: string | undefined;
   consumeAnswer?(text: string, startedAt: number): boolean;
   questionWaiting?(): boolean;
+  working?(): boolean;
   forward(text: string): boolean;
 }

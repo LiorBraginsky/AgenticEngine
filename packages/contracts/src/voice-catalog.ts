@@ -196,7 +196,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["en"],
     sizeMb: 345,
     license: "Apache-2.0",
-    isDefault: true,
+    isDefault: false,
     source: { repo: "mlx-community/Kokoro-82M-bf16" },
     voices: KOKORO_VOICES,
     defaultVoice: "af_heart",
@@ -222,7 +222,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
-    note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    note: "Experimental. One voice for three languages, but its preset voice is English: a listening test on a Mac (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
     source: { repo: "mlx-community/ZONOS3-Mini" },
   },
   {
@@ -235,8 +235,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     ],
     sizeMb: 497,
     license: "Apache-2.0",
-    isDefault: false,
-    note: "The same voice in every language, also when languages mix in one sentence.",
+    isDefault: true,
+    note: "Default. The same voice in every language, also when languages mix in one sentence.",
     source: {
       repo: "bgub/pokka",
       include: [
@@ -271,11 +271,18 @@ export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
   (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
 
 export function recommendedVoice(lang: VoiceLanguage): string {
-  const voices = VOICE_MODELS.filter((m) => m.stage === "tts" && m.languages.includes(lang));
-  const best = voices.find((m) => madeFor(m, lang)) ?? voices.find((m) => m.isDefault);
+  const best = VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(lang));
   if (best === undefined) throw new Error(`the catalog has no voice for ${lang}`);
   return best.id;
 }
+
+const ONCE_RECOMMENDED: Readonly<Partial<Record<VoiceLanguage, string>>> = {
+  uk: "holos-uk", en: "kokoro-en",
+  de: "qwen3-tts-ru", es: "qwen3-tts-ru", fr: "qwen3-tts-ru", it: "qwen3-tts-ru", ja: "qwen3-tts-ru",
+  ko: "qwen3-tts-ru", pt: "qwen3-tts-ru", ru: "qwen3-tts-ru", zh: "qwen3-tts-ru",
+};
+
+export const onceRecommendedVoice = (lang: VoiceLanguage): string => ONCE_RECOMMENDED[lang] ?? "macos-say";
 
 export interface VoiceHelper {
   id: string;

@@ -27,7 +27,7 @@ export function buildOverlay(): Promise<string> {
   built ??= (async () => {
     const out = mkdtempSync(join(tmpdir(), "e2e-overlay-"));
     builtDir = out;
-    const proc = Bun.spawn(["bun", "x", "vite", "build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"], {
+    const proc = Bun.spawn(["bun", "x", "vite", "build", "--outDir", out, "--emptyOutDir", "--bypass-lock", "--logLevel", "error"], {
       cwd: OVERLAY_DIR, stdout: "pipe", stderr: "pipe",
     });
     const code = await proc.exited;
@@ -189,12 +189,10 @@ export class Engine {
     await ctx.exposeBinding("__e2eEmit", async (_src, e: { from: string; cmd: string; args: { event: string; payload: unknown; target?: { label?: string } } }) => {
       this.calls.push({ from: e.from, cmd: e.cmd, args: e.args as unknown as Record<string, unknown> });
       const only = e.cmd === "plugin:event|emit_to" ? e.args.target?.label : undefined;
-      for (const page of this.pages.values()) {
-        if (page.isClosed()) continue;
-        await page.evaluate(([ev, p, to]) => {
+      await Promise.all([...this.pages.values()].filter((page) => !page.isClosed()).map((page) =>
+        page.evaluate(([ev, p, to]) => {
           (globalThis as unknown as { __e2eDeliver(e: unknown, p: unknown, only?: string): void }).__e2eDeliver(ev, p, to);
-        }, [e.args.event, e.args.payload, only] as const).catch(() => {});
-      }
+        }, [e.args.event, e.args.payload, only] as const).catch(() => {})));
     });
     await ctx.route((u) => u.origin === PAGE_ORIGIN, async (route) => {
       const path = normalize(decodeURIComponent(new URL(route.request().url()).pathname)).replace(/^\/+/, "");

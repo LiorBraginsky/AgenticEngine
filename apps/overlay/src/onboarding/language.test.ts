@@ -5,7 +5,7 @@ import { VOICE_LANGUAGES } from "../settings/types.js";
 test("each language has its own voice; English is the only default language", () => {
   for (const l of VOICE_LANGUAGES) expect(LANGUAGE_PACKS[l].tts.length).toBeGreaterThan(0);
   expect(DEFAULT_LANGUAGE).toBe("en");
-  expect([LANGUAGE_PACKS.en.tts, LANGUAGE_PACKS.ru.tts, LANGUAGE_PACKS.uk.tts]).toEqual(["kokoro-en", "qwen3-tts-ru", "holos-uk"]);
+  expect([LANGUAGE_PACKS.en.tts, LANGUAGE_PACKS.ru.tts, LANGUAGE_PACKS.uk.tts]).toEqual(["pokka", "pokka", "pokka"]);
 });
 
 test("parseVoiceLanguage accepts only voice languages", () => {

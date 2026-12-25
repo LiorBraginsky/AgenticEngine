@@ -69,6 +69,10 @@ export class CloudVoiceWorker implements VoiceWorker {
     if (load === this.loads) this.loadedWithoutEars = cfg.cloudHears === true;
   }
 
+  warm(lang: SpokenLang): void {
+    this.local.warm?.(lang);
+  }
+
   vad(pcm: Int16Array): Promise<number[]> {
     return this.local.vad(pcm);
   }
@@ -97,16 +101,16 @@ export class CloudVoiceWorker implements VoiceWorker {
     }
   }
 
-  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed): TtsStream {
+  tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
     const speaking = this.cloud.speaking();
-    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed);
+    if (!speaking?.speaks(lang)) return this.local.tts(text, lang, onChunk, speed, voiceOf);
     if (this.failure?.id === speaking.id && this.now() - this.failure.at < CLOUD_RETRY_MS) {
-      this.tell(speaking, this.failure, lang);
-      return this.local.tts(text, lang, onChunk, speed);
+      this.tell(speaking, this.failure, lang, voiceOf);
+      return this.local.tts(text, lang, onChunk, speed, voiceOf);
     }
     const cancelled = new AbortController();
     let standIn: TtsStream | undefined;
-    const done = this.speak(speaking, text, lang, FACTOR[speed ?? "normal"], onChunk, cancelled.signal, () => (standIn = this.local.tts(text, lang, onChunk, speed)));
+    const done = this.speak(speaking, text, lang, FACTOR[speed ?? "normal"], onChunk, cancelled.signal, voiceOf, () => (standIn = this.local.tts(text, lang, onChunk, speed, voiceOf)));
     return {
       done,
       cancel: () => {
@@ -116,7 +120,7 @@ export class CloudVoiceWorker implements VoiceWorker {
     };
   }
 
-  private async speak(speaking: CloudSpeaking, text: string, lang: SpokenLang, factor: number, onChunk: (pcm: Int16Array) => void, cancelled: AbortSignal, local: () => TtsStream): Promise<void> {
+  private async speak(speaking: CloudSpeaking, text: string, lang: SpokenLang, factor: number, onChunk: (pcm: Int16Array) => void, cancelled: AbortSignal, voiceOf: SpokenLang | undefined, local: () => TtsStream): Promise<void> {
     let sounded = false;
     let why: SpeechFault = "failed";
     try {
@@ -136,15 +140,15 @@ export class CloudVoiceWorker implements VoiceWorker {
     }
     if (this.stop.signal.aborted) throw new VoiceWorkerError("worker_stopped", "voice worker stopped");
     this.failure = { id: speaking.id, at: this.now(), why, told: new Set() };
-    this.tell(speaking, this.failure, lang);
+    this.tell(speaking, this.failure, lang, voiceOf);
     if (sounded) throw new VoiceWorkerError("worker_error", `${speaking.label} stopped in the middle: ${WHY[why]}.`);
     await local().done;
   }
 
-  private tell(speaking: CloudSpeaking, { why, told }: { why: SpeechFault; told: Set<string> }, lang: SpokenLang): void {
+  private tell(speaking: CloudSpeaking, { why, told }: { why: SpeechFault; told: Set<string> }, lang: SpokenLang, voiceOf: SpokenLang = lang): void {
     if (told.has(lang)) return;
     told.add(lang);
-    this.emit({ ev: "warning", message: `${speaking.id} could not speak (${why})`, model: speaking.id, label: speaking.label, lang, fallback: this.config().tts[lang], why: WHY[why], during: "speaking" });
+    this.emit({ ev: "warning", message: `${speaking.id} could not speak (${why})`, model: speaking.id, label: speaking.label, lang, fallback: this.config().tts[voiceOf], why: WHY[why], during: "speaking" });
   }
 
   onEvent(listener: (ev: WorkerEvent) => void): () => void {

@@ -1,11 +1,13 @@
 import { background } from "@agentic/kernel";
 import { z } from "zod";
 import type { VoiceFallbackView } from "@agentic/contracts";
-import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang, type ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
+import { identifyLang, loadLangStats } from "./text.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import { voicesAhead } from "./leading-voice.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -24,6 +26,7 @@ export interface VoiceHubOptions {
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
   cloud?: CloudVoice;
+  lastWords?: () => string | undefined;
 }
 
 export interface VoiceSocket {
@@ -85,6 +88,7 @@ export class VoiceHub {
   private readonly fallbacks = new Map<string, VoiceFallbackView>();
   private readonly toldFallbacks = new Set<string>();
   private readonly loaded = new Set<string>();
+  private heardLang: SpokenLang | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private vadOwner: VoiceSession | undefined;
@@ -251,6 +255,8 @@ export class VoiceHub {
       onLeft: (startedAt) => {
         this.leftWords = { startedAt, until: Date.now() + LEFT_WORDS_MS };
       },
+      expectedLang: () => this.expectedLang(),
+      onHeardLang: (lang) => (this.heardLang = lang),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);
@@ -340,7 +346,7 @@ export class VoiceHub {
       if (this.stopped || !this.enabled || !this.isTrying(model)) return;
       this.clearIdle();
       worker = this.spawnWorker();
-      await worker.ensureLoaded(this.loadConfig(), { again: () => this.loadConfig() });
+      await worker.ensureLoaded(this.loadConfig(model), { again: () => this.loadConfig(model) });
     } catch (err) {
       console.error("[voice] trying the voice again failed:", err instanceof Error ? err.message : String(err));
     } finally {
@@ -372,15 +378,27 @@ export class VoiceHub {
     return (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
   }
 
-  private loadConfig(): LoadConfig {
+  private expectedLang(): SpokenLang {
+    const { replyLang, added = [] } = this.voiceSettings();
+    if (replyLang !== "auto") return replyLang;
+    if (this.heardLang) return this.heardLang;
+    const words = this.opts.lastWords?.();
+    return (words ? identifyLang(words, added) : added[0]) ?? "en";
+  }
+
+  private loadConfig(tried?: string): LoadConfig {
     const s = this.voiceSettings();
-    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
+    const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
+    const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
+    return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
   }
 
   async prewarm(): Promise<void> {
     if (this.stopped || !this.enabled) return;
     let worker: VoiceWorker | undefined;
     try {
+      await loadLangStats();
+      if (this.stopped || !this.enabled) return;
       worker = this.spawnWorker();
       await worker.ensureLoaded(this.loadConfig());
       console.log("[voice] models loaded ahead of the first voice session");

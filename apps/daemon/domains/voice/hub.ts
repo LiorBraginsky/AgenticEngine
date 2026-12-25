@@ -6,6 +6,7 @@ import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
+import type { CardWords } from "./short-words.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
@@ -22,6 +23,7 @@ export interface VoiceHubOptions {
   replies?: ReplyTap;
   settings?: () => VoiceSettings;
   bridge?: BridgeLink;
+  card?: CardWords;
   trace?: TraceSink;
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
@@ -249,6 +251,7 @@ export class VoiceHub {
       interim: this.opts.interim ?? false,
       ...(this.opts.replies ? { replies: this.opts.replies } : {}),
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
+      ...(this.opts.card ? { card: this.opts.card } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),

@@ -1,5 +1,5 @@
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
-export { PendingApprovals } from "./approvals.js";
+export { classifyAnswer, PendingApprovals } from "./approvals.js";
 export {
   CONNECTOR_CALLS_MAX_PER_TURN,
   CONNECTOR_TURN_BUDGET_MS,

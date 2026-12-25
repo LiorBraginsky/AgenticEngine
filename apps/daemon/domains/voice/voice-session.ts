@@ -16,6 +16,7 @@ import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played } from "./played.js";
+import { shortWords } from "./short-words.js";
 import { TurnGate } from "./continuation.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -242,9 +243,7 @@ export class VoiceSession {
     }
   }
 
-  get turnTaker(): TurnTaker | undefined {
-    return this.taker;
-  }
+  get turnTaker(): TurnTaker | undefined { return this.taker; }
 
   private async start(replyLang: ReplyLang): Promise<void> {
     this.replyLang = replyLang !== "auto" ? replyLang : this.deps.settings().replyLang;
@@ -293,6 +292,7 @@ export class VoiceSession {
       langOf: (text) => identifyLang(text, [...this.langs, ...this.added]),
       events: {
         onState: (s) => this.onTakerState(s),
+        ...shortWords(this.deps.card, this.deps.trace, () => this.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.silence.talked();

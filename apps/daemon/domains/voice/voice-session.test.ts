@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
 import type { AnnounceResult } from "./speech-job.js";
-import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import type { BridgeLink, VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession } from "./voice-session.js";
@@ -100,7 +100,7 @@ function setup(
   acquire?: () => VoiceWorker,
   settings: VoiceSettings = DEFAULT_VOICE_SETTINGS,
   replies?: ReplyTap,
-  extra: { interim?: boolean; now?: () => number; bridge?: BridgeLink } = {},
+  extra: Pick<VoiceSessionDeps, "interim" | "now" | "bridge" | "card" | "trace"> = {},
 ) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
@@ -1480,6 +1480,95 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     await flush();
     expect(out.filter((m) => m.type === "user_turn")).toHaveLength(1);
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
+  });
+});
+
+describe("short words while a card waits for a yes or no", () => {
+  type Unheard = Extract<import("@agentic/kernel").TraceEntry, { kind: "unheard" }>;
+  async function talk(opts: { card?: boolean; bridge?: BridgeLink } = {}) {
+    const now = 1_000_000;
+    const asked: number[] = [];
+    const unheard: Unheard[] = [];
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, undefined, {
+      now: () => now,
+      ...(opts.bridge ? { bridge: opts.bridge } : {}),
+      card: { waiting: (at) => (asked.push(at), opts.card ?? true), isAnswer: (text) => text === "Yes." },
+      trace: { record: (e) => void (e.kind === "unheard" && unheard.push(e)) },
+    });
+    const stt = spyOn(t.worker, "stt");
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    const sound = async (frames: number, amp = 9_500) => {
+      t.mic(amp, frames);
+      t.mic(0, 20);
+      await t.flush();
+    };
+    const turns = () => t.out.flatMap((m) => (m.type === "user_turn" ? [m.text] : []));
+    return { ...t, sound, turns, unheard, asked, stt, now };
+  }
+
+  test("a clear short yes becomes the user's words, and the card is asked about the moment they began", async () => {
+    const t = await talk();
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes."]);
+    expect(t.asked).toEqual([t.now]);
+    expect(t.unheard).toEqual([]);
+  });
+
+  test("anything else heard in a short sound is left out: no turn, and the log says how long it was, not what", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Thank you.", lang: "en" };
+    await t.sound(5);
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 160 }]);
+    expect(t.out.at(-1)).toEqual({ type: "voice_state", state: "listening" });
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes."]);
+  });
+
+  test("with no card, a click or a faint sound: nothing is recognized", async () => {
+    const none = await talk({ card: false });
+    await none.sound(5);
+    expect(none.unheard).toEqual([{ kind: "unheard", why: "short", ms: 160 }]);
+    const t = await talk();
+    await t.sound(3);
+    await t.sound(5, 9_400);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "short", ms: 96 }, { kind: "unheard", why: "faint", ms: 160 }]);
+    for (const { stt, turns } of [none, t]) {
+      expect(stt).toHaveBeenCalledTimes(0);
+      expect(turns()).toEqual([]);
+    }
+  });
+
+  test("while Engine speaks, its own voice cannot answer the card for the user", async () => {
+    const t = await talk();
+    t.session.announce("Shall I open it?");
+    await t.flush();
+    t.worker.chunk(24_000);
+    await t.sound(5);
+    expect(t.stt).toHaveBeenCalledTimes(0);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+  });
+
+  test("a short word never answers Claude Code's question or goes to it", async () => {
+    const answers: string[] = [];
+    const bridge: BridgeLink = { connected: true, forward: (x) => answers.push(x) > 0, consumeAnswer: (x) => answers.push(x) > 0, questionWaiting: () => true };
+    const asking = await talk({ bridge });
+    await asking.sound(5);
+    const target = await talk({ bridge: { connected: true, forward: (x) => answers.push(x) > 0 } });
+    target.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+    await target.sound(5);
+    expect(answers).toEqual([]);
+  });
+
+  test("a longer sound in which nothing was recognized is logged too", async () => {
+    const t = await talk();
+    t.worker.heard = { text: " ", lang: "" };
+    await t.sound(20);
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "no-words", ms: 640 }]);
   });
 });
 

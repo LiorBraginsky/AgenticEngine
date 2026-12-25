@@ -22,7 +22,8 @@ export interface VoiceSessionDeps {
   bridge?: BridgeLink;
   trace?: TraceSink;
   fallbackFor?: (lang: string, model: string) => string | undefined;
-  onLinked?: (clientSessionId: string) => void;
+  onLinked?: (clientSessionId: string, turnId: string) => void;
+  onLeft?: (startedAt: number) => void;
 }
 
 export interface BridgeLink {

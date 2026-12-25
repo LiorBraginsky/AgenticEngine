@@ -36,6 +36,7 @@ export const VOICE_OFF_CLOSE_CODE = 1000;
 
 export const FATE_WAIT_MAX_MS = 10_000;
 const SPOKEN_LINKS_MAX = 64;
+export const LEFT_WORDS_MS = 40_000;
 
 function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +76,8 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
-  private readonly spokenLinks = new Set<string>();
+  private leftWords: { startedAt: number; until: number } | undefined;
+  private readonly spokenLinks = new Map<string, number>();
   private readonly sockets = new Map<object, VoiceSocket>();
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
@@ -187,11 +189,16 @@ export class VoiceHub {
     return this.spokenLinks.has(clientSessionId);
   }
 
-  private noteSpoken(clientSessionId: string): void {
+  spokenFrom(clientSessionId: string): number | undefined {
+    const left = this.leftWords;
+    return this.spokenLinks.get(clientSessionId) ?? (left && Date.now() < left.until ? left.startedAt : undefined);
+  }
+
+  private noteSpoken(clientSessionId: string, startedAt: number): void {
     this.spokenLinks.delete(clientSessionId);
-    this.spokenLinks.add(clientSessionId);
+    this.spokenLinks.set(clientSessionId, startedAt);
     if (this.spokenLinks.size > SPOKEN_LINKS_MAX) {
-      const oldest = this.spokenLinks.values().next().value;
+      const oldest = this.spokenLinks.keys().next().value;
       if (oldest !== undefined) this.spokenLinks.delete(oldest);
     }
   }
@@ -240,7 +247,10 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
-      onLinked: (id) => this.noteSpoken(id),
+      onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),
+      onLeft: (startedAt) => {
+        this.leftWords = { startedAt, until: Date.now() + LEFT_WORDS_MS };
+      },
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);

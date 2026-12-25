@@ -52,7 +52,7 @@ export class VoiceSession {
   private target: VoiceTargetName = "engine";
   private announceSeq = 0;
   private endTurnId: string | undefined;
-  readonly gate = new TurnGate(() => this.taker, () => this.now());
+  readonly gate = new TurnGate(() => this.taker, () => this.now(), (at) => this.deps.onLeft?.(at));
 
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
@@ -76,7 +76,7 @@ export class VoiceSession {
         return;
       case "turn_link":
         this.gate.link(msg.turn_id, msg.client_session_id);
-        this.deps.onLinked?.(msg.client_session_id);
+        this.deps.onLinked?.(msg.client_session_id, msg.turn_id);
         this.linkReply(msg.turn_id, msg.client_session_id);
         return;
       case "speak":
@@ -265,6 +265,7 @@ export class VoiceSession {
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.sessionLang = t.lang;
+          this.gate.spokenFrom(t.turnId, t.startedAt);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);

@@ -103,8 +103,7 @@
     "since": null
   },
   "tasks": {
-    "mode": "auto",
-    "keepAwake": false
+    "mode": "auto"
   },
   "proactivity": {
     "prepare": "armed",

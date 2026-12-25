@@ -175,6 +175,17 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
         self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
 
+    def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
+        ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
+        self.w.send({**ask, "id": "early"})
+        self.assertIn("not loaded", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l", "stt": "parakeet-tdt-0.6b-v3", "tts": {}, "listen": ["whisper-large-v3-turbo"]})
+        self.assertEqual(self.w.until(lambda m: m.get("id") == "l")[-1], {"id": "l", "ok": True})
+        self.w.send({**ask, "id": "s"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "whisper-large-v3-turbo heard 1234 samples", "lang": "uk"})
+        self.w.send({**ask, "id": "bad", "model": "kokoro-en"})
+        self.assertIn("unknown stt", self.w.next()["error"])
+
     def test_tts_chunks_then_done(self) -> None:
         self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
         lines = self.w.until(lambda m: m.get("done"))
@@ -269,6 +280,8 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertIn("cannot speak", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l4", "stt": "whisper-large-v3-turbo", "tts": {}, "added": ["xx"]})
         self.assertIn("added", self.w.next()["error"])
+        self.w.send({"op": "load", "id": "l6", "stt": "whisper-large-v3-turbo", "tts": {}, "listen": ["kokoro-en"]})
+        self.assertIn("listen", self.w.next()["error"])
         self.w.send({"op": "load", "id": "l5", "stt": "whisper-large-v3-turbo", "tts": {"de": "qwen3-tts-ru", "ja": "macos-say"}, "added": ["de"]})
         self.assertEqual(self.w.until(lambda m: m.get("id") == "l5")[-1], {"id": "l5", "ok": True})
 
@@ -436,6 +449,242 @@ class TtsStreamTest(unittest.TestCase):
                 list(m.tts("Привет.", "ru", _Events()))
         finally:
             self.vw.TTS_MODELS["macos-say"] = saved
+
+
+class PokkaTest(unittest.TestCase):
+    """Pokka may add words of its own to a short text. What it made is checked before anyone hears it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def pokka(self, seconds_by_seed: dict[int, float]) -> Any:
+        made: list[tuple[str, dict[str, Any]]] = []
+
+        class Model:
+            class frontend:
+                @staticmethod
+                def encode(lang: str, text: str) -> list[int]:
+                    return [0] * (len(text) // 2 + 1)
+
+            @staticmethod
+            def generate(text: str, **kw: Any) -> tuple[list[float], dict[str, Any]]:
+                made.append((text, kw))
+                return [0.0] * int(24000 * seconds_by_seed.get(kw["seed"], 9.0)), {}
+
+            @staticmethod
+            def stream(text: str, **kw: Any) -> Any:
+                made.append((text, kw))
+                yield from ([0.0] * 240, [0.0] * 240)
+
+        p = object.__new__(self.vw.Pokka)
+        p.model, p.rate, p.voices, p.voice, p.made = Model, 24000, frozenset({"uk", "en-us-m"}), "uk", made
+        return p
+
+    def test_a_short_text_that_ran_too_long_is_made_again_and_only_the_good_one_is_heard(self) -> None:
+        first, second = self.vw.Pokka.SEEDS[:2]
+        p = self.pokka({first: 4.0, second: 0.5})
+        self.assertEqual([len(a) for a in p.stream("Да.", "ru") if len(a)], [12000])
+        self.assertEqual([kw["seed"] for _, kw in p.made], [first, second])
+
+    def test_a_short_text_that_never_comes_out_right_is_not_heard_at_all(self) -> None:
+        p = self.pokka({})
+        with self.assertRaises(self.vw.Garbled):
+            list(p.stream("Ja.", "de"))
+        self.assertEqual(len(p.made), len(self.vw.Pokka.SEEDS))
+
+    def test_silence_instead_of_a_short_text_counts_as_a_miss(self) -> None:
+        with self.assertRaises(self.vw.Garbled):
+            list(self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 0.0)).stream("Ja.", "de"))
+
+    def test_a_long_text_is_streamed_whole_with_a_limit_that_grows_with_it(self) -> None:
+        p = self.pokka({})
+        mixed = "Я задеплоїв новий build на staging, але pull request ще чекає на review."
+        self.assertEqual(len(list(p.stream(mixed, "uk"))), 2)
+        list(p.stream(mixed * 9, "uk"))
+        self.assertEqual([text for text, _ in p.made], [mixed, mixed * 9])
+        short, long = (kw["max_steps"] for _, kw in p.made)
+        self.assertLess(short, 200)
+        self.assertEqual(long, 300)
+
+    def test_numbers_get_the_time_they_need_aloud(self) -> None:
+        seconds = self.vw.spoken_seconds
+        self.assertGreater(seconds(4, "1998"), 1.6)
+        self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
+        self.assertLess(seconds(3, "Да."), 1.5)
+
+    def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
+        seconds = self.vw.spoken_seconds
+        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+
+    def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
+        vw = self.vw
+        p = self.pokka({})
+        said: list[str] = []
+        sent: list[dict[str, Any]] = []
+
+        class Say:
+            rate = 24000
+
+            def stream(self, text: str, lang: str) -> Any:
+                said.append(text)
+                yield [0.0]
+
+        class Out(_Events):
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+
+        m = vw.RealModels()
+        m.tts_by_model = {"pokka": vw.Locked.build(lambda: p), "macos-say": vw.Locked.build(Say)}
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        m.tts_by_lang = {"de": m.tts_by_model["pokka"]}
+
+        async def speak() -> None:
+            worker = vw.Worker(m, Out())
+            worker.tts_cancel["r"] = flag = threading.Event()
+            real = p.model.generate
+
+            def generate(text: str, **kw: Any) -> Any:
+                if len(p.made) == 1:
+                    flag.set()
+                return real(text, **kw)
+
+            with mock.patch.object(p.model, "generate", generate):
+                await worker.run_tts("r", "Ja.", "de")
+
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: bytes(2 * len(audio))):
+            asyncio.run(speak())
+        self.assertEqual(len(p.made), 2)
+        self.assertEqual(said, [])
+        self.assertEqual(sent, [{"id": "r", "done": True, "cancelled": True}])
+
+    def test_a_text_without_words_is_silent(self) -> None:
+        p = self.pokka({})
+        self.assertEqual(list(p.stream("…", "uk")), [])
+        self.assertEqual(p.made, [])
+
+    def test_an_unknown_voice_is_replaced_by_the_usual_one(self) -> None:
+        p = self.pokka({})
+        p.use_voice("en-us-m")
+        self.assertEqual(p.voice, "en-us-m")
+        with self.assertLogs("voice-worker", level="WARNING"):
+            p.use_voice("nobody")
+        self.assertEqual(p.voice, "uk")
+        p.use_voice("en-us-m")
+        p.use_voice(None)
+        self.assertEqual(p.voice, "uk")
+
+    def test_say_speaks_one_garbled_text_and_the_voice_stays(self) -> None:
+        vw = self.vw
+
+        class Voice:
+            rate = 24000
+
+            def stream(self, text: str, lang: str) -> Any:
+                if text == "Ja.":
+                    raise vw.Garbled
+                yield [0.0] * 10
+
+        class Say(Voice):
+            def stream(self, text: str, lang: str) -> Any:
+                yield [0.0] * 77
+
+        m = vw.RealModels()
+        m.tts_by_model = {"pokka": vw.Locked.build(Voice), "macos-say": vw.Locked.build(Say)}
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        m.tts_by_lang, m.tts_ids = {"de": m.tts_by_model["pokka"]}, {"de": "pokka"}
+        out = _Events()
+        with mock.patch.object(vw, "to_pcm24k", lambda audio, rate: bytes(2 * len(audio))), self.assertLogs("voice-worker", level="WARNING") as logs:
+            heard = [len(b"".join(m.tts(text, "de", out))) // 2 for text in ("Ja.", "Alles ist fertig.")]
+        self.assertEqual(heard, [77, 10])
+        self.assertEqual(out.seen, [])
+        self.assertNotIn("Ja.", "".join(logs.output))
+
+    def test_a_new_voice_is_used_without_loading_the_model_again(self) -> None:
+        vw = self.vw
+        built: list[Any] = []
+
+        class Voice:
+            voice: str | None = "unset"
+
+            def __init__(self) -> None:
+                built.append(self)
+
+            def use_voice(self, voice: str | None) -> None:
+                self.voice = voice
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "whisper-large-v3-turbo", object()
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        ask = {"stt": "whisper-large-v3-turbo", "tts": {"uk": "pokka", "en": "pokka"}}
+        with mock.patch.dict(vw.TTS_MODELS, {"pokka": Voice}):
+            seen = []
+            for speakers in ({"pokka": "uk"}, {"pokka": "en-us-m"}, None):
+                cfg = vw.parse_load(ask if speakers is None else {**ask, "speakers": speakers})
+                asyncio.run(m.load(cfg, _Events()))
+                seen.append(built[0].voice)
+        self.assertEqual(seen, ["uk", "en-us-m", None])
+        self.assertEqual(len(built), 1)
+
+    def test_a_voice_choice_that_is_not_one_is_refused(self) -> None:
+        for speakers in ([], {"nobody": "uk"}, {"whisper-large-v3-turbo": "uk"}, {"pokka": 1}, {"pokka": "../../etc/passwd"}, {"pokka": ""}):
+            with self.subTest(speakers=speakers), self.assertRaises(self.vw.BadRequest):
+                self.vw.parse_load({"stt": "whisper-large-v3-turbo", "tts": {}, "speakers": speakers})
+
+
+class ReadyVoicesTest(unittest.TestCase):
+    """A chosen voice is what the model is asked to speak with; one it does not have is its default."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def spoken(self, engine: str, method: str, choices: list[str | None], lang: str) -> list[dict[str, Any]]:
+        asked: list[dict[str, Any]] = []
+
+        def speak(*_: Any, **kw: Any) -> Any:
+            asked.append(kw)
+            return iter(())
+
+        model = mock.Mock(**{method: speak, "get_supported_speakers.return_value": ["serena", "ryan"]})
+        e = object.__new__(getattr(self.vw, engine))
+        e.model, e.rate, e.voice = model, 24000, e.VOICE
+        for choice in choices:
+            e.use_voice(choice)
+            list(e.stream("Hello.", lang))
+        return asked
+
+    def test_kokoro_reads_with_the_accent_of_the_voice_and_warms_up_a_new_one_before_it_is_needed(self) -> None:
+        asked = self.spoken("Kokoro", "generate", [None, "am_puck", "bf_emma", "zf_xiaoyi"], "en")
+        self.assertEqual([(a["voice"], a["lang_code"]) for a in asked], [("af_heart", "a"), ("am_puck", "a"), ("bf_emma", "b"), ("bf_emma", "b"), ("af_heart", "a"), ("af_heart", "a")])
+
+    def test_a_voice_that_does_not_start_leaves_the_rest_of_the_load_working(self) -> None:
+        vw = self.vw
+
+        class Voice:
+            def use_voice(self, voice: str | None) -> None:
+                raise OSError("no such file")
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "whisper-large-v3-turbo", object()
+        self.addCleanup(lambda: [e.pool.shutdown() for e in m.tts_by_model.values()])
+        cfg = vw.parse_load({"stt": "whisper-large-v3-turbo", "tts": {"en": "kokoro-en"}, "speakers": {"kokoro-en": "bf_emma"}})
+        with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": Voice}):
+            self.assertFalse(asyncio.run(m.load(cfg, _Events())))
+        self.assertIn("en", m.tts_by_lang)
+
+    def test_qwen3_speaks_with_the_chosen_speaker_in_the_language_of_the_text(self) -> None:
+        asked = self.spoken("Qwen3", "generate_custom_voice", [None, "ryan", "nobody"], "ru")
+        self.assertEqual([a["speaker"] for a in asked], ["serena", "ryan", "serena"])
+        self.assertEqual({a["language"] for a in asked}, {self.vw.QWEN_LANGS["ru"]})
 
 
 class QuietLibrariesTest(unittest.TestCase):
@@ -781,6 +1030,60 @@ class TtsFallbackRetryTest(unittest.TestCase):
         with mock.patch.dict(vw.TTS_MODELS, {"kokoro-en": built.pop}):
             self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={"en": "kokoro-en"}), Events())))
         self.assertFalse(m.tts_by_lang["en"].model.broken)
+
+    def test_a_second_listening_model_loads_answers_and_is_let_go(self) -> None:
+        vw = self.vw
+        seen: list[str] = []
+
+        class Events:
+            def event(self, name: str, **kw: Any) -> None:
+                seen.append(name)
+
+        class Ear:
+            added: tuple[str, ...] = ()
+
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def transcribe(self, audio: Any, prior: str) -> tuple[str, str]:
+                return self.name, "uk"
+
+        def broken() -> Any:
+            raise OSError("not downloaded")
+
+        saved, to_float = dict(vw.STT_MODELS), vw.to_float
+        vw.to_float = lambda raw: raw
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", vw.Locked(Ear("first"))
+        try:
+            threads: list[str] = []
+            vw.STT_MODELS["whisper-large-v3-turbo"] = lambda: (threads.append(vw.threading.current_thread().name), Ear("second"))[1]
+            both = vw.LoadConfig(stt="s", tts={}, listen=("whisper-large-v3-turbo",))
+            self.assertFalse(asyncio.run(m.load(both, Events())))
+            self.assertEqual([name[:4] for name in threads], ["ears"])
+            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "whisper-large-v3-turbo"), ("second", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "s"), ("first", "uk"))
+            second = m.more_ears["whisper-large-v3-turbo"]
+            swapped = vw.LoadConfig(stt="whisper-large-v3-turbo", tts={}, listen=("s",))
+            seen.clear()
+            self.assertFalse(asyncio.run(m.load(swapped, Events())))
+            self.assertEqual((m.stt_model, m.stt(b"", "uk", "s"), seen), (second, ("first", "uk"), []))
+            self.assertFalse(asyncio.run(m.load(both, Events())))
+            self.assertEqual(seen, [])
+            self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}), Events())))
+            self.assertEqual(m.more_ears, {})
+            with self.assertRaises(vw.BadRequest):
+                m.stt(b"", "uk", "whisper-large-v3-turbo")
+            vw.STT_MODELS["whisper-large-v3-turbo"] = broken
+            seen.clear()
+            self.assertTrue(asyncio.run(m.load(both, Events())))
+            self.assertIn("warning", seen)
+            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+        finally:
+            vw.to_float = to_float
+            vw.STT_MODELS.clear()
+            vw.STT_MODELS.update(saved)
 
     def test_failed_voice_is_retried_next_load(self) -> None:
         vw = self.vw

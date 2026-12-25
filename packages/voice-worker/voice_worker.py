@@ -1,8 +1,8 @@
 # /// script
-# requires-python = ">=3.11,<3.13"
+# requires-python = ">=3.12,<3.13" # pokka-tts needs 3.12
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
 #   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
@@ -54,13 +54,15 @@ import tempfile
 import threading
 import time
 import traceback
+import unicodedata
 import warnings
 import wave
 from array import array
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
@@ -140,6 +142,15 @@ CATALOG: dict[str, ModelSpec] = {
     "kokoro-en": ModelSpec("tts", "mlx-community/Kokoro-82M-bf16", langs=("en",)),
     "qwen3-tts-ru": ModelSpec("tts", "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16", langs=tuple(QWEN_LANGS)),
     "zonos3-mini": ModelSpec("tts", "mlx-community/ZONOS3-Mini", langs=("uk", "en", "ru")),
+    "pokka": ModelSpec(
+        "tts",
+        "bgub/pokka",
+        langs=(
+            "uk", "en", "ru", "ar", "bn", "cs", "de", "es", "fr", "hi", "id",
+            "it", "ko", "nl", "pl", "pt", "sv", "th", "tr", "vi", "zh",
+        ),
+        allow_patterns=("pokka-q8/*",),
+    ),
     "macos-say": ModelSpec("tts", None),
     "silero-vad": ModelSpec("helper", "mlx-community/silero-vad"),
     "smart-turn-v3": ModelSpec("helper", "mlx-community/smart-turn-v3"),
@@ -151,16 +162,26 @@ class BadRequest(Exception):
     """A request the worker refuses; the message goes back to the daemon as is (never user data)."""
 
 
+class Garbled(Exception):
+    """A voice could not say this one text; the voice itself is fine."""
+
+
 @dataclass(frozen=True)
 class LoadConfig:
     stt: str
     tts: dict[str, str]
     added: tuple[str, ...] = ()
+    listen: tuple[str, ...] = ()
+    speakers: dict[str, str] = field(default_factory=dict)
+
+
+def is_listening_model(model: Any) -> bool:
+    return isinstance(model, str) and CATALOG.get(model, ModelSpec("", None)).kind == "stt"
 
 
 def parse_load(msg: dict[str, Any]) -> LoadConfig:
     stt = msg.get("stt")
-    if not isinstance(stt, str) or CATALOG.get(stt, ModelSpec("", None)).kind != "stt":
+    if not isinstance(stt, str) or not is_listening_model(stt):
         raise BadRequest(
             f"unknown stt model (expected one of {sorted(k for k, v in CATALOG.items() if v.kind == 'stt')})"
         )
@@ -180,7 +201,18 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
     added = msg.get("added", [])
     if not isinstance(added, list) or any(lang not in LANGS for lang in added):
         raise BadRequest(f"added must be a list of languages (each one of {list(LANGS)})")
-    return LoadConfig(stt, tts, tuple(added))
+    listen = msg.get("listen", [])
+    if not isinstance(listen, list) or not all(is_listening_model(m) for m in listen):
+        raise BadRequest("listen must be a list of stt model ids")
+    speakers = msg.get("speakers", {})
+    if not isinstance(speakers, dict):
+        raise BadRequest("speakers must be an object of tts model id -> voice id")
+    for model, speaker in speakers.items():
+        if CATALOG.get(model, ModelSpec("", None)).kind != "tts":
+            raise BadRequest("speakers names an unknown tts model")
+        if not isinstance(speaker, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", speaker):
+            raise BadRequest(f"the voice of {model} must be a voice id")
+    return LoadConfig(stt, tts, tuple(added), tuple(listen), dict(speakers))
 
 
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
@@ -253,7 +285,7 @@ class FakeModels:
         self.pending = b""
 
     async def load(self, cfg: LoadConfig, out: Out) -> bool:
-        for model in [*HELPERS, cfg.stt, *cfg.tts.values()]:
+        for model in [*HELPERS, cfg.stt, *cfg.listen, *cfg.tts.values()]:
             if model not in self.loaded:
                 out.event("loading", model=model)
                 self.loaded.add(model)
@@ -277,7 +309,11 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+        if model is not None:
+            if model not in self.loaded:
+                raise BadRequest(f"{model} is not loaded")
+            return f"{model} heard {len(raw) // 2} samples", prior
         return f"fake transcript {len(raw) // 2} samples", "en"
 
     def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
@@ -564,39 +600,75 @@ class Holos:
         yield from self.model.stream(phonemes, voice=self.voice, chunk_frames=20)
 
 
-class Kokoro:
-    """Kokoro-82M (English) on MLX via mlx-audio. ~150-300 ms per sentence on Apple silicon."""
+class ReadyVoices:
+    """A model that comes with several voices. `VOICE` speaks until another one is chosen."""
+
+    VOICE: str
+    voice: str
+
+    def knows(self, voice: str) -> bool:
+        raise NotImplementedError
+
+    def use_voice(self, voice: str | None) -> None:
+        if voice is not None and not self.knows(voice):
+            log.warning("%s has no such voice; using %s", type(self).__name__, self.VOICE)
+            voice = None
+        self.voice = voice or self.VOICE
+
+
+class Kokoro(ReadyVoices):
+    """Kokoro-82M (English) on MLX via mlx-audio. ~150-300 ms per sentence on Apple silicon.
+    The first letter of a voice is its accent, American or British, and the text is read that way."""
+
+    VOICE = "af_heart"
 
     def __init__(self) -> None:
         from mlx_audio.tts.utils import load
 
         self.model = load("mlx-community/Kokoro-82M-bf16")
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.voice = os.environ.get("AGENTIC_KOKORO_VOICE") or "af_heart"
+        self.voice = self.VOICE
+        self.warm_up()
+
+    def warm_up(self) -> None:
         for _ in self.stream("Warm up.", "en"):
             pass
 
+    def use_voice(self, voice: str | None) -> None:
+        accent = self.voice[0]
+        super().use_voice(voice)
+        if self.voice[0] != accent:
+            self.warm_up()
+
+    def knows(self, voice: str) -> bool:
+        return re.fullmatch(r"[ab][fm]_[a-z]+", voice) is not None
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
-        for r in self.model.generate(text, voice=self.voice, lang_code="a"):
+        for r in self.model.generate(text, voice=self.voice, lang_code=self.voice[0]):
             self.rate = int(getattr(r, "sample_rate", self.rate))
             yield r.audio
 
 
-class Qwen3:
+class Qwen3(ReadyVoices):
     """Qwen3-TTS 0.6B CustomVoice (Apache-2.0) for its ten languages, streamed: first audio ~0.25 s."""
+
+    VOICE = "serena"
 
     def __init__(self) -> None:
         from mlx_audio.tts.utils import load_model
 
         self.model = load_model("mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16")
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.speaker = os.environ.get("AGENTIC_QWEN_SPEAKER") or "serena"
+        self.voice = self.VOICE
         for _ in self.stream("Привет.", "ru"):
             pass
 
+    def knows(self, voice: str) -> bool:
+        return voice in self.model.get_supported_speakers()
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         for r in self.model.generate_custom_voice(
-            text=text, speaker=self.speaker, language=QWEN_LANGS[lang], stream=True, streaming_interval=0.32
+            text=text, speaker=self.voice, language=QWEN_LANGS[lang], stream=True, streaming_interval=0.32
         ):
             self.rate = int(getattr(r, "sample_rate", self.rate))
             yield r.audio
@@ -638,7 +710,65 @@ class Zonos3:
             yield r.audio
 
 
+def spoken_seconds(tokens: int, text: str) -> float:
+    """The longest a text may plausibly take to say, by its tokens or its letters, whichever is less.
+    A digit, a sign or a letter of an acronym is a word of its own aloud, and a wide letter (Chinese,
+    Korean) a syllable."""
+    signs = sum(unicodedata.category(c)[0] in "NS" for c in text)
+    signs += sum(len(run) for run in re.findall(r"[^\W\d_]{2,}", text) if run.isupper())
+    letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.12 for c in text)
+    return 0.6 + min(0.13 * tokens, letters) + 0.4 * signs
+
+
+class Pokka(ReadyVoices):
+    """Pokka (Apache-2.0): one voice for all its languages, also inside a mixed sentence. It knows
+    Japanese too, but only with 100 MB of dictionaries that every voice user would have to download.
+
+    Asked for only a few words it sometimes adds words of its own, before or after them, and then
+    runs far longer than the text needs. So a short text is made whole and checked before anyone
+    hears it, and tried again with another seed (an empty piece between tries lets a cancel
+    through); when no try fits, `Garbled` hands that text to another voice. A long text is
+    streamed, with a limit on how long each piece may run."""
+
+    VOICE = "uk"
+    SHORT_TOKENS = 25
+    SEEDS = (470, 1470, 2470, 3470, 4470, 5470)
+    STEPS_PER_S = 12.5
+
+    def __init__(self) -> None:
+        from pokka import PokkaTTS
+
+        self.model = PokkaTTS.from_pretrained("bgub/pokka", variant="pokka")
+        self.rate = int(self.model.SAMPLE_RATE)
+        self.voices = frozenset(self.model.list_voices())
+        self.voice = self.VOICE
+        for _ in self.stream("The voice is ready, and this sentence is long enough to be streamed in pieces.", "en"):
+            pass
+
+    def knows(self, voice: str) -> bool:
+        return voice in self.voices
+
+    def stream(self, text: str, lang: str) -> Iterator[Any]:
+        if not any(c.isalnum() for c in text):
+            return
+        tokens = len(self.model.frontend.encode(lang, text))
+        limit_s = spoken_seconds(tokens, text)
+        if tokens > self.SHORT_TOKENS:
+            steps = min(300, math.ceil(1.2 * limit_s * self.STEPS_PER_S) + 25)
+            yield from self.model.stream(text, lang=lang, voice=self.voice, max_steps=steps)
+            return
+        steps = math.ceil(limit_s * self.STEPS_PER_S) + 40
+        for seed in self.SEEDS:
+            audio, _ = self.model.generate(text, lang=lang, voice=self.voice, seed=seed, max_steps=steps)
+            if 0 < len(audio) <= limit_s * self.rate:
+                yield audio
+                return
+            yield ()
+        raise Garbled
+
+
 TTS_MODELS: dict[str, Callable[[], Any]] = {
+    "pokka": Pokka,
     "zonos3-mini": Zonos3,
     "holos-uk": Holos,
     "kokoro-en": Kokoro,
@@ -698,13 +828,14 @@ class Locked:
         self.pool = pool or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
 
     @classmethod
-    def build(cls, ctor: Callable[[], Any]) -> Locked:
-        """Runs `ctor` (the load and its warm-up) on the model's own thread. Blocks."""
-        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
+    def build(cls, ctor: Callable[[], Any], shared: ThreadPoolExecutor | None = None) -> Locked:
+        """Runs `ctor` (the load and its warm-up) on the model's own thread, or on a `shared` one. Blocks."""
+        pool = shared or ThreadPoolExecutor(max_workers=1, thread_name_prefix="model")
         try:
             return cls(pool.submit(ctor).result(), pool)
         except BaseException:
-            pool.shutdown(wait=False)
+            if shared is None:
+                pool.shutdown(wait=False)
             raise
 
     def call(self, fn: Callable[..., Any], *args: Any) -> Any:
@@ -727,6 +858,8 @@ class RealModels:
         self.turn_model: SmartTurn | None = None
         self.stt_id: str | None = None
         self.stt_model: Locked | None = None
+        self.more_ears: dict[str, Locked] = {}
+        self.ears_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ears")
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}
@@ -755,13 +888,26 @@ class RealModels:
         if self.turn_model is None:
             self.turn_model = await self._load_one("smart-turn-v3", SmartTurn, out)
         if self.stt_id != cfg.stt:
+            before, was = self.stt_id, self.stt_model
             try:
-                model = await self._load_one(cfg.stt, lambda: Locked.build(STT_MODELS[cfg.stt]), out)
+                model = self.more_ears.get(cfg.stt) or await self._load_one(cfg.stt, partial(Locked.build, STT_MODELS[cfg.stt], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", cfg.stt, type(e).__name__, exc_info=DEBUG)
                 raise BadRequest(f"stt model {cfg.stt} failed to load ({type(e).__name__})") from None
             self.stt_id, self.stt_model = cfg.stt, model
+            if before is not None and was is not None:
+                self.more_ears[before] = was
         self.added = cfg.added
+        self.more_ears = {m: ear for m, ear in self.more_ears.items() if m in cfg.listen and m != cfg.stt}
+        for ear_id in cfg.listen:
+            if ear_id == cfg.stt or ear_id in self.more_ears:
+                continue
+            try:
+                self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id], self.ears_pool), out)
+            except Exception as e:
+                log.error("stt %s failed to load: %s", ear_id, type(e).__name__, exc_info=DEBUG)
+                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages")
+                degraded = True
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:
                 continue
@@ -796,6 +942,13 @@ class RealModels:
                     out.event("warning", message=f"{model_id} failed to load ({why}); no voice for {lang}", model=model_id, lang=lang, why=why, during="loading")
                 continue
             self.tts_by_lang[lang], self.tts_ids[lang] = engine, model_id
+        for model_id in sorted(set(cfg.tts.values()) & self.tts_by_model.keys()):
+            engine = self.tts_by_model[model_id]
+            if hasattr(engine.model, "use_voice"):
+                try:
+                    await asyncio.to_thread(engine.call, engine.model.use_voice, cfg.speakers.get(model_id))
+                except (Exception, SystemExit) as e:
+                    log.error("tts %s: the chosen voice did not start: %s", model_id, type(e).__name__, exc_info=DEBUG)
         return degraded
 
     async def _say_fallback(self) -> Locked | None:
@@ -830,8 +983,9 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str) -> tuple[str, str]:
-        engine: Locked = self._need(self.stt_model, "stt")
+    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+        own = model is not None and model != self.stt_id
+        engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
         text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
         if not text:
@@ -844,6 +998,12 @@ class RealModels:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
             yield from self._stream(engine, text, lang)
+        except Garbled:
+            log.warning("a short text did not come out right; the system voice says it")
+            say = self._say_engine()
+            if say is None:
+                raise
+            yield from self._stream(say, text, lang)
         except Exception as e:
             model_id = next((m for m, x in self.tts_by_model.items() if x is engine), "voice")
             log.error("tts %s failed: %s", model_id, type(e).__name__, exc_info=DEBUG)
@@ -878,6 +1038,8 @@ class RealModels:
                 pcm = engine.call(step)
                 if pcm is None:
                     return
+                if not pcm:
+                    yield b""
                 yield from in_chunks(pcm)
         finally:
             try:
@@ -889,7 +1051,10 @@ class RealModels:
         stretch = TimeStretch(factor)
         with closing(speech):
             for pcm in speech:
-                yield from in_chunks(stretch.feed(pcm))
+                stretched = stretch.feed(pcm)
+                if not stretched:
+                    yield b""
+                yield from in_chunks(stretched)
             yield from in_chunks(stretch.flush())
 
     def download(self, model: str) -> bool:
@@ -983,7 +1148,10 @@ class Worker:
             prior = msg.get("prior", "")
             if prior not in (*LANGS, ""):
                 raise BadRequest(f"prior must be empty or one of {list(LANGS)}")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior))
+            model = msg.get("model")
+            if model is not None and not is_listening_model(model):
+                raise BadRequest("unknown stt model")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
@@ -1012,9 +1180,9 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None) -> None:
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(self.models.stt, raw, prior)
+        text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model)
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 
@@ -1030,6 +1198,8 @@ class Worker:
                 pcm = await asyncio.to_thread(next, gen, None)
                 if pcm is None or flag.is_set():
                     break
+                if not pcm:
+                    continue
                 self.out.send({"id": rid, "pcm": base64.b64encode(pcm).decode("ascii")})
                 chunks += 1
         finally:

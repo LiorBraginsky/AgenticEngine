@@ -5,9 +5,9 @@ import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createS
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, resolveTts, RuleBook, SettingsStore, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv } from "../domains/voice/index.js";
+import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { DAEMON_PORT, DEFAULT_VOICE_LANGUAGE, parseDaemonPort, VOICE_LANGUAGES } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
 
 import { resolveDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -117,7 +117,7 @@ export function startDaemon(
   });
   const ruleBook = new RuleBook({
     dataDir,
-    onRemoved: (text) => store.recordForgottenFact({ raw_text: text, canonical: null, provenance: "rules", actor: "user", authored_by: "human" }),
+    onRemoved: (text) => store.recordForgottenFact(text),
   });
   const ruleTool = new RuleTool(ruleBook);
   const outsideText = new OutsideText();
@@ -144,7 +144,6 @@ export function startDaemon(
     },
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
-    keepAwake: { wanted: () => settingsStore.get().tasks.keepAwake },
     planConsent: () => settingsStore.get().planConsent,
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),
@@ -247,6 +246,7 @@ export function startDaemon(
     onKeyStored: rebuildModels,
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
+    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
   };
 
   const replyTap = new ReplyTap();
@@ -260,7 +260,14 @@ export function startDaemon(
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     settings: () => {
       const v = settingsStore.get().voice;
-      return { stt: v.stt, tts: resolveTts(v.tts), added: VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || v.tts.languages[l] !== undefined), replyLang: v.replyLanguage, speed: v.speed };
+      const plan = voicePlan(v);
+      const speakers = Object.fromEntries(
+        Object.values(plan.tts).flatMap((model) => {
+          const voice = speakerOf(v, model);
+          return voice === undefined ? [] : [[model, voice]];
+        }),
+      );
+      return { ...plan, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed };
     },
   });
   const external = claudeCodeBridge

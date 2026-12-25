@@ -2,11 +2,13 @@ import { test, expect, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { VoiceSampleReply } from "@agentic/contracts";
+import { TokenStore } from "@agentic/kernel";
 import { SETTINGS_FILENAME } from "./store.js";
 
 const dataDir = mkdtempSync(join(tmpdir(), "voice-settings-"));
 const loadsFile = join(dataDir, "loads.jsonl");
-let server: { stop(force?: boolean): Promise<void> | void } | undefined;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon> | undefined;
 
 const savedDataDir = process.env.AGENTIC_DATA_DIR;
 afterAll(async () => {
@@ -27,14 +29,10 @@ const WORKER = [
   "    print(json.dumps({'id': m['id'], 'ok': True}), flush=True)",
 ].join("\n");
 
-test("an old settings file keeps each language's voice, a changed one included", async () => {
-  writeFileSync(
-    join(dataDir, SETTINGS_FILENAME),
-    JSON.stringify({ version: 1, voice: { enabled: true, tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } }),
-  );
+async function start(): Promise<NonNullable<typeof server>> {
   process.env.AGENTIC_DATA_DIR = dataDir;
   const { startDaemon } = await import("../../src/index.js");
-  server = startDaemon(0, undefined, undefined, null, {
+  return startDaemon(0, undefined, undefined, null, {
     env: {
       ...process.env,
       AGENTIC_DATA_DIR: dataDir,
@@ -46,14 +44,57 @@ test("an old settings file keeps each language's voice, a changed one included",
     },
     keyStatus: () => "missing",
   });
+}
+
+interface Load {
+  tts: Record<string, string>;
+  added: string[];
+  speakers: Record<string, string>;
+}
+
+async function load(n: number): Promise<Load> {
   const deadline = Date.now() + 10_000;
-  while (!existsSync(loadsFile) || readFileSync(loadsFile, "utf8").trim() === "") {
-    if (Date.now() > deadline) throw new Error("the worker never got a load request");
+  for (;;) {
+    const lines = existsSync(loadsFile) ? readFileSync(loadsFile, "utf8").split("\n").slice(0, -1) : [];
+    const line = lines[n];
+    if (line !== undefined) return JSON.parse(line) as Load;
+    if (Date.now() > deadline) throw new Error(`the worker got ${lines.length} load requests`);
     await Bun.sleep(20);
   }
-  const first = JSON.parse(readFileSync(loadsFile, "utf8").trim().split("\n")[0]!) as { tts: Record<string, string>; added: string[] };
+}
+
+test("an old settings file keeps each language's voice, a changed one included", async () => {
+  writeFileSync(
+    join(dataDir, SETTINGS_FILENAME),
+    JSON.stringify({ version: 1, voice: { enabled: true, tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } }),
+  );
+  server = await start();
+  const first = await load(0);
   const { uk, en, ru, ...others } = first.tts;
   expect({ uk, en, ru }).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
   expect([...new Set(Object.values(others))]).toEqual(["macos-say"]);
   expect(first.added).toEqual(["en", "ru", "uk"]);
+  expect(first.speakers).toEqual({ "qwen3-tts-ru": "serena" });
+});
+
+test("the voice chosen for a model reaches the worker, the model's own default when nothing is chosen", async () => {
+  await server?.stop(true);
+  const said: Record<string, string>[] = [];
+  for (const speakers of [undefined, { pokka: "en-us-m" }]) {
+    writeFileSync(join(dataDir, SETTINGS_FILENAME), JSON.stringify({ version: 1, voice: { enabled: true, tts: { languages: { uk: "pokka" } }, speakers } }));
+    server = await start();
+    said.push((await load(said.length + 1)).speakers);
+    if (said.length === 1) await server.stop(true);
+  }
+  expect(said).toEqual([{ pokka: "uk" }, { pokka: "en-us-m" }]);
+});
+
+test("Settings can play a voice of a model that has several", async () => {
+  server ??= await start();
+  const ask = async (query: string): Promise<VoiceSampleReply> => {
+    const res = await fetch(`http://127.0.0.1:${server!.port}/settings/voice-sample?${query}`, { headers: { authorization: `Bearer ${new TokenStore(dataDir).token()}` } });
+    return VoiceSampleReply.parse(await res.json());
+  };
+  expect(await ask("model=pokka&voice=pl")).toMatchObject({ ok: true, type: "audio/mpeg" });
+  expect(await ask("model=pokka&voice=..%2F..%2Fpl")).toEqual({ ok: false, reason: "unavailable" });
 });

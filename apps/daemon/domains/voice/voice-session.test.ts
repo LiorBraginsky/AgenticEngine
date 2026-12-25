@@ -844,13 +844,27 @@ describe("VoiceHub — prewarm", () => {
   test("loads the chosen models at start and then idles out", async () => {
     const worker = new FakeWorker();
     let built = 0;
-    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3" };
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, stt: "parakeet-tdt-0.6b-v3", speakers: { pokka: "pl" } };
     const hub = new VoiceHub({ createWorker: () => (built++, worker), idleMs: 0, settings: () => settings });
     try {
       await hub.prewarm();
       expect(built).toBe(1);
-      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts }]);
+      expect(worker.loads).toEqual([{ stt: "parakeet-tdt-0.6b-v3", tts: settings.tts, speakers: { pokka: "pl" } }]);
       expect(hub.stats().workerPid).toBeUndefined();
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("a conversation asks for the same voices as the load before it", async () => {
+    const worker = new FakeWorker();
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, added: ["en"], speakers: { pokka: "pl" } };
+    const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings });
+    try {
+      await hub.prewarm();
+      hub.message({ data: {}, send: () => 1 }, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      expect(worker.loads).toHaveLength(2);
+      expect(worker.loads[1]).toEqual(worker.loads[0]!);
     } finally {
       hub.stop();
     }

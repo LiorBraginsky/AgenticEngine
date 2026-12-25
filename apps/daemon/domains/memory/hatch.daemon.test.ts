@@ -89,7 +89,7 @@ test("T1.1: view distilledFacts includes facts from the real store", async () =>
   expect(result.distilledFacts.some((f) => f.fact === "deploy is yeet.sh")).toBe(true);
 });
 
-test("T1.2(a) LOAD-BEARING: forgetFact(thread-level provenance) — durable delete, row GONE, no forgotten_facts write", async () => {
+test("T1.2(a) LOAD-BEARING: forgetFact(thread-level provenance) — durable delete, row GONE, no fingerprint write", async () => {
   const hatch = new Hatch(store, gate);
 
   const threadId = store.createThread();
@@ -118,7 +118,7 @@ test("T1.2(a) LOAD-BEARING: forgetFact(thread-level provenance) — durable dele
   expect(db.query("SELECT 1 FROM distilled_facts WHERE id = ?").get(factId)).toBeNull();
   expect(store.readDistilledFacts(50).some((f) => f.provenance === `thread:${threadId}`)).toBe(false);
 
-  expect(store.readForgottenFacts().length).toBe(0);
+  expect(store.forgottenCount()).toBe(0);
 });
 
 test("edit (WriteGate.edit) → distill → retrieve in new thread B reflects corrected content, not original", async () => {
@@ -148,7 +148,7 @@ test("Fix-1: WriteGate.forgetFact does NOT call tombstoneFact — never touches 
   const db = store.rawDb();
   const mutCount = (db.query("SELECT COUNT(*) AS n FROM mutations").get() as { n: number }).n;
   expect(mutCount).toBe(0);
-  expect(store.readForgottenFacts().length).toBe(0);
+  expect(store.forgottenCount()).toBe(0);
 });
 
 test("Fix-1: MemoryStore.tombstoneFact still throws if provenance is a UUID-shaped message id (store-level defensive assertion survives)", () => {

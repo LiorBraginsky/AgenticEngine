@@ -1,4 +1,4 @@
-export { localServerLabel, resolveTts, VOICE_HELPERS, VOICE_MODELS } from "./catalog.js";
+export { localServerLabel, voicePlan, VOICE_HELPERS, VOICE_MODELS } from "./catalog.js";
 export { applySettingsUnderEnv, envBeforeSettings, relayerSettings } from "./env-layer.js";
 export type { LayerResult } from "./env-layer.js";
 export { handleSettingsHttp, readJson, settingsRoutes } from "./http-routes.js";

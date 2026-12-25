@@ -589,7 +589,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       return open && view === "chat";
     },
     popToRoot(): void {
-      if (view !== "root") setView("root", false);
+      if (view !== "root" && input.value.trim() === "") setView("root", false);
     },
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),

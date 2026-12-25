@@ -1367,6 +1367,18 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
 });
 
 describe("turn trace — who heard and who spoke", () => {
+  test("the app's playback counters are traced; a broken report is not", () => {
+    const trace: import("@agentic/kernel").TraceEntry[] = [];
+    const hub = new VoiceHub({ createWorker: () => new FakeWorker(), idleMs: 0, trace: { record: (e) => void trace.push(e) } });
+    const ws = { data: {}, send: () => 1 };
+    hub.opened(ws);
+    const report = { type: "playback_report", played_ms: 4000, gaps: 1, gap_ms: 300, stalls: 2, stall_ms: 180, page_late_ms: 12, sample_rate: 48_000, mic: true };
+    hub.message(ws, JSON.stringify({ ...report, gaps: "many" }));
+    hub.message(ws, JSON.stringify(report));
+    expect(trace).toEqual([{ kind: "played", ms: 4000, gaps: 1, gapMs: 300, stalls: 2, stallMs: 180, pageLateMs: 12, sampleRate: 48_000, mic: true }]);
+    hub.stop();
+  });
+
   test("a reply whose voice fails is not traced as spoken: a warning says so", async () => {
     const worker = new FakeWorker();
     worker.ttsBroken = true;

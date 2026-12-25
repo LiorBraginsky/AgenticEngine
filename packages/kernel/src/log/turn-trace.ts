@@ -29,7 +29,7 @@ export class TurnTrace implements TraceSink {
 
   record(e: TraceEntry): void {
     const entry: TimedEntry = { at: this.now().toISOString(), ...scrub(e) };
-    this.ring.push(entry);
+    if (entry.kind !== "played") this.ring.push(entry);
     if (this.ring.length > RING) this.ring.shift();
     this.log(`[turn] ${describe(entry)}`);
     this.append(entry);
@@ -79,6 +79,8 @@ export function describe(e: TraceEntry): string {
       return "sent to Claude Code (not Engine's brain)";
     case "spoke":
       return e.fallback ? `spoken by ${e.fallback} INSTEAD OF ${e.tts} (lang ${e.lang})` : `spoken by ${e.tts} (lang ${e.lang})`;
+    case "played":
+      return `played ${e.ms} ms: ${e.gaps} gaps (${e.gapMs} ms), ${e.stalls} stalls (${e.stallMs} ms), page late ${e.pageLateMs} ms, ${e.sampleRate} Hz, mic ${e.mic ? "on" : "off"}`;
     case "voice-warning":
       return `voice warning: ${e.message}`;
   }

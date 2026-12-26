@@ -24,6 +24,14 @@ test("a button takes a class of its feature, a name, names for screen readers an
   expect(b.children.length).toBe(0);
 });
 
+test("a button and an icon button have a small size", () => {
+  expect(button("Edit", { size: "small" }).className).toBe("ds-btn ds-btn-compact");
+  expect(button("Forget", { kind: "danger", size: "small" }).className).toBe("ds-btn ds-btn-danger ds-btn-compact");
+  expect(button("Save", { kind: "primary", size: "regular" }).className).toBe("ds-btn ds-btn-primary");
+  const x = iconButton("x", "Close", { size: "small" });
+  expect([x.className, x.querySelector("svg")?.getAttribute("width")]).toEqual(["ds-btn ds-btn-icon ds-btn-compact", "12"]);
+});
+
 test("a disabled button does not answer a click", () => {
   let clicks = 0;
   const b = button("Save", { disabled: true, onClick: () => clicks++ });

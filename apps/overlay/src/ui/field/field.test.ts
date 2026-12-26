@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { radio, textField } from "../index.js";
+import { radio, textArea, textField } from "../index.js";
 
 const CSS = readFileSync(join(import.meta.dir, "field.css"), "utf8");
 const say = (target: EventTarget, type: string): boolean => target.dispatchEvent(new window.Event(type, { bubbles: true }) as unknown as Event);
@@ -20,6 +20,12 @@ test("a time field keeps its value", () => {
 test("a field without options is an open text field without a name", () => {
   const f = textField({ value: "" });
   expect([f.type, f.disabled, f.hasAttribute("name"), f.hasAttribute("aria-label")]).toEqual(["text", false, false, false]);
+});
+
+test("a field for longer text keeps its lines and its height", () => {
+  const a = textArea({ value: "one\ntwo", rows: 4, label: "Fact" });
+  expect([a.className, a.value, a.getAttribute("rows"), a.getAttribute("aria-label")]).toEqual(["ds-field ds-area", "one\ntwo", "4", "Fact"]);
+  expect(textArea({ value: "" }).getAttribute("rows")).toBe("3");
 });
 
 test("a radio belongs to its group and tells when it is picked", () => {

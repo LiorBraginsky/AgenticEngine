@@ -3,7 +3,7 @@ import { icon, type IconName } from "./icon/icon.js";
 
 export { button, iconButton, type ButtonKind, type ButtonOptions } from "./button/button.js";
 export { el, freeText } from "./dom/dom.js";
-export { radio, textField, type FieldOptions } from "./field/field.js";
+export { radio, textArea, textField, type FieldOptions } from "./field/field.js";
 export { icon, type IconName } from "./icon/icon.js";
 
 export type Theme = "system" | "light" | "dark";

@@ -4,6 +4,7 @@
   background: var(--ds-ctl); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
   font: 400 var(--ds-text-ctl)/1 var(--ds-font); color: var(--ds-text);
 }
+.ds-area { height: auto; padding: 6px var(--ds-field-pad); line-height: 1.4; resize: vertical; }
 .ds-field::placeholder { color: var(--ds-text-3); }
 .ds-field:disabled { opacity: 0.45; }
 

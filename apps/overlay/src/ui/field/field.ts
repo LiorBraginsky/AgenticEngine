@@ -35,6 +35,14 @@ export function textField(opts: FieldOptions): HTMLInputElement {
   return i;
 }
 
+export function textArea({ value, rows = 3, label }: { value: string; rows?: number; label?: string }): HTMLTextAreaElement {
+  const area = el("textarea", "ds-field ds-area");
+  area.value = value;
+  area.rows = rows;
+  if (label !== undefined) area.setAttribute("aria-label", label);
+  return area;
+}
+
 export function radio({ name, value, onPick, attrs }: RadioOptions): HTMLInputElement {
   const i = el("input", "ds-radio");
   i.type = "radio";

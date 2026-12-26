@@ -1,4 +1,4 @@
-import { el } from "../dom/el.js";
+import { el } from "../dom/dom.js";
 
 export interface FieldOptions {
   value: string;

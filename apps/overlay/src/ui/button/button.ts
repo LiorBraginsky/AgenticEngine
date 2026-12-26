@@ -1,4 +1,4 @@
-import { el } from "../dom/el.js";
+import { el } from "../dom/dom.js";
 import { icon, type IconName } from "../icon/icon.js";
 
 interface PressOptions {

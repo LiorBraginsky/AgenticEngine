@@ -4,7 +4,8 @@ import { TURN } from "./turn-timing.js";
 import type { SpokenTurn } from "./spoken-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
-import { AudioLog } from "./audio-log.js";
+import { AudioLog, joinedAfterGap } from "./audio-log.js";
+import { RecentVoice } from "./recent-voice.js";
 import { ContinuationWindow } from "./continuation.js";
 import { Aloud, type Accepts, type ShortWordsEvents } from "./short-words.js";
 import { LiveWords } from "./live-words.js";
@@ -75,7 +76,7 @@ export class TurnTaker {
   private parts: Promise<string>[] = [];
   private partsStartedAt: number | undefined;
   private readonly live: LiveWords;
-  private recentFrames: { end: number; p: number }[] = [];
+  private readonly recent = new RecentVoice(TURN.CAPTION_CUT_S * MIC_SAMPLE_RATE);
 
   private current: TurnRecord | undefined;
   private readonly turns = new TurnRecords();
@@ -94,7 +95,7 @@ export class TurnTaker {
     this.live = new LiveWords({
       interim: () => opts.interim === true && this.worker.sendsAudioAway !== true && !this.paused,
       listen: (from, to, lang) => this.worker.stt(this.audio.slice(from, to), this.prior(), { caption: true, ...(lang ? { lang } : {}) }),
-      quietEnd: (from, end) => this.quietFrameEnd(from, end),
+      quietEnd: (from, end) => this.recent.quietEnd(from, end),
       prior: this.prior,
       langOf: this.langOf,
       onPartial: this.events.onPartial && ((text, draft) => this.events.onPartial?.(text, draft)),
@@ -226,8 +227,7 @@ export class TurnTaker {
     const end = start + VAD_FRAME;
     this.lastFrameEnd = end;
     const voiced = p > (this.inSpeech ? TURN.STAY_PROB : TURN.START_PROB);
-    this.recentFrames.push({ end, p });
-    while (this.recentFrames[0]!.end <= end - TURN.CAPTION_CUT_S * MIC_SAMPLE_RATE) this.recentFrames.shift();
+    this.recent.push(end, p);
 
     if (voiced) {
       this.lastVoiceEnd = end;
@@ -357,14 +357,14 @@ export class TurnTaker {
   private drop(spoken: number): void {
     if (this.parts.length > 0 || (this.carry && !this.carry.accepts)) return this.endTurn();
     const busy = this.beganBusy || (this.barged && !this.carry) || this.isBusy() || this.aloud.mayEcho(this.speechStartWall);
-    const peak = Math.max(...this.recentFrames.filter((f) => f.end > this.speechStart).map((f) => f.p));
+    const peak = this.recent.peakAfter(this.speechStart);
     const accepts = this.events.onShort?.({ ms: Math.round(spoken * 1000), peak, startedAt: this.speechStartWall, busy });
     if (accepts) return this.endTurn(false, this.carry?.accepts ?? accepts);
     this.clearSpeech();
   }
 
   private closePart(end: number): void {
-    const cut = this.quietFrameEnd(this.partFrom, end);
+    const cut = this.recent.quietEnd(this.partFrom, end);
     const audio = this.withCarry(this.audio.slice(this.partFrom, cut));
     this.partsStartedAt ??= Math.min(this.carry?.startedAt ?? Infinity, this.speechStartWall);
     this.carry = undefined;
@@ -428,19 +428,6 @@ export class TurnTaker {
     );
   }
 
-  private quietFrameEnd(from: number, end: number): number {
-    let best = end;
-    let lowest = Infinity;
-    for (const f of this.recentFrames) {
-      if (f.end <= from || f.end > end) continue;
-      if (f.p <= lowest) {
-        lowest = f.p;
-        best = f.end;
-      }
-    }
-    return best;
-  }
-
   private clearSpeech(): void {
     if (this.inSpeech) this.live.over();
     this.inSpeech = false;
@@ -455,12 +442,7 @@ export class TurnTaker {
 
   private withCarry(audio: Int16Array): Int16Array {
     if (!this.carry) return audio;
-    const gap = Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE);
-    const out = new Int16Array(this.carry.audio.length + gap + audio.length);
-    out.set(this.carry.audio, 0);
-    out.set(audio, this.carry.audio.length + gap);
-    const max = TURN.MAX_REQUEST_S * MIC_SAMPLE_RATE;
-    return out.length > max ? out.slice(out.length - max) : out;
+    return joinedAfterGap(this.carry.audio, audio, Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE), TURN.MAX_REQUEST_S * MIC_SAMPLE_RATE);
   }
 
   private prerollSamples(): number {

@@ -38,6 +38,7 @@ import {
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/index.js";
+import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 export function formatShowTextEnvelopes(
@@ -407,6 +408,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         return "changed";
       };
 
+      const onlyReads = (name: string): boolean => name === "memory_search" || connectorTurn?.onlyReads(name) === true || enginePort?.onlyReads?.(name) === true;
       const tapText = hooks?.onReplyText;
       if (hooks?.turnKept) background(kept().then((ok) => { if (!ok) phraseWentOn.abort(); }), "brain");
       try {
@@ -477,7 +479,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             continue;
           }
 
-          if (res.toolCalls.some((tu) => tu.name !== "memory_search") && !(await kept())) {
+          if (!res.toolCalls.every((tu) => onlyReads(tu.name)) && !(await kept())) {
             tapText?.({ type: "done" });
             return takenBack();
           }
@@ -489,12 +491,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           for (const [i, tu] of res.toolCalls.entries()) {
             const connectorResult = connectorCalls[i];
             if (connectorResult) {
-              results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
+              results.push({ callId: tu.id, name: tu.name, content: await unlessAborted(connectorResult, phraseWentOn.signal) });
               sawOutsideText();
               continue;
             }
             if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {
-              const r = await enginePort.call(tu.name, tu.input, engineTurn);
+              const r = await unlessAborted(enginePort.call(tu.name, tu.input, engineTurn), phraseWentOn.signal);
               if (r.untrusted) sawOutsideText();
               results.push({ callId: tu.id, name: tu.name, content: r.content, ...(r.summary === undefined ? {} : { summary: r.summary }) });
               continue;

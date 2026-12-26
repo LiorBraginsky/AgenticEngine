@@ -156,6 +156,10 @@ export class ConversationTools implements EngineToolPort {
     return this.handles(name) && name !== READ && name !== FIND;
   }
 
+  onlyReads(name: string): boolean {
+    return name === READ || name === FIND;
+  }
+
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     try {
       const result =

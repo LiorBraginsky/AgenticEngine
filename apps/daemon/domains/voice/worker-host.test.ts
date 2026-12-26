@@ -59,6 +59,18 @@ describe("ProcessVoiceWorker", () => {
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
   });
 
+  test("only a caption is marked as one for the worker, so it is the caption that gives way to a phrase", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  print(json.dumps({'id': m['id'], 'text': str(m.get('caption')), 'lang': 'en'}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    expect((await w.stt(new Int16Array(160), "", { caption: true })).text).toBe("True");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("None");
+  });
+
   test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {
     const gone = new Set([CFG.stt]);
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });

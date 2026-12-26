@@ -295,6 +295,7 @@ test("task_read gives the result as outside text and says when it is only the be
   expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
   expect(read.note).toContain("Only the beginning");
   expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+  expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.onlyReads!(n))).toStrictEqual(["task_read", "task_find"]);
 });
 
 test("an unknown task gets the list of recent ones", async () => {

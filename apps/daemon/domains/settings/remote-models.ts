@@ -1,15 +1,11 @@
 import type { RemoteModelEntry } from "@agentic/contracts";
-import { readCapped, type FetchFn } from "@agentic/kernel";
+import type { FetchFn } from "@agentic/kernel";
 import { z } from "zod";
+import { askForList, listVendorModels, usableModels, type ListedModels } from "../models/index.js";
+import type { ResolveOpts } from "../secrets/index.js";
 import { PROVIDERS } from "./catalog.js";
 
-export type RemoteModelsResult =
-  | { reachable: true; models: RemoteModelEntry[] }
-  | { reachable: false; reason: "unknown_endpoint" | "unreachable" | "bad_reply" };
-
-const MAX_BYTES = 8 * 1024 * 1024;
-const TIMEOUT_MS = 10_000;
-const ID = /^[A-Za-z0-9._/:-]{1,200}$/;
+export type RemoteModelsResult = ListedModels | { reachable: false; reason: "unknown_endpoint" };
 
 const Reply = z.object({
   data: z
@@ -60,31 +56,19 @@ export function remoteServer(endpoint: string): { baseUrl: string } | undefined 
   return e !== undefined && e.baseUrl.startsWith("https://") ? e : undefined;
 }
 
-export async function listRemoteModels(endpoint: string, fetchFn: FetchFn = (u, i) => fetch(u, i)): Promise<RemoteModelsResult> {
+export async function listRemoteModels(endpoint: string, fetchFn?: FetchFn): Promise<RemoteModelsResult> {
   const server = remoteServer(endpoint);
   if (!server) return { reachable: false, reason: "unknown_endpoint" };
-  let text: string | null;
-  try {
-    const res = await fetchFn(`${server.baseUrl}/models?supported_parameters=tools`, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
-    if (!res.ok) return { reachable: false, reason: "unreachable" };
-    text = await readCapped(res, MAX_BYTES);
-  } catch {
-    return { reachable: false, reason: "unreachable" };
-  }
-  if (text === null) return { reachable: false, reason: "bad_reply" };
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return { reachable: false, reason: "bad_reply" };
-  }
-  const parsed = Reply.safeParse(body);
+  const reply = await askForList(`${server.baseUrl}/models?supported_parameters=tools`, {}, fetchFn);
+  if (!reply.ok) return { reachable: false, reason: reply.reason };
+  const parsed = Reply.safeParse(reply.body);
   if (!parsed.success) return { reachable: false, reason: "bad_reply" };
-  const seen = new Set<string>();
-  const models = parsed.data.data.flatMap((m) => {
-    if (!ID.test(m.id) || seen.has(m.id) || !canChat(m)) return [];
-    seen.add(m.id);
-    return [entry(m)];
-  });
-  return { reachable: true, models };
+  return { reachable: true, models: usableModels(parsed.data.data.filter(canChat)).map(entry) };
+}
+
+export async function listProviderModels(provider: string, fetchFn?: FetchFn, resolverOpts?: ResolveOpts): Promise<RemoteModelsResult> {
+  const listed = await listVendorModels(provider, { fetch: fetchFn, ...(resolverOpts ? { resolverOpts } : {}) });
+  if (!listed.reachable) return listed;
+  const names = PROVIDERS.find((p) => p.vendor === provider)?.modelNames ?? {};
+  return { reachable: true, models: listed.models.map((m) => ({ ...m, name: names[m.id] ?? m.name })) };
 }

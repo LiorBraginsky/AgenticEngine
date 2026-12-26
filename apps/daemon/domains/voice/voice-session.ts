@@ -10,13 +10,14 @@ import {
   type VoiceTargetName,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
-import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, ownScriptText, readableBy, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, SentenceStream, speakableSentences } from "./text.js";
 import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played } from "./played.js";
 import { shortWords } from "./short-words.js";
+import { ConversationLanguage, type TurnLanguage } from "./conversation-language.js";
 import { TurnGate } from "./continuation.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -45,7 +46,7 @@ export class VoiceSession {
   private muted = false;
   private replyLang: ReplyLang = "auto";
   private ttsByLang: LoadConfig["tts"] | undefined;
-  private langs: SpokenLang[] = [];
+  private readonly language = new ConversationLanguage();
   private added: readonly SpokenLang[] = [];
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
@@ -165,16 +166,12 @@ export class VoiceSession {
     this.sendBridgeStatus();
   }
 
-  private get sessionLang(): SpokenLang | undefined {
-    return this.langs[0];
-  }
-
-  private set sessionLang(lang: SpokenLang) {
-    this.langs = [lang, ...this.langs.filter((l) => l !== lang)];
-  }
-
   get spokenLang(): SpokenLang | undefined {
-    return this.replyLang !== "auto" ? this.replyLang : this.sessionLang;
+    return this.replyLang !== "auto" ? this.replyLang : this.language.current;
+  }
+
+  languageOf(clientSessionId: string): TurnLanguage | undefined {
+    return this.replyLang === "auto" && this.link?.clientSessionId === clientSessionId ? this.language.ofTurn(this.link.turnId) : undefined;
   }
 
   get isMuted(): boolean {
@@ -288,18 +285,18 @@ export class VoiceSession {
       bargeIn: this.deps.bargeIn ?? true,
       interim: this.deps.interim ?? false,
       ...(this.deps.newId ? { newId: this.deps.newId } : {}),
-      prior: () => this.sessionLang ?? (this.replyLang === "auto" ? "" : this.replyLang),
-      langOf: (text) => identifyLang(text, [...this.langs, ...this.added]),
+      prior: () => this.language.current ?? (this.replyLang === "auto" ? "" : this.replyLang),
+      langOf: (text) => identifyLang(text, [...this.language.known, ...this.added]),
       events: {
         onState: (s) => this.onTakerState(s),
         ...shortWords(this.deps.card, this.deps.trace, () => this.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.silence.talked();
-          this.sessionLang = t.lang;
           this.gate.spokenFrom(t.turnId, t.startedAt);
+          this.language.heard(t, this.target !== "claude_code");
           for (const lang of voicesAhead(this.spokenLang ?? t.lang, this.talk, worker)) worker.warm?.(lang);
-          this.deps.onHeardLang?.(t.lang);
+          this.deps.onHeardLang?.(this.spokenLang ?? t.lang);
           this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
           const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
           if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
@@ -314,6 +311,7 @@ export class VoiceSession {
           }
         },
         onRetract: (id) => {
+          this.language.retracted(id);
           this.endTurnId = undefined;
           if (this.awaitsReply === id) this.awaitsReply = undefined;
           if (this.link?.turnId === id) this.unlink();
@@ -338,6 +336,7 @@ export class VoiceSession {
         },
       },
     });
+    if (this.replyLang === "auto") this.language.goOnFrom(this.deps.lastReplies?.() ?? [], this.added);
     this.phase = "active";
     console.log(`[voice] session started (stt ${worker.hearsWith?.() ?? settings.stt}${this.muted ? ", muted" : ""})`);
     if (this.muted) this.sendState("idle", "muted");
@@ -400,7 +399,7 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.langs, ...this.added])), unsubscribe: () => undefined, dead: false };
+    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.language.known, ...this.added])), unsubscribe: () => undefined, dead: false };
     this.link = link;
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
@@ -528,9 +527,11 @@ export class VoiceSession {
       const cut = job.cancelled;
       const failed = cut || ttsFailed;
       job.cancelled = true;
-      heard(job, failed ? undefined : Math.max(this.now(), taker.playbackEndsAt));
+      const heardAt = failed ? undefined : Math.max(this.now(), taker.playbackEndsAt);
+      heard(job, heardAt);
       if (this.speech === job) this.speech = undefined;
       this.silence.talked(taker.playbackEndsAt);
+      if (job.langs !== undefined) this.language.replied(job.turnId, job.langs, heardAt);
       if (!this.closed) {
         taker.endReply(job.turnId);
         this.deps.send({ type: "speak_done", turn_id: job.turnId });
@@ -544,24 +545,23 @@ export class VoiceSession {
   }
 
   private get talk(): Talk {
-    return { tts: this.ttsByLang, added: this.added, recent: this.langs };
+    return { tts: this.ttsByLang, added: this.added, recent: this.language.known };
   }
 
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {
     const fixed = this.replyLang !== "auto" ? this.replyLang : undefined;
-    if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : [...this.langs, ...this.added]);
+    if (job.langFromText !== undefined) return previous ?? identifyLang(job.langFromText, fixed ? [fixed] : [...this.language.known, ...this.added]);
     if (fixed) return fixed;
-    const [user, known] = [this.sessionLang, [...this.langs, ...this.added]];
+    const reply = (job.langs ??= this.language.reply(job.turnId, this.added));
+    const [user, known] = [reply.lead, [...this.language.known, ...this.added]];
     const lang = (previous ? undefined : openingLang(sentence, [...job.queue, this.link?.turnId === job.turnId ? this.link.splitter.ahead : ""], known)) ?? identifyLang(sentence, [user, previous, ...known]);
-    if (user !== undefined && !job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) {
-      if (readableBy(ownScriptText(sentence), user)) this.sessionLang = lang;
-      else if (lang !== user) this.langs = [user, lang, ...this.langs.filter((l) => l !== user && l !== lang)];
-    }
+    reply.add(sentence, lang);
     return lang;
   }
 
   private cancelSpeech(): void {
     this.played.cut();
+    this.language.cut(this.now());
     const job = this.speech;
     if (!job) return;
     if (this.link?.turnId === job.turnId) this.unlink();

@@ -40,6 +40,18 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
   });
 
+  test("a worker whose models the daemon downloads never goes to the model hub; one that fetches its own still can", async () => {
+    const script = "import json, os; print(json.dumps({'ev': 'fatal', 'message': str(os.environ.get('HF_HUB_OFFLINE'))}), flush=True)";
+    const told = (opts: { absent?: () => string[] }): Promise<string> =>
+      new Promise((done) => {
+        const w = new ProcessVoiceWorker(["python3", "-c", `${script}\nimport sys; sys.stdin.read()`], opts);
+        workers.push(w);
+        w.onEvent((e) => e.ev === "fatal" && done(e.message));
+      });
+    expect(await told({ absent: () => [] })).toBe("1");
+    expect(await told({})).toBe("None");
+  });
+
   test("a language with its own listening model is heard a second time by that model; captions and other languages are not", async () => {
     const gone = new Set<string>();
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
@@ -57,6 +69,18 @@ describe("ProcessVoiceWorker", () => {
     gone.add("whisper-large-v3-turbo");
     await w.ensureLoaded(cfg);
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+  });
+
+  test("only a caption is marked as one for the worker, so it is the caption that gives way to a phrase", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  print(json.dumps({'id': m['id'], 'text': str(m.get('caption')), 'lang': 'en'}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    expect((await w.stt(new Int16Array(160), "", { caption: true })).text).toBe("True");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("None");
   });
 
   test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {

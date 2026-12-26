@@ -195,6 +195,11 @@ export class MemoryStore {
     return ids;
   }
 
+  countMessages(threadId: string): number {
+    const row = this.db.query("SELECT count(*) AS n FROM messages WHERE thread_id = ?").get(threadId) as { n: number };
+    return row.n;
+  }
+
   readThreadTail(threadId: string, limit: number): SessionMessage[] {
     const rows = this.db
       .query(

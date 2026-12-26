@@ -153,7 +153,7 @@ describe("happy path: session_start", () => {
     expect(Array.isArray(sysBlocks)).toBe(true);
     expect(sysBlocks[0]!.text).toStartWith(`${COMPOSED_SYSTEM_PROMPT}\n\nToday is `);
     expect(sysBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+    expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] }]);
     expect(p.max_tokens).toBe(512);
   });
 

@@ -26,6 +26,7 @@ export interface VoiceSessionDeps {
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string, turnId: string) => void;
   onLeft?: (startedAt: number) => void;
+  lastReplies?: () => readonly string[];
   expectedLang?: () => SpokenLang;
   onHeardLang?: (lang: SpokenLang) => void;
 }

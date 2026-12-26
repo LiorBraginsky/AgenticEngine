@@ -24,7 +24,7 @@ const arrived = new Promise<void>((r) => {
   arrive = r;
 });
 
-function putOnDisk({ repo, required = [] }: HfSource): void {
+function putOnDisk({ repo, include = [], required = include }: HfSource): void {
   const at = join(dataDir, "hub", `models--${repo.replace("/", "--")}`);
   const sha = "0123456789abcdef0123456789abcdef01234567";
   mkdirSync(join(at, "refs"), { recursive: true });
@@ -190,7 +190,7 @@ describe("/voice follows Settings → Voice", () => {
     await early.closed;
     arrive();
     await waitFor("the other missing models to be asked for", () => asked.length === 4);
-    expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "mlx-community/Kokoro-82M-bf16", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
+    expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "bgub/pokka", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
     expect(await upgrade({ token, origin: ORIGIN })).toBe(101);
 
     const v = await openVoice();
@@ -199,17 +199,17 @@ describe("/voice follows Settings → Voice", () => {
     const pid = hub.stats().workerPid;
     expect(pid).toBeDefined();
 
-    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
     await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("holos-uk"));
     expect(asked).toHaveLength(5);
 
-    await setVoice(true, { tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
     await waitFor("the next voice to start downloading", () => asked.length === 6);
     library.stop("zonos3-mini");
     await library.settled();
     await new Promise<void>((r) => setImmediate(r));
     expect(hub.voiceHealth().fallbacks).toEqual([]);
-    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
 
     await setVoice(false);
     const { code } = await v.closed;

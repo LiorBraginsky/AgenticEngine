@@ -323,7 +323,7 @@ class FakeModels:
             return f"{model} heard {len(raw) // 2} samples", prior
         return f"fake transcript {len(raw) // 2} samples", lang or "en"
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
         silence = bytes(2 * FAKE_TTS_CHUNK)
         left = len(text) * FAKE_TTS_SAMPLES_PER_CHAR
         while left > 0:
@@ -1021,8 +1021,10 @@ class RealModels:
             return "", prior if prior in LANGS else "en"
         return text, lang if lang in LANGS else ""
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
-        engine = self.tts_by_lang.get(lang)
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
+        langs = CATALOG.get(self.tts_ids.get(voice_of or "", ""), ModelSpec("tts", None)).langs
+        shared = None if langs is not None and lang not in langs else self.tts_by_lang.get(voice_of or lang)
+        engine = shared or self.tts_by_lang.get(lang)
         if engine is None:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
@@ -1190,13 +1192,16 @@ class Worker:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
                 raise BadRequest(f"lang must be one of {list(LANGS)}")
+            voice_of = msg.get("voice_of")
+            if voice_of is not None and voice_of not in LANGS:
+                raise BadRequest(f"voice_of must be one of {list(LANGS)}")
             speed = msg.get("speed", "normal")
             if not isinstance(speed, str) or speed not in SPEEDS:
                 raise BadRequest(f"speed must be one of {list(SPEEDS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()
-            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed]))
+            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed], voice_of))
         elif op == "load":
             self.spawn(rid, op, self.run_load(rid, parse_load(msg)))
         elif op == "download":
@@ -1218,9 +1223,9 @@ class Worker:
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 
-    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0) -> None:
+    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0, voice_of: str | None = None) -> None:
         flag = self.tts_cancel[rid]
-        gen = self.models.tts(text, lang, self.out)
+        gen = self.models.tts(text, lang, self.out, **({"voice_of": voice_of} if voice_of else {}))
         if factor != 1.0:
             gen = self.models.at_speed(gen, factor)
         t0 = time.monotonic()

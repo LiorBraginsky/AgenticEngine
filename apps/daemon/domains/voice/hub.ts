@@ -1,11 +1,13 @@
 import { background } from "@agentic/kernel";
 import { z } from "zod";
 import type { VoiceFallbackView } from "@agentic/contracts";
-import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang, type ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
+import { identifyLang, loadLangStats } from "./text.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import { voicesAhead } from "./leading-voice.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -24,6 +26,7 @@ export interface VoiceHubOptions {
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
   cloud?: CloudVoice;
+  lastWords?: () => string | undefined;
 }
 
 export interface VoiceSocket {
@@ -36,6 +39,7 @@ export const VOICE_OFF_CLOSE_CODE = 1000;
 
 export const FATE_WAIT_MAX_MS = 10_000;
 const SPOKEN_LINKS_MAX = 64;
+export const LEFT_WORDS_MS = 40_000;
 
 function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +79,8 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
-  private readonly spokenLinks = new Set<string>();
+  private leftWords: { startedAt: number; until: number } | undefined;
+  private readonly spokenLinks = new Map<string, number>();
   private readonly sockets = new Map<object, VoiceSocket>();
   private readonly ended = new WeakSet<object>();
   private readonly opts: VoiceHubOptions;
@@ -83,6 +88,7 @@ export class VoiceHub {
   private readonly fallbacks = new Map<string, VoiceFallbackView>();
   private readonly toldFallbacks = new Set<string>();
   private readonly loaded = new Set<string>();
+  private heardLang: SpokenLang | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private vadOwner: VoiceSession | undefined;
@@ -187,11 +193,16 @@ export class VoiceHub {
     return this.spokenLinks.has(clientSessionId);
   }
 
-  private noteSpoken(clientSessionId: string): void {
+  spokenFrom(clientSessionId: string): number | undefined {
+    const left = this.leftWords;
+    return this.spokenLinks.get(clientSessionId) ?? (left && Date.now() < left.until ? left.startedAt : undefined);
+  }
+
+  private noteSpoken(clientSessionId: string, startedAt: number): void {
     this.spokenLinks.delete(clientSessionId);
-    this.spokenLinks.add(clientSessionId);
+    this.spokenLinks.set(clientSessionId, startedAt);
     if (this.spokenLinks.size > SPOKEN_LINKS_MAX) {
-      const oldest = this.spokenLinks.values().next().value;
+      const oldest = this.spokenLinks.keys().next().value;
       if (oldest !== undefined) this.spokenLinks.delete(oldest);
     }
   }
@@ -240,7 +251,12 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
-      onLinked: (id) => this.noteSpoken(id),
+      onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),
+      onLeft: (startedAt) => {
+        this.leftWords = { startedAt, until: Date.now() + LEFT_WORDS_MS };
+      },
+      expectedLang: () => this.expectedLang(),
+      onHeardLang: (lang) => (this.heardLang = lang),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);
@@ -330,7 +346,7 @@ export class VoiceHub {
       if (this.stopped || !this.enabled || !this.isTrying(model)) return;
       this.clearIdle();
       worker = this.spawnWorker();
-      await worker.ensureLoaded(this.loadConfig(), { again: () => this.loadConfig() });
+      await worker.ensureLoaded(this.loadConfig(model), { again: () => this.loadConfig(model) });
     } catch (err) {
       console.error("[voice] trying the voice again failed:", err instanceof Error ? err.message : String(err));
     } finally {
@@ -362,15 +378,27 @@ export class VoiceHub {
     return (this.opts.settings ?? (() => DEFAULT_VOICE_SETTINGS))();
   }
 
-  private loadConfig(): LoadConfig {
+  private expectedLang(): SpokenLang {
+    const { replyLang, added = [] } = this.voiceSettings();
+    if (replyLang !== "auto") return replyLang;
+    if (this.heardLang) return this.heardLang;
+    const words = this.opts.lastWords?.();
+    return (words ? identifyLang(words, added) : added[0]) ?? "en";
+  }
+
+  private loadConfig(tried?: string): LoadConfig {
     const s = this.voiceSettings();
-    return { stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
+    const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
+    const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
+    return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
   }
 
   async prewarm(): Promise<void> {
     if (this.stopped || !this.enabled) return;
     let worker: VoiceWorker | undefined;
     try {
+      await loadLangStats();
+      if (this.stopped || !this.enabled) return;
       worker = this.spawnWorker();
       await worker.ensureLoaded(this.loadConfig());
       console.log("[voice] models loaded ahead of the first voice session");

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
+import { pressKey } from "../../ui/dropdown/dropdown.test-util.js";
 import { VOICE_SERVICE_REASONS, type VoiceServiceView } from "@agentic/contracts";
-import { closePages, HELPER, json, openVoice, settle, type OpenOptions, type VoicePageUnderTest } from "./voice-page.test-util.js";
+import { closePages, HELPER, json, openVoice, picks, settle, type OpenOptions, type VoicePageUnderTest } from "./voice-page.test-util.js";
 import { createPlayer, REASON_WORDS, type Sound } from "./player.js";
 
 afterEach(closePages);
@@ -79,10 +80,10 @@ test("a key page is a link only when it starts with https", async () => {
 test("choosing who hears and who speaks says to whom the voice and the text go, before and after", async () => {
   const p = await open({ voice: { cloud: { services: ["north"] } } });
   await p.click("menu cloud-hear");
-  expect(p.main().querySelector('[data-pick="north"]')?.textContent).toContain("Your voice goes to Northwind.");
+  expect(p.pickRow("north").textContent).toContain("Your voice goes to Northwind.");
   await p.click("pick north");
   await p.click("menu cloud-speak");
-  expect(p.main().querySelector('[data-note="text-leaves"]')?.textContent).toBe("The text of answers goes to Northwind.");
+  expect(p.openList()?.querySelector(".dd-group-name")?.textContent).toBe("The text of answers goes to Northwind.");
   await p.click("pick north v1");
   await p.c.flush();
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } });
@@ -97,18 +98,52 @@ test("voices are searched by name in the service, and Listen stands only where a
   const p = await open({ voice: { cloud: { services: ["north"] } } });
   await p.click("menu cloud-speak");
   expect([p.has("listen Ada"), p.has("listen Bruno")]).toEqual([true, false]);
-  await p.type("find-voice", "ad a");
+  await p.find("ad a");
   await p.tick();
   expect(p.gets.at(-1)).toBe("/settings/voice-services/voices?service=north&q=ad+a");
-  expect((p.named("find-voice") as HTMLInputElement).value).toBe("ad a");
-  expect(document.activeElement).toBe(p.named("find-voice"));
+  const field = document.activeElement as HTMLInputElement;
+  expect([field.getAttribute("aria-label"), field.value]).toEqual(["Find a voice", "ad a"]);
+});
+
+test("Enter after a search that a service could not answer does not choose a voice, there or of another provider", async () => {
+  const custom = { baseUrl: "https://voice.invalid/v1", speakModel: "mouth-1", voice: "own-1" };
+  for (const news of [{ reachable: false, reason: "offline" }, { voices: [] }]) {
+    const answer = { ...VOICES };
+    const p = await open({ services: [NORTH, OWN], voice: { cloud: { services: ["north", "own"], custom } }, voices: answer });
+    await p.click("menu cloud-speak");
+    Object.assign(answer, news);
+    await p.find("zzz");
+    await p.tick();
+    await p.key("Enter");
+    await p.c.flush();
+    expect(p.openList()).not.toBeNull();
+    expect(p.voice().cloud?.speak).toBeUndefined();
+    closePages();
+  }
+});
+
+test("more voices that could not be loaded can be asked for again from the same place, and nothing is chosen", async () => {
+  const answer = { ...VOICES, next: "2" };
+  const speak = { service: "north", voice: "v2", name: "Bruno" };
+  const p = await open({ services: [NORTH, OWN], voice: { cloud: { services: ["north", "own"], speak, custom: { baseUrl: "https://voice.invalid/v1", speakModel: "mouth-1", voice: "own-1" } } }, voices: answer });
+  await p.click("menu cloud-speak");
+  await p.key("ArrowDown");
+  Object.assign(answer, { reachable: false, reason: "offline" });
+  for (let i = 0; i < 2; i++) {
+    const asked = p.gets.length;
+    await p.key("Enter");
+    expect(p.gets.slice(asked)).toEqual(["/settings/voice-services/voices?service=north&q=&cursor=2"]);
+    expect(p.openList()?.textContent).toContain(REASON_WORDS.offline);
+  }
+  await p.c.flush();
+  expect(p.voice().cloud?.speak).toEqual(speak);
 });
 
 test("a service that does not answer says why in the list of voices", async () => {
   for (const reason of VOICE_SERVICE_REASONS) {
     const p = await open({ voice: { cloud: { services: ["north"] } }, voices: { reachable: false, reason } });
     await p.click("menu cloud-speak");
-    expect(p.main().querySelector("[data-popover]")?.textContent).toContain(REASON_WORDS[reason]);
+    expect(p.openList()?.textContent).toContain(REASON_WORDS[reason]);
     closePages();
   }
   expect(new Set(Object.values(REASON_WORDS)).size).toBe(VOICE_SERVICE_REASONS.length);
@@ -146,9 +181,12 @@ test("with a service that hears, the small files Engine still needs are offered 
 test("Listen keeps the keyboard while the sample loads, and leaving the page stops it", async () => {
   const p = await open({ voice: { cloud: { services: ["north"] } }, sample: { ok: true, type: "audio/wav", audio: "AAAA" } });
   await p.click("menu cloud-speak");
-  p.named("listen Ada").focus();
-  p.named("listen Ada").click();
-  expect([p.named("listen Ada").textContent, document.activeElement]).toEqual(["Loading…", p.named("listen Ada")]);
+  const field = document.activeElement;
+  await p.key("Home");
+  await p.key("ArrowRight");
+  expect(p.atKeyboard()).toBe("Listen");
+  pressKey("Enter");
+  expect([p.named("listen Ada").textContent, p.atKeyboard(), document.activeElement]).toEqual(["Loading…", "Loading…", field]);
   p.live.hush();
   await settle();
   expect(p.named("listen Ada").textContent).toBe("Listen");
@@ -180,7 +218,7 @@ test("a custom provider needs an https address and a model, and is saved with bo
   expect(p.voice().cloud).toEqual({ services: ["own"], custom: { baseUrl: "https://voice.invalid/v1", hearModel: "ear-1" } });
   expect(p.posts).toEqual([{ path: "/settings/key", body: { provider: "speech:own", value: "pasted words" } }]);
   await p.click("menu cloud-hear");
-  expect(p.has("pick own")).toBe(true);
+  expect(picks(p)).toContain("own");
 });
 
 test("a sample plays, a second press stops it, and a new one replaces it", async () => {
@@ -275,8 +313,43 @@ test("a service that failed in a language outside the table says why, and Try ag
 });
 
 test("in Cloud with the voice of this Mac, its own voices can be chosen, and every listening model it needs is asked for", async () => {
-  const p = await open({ voice: { listen: { en: "parakeet-tdt-0.6b-v3" } } });
-  expect(p.has("menu speaker cloud kokoro-en")).toBe(true);
+  const p = await open({ voice: { listen: { en: "parakeet-tdt-0.6b-v3" }, tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
+  expect(p.has("menu speaker cloud pokka")).toBe(true);
   await p.click("load cloud-hear");
   expect(p.posts.map((x) => x.body)).toEqual([{ model: "whisper-large-v3-turbo" }, { model: "parakeet-tdt-0.6b-v3" }]);
+});
+
+test("news about services, voices and samples leaves the open list of voices open, with the words typed and the keyboard in it", async () => {
+  const services = [NORTH, LARK];
+  const p = await open({ services, voice: { cloud: { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } } } });
+  await p.click("menu cloud-speak");
+  const list = p.openList();
+  const field = document.activeElement;
+  expect(p.pickRow("north v1").getAttribute("aria-selected")).toBe("true");
+  await p.find("ada");
+  await p.tick();
+  services.push(OWN);
+  p.live.refresh();
+  await settle();
+  expect(p.main().querySelector('[data-service="own"]')).not.toBeNull();
+  expect([p.openList(), document.activeElement, (field as HTMLInputElement).value]).toEqual([list, field, "ada"]);
+  await p.key("Escape");
+  expect([p.openList(), document.activeElement]).toEqual([null, p.named("menu cloud-speak")]);
+});
+
+test("voices are awaited, asked for page by page, and each service says where the text goes and why it has none", async () => {
+  const quiet = service("quiet", "Fernsound", { listsVoices: false, key: "present" });
+  const custom = { baseUrl: "https://voice.invalid/v1", speakModel: "mouth-1", voice: "own-1" };
+  const p = await open({ services: [NORTH, quiet, OWN], voices: { ...VOICES, next: "2" }, voice: { cloud: { services: ["north", "quiet", "own"], custom } } });
+  p.named("menu cloud-speak").click();
+  expect(p.openList()?.textContent).toContain("Loading voices…");
+  await settle();
+  expect(picks(p)).toEqual(["north v1", "north v2", "more north", "own own-1", "local"]);
+  expect([...(p.openList()?.querySelectorAll(".dd-group-name") ?? [])].map((n) => n.textContent)).toEqual(["Northwind", "Fernsound", "Custom provider"].map((x) => `The text of answers goes to ${x}.`));
+  expect(p.openList()?.textContent).toContain("Fernsound does not list its voices.");
+  p.pickRow("more north").click();
+  expect([p.pickRow("more north").textContent, p.pickRow("more north").getAttribute("aria-disabled")]).toEqual(["Loading…", "true"]);
+  await settle();
+  expect(p.gets.at(-1)).toBe("/settings/voice-services/voices?service=north&q=&cursor=2");
+  expect(picks(p)).toEqual(["north v1", "north v2", "north v1", "north v2", "more north", "own own-1", "local"]);
 });

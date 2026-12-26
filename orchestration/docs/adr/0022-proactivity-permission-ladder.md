@@ -29,6 +29,8 @@ Two independent permissions, each `never` / `this once` / `on armed triggers`:
 Defaults: prepare = on armed triggers, speak first = **off** until the user turns
 it on during onboarding or later. Writing to memory in the background has two switches of its own,
 silent until the person answers ([[0028-period-records-switches-and-rules]]).
+One case needs no speak first: while a voice conversation is open and its microphone is on, the
+Engine may say how a task the person started has ended. With no conversation it never does.
 
 ### 2. Only armed triggers may start a conversation
 - A reminder or deadline the user set.
@@ -42,7 +44,8 @@ The Engine never speaks first, and falls back to a silent card, when any of thes
 cannot be verified: device locked; another app uses the microphone or camera (calls); screen
 sharing, recording or full-screen presentation; macOS Focus / Do Not Disturb; quiet hours (default
 21:00-08:00, configurable); a calendar meeting in progress; no headphones and the current place is
-not marked private. **No camera**, ever, for presence detection.
+not marked private. For the ended task of point 1 only the locked screen, "mute today" and "never
+for this" block: the person is already talking with the Engine. **No camera**, ever, for presence detection.
 
 ### 4. Delivery
 - A short visual cue first (presence/card pulse), then at most one sentence under ~10 seconds that
@@ -51,6 +54,8 @@ not marked private. **No camera**, ever, for presence detection.
   downgrade that trigger to silent cards.
 - Every spoken cue offers "why did you speak?" (the permission + trigger), "mute today",
   "never for this".
+- The ended task of point 1 has no cue and may take a few sentences: it waits for a pause, at most
+  two minutes. Unsaid or cut short, it becomes a silent card. It never counts as ignored.
 
 ### 5. Approval gate for side effects
 In the conversation and in rituals, anything that leaves the device or cannot be undone (sending email/messages, posting, paying,

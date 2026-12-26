@@ -214,6 +214,9 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual([spoken(), spoken(speed="normal")], [12000, 12000])
         self.assertAlmostEqual(spoken(speed="slow") * 0.85, 12000, delta=10)
         self.assertAlmostEqual(spoken(speed="fast") * 1.2, 12000, delta=10)
+        self.assertEqual(spoken(voice_of="uk"), 12000)
+        self.w.send({"op": "tts", "id": "s", "text": "a", "lang": "en", "voice_of": "xx"})
+        self.assertIn("voice_of must be one of", self.w.next()["error"])
         for bad in ("faster", "", None, 1.2, ["slow"]):
             self.w.send({"op": "tts", "id": "s", "text": "a", "lang": "en", "speed": bad})
             self.assertEqual(self.w.next(), {"id": "s", "error": "speed must be one of ['slow', 'normal', 'fast']"})
@@ -467,6 +470,26 @@ class TtsStreamTest(unittest.TestCase):
         self.assertEqual(len(voice.threads), 1)
         self.assertNotIn(next(iter(voice.threads)), [c[0] for c in callers] + [threading.get_ident()])
         self.assertEqual(voice.closed_on, next(iter(voice.threads)))
+
+    def test_a_language_without_a_voice_of_its_own_borrows_one_that_can_speak_it(self) -> None:
+        m = self.models(_Voice, say=_Voice)
+        voice, say = m.tts_by_model["some-voice"], m.tts_by_model["macos-say"]
+        m.tts_by_lang = {"uk": voice, "pl": say, "bg": say}
+        m.tts_ids = {"uk": "pokka", "pl": "macos-say", "bg": "macos-say"}
+
+        def speaker(lang: str, voice_of: str | None) -> Any:
+            before = voice.model.threads.copy(), say.model.threads.copy()
+            voice.model.threads.clear(), say.model.threads.clear()
+            list(m.tts("Gotowe.", lang, _Events(), voice_of))
+            used = [e for e in (voice, say) if e.model.threads]
+            voice.model.threads |= before[0]
+            say.model.threads |= before[1]
+            return used
+
+        self.assertEqual(speaker("pl", "uk"), [voice])
+        self.assertEqual(speaker("pl", None), [say])
+        self.assertEqual(speaker("bg", "uk"), [say])
+        self.assertEqual(speaker("pl", "de"), [say])
 
     def test_a_voice_that_breaks_mid_stream_is_replaced_by_say(self) -> None:
         m = self.models(lambda: _Voice(fail_after=1), say=_Voice)

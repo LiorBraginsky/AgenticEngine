@@ -1,6 +1,7 @@
 import type { MemoryProvider, DistillDelta, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
+import type { FactsBlocks } from "../facts-block.js";
 import { factsForTurn } from "../facts-for-turn.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
 import { memDebug } from "../debug-log.js";
@@ -52,7 +53,7 @@ export class DumbTailProvider implements MemoryProvider {
     });
   }
 
-  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice> {
-    return factsForTurn(store, forThreadId, said);
+  retrieve(store: MemoryStore, forThreadId: string, said?: string, blocks?: FactsBlocks): Promise<RetrievedSlice> {
+    return factsForTurn(store, forThreadId, said, blocks);
   }
 }

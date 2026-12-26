@@ -7,7 +7,8 @@ import { applyFactOp } from "./apply-fact-op.js";
 import type { EmbeddingProvider } from "./embedding/embedding-provider.js";
 import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import { encodeVector } from "./embedding/vector-codec.js";
-import { FACTS_CHARS_MAX } from "./facts-for-turn.js";
+import { BLOCK_CHARS_MAX, FactsBlocks, LOCAL_BLOCK_CHARS_MAX } from "./facts-block.js";
+import { FOUND_CHARS_MAX } from "./facts-for-turn.js";
 import { MemoryActionPort } from "./memory-action-port.js";
 import { DumbTailProvider } from "./providers/dumb-tail-provider.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
@@ -21,15 +22,18 @@ afterEach(() => { for (const c of cleanups.splice(0).reverse()) c(); });
 
 const ALLERGY = "I am allergic to penicillin";
 
-function talk(embedding: EmbeddingProvider | null = null) {
+const FACTS_CHARS_MAX = BLOCK_CHARS_MAX + FOUND_CHARS_MAX;
+
+function talk(embedding: EmbeddingProvider | null = null, model = { blockChars: BLOCK_CHARS_MAX }) {
   const dataDir = mkdtempSync(join(tmpdir(), "facts-for-turn-"));
   const store = new MemoryStore({ dataDir });
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }), () => store.close());
   store.setFactRanker(new HybridRanker(store, embedding));
   const scanner = new RuleBasedScanner();
+  const clock = { now: 1_000_000 };
   const gate = new WriteGate(store, scanner);
   const port = new MemoryActionPort(store, gate, scanner);
-  const lifecycle = new ThreadLifecycle(store, gate, new SwappableMemoryProvider(new DumbTailProvider()));
+  const lifecycle = new ThreadLifecycle(store, gate, new SwappableMemoryProvider(new DumbTailProvider()), undefined, undefined, new FactsBlocks(() => model.blockChars, () => clock.now));
   const threadId = store.createThread();
   const noticed = (count: number, about: (i: number) => string = (i) => `Colleague number ${i} plays chess on Saturdays`, savedBy = "smart"): string[] =>
     Array.from({ length: count }, (_, i) =>
@@ -40,9 +44,11 @@ function talk(embedding: EmbeddingProvider | null = null) {
     const facts = begun.priorMessages.slice(0, begun.injectedFactIds.length).map((m) => m.content.replace("[remembered] ", ""));
     const forget = (fact: string) =>
       port.forget({ threadId, ordinalMap: new Map(begun.injectedFactIds.map((id, i) => [i + 1, id])), actionsUsed: 0 }, { ordinal: facts.indexOf(fact) + 1, expected_text: fact });
-    return { facts, ids: begun.injectedFactIds, forget };
+    const lasting = facts.slice(0, begun.lastingCount);
+    const sent = JSON.stringify(begun.priorMessages.slice(0, begun.lastingCount));
+    return { facts, lasting, sent, atEnd: facts.slice(lasting.length), ids: begun.injectedFactIds, forget };
   };
-  return { store, port, threadId, noticed, remember, turn };
+  return { store, clock, lifecycle, port, threadId, noticed, remember, turn };
 }
 
 test("while everything Engine knows is short, every fact is in every turn", async () => {
@@ -137,7 +143,7 @@ test("a fact deleted while the facts were being chosen is not in the turn", asyn
 test("a very long note the person asked to keep is used, cut with a mark, and can still be forgotten", async () => {
   const t = talk();
   const note = `Boat manual: ${"check the ropes and the engine oil. ".repeat(180)}`.trim();
-  expect(note.length).toBeGreaterThan(FACTS_CHARS_MAX);
+  expect(note.length).toBeGreaterThan(BLOCK_CHARS_MAX);
   expect(t.remember(note)).toMatchObject({ ok: true });
   const turn = await t.turn("what does the boat manual say?");
   expect(turn.facts).toHaveLength(1);
@@ -204,4 +210,124 @@ test("more than twenty facts can be found by meaning for one question", async ()
   for (const id of [...about, ...t.noticed(300)]) t.store.upsertFactEmbedding(id, "topics", 2, encodeVector(vector(t.store.readFactById(id)!.fact)));
   const { ids } = await t.turn("suggest a snack");
   expect(about.filter((id) => !ids.includes(id))).toEqual([]);
+});
+
+const MINUTE = 60_000;
+
+test("a whole life of ordinary facts is in every turn, not only the ones that fit the question", async () => {
+  const t = talk();
+  t.noticed(95);
+  const { lasting, atEnd } = await t.turn("hello");
+  expect(lasting).toHaveLength(95);
+  expect(atEnd).toEqual([]);
+});
+
+test("a fact saved during the conversation stands at the end and leaves the lasting facts as they were, until the talk pauses", async () => {
+  const t = talk();
+  t.noticed(40);
+  const first = await t.turn("hello");
+  t.remember(ALLERGY);
+  for (let i = 0; i < 3; i++) {
+    t.clock.now += 4 * MINUTE;
+    const next = await t.turn("and then?");
+    expect(next.lasting).toEqual(first.lasting);
+    expect(next.atEnd).toEqual([ALLERGY]);
+  }
+  t.clock.now += 5 * MINUTE;
+  const later = await t.turn("hello again");
+  expect(later.lasting).toHaveLength(41);
+  expect(later.lasting).toContain(ALLERGY);
+  expect(later.atEnd).toEqual([]);
+});
+
+test("a forgotten or corrected fact leaves the lasting facts in the very next turn", async () => {
+  const t = talk();
+  const [corrected] = t.noticed(1, () => "Drives a blue Volvo");
+  t.noticed(1, () => "Collects vinyl records");
+  t.noticed(40);
+  const first = await t.turn("forget the vinyl");
+  expect(first.lasting).toContain("Collects vinyl records");
+  expect(first.forget("Collects vinyl records")).toMatchObject({ ok: true });
+  expect((await t.turn("and now?")).facts).not.toContain("Collects vinyl records");
+  t.store.editFactById(corrected!, "Drives a red Volvo", { actor: "user" });
+  const { facts } = await t.turn("and my car?");
+  expect(facts).toContain("Drives a red Volvo");
+  expect(facts).not.toContain("Drives a blue Volvo");
+});
+
+test("when there are more facts than fit, the question changes only a few found ones at the end, none of them twice", async () => {
+  const t = talk();
+  t.noticed(60, (i) => `Summer house note ${i}`);
+  t.noticed(1, () => "Collects vinyl records of Ukrainian jazz from the seventies, mostly first presses");
+  t.noticed(300);
+  const house = await t.turn("tell me about the summer house");
+  const vinyl = await t.turn("which vinyl do I have?");
+  expect(vinyl.lasting).toEqual(house.lasting);
+  expect(house.atEnd.filter((f) => f.startsWith("Summer house note")).length).toBeGreaterThan(10);
+  expect(house.atEnd.join("").length).toBeLessThanOrEqual(FOUND_CHARS_MAX);
+  expect(vinyl.atEnd).toContain("Collects vinyl records of Ukrainian jazz from the seventies, mostly first presses");
+  for (const { ids } of [house, vinyl]) expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("a small local model gets fewer lasting facts, and changing the model changes them at once", async () => {
+  const model = { blockChars: LOCAL_BLOCK_CHARS_MAX };
+  const t = talk(null, model);
+  t.noticed(300);
+  const small = (await t.turn("hello")).lasting;
+  expect(small.join("\n").length).toBeLessThanOrEqual(LOCAL_BLOCK_CHARS_MAX);
+  model.blockChars = BLOCK_CHARS_MAX;
+  expect((await t.turn("hello")).lasting.length).toBeGreaterThan(2 * small.length);
+});
+
+test("many facts saved in one conversation move to the lasting ones instead of growing the end without limit", async () => {
+  const t = talk();
+  t.noticed(10);
+  await t.turn("hello");
+  t.noticed(60, (i) => `Bought item number ${i} for the new kitchen`);
+  const { lasting, atEnd } = await t.turn("hello");
+  expect(lasting).toHaveLength(70);
+  expect(atEnd).toEqual([]);
+});
+
+test("a long note shown whole can be corrected in the conversation", async () => {
+  const t = talk();
+  const note = `Boat manual: ${"check the ropes and the engine oil. ".repeat(60)}`.trim();
+  t.remember(note);
+  const turn = await t.turn("what does the boat manual say?");
+  expect(turn.facts).toEqual([note]);
+  const corrected = t.port.remember(
+    { threadId: t.threadId, ordinalMap: new Map([[1, turn.ids[0]!]]), actionsUsed: 0 },
+    { fact: "Boat manual: check the ropes only", replaces_ordinal: 1, expected_text: note },
+  );
+  expect(corrected).toMatchObject({ ok: true, message: "Remembered." });
+  expect((await t.turn("and now?")).facts).toEqual(["Boat manual: check the ropes only"]);
+});
+
+test("lasting facts are sent letter for letter the same while the talk goes on, also when one is saved again unchanged", async () => {
+  const t = talk();
+  const [id] = t.noticed(3);
+  t.store.rawDb().query("UPDATE distilled_facts SET derived_at = ?").run(Date.UTC(2020, 0, 15));
+  const first = await t.turn("hello");
+  expect(first.sent).toContain("2020-01");
+  t.store.editFactById(id!, t.store.readFactById(id!)!.fact, { actor: "user" });
+  expect((await t.turn("and then?")).sent).toBe(first.sent);
+});
+
+test("the pause is counted from the end of the last reply, not from its question", async () => {
+  const t = talk();
+  t.noticed(5);
+  await t.turn("do a long piece of work");
+  t.remember(ALLERGY);
+  t.clock.now += 6 * MINUTE;
+  t.lifecycle.endTurn(t.threadId, "s", []);
+  expect((await t.turn("thanks")).atEnd).toEqual([ALLERGY]);
+});
+
+test("a small local model does not get a long list at the end either", async () => {
+  const t = talk(null, { blockChars: LOCAL_BLOCK_CHARS_MAX });
+  t.noticed(100);
+  await t.turn("hello");
+  t.noticed(25, (i) => `Bought item number ${i} for the new kitchen`);
+  const { facts } = await t.turn("hello");
+  expect(facts.join("\n").length).toBeLessThanOrEqual(LOCAL_BLOCK_CHARS_MAX + FOUND_CHARS_MAX);
 });

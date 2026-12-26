@@ -9,6 +9,9 @@ const MEMORY_SECTION_NOTE =
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
+const MORE_NOTE =
+  "(More private notes of the same list, numbered on from it. The same rules hold. Where two notes disagree, trust the one with the later saved month, and within one month the one here.)";
+
 const OPEN = String.raw`(?<![⟦〚])[⟦〚]+([\d,\s]*)`;
 const CLOSE = String.raw`(?:[⟧〛]+|(?<=\d)[\p{Pe}\p{Pf}>])`;
 const CLOSED_MARK = new RegExp(`${OPEN}${CLOSE}`, "gu");
@@ -64,8 +67,9 @@ function stripOrdinal(fact: string, ordinal: number): string {
   return fact.startsWith(prefix) ? fact.slice(prefix.length) : fact;
 }
 
-export function renderMemorySection(facts: readonly string[]): string {
+export function renderMemorySection(facts: readonly string[], after = 0): string {
   if (facts.length === 0) return "";
-  const lines = facts.map((f, i) => `${i + 1}. ${f.replace(/\s+/g, " ").trim()}`);
-  return `## ${MEMORY_SECTION_HEADING}\n${MEMORY_SECTION_NOTE}\n${lines.join("\n")}`;
+  const lines = facts.map((f, i) => `${after + i + 1}. ${f.replace(/\s+/g, " ").trim()}`);
+  const heading = after === 0 ? `## ${MEMORY_SECTION_HEADING}\n${MEMORY_SECTION_NOTE}` : `## ${MEMORY_SECTION_HEADING}, continued\n${MORE_NOTE}`;
+  return `${heading}\n${lines.join("\n")}`;
 }

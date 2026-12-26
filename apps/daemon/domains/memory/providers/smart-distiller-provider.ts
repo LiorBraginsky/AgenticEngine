@@ -1,6 +1,7 @@
 import type { MemoryProvider, DistillDelta, FactOp, RetrievedSlice } from "../memory-provider.js";
 import type { MemoryStore } from "../store.js";
 import { REDACTION_MARKER } from "../schema.js";
+import type { FactsBlocks } from "../facts-block.js";
 import { factsForTurn } from "../facts-for-turn.js";
 import { complete, createRoleBaseClient, withCostRecording, type ModelClient, type ModelLedger, type ModelRef, type ModelRole, type RoleClientOptions } from "../../models/index.js";
 import { normalizeFactText } from "../normalize-fact-text.js";
@@ -227,7 +228,7 @@ export class SmartDistillerProvider implements MemoryProvider {
     };
   }
 
-  retrieve(store: MemoryStore, forThreadId: string, said?: string): Promise<RetrievedSlice> {
-    return factsForTurn(store, forThreadId, said);
+  retrieve(store: MemoryStore, forThreadId: string, said?: string, blocks?: FactsBlocks): Promise<RetrievedSlice> {
+    return factsForTurn(store, forThreadId, said, blocks);
   }
 }

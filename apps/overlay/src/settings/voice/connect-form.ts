@@ -1,7 +1,7 @@
 import type { CustomVoiceService, VoiceServiceView } from "@agentic/contracts";
 import { isHttpUrl, openLink } from "../../connectors/connectors-api.js";
 import { background } from "../../lifecycle/background.js";
-import { button } from "../../ui/ds.js";
+import { button, textField } from "../../ui/index.js";
 import { storeKey } from "../api.js";
 import { isLoopbackUrl } from "../custom-server.js";
 import { h } from "../dom.js";
@@ -75,10 +75,14 @@ async function save(s: Screen, service: VoiceServiceView, form: ConnectForm): Pr
 
 export function connectForm(s: Screen, service: VoiceServiceView, form: ConnectForm): HTMLElement {
   const input = (label: string, field: TextField, name: string, placeholder: string): HTMLElement => {
-    const i = h("input", { attrs: { type: field === "key" ? "password" : "text", name, placeholder, autocomplete: "off", spellcheck: "false" } });
-    i.value = form[field];
-    i.disabled = form.saving;
-    i.addEventListener("input", () => { form[field] = i.value; });
+    const i = textField({
+      name, placeholder,
+      type: field === "key" ? "password" : "text",
+      value: form[field],
+      disabled: form.saving,
+      onInput: (v) => { form[field] = v; },
+      attrs: { autocomplete: "off", spellcheck: "false" },
+    });
     return h("label", { className: "v-form-field" }, [h("span", { className: "hint", text: label }), i]);
   };
   const custom = service.custom === true ? [

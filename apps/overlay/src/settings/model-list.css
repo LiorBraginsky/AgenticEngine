@@ -26,4 +26,3 @@
 .ml-filters button.ml-chip[aria-pressed="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
 .ml-chip + .st-list { margin-left: auto; }
 #quick-setup-root .ml-pick { padding: 7px 0; }
-#quick-setup-root .ml-pick input[type="search"] { margin: 0; }

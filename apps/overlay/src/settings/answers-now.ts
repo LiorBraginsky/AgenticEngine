@@ -1,3 +1,4 @@
+import { button } from "../ui/index.js";
 import { h } from "./dom.js";
 import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
 import type { SettingsApiDeps } from "./api.js";
@@ -91,8 +92,6 @@ export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string)
     said.replaceChildren(h("p", { className: "an-title", text: now.title }), h("p", { className: "an-line", text: now.line }));
     const { fix } = now;
     if (fix === undefined) return press.replaceChildren();
-    const button = h("button", { className: "secondary", text: FIX_TEXT[fix], attrs: { type: "button", "data-fix": fix } });
-    button.addEventListener("click", () => onFix(fix, now.key));
-    press.replaceChildren(button);
+    press.replaceChildren(button(FIX_TEXT[fix], { onClick: () => onFix(fix, now.key), attrs: { "data-fix": fix } }));
   };
 }

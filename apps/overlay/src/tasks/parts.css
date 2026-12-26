@@ -115,7 +115,7 @@ button.tk-row:hover { background: var(--ds-sel); }
 .tk-steps[open] .tk-when-folded, .tk-steps:not([open]) .tk-when-open { display: none; }
 .tk-sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--ds-space-3); }
 .tk-sources .tk-note { margin: 0; }
-.tk-sources button { max-width: 100%; height: auto; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-sources button { justify-content: flex-start; max-width: 100%; height: auto; padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-box { padding: 4px 14px 12px; border: 0.5px solid var(--ds-line); border-radius: var(--ds-radius-group); }
 .tk-choices { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); margin-top: var(--ds-space-3); }
 .tk-thread .tk-box { max-width: 460px; }

@@ -1,6 +1,6 @@
 import { recommendedVoice, voiceMode, type VoiceSampleQuery } from "@agentic/contracts";
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
-import { h } from "../dom.js";
+import { button } from "../../ui/index.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { listed, speakerId, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
@@ -14,10 +14,15 @@ export function listenButton(s: Screen, query: VoiceSampleQuery, name: string, p
     () => JSON.stringify(read()),
     () => {
       const state = read();
-      const b = h("button", { text: sampleWord(state), className: place === "row" ? "secondary" : "", attrs: { type: "button", ...(place === "list" ? { tabindex: "-1" } : {}), name: `listen ${name}`, "aria-label": `${sampleWord(state)}: ${name}`, "data-sample": state.at } });
-      if (!canPress(state)) b.setAttribute("aria-disabled", "true");
-      b.addEventListener("click", () => s.player.press(query));
-      return b;
+      return button(sampleWord(state), {
+        kind: place === "row" ? "normal" : "plain",
+        onClick: () => s.player.press(query),
+        attrs: {
+          ...(place === "list" ? { tabindex: "-1" } : {}),
+          ...(canPress(state) ? {} : { "aria-disabled": "true" }),
+          name: `listen ${name}`, "aria-label": `${sampleWord(state)}: ${name}`, "data-sample": state.at,
+        },
+      });
     },
   );
 }

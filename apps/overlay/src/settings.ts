@@ -13,7 +13,7 @@ import { connText, pageHost, render } from "./settings/render.js";
 import { createRevealer } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
-import { status } from "./ui/ds.js";
+import { button, status } from "./ui/index.js";
 
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
@@ -35,7 +35,8 @@ async function main(): Promise<void> {
   const hooks = new Map<PageId, PageHooks>();
   const reveal = createRevealer(mainEl, title);
   const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
-  const back = byId<HTMLButtonElement>("settings-back");
+  const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
+  byId("settings-head").before(back);
   const showTitle = mountTitle(title, back, (id, from) => { tabs.select(id); reveal(from === "voice-models" ? from : "advanced"); });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,

@@ -881,9 +881,9 @@ test("the first run keeps its own form markup; the same form in Settings has row
     "custom-tools: LABEL.check > INPUT + SPAN",
   ]);
   expect(await form(false)).toStrictEqual([
-    "custom-url: LABEL.field wide > SPAN.field-text + INPUT",
-    "custom-model: LABEL.field wide > SPAN.field-text + INPUT",
-    "custom-key: LABEL.field wide > SPAN.field-text + INPUT",
+    "custom-url: LABEL.field wide > SPAN.field-text + INPUT.ds-field",
+    "custom-model: LABEL.field wide > SPAN.field-text + INPUT.ds-field",
+    "custom-key: LABEL.field wide > SPAN.field-text + INPUT.ds-field",
     "custom-tools: LABEL.field > SPAN.field-text + INPUT.ds-switch",
   ]);
 });

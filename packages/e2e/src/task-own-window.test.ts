@@ -24,6 +24,7 @@ const CARD: TaskRow["card"] = { n: 6, hash: "hash-a", answers: ["deny", "always"
 interface Shown {
   tasks: TaskRow[];
   said?: string;
+  sources?: string[];
 }
 
 async function daemon(shown: Shown) {
@@ -38,7 +39,7 @@ async function daemon(shown: Shown) {
     if (task === undefined) return route.fulfill({ json: { mode: "auto", tasks: shown.tasks } });
     if (verb !== undefined) return route.fulfill({ json: { task } });
     looks.push(task.id);
-    return route.fulfill({ json: { task, result: null, sources: [], steps: [
+    return route.fulfill({ json: { task, result: null, sources: shown.sources ?? [], steps: [
       { n: 1, kind: "user", status: "done", tool: null, target: null, text: shown.said ?? "Plan a weekend trip to Lviv by train." },
       { n: 2, kind: "tool", status: "done", tool: "web_search", target: "trains", text: null },
       { n: 3, kind: "tool", status: "started", tool: "read_page", target: "train times", text: null },
@@ -120,4 +121,22 @@ test("the menu of a task in the small list opens it in its own window", async ()
   }, chosen);
   const opened = await waitFor("the window asked for", () => e.callsOf("open_task_window")[0]);
   expect(opened.args).toStrictEqual({ task: idOf(1) });
+}, T);
+
+test("a source longer than the window shows its beginning, the name of the site", async () => {
+  const long = `https://timetable.example/${"trains-to-lviv-".repeat(12)}`;
+  const { e } = await daemon({ tasks: [row(1, "Plan the trip to Lviv", { status: "done", endedAt: at })], sources: [long] });
+  const trip = await e.open(`task-${idOf(1)}`, "task.html");
+  await trip.setViewportSize({ width: 384, height: 560 });
+  const link = trip.getByRole("button", { name: /^timetable\.example/ });
+  await link.waitFor();
+  const seen = await link.evaluate((el) => {
+    const page = globalThis as unknown as { document: { createRange(): { selectNodeContents(n: unknown): void; getBoundingClientRect(): { left: number; right: number } } } };
+    const words = page.document.createRange();
+    words.selectNodeContents(el);
+    const box = (el as unknown as { getBoundingClientRect(): { left: number; right: number } }).getBoundingClientRect();
+    const text = words.getBoundingClientRect();
+    return { startCut: Math.max(0, Math.round(box.left - text.left)), tooLong: text.right > box.right };
+  });
+  expect(seen).toEqual({ startCut: 0, tooLong: true });
 }, T);

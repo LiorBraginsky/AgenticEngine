@@ -1,3 +1,4 @@
+import { button } from "../ui/index.js";
 import { h, section } from "./dom.js";
 import { PAGE_IDS, type PageId } from "./page-list.js";
 import { PAGES } from "./pages/index.js";
@@ -30,16 +31,8 @@ function toast(ui: UiState, cb: Callbacks): HTMLElement {
   if (t) {
     box.dataset["kind"] = t.kind;
     box.appendChild(h("span", { className: "st-toast-text", text: t.text }));
-    if (t.kind === "saved") {
-      const undo = h("button", { className: "st-toast-undo", text: "Undo", attrs: { type: "button", "data-action": "undo" } });
-      undo.addEventListener("click", () => cb.undo());
-      box.appendChild(undo);
-    }
-    if (t.discard) {
-      const discard = h("button", { className: "st-toast-undo", text: "Discard", attrs: { type: "button", "data-action": "discard" } });
-      discard.addEventListener("click", () => cb.discard());
-      box.appendChild(discard);
-    }
+    if (t.kind === "saved") box.appendChild(button("Undo", { kind: "plain", tight: true, onClick: () => cb.undo(), attrs: { "data-action": "undo" } }));
+    if (t.discard) box.appendChild(button("Discard", { kind: "plain", tight: true, onClick: () => cb.discard(), attrs: { "data-action": "discard" } }));
   }
   if (ui.issues.length) {
     box.appendChild(h("ul", { className: "issues", attrs: { "data-issues": "" } }, ui.issues.map((i) => h("li", { text: i }))));

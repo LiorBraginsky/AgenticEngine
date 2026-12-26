@@ -7,6 +7,7 @@ import { createChatGPTModelClient } from "./chatgpt.js";
 import { createGoogleModelClient } from "./google.js";
 import { createOpenAICompatModelClient } from "./openai-compat.js";
 import { createOpenAIModelClient } from "./openai.js";
+import { createXaiModelClient } from "./xai.js";
 
 const REQ: ModelRequest = { system: "s", messages: [{ role: "user", content: "hello" }], maxTokens: 16 };
 
@@ -26,6 +27,7 @@ const anthropic = (fetch: Fetch) => createAnthropicModelClient({ model: "m", api
 const openai = (fetch: Fetch) => createOpenAIModelClient({ model: "m", apiKey: "test-key", maxRetries: 0, fetch });
 const google = (fetch: Fetch) => createGoogleModelClient({ model: "m", apiKey: "test-key", maxRetries: 0, fetch });
 const chatgpt = (fetch: Fetch) => createChatGPTModelClient({ model: "m", accessToken: async () => ({ ok: true, token: "test-token" }), fetch });
+const xai = (fetch: Fetch) => createXaiModelClient({ model: "grok-4.7", apiKey: "test-key", maxRetries: 0, fetch });
 const openrouter = compat("openrouter", false);
 const deepseek = compat("deepseek", false);
 const llamaServer = compat("engine", true);
@@ -73,6 +75,16 @@ describe("a refused request says whether it was too long or the money ran out", 
     ["deepseek, no balance", deepseek, 402, openaiBody("invalid_request_error", "unknown_error", "Insufficient Balance"), "no_credit"],
     ["deepseek, long prompt", deepseek, 400, openaiBody("invalid_request_error", "invalid_request_error", "This model's maximum context length is 131072 tokens. However, you requested 140000 tokens."), "too_long"],
     ["Engine's own server, long prompt", llamaServer, 400, { error: { code: 400, message: "request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it", type: "exceed_context_size_error" } }, "too_long"],
+    ["xai, long prompt", xai, 400, { code: "invalid-argument", error: "This model's maximum prompt length is 131072 but the request contains 136973 tokens." }, "too_long"],
+    ["xai, too many bytes", xai, 413, { code: "x", error: "Payload too large" }, "too_long"],
+    ["xai, credits gone", xai, 429, { code: "resource-exhausted", error: "Your team has either used all available credits or reached its monthly spending limit." }, "no_credit"],
+    ["xai, never had credits", xai, 403, { code: "permission-denied", error: "Your newly created team doesn't have any credits or licenses yet." }, "no_credit"],
+    ["xai, ordinary rate limit", xai, 429, { code: "slow_down", error: "Too many requests" }, "rate_limit"],
+    ["xai, wrong key, answered as a bad request", xai, 400, { code: "invalid-argument", error: "Incorrect API key provided. You can obtain an API key from https://console.x.ai." }, "auth"],
+    ["xai, key without a permission", xai, 403, { code: "permission-denied", error: "The key may not use this model" }, "auth"],
+    ["xai, other bad request", xai, 400, { code: "invalid-argument", error: "temperature is out of range" }, "bad_request"],
+    ["xai, unknown model", xai, 404, { code: "not-found", error: "The model does not exist" }, "bad_request"],
+    ["xai, its own fault", xai, 500, { code: "internal", error: "Oops" }, "unavailable"],
     ["chatgpt plan, long prompt", chatgpt, 400, openaiBody("context_length_exceeded", "invalid_request_error", "Your input exceeds the context window of this model."), "too_long"],
   ] as const)("%s", async (_name, create, status, body, kind) => {
     expect(await kindOf(create, () => Response.json(body, { status }))).toBe(kind);
@@ -85,6 +97,7 @@ describe("a refused request says whether it was too long or the money ran out", 
   ])("a body that is %s falls back to the status", async (_name, body) => {
     expect(await kindOf(anthropic, () => new Response(body, { status: 400 }))).toBe("bad_request");
     expect(await kindOf(openrouter, () => new Response(body, { status: 429 }))).toBe("rate_limit");
+    expect(await kindOf(xai, () => new Response(body, { status: 401 }))).toBe("auth");
   });
 });
 
@@ -96,6 +109,8 @@ describe("the same refusal inside a stream that began with 200", () => {
   test.each([
     ["openai, long prompt", openai, failed("context_length_exceeded"), "too_long"],
     ["openai, no quota", openai, failed("insufficient_quota"), "no_credit"],
+    ["xai, long prompt", xai, failed("context_length_exceeded"), "too_long"],
+    ["xai, no quota", xai, failed("insufficient_quota"), "no_credit"],
     ["openrouter, no credit", openrouter, `data: ${JSON.stringify({ error: { code: 402, message: "Insufficient credits" } })}\n\n`, "no_credit"],
     ["anthropic, no credit", anthropic, `event: error\ndata: ${JSON.stringify(anthropicBody("billing_error", "billing"))}\n\n`, "no_credit"],
   ] as const)("%s", async (_name, create, body, kind) => {

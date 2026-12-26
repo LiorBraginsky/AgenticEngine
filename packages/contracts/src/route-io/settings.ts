@@ -139,6 +139,7 @@ export interface ProviderEntry {
   suggestedModels: string[];
   modelNames?: Record<string, string>;
   comingSoon?: boolean;
+  dataCondition?: { changeAt: string };
 }
 
 export interface LocalServerEntry {
@@ -223,8 +224,10 @@ export interface RemoteModelEntry {
   created?: number;
 }
 
+export type DataRetention = "kept" | "not_kept";
+
 export type RemoteModelsReply =
-  | { reachable: true; models: RemoteModelEntry[] }
+  | { reachable: true; models: RemoteModelEntry[]; retention?: DataRetention }
   | { reachable: false; reason: string };
 
 export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "not_downloaded", "unavailable", "failed"] as const;

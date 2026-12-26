@@ -102,6 +102,8 @@ export const VENDOR_NAMES = [
   "whisper",
   "parakeet",
   "elevenlabs",
+  "grok",
+  "xai",
 ] as const;
 export type VendorName = (typeof VENDOR_NAMES)[number];
 

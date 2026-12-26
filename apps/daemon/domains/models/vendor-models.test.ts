@@ -1,15 +1,15 @@
 import { beforeEach, expect, test } from "bun:test";
-import { forgetResolved } from "../secrets/index.js";
+import { forgetResolved, modelSecretName } from "../secrets/index.js";
 import { listVendorModels, type ListedModels } from "./vendor-models.js";
 
 const KEY = ["not", "a", "real", "key"].join("-");
 const withKey = { keychainGet: () => ({ ok: true as const, value: KEY }) };
 
 beforeEach(() => {
-  for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"] as const) forgetResolved(name);
+  for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", modelSecretName("xai")] as const) forgetResolved(name);
 });
 
-async function ask(provider: string, body: unknown, status = 200): Promise<{ reply: ListedModels; url: string; init: RequestInit | undefined }> {
+async function ask(provider: string, body: unknown, status = 200, headers: Record<string, string> = {}): Promise<{ reply: ListedModels; url: string; init: RequestInit | undefined }> {
   let url = "";
   let init: RequestInit | undefined;
   const reply = await listVendorModels(provider, {
@@ -17,7 +17,7 @@ async function ask(provider: string, body: unknown, status = 200): Promise<{ rep
     fetch: async (u, i) => {
       url = u;
       init = i;
-      return new Response(JSON.stringify(body), { status });
+      return new Response(JSON.stringify(body), { status, headers });
     },
   });
   return { reply, url, init };
@@ -67,6 +67,43 @@ test("Gemini: only models that write text, and the key stays out of the address"
   expect(new Headers(init?.headers).get("x-goog-api-key")).toBe(KEY);
 });
 
+const GROK = { id: "grok-4.7", prompt_text_token_price: 30_000, completion_text_token_price: 90_000 };
+
+test("xAI: the price in the reply, not the one we know; no picture model, none without a text price, none that can't take tools", async () => {
+  const { reply, url, init } = await ask("xai", {
+    data: [
+      { ...GROK, created: 1_790_000_000, context_length: 500_000 },
+      { id: "grok-4.3", prompt_text_token_price: 12_500, completion_text_token_price: 25_000, created: "soon", context_length: 0 },
+      { ...GROK, id: "grok-imagine-image", image_price: 200_000_000 },
+      { id: "grok-listen" },
+      { ...GROK, id: "grok-embed", completion_text_token_price: 0 },
+      { ...GROK, id: "grok-4.20-multi-agent" },
+    ],
+  });
+  expect(reply).toStrictEqual({
+    reachable: true,
+    models: [
+      { id: "grok-4.7", name: "grok-4.7", free: false, inPrice: 3, outPrice: 9, created: 1_790_000_000, contextTokens: 500_000 },
+      { id: "grok-4.3", name: "grok-4.3", free: false, inPrice: 1.25, outPrice: 2.5 },
+    ],
+  });
+  expect([url, new Headers(init?.headers).get("authorization"), init?.redirect]).toStrictEqual(["https://api.grok.com/v1/models", `Bearer ${KEY}`, "error"]);
+});
+
+test.each([
+  ["true", { retention: "not_kept" }],
+  ["false", { retention: "kept" }],
+  ["yes", {}],
+  [undefined, {}],
+] as const)("xAI: the header that says %p about zero retention gives %p", async (value, said) => {
+  const { reply } = await ask("xai", { data: [GROK] }, 200, value === undefined ? {} : { "x-zero-data-retention": value });
+  expect(reply).toStrictEqual({ reachable: true, models: [{ id: "grok-4.7", name: "grok-4.7", free: false, inPrice: 3, outPrice: 9 }], ...said });
+});
+
+test("a service with no way to tell says nothing about what it keeps, whatever headers come", async () => {
+  expect((await ask("openai", { data: [] }, 200, { "x-zero-data-retention": "true" })).reply).toStrictEqual({ reachable: true, models: [] });
+});
+
 test("no list: an unknown provider and a missing key send nothing, a refusal and a broken reply are reported", async () => {
   let asked = 0;
   const fetch = async (): Promise<Response> => {
@@ -78,7 +115,7 @@ test("no list: an unknown provider and a missing key send nothing, a refusal and
   expect(idsOf(await listVendorModels("google", { fetch, resolverOpts: { keychainGet: () => ({ ok: false, reason: "missing" }) } }))).toBe("no_key");
   expect(asked).toBe(0);
   expect(idsOf((await ask("openai", { error: "no" }, 401)).reply)).toBe("unreachable");
-  for (const provider of ["anthropic", "openai", "google"]) expect(idsOf((await ask(provider, { data: 7, models: null })).reply)).toBe("bad_reply");
+  for (const provider of ["anthropic", "openai", "google", "xai"]) expect(idsOf((await ask(provider, { data: 7, models: null })).reply)).toBe("bad_reply");
   expect(idsOf((await ask("openai", null)).reply)).toBe("bad_reply");
 });
 

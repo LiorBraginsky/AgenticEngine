@@ -6,6 +6,7 @@ import { createAnthropicModelClient } from "./anthropic.js";
 import { createGoogleModelClient } from "./google.js";
 import { createOpenAICompatModelClient } from "./openai-compat.js";
 import { createOpenAIModelClient } from "./openai.js";
+import { createXaiModelClient } from "./xai.js";
 
 const REQ: ModelRequest = { system: "s", messages: [{ role: "user", content: "hello" }], maxTokens: 16 };
 
@@ -19,6 +20,7 @@ const CLIENTS: ReadonlyArray<readonly [string, (wire: Wire) => ModelClient]> = [
   ["anthropic", createAnthropicModelClient],
   ["openai", createOpenAIModelClient],
   ["google", createGoogleModelClient],
+  ["xai", (w) => createXaiModelClient({ ...w, model: "grok-4.7" })],
   ["openai-compat", (w) => createOpenAICompatModelClient({
     ...w,
     ref: { provider: "openai-compat", model: "m", endpoint: "deepseek" },

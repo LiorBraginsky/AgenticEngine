@@ -1,30 +1,32 @@
-import type { RemoteModelEntry } from "@agentic/contracts";
+import type { DataRetention, RemoteModelEntry } from "@agentic/contracts";
 import { readCapped, type FetchFn } from "@agentic/kernel";
 import { resolveSecret, type ResolveOpts } from "../secrets/index.js";
 import { chatConnection } from "./adapters/chat/index.js";
 import { priceOf } from "./cost.js";
 
 export type ListFault = "unreachable" | "bad_reply";
-export type ListedModels = { reachable: true; models: RemoteModelEntry[] } | { reachable: false; reason: ListFault | "unknown_provider" | "no_key" };
+export type ListedModels = { reachable: true; models: RemoteModelEntry[]; retention?: DataRetention } | { reachable: false; reason: ListFault | "unknown_provider" | "no_key" };
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
 const ID = /^[A-Za-z0-9._/:-]{1,200}$/;
 
-export async function askForList(url: string, headers: Record<string, string>, fetchFn: FetchFn = (u, i) => fetch(u, i)): Promise<{ ok: true; body: unknown } | { ok: false; reason: ListFault }> {
+export async function askForList(url: string, headers: Record<string, string>, fetchFn: FetchFn = (u, i) => fetch(u, i)): Promise<{ ok: true; body: unknown; headers: Headers } | { ok: false; reason: ListFault }> {
   let text: string | null;
+  let replied: Headers;
   try {
     const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
     if (!res.ok) {
       await res.body?.cancel();
       return { ok: false, reason: "unreachable" };
     }
+    replied = res.headers;
     text = await readCapped(res, MAX_BYTES);
   } catch {
     return { ok: false, reason: "unreachable" };
   }
   try {
-    return text === null ? { ok: false, reason: "bad_reply" } : { ok: true, body: JSON.parse(text) };
+    return text === null ? { ok: false, reason: "bad_reply" } : { ok: true, body: JSON.parse(text), headers: replied };
   } catch {
     return { ok: false, reason: "bad_reply" };
   }
@@ -44,5 +46,10 @@ export async function listVendorModels(provider: string, opts: { fetch?: FetchFn
   if (!reply.ok) return { reachable: false, reason: reply.reason };
   const models = list.read(reply.body);
   if (!models) return { reachable: false, reason: "bad_reply" };
-  return { reachable: true, models: usableModels(models).map((m) => ({ ...m, free: false, ...priceOf(provider, m.id) })) };
+  const retention = list.retention?.(reply.headers);
+  return {
+    reachable: true,
+    models: usableModels(models).map((m) => ({ ...priceOf(provider, m.id), ...m, free: false })),
+    ...(retention !== undefined ? { retention } : {}),
+  };
 }

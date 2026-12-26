@@ -1,3 +1,4 @@
+import type { AllowedFolder } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import type { Grant } from "./decide.js";
 import type { Scope } from "./saved.js";
@@ -5,6 +6,15 @@ import type { Scope } from "./saved.js";
 export function allGrants(db: Database): Grant[] {
   const rows = db.query("SELECT path, ino, internet FROM grants ORDER BY path").all() as { path: string; ino: number; internet: number }[];
   return rows.map((g) => ({ ...g, internet: g.internet === 1 }));
+}
+
+export function allowedFolders(db: Database): AllowedFolder[] {
+  const rows = db.query("SELECT id, path, internet FROM grants ORDER BY path").all() as { id: string; path: string; internet: number }[];
+  return rows.map((g) => ({ ...g, internet: g.internet === 1 }));
+}
+
+export function removeGrant(db: Database, id: string): void {
+  db.query("DELETE FROM grants WHERE id = ?").run(id);
 }
 
 export function grantFolder(db: Database, folder: Scope, now: number): void {

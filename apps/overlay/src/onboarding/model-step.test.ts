@@ -91,6 +91,21 @@ test("with the Engine's address there are eight steps and the fourth asks who th
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
 });
 
+test("with no model yet the step says that Engine can't answer until one is added; with one in use it does not", async () => {
+  const start = sampleView();
+  start.status.keys[0]!.state = "missing";
+  await open(fakeEngine(start).api);
+  expect(host.querySelector(".ob-text")!.textContent).toContain("Until you do, I can't answer.");
+  await connect("anthropic");
+  await typeKey("k-1");
+  await click(".ml-row");
+  await click(".ob-next");
+  await click(".ob-back");
+  await click('[data-action="change-service"]');
+  expect(title()).toBe("Who should do my thinking?");
+  expect(host.querySelector(".ob-text")!.textContent).toBe("Pick one. You can switch any time in Settings.");
+});
+
 test("ChatGPT is one tile; inside it the subscription waits while it is coming soon, and a click on API key goes on", async () => {
   await open(fakeEngine().api);
   expect(note("chatgpt")).toBe("Subscription or API key");

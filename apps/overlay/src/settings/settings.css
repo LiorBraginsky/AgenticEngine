@@ -8,25 +8,11 @@ html, body { height: 100%; }
 body { overflow: hidden; background: var(--ds-win); color: var(--ds-text); font: 400 var(--ds-text-body)/1.45 var(--ds-font); }
 
 .st-shell {
-  --ds-text-body: 15px;
-  --ds-text-caption: 13px;
-  --ds-text-small: 13px;
-  --ds-text-group: 17px;
-  --ds-text-title: 28px;
-  --ds-text-ctl: 14px;
-  --ds-radius-ctl: 8px;
-  --ds-row-min: 56px;
-  --ds-ctl-h: 32px;
-  --ds-side-item-h: 36px;
-  --ds-sidebar-w: 216px;
   display: flex; height: 100vh;
   font: 400 var(--ds-text-body)/1.35 var(--ds-font);
 }
 .st-sidebar { display: flex; flex: none; }
 .st-sidebar .ds-sidebar { height: 100%; overflow-y: auto; border-right: 0.5px solid var(--ds-line); }
-.st-sidebar .ds-side-item { flex: none; gap: 11px; padding: 0 11px; color: var(--ds-text); }
-.st-sidebar .ds-side-item .ds-icon { width: 18px; height: 18px; color: var(--ds-text); }
-.st-sidebar .ds-side-item[aria-current="page"] { font-weight: 600; }
 .st-side-status { min-height: 16px; }
 .st-side-status .ds-status { white-space: normal; line-height: 1.3; }
 main {
@@ -42,7 +28,6 @@ main {
 .st-page { display: flex; flex-direction: column; gap: var(--ds-space-7); }
 .st-sidebar [data-id="voice"], .st-sidebar [data-id="tasks"] { margin-bottom: 14px; }
 main .st-back.plain { align-self: flex-start; height: 24px; margin-bottom: -14px; padding: 0; font: 400 var(--ds-text-body)/1 var(--ds-font); }
-.st-head .ds-title { letter-spacing: -0.015em; line-height: 1.15; }
 main [hidden] { display: none !important; }
 
 main[data-tab="general"] [data-tab]:not([data-tab="general"]),
@@ -102,14 +87,6 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .field + :is(p, .model-details) { margin-top: -5px; }
 .field.wide > .field-text { flex-basis: 100%; }
 .field.wide > :last-child { flex: 1; width: 100%; }
-.st-shell .ds-switch { width: 42px; height: 26px; border-radius: 13px; }
-.st-shell .ds-switch::after { top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; }
-.st-shell .ds-switch:checked::after { transform: translateX(16px); }
-.st-shell .ds-segments { flex: none; padding: 3px; border-radius: 9px; font-size: var(--ds-text-ctl); }
-.st-shell .ds-segments label > span { display: flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 14px; border-radius: 6px; white-space: nowrap; }
-.st-shell .ds-segments input:checked + span { font-weight: 600; }
-.st-shell .ds-btn { gap: 6px; padding: 0 14px; }
-.st-shell .ds-field, .st-shell .ds-btn { font-size: var(--ds-text-ctl); }
 .hint { color: var(--ds-text-2); font-size: var(--ds-text-caption); line-height: 1.45; }
 .card-body > p { max-width: 72ch; padding: 0 0 11px; }
 .warn, .error, .conn { font-size: var(--ds-text-caption); line-height: 1.45; }

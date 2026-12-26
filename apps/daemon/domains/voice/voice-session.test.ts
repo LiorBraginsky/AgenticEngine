@@ -103,7 +103,7 @@ function setup(
   acquire?: () => VoiceWorker,
   settings: VoiceSettings = DEFAULT_VOICE_SETTINGS,
   replies?: ReplyTap,
-  extra: { interim?: boolean; now?: () => number; bridge?: BridgeLink } = {},
+  extra: { interim?: boolean; now?: () => number; bridge?: BridgeLink; lastReplies?: () => string[] } = {},
 ) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
@@ -379,8 +379,120 @@ describe("VoiceSession — reply language", () => {
     await exchange(t, { text: "Давай", lang: "" }, "Давай.");
     expect(t.session.spokenLang).toBe("ru");
     expect(t.worker.sttPriors.at(-1)).toBe("ru");
-    await exchange(t, { text: "А тепер українською, будь ласка", lang: "" }, "Гаразд.");
+    await exchange(t, { text: "А тепер українською, будь ласка", lang: "" }, "Гаразд, говорю українською.");
     expect(t.session.spokenLang).toBe("uk");
+  });
+
+  test("auto: phrases heard in another language move neither the hearing nor the voice until a reply is in that language", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привіт, як у тебе справи?", lang: "uk" }, "Привіт! Усе добре.");
+    expect(await exchange(t, { text: "Слушай, а какая сегодня погода", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(await exchange(t, { text: "Покажи мне мои задачи", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(t.session.spokenLang).toBe("uk");
+    expect(t.worker.sttPriors.slice(1)).toEqual(["uk", "uk"]);
+    await exchange(t, { text: "Давай по-русски", lang: "ru" }, "Хорошо, говорю по-русски.");
+    expect(t.session.spokenLang).toBe("ru");
+  });
+
+  const MIXED = ["Да, я тут и слышу тебя.", "Завтра буде тепло, без дощу.", "Привіт! Усе добре, а як ти?"];
+
+  test("auto: a voice conversation goes on in the language of the conversation before it, whatever its first phrase was heard as", async () => {
+    const t = setup(undefined, undefined, undefined, { lastReplies: () => MIXED });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Слушай, а какая сегодня погода", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(t.worker.sttPriors).toEqual(["uk"]);
+    expect(t.session.spokenLang).toBe("uk");
+  });
+
+  const held = async (extra: { reply_lang?: string } = {}, replies?: string[]) => {
+    const t = setup(undefined, undefined, undefined, replies ? { lastReplies: () => replies } : {});
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto", ...extra }));
+    await t.flush();
+    return t;
+  };
+
+  for (const [asked, reply] of [
+    ["Давай говорить по-русски", "Хорошо, давай на русском. Как дела?"],
+    ["Да, давай", "Хорошо, продолжим на русском. Завтра в Киеве тепло и сухо."],
+  ] as const) {
+    test(`auto: "${asked}" changes the language, also when a later sentence could be either`, async () => {
+      const t = await held({}, MIXED);
+      expect(await exchange(t, { text: asked, lang: "ru" }, reply)).toEqual(["ru", "ru"]);
+      expect(t.session.spokenLang).toBe("ru");
+    });
+  }
+
+  for (const [asked, reply] of [["Як англійською добрий ранок?", "Good morning."], ["Яка пісня зараз грає?", "Bohemian Rhapsody."]] as const) {
+    test(`auto: the answer "${reply}" is a quote, the conversation stays where it was`, async () => {
+      const t = await held({}, MIXED);
+      await exchange(t, { text: asked, lang: "uk" }, reply);
+      expect(t.session.spokenLang).toBe("uk");
+      await exchange(t, { text: "Дякую, а що далі", lang: "uk" }, "Далі зустріч о третій.");
+      expect(t.session.spokenLang).toBe("uk");
+    });
+  }
+
+  test("auto: an offer to change language that was stopped while it played is made again, one heard to its end is not", async () => {
+    const offers: unknown[] = [];
+    let now = 0;
+    for (const stopped of [true, false]) {
+      const t = setup(undefined, undefined, new ReplyTap(), { now: () => now, lastReplies: () => MIXED });
+      t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+      await t.flush();
+      let n = 0;
+      const say = async (text: string): Promise<unknown> => {
+        now += 60_000;
+        t.worker.heard = { text, lang: "ru" };
+        t.mic(9000, 16);
+        t.mic(0, 10);
+        await t.flush();
+        const turn = t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string };
+        const id = `c${++n}`;
+        t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: id }));
+        const offer = t.session.languageOf(id)?.offer;
+        t.session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Перейдемо на російську мову?" }));
+        await t.flush();
+        if (stopped) t.worker.chunk(24000 * 30);
+        t.worker.finishTts();
+        await t.flush();
+        t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+        return offer;
+      };
+      offers.push([await say("Слушай, а какая сегодня погода"), await say("Покажи мне мои задачи"), await say("Открой мне сегодняшнюю почту")]);
+    }
+    expect(offers).toStrictEqual([[undefined, "ru", "ru"], [undefined, "ru", undefined]]);
+  });
+
+  test("auto: asked to change language, one sentence is enough of an answer", async () => {
+    const t = await held({}, MIXED.slice(1));
+    await exchange(t, { text: "Давай говорити російською", lang: "uk" }, "Хорошо, говорю по-русски.");
+    await exchange(t, { text: "Какая сегодня погода там", lang: "ru" }, "Готово.");
+    expect(t.session.spokenLang).toBe("ru");
+  });
+
+  test("auto: a mail read aloud in another language leaves the conversation where it was", async () => {
+    for (const reply of ["Іван пише тобі: «Мы приедем завтра вечером».", "Іван написав тобі сьогодні вранці. Привет, встречаемся завтра в десять, не опаздывай."]) {
+      const t = await held({}, MIXED);
+      await exchange(t, { text: "Прочитай последнее письмо от Ивана", lang: "ru" }, reply);
+      expect(t.session.spokenLang).toBe("uk");
+    }
+  });
+
+  test("auto: asked in one script to go on in another, the conversation is there with the next phrase", async () => {
+    const t = await held({}, MIXED);
+    await exchange(t, { text: "Давай говорити англійською", lang: "uk" }, "Sure, let's speak English.");
+    await exchange(t, { text: "What is the plan for today", lang: "en" }, "One meeting at three.");
+    expect(t.session.spokenLang).toBe("en");
+  });
+
+  test("a fixed reply language: the hearing follows the person, not an older conversation", async () => {
+    const t = await held({ reply_lang: "uk" }, ["Sure, English it is.", "One meeting at three."]);
+    await exchange(t, { text: "Привіт, як у тебе справи?", lang: "uk" }, "Добре.");
+    await exchange(t, { text: "Що в мене сьогодні?", lang: "uk" }, "Нічого.");
+    expect(t.worker.sttPriors.at(-1)).toBe("uk");
   });
 
   test("auto: a Ukrainian conversation heard by an STT that names no language never gets the Russian voice", async () => {

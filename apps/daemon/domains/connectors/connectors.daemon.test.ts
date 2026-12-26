@@ -8,7 +8,7 @@ import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import type { ModelEvent, ModelRequest } from "../models/index.js";
 import { DONE, startConnectorDaemon, waitFor } from "../../src/test-daemon.test-util.js";
 import { ConnectorManager } from "./manager.js";
-import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./connector-plane.js";
+import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START } from "./answers.js";
 import { ALWAYS_SAVED_NOTE } from "./http-routes.js";
 import { ConnectorStore } from "./store.js";
 import { createMemoryConnectorSecrets, type ConnectorSecrets } from "./secrets.js";

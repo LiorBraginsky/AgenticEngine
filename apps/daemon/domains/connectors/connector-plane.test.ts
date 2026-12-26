@@ -12,15 +12,12 @@ import {
   capUtf8,
   httpsOrigins,
   wrapConnectorResult,
-  resolveSpokenApproval,
   type ApprovalGatePort,
   type ConnectorToolPort,
   type ConnectorToolSet,
   ConnectorTurnBudget,
-  SPOKEN_BLOCK_END,
-  SPOKEN_BLOCK_START,
-  withSpokenOutcome,
 } from "./connector-plane.js";
+import { resolveSpokenApproval, SPOKEN_BLOCK_END, SPOKEN_BLOCK_START, withSpokenOutcome } from "./answers.js";
 import type { Policy } from "./types.js";
 import { CARD_NOTICE_MS, PendingApprovals, SPOKEN_WINDOW_MS } from "./approvals.js";
 import { APPROVAL_CARD_HTML, APPROVAL_CARD_TITLE } from "./approval-card.js";

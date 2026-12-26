@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as answers from "./answers.js";
 import * as approvalCard from "./approval-card.js";
 import * as approvals from "./approvals.js";
 import * as connectorPlane from "./connector-plane.js";
@@ -49,6 +50,7 @@ describe("connectors door", () => {
 
   test("every export is the source module's own value", () => {
     const sources = [
+      answers,
       approvalCard,
       approvals,
       connectorPlane,

@@ -59,7 +59,7 @@ export interface DayMessage {
   text: string;
 }
 
-const LIVE_MESSAGE = `m.role IN ('user','assistant') AND m.content <> ?
+export const LIVE_MESSAGE = `m.role IN ('user','assistant') AND m.content <> ?
   AND NOT EXISTS (SELECT 1 FROM mutations x WHERE x.target_message_id = m.id AND x.kind = 'tombstone')
   AND NOT EXISTS (SELECT 1 FROM quarantine_markers q WHERE q.target_id = m.id)`;
 

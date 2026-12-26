@@ -128,6 +128,7 @@ export function createSocketHandlers(deps: SocketDeps) {
               session_id: "",
               messages: priorMessages,
               rememberedCount: begin.injectedFactIds.length,
+              lastingCount: begin.lastingCount ?? 0,
               ...(memoryActionSlice ? { memoryActionSlice } : {}),
             }
           : undefined;

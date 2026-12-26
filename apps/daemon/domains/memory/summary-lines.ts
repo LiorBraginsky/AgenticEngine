@@ -32,8 +32,8 @@ export interface SummaryLine {
   text: string;
 }
 
-export function safeLine(text: string, scanner: MemoryScanner): string | undefined {
-  const line = capped(text, LINE_MAX);
+export function safeLine(text: string, scanner: MemoryScanner, max = LINE_MAX): string | undefined {
+  const line = capped(text, max);
   return line !== "" && scanner.scan({ content: line, scope: "cross-thread", authored_by: "machine" }).ok ? line : undefined;
 }
 

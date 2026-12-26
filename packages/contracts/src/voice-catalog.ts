@@ -47,6 +47,7 @@ export interface HfSource {
   repo: string;
   revision?: string;
   include?: readonly string[];
+  required?: readonly string[];
 }
 
 const POKKA_VOICES: readonly BuiltInVoice[] = [
@@ -176,7 +177,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "MIT",
     isDefault: true,
     note: "Default. Hears every language here.",
-    source: { repo: "mlx-community/whisper-large-v3-turbo" },
+    source: { repo: "mlx-community/whisper-large-v3-turbo", required: ["config.json", "weights.*"] },
   },
   {
     id: "holos-uk",
@@ -197,7 +198,10 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 345,
     license: "Apache-2.0",
     isDefault: false,
-    source: { repo: "mlx-community/Kokoro-82M-bf16" },
+    source: {
+      repo: "mlx-community/Kokoro-82M-bf16",
+      required: ["config.json", "kokoro-v1_0.safetensors", ...KOKORO_VOICES.map((v) => `voices/${v.id}.safetensors`)],
+    },
     voices: KOKORO_VOICES,
     defaultVoice: "af_heart",
   },
@@ -210,7 +214,13 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1900,
     license: "Apache-2.0",
     isDefault: false,
-    source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
+    source: {
+      repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+      required: [
+        "config.json", "model.safetensors", "tokenizer_config.json", "vocab.json", "merges.txt",
+        "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors",
+      ],
+    },
     voices: QWEN3_VOICES,
     defaultVoice: "serena",
   },
@@ -223,7 +233,10 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "Apache-2.0",
     isDefault: false,
     note: "Experimental. One voice for three languages, but its preset voice is English: a listening test on a Mac (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
-    source: { repo: "mlx-community/ZONOS3-Mini" },
+    source: {
+      repo: "mlx-community/ZONOS3-Mini",
+      required: ["config.json", "model.safetensors", "tokenizer.json", "voices.json", "codec/config.json", "codec/model.safetensors", "voices/Jett_en-energetic_M_1.embedding.npz"],
+    },
   },
   {
     id: "pokka",
@@ -300,8 +313,8 @@ export const VOICE_LIBRARIES: Omit<VoiceHelper, "source"> = {
 };
 
 export const VOICE_HELPERS: readonly VoiceHelper[] = [
-  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
-  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
+  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad", required: ["config.json", "model.safetensors"] } },
+  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3", required: ["config.json", "model.safetensors"] } },
 ];
 
 export const VOICE_PRINTS: Pick<VoiceHelper, "id" | "source"> = {

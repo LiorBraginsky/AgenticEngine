@@ -117,8 +117,12 @@ export const PROVIDERS: readonly ProviderEntry[] = [
     connection: "sign-in",
     logo: MARK.blossom,
     suggestedModels: ["gpt-6.2-sol"],
+    comingSoon: true,
   },
 ];
+
+export const providersFor = (signedIn: boolean): readonly ProviderEntry[] =>
+  signedIn ? PROVIDERS.map((p) => (p.connection === "sign-in" ? { ...p, comingSoon: false } : p)) : PROVIDERS;
 
 export interface LocalServer {
   name: string;

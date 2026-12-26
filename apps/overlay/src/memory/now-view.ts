@@ -5,7 +5,7 @@ import { renderState } from "./render.js";
 
 export const NOW_OFF = "Nothing is kept here while “Summarise my days” is off. You can turn it on in Settings, on the Memory page.";
 export const NOW_EMPTY = "Nothing here yet. When a conversation gets long, Engine writes down what matters.";
-const NOW_INTRO = "Engine keeps this in mind and updates it as the conversation grows.";
+const NOW_INTRO = "What Engine keeps in mind from this conversation. It updates this page as the conversation grows.";
 const TITLES: Record<PageSection, string> = {
   topic: "Working on",
   decided: "Decided",

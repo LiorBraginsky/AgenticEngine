@@ -985,7 +985,7 @@ describe("speak first, with permission (ADR-0022)", () => {
 });
 
 describe("one conversation: the palette, the answer card and Memory read the daemon's feed", () => {
-  test("turns show once everywhere, survive a reload of the palette, and Memory opens on History and Facts", async () => {
+  test("turns show once everywhere, survive a reload of the palette, and Memory opens on Right now, History and Facts", async () => {
     const model = fakeModelServer("Noted, I will keep that in mind.");
     try {
       const e = await start(asPackaged(model));
@@ -1024,7 +1024,7 @@ describe("one conversation: the palette, the answer card and Memory read the dae
       const memory = await e.open("memory", "memory.html");
       const sections = memory.locator("#mem-home .mem-section-title");
       await sections.first().waitFor();
-      expect(await sections.allInnerTexts()).toEqual(["History", "Facts"]);
+      expect(await sections.allInnerTexts()).toEqual(["Right now", "History", "Facts"]);
       expect(await memory.locator("body").innerText()).not.toMatch(/thread|[0-9a-f]{8}-[0-9a-f]{4}/i);
       await memory.locator('[data-section="history"]').click();
       const historyTurns = memory.locator("#mem-history .turn");

@@ -1,12 +1,4 @@
 .ml-logo { flex: none; display: flex; width: 18px; color: var(--ds-text); }
-.ml-row[role="checkbox"] .ml-mark { border-radius: var(--ds-radius-mark); }
-.ml-list button.ml-row[role="checkbox"][aria-checked="true"] { background: none; }
-.ml-list button.ml-row[role="checkbox"]:hover { background: var(--ds-sel); }
-.ml-row[role="checkbox"][aria-checked="true"] .ml-mark {
-  border: 0; background: var(--ds-accent); color: var(--ds-accent-fg); font: 600 var(--ds-text-tiny)/14px var(--ds-font); text-align: center;
-}
-.ml-row[role="checkbox"][aria-checked="true"] .ml-mark::before { content: "✓"; }
-.ml-row[role="checkbox"][aria-disabled="true"] .ml-mark { opacity: 0.5; }
 .mm-part { display: flex; flex-direction: column; }
 .mm-part > p { padding: 0 0 11px; }
 .mm-part > .field + p { padding-top: 0; }
@@ -14,8 +6,6 @@
 .mm-list { max-height: none; }
 .mm-list[aria-busy="true"] { opacity: 0.6; }
 .mm-row { display: flex; align-items: center; border-top: 1px solid var(--ds-line); }
-.st-shell .mm-list button.ml-row { flex: 1; width: auto; min-width: 0; border-top: 0; }
-.mm-list button.ml-row[aria-disabled="true"] { opacity: 0.55; }
 .mm-row > .link { flex: none; margin-left: 14px; }
 .mm-now { flex: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
 .mm-problem { flex: none; font-size: var(--ds-text-small); color: var(--ds-warn); }

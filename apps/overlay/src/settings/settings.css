@@ -106,7 +106,7 @@ main :where(#connectors-root) button {
   font: 500 var(--ds-text-ctl)/1 var(--ds-font); cursor: default;
 }
 main :where(#connectors-root) button:disabled { opacity: 0.45; }
-main :is(#connectors-root button, .ml-row, .ml-chip, .qs-choice, .hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
+main :is(#connectors-root button, .ml-chip, .qs-choice, .hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

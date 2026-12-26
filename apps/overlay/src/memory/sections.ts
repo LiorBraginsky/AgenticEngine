@@ -1,4 +1,4 @@
-import { group, icon } from "../ui/ds.js";
+import { el as makeEl, group, icon, pressRow } from "../ui/index.js";
 
 export type SectionId = "now" | "history" | "facts";
 
@@ -15,26 +15,14 @@ export const SECTIONS: readonly SectionDescriptor[] = [
 ];
 
 export function renderHome(el: HTMLElement, sections: readonly SectionDescriptor[], onOpen: (id: SectionId) => void): void {
-  const rows = sections.map((s) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ds-row mem-section";
-    btn.dataset.section = s.id;
-    const text = document.createElement("span");
-    text.className = "ds-row-text";
-    const title = document.createElement("span");
-    title.className = "ds-row-label mem-section-title";
-    title.textContent = s.title;
-    const sub = document.createElement("span");
-    sub.className = "ds-row-sub mem-section-sub";
-    sub.textContent = s.description;
-    text.append(title, sub);
-    const chevron = document.createElement("span");
-    chevron.className = "mem-chevron";
-    chevron.appendChild(icon("back", 14));
-    btn.append(text, chevron);
-    btn.addEventListener("click", () => onOpen(s.id));
-    return btn;
-  });
+  const words = (className: string, text: string): HTMLElement => makeEl("span", className, [text]);
+  const rows = sections.map((s) => pressRow({
+    title: words("mem-section-title", s.title),
+    sub: words("mem-section-sub", s.description),
+    aside: makeEl("span", "mem-chevron", [icon("back", 14)]),
+    className: "mem-section",
+    attrs: { "data-section": s.id },
+    onClick: () => onOpen(s.id),
+  }));
   el.replaceChildren(group({}, rows));
 }

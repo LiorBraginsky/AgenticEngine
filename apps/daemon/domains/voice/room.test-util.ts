@@ -178,3 +178,16 @@ export async function knowsMe(t: Room): Promise<Room> {
   t.signals.length = 0;
   return t;
 }
+
+const windowsIn = (samples: number): number => (samples < RATE ? 0 : 1 + Math.ceil(Math.max(0, samples / RATE - 1.5) / 0.75));
+
+export function takesTime(t: Room, ms: { words: number; print: number }): void {
+  const { hear, prints } = t.worker;
+  let free = 0;
+  t.worker.hear = (pcm) => new Promise((resolve) => setTimeout(() => resolve(hear(pcm)), ms.words));
+  t.worker.prints = (pcm) => {
+    free = Math.max(free, Date.now()) + ms.print * windowsIn(pcm.length);
+    return new Promise((resolve) => setTimeout(() => resolve(prints(pcm)), free - Date.now()));
+  };
+  t.session.turnTaker!.settled = () => t.session.turnTaker!.vadSettled();
+}

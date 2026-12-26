@@ -8,6 +8,7 @@ import { SpeechPrints, voiceOfPhrase, WINDOW_SAMPLES, type PhraseVoice } from ".
 import type { TakerState, TurnTakerEvents, TurnTakerOptions, TurnWorker } from "./taker-options.js";
 import { whenItMayEnd } from "./phrase-end.js";
 import { WhoseTurn, type Before, type GoesOn } from "./whose-turn.js";
+import { background } from "@agentic/kernel";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
 import { AudioLog, joinedAfterGap } from "./audio-log.js";
@@ -285,11 +286,7 @@ export class TurnTaker {
       }
       this.prints.soFar(end);
       this.checkBarge();
-      if (this.carry?.accepts && !this.carry.emitted && sec(end - this.speechStart) >= TURN.MIN_SPEECH_S) {
-        this.carry = undefined;
-        this.barged = false;
-        this.checkBarge();
-      }
+      this.dropShortAnswer();
       if (this.inSpeech && sec(end - this.speechStart) >= TURN.MAX_TURN_S) {
         this.endTurn(true);
         return;
@@ -304,6 +301,10 @@ export class TurnTaker {
 
     const silence = sec(end - this.lastVoiceEnd);
     const spoken = sec(this.lastVoiceEnd - this.speechStart);
+    if (silence >= TURN.PAUSE_S && spoken < TURN.VOICE_TELLS_S) {
+      this.voice.decideAsBefore();
+      this.dropShortAnswer();
+    }
     if (spoken < TURN.MIN_SPEECH_S) {
       if (silence >= TURN.BLIP_END_S) this.drop(spoken);
       return;
@@ -347,6 +348,13 @@ export class TurnTaker {
     );
     if (this.whose.knows) this.voice.hears(found, spoken, this.isSpeaking());
     else if (found) this.interruptedBy(found);
+  }
+
+  private dropShortAnswer(): void {
+    if (!this.carry?.accepts || this.carry.emitted || sec(this.lastVoiceEnd - this.speechStart) < TURN.MIN_SPEECH_S) return;
+    this.carry = undefined;
+    this.barged = false;
+    this.checkBarge();
   }
 
   private interruptedBy(found: Interruption | undefined): void {
@@ -398,7 +406,7 @@ export class TurnTaker {
   }
 
   private closePart(end: number): void {
-    if (this.mayGoOnFrom) this.interruptedBy(this.voice.decideAsBefore());
+    if (this.mayGoOnFrom) this.voice.decideAsBefore();
     const cut = this.recent.quietEnd(this.partFrom, end);
     if (this.whose.knows) this.closeCarry();
     const audio = this.withCarry(this.audio.slice(this.partFrom, cut));
@@ -421,7 +429,7 @@ export class TurnTaker {
   }
 
   private endTurn(forced = false, accepts?: Accepts): void {
-    const interrupts = this.voice.ifNotOther;
+    const { ifNotOther: interrupts, isOther: otherSoFar } = this.voice;
     if (this.mayGoOnFrom) this.goOnFrom(this.mayGoOnFrom);
     const alone = this.audio.slice(this.partFrom, this.lastFrameEnd);
     const audio = this.withCarry(alone);
@@ -440,7 +448,7 @@ export class TurnTaker {
     };
     this.aside.newerEnded();
     this.clearSpeech();
-    this.whose.ended(rec, { goesOn, interrupts });
+    this.whose.ended(rec, { goesOn, interrupts, otherSoFar });
   }
 
   private place(rec: TurnRecord, whose: Whose, { goesOn, interrupts }: Before): void {
@@ -475,9 +483,14 @@ export class TurnTaker {
       this.aside.take(rec.id);
       this.window.keep(rec.id);
     };
+    const onceDecided = <T>(tell: (heard: T) => void) => (heard: T): void => {
+      const clear = this.mayBeTakenBack(rec) ? this.whenClearWhoSpeaks() : undefined;
+      if (clear) background(clear.then(() => tell(heard)), "voice");
+      else tell(heard);
+    };
     this.underWay.track(
       Promise.all([Promise.all(rec.parts), rec.stt]).then(
-        ([head, r = { text: "", lang: "" }]) => {
+        onceDecided(([head, r = { text: "", lang: "" }]) => {
           if (this.disposed || rec.retracted) return;
           const text = joinText(...head, r.text.trim());
           rec.text = text;
@@ -497,15 +510,15 @@ export class TurnTaker {
           }
           rec.emitted = true;
           this.events.onUserTurn(turn, voice);
-        },
-        (err: unknown) => {
+        }),
+        onceDecided((err: unknown) => {
           if (this.disposed || rec.retracted) return;
           over();
           if (isFatal(err)) this.fail(err, "stt_failed");
           else if (accepts) this.events.onNoWords?.(ms, true);
           else this.events.onTurnError?.("stt_failed", err instanceof Error ? err.message : String(err));
           this.emitState();
-        },
+        }),
       ),
     );
   }
@@ -557,7 +570,11 @@ export class TurnTaker {
   }
 
   private get unclearWhoSpeaks(): boolean {
-    return this.voice.undecided !== undefined || this.whose.interrupts;
+    return this.voice.undecided !== undefined || this.whose.interrupts !== undefined;
+  }
+
+  private mayBeTakenBack(rec: TurnRecord): boolean {
+    return [this.voice.undecided, this.whose.interrupts].some((found) => found?.kind === "goes-on" && found.turn === rec);
   }
 
   private computeState(): TakerState {

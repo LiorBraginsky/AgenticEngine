@@ -16,6 +16,7 @@ export interface GoesOn {
 export interface Before {
   goesOn?: GoesOn | undefined;
   interrupts?: Interruption | undefined;
+  otherSoFar?: boolean;
 }
 
 export type OnWhose = (rec: TurnRecord, whose: Whose, before: Before) => void;
@@ -32,8 +33,8 @@ export class WhoseTurn {
     return this.waiting?.rec;
   }
 
-  get interrupts(): boolean {
-    return this.waiting?.before.interrupts !== undefined;
+  get interrupts(): Interruption | undefined {
+    return this.waiting?.before.interrupts;
   }
 
   get knows(): boolean {
@@ -69,7 +70,10 @@ export class WhoseTurn {
 
   private tell(rec: TurnRecord, before: Before): void {
     const voices = rec.voices ?? [];
-    const whose = (pieces: typeof voices): Whose => this.known?.whose(voiceOfPhrase(pieces).prints ?? []) ?? "unsure";
+    const whose = (pieces: typeof voices): Whose => {
+      const told = this.known?.whose(voiceOfPhrase(pieces).prints ?? []) ?? "unsure";
+      return told === "unsure" && before.otherSoFar ? "other" : told;
+    };
     const { goesOn } = before;
     if (goesOn && whose(voices.slice(goesOn.voices)) === "other") return this.onWhose(rec, "other", before);
     this.onWhose(rec, whose(voices), { interrupts: before.interrupts });

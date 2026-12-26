@@ -71,10 +71,12 @@ export class WhoInterrupts {
     );
   }
 
-  decideAsBefore(): Interruption | undefined {
+  decideAsBefore(): void {
     const found = this.undecided;
+    if (!found) return;
     this.found = undefined;
-    return found;
+    this.deps.onOwn(found);
+    this.duck(false);
   }
 
   over(): void {

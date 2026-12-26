@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerMessage } from "@agentic/voice-wire";
-import { FRAME_MS, knowsMe, ME, RATE, room, RoomWorker, TV, useRooms, type Room } from "./room.test-util.js";
+import { FRAME_MS, knowsMe, ME, RATE, room, RoomWorker, takesTime, TV, useRooms, type Room } from "./room.test-util.js";
 import { VOICE_WAIT_MS } from "./whose-turn.js";
 
 useRooms();
@@ -62,8 +62,39 @@ describe("while Engine speaks", () => {
     const t = await knowsMe(await room());
     await speaks(t);
     await t.says(ME, 0.5);
-    expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "duck off", "barge_in", "user_turn"]);
+    expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "barge_in", "duck off", "user_turn"]);
   });
+
+  for (const turnDone of [0, 0.7, 0.95]) {
+    test(`a stop of half a second interrupts 0.2 s after its last sound, when the end of the phrase is ${turnDone} sure`, async () => {
+      const t = await knowsMe(await room());
+      await speaks(t);
+      takesTime(t, { words: 300, print: 21 });
+      t.worker.turn = () => Promise.resolve(turnDone);
+      await t.mic(ME, 0.5);
+      expect(types(t, "barge_in")).toEqual([]);
+      await t.mic(0, 0.2 + FRAME_S);
+      expect(types(t, "barge_in")).toEqual(["barge_in"]);
+      await t.mic(0, 2);
+      expect(types(t, "barge_in", "user_turn")).toEqual(["barge_in", "user_turn"]);
+    });
+  }
+
+  for (const [what, end] of [
+    ["late", () => new Promise<Float32Array[]>(() => undefined)],
+    ["failed", () => Promise.reject(new Error("the voice model failed"))],
+  ] as const) {
+    test(`a voice told to be another while it spoke stays another when its last print is ${what}`, async () => {
+      const t = await knowsMe(await room());
+      await speaks(t);
+      await t.mic(TV, 1.9);
+      t.worker.prints = end;
+      await t.mic(0, 0.4);
+      await t.wait(VOICE_WAIT_MS);
+      expect(types(t, "duck", "barge_in", "user_turn", "turn_skipped")).toEqual(["duck on", "duck off", "turn_skipped"]);
+      expect(t.session.turnTaker!.state).toBe("speaking");
+    });
+  }
 
   test("the user speaks up while the television goes on: Engine is interrupted", async () => {
     const t = await knowsMe(await room());
@@ -395,8 +426,52 @@ describe("the user goes on after a pause", () => {
   });
 });
 
+describe("the first half of an answer", () => {
+  const targets = ["engine", "question", "card", "claude_code"] as const;
+  type Case = { target: (typeof targets)[number]; away: boolean; words: number; first: number; pause: number; second: number };
+  const cases: Case[] = targets.flatMap((target) => [false, true].flatMap((away) => [30, 100, 400, 700].flatMap((words) =>
+    (target === "card" ? [0.2, 0.6] : [0.6]).flatMap((first) => [0.4, 0.7, 1].flatMap((pause) => [0.2, 0.6, 1.2, 2.5].map((second) => ({ target, away, words, first, pause, second })))))));
+
+  const effects = async (withSample: boolean, c: Case) => {
+    let waiting = false;
+    const did: string[] = [];
+    const t = await room({
+      ...(c.target === "card" ? { card: { waiting: () => true, isAnswer: () => true } } : {}),
+      bridge: {
+        connected: true,
+        questionWaiting: () => waiting,
+        consumeAnswer: (text) => (waiting && did.push(`approved ${text}`), waiting),
+        forward: (text) => (did.push(`sent ${text}`), true),
+      },
+    }, withSample, (w) => withSample || (w.prints = () => Promise.resolve([])));
+    if (withSample) await knowsMe(t);
+    t.worker.hear = (pcm) => Promise.resolve({ text: `${pcm.length}`, lang: "en" });
+    takesTime(t, { words: c.words, print: 21 });
+    t.worker.sendsAudioAway = c.away;
+    if (c.target === "claude_code") t.send({ type: "voice_target", target: "claude_code" });
+    waiting = c.target === "question";
+    await t.mic(0, 0.5);
+    await t.mic(9_700, c.first);
+    await t.mic(0, c.pause);
+    await t.mic(9_700, c.second);
+    await t.mic(0, 3);
+    const back = new Set(t.out.filter((m) => m.type === "turn_retracted").map((m) => m.turn_id));
+    return [...did, ...t.turns().filter((m) => !back.has(m.turn_id)).map((m) => `answered ${m.text}`)];
+  };
+
+  test(`goes where it goes without a sample, in each of ${cases.length} cases of a pause and slow words`, async () => {
+    const different: string[] = [];
+    for (const c of cases) {
+      const [plain, known] = [await effects(false, c), await effects(true, c)];
+      if (JSON.stringify(plain) !== JSON.stringify(known)) different.push(`${JSON.stringify(c)}: ${JSON.stringify(plain)} ${JSON.stringify(known)}`);
+    }
+    expect(different).toEqual([]);
+  }, 60_000);
+});
+
 test("without a sample the last words are not shown once more right before the turn that carries them", async () => {
   const t = await room({}, false, (w) => (w.prints = () => Promise.resolve([])));
+  takesTime(t, { words: 100, print: 0 });
   await t.says(ME);
   expect(types(t, "user_partial", "user_turn")).toEqual(["user_turn"]);
 });

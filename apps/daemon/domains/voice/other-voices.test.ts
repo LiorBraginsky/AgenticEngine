@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { TraceEntry } from "@agentic/kernel";
 import type { ServerMessage } from "@agentic/voice-wire";
-import { asked, FRAME_MS, knowsMe, ME, RATE, room, TV, useRooms, type Room } from "./room.test-util.js";
+import { asked, FRAME_MS, knowsMe, ME, room, takesTime, TV, useRooms, type Room } from "./room.test-util.js";
 import type { BridgeLink } from "./session-deps.js";
 import { VOICE_WAIT_MS } from "./whose-turn.js";
 
@@ -256,19 +256,6 @@ describe("the owner of the voice waits for nothing", () => {
     expect(t.requests).toHaveLength(2);
   });
 });
-
-const windowsIn = (samples: number): number => (samples < RATE ? 0 : 1 + Math.ceil(Math.max(0, samples / RATE - 1.5) / 0.75));
-
-function takesTime(t: Room, ms: { words: number; print: number }): void {
-  const { hear, prints } = t.worker;
-  let free = 0;
-  t.worker.hear = (pcm) => new Promise((resolve) => setTimeout(() => resolve(hear(pcm)), ms.words));
-  t.worker.prints = (pcm) => {
-    free = Math.max(free, Date.now()) + ms.print * windowsIn(pcm.length);
-    return new Promise((resolve) => setTimeout(() => resolve(prints(pcm)), free - Date.now()));
-  };
-  t.session.turnTaker!.settled = () => t.session.turnTaker!.vadSettled();
-}
 
 async function phraseWithPauses(t: Room, seconds: number, pauses: number): Promise<void> {
   t.worker.turn = () => Promise.resolve(0);
@@ -639,9 +626,7 @@ describe("the user's turn comes first", () => {
     heardMe();
     await t.wait(1);
     await t.wait(VOICE_WAIT_MS);
-    const [first, whole, ...more] = t.turns();
-    expect([whole!.text, more]).toEqual(["me", []]);
-    expect(t.out.filter((m) => m.type === "turn_retracted")).toEqual([{ type: "turn_retracted", turn_id: first!.turn_id }]);
+    expect(t.texts()).toEqual(["me"]);
     expect(t.out.some((m) => m.type === "barge_in")).toBe(false);
   });
 });

@@ -28,6 +28,7 @@ describe("settings door", () => {
       "VOICE_MODELS",
       "VoiceConnections",
       "VoiceModelLibrary",
+      "aiName",
       "applySettingsUnderEnv",
       "defaultSettings",
       "envBeforeSettings",

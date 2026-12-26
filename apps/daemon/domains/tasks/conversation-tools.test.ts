@@ -76,13 +76,15 @@ beforeEach(() => {
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
-      return problem === "connection" ? undefined : client(problem !== "model");
+      const made = client(problem !== "model");
+      return problem === "connection" ? undefined : ref?.startsWith("local:") ? { ...made, ref: { ...made.ref, local: true } } : made;
     },
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
     planConsent: () => consent,
     overLimit: () => overLimit,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -443,6 +445,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -632,8 +635,9 @@ test("a state with no tasks says so and shows the others", async () => {
   expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });
 
-const endBefore = (): void => {
+const endBefore = (modelRef?: string): void => {
   const { id } = store.create({ threadId: "th", title: "Compare apps" }, { text: "work" }, Date.now());
+  if (modelRef !== undefined) store.addStep(id, { kind: "model", status: "done", output: "", modelRef }, Date.now());
   saidAt = Date.now() - 1;
   db.query("UPDATE tasks SET status = 'done', result = 'Bear is cheaper.', ended_at = ? WHERE id = ?").run(Date.now(), id);
 };
@@ -666,4 +670,15 @@ test("when the month's limit holds tasks, a finished one is told of without aski
   tasks.start();
   await toldOf(1);
   expect([requests.length, said]).toStrictEqual([0, ["“Compare apps” is ready. Bear is cheaper."]]);
+});
+
+test.each([
+  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready."],
+  ["another service outside", "other:m@service", 1, "Bear came out cheaper."],
+])("what a task by %s found is asked about outside, and said in the conversation, only if it was outside before", async (_what, ref, calls, words) => {
+  answer = () => "Bear came out cheaper.";
+  endBefore(ref);
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([calls, [words]]);
 });

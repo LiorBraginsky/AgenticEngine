@@ -21,6 +21,7 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { MoveConsent } from "./move-consent.js";
 import { type EngineSaysPort, TaskNews } from "./news.js";
 import { answerPlan, planState } from "./plan-consent.js";
 import { TaskRunner } from "./runner.js";
@@ -44,6 +45,7 @@ export interface TasksDeps {
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
+  aiName: (ref: ModelRef) => string;
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -109,6 +111,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   const stateLine = (task: Task, titleChars: number): string => `“${cut(inOneSentence(task.title), titleChars)}” ${NEWS[task.status]}`;
   const tell = (task: Task): void => (task.status === "waiting" ? offer(task, stateLine(task, Infinity)) : teller.poke());
   const model = (task: Task): ModelClient | undefined => deps.model(task.modelRef, task.id);
+  const wasLocal = (modelRef: string): boolean => {
+    const client = deps.model(modelRef);
+    return client === undefined ? modelRef.includes("@") : client.ref.local === true;
+  };
+  const move = new MoveConsent({ store, wasLocal, nameOf: deps.aiName });
   const hidden = new Map<string, string[]>();
   const runner = new TaskRunner({
     store,
@@ -135,6 +142,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
+    move,
     overLimit: (task) => {
       const client = deps.overLimit && model(task);
       return client !== undefined && deps.overLimit?.(client) === true;
@@ -146,17 +154,20 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, home, mode, cost, model, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, move, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
+  const staysHere = (task: Task): boolean => move.asks(task, deps.model(null));
   const teller = new TaskNews({
     store,
     says: deps.says,
     slot,
-    model: () => {
+    model: (about) => {
       const client = deps.model(null);
       if (client !== undefined && deps.overLimit?.(client) === true) return undefined;
+      if (about.some(staysHere)) return undefined;
       return planState(client, deps.planConsent()) === "free" ? client : undefined;
     },
+    staysHere,
     rules: () => renderRules(deps.rules),
     failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
     stateLine: (task, titleChars) => `${stateLine(task, titleChars)}.`,
@@ -189,7 +200,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
           row,
           onAnswered: (id) => runner.wake(id),
           plan: {
-            answer: (id, request) => answerPlan({ store, model, save: deps.savePlanConsent }, id, request),
+            answer: (id, request) => {
+              const task = store.task(id);
+              return (task && move.answer(task, model(task), request)) ?? answerPlan({ store, model, save: deps.savePlanConsent }, id, request);
+            },
             changed: () => runner.planChanged(),
           },
           now,

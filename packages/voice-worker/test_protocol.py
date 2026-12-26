@@ -193,6 +193,28 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({**ask, "id": "bad", "model": "kokoro-en"})
         self.assertIn("unknown stt", self.w.next()["error"])
 
+    def test_voices_tells_two_people_apart_window_by_window_once_prints_are_loaded(self) -> None:
+        def voices(samples: list[int]) -> Any:
+            self.w.send({"op": "voices", "id": "v", "pcm": pcm(samples)})
+            return self.w.reply("v")
+
+        second = 16000
+        self.assertEqual(voices([3000] * 2 * second), {"id": "v", "voices": []})
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": True})
+        seen = self.w.until(lambda m: m.get("id") == "l")
+        self.assertEqual(seen[-1], {"id": "l", "ok": True})
+        self.assertEqual({m["model"] for m in seen if "model" in m}, {"silero-vad", "smart-turn-v3"})
+        one, other = [1.0, 0.0], [0.0, 1.0]
+        self.assertEqual(voices([3000] * (second - 1))["voices"], [])
+        self.assertEqual(voices([3000] * second)["voices"], [one])
+        self.assertEqual(voices([-3000] * (second * 3 // 2))["voices"], [other])
+        self.assertEqual(voices([3000] * 2 * second + [-3000] * 2 * second)["voices"], [one, one, other, other, other])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": False})
+        self.w.reply("l")
+        self.assertEqual(voices([3000] * second)["voices"], [])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": "yes"})
+        self.assertIn("prints", self.w.reply("l")["error"])
+
     def test_tts_chunks_then_done(self) -> None:
         self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
         lines = self.w.until(lambda m: m.get("done"))
@@ -1131,6 +1153,111 @@ class TtsCleanupTest(unittest.TestCase):
         self.assertEqual(sent[-1], {"id": "r", "done": True, "cancelled": True})
         self.assertEqual(len(cleaned_on), 1)
         self.assertNotEqual(cleaned_on[0], loop_thread)
+
+
+class VoicePrintsTest(unittest.TestCase):
+    """Voice prints are optional: nothing that goes wrong with them may be felt anywhere else."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def answers(self, prints: Any, sends: list[dict[str, Any]], after: Any = None) -> list[dict[str, Any]]:
+        """What the worker with the real models answers when `prints` stands in for the class."""
+        vw = self.vw
+        sent: list[dict[str, Any]] = []
+
+        class Out:
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+                if after is not None:
+                    after(obj)
+
+            def event(self, name: str, **kw: Any) -> None:
+                sent.append({"ev": name, **kw})
+
+        async def run() -> None:
+            models = vw.RealModels()
+            models.vad_model, models.turn_model = object(), object()
+            worker = vw.Worker(models, Out())
+            for request in sends:
+                worker.handle_line(json.dumps(request).encode())
+                if request["op"] == "load":
+                    await asyncio.gather(*worker.tasks)
+            await asyncio.wait_for(asyncio.gather(*worker.tasks), DEADLINE_S)
+
+        with mock.patch.object(vw, "VoicePrints", prints), mock.patch.object(vw, "to_float", lambda raw: raw):
+            asyncio.run(run())
+        return sent
+
+    LOAD = {"op": "load", "id": "l", "tts": {}, "prints": True}
+    VOICES = {"op": "voices", "id": "v", "pcm": pcm([1] * 16000)}
+
+    def test_a_model_that_cannot_load_is_logged_by_type_and_the_load_is_whole(self) -> None:
+        for broken in (FileNotFoundError("/secret/place"), ModuleNotFoundError("onnxruntime"), SystemExit(1)):
+            with self.assertLogs("voice-worker", "WARNING") as logged:
+                sent = self.answers(mock.Mock(side_effect=broken), [self.LOAD, self.VOICES])
+            self.assertEqual(sent, [{"id": "l", "ok": True}, {"id": "v", "voices": []}])
+            self.assertEqual([r.getMessage() for r in logged.records], [f"no voice prints: {type(broken).__name__}"])
+
+    def test_only_a_load_that_says_so_loads_the_model_and_only_once(self) -> None:
+        built = mock.Mock(return_value=mock.Mock(of=lambda audio: [[1.0]]))
+        quiet = {**self.LOAD, "prints": False}
+        self.assertEqual(self.answers(built, [quiet, self.VOICES])[-1], {"id": "v", "voices": []})
+        built.assert_not_called()
+        self.assertEqual(self.answers(built, [self.LOAD, self.LOAD, self.VOICES])[-1], {"id": "v", "voices": [[1.0]]})
+        built.assert_called_once()
+
+    def test_a_slow_print_holds_up_neither_the_load_nor_another_answer(self) -> None:
+        go_on = threading.Event()
+        threads: list[str] = []
+
+        class Slow:
+            def __init__(self) -> None:
+                go_on.wait(DEADLINE_S)
+
+            def of(self, audio: Any) -> list[list[float]]:
+                threads.append(threading.current_thread().name)
+                return [[1.0]]
+
+        sent = self.answers(Slow, [self.LOAD, self.VOICES, {"op": "ping", "id": "p"}], after=lambda m: m["id"] == "p" and go_on.set())
+        self.assertEqual([m["id"] for m in sent], ["l", "p", "v"])
+        self.assertEqual([name[:6] for name in threads], ["prints"])
+
+    def test_prints_are_never_logged(self) -> None:
+        with self.assertLogs("voice-worker", "INFO") as logged:
+            self.answers(mock.Mock(return_value=mock.Mock(of=lambda audio: [[0.12345]])), [self.LOAD, self.VOICES])
+        self.assertNotIn("12345", " ".join(r.getMessage() for r in logged.records))
+
+    def test_the_library_that_runs_the_model_may_not_report_to_its_maker(self) -> None:
+        for before in ({}, {"ORT_DISABLE_TELEMETRY": "0"}):
+            env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"} | before
+            read = "import os, voice_worker; print(os.environ['ORT_DISABLE_TELEMETRY'])"
+            done = subprocess.run([sys.executable, "-c", read], cwd=HERE, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.strip(), "1")
+
+    def test_the_file_is_the_one_that_was_downloaded_and_another_one_is_refused(self) -> None:
+        vw = self.vw
+        spec = vw.CATALOG["campplus-voxceleb"]
+        hub, ort = mock.MagicMock(), mock.MagicMock()
+        with tempfile.TemporaryDirectory() as folder:
+            hub.snapshot_download.return_value = folder
+            weights = Path(folder, spec.allow_patterns[0])
+            weights.write_bytes(b"weights")
+            with mock.patch.dict(sys.modules, {"huggingface_hub": hub, "onnxruntime": ort, "kaldi_native_fbank": mock.MagicMock()}):
+                vw.RealModels.download(mock.MagicMock(), "campplus-voxceleb")
+                with self.assertRaises(ValueError):
+                    vw.VoicePrints()
+                ort.InferenceSession.assert_not_called()
+                with mock.patch.object(vw.VoicePrints, "SHA256", vw.hashlib.sha256(b"weights").hexdigest()):
+                    vw.VoicePrints()
+        fetched, *loaded = hub.snapshot_download.call_args_list
+        for load in loaded:
+            self.assertEqual((load.args, load.kwargs), (fetched.args, {**fetched.kwargs, "local_files_only": True}))
+        self.assertEqual(ort.InferenceSession.call_args.args[0], b"weights")
 
 
 class TtsFallbackRetryTest(unittest.TestCase):

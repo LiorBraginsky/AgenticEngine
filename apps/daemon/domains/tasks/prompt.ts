@@ -3,8 +3,6 @@ import { parseJson, readAnswerNote, type AnswerProblem } from "./model-answer.js
 import type { TaskStep } from "./store.js";
 import { readStepText } from "./texts.js";
 
-export const REMOTE_BUDGET_CHARS = 400_000;
-export const LOCAL_BUDGET_CHARS = 24_000;
 const RESULT_SHARE = 8;
 const STEP_OVERHEAD_CHARS = 40;
 

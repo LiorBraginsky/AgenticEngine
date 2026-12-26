@@ -44,6 +44,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_IS_ONBOARDING_OPEN, EV_ONBOARDING_OPEN } from "./onboarding/open-state.js";
 import { EV_ONBOARDING_DONE, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
+import { checkShortcuts } from "./onboarding/shortcut-check.js";
 import { memoryUnanswered } from "./onboarding/memory-step.js";
 import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
@@ -534,7 +535,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, ...(only !== undefined ? { only } : {}) }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, checkShortcuts, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);

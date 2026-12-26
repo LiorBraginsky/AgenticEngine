@@ -11,13 +11,13 @@ const ITEM: TaskItem = {
   action: { kind: "open_task", taskId: idOf(1) }, state: "card", canSay: true, why: "Speak first is off.",
 };
 
-async function shown(row: TaskRow | undefined, file?: TaskViewReply["file"], opens = true) {
+async function shown(row: TaskRow | undefined, file?: TaskViewReply["file"], opens = true, item = ITEM) {
   const host = document.createElement("div");
   const events: CardEvent[] = [];
   const opened: unknown[] = [];
   const files: string[] = [];
   let closed = 0;
-  renderTaskNews(host, ITEM, {
+  renderTaskNews(host, item, {
     task: () => Promise.resolve(row && { task: row, result: null, steps: [], ...(file && { file }) }),
     openFile: (id) => { files.push(id); return Promise.resolve(opens); },
     event: (ev) => { events.push(ev); return Promise.resolve("ok"); },
@@ -46,12 +46,12 @@ test("a failure says why; a task that can't be read leaves the plain news", asyn
   expect(plain.at(".proactive-text").hidden).toBe(true);
 });
 
-test("Why, Mute and Never stay behind the ⋯ button", async () => {
-  const t = await shown(task(1, { status: "done", endedAt: NOW }));
+test("Why and the speech buttons stay behind the ⋯ button, also with Speak first off: an open conversation still tells of tasks", async () => {
+  const t = await shown(task(1, { status: "done", endedAt: NOW }), undefined, true, { ...ITEM, canSay: false });
   expect(t.at(".proactive-links").hidden).toBe(true);
   t.at('[data-proactive="more"]').click();
   expect(t.at(".proactive-links").hidden).toBe(false);
-  expect([...t.at(".proactive-links").children].map((b) => b.textContent)).toEqual(["Why this card?", "Mute today", "Never speak first for tasks"]);
+  expect([...t.at(".proactive-links").children].map((b) => b.textContent)).toEqual(["Why?", "Don't speak today", "Never speak for tasks"]);
   t.at('[data-proactive="why"]').click();
   expect(t.at(".proactive-why").hidden).toBe(false);
   t.at('[data-proactive="more"]').click();

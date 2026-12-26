@@ -173,6 +173,19 @@ fn apply_tray_status(app: &tauri::AppHandle, status: &str) {
     let _ = tray.set_tooltip(Some(tip));
 }
 
+fn show_palette(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let pill = app.state::<PillMode>().0.load(std::sync::atomic::Ordering::SeqCst);
+        let visible = win.is_visible().unwrap_or(false);
+        if !(pill && visible) {
+            center_on_pointer_monitor(&win, visible);
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+        let _ = win.emit("panel-shown", ());
+    }
+}
+
 fn show_window(app: &tauri::AppHandle, label: &str, section: Option<&str>) {
     if let Some(win) = app.get_webview_window(label) {
         let on_screen_as_orb = label == "main"
@@ -351,14 +364,8 @@ pub fn run() {
                                         let _ = win.hide();
                                         let _ = win.emit("panel-hidden", ());
                                     } else {
-                                        let visible = win.is_visible().unwrap_or(false);
-                                        if !(pill && visible) {
-                                            center_on_pointer_monitor(&win, visible);
-                                        }
                                         sidecar::log_line(if pill { "hotkey fired: palette (pill to window)" } else { "hotkey fired: palette (show)" });
-                                        let _ = win.show();
-                                        let _ = win.set_focus();
-                                        let _ = win.emit("panel-shown", ());
+                                        show_palette(app);
                                     }
                                 }
                             } else if sc == &mute_trigger {
@@ -380,6 +387,7 @@ pub fn run() {
                 }
             }
 
+            let engine_i = MenuItem::with_id(app, "open_engine", "Open Engine", true, None::<&str>)?;
             let settings_i = MenuItem::with_id(app, "open_settings", "Settings…", true, None::<&str>)?;
             let open_i = MenuItem::with_id(app, "open_memory", "Open Memory…", true, None::<&str>)?;
             let mute_i = CheckMenuItem::with_id(app, "voice_mute", "Mute microphone", true, false, Some(MUTE_SHORTCUT))?;
@@ -401,13 +409,14 @@ pub fn run() {
                 login.as_ref().is_some_and(|(home, _)| login_item::is_enabled(home)),
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&engine_i, &settings_i, &open_i, &login_i, &mute_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .tooltip("Engine — connecting…")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open_engine" => show_palette(app),
                     "open_settings" => show_window(app, "settings", None),
                     "open_memory" => show_window(app, "memory", None),
                     "open_at_login" => {

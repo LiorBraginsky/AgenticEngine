@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
+import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS, withCostRecording, type ModelClient } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
 import { localServerLabel, PROVIDERS } from "./catalog.js";
 
@@ -81,4 +81,23 @@ test("every suggested model a key provider offers has a name to show", () => {
 
 test("the first key provider without a server of its own is the default brain's, as the list of my models assumes", () => {
   expect(PROVIDERS.find((p) => p.connection === "api-key" && p.endpoint === undefined)?.vendor).toBe(DEFAULT_ROLE_MODELS.brain.provider);
+});
+
+test("every model we suggest from a service with a price list of its own has a price", async () => {
+  const unpriced: string[] = [];
+  const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const p of PROVIDERS.filter((e) => e.connection === "api-key" && e.endpoint === undefined)) {
+    for (const model of p.suggestedModels) {
+      const client: ModelClient = {
+        ref: { provider: p.vendor, model },
+        capabilities: { tools: true, streaming: true, promptCaching: false },
+        async *stream() {
+          yield { type: "done", stopReason: "end", usage };
+        },
+      };
+      const priced = withCostRecording(client, "brain", (r) => (r.estUsd === null ? unpriced.push(model) : undefined));
+      await Array.fromAsync(priced.stream({ system: "", messages: [], maxTokens: 1 }));
+    }
+  }
+  expect(unpriced).toStrictEqual([]);
 });

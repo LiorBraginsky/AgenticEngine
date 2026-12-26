@@ -79,7 +79,7 @@ export function firstThatFit(items: readonly NumberedItem[], budget: number): st
 const ADD = /^\+\s*(\p{L}+)\s+(\d{1,6})\s*\|\s*(\S.*)$/u;
 const REPLACE = /^=\s*(\d{1,3})\s+(\d{1,6})\s*\|\s*(\S.*)$/u;
 const DROP = /^-\s*(\d{1,3})(?:\s*[|(].*)?$/u;
-const CHANGE_LIKE = /^[+=-]\s*(?:\p{L}+\s+)?\d/u;
+const CHANGE_LIKE = /^(?:[+=]|-\s*\d)/u;
 
 const isSection = (name: string): name is PageSection => (PAGE_SECTIONS as readonly string[]).includes(name);
 

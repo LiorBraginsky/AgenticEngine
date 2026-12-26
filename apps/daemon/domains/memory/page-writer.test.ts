@@ -14,7 +14,7 @@ const cleanups: (() => unknown)[] = [];
 beforeEach(() => { const quiet = spyOn(console, "error").mockImplementation(() => {}); cleanups.push(() => quiet.mockRestore()); });
 afterEach(() => { for (const c of cleanups.splice(0).reverse()) c(); });
 
-type Reply = string | { cut: string; stopReason: "max_tokens" | "other" } | "throws" | { error: "unavailable" | "too_long" };
+type Reply = string | { cut: string; stopReason: "max_tokens" | "other" } | "throws" | { error: "unavailable" | "too_long" | "bad_request" };
 
 function setup(reply: (asked: string, call: number) => Reply | Promise<Reply>) {
   const dataDir = mkdtempSync(join(tmpdir(), "page-writer-"));
@@ -160,6 +160,15 @@ test("a long past is read in parts from its start, and no message is passed over
   for (let i = 0; i < count; i++) expect(w.asked.filter((a) => a.includes(`note <${i}>`))).toHaveLength(1);
 });
 
+test("more short messages than one part takes are all read", async () => {
+  const w = setup(() => "none");
+  for (let i = 0; i < PAGE_MESSAGES_MAX + 5; i++) w.say(`<${i}>`);
+  expect(await w.writer.cover(w.thread, 1_000)).toBe("partly_saved");
+  expect(w.pages.read(w.thread)!.throughTurn).toBe(PAGE_MESSAGES_MAX - 1);
+  expect(await w.writer.cover(w.thread, 1_000)).toBe("saved");
+  expect(w.asked[1]).toContain(`<${PAGE_MESSAGES_MAX + 4}>`);
+});
+
 test("a part the model keeps refusing is asked with less text each time and then left out", async () => {
   const w = setup((asked) => (asked.includes("poison") ? { error: "too_long" } : "+ topic 1| Trip"));
   w.say(`poison ${"x".repeat(2_000)}`);
@@ -170,6 +179,68 @@ test("a part the model keeps refusing is asked with less text each time and then
   expect(w.asked.at(-1)!.length).toBeLessThan(w.asked[0]!.length / 3);
   expect(await w.writer.cover(w.thread, 20)).toBe("partly_saved");
   expect(w.texts()).toStrictEqual(["Trip"]);
+});
+
+test.each<[string, Reply]>([
+  ["a refused request", { error: "bad_request" }],
+  ["an answer in another form", "They talked."],
+  ["no change that can be taken", "+ decided 99| Alfama"],
+  ["an answer that empties the page", "- 1\n- 2\n- 3"],
+])("after enough tries with %s the part is left out and the page stays", async (_, bad) => {
+  const w = setup((__, call) => (call === 1 ? "+ topic 1| Trip\n+ details 1| Room 12\n+ open 1| Who drives" : bad));
+  w.say("one");
+  w.say("two");
+  await w.writer.cover(w.thread, 0);
+  const before = w.pages.read(w.thread)!;
+  for (let i = 1; i < PAGE_TRIES_MAX; i++) expect(await w.writer.cover(w.thread, 1)).toBe("failed");
+  expect(await w.writer.cover(w.thread, 1)).toBe("saved");
+  expect(w.pages.read(w.thread)).toStrictEqual({ throughTurn: 1, lines: before.lines });
+});
+
+test("messages that came between the tries are not left out with the refused part", async () => {
+  const w = setup((asked) => (asked.includes("poison") ? { error: "too_long" } : "+ topic 1| Trip"));
+  w.say("poison");
+  for (let i = 1; i < PAGE_TRIES_MAX; i++) await w.writer.cover(w.thread, 0);
+  w.say("later");
+  expect(await w.writer.cover(w.thread, 1)).toBe("partly_saved");
+  expect(w.pages.read(w.thread)!.throughTurn).toBe(0);
+  expect(await w.writer.cover(w.thread, 1)).toBe("saved");
+  expect(w.texts()).toStrictEqual(["Trip"]);
+
+  const other = setup((asked) => (asked.includes("poison") ? { error: "too_long" } : "they talked"));
+  const skipped = other.say("poison");
+  for (let i = 1; i < PAGE_TRIES_MAX; i++) await other.writer.cover(other.thread, 0);
+  other.pages.skipMessages([skipped]);
+  other.say("later");
+  expect(await other.writer.cover(other.thread, 1)).toBe("failed");
+});
+
+test("when a part of the answer is lost, no line is removed on its word", async () => {
+  const w = setup((_, call) => (call === 1 ? "+ decided 1| Flat in Alfama" : "- 1\n+ decision 1| Flat in Estrela\n+ details 1| Room 12"));
+  w.say("Alfama");
+  w.say("Estrela");
+  await w.writer.cover(w.thread, 0);
+  expect(await w.writer.cover(w.thread, 1)).toBe("saved");
+  expect(w.texts()).toStrictEqual(["Flat in Alfama", "Room 12"]);
+});
+
+test("a short page can lose its last line", async () => {
+  const w = setup((_, call) => (call === 1 ? "+ topic 1| Trip\n+ open 1| Who drives" : "- 1\n- 2"));
+  w.say("one");
+  w.say("two");
+  await w.writer.cover(w.thread, 0);
+  expect(await w.writer.cover(w.thread, 1)).toBe("saved");
+  expect(w.texts()).toStrictEqual([]);
+});
+
+test("a quarantined message hides its line, a correction made before the page does not", async () => {
+  const w = setup(() => "+ details 1| Room 14\n+ details 2| Gate B");
+  const [room, gate] = [w.say("Room 12"), w.say("Gate B")];
+  w.db.query("INSERT INTO mutations (id, target_message_id, kind, replacement_content, authored_by, created_at) VALUES ('c', ?, 'correction', 'Room 14', 'human', ?)").run(room, START - 1);
+  await w.writer.cover(w.thread, 1);
+  expect(w.texts()).toStrictEqual(["Room 14", "Gate B"]);
+  w.db.query("INSERT INTO quarantine_markers (id, target_id, rule, created_at) VALUES ('q', ?, 'r', 1)").run(gate);
+  expect(w.texts()).toStrictEqual(["Room 14"]);
 });
 
 test("without a connection nothing is ever left out", async () => {
@@ -201,7 +272,8 @@ test("two conversations keep separate pages", async () => {
   const other = w.store.createThread();
   w.say("lisbon");
   w.say("garden", "user", START, other);
-  await w.writer.cover(w.thread, 0);
+  await w.writer.cover(w.thread, 1);
+  expect(w.pages.read(w.thread)!.throughTurn).toBe(0);
   await w.writer.cover(other, 1);
   expect(w.asked[1]).not.toContain("lisbon");
   expect(w.texts()).toStrictEqual(["Lisbon"]);
@@ -235,7 +307,9 @@ test("clearing removes the page of every conversation", async () => {
   const w = setup(() => "+ topic 1| Trip");
   w.say("one");
   await w.writer.cover(w.thread, 0);
+  const erased = w.erased.times;
   w.pages.clear();
+  expect(w.erased.times).toBe(erased + 1);
   expect(w.pages.read(w.thread)).toBeUndefined();
   expect(w.db.query("SELECT count(*) AS n FROM conversation_page_lines").get()).toStrictEqual({ n: 0 });
 });

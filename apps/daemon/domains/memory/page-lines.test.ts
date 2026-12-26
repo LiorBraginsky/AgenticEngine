@@ -103,15 +103,16 @@ describe("reading the answer", () => {
     for (const none of ["none", "None.", "**none**"]) expect(parseChanges(none)).toStrictEqual({ changes: [], unreadable: 0 });
     expect(parseChanges("Here is the new page: they plan a trip.")).toBeUndefined();
     expect(parseChanges("")).toBeUndefined();
+    expect(parseChanges("none\n+ decided| Flat")).toBeUndefined();
   });
 
   test("talk around the changes is left out, and changes in a wrong form are counted", () => {
-    expect(parseChanges("Sure!\n- 2 (answered)\n+ mood 9| happy\n+ decided 1, 2| both\n= 1 9| New topic")).toStrictEqual({
+    expect(parseChanges("Sure!\n- 2 (answered)\n+ mood 9| happy\n+ decided 1, 2| both\n+ decided| no message\n+ decided [1]| brackets\n= 1 9| New topic")).toStrictEqual({
       changes: [
         { kind: "drop", line: 2 },
         { kind: "replace", line: 1, source: 9, text: "New topic" },
       ],
-      unreadable: 2,
+      unreadable: 4,
     });
   });
 });

@@ -68,7 +68,7 @@ export class ConversationPages {
            JOIN conversation_page p ON p.thread_id = l.thread_id
            JOIN messages m ON m.id = l.message_id
           WHERE l.thread_id = ? AND ${LIVE_MESSAGE}
-            AND NOT EXISTS (SELECT 1 FROM mutations c WHERE c.target_message_id = m.id AND c.kind = 'correction' AND c.created_at > p.made_at)
+            AND NOT EXISTS (SELECT 1 FROM mutations c WHERE c.target_message_id = m.id AND c.kind = 'correction' AND c.created_at >= p.made_at)
           ORDER BY l.n`,
       )
       .all(threadId, REDACTION_MARKER) as PageLine[];

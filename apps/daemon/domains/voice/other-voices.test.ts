@@ -35,12 +35,7 @@ class RoomWorker implements VoiceWorker {
   private speaking: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
 
   static printsOf(pcm: Int16Array): Float32Array[] {
-    const out: Float32Array[] = [];
-    for (let at = 0; at === 0 || at + RATE <= pcm.length; at += RATE) {
-      const sum = pcm.subarray(at, at + RATE).reduce((a, b) => a + b, 0);
-      out.push(new Float32Array(sum >= 0 ? [1, 0] : [0, 1]));
-    }
-    return out;
+    return [new Float32Array(pcm.reduce((a, b) => a + b, 0) >= 0 ? [1, 0] : [0, 1])];
   }
 
   ensureLoaded = () => Promise.resolve();
@@ -429,6 +424,62 @@ describe("the owner of the voice waits for nothing", () => {
     await t.says(ME);
     await t.reply();
     expect(t.requests).toHaveLength(2);
+  });
+});
+
+const windowsIn = (samples: number): number => (samples < RATE ? 0 : 1 + Math.ceil(Math.max(0, samples / RATE - 1.5) / 0.75));
+
+function takesTime(t: Room, ms: { words: number; print: number }): void {
+  const { hear, prints } = t.worker;
+  let free = 0;
+  t.worker.hear = (pcm) => new Promise((resolve) => setTimeout(() => resolve(hear(pcm)), ms.words));
+  t.worker.prints = (pcm) => {
+    free = Math.max(free, Date.now()) + ms.print * windowsIn(pcm.length);
+    return new Promise((resolve) => setTimeout(() => resolve(prints(pcm)), free - Date.now()));
+  };
+  t.session.turnTaker!.settled = () => t.session.turnTaker!.vadSettled();
+}
+
+async function phraseWithPauses(t: Room, seconds: number, pauses: number): Promise<void> {
+  t.worker.turn = () => Promise.resolve(0);
+  for (let i = 0; i < pauses; i++) {
+    await t.mic(TV, seconds / (pauses + 1));
+    await t.mic(0, 0.3);
+  }
+  t.worker.turn = () => Promise.resolve(0.95);
+  await t.mic(TV, seconds / (pauses + 1));
+  await t.mic(0, 1);
+}
+
+describe("the voice of a long phrase", () => {
+  for (const pauses of [0, 14]) {
+    test(`half a minute of another voice with ${pauses} pauses is known when its words are, although each print takes 60 ms`, async () => {
+      const t = await knowsMe(await room());
+      takesTime(t, { words: 100, print: 60 });
+      await phraseWithPauses(t, 28, pauses);
+      expect([t.turns(), t.skipped().length]).toEqual([[], 1]);
+    });
+  }
+
+  test("a sound is printed once: a pause adds one window at most, however long the phrase before it", async () => {
+    const sent = async (seconds: number, pauses: number) => {
+      const t = await room();
+      await phraseWithPauses(t, seconds, pauses);
+      return t.worker.asked.reduce((sum, s) => sum + s, 0);
+    };
+    const [short, long, longWithPauses] = [await sent(12, 0), await sent(24, 0), await sent(24, 11)];
+    expect(short).toBeLessThanOrEqual(2 * 12 + 1.5);
+    expect(long).toBeLessThanOrEqual(2 * 24 + 1.5);
+    expect(longWithPauses).toBeLessThanOrEqual(2 * (24 + 11 * 0.3) + 12 * 1.5);
+  });
+
+  test("a print that fails leaves the whole phrase untold: Engine answers", async () => {
+    const t = await knowsMe(await room());
+    let asked = 0;
+    const { prints } = t.worker;
+    t.worker.prints = (pcm) => (++asked === 2 ? Promise.reject(new Error("the voice model failed")) : prints(pcm));
+    await t.says(TV, 4);
+    expect(t.texts()).toEqual(["tv"]);
   });
 });
 

@@ -4,7 +4,7 @@ import { TURN } from "./turn-timing.js";
 import type { SpokenTurn } from "./spoken-turn.js";
 import { Aside } from "./aside.js";
 import type { KnownVoice, Whose } from "./known-voice.js";
-import { voiceOfPhrase, voiceOfPiece, type PhraseVoice } from "./phrase-voice.js";
+import { SpeechPrints, voiceOfPhrase, WINDOW_SAMPLES, type PhraseVoice } from "./phrase-voice.js";
 import { WhoseTurn, type GoesOn } from "./whose-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
@@ -82,7 +82,8 @@ export class TurnTaker {
   private partFrom = 0;
   private parts: Promise<string>[] = [];
   private partsStartedAt: number | undefined;
-  private voices: PhraseVoice[] = [];
+  private voices: readonly PhraseVoice[] = [];
+  private readonly prints: SpeechPrints;
   private goesOn: GoesOn | undefined;
   private readonly live: LiveWords;
   private readonly recent = new RecentVoice(TURN.CAPTION_CUT_S * MIC_SAMPLE_RATE);
@@ -113,6 +114,7 @@ export class TurnTaker {
       onPartial: this.events.onPartial && ((text, draft) => this.events.onPartial?.(text, draft)),
     });
     this.whose = new WhoseTurn(opts.known, (rec, whose, from) => this.place(rec, whose, from));
+    this.prints = new SpeechPrints((from, end) => this.audio.slice(from, end), this.worker.voices && ((pcm) => this.worker.voices!(pcm)));
     this.window = new ContinuationWindow(TURN.CONTINUE_MS, (id) => this.events.onTurnKept?.(id));
   }
 
@@ -147,7 +149,7 @@ export class TurnTaker {
         if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break;
         this.onFrame(p);
       }
-      this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.live.from) : this.lastFrameEnd - this.prerollSamples()));
+      this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.live.from, this.lastVoiceEnd - WINDOW_SAMPLES) : this.lastFrameEnd - this.prerollSamples()));
       this.tick();
     });
   }
@@ -272,6 +274,7 @@ export class TurnTaker {
         this.speechStartWall = this.now();
         this.beganBusy = this.isBusy() && (this.isSpeaking() || !this.current?.accepts);
         this.partFrom = start - this.prerollSamples();
+        this.prints.begin(start);
         this.live.begin(start, start - this.prerollSamples());
         this.paused = false;
         this.barged = false;
@@ -281,6 +284,7 @@ export class TurnTaker {
         this.spec = undefined;
         this.endSilence = TURN.DOUBT_SILENCE_S;
       }
+      this.prints.soFar(end);
       this.checkBarge();
       if (this.carry?.accepts && !this.carry.emitted && sec(end - this.speechStart) >= TURN.MIN_SPEECH_S) {
         this.carry = undefined;
@@ -320,7 +324,7 @@ export class TurnTaker {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
     const stt = this.worker.sendsAudioAway === true ? undefined : this.worker.stt(audio, this.prior());
     stt?.catch(() => undefined);
-    const spec: Speculation = { audio, stt, voice: this.voiceTo(end) };
+    const spec: Speculation = { audio, stt, voice: this.prints.upTo(this.lastVoiceEnd) };
     this.spec = spec;
     const gen = this.gen;
     if (stt) this.live.wholePhrase(end, stt, this.parts);
@@ -404,7 +408,6 @@ export class TurnTaker {
 
   private closePart(end: number): void {
     const cut = this.recent.quietEnd(this.partFrom, end);
-    this.voices.push(this.voiceTo(cut));
     if (this.whose.knows) this.closeCarry();
     const audio = this.withCarry(this.audio.slice(this.partFrom, cut));
     this.partsStartedAt ??= Math.min(this.carry?.startedAt ?? Infinity, this.speechStartWall);
@@ -425,11 +428,6 @@ export class TurnTaker {
     this.carry = undefined;
   }
 
-  private voiceTo(end: number): PhraseVoice {
-    const said = this.audio.slice(Math.max(this.partFrom, this.speechStart), Math.min(end, this.lastVoiceEnd));
-    return voiceOfPiece(said, this.worker.voices && ((pcm) => this.worker.voices!(pcm)));
-  }
-
   private endTurn(forced = false, accepts?: Accepts): void {
     const alone = this.audio.slice(this.partFrom, this.lastFrameEnd);
     const audio = this.withCarry(alone);
@@ -443,7 +441,7 @@ export class TurnTaker {
       accepts,
       parts: this.parts,
       stt: this.spec?.stt ?? this.worker.stt(audio, this.prior()),
-      voices: [...this.voices, this.spec?.voice ?? this.voiceTo(this.lastVoiceEnd)],
+      voices: [...this.voices, this.spec?.voice ?? this.prints.upTo(this.lastVoiceEnd)],
       ms: Math.round(sec(this.lastVoiceEnd - this.speechStart) * 1000),
     };
     this.aside.newerEnded();

@@ -160,7 +160,7 @@ export function createSocketHandlers(deps: SocketDeps) {
           },
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
-          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId) } : {}),
+          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId), spokenFrom: () => voiceHub.spokenFrom(tapId) } : {}),
         });
       } catch (err) {
         endTurnWithError(ws, "provider", err, inbound.type === "session_start" ? inbound.client_session_id : undefined, ackedSid ?? (inbound.type === "session_start" ? undefined : inbound.session_id));

@@ -32,6 +32,7 @@ export type AnnounceResult = { spoken: true } | { spoken: false; reason: string 
 export interface AnnounceOptions {
   exclusive?: boolean;
   onHeard?: (heardAt: number | undefined) => void;
+  onCut?: () => void;
   polite?: boolean;
   requireUnmuted?: boolean;
   langFromText?: boolean;

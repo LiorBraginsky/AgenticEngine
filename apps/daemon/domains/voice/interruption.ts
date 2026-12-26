@@ -79,13 +79,17 @@ export class WhoInterrupts {
     this.duck(false);
   }
 
-  over(): void {
+  decided(): void {
+    this.duck(false);
+  }
+
+  over(undecided?: Interruption): void {
     this.phrase++;
     this.other = false;
     this.found = undefined;
     this.askFrom = TURN.VOICE_TELLS_S;
     this.asking = false;
-    this.duck(false);
+    if (!undecided) this.duck(false);
   }
 
   private tells(prints: readonly VoicePrint[]): void {

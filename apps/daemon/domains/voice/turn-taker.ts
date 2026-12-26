@@ -15,7 +15,8 @@ import { RecentVoice } from "./recent-voice.js";
 import { ContinuationWindow } from "./continuation.js";
 import { Aloud, type Accepts } from "./short-words.js";
 import { LiveWords } from "./live-words.js";
-import { VoiceWorkerError } from "./worker-host.js";
+import { UnderWay } from "./under-way.js";
+import { isFatal } from "./worker-host.js";
 
 export const VAD_FRAME = 512;
 
@@ -41,8 +42,7 @@ export class TurnTaker {
   private frames = 0;
   private lastFrameEnd = 0;
   private gen = 0;
-  private chain: Promise<void> = Promise.resolve();
-  private readonly inflight = new Set<Promise<unknown>>();
+  private readonly underWay = new UnderWay();
   private disposed = false;
 
   private inSpeech = false;
@@ -130,7 +130,7 @@ export class TurnTaker {
     const gen = this.gen;
     const req = this.worker.vad(pcm);
     req.catch(() => undefined);
-    this.chain = this.chain.then(async () => {
+    this.underWay.next(async () => {
       let probs: number[];
       try {
         probs = await req;
@@ -157,7 +157,7 @@ export class TurnTaker {
     this.lastFrameEnd = this.base;
     this.clearSpeech();
     this.window.keep();
-    this.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
+    this.underWay.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
   }
 
@@ -237,20 +237,12 @@ export class TurnTaker {
     this.emitState();
   }
 
-  async settled(): Promise<void> {
-    for (;;) {
-      const chain = this.chain;
-      await chain;
-      await Promise.allSettled([...this.inflight]);
-      if (chain === this.chain && this.inflight.size === 0) return;
-    }
+  settled(): Promise<void> {
+    return this.underWay.settled();
   }
 
-  async vadSettled(): Promise<void> {
-    for (let chain = this.chain; ; chain = this.chain) {
-      await chain;
-      if (chain === this.chain) return;
-    }
+  vadSettled(): Promise<void> {
+    return this.underWay.inOrder();
   }
 
   dispose(): void {
@@ -305,7 +297,7 @@ export class TurnTaker {
       const carried = this.carry ? this.carry.audio.length + Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE) : 0;
       if (this.inSpeech && sec(carried + end - this.partFrom) >= TURN.PART_S) this.closePart(end);
       const asked = this.live.soFar(end);
-      if (asked) this.track(asked);
+      if (asked) this.underWay.track(asked);
       return;
     }
     if (!this.inSpeech) return;
@@ -335,7 +327,7 @@ export class TurnTaker {
     this.spec = spec;
     const gen = this.gen;
     if (stt) this.live.wholePhrase(end, stt, this.mayGoOnFrom?.parts ?? this.parts);
-    this.track(
+    this.underWay.track(
       silenceThatEnds(this.worker.turn(audio), stt).then(
         (silence) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
@@ -486,7 +478,7 @@ export class TurnTaker {
       this.aside.take(rec.id);
       this.window.keep(rec.id);
     };
-    this.track(
+    this.underWay.track(
       Promise.all([Promise.all(rec.parts), rec.stt]).then(
         ([head, r = { text: "", lang: "" }]) => {
           if (this.disposed || rec.retracted) return;
@@ -591,12 +583,4 @@ export class TurnTaker {
     const code = isFatal(err) ? err.code : fallback;
     this.events.onError(code, err instanceof Error ? err.message : String(err));
   }
-
-  private track(p: Promise<unknown>): void {
-    const t = p.finally(() => this.inflight.delete(t));
-    this.inflight.add(t);
-  }
 }
-
-const FATAL = new Set(["worker_crashed", "worker_stopped", "worker_unavailable"]);
-const isFatal = (err: unknown): err is VoiceWorkerError => err instanceof VoiceWorkerError && FATAL.has(err.code);

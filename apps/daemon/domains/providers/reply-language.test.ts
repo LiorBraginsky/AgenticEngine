@@ -46,3 +46,10 @@ test("a change of language is offered in the language of the conversation", asyn
   const { system } = await requestFor(true, "user", { conversation: "de", offer: "pl" });
   expect(system).toContain("a question, in German: would they like to go on in Polish?");
 });
+
+test("the part of the instructions that is cached stays the same whatever language the conversation is held in", async () => {
+  const requests = await Promise.all(([undefined, { conversation: "uk", offer: undefined }, { conversation: "uk", offer: "ru" }] satisfies (ReplyLanguage | undefined)[]).map((language) => requestFor(true, "user", language)));
+  const fixed = requests.map((r) => r.system.slice(0, r.fixedSystemChars));
+  expect(new Set(fixed).size).toBe(1);
+  expect(new Set(requests.map((r) => r.system)).size).toBe(3);
+});

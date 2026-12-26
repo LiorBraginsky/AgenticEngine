@@ -19,9 +19,14 @@ function errorClass(err: unknown): string {
 }
 
 const TOOLS_UNKNOWN_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
-const TAIL_LIMIT = 50;
+const TAIL_MIN = 50;
+const TAIL_STEP = 20;
 
 const WHEN_IDLE_TIMEOUT_MS_DEFAULT = 5000;
+
+function tailLength(messages: number): number {
+  return messages <= TAIL_MIN ? TAIL_MIN : TAIL_MIN + ((messages - TAIL_MIN) % TAIL_STEP);
+}
 
 export class ThreadLifecycle {
   private readonly sessionToThread = new Map<string, string>();
@@ -136,9 +141,11 @@ export class ThreadLifecycle {
   }
 
   private readTail(threadId: string): SessionMessage[] {
-    const meta = this.store.readThreadTailMeta(threadId, TAIL_LIMIT);
-    const entries = this.store.readThreadTail(threadId, TAIL_LIMIT).map((message, i) => ({ ...meta[i]!, message }));
-    const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), entries.length < TAIL_LIMIT);
+    const count = this.store.countMessages(threadId);
+    const limit = tailLength(count);
+    const meta = this.store.readThreadTailMeta(threadId, limit);
+    const entries = this.store.readThreadTail(threadId, limit).map((message, i) => ({ ...meta[i]!, message }));
+    const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), count <= limit);
     const replyIds = entries.filter((e) => e.message.role === "assistant").map((e) => e.id);
     const saved = rememberedFactIds(this.store.rawDb(), replyIds);
     const logged = this.replyActions.forThread(threadId);

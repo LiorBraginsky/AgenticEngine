@@ -142,6 +142,7 @@ test("the model asks for a tool, gets its result, and its last answer ends the t
     { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "read", input: { path: "a" } }] },
     { role: "tool", results: [{ callId: "c1", name: "read", content: "content" }] },
   ]);
+  expect(t.requests.map((r) => [r.cacheSystem, r.cacheMessages])).toStrictEqual([[true, true], [true, true]]);
   expect(t.changes).toEqual(["done"]);
 });
 

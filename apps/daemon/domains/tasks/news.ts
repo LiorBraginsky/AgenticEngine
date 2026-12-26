@@ -27,7 +27,7 @@ export interface NewsDeps {
   store: TaskStore;
   says: EngineSaysPort;
   slot: LocalSlot;
-  model: () => ModelClient | undefined;
+  model: (about: readonly Task[]) => ModelClient | undefined;
   rules: () => string;
   failure: (task: Task) => string | undefined;
   stateLine: (task: Task, titleChars: number) => string;
@@ -133,7 +133,7 @@ export class TaskNews {
       tasks: batch.map((t) => this.dataOf(t, Math.floor(RESULT_CHARS_MAX / batch.length))),
     });
     try {
-      const model = this.d.model();
+      const model = this.d.model(batch);
       if (model === undefined) return undefined;
       const answer = await complete(model, { system: [SYSTEM, this.d.rules()].filter((s) => s !== "").join("\n\n"), messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, signal);
       const text = answer.ok && answer.stopReason === "end" ? visibleText(answer.text).replace(/\s+/g, " ").trim() : "";

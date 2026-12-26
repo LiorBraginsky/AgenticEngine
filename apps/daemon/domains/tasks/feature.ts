@@ -159,9 +159,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     store,
     says: deps.says,
     slot,
-    model: () => {
+    model: (about) => {
       const client = deps.model(null);
       if (client !== undefined && deps.overLimit?.(client) === true) return undefined;
+      if (about.some((task) => move.asks(task, client))) return undefined;
       return planState(client, deps.planConsent()) === "free" ? client : undefined;
     },
     rules: () => renderRules(deps.rules),

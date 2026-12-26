@@ -634,8 +634,9 @@ test("a state with no tasks says so and shows the others", async () => {
   expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });
 
-const endBefore = (): void => {
+const endBefore = (modelRef?: string): void => {
   const { id } = store.create({ threadId: "th", title: "Compare apps" }, { text: "work" }, Date.now());
+  if (modelRef !== undefined) store.addStep(id, { kind: "model", status: "done", output: "", modelRef }, Date.now());
   saidAt = Date.now() - 1;
   db.query("UPDATE tasks SET status = 'done', result = 'Bear is cheaper.', ended_at = ? WHERE id = ?").run(Date.now(), id);
 };
@@ -668,4 +669,15 @@ test("when the month's limit holds tasks, a finished one is told of without aski
   tasks.start();
   await toldOf(1);
   expect([requests.length, said]).toStrictEqual([0, ["“Compare apps” is ready. Bear is cheaper."]]);
+});
+
+test.each([
+  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready. Bear is cheaper."],
+  ["the same service", "fake:older", 1, "Bear came out cheaper."],
+])("what a task by %s found goes to an AI outside only if that AI had it already", async (_what, ref, calls, words) => {
+  answer = () => "Bear came out cheaper.";
+  endBefore(ref);
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([calls, [words]]);
 });

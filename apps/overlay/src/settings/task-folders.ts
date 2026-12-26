@@ -38,7 +38,7 @@ export function mountTaskFolders(root: HTMLElement, api: SettingsApiDeps): TaskF
   function rowOf(folder: AllowedFolder, index: number): HTMLElement {
     const path = nameText(folder.path);
     const name = path.split("/").at(-1) || path;
-    const remove = button("Remove", { onClick: () => background(removeFolder(folder, index), "settings/task-folders") });
+    const remove = button("Remove", { kind: "danger", onClick: () => background(removeFolder(folder, index), "settings/task-folders") });
     remove.setAttribute("aria-label", `Remove: ${path}`);
     const row = field(name, remove, folder.internet ? `${path} · Commands may use the internet` : path);
     row.setAttribute("role", "listitem");

@@ -1,8 +1,9 @@
+import { PageSection } from "@agentic/contracts";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 import { type NumberedItem, safeLine } from "./summary-lines.js";
 
-export const PAGE_SECTIONS = ["topic", "decided", "open", "details", "earlier"] as const;
-export type PageSection = (typeof PAGE_SECTIONS)[number];
+export const PAGE_SECTIONS = PageSection.options;
+export type { PageSection };
 
 export const SECTION_MAX: Readonly<Record<PageSection, number>> = { topic: 2, decided: 8, open: 5, details: 6, earlier: 8 };
 export const PAGE_LINE_MAX = 160;

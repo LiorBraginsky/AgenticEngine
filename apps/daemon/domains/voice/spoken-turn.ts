@@ -27,19 +27,28 @@ export interface SpokenTurnPath {
   forward(turnId: string, text: string): void;
 }
 
-export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath): void {
+export type Consent = "may-consent" | "no-consent";
+
+export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, consent: Consent): "answered-question" | "said" {
   const { deps, bridge } = path;
   const { turnId, text, lang, startedAt } = turn;
   path.silence.talked();
-  path.gate.spokenFrom(turnId, startedAt);
+  path.gate.spokenFrom(turnId, consent === "may-consent" ? startedAt : 0);
   path.language.heard(turn, bridge.target === "engine");
   path.warm(path.spokenLang(lang));
   deps.onHeardLang?.(path.spokenLang(lang));
   deps.trace?.record({ kind: "heard", stt: path.hearsWith(lang), lang });
-  const answer = deps.bridge?.consumeAnswer?.(text, startedAt) ?? false;
+  const answer = consent === "may-consent" && (deps.bridge?.consumeAnswer?.(text, startedAt) ?? false);
   if (answer || bridge.target !== "engine") path.taker()?.window.keep(turnId);
-  if (answer) return path.taker()?.endReply(turnId);
-  if (bridge.target !== "engine") return path.forward(turnId, text);
+  if (answer) {
+    path.taker()?.endReply(turnId);
+    return "answered-question";
+  }
+  if (bridge.target !== "engine") {
+    path.forward(turnId, text);
+    return "said";
+  }
   path.awaitReply(turnId);
   deps.send({ type: "user_turn", turn_id: turnId, text, lang });
+  return "said";
 }

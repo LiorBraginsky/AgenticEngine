@@ -40,6 +40,12 @@ async function start(rule: { rule: string; quote?: string }, failsAfter = false)
   return { e, main, widget, ask };
 }
 
+const paste = async (page: Page, text: string): Promise<void> => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((t) => (navigator as unknown as { clipboard: { writeText(t: string): Promise<void> } }).clipboard.writeText(t), text);
+  await page.keyboard.press("ControlOrMeta+V");
+};
+
 const openPalette = (main: Page): Promise<void> => main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
 
 test("a rule said in the palette: the card under the answer shows the words, Undo takes the file back", async () => {
@@ -57,6 +63,21 @@ test("a rule said in the palette: the card under the answer shows the words, Und
   await card.getByText("Rule removed.").waitFor();
   expect(e.readData("rules.md")).toBeUndefined();
   await card.waitFor({ state: "detached" });
+}, T);
+
+test("a rule out of pasted text of several lines waits for the button, though the field shows it as one line", async () => {
+  const { e, main } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+  await openPalette(main);
+  const input = main.locator("#query-input");
+  await input.focus();
+  await paste(main, `Hi,\n${WORDS}\nBye`);
+  await input.pressSequentially(" ok?");
+  expect(await input.inputValue()).toContain(WORDS);
+  await input.press("Enter");
+  const card = main.locator(".rule-note");
+  await card.waitFor();
+  expect(await card.locator(".rule-note-head").innerText()).toBe("Save this rule?");
+  expect(e.readData("rules.md")).toBeUndefined();
 }, T);
 
 test("with the palette closed the card stands under the answer; closing the answer leaves Undo, and the window goes with the last of them", async () => {

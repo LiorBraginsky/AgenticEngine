@@ -1,3 +1,4 @@
+import { rememberPastedLines } from "./pasted-lines.js";
 import { visibleCommands, type Command, type CommandId } from "./commands.js";
 import { createConversationFeed, type ConversationFeed } from "../conversation/feed.js";
 import { attachFeedView } from "../conversation/feed-view.js";
@@ -127,6 +128,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   input.setAttribute("aria-label", "Ask Engine or search commands");
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
+  const withLines = rememberPastedLines(input);
   const micSlot = el("div", "pl-mic");
   micSlot.id = "voice-slot";
   search.append(backChip, input, micSlot);
@@ -273,7 +275,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   function ask(): void {
     const text = input.value.trim();
     if (text === "" || deps.busy()) return;
-    deps.onAsk(text);
+    deps.onAsk(withLines(text));
   }
 
   const noteRead = (): void => { if (view === "chat") deps.tasks?.read?.(feedView.markersInView()); };

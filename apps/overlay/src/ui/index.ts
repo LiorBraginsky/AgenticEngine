@@ -1,5 +1,5 @@
 export {
-  applyTheme, button, dsRoot, el, freeText, group, icon, keycaps, row, segments, sidebar, status, textField, toggle,
+  applyTheme, button, dsRoot, el, freeText, group, icon, iconButton, keycaps, radio, row, segments, sidebar, status, textField, toggle,
   type ButtonKind, type ButtonOptions, type FieldOptions, type GroupOptions, type IconName, type RowOptions, type Segment, type Segments,
   type Sidebar, type SidebarItem, type SidebarOptions, type StatusKind, type SwitchOptions, type Theme,
 } from "./ds.js";

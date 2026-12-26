@@ -187,3 +187,12 @@ test("when the language model of its own fails, the words decide", async () => {
   await w.forget("Allergic to peanuts");
   expect(w.lines()).toStrictEqual(["Trip to Lisbon in May."]);
 });
+
+test("how near a line has to be to the forgotten fact: less when they share a word", async () => {
+  const near = (cos: number): Float32Array => new Float32Array([cos, Math.sqrt(1 - cos * cos), 0]);
+  const vectors = new Map([["Allergic to peanuts", near(1)], ["No nuts for me.", near(0.4)], ["Trip to Lisbon in May.", near(0.32)], ["No peanuts at dinner.", near(0.32)], ["A film about peanuts.", near(0.2)]]);
+  const w = setup({ modelId: "test", embed: (texts) => Promise.resolve(texts.map((t) => vectors.get(t)!)) });
+  w.page([...vectors.keys()].slice(1));
+  await w.forget("Allergic to peanuts");
+  expect(w.lines()).toStrictEqual(["Trip to Lisbon in May.", "A film about peanuts."]);
+});

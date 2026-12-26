@@ -16,6 +16,8 @@ export { LocalWasmEmbeddingProvider } from "./embedding/local-wasm-embedding-pro
 export { ConversationPages } from "./conversation-page.js";
 export { PageKeeper, type PageKeeperOptions } from "./page-keeper.js";
 export type { PageLine, PageSection } from "./page-lines.js";
+export type { PeriodLine } from "./period-records.js";
+export { recordSearch } from "./records-for-turn.js";
 export { PageForgetter } from "./page-forgetter.js";
 export { Hatch } from "./hatch.js";
 export { memoryRoutes } from "./http-routes.js";

@@ -1,6 +1,8 @@
 @import "./tokens.css";
 @import "./theme/roomy.css";
 @import "./windows.css";
+@import "./button/button.css";
+@import "./field/field.css";
 @import "./dropdown/dropdown.css";
 @import "./dim-line/dim-line.css";
 
@@ -51,7 +53,7 @@
 }
 .ds-row-lead { display: flex; flex: none; color: var(--ds-text-2); }
 .ds-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ds-row-label { font: 400 var(--ds-text-body)/1.3 var(--ds-font); color: var(--ds-text); }
+.ds-row-label { font: 400 var(--ds-text-body)/1.3 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
 .ds-row-sub { font: 400 var(--ds-text-caption)/1.35 var(--ds-font); color: var(--ds-text-2); }
 .ds-row-ctl { flex: none; display: flex; align-items: center; gap: var(--ds-space-2); }
 
@@ -82,28 +84,6 @@
 }
 .ds-segments input:checked + span { background: var(--ds-ctl); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); font-weight: var(--ds-segment-on); }
 .ds-segments input:focus-visible + span { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
-
-.ds-field {
-  height: var(--ds-ctl-h); box-sizing: border-box; padding: 0 8px; margin: 0;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: var(--ds-ctl); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
-  font: 400 var(--ds-text-ctl)/1 var(--ds-font); color: var(--ds-text);
-}
-.ds-field::placeholder { color: var(--ds-text-3); }
-
-.ds-btn {
-  display: inline-flex; align-items: center; gap: var(--ds-btn-gap); flex: none; white-space: nowrap;
-  height: var(--ds-ctl-h); padding: 0 var(--ds-btn-pad); margin: 0; border: 0;
-  border-radius: var(--ds-radius-ctl);
-  background: var(--ds-ctl); color: var(--ds-text);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), var(--ds-ctl-drop);
-  font: 500 var(--ds-text-ctl)/1 var(--ds-font); cursor: default;
-}
-.ds-btn-primary { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
-.ds-btn-danger { color: var(--ds-bad); }
-.ds-btn-plain { background: transparent; color: var(--ds-accent); box-shadow: none; padding: 0 var(--ds-btn-plain-pad); }
-.ds-btn:active:not(:disabled) { filter: brightness(0.94); }
-.ds-btn:disabled { opacity: 0.45; }
 
 .ds-keys { display: inline-flex; gap: 3px; }
 .ds-key {

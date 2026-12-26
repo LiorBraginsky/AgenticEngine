@@ -1,3 +1,5 @@
+import type { Heard } from "./listening.js";
+import type { PhraseVoice } from "./phrase-voice.js";
 import type { Accepts } from "./short-words.js";
 
 export type TurnRecord = {
@@ -13,6 +15,9 @@ export type TurnRecord = {
   forced: boolean;
   accepts?: Accepts | undefined;
   parts: Promise<string>[];
+  stt?: Promise<Heard>;
+  voices?: readonly PhraseVoice[];
+  ms?: number;
   text?: string;
 };
 

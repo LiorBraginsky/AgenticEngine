@@ -2,29 +2,37 @@ import { freeText } from "../ui/ds.js";
 
 const RELEASE_LABEL = "Release the reference? (the agent forgets this — your conversation stays)";
 const FORGET_LABEL = "Forget fact";
+
+export interface ConfirmLabels {
+  readonly ask: string;
+  readonly confirm: string;
+  readonly working: string;
+}
+const FORGET: ConfirmLabels = { ask: FORGET_LABEL, confirm: RELEASE_LABEL, working: "Releasing…" };
 const NOT_SAVED = "Engine did not save this. Change the text and try again.";
 
 export function disarmForget(btn: HTMLButtonElement): void {
   if (btn.disabled) return;
   delete btn.dataset.armed;
   btn.classList.remove("armed");
-  btn.textContent = FORGET_LABEL;
+  btn.textContent = btn.dataset.ask ?? FORGET_LABEL;
 }
 
-export function buildForgetControl(onConfirm: () => void): HTMLButtonElement {
+export function buildForgetControl(onConfirm: () => void, labels: ConfirmLabels = FORGET): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "act-btn act-forget";
-  btn.textContent = FORGET_LABEL;
+  btn.textContent = labels.ask;
+  btn.dataset.ask = labels.ask;
   btn.addEventListener("click", () => {
     if (btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";
       btn.classList.add("armed");
-      btn.textContent = RELEASE_LABEL;
+      btn.textContent = labels.confirm;
       return;
     }
     btn.disabled = true;
-    btn.textContent = "Releasing…";
+    btn.textContent = labels.working;
     onConfirm();
   });
   return btn;

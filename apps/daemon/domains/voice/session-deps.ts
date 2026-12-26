@@ -1,5 +1,6 @@
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
+import type { ModelClient } from "../models/index.js";
 import type { ReplyLang, ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { CardWords } from "./short-words.js";
@@ -23,6 +24,7 @@ export interface VoiceSessionDeps {
   bridge?: BridgeLink;
   card?: CardWords;
   trace?: TraceSink;
+  brain?: () => ModelClient | undefined;
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string, turnId: string) => void;
   onLeft?: (startedAt: number) => void;

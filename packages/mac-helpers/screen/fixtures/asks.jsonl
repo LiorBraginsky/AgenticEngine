@@ -1,0 +1,5 @@
+{"do":"look","id":1,"ahead":false}
+{"do":"frame","id":2,"look":1,"blocks":[[3,4],[7]]}
+{"do":"clear","id":3}
+{"do":"glow","id":4,"glow":"bright"}
+{"do":"paint","id":5,"light":null,"dark":[0.5,0.25,1]}

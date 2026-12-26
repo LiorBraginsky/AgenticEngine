@@ -3,7 +3,7 @@ import { tempDir } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_SAMPLES_DIR, VOICE_WORKER_FILES, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
+import { MAC_HELPERS, MODEL_SERVER_BUILD, ORT_WASM_FILES, UV_VERSION, VOICE_SAMPLES_DIR, VOICE_WORKER_FILES, bunTargetFor, modelServerFilesToKeep, modelServerReleaseFor, parseRustHostTriple, sidecarPaths, uvReleaseFor } from "./build-sidecar-lib.js";
 
 const daemonDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcTauri = resolve(daemonDir, "../../apps/overlay/src-tauri");
@@ -101,6 +101,17 @@ if (server !== null) {
     for (const f of readdirSync(out.modelServerDir).filter((n) => n !== "LICENSE")) run(["codesign", "--force", "--sign", "-", join(out.modelServerDir, f)]);
   }
   console.log(`[build-sidecar] ${out.modelServerDir}/ (${MODEL_SERVER_BUILD})`);
+}
+
+mkdirSync(out.macHelpersDir, { recursive: true });
+if (triple.endsWith("apple-darwin") && process.platform === "darwin") {
+  const built = join(srcTauri, "target", "mac-helpers");
+  console.log(`[build-sidecar] compiling ${MAC_HELPERS.join(", ")}`);
+  run(["cargo", "build", "--release", "--locked", "--target-dir", built], resolve(daemonDir, "../../packages/mac-helpers"));
+  for (const helper of MAC_HELPERS) {
+    copyFileSync(join(built, "release", helper), join(out.macHelpersDir, helper));
+    run(["codesign", "--force", "--sign", "-", join(out.macHelpersDir, helper)]);
+  }
 }
 
 console.log(`[build-sidecar] ${out.binary}`);

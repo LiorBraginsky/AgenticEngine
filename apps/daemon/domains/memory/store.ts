@@ -711,6 +711,10 @@ export class MemoryStore {
     return forgotten;
   }
 
+  purgeErasedText(): void {
+    this.erasedText.purgeSoon();
+  }
+
   deleteFactById(id: string): boolean {
     const deleted = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id).length > 0;
     if (deleted) this.erasedText.purgeSoon();

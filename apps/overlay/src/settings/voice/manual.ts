@@ -10,7 +10,7 @@ import { listed, pickListening, removeLanguage, speaksWith, tableLanguages, type
 import type { Screen } from "./live.js";
 import { loadNote, type LoadQuery } from "./load.js";
 import { loadControl, loadFor } from "./load-control.js";
-import { menuItem, popover, tile } from "./menu.js";
+import { inUse, tile } from "./menu.js";
 import { languageName, modelOf } from "./models-text.js";
 import { speakerPicker } from "./speaker.js";
 import { helperIds } from "./stage.js";
@@ -47,7 +47,7 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
   };
   const note = (m: VoiceModel): HTMLElement => {
     const read = (): string => loadNote(loadFor(s, { ids: [m.id] })) || (m.sizeMb > 0 ? formatSize(m.sizeMb) : "Built into macOS");
-    return s.island(read, () => h("span", { className: "v-item-note", text: read() }));
+    return s.island(read, () => h("span", { text: read() }));
   };
   return tile(s, {
     key,
@@ -55,18 +55,18 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
     title: model?.label ?? current,
     lead: side === "listen" ? "mic" : "wave",
     state: [loadControl(s, { key, look: "tile", what: model?.label ?? current, ...query }), model === undefined || side === "listen" ? null : speakerPicker(s, model, row, row)],
-    menu: () => popover(s, key, label, [
-      h("div", { className: "v-scroll", attrs: { "data-scroll": "" } }, options.map((m, i) => menuItem({
+    content: () => ({
+      groups: [{ rows: options.map((m, i) => ({
         id: m.id,
-        title: m.label,
+        label: m.label,
         note: note(m),
         lead: side === "listen" ? "mic" : "wave",
-        on: m.id === current,
-        ...(m.id === current ? { mark: "In use" } : i === 0 ? { mark: "Recommended" } : {}),
+        ...inUse(m.id === current),
+        ...(i === 0 && m.id !== current ? { aside: "Recommended" } : {}),
         pick: () => choose(m.id),
-      }))),
-      h("div", { className: "v-pop-foot" }, [menuItem({ id: "all-models", title: "All voice models…", pick: () => { s.set({ open: null }); s.openLibrary(); } })]),
-    ]),
+      })) }],
+      pinned: [{ id: "all-models", label: "All voice models…", pick: () => s.openLibrary() }],
+    }),
   });
 }
 

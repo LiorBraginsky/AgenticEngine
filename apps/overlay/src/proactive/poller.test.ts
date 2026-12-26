@@ -136,3 +136,17 @@ for (const [when, stage, can] of stages) {
     expect(canShowCard({ ...FREE, ...stage })).toBe(can);
   });
 }
+
+test("a task's words said aloud reach the conversation and bring no card", async () => {
+  const told: OutboxItem = { ...item(1), trigger: { kind: "task", label: "Background tasks" }, state: "spoken" };
+  const arrived: number[] = [];
+  const shown: number[] = [];
+  const poller = new ProactivePoller({
+    api: { baseUrl: "http://127.0.0.1:7777", token: "tok", fetchFn: async () => Response.json({ epoch: "e1", items: [told] }) },
+    canShow: () => true,
+    show: (i) => shown.push(i.seq),
+    arrived: (i) => arrived.push(i.seq),
+  });
+  await poller.tick();
+  expect([arrived, shown]).toEqual([[1], []]);
+});

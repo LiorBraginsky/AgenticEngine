@@ -92,11 +92,25 @@ export class TurnGate {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly linkWaiters = new Set<() => void>();
   private sent: string | undefined;
+  private readonly starts = new Map<string, number>();
 
   constructor(
     private readonly taker: () => GateTaker | undefined,
     private readonly now: () => number,
+    private readonly onLeft: (startedAt: number) => void = () => undefined,
   ) {}
+
+  spokenFrom(turnId: string, startedAt: number): void {
+    this.starts.set(turnId, startedAt);
+    if (this.starts.size > MAX_LINKS) {
+      const oldest = this.starts.keys().next().value;
+      if (oldest !== undefined) this.starts.delete(oldest);
+    }
+  }
+
+  startedAt(turnId: string): number | undefined {
+    return this.starts.get(turnId);
+  }
 
   sentToApp(turnId: string): void {
     this.sent = turnId;
@@ -171,6 +185,7 @@ export class TurnGate {
   settleAll(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.sent !== undefined && !this.isLinked(this.sent)) this.onLeft(this.startedAt(this.sent) ?? 0);
     this.sent = undefined;
     for (const once of [...this.waiting]) once(true);
     for (const wake of [...this.linkWaiters]) wake();

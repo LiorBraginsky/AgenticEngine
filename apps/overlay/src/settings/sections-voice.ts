@@ -35,8 +35,8 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
   end.setAttribute("aria-label", "Quiet hours to");
   const place = yesNo("private-place", draft.proactivity.privatePlace, (on) => cb.edit((d) => { d.proactivity.privatePlace = on; }));
   return section("proactivity", "When Engine speaks first", [
-    permission("speakFirst", "speak-first", "Only for your rituals and reminders. Otherwise Engine shows a silent card."),
-    row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never speaks first in these hours."),
+    permission("speakFirst", "speak-first", "For your rituals and reminders. Otherwise Engine shows a silent card. While you talk with Engine, it also tells you how your tasks ended."),
+    row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never starts a conversation in these hours."),
     row("private-place", place, "Without headphones, Engine speaks first only where you marked the place private."),
     permission("prepare", "prepare", "Only when you set a trigger."),
     cb.proactive ? speakFirstNow(cb.proactive) : null,

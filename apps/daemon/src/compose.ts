@@ -273,6 +273,13 @@ export function startDaemon(
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    card: {
+      waiting: (startedAt) => {
+        const thread = currentConversation();
+        return thread !== null && connectorManager.approvals.pending.waitsForWords(thread, startedAt);
+      },
+      isAnswer: (text) => connectorManager.approvals.pending.isAnswer(text),
+    },
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
     lastWords: () => {

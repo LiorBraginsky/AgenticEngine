@@ -4,7 +4,8 @@ use mac_windows::geometry::{shortened, Rect};
 use mac_windows::reading::look;
 
 use crate::calls::Look;
-use crate::listing::{around, needs_second_look, names};
+use crate::listing::{around, names, needs_second_look};
+use crate::place::{chat_lines, Line, Window};
 
 const MAX_WORDS: usize = 200;
 
@@ -14,18 +15,22 @@ pub fn looks_final(element: &Element, line: &Lineage) -> bool {
     needs_second_look(&line.own, &line.above, link.as_deref(), in_page().any(|(e, _)| e.may("AXPress")))
 }
 
-pub fn look_at(element: &Element, line: &Lineage, app: &str, ignored: &[i32]) -> Option<Look> {
+pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ignored: &[i32]) -> Option<(Look, Vec<Line>)> {
     let seen = look(ignored, to_hands).ok()?;
     let n = (0..seen.nodes.len()).find(|n| seen.nodes[*n].role != "paragraph" && seen.sight.element(*n).is_some_and(|e| e.is(element)))?;
     let page = line.page().and_then(Element::address).unwrap_or_default();
-    Some(Look {
+    let title = &seen.window.title;
+    let addresses: Vec<String> = line.each().filter(|(_, k)| k.role == "AXWebArea").filter_map(|(e, _)| e.address()).collect();
+    let lines = chat_lines(&seen.nodes, n, by_enter, &Window { app: &seen.window.app, title, addresses: &addresses });
+    let look = Look {
         app: app.into(),
         window: shortened(&seen.window.title, MAX_WORDS),
         page: shortened(page.split(['?', '#']).next().unwrap_or_default(), MAX_WORDS),
         role: line.own.role.clone(),
         name: names(&seen.nodes)[n].text.clone(),
         around: around(&seen.nodes, n),
-    })
+    };
+    Some((look, lines))
 }
 
 pub fn clickable_between(element: &Element, rect: &Rect) -> bool {

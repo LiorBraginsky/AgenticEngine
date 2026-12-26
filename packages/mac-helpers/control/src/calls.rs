@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::place::Line;
+
 pub const TOOLS: &str = include_str!("../tools.json");
 pub const CHECKED: &str = "press_checked";
 const MAX_TYPED: usize = 4000;
@@ -19,6 +21,13 @@ pub struct Answered {
     pub result: Result<String, Failed>,
     pub on: Option<String>,
     pub look: Option<Look>,
+    pub lines: Vec<Line>,
+}
+
+impl Answered {
+    pub fn only(result: Result<String, Failed>) -> Self {
+        Answered { result, on: None, look: None, lines: Vec::new() }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -61,6 +70,8 @@ pub enum Call {
     PressFinal(Target),
     PressEnter(Target),
     PressEnterFinal { app: String, name: String, element: String, text: String },
+    LookFinal { app: String, name: String, element: String, text: Option<String> },
+    PressSamePlace { app: String, name: String, element: String, text: Option<String>, place: String },
     TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool, #[serde(default)] take: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
 }
@@ -98,23 +109,23 @@ mod tests {
             let arguments: serde_json::Map<String, serde_json::Value> = required.iter().filter_map(|k| k.as_str()).map(|k| (k.to_string(), sample(k))).collect();
             Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
         }
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 14);
     }
 
     #[test]
     fn only_looking_is_marked_as_harmless() {
         let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
         let harmless: Vec<&str> = tools.iter().filter(|t| t["annotations"]["readOnlyHint"] == true).filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(harmless, ["list_windows", "read_window"]);
+        assert_eq!(harmless, ["list_windows", "read_window", "look_final"]);
         let asks: Vec<&str> = tools.iter().filter(|t| t["annotations"]["destructiveHint"] == true).filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(asks, ["press_final", "press_enter_final"]);
+        assert_eq!(asks, ["press_final", "press_enter_final", "press_same_place"]);
     }
 
     #[test]
     fn the_press_after_a_second_look_is_never_offered_to_the_model() {
         let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
         let hidden: Vec<&str> = tools.iter().filter(|t| t["_meta"]["ui"]["visibility"] == json!([])).filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(hidden, [CHECKED]);
+        assert_eq!(hidden, [CHECKED, "look_final", "press_same_place"]);
     }
 
     #[test]

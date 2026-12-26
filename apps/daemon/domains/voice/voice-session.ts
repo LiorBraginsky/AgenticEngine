@@ -273,6 +273,10 @@ export class VoiceSession {
       },
       hearsWith: (lang) => worker.hearsWith?.() ?? cfg.listen?.[lang] ?? cfg.stt,
       awaitReply: (turnId) => (this.awaitsReply = turnId),
+      forward: (turnId, text) => {
+        this.deps.trace?.record({ kind: "routed", to: "claude-code" });
+        this.bridge.forward(turnId, text, () => this.taker?.endReply(turnId));
+      },
     };
     this.taker = new TurnTaker({
       worker,

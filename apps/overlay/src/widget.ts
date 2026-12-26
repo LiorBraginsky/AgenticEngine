@@ -15,7 +15,7 @@ import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import type { RenderMode } from "./widgets/dismiss-policy.js";
 import { renderColorPicker, renderConfirmation } from "./widgets/color-picker.js";
 import { EV_CONVERSATION_RESET, renderConversation, type Turn } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_CLEAR, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_VOICE_FALLBACK, EV_WIDGET_MOVED, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_CLEAR, EV_OPEN_MODELS, EV_RESULT, EV_RULE_NOTES, EV_RULE_NOTES_GONE, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, EV_VOICE_FALLBACK, EV_WIDGET_MOVED, modelsSection, WIDGET_LABEL } from "./widgets/events.js";
 import { createFallbackCard } from "./voice/fallback.js";
 import { daemonCardFeed } from "./widgets/card-feed.js";
 import { invoke } from "@tauri-apps/api/core";
@@ -317,14 +317,16 @@ background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   resizeToContent();
 }), "widget");
 
-background(listen<{ variant: StatusVariant; message: string; offline?: boolean }>(EV_SHOW_STATUS, (event) => {
+background(listen<{ variant: StatusVariant; message: string; offline?: boolean; fixIn?: unknown }>(EV_SHOW_STATUS, (event) => {
   const { variant, message } = event.payload;
   const offline = event.payload.offline === true
     ? { restart: async () => parseRestartOutcome(await invoke<unknown>("restart_daemon")), onLayoutChange: resizeToContent }
     : undefined;
+  const fixIn = modelsSection(event.payload.fixIn);
+  const openModels = fixIn !== undefined ? () => background(emitTo("main", EV_OPEN_MODELS, fixIn), "widget") : undefined;
   finishOnboardingIfOpen();
   render(variant, () => {
-    renderStatus(content, variant, message, offline);
+    renderStatus(content, variant, message, offline, openModels);
     presenceEvent({ type: "settled" });
   });
 }), "widget");

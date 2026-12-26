@@ -3,7 +3,8 @@ import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
 import { VOICE_HELPERS, VOICE_MODELS, type SpeechSpeed } from "@agentic/contracts";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
-import { background, hostEnv, startProcess, which } from "@agentic/kernel";
+import { spawnWorker } from "./worker-process.js";
+import { background, hostEnv, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -140,10 +141,6 @@ type Pending = {
 
 type Proc = ReturnType<typeof spawnWorker>;
 
-function spawnWorker(cmd: string[]) {
-  return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-}
-
 export type AbsentModels = (ids: readonly string[]) => readonly string[];
 
 export const SYSTEM_VOICE = "macos-say";
@@ -190,7 +187,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
       throw new VoiceWorkerError("worker_unavailable", `voice worker cannot start: ${hint}`);
     }
     try {
-      this.proc = spawnWorker([...command]);
+      this.proc = spawnWorker([...command], this.absent !== undefined);
     } catch (err) {
       throw new VoiceWorkerError("worker_unavailable", `voice worker failed to spawn: ${(err as Error).message}`);
     }
@@ -213,7 +210,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const sent = this.sentBeforeReady.splice(0);
     console.error("[voice] the worker could not start; starting it once more with its libraries checked again");
     try {
-      this.proc = spawnWorker([...command]);
+      this.proc = spawnWorker([...command], this.absent !== undefined);
     } catch {
       return false;
     }

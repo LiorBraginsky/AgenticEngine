@@ -1,5 +1,6 @@
 import { savedMonths, withoutSavedMark } from "./fact-dates.js";
-import { cutFact, withUnseenRest } from "./facts-for-turn.js";
+import { cutFact } from "./facts-block.js";
+import { withUnseenRest } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
@@ -254,7 +255,7 @@ export class MemoryActionPort {
       return { ok: false, code: "stale_target", message: "That fact has changed since I last saw it — I won't replace it based on stale text." };
     }
 
-    const fact = withUnseenRest(input.fact, row.fact);
+    const fact = wasShownAs(row.fact, input.expected_text ?? "", [row.fact]) ? input.fact : withUnseenRest(input.fact, row.fact);
     if (fact === null) {
       return { ok: false, code: "stale_target", message: "I only saw the start of that long note. To correct it, repeat the shown text with its [cut here] mark, and the rest stays. To replace the whole note, forget it and remember the new text." };
     }
@@ -373,8 +374,8 @@ export class MemoryActionPort {
   }
 }
 
-function wasShownAs(fact: string, expected: string): boolean {
-  const shown = [fact, cutFact(fact)].map(normalizeFactText);
+function wasShownAs(fact: string, expected: string, ways = [fact, cutFact(fact)]): boolean {
+  const shown = ways.map(normalizeFactText);
   const text = expected.replace(/^\s*\d+\.\s+/, "");
   return [text, withoutSavedMark(text)].some((t) => shown.includes(normalizeFactText(t)));
 }

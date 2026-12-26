@@ -172,12 +172,12 @@ export class ConversationPages {
       .all(threadId, afterTurn, throughTurn + 1) as { reply: number; asked: number | null }[];
     const times = this.db.query("SELECT created_at AS at FROM memory_action_events WHERE thread_id = ? AND action = 'forget' AND outcome = 'applied'").all(threadId) as { at: number }[];
     const next = this.db.query(
-      `SELECT m.turn_index AS turn, (SELECT r.role FROM messages r WHERE r.thread_id = m.thread_id AND r.turn_index = m.turn_index + 1) AS then_role
-         FROM messages m WHERE m.thread_id = ? AND m.turn_index > ? AND m.role = 'user' AND m.created_at >= ? ORDER BY m.turn_index LIMIT 1`,
+      `SELECT m.turn_index AS turn, EXISTS (SELECT 1 FROM messages r WHERE r.thread_id = m.thread_id AND r.turn_index = m.turn_index + 1 AND r.role = 'assistant' AND r.session_id = m.session_id) AS answered
+         FROM messages m WHERE m.thread_id = ? AND m.role = 'user' AND m.created_at >= ? ORDER BY m.turn_index LIMIT 1`,
     );
     const unanswered = times.flatMap(({ at }) => {
-      const m = next.get(threadId, afterTurn, at) as { turn: number; then_role: string | null } | null;
-      return m === null || m.then_role === "assistant" ? [] : [m.turn];
+      const m = next.get(threadId, at) as { turn: number; answered: number } | null;
+      return m === null || m.answered === 1 ? [] : [m.turn];
     });
     return [...answered.flatMap((r) => (r.asked === null ? [r.reply] : [r.reply, r.asked])), ...unanswered];
   }

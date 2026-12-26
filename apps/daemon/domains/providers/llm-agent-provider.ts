@@ -308,7 +308,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
       outsideTurn = outside;
       const afterUnknown = lastReply(conversation)?.usedUnknownTools === true;
-      const memorySection = renderMemorySection(facts);
+      const lastingCount = Math.min(state?.lastingCount ?? 0, facts.length);
+      const memorySection = renderMemorySection(facts.slice(lastingCount), lastingCount);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart);
       let engineSection = "";
@@ -322,9 +323,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
       const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
       const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
-      const steadyText = sections([fixedSystemText, renderPageSection(state?.page ?? [])]);
+      const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount)), renderPageSection(state?.page ?? [])]);
       const replyLanguage = inbound.trigger === "user" ? renderReplyLanguage(await hooks?.language?.()) : "";
-      const systemPromptText = sections([steadyText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection]);
+      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
@@ -425,7 +426,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               system: systemPromptText,
               cacheSystem: true,
               fixedSystemChars: fixedSystemText.length,
-              steadySystemChars: steadyText.length,
+              lastingSystemChars: lastingSystemText.length,
               cacheMessages: true,
               messages: convo,
               ...(useTools ? { tools: toolsParam } : {}),

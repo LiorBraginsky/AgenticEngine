@@ -56,13 +56,18 @@ export class PageForgetter {
       const afterTurn = pages.read(thread)?.throughTurn ?? Math.max(-1, last - FIRST_PAGE_MESSAGES_MAX);
       return { thread, messages: pages.messages(thread, { afterTurn, throughTurn: last, since, max: -1 }) };
     });
-    const words = rareWords(fact, threads.flatMap((t) => t.messages.map((m) => m.text)));
-    const sharesWord = (text: string): boolean => [...wordStarts(text)].some((w) => words.has(w));
+    const words = wordStarts(fact);
+    const rare = rareAmong(words, threads.flatMap((t) => t.messages.map((m) => m.text)));
+    const sharedWords = (text: string): string[] => [...wordStarts(text)].filter((w) => words.has(w));
+    const sharesWord = (text: string): boolean => sharedWords(text).length > 0;
+    const sameByWords = (text: string): boolean => {
+      const shared = sharedWords(text);
+      return shared.some((w) => rare.has(w)) || (shared.length > 0 && shared.length * 2 >= words.size);
+    };
     const meaning = await this.vectorOf(fact);
     const isAbout = async (text: string): Promise<boolean> => {
-      const shared = sharesWord(text);
       const other = meaning && (await this.vectorOf(text));
-      return other === undefined ? shared : cosine(meaning!, other) >= (shared ? SAME_WITH_SHARED_WORD : SAME_MEANING);
+      return other === undefined ? sameByWords(text) : cosine(meaning!, other) >= (sharesWord(text) ? SAME_WITH_SHARED_WORD : SAME_MEANING);
     };
     const saved = new Map(meaning && embedding ? store.readMessageVectors(embedding.modelId).map((v) => [v.id, v]) : []);
 
@@ -84,8 +89,7 @@ export class PageForgetter {
   }
 }
 
-function rareWords(fact: string, texts: readonly string[]): Set<string> {
-  const words = wordStarts(fact);
+function rareAmong(words: ReadonlySet<string>, texts: readonly string[]): ReadonlySet<string> {
   if (texts.length < COMMON_WORD_MESSAGES) return words;
   const found = texts.map(wordStarts);
   return new Set([...words].filter((w) => found.filter((f) => f.has(w)).length <= texts.length * COMMON_WORD_SHARE));

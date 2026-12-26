@@ -46,7 +46,7 @@ function setup(over: { local?: boolean } = {}) {
   const keeper = new PageKeeper({
     pages, scanner: new RuleBasedScanner(), setting: () => ({ on: world.on, since: world.on ? world.since : null }), model: () => model, now: () => world.now, timeZone: () => "UTC",
   });
-  const lifecycle = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()), undefined, undefined, undefined, (id) => keeper.forTurn(id));
+  const lifecycle = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()), undefined, undefined, undefined, undefined, (id) => keeper.forTurn(id));
   const next = () => lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: thread });
   const seen = async (): Promise<string[]> => (await next()).priorMessages.map((m) => m.content.replace(/\.+$/, ""));
   return { asked, db, keeper, next, pages, say, seen, signals, thread, world };
@@ -243,5 +243,8 @@ test("the cut keeps the latest messages whatever their size, and never begins wi
   expect(coverUpTo(talk(20, 9_000))).toBe(9);
   expect(coverUpTo(talk(71, 10))).toBe(19);
   expect(coverUpTo(talk(8, 9_000))).toBeUndefined();
+  const longFirst = (messages: number, chars: number): Waiting[] => talk(messages, 1_200).map((m, i) => (i === 0 ? { ...m, chars } : m));
+  expect(coverUpTo(longFirst(12, 20_000))).toBe(1);
+  expect(coverUpTo([...talk(2, 10), ...longFirst(12, 30_000).map((m) => ({ ...m, turn: m.turn + 2 }))])).toBe(3);
   expect(coverUpTo(talk(80, 10).map((m, i) => ({ ...m, role: i === 0 ? "user" : "assistant" })))).toBe(29);
 });

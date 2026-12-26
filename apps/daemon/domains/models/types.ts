@@ -39,7 +39,7 @@ export interface ModelRequest {
   system: string;
   cacheSystem?: boolean;
   fixedSystemChars?: number;
-  steadySystemChars?: number;
+  lastingSystemChars?: number;
   cacheMessages?: boolean;
   messages: ModelMessage[];
   tools?: ModelToolDef[];

@@ -29,11 +29,11 @@ function setup(embedding: ConstructorParameters<typeof PageForgetter>[0]["embedd
   const main = store.createThread();
   const world = { on: true };
   const turns = new Map<string, number>();
-  const say = (content: string, { thread = main, role = "user" }: { thread?: string; role?: "user" | "assistant" } = {}): string => {
+  const say = (content: string, { thread = main, role = "user", session = "s", at = NOW }: { thread?: string; role?: "user" | "assistant"; session?: string; at?: number } = {}): string => {
     const id = crypto.randomUUID();
     const turn = turns.get(thread) ?? 0;
     turns.set(thread, turn + 1);
-    db.query("INSERT INTO messages (id, session_id, thread_id, role, content, turn_index, created_at) VALUES (?,?,?,?,?,?,?)").run(id, "s", thread, role, content, turn, NOW);
+    db.query("INSERT INTO messages (id, session_id, thread_id, role, content, turn_index, created_at) VALUES (?,?,?,?,?,?,?)").run(id, session, thread, role, content, turn, at);
     db.query("INSERT INTO message_embeddings (message_id, vector, dims, model_id, created_at) VALUES (?,?,?,?,?)").run(id, encodeVector(vectorOf(content)), 3, "test", NOW);
     return id;
   };
@@ -93,6 +93,33 @@ test("when the reply after a forgetting failed, the message that asked is still 
   const reply = w.say("I can't remove that one", { role: "assistant" });
   writeTurnRecords(w.db, { replyId: reply, records: [{ kind: "forgot", place: "Memory", summary: "Forgot a fact", outcome: "failed", count: 1 }], userIds: [], replaced: [], now: NOW });
   expect(w.toRead()).toStrictEqual(["Are you there?", "I can't remove that one"]);
+});
+
+test("an answered forgetting does not hide a later message whose reply failed, and news from Engine does not count as its answer", async () => {
+  const w = setup(byMeaning);
+  const applied = (at: number): unknown => w.db.query("INSERT INTO memory_action_events (id, thread_id, action, outcome, fact_text, actor, created_at) VALUES (?, (SELECT thread_id FROM threads LIMIT 1), 'forget', 'applied', '', 'agent', ?)").run(`e${at}`, at);
+  applied(NOW);
+  w.say("Forget the cat");
+  const reply = w.say("Done", { role: "assistant" });
+  writeTurnRecords(w.db, { replyId: reply, records: [{ kind: "forgot", place: "Memory", summary: "Forgot a fact", outcome: "done", count: 1 }], userIds: [], replaced: [], now: NOW });
+  w.page([]);
+  w.say("The trip is moved to June", { at: NOW + 1 });
+  w.say("Hello?", { at: NOW + 2 });
+  applied(NOW + 3);
+  w.say("Forget that I can't eat peanuts", { at: NOW + 4 });
+  w.say("Your task is ready", { role: "assistant", session: "news", at: NOW + 5 });
+  expect(w.toRead()).toStrictEqual(["The trip is moved to June", "Hello?", "Your task is ready"]);
+});
+
+test("a fact that much of the conversation is about is still found, with and without a language model", async () => {
+  for (const embedding of [byMeaning, null]) {
+    const w = setup(embedding);
+    w.page(["Allergic to peanuts", "Trip to Lisbon in May."]);
+    for (let i = 0; i < 40; i++) w.say(i % 5 < 2 ? "Lisbon in May. I am allergic to peanuts." : "Lisbon in May.");
+    await w.forget("Allergic to peanuts");
+    expect(w.lines()).toStrictEqual(["Trip to Lisbon in May."]);
+    expect(new Set(w.toRead())).toStrictEqual(new Set(["Lisbon in May."]));
+  }
 });
 
 test("stopping ends a long search quickly, and what it had not read yet is decided by its words", async () => {

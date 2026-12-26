@@ -54,8 +54,13 @@ export function coverUpTo(waiting: readonly Waiting[]): number | undefined {
   let chars = charsOf(waiting);
   let from = 0;
   while (from < waiting.length - LATEST_KEPT && (waiting.length - from > KEPT.messages || chars > KEPT.chars)) chars -= waiting[from++]!.chars;
-  const question = waiting.slice(0, from + 1).findLastIndex((m) => m.role === "user");
-  return waiting[(question > 0 ? question : from) - 1]?.turn;
+  if (waiting[from]?.role === "assistant") {
+    const before = waiting.slice(0, from).findLastIndex((m) => m.role === "user");
+    const after = waiting.findIndex((m, i) => i > from && i <= waiting.length - LATEST_KEPT && m.role === "user");
+    if (before > 0 && (after < 0 || !isTooLong(waiting.slice(before)))) from = before;
+    else if (after > 0) from = after;
+  }
+  return waiting[from - 1]?.turn;
 }
 
 export class PageKeeper {

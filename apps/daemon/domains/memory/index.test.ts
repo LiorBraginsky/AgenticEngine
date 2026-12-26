@@ -12,6 +12,7 @@ import * as distillerRegistration from "./distiller-registration.js";
 import * as embeddingDrain from "./embedding/embedding-drain.js";
 import * as embeddingProviderSelector from "./embedding/embedding-provider-selector.js";
 import * as factDates from "./fact-dates.js";
+import * as factsBlock from "./facts-block.js";
 import * as engineSays from "./engine-says.js";
 import * as spokenReplies from "./spoken-replies.js";
 import * as fixtureEmbeddingProvider from "./embedding/fixture-embedding-provider.js";
@@ -41,6 +42,7 @@ const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
 describe("memory door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
+      "BLOCK_CHARS_MAX",
       "CHANGED_SUMMARY",
       "ConsolidationHook",
       "ConversationPages",
@@ -49,10 +51,12 @@ describe("memory door", () => {
       "ENGINE_PLACE",
       "EmbeddingDrain",
       "EngineSays",
+      "FactsBlocks",
       "FixtureEmbeddingProvider",
       "Hatch",
       "HybridRanker",
       "IdleConsolidator",
+      "LOCAL_BLOCK_CHARS_MAX",
       "LocalWasmEmbeddingProvider",
       "MEMORY_ACTIONS_MAX_PER_TURN",
       "MEMORY_PLACE",
@@ -93,6 +97,7 @@ describe("memory door", () => {
       embeddingDrain,
       embeddingProviderSelector,
       factDates,
+      factsBlock,
       engineSays,
       spokenReplies,
       fixtureEmbeddingProvider,

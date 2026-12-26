@@ -49,7 +49,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   .src { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; font-size: 12px; overflow-wrap: anywhere; }
   .src svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   h1 { margin: 8px 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
-  #note { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+  #note { margin: 0; color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
   [hidden] { display: none !important; }
   .kv { display: flex; gap: 12px; font-size: 12.5px; line-height: 1.4; }
   .kv .k { flex: none; width: 56px; color: var(--text-2); }

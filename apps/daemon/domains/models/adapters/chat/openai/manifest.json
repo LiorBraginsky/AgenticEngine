@@ -1,0 +1,6 @@
+{
+  "id": "openai",
+  "kind": "model-connection",
+  "summary": "Answers through OpenAI with the person's own API key.",
+  "uses": []
+}

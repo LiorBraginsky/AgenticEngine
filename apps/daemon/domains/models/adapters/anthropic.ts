@@ -77,7 +77,6 @@ const Listed = z.object({
 
 // https://platform.claude.com/docs/en/api/models/list
 export const ANTHROPIC_MODELS: VendorModelList = {
-  secret: "ANTHROPIC_API_KEY",
   url: `${ANTHROPIC_BASE_URL}/models?limit=1000`,
   headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
   read(body) {

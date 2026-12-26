@@ -62,7 +62,6 @@ const OTHER_WORK = /(?:^|-)(?:image|nano-banana|omni|tts|transcribe|audio|live|d
 
 // The reply marks neither tools nor models that draw or speak: https://ai.google.dev/api/models
 export const GOOGLE_MODELS: VendorModelList = {
-  secret: "GOOGLE_API_KEY",
   url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
   headers: (key) => ({ "x-goog-api-key": key }),
   read(body) {

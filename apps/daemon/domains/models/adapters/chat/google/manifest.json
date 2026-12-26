@@ -1,0 +1,6 @@
+{
+  "id": "google",
+  "kind": "model-connection",
+  "summary": "Answers through Google with the person's own API key.",
+  "uses": []
+}

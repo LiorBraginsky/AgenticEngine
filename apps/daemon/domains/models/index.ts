@@ -28,6 +28,8 @@ export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";
 export type { RoleClientOptions, RoleCredential } from "./role-client.js";
+export { CHAT_CONNECTIONS } from "./adapters/chat/index.js";
+export type { ChatConnection, ChatRow } from "./chat.js";
 export { SPEECH_ADAPTERS } from "./adapters/speech/index.js";
 export { faultOf, SpeechError, SpeechServices } from "./speech.js";
 export type { CloudHearing, CloudSpeaking, SpeechAdapter, SpeechFault } from "./speech.js";

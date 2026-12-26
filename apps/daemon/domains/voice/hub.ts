@@ -1,6 +1,7 @@
 import { background } from "@agentic/kernel";
 import { z } from "zod";
 import type { VoiceFallbackView } from "@agentic/contracts";
+import type { ModelClient } from "../models/index.js";
 import { SpokenLang, type ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
@@ -29,6 +30,7 @@ export interface VoiceHubOptions {
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
   cloud?: CloudVoice;
+  brain?: () => ModelClient | undefined;
   lastWords?: () => string | undefined;
   lastReplies?: () => readonly string[];
 }
@@ -264,6 +266,7 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.card ? { card: this.opts.card } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
+      ...(this.opts.brain ? { brain: this.opts.brain } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),
       onLeft: (startedAt) => {

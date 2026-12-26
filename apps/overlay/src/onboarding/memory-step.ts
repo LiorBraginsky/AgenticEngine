@@ -10,7 +10,7 @@ export const MEMORY_SWITCHES = [
   {
     key: "summaries",
     label: "Summarise my days",
-    hint: "So a long conversation keeps its thread, and you can ask “What did I do last Tuesday?” Your AI gets your conversations to write the summaries and a short page of what matters now, and reads that page with every message. Both are saved on this Mac.",
+    hint: "So a long conversation keeps its thread, and you can ask “What did I do last Tuesday?” Your AI gets your conversations to write the summaries and a short page of what matters now, and reads that page with every message. Both are saved on this Mac. If you turn this off, the page is erased.",
   },
 ] as const satisfies readonly { key: keyof MemorySwitches; label: string; hint: string }[];
 

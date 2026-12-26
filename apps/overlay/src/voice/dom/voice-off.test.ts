@@ -35,6 +35,9 @@ function socketsFor(real: new (url: string, protocols?: string[]) => object) {
 }
 class FakeAudioContext {
   state = "running";
+  createGain() {
+    return { gain: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {} };
+  }
   close(): Promise<void> {
     return Promise.resolve();
   }

@@ -299,6 +299,15 @@ export function startDaemon(
 
   const replyTap = new ReplyTap();
   const voiceOpts = voiceHubOptionsFromEnv(env);
+  const brainThatAnswers = (): ModelClient | undefined => {
+    if (activeProvider.id === "mock" || (!opts.brainModel && (provider || roleTarget("brain", env).configError !== undefined))) return undefined;
+    try {
+      return ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" });
+    } catch (err) {
+      console.error("[voice] no AI model to ask who a phrase is for:", err instanceof Error ? err.message : "non-Error thrown");
+      return undefined;
+    }
+  };
   const claudeCodeBridge = externalAgentsOn ? new ClaudeCodeBridge() : undefined;
   const voiceHub = new VoiceHub({
     ...voiceOpts,
@@ -314,6 +323,7 @@ export function startDaemon(
     },
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
+    brain: brainThatAnswers,
     lastWords: () => {
       const thread = currentConversation();
       return thread === null ? undefined : store.readThreadTail(thread, 6).findLast((m) => m.role === "user")?.content;

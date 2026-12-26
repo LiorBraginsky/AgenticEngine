@@ -87,6 +87,7 @@ export const TurnSkipped = z.object({
   text: z.string().min(1).check(maxUnits(4_000)),
 });
 export const BargeIn = z.object({ type: z.literal("barge_in") });
+export const Duck = z.object({ type: z.literal("duck"), on: z.boolean() });
 export const SpeakStarted = z.object({ type: z.literal("speak_started"), turn_id: z.string(), lang: SpokenLang });
 export const SpeakDone = z.object({ type: z.literal("speak_done"), turn_id: z.string() });
 export const VoiceErrorCode = z.enum(["worker_unavailable", "worker_crashed", "model_load_failed", "stt_failed", "tts_failed"]).or(z.string());
@@ -124,6 +125,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   TurnRetracted,
   TurnSkipped,
   BargeIn,
+  Duck,
   SpeakStarted,
   SpeakDone,
   VoiceError,

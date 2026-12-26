@@ -190,3 +190,27 @@ test("saving a rule brings in no outside text, so the next turn still rests on t
   await agent.advance(nextState, { ...input, text: "look" }, { threadId: "t" });
   expect(seen).toStrictEqual([true]);
 });
+
+test("what an action changes in the instructions stands after their fixed part, which the next turn repeats word for word", async () => {
+  const c = conversation();
+  await c.turn("Read it", [use("web__read", {})]);
+  await c.turn("Thanks", []);
+  const before = c.asOf("Read it");
+  const after = c.asOf("Thanks");
+  const fixed = before.system.slice(0, before.fixedSystemChars);
+  expect(after.system).not.toBe(before.system);
+  expect(after.system.slice(0, after.fixedSystemChars)).toBe(fixed);
+  expect(fixed).toContain("Today is");
+  expect(fixed).not.toContain("You are answering through the model");
+});
+
+test("a turn that changes nothing in the instructions repeats the whole start of the last request, so its cached part is read", async () => {
+  const c = conversation();
+  await c.turn("Hello", []);
+  await c.turn("Thanks", []);
+  const before = c.asOf("Hello");
+  const after = c.asOf("Thanks");
+  expect(before.cacheMessages && after.cacheMessages).toBe(true);
+  expect({ system: after.system, tools: after.tools }).toStrictEqual({ system: before.system, tools: before.tools });
+  expect(after.messages.slice(0, before.messages.length)).toStrictEqual(before.messages);
+});

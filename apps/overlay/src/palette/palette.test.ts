@@ -114,7 +114,7 @@ test("one conversation row, with or without a chat: no Continue, no New conversa
   expect(p.view()).toBe("chat");
   expect([...p.root.querySelectorAll(".turn")].map((t) => t.textContent)).toEqual(["q", "a"]);
   p.handleKey({ key: "k", metaKey: true });
-  expect([...p.root.querySelectorAll(".pl-action-title")].map((t) => t.textContent)).not.toContain("New conversation");
+  expect([...p.root.querySelectorAll("#pl-actions .dd-label")].map((t) => t.textContent)).not.toContain("New conversation");
 });
 
 test("a turn that ran while the palette was away (voice pill, answer card) is in the conversation", () => {
@@ -136,18 +136,19 @@ test("a turn that ran while the palette was away (voice pill, answer card) is in
 test("⌘K opens actions; arrows + Enter run one; Esc closes the panel first", () => {
   const { p, commands } = setup();
   p.handleKey({ key: "k", metaKey: true });
-  const panel = p.root.querySelector<HTMLElement>(".pl-actions")!;
-  expect(panel.hidden).toBe(false);
+  const panel = p.root.querySelector<HTMLElement>(".dd-actions")!;
+  const shown = (): boolean => panel.hasAttribute("data-open");
+  expect(shown()).toBe(true);
   p.handleKey({ key: "Escape" });
-  expect(panel.hidden).toBe(true);
+  expect(shown()).toBe(false);
   expect(commands).toEqual([]);
   p.handleKey({ key: "k", metaKey: true });
-  const titles = [...panel.querySelectorAll(".pl-action-title")].map((t) => t.textContent);
+  const titles = [...panel.querySelectorAll(".dd-label")].map((t) => t.textContent);
   const i = titles.indexOf("Open Settings");
   for (let n = 0; n < i; n++) p.handleKey({ key: "ArrowDown" });
   p.handleKey({ key: "Enter" });
   expect(commands).toEqual(["settings"]);
-  expect(panel.hidden).toBe(true);
+  expect(shown()).toBe(false);
 });
 
 test("shortcuts: ⌘, settings; ⌘. does nothing; an error opens the chat", () => {
@@ -245,7 +246,7 @@ test("combobox a11y: the input points at the highlighted row of the open popup",
   expect(document.getElementById(second.id)).toBe(second);
   p.handleKey({ key: "k", metaKey: true });
   expect(p.input.getAttribute("aria-controls")).toBe("pl-actions");
-  const act = p.root.querySelector<HTMLElement>('.pl-action[aria-selected="true"]')!;
+  const act = p.root.querySelector<HTMLElement>('#pl-actions .dd-option[aria-selected="true"]')!;
   expect(p.input.getAttribute("aria-activedescendant")).toBe(act.id);
   p.handleKey({ key: "Escape" });
   p.requestStarted("hi");
@@ -293,10 +294,10 @@ test("R-PAL: footer and ⌘K actions show keycaps; actions carry icons", () => {
   p.requestStarted("Plan my afternoon");
   p.answer("Here is a plan.");
   p.handleKey({ key: "k", metaKey: true });
-  const acts = [...p.root.querySelectorAll<HTMLElement>(".pl-action")];
+  const acts = [...p.root.querySelectorAll<HTMLElement>("#pl-actions .dd-option")];
   expect(acts.length).toBeGreaterThan(0);
   for (const a of acts) expect(a.querySelector("svg.ds-icon")).not.toBeNull();
-  expect(keysIn(p.root.querySelector('.pl-action[data-id="copy"]'))).toEqual(["⌘", "⇧", "C"]);
+  expect(keysIn(p.root.querySelector("#pl-actions-copy"))).toEqual(["⌘", "⇧", "C"]);
 });
 
 test("R-PAL: palette.css colours are redesign tokens (no legacy --ui-*/--state-*, no hex except the orb's #fff)", () => {
@@ -537,7 +538,7 @@ test("the list of tasks can bring up the small window, and tasks switched off cl
   const { p } = setup({ tasks: { panel: t.panel, showSmallWindow: () => { shown += 1; } } });
   p.openTasks();
   p.handleKey({ key: "k", metaKey: true });
-  p.root.querySelector<HTMLElement>('.pl-action[data-id="window"]')?.click();
+  p.root.querySelector<HTMLElement>("#pl-actions-window")?.click();
   expect(shown).toBe(1);
   t.gone();
   expect(p.view()).toBe("root");
@@ -583,7 +584,7 @@ test("⌘K on a task opens it in its own small window", () => {
   const { p } = setup({ tasks: { panel: tasksPanel(true).panel, showSmallWindow: () => {}, openWindow: (id) => own.push(id) } });
   p.openTasks("a-task");
   p.handleKey({ key: "k", metaKey: true });
-  p.root.querySelector<HTMLElement>('.pl-action[data-id="own-window"]')?.click();
+  p.root.querySelector<HTMLElement>("#pl-actions-own-window")?.click();
   expect(own).toEqual(["1"]);
 });
 

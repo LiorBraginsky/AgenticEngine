@@ -46,6 +46,7 @@ export function wireExternalAgents(o: {
     () => voiceApprovals.waiting,
   );
   claudeCodeBridge.setFallback(projectWorkers.voiceFallback);
+  claudeCodeBridge.setWorking(() => projectWorkers.claudeProjects.active().some((p) => p.state === "working") || (o.engineTools.claudeCode?.reporting ?? false));
   o.engineTools.claudeCode = new ClaudeCodeTool({ projects: projectWorkers.claudeProjects, voice: voiceHub, questionWaiting: () => voiceApprovals.waiting });
   o.engineTools.projects = projectWorkers.projectsTool;
   return {

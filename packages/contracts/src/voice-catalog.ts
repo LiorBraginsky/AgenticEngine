@@ -47,6 +47,7 @@ export interface HfSource {
   repo: string;
   revision?: string;
   include?: readonly string[];
+  required?: readonly string[];
 }
 
 const POKKA_VOICES: readonly BuiltInVoice[] = [
@@ -176,7 +177,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     license: "MIT",
     isDefault: true,
     note: "Default. Hears every language here.",
-    source: { repo: "mlx-community/whisper-large-v3-turbo" },
+    source: { repo: "mlx-community/whisper-large-v3-turbo", required: ["config.json", "weights.*"] },
   },
   {
     id: "holos-uk",
@@ -196,8 +197,11 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     languages: ["en"],
     sizeMb: 345,
     license: "Apache-2.0",
-    isDefault: true,
-    source: { repo: "mlx-community/Kokoro-82M-bf16" },
+    isDefault: false,
+    source: {
+      repo: "mlx-community/Kokoro-82M-bf16",
+      required: ["config.json", "kokoro-v1_0.safetensors", ...KOKORO_VOICES.map((v) => `voices/${v.id}.safetensors`)],
+    },
     voices: KOKORO_VOICES,
     defaultVoice: "af_heart",
   },
@@ -210,7 +214,13 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1900,
     license: "Apache-2.0",
     isDefault: false,
-    source: { repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" },
+    source: {
+      repo: "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+      required: [
+        "config.json", "model.safetensors", "tokenizer_config.json", "vocab.json", "merges.txt",
+        "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors",
+      ],
+    },
     voices: QWEN3_VOICES,
     defaultVoice: "serena",
   },
@@ -222,8 +232,11 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     sizeMb: 1410,
     license: "Apache-2.0",
     isDefault: false,
-    note: "Experimental. One voice for three languages, but its preset voice is English: Lior's Mac test (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
-    source: { repo: "mlx-community/ZONOS3-Mini" },
+    note: "Experimental. One voice for three languages, but its preset voice is English: a listening test on a Mac (2026-12-10) found it poor. Clones AGENTIC_ZONOS_REF_AUDIO if set.",
+    source: {
+      repo: "mlx-community/ZONOS3-Mini",
+      required: ["config.json", "model.safetensors", "tokenizer.json", "voices.json", "codec/config.json", "codec/model.safetensors", "voices/Jett_en-energetic_M_1.embedding.npz"],
+    },
   },
   {
     id: "pokka",
@@ -235,8 +248,8 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
     ],
     sizeMb: 497,
     license: "Apache-2.0",
-    isDefault: false,
-    note: "The same voice in every language, also when languages mix in one sentence.",
+    isDefault: true,
+    note: "Default. The same voice in every language, also when languages mix in one sentence.",
     source: {
       repo: "bgub/pokka",
       include: [
@@ -271,11 +284,18 @@ export const madeFor = (m: VoiceModel, lang: VoiceLanguage): boolean =>
   (m.languages.length === 1 && m.languages[0] === lang) || (m.tunedFor ?? []).includes(lang);
 
 export function recommendedVoice(lang: VoiceLanguage): string {
-  const voices = VOICE_MODELS.filter((m) => m.stage === "tts" && m.languages.includes(lang));
-  const best = voices.find((m) => madeFor(m, lang)) ?? voices.find((m) => m.isDefault);
+  const best = VOICE_MODELS.find((m) => m.stage === "tts" && m.isDefault && m.languages.includes(lang));
   if (best === undefined) throw new Error(`the catalog has no voice for ${lang}`);
   return best.id;
 }
+
+const ONCE_RECOMMENDED: Readonly<Partial<Record<VoiceLanguage, string>>> = {
+  uk: "holos-uk", en: "kokoro-en",
+  de: "qwen3-tts-ru", es: "qwen3-tts-ru", fr: "qwen3-tts-ru", it: "qwen3-tts-ru", ja: "qwen3-tts-ru",
+  ko: "qwen3-tts-ru", pt: "qwen3-tts-ru", ru: "qwen3-tts-ru", zh: "qwen3-tts-ru",
+};
+
+export const onceRecommendedVoice = (lang: VoiceLanguage): string => ONCE_RECOMMENDED[lang] ?? "macos-say";
 
 export interface VoiceHelper {
   id: string;
@@ -293,6 +313,15 @@ export const VOICE_LIBRARIES: Omit<VoiceHelper, "source"> = {
 };
 
 export const VOICE_HELPERS: readonly VoiceHelper[] = [
-  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad" } },
-  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3" } },
+  { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad", required: ["config.json", "model.safetensors"] } },
+  { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3", required: ["config.json", "model.safetensors"] } },
 ];
+
+export const VOICE_PRINTS: Pick<VoiceHelper, "id" | "source"> = {
+  id: "campplus-voxceleb",
+  source: {
+    repo: "Wespeaker/wespeaker-voxceleb-campplus",
+    revision: "acf623ad8ca746e50baa432255cf8fc57c669c45",
+    include: ["voxceleb_CAM++.onnx"],
+  },
+};

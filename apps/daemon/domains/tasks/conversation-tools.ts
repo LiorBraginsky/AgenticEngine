@@ -110,7 +110,7 @@ const STATE_WORDS: Record<TaskStatus, string> = {
   stopped: "stopped",
 };
 
-const FAILURE_WORDS: Record<TaskFailure, string> = {
+export const FAILURE_WORDS: Record<TaskFailure, string> = {
   key: "the AI connection did not accept its key or sign-in",
   credit: "the AI account needs credit",
   model: "the AI model could not do this",
@@ -154,6 +154,10 @@ export class ConversationTools implements EngineToolPort {
 
   returnsOwnWords(name: string): boolean {
     return this.handles(name) && name !== READ && name !== FIND;
+  }
+
+  onlyReads(name: string): boolean {
+    return name === READ || name === FIND;
   }
 
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
@@ -209,9 +213,12 @@ export class ConversationTools implements EngineToolPort {
     if (matches.length > 1) return this.several(matches);
     const [task] = matches;
     if (task === undefined) return this.unknown();
-    if (this.deps.store.step(task.id, 1)?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
-    const needsCard = this.deps.mode() === "bypass" && afterOutsideText(turn);
-    if (needsCard && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
+    const first = this.deps.store.step(task.id, 1);
+    if (first?.answer === "deny") return fail("The user did not allow this task. If they want it now, start a new one.");
+    const outside = afterOutsideText(turn);
+    if (outside && (task.status === "stopped" || task.status === "failed")) return fail("Only the user can continue this task now, with Continue in the Tasks window.");
+    if (outside && first?.status !== "done") return fail("This task waits for the user's answer on its card, and the card shows its whole text. Nothing can be added to it now.");
+    const needsCard = this.deps.mode() === "bypass" && outside;
     this.deps.runner.message(task.id, { text: asked.data.text, urls: addressesIn(turn.said ?? "") }, needsCard);
     return reply({ ok: true, task: shortId(task), ...(needsCard ? { note: "The message waits for the user's answer on a card." } : {}) }, "Wrote to a task");
   }

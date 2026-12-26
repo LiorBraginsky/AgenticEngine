@@ -207,6 +207,8 @@ export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
 export interface LocalModelsQuery { endpoint: string }
 
+export type RemoteModelsQuery = { endpoint: string } | { provider: string };
+
 export interface RemoteModelEntry {
   id: string;
   name: string;

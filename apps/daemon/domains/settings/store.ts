@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists, readText, writeFileAtomic } from "@agentic/kernel";
-import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, parseSettingsFile, type EngineSettings } from "./schema.js";
+import { nothingRead, readSections, sameDamage, type SettingsRead, unreadWith } from "./damaged-file.js";
+import { defaultSettings, listAllowedModel, neverRemembers, parseSettings, type EngineSettings } from "./schema.js";
 
 export const SETTINGS_FILENAME = "settings.json";
 
@@ -17,12 +18,19 @@ function revisionOf(s: EngineSettings): string {
   return createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 16);
 }
 
-const unreadable = (): EngineSettings => ({ ...defaultSettings(), tasks: { mode: "manual" } });
+interface Loaded {
+  settings: EngineSettings;
+  error: string | null;
+  damaged?: { text: string; dropped: string[]; models: unknown };
+}
 
 export class SettingsStore {
   private readonly path: string;
   private current: EngineSettings;
   private rev: string;
+  private damaged: Loaded["damaged"];
+  private unread: boolean;
+  private unreadModels: unknown;
   private readonly listeners = new Set<SettingsListener>();
   readonly loadError: string | null;
 
@@ -32,21 +40,27 @@ export class SettingsStore {
     this.current = loaded.settings;
     this.rev = revisionOf(this.current);
     this.loadError = loaded.error;
-    if (loaded.error) console.error(`[settings] ${loaded.error}; using defaults until settings are saved`);
+    this.damaged = loaded.damaged;
+    this.unreadModels = loaded.damaged?.models ?? null;
+    this.unread = loaded.damaged?.dropped.includes("models") === true;
+    if (loaded.error) console.error(`[settings] ${loaded.error}; what could be read is kept, the rest is at its default`);
   }
 
-  private static read(path: string): { settings: EngineSettings; error: string | null } {
+  private static read(path: string): Loaded {
     if (!pathExists(path)) return { settings: defaultSettings(), error: null };
+    const text = readText(path);
+    const damaged = ({ settings, dropped }: SettingsRead, error: string, models: unknown): Loaded => ({ settings, error, damaged: { text, dropped, models } });
     let json: unknown;
     try {
-      json = JSON.parse(readText(path));
+      json = JSON.parse(text);
     } catch {
-      return { settings: unreadable(), error: `${SETTINGS_FILENAME} is not valid JSON` };
+      return damaged(nothingRead([]), `${SETTINGS_FILENAME} is not valid JSON`, null);
     }
-    const r = parseSettingsFile(json);
-    if (!r.ok) return { settings: unreadable(), error: `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}` };
-    if (r.value.memory.facts === null && neverRemembers(json)) r.value.memory.facts = "off";
-    return { settings: listAllowedModel(r.value), error: null };
+    const r = readSections(json);
+    if (r.settings.memory.facts === null && neverRemembers(json)) r.settings.memory.facts = "off";
+    const read = { ...r, settings: listAllowedModel(r.settings) };
+    if (r.issues.length === 0) return { settings: read.settings, error: null };
+    return damaged(read, `${SETTINGS_FILENAME} is invalid: ${r.issues.join("; ")}`, (json as { models?: unknown } | null)?.models ?? null);
   }
 
   get(): EngineSettings {
@@ -64,14 +78,20 @@ export class SettingsStore {
     }
     const r = parseSettings(input);
     if (!r.ok) return r;
+    const unread = this.unread && r.value.models.brain === null;
     const was = this.current.memory;
     const starts = r.value.memory.summaries === "on" && (was.summaries !== "on" || was.since === null);
     r.value.memory.since = starts ? this.now() : was.since;
     try {
-      writeFileAtomic(this.path, `${JSON.stringify(r.value, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
+      this.keepDamagedCopy();
+      const unreadModels = unread ? unreadWith(this.unreadModels, r.value.models.memory, this.current.models.memory !== null) : null;
+      const file = unread ? { ...r.value, models: unreadModels } : r.value;
+      writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600, temp: "fixed" });
+      this.unreadModels = unreadModels;
     } catch (err: unknown) {
       return { ok: false, issues: [`could not write ${SETTINGS_FILENAME}: ${err instanceof Error ? err.message : String(err)}`] };
     }
+    this.unread = unread;
     const prev = this.current;
     this.current = r.value;
     this.rev = revisionOf(r.value);
@@ -83,6 +103,19 @@ export class SettingsStore {
       }
     }
     return { ok: true, settings: this.get() };
+  }
+
+  modelsUnread(): boolean {
+    return this.unread;
+  }
+
+  private keepDamagedCopy(): void {
+    if (this.damaged === undefined) return;
+    const { text, dropped, models } = this.damaged;
+    const copy = `${this.path}.bad`;
+    const onlyModelsStillWait = dropped.length === 1 && dropped[0] === "models" && pathExists(copy) && sameDamage(readText(copy), models, this.current.models.memory !== null);
+    if (!onlyModelsStillWait) writeFileAtomic(copy, text, { mode: 0o600, temp: "fixed" });
+    this.damaged = undefined;
   }
 
   subscribe(listener: SettingsListener): () => void {

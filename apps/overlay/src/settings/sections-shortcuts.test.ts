@@ -104,7 +104,7 @@ test("the section holds the two shortcuts and nothing else: no pick that would m
   for (const usage of ["voice", "keyboard", "both"] as const) {
     const m = mount({ ...sampleView().settings, usage });
     expect([...m.host.querySelectorAll("[data-hotkey]")].map((b) => b.getAttribute("data-hotkey"))).toEqual(["palette", "voice"]);
-    expect(m.host.querySelector("select")).toBeNull();
+    expect(m.host.querySelector("select, .dd")).toBeNull();
   }
 });
 

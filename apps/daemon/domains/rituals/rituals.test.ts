@@ -1,6 +1,10 @@
 import { test, expect, describe, afterEach, spyOn } from "bun:test";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
-import type { ProactiveOffer, ProactivityPort } from "../proactivity/index.js";
+import { Proactivity, type ProactiveOffer, type ProactivityPort } from "../proactivity/index.js";
+import { defaultSettings } from "../settings/index.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { EngineToolTurn } from "../providers/index.js";
 import { LIMITS, RUN_ACTIVE_MS, SqliteRitualStore } from "./store.js";
 import { GRACE_MS, RitualScheduler, occurrencesBetween } from "./scheduler.js";
@@ -158,6 +162,177 @@ describe("scheduler", () => {
     expect(rec.offers).toEqual([
       { trigger: { kind: "reminder", id: c.value.id, label: "send the invoice" }, text: "send the invoice", action: { kind: "open_commitments" } },
     ]);
+  });
+
+  async function reminderAcrossRestarts(run: (start: () => Promise<{ outbox: Proactivity; sched: RitualScheduler; store: SqliteRitualStore; texts: () => string[] }>) => Promise<void>): Promise<void> {
+    const dataDir = mkdtempSync(join(tmpdir(), "reminders-"));
+    let store: SqliteRitualStore | undefined;
+    try {
+      const first = (store = new SqliteRitualStore({ dataDir }));
+      first.addCommitment({ text: "call mum", dueAt: 1000, runId: null, prepare: false }, 1);
+      await run(async () => {
+        store?.close();
+        const reopened = (store = new SqliteRitualStore({ dataDir }));
+        const outbox = new Proactivity({
+          settings: { get: defaultSettings, save: () => ({ ok: true, settings: defaultSettings() }) },
+          signals: { read: () => Promise.reject(new Error("not asked")) },
+          voice: { canSpeakFirst: false, announce: () => ({ spoken: false }) },
+        });
+        const sched = new RitualScheduler({ store: reopened, proactivity: () => outbox.port, now: () => 2000 });
+        await sched.tick();
+        return { outbox, sched, store: reopened, texts: () => outbox.list(null, 0).items.map((i) => i.text) };
+      });
+    } finally {
+      store?.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+
+  test("a reminder that was not shown before Engine stopped is offered again, and only once per run", async () => {
+    await reminderAcrossRestarts(async (start) => {
+      for (let run = 0; run < 3; run++) {
+        const { sched, texts } = await start();
+        await sched.tick();
+        expect(texts()).toEqual(["call mum"]);
+      }
+    });
+  });
+
+  for (const event of ["shown", "dismissed", "opened"] as const) {
+    test(`a reminder that was ${event} does not come back after a restart`, async () => {
+      await reminderAcrossRestarts(async (start) => {
+        const { outbox } = await start();
+        expect(outbox.event(outbox.list(null, 0).items[0]!.id, event)).toEqual({ ok: true });
+        for (let run = 0; run < 2; run++) expect((await start()).texts()).toEqual([]);
+      });
+    });
+  }
+
+  function reminders(count: number) {
+    const store = memStore();
+    for (let i = 0; i < count; i++) store.addCommitment({ text: `r${i}`, dueAt: 1000 + i, runId: null, prepare: false }, 1);
+    let now = Date.now();
+    const outbox = new Proactivity({
+      settings: { get: defaultSettings, save: () => ({ ok: true, settings: defaultSettings() }) },
+      signals: { read: () => Promise.reject(new Error("not asked")) },
+      voice: { canSpeakFirst: false, announce: () => ({ spoken: false }) },
+      now: () => now,
+    });
+    const sched = new RitualScheduler({ store, proactivity: () => outbox.port, now: () => now });
+    const cards = () => outbox.list(null, 0).items;
+    return { store, outbox, sched, cards, later: (ms: number) => { now += ms; } };
+  }
+
+  for (const [what, change] of [
+    ["done", (s: SqliteRitualStore, id: string) => s.updateCommitment(id, { status: "done" }, 1)],
+    ["deleted", (s: SqliteRitualStore, id: string) => s.deleteCommitment(id)],
+    ["moved to a later time", (s: SqliteRitualStore, id: string) => s.updateCommitment(id, { dueAt: Date.now() + 60 * 60_000 }, 1)],
+  ] as const) {
+    test(`the waiting card of a reminder that was ${what} goes away`, async () => {
+      const t = reminders(2);
+      await t.sched.tick();
+      change(t.store, t.store.openCommitments(1)[0]!.id);
+      await t.sched.tick();
+      expect(t.cards().map((c) => c.text)).toEqual(["r1"]);
+    });
+  }
+
+  for (const [what, change] of [
+    ["started", (s: SqliteRitualStore, runId: string) => s.startRun(runId, "thread", Date.now())],
+    ["skipped", (s: SqliteRitualStore, runId: string) => s.setRunStatus(runId, "skipped")],
+    ["deleted", (s: SqliteRitualStore, runId: string) => s.deleteRitual(s.getRun(runId)!.ritualId)],
+  ] as const) {
+    test(`the waiting card of a ritual that was ${what} goes away`, async () => {
+      const t = reminders(0);
+      const due = new Date(Date.now() + 60_000);
+      const time = `${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}`;
+      t.store.createRitual({ name: "Close", purpose: "", times: [time] }, 1);
+      await t.sched.tick();
+      t.later(60_000);
+      await t.sched.tick();
+      expect(t.cards().map((c) => c.text)).toEqual(["Close"]);
+      change(t.store, t.store.listRuns(["due"], 1)[0]!.id);
+      expect(t.cards()).toEqual([]);
+    });
+  }
+
+  test("a reminder that was seen, moved away and moved back is offered again", async () => {
+    const t = reminders(1);
+    const { id } = t.store.openCommitments(1)[0]!;
+    await t.sched.tick();
+    t.outbox.event(t.cards()[0]!.id, "dismissed");
+    t.store.updateCommitment(id, { dueAt: Date.now() + 60 * 60_000 }, 1);
+    await t.sched.tick();
+    t.store.updateCommitment(id, { dueAt: 1000 }, 1);
+    await t.sched.tick();
+    expect(t.cards().map((c) => c.text)).toEqual(["r0"]);
+  });
+
+  test("more due reminders than the outbox holds: each is shown once, none is lost", async () => {
+    const t = reminders(25);
+    const shown: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      await t.sched.tick();
+      const card = t.cards()[0];
+      if (card === undefined) break;
+      shown.push(card.text);
+      expect(t.outbox.event(card.id, "dismissed")).toEqual({ ok: true });
+    }
+    expect(shown).toEqual(Array.from({ length: 25 }, (_, i) => `r${i}`));
+  });
+
+  test("a reminder pushed out by other cards is offered again; when it was on screen already, it is not", async () => {
+    for (const onScreen of [false, true]) {
+      const t = reminders(1);
+      await t.sched.tick();
+      const [first] = t.cards();
+      for (let i = 0; i < 20; i++) await t.outbox.port.offer({ trigger: { kind: "handoff", id: `h${i}`, label: "h" }, text: "news" });
+      expect(t.cards().some((c) => c.text === "r0")).toBe(false);
+      if (onScreen) t.outbox.event(first!.id, "shown");
+      await t.sched.tick();
+      expect(t.cards().some((c) => c.text === "r0")).toBe(!onScreen);
+      if (!onScreen) t.outbox.event(first!.id, "shown");
+      expect(t.cards().some((c) => c.text === "r0")).toBe(false);
+    }
+  });
+
+  test("a card already answered makes room before a waiting reminder does", async () => {
+    const t = reminders(1);
+    await t.sched.tick();
+    const news = (i: number) => t.outbox.port.offer({ trigger: { kind: "handoff", id: `h${i}`, label: "h" }, text: "news" });
+    for (let i = 0; i < 19; i++) await news(i);
+    t.outbox.event(t.cards().at(-1)!.id, "dismissed");
+    await news(19);
+    expect(t.cards()[0]?.text).toBe("r0");
+  });
+
+  test("a reminder nobody saw for twelve hours is offered again while Engine runs", async () => {
+    const t = reminders(1);
+    await t.sched.tick();
+    const [first] = t.cards();
+    t.later(12 * 60 * 60_000 + 1);
+    expect(t.cards()).toEqual([]);
+    await t.sched.tick();
+    expect(t.cards().map((c) => [c.text, c.id === first!.id])).toEqual([["r0", false]]);
+  });
+
+  test("seeing an old card does not use up the reminder for a new due time", async () => {
+    await reminderAcrossRestarts(async (start) => {
+      const { outbox, store, sched, texts } = await start();
+      const [c] = store.openCommitments(1);
+      const [card] = outbox.list(null, 0).items;
+      store.updateCommitment(c!.id, { dueAt: 1500 }, 1200);
+      outbox.event(card!.id, "dismissed");
+      await sched.tick();
+      expect(texts()).toEqual(["call mum"]);
+    });
+  });
+
+  test("a reminder nobody can show is not kept for later", async () => {
+    const s = memStore();
+    s.addCommitment({ text: "call mum", dueAt: 1000, runId: null, prepare: false }, 1);
+    await new RitualScheduler({ store: s, proactivity: () => ({ offer: () => Promise.resolve({ delivered: "dropped", reason: "no_proactivity" }) }), now: () => 2000 }).tick();
+    expect(s.dueUnreminded(2000)).toEqual([]);
   });
 
   test("a failing offer never breaks the tick", async () => {
@@ -370,15 +545,38 @@ describe("prep recovery and edge cases", () => {
 
 describe("prep", () => {
   const setup = (permission: PrepPermission = "armed") => {
+    let now = permission;
+    const allow = (): void => { now = "armed"; };
     const s = memStore();
     const rec = recorder();
     const model = textModel("Hi Dana, about Friday: [time] works for me.");
-    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => permission, proactivity: () => rec.port, now: () => 50 });
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => now, proactivity: () => rec.port, now: () => 50 });
     const r = s.createRitual({ name: "Close", purpose: "close the day", times: ["21:00"] }, 1);
     if (!r.ok) throw new Error("setup");
     const run = s.insertRun(r.value.id, 10, "due")!;
-    return { s, rec, model, worker, run, ritualId: r.value.id };
+    return { s, rec, model, worker, run, allow, ritualId: r.value.id };
   };
+
+  test.each(["once", "never"] as const)("with '%s' nothing goes to the model, nothing stays waiting for a draft, and allowing it later sends no old promise", async (permission) => {
+    const { s, model, worker, run, allow } = setup(permission);
+    s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+    expect(s.openCommitments(10)[0]!.prepStatus).toBe("none");
+    allow();
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+  });
+
+  test("when preparing is turned off half way, the drafts that are ready are still announced", async () => {
+    const { s, rec, model, run, ritualId } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    await new PrepWorker({ store: s, model: () => model.client, permission: () => (model.requests.length === 0 ? "armed" : "never"), proactivity: () => rec.port }).kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["none", "ready"]);
+    expect(rec.offers).toEqual([
+      { trigger: { kind: "handoff", id: run.id, label: "Close", muteKey: ritualId }, text: "1 draft is ready.", action: { kind: "open_commitments" } },
+    ]);
+  });
 
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {
     const { s, rec, model, worker, run, ritualId } = setup();

@@ -3,7 +3,13 @@ import { background } from "../lifecycle/background.js";
 
 export const POLL_MS = 10_000;
 export const MAX_WAIT_MS = 15 * 60_000;
-const MAX_QUEUE = 10;
+export const LASTING_MS = 12 * 60 * 60_000;
+const MAX_QUEUE = 20;
+
+function waitsUntil(item: OutboxItem, now: number): number {
+  const lasting = item.trigger.kind === "reminder" || item.trigger.kind === "ritual";
+  return lasting ? Date.parse(item.createdAt) + LASTING_MS : now + MAX_WAIT_MS;
+}
 
 export interface CardStage {
   turnRunning: boolean;
@@ -32,8 +38,8 @@ export interface PollerDeps {
 export class ProactivePoller {
   private epoch: string | null = null;
   private after = 0;
-  private queue: { item: OutboxItem; at: number }[] = [];
-  private readonly firstSeen = new Map<string, number>();
+  private queue: { item: OutboxItem; until: number }[] = [];
+  private readonly waits = new Map<string, number>();
   private timer: unknown = null;
   private running = false;
   private inFlight = false;
@@ -63,20 +69,23 @@ export class ProactivePoller {
     if (this.inFlight) return;
     this.inFlight = true;
     try {
-      const r = await fetchOutbox(this.deps.api, { epoch: this.epoch, after: this.after });
+      const after = Math.min(this.after, ...this.queue.map((q) => q.item.seq - 1));
+      const r = await fetchOutbox(this.deps.api, { epoch: this.epoch, after });
       if (r !== null) {
         if (r.epoch !== this.epoch) {
           this.epoch = r.epoch;
           this.after = 0;
           this.queue = [];
-          this.firstSeen.clear();
+          this.waits.clear();
         }
+        const kept = new Set(r.items.map((i) => i.id));
+        this.queue = this.queue.filter((q) => q.item.seq <= after || kept.has(q.item.id));
         for (const item of r.items) {
           if (item.seq <= this.after) continue;
           this.after = item.seq;
-          const at = this.now();
-          this.firstSeen.set(item.id, at);
-          this.queue.push({ item, at });
+          const until = waitsUntil(item, this.now());
+          this.waits.set(item.id, until);
+          if (!(item.trigger.kind === "task" && item.state === "spoken")) this.queue.push({ item, until });
           this.deps.arrived?.(item);
         }
         this.queue = this.queue.slice(-MAX_QUEUE);
@@ -89,16 +98,16 @@ export class ProactivePoller {
   }
 
   requeue(item: OutboxItem): void {
-    const at = this.firstSeen.get(item.id);
-    if (at === undefined || this.queue.some((q) => q.item.id === item.id)) return;
-    this.queue.unshift({ item, at });
+    const until = this.waits.get(item.id);
+    if (until === undefined || this.queue.some((q) => q.item.id === item.id)) return;
+    this.queue.unshift({ item, until });
     this.queue = this.queue.slice(0, MAX_QUEUE);
   }
 
   drain(): void {
     const now = this.now();
-    this.queue = this.queue.filter((q) => now - q.at <= MAX_WAIT_MS && this.deps.seen?.(q.item) !== true);
-    for (const [id, at] of this.firstSeen) if (now - at > MAX_WAIT_MS) this.firstSeen.delete(id);
+    this.queue = this.queue.filter((q) => now <= q.until && this.deps.seen?.(q.item) !== true);
+    for (const [id, until] of this.waits) if (now > until) this.waits.delete(id);
     if (this.queue.length === 0 || !this.deps.canShow()) return;
     const next = this.queue.shift();
     if (next) this.deps.show(next.item);

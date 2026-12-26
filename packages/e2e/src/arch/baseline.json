@@ -127,6 +127,7 @@
       "test-setup/fixtures/fake-claude.ts",
       "test-setup/keychain-guard.ts"
     ],
+    "ffi": [],
     "network": [
       "packages/e2e/src/safety-net/refusing-proxy.ts"
     ],
@@ -156,7 +157,7 @@
       "README.md": 48,
       "RUNNING.md": 62,
       "SECURITY.md": 25,
-      "docs/how-it-works.md": 45,
+      "docs/how-it-works.md": 30,
       "orchestration/docs/adr/0002-ui-as-tool-calls.md": 87,
       "orchestration/docs/adr/0012-conversation-and-memory-model.md": 72,
       "orchestration/docs/adr/0013-daemon-memory-write-http-surface-caller-auth.md": 51,
@@ -180,9 +181,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 782,
+    "rootTsconfig": 841,
     "overlayTsconfig": 265,
-    "tests": 529
+    "tests": 555
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",
@@ -273,7 +274,6 @@
     "apps/daemon/src/features.ts claude",
     "apps/overlay/src/connectors/connectors-api.ts claude",
     "apps/overlay/src/connectors/panel.ts claude",
-    "apps/overlay/src/gallery.ts kokoro",
     "apps/overlay/src/main.ts claude",
     "apps/overlay/src/palette/commands.ts claude",
     "apps/overlay/src/palette/palette.ts claude",

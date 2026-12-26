@@ -5,6 +5,7 @@ import { chromium, errors, type Browser, type BrowserContext, type Page, type We
 import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { tauriShim } from "./tauri-shim.js";
+import { freePort } from "./free-port.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
@@ -62,7 +63,7 @@ let browser: Promise<Browser> | undefined;
 export function getBrowser(): Promise<Browser> {
   const opts = chromiumLaunchOptions();
   const headless = process.env.E2E_HEADED !== "1";
-  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required"] }).catch((e: unknown) => {
+  browser ??= chromium.launch({ ...opts, headless, timeout: 60_000, args: ["--autoplay-policy=no-user-gesture-required", `--host-resolver-rules=MAP ${OVERLAY_DAEMON} ~NOTFOUND`] }).catch((e: unknown) => {
     browser = undefined;
     const which = opts.executablePath ?? `channel ${opts.channel}`;
     throw new Error(`could not start Chromium (${which}). ${launchHint(e)} ${String(e)}`);
@@ -189,12 +190,10 @@ export class Engine {
     await ctx.exposeBinding("__e2eEmit", async (_src, e: { from: string; cmd: string; args: { event: string; payload: unknown; target?: { label?: string } } }) => {
       this.calls.push({ from: e.from, cmd: e.cmd, args: e.args as unknown as Record<string, unknown> });
       const only = e.cmd === "plugin:event|emit_to" ? e.args.target?.label : undefined;
-      for (const page of this.pages.values()) {
-        if (page.isClosed()) continue;
-        await page.evaluate(([ev, p, to]) => {
+      await Promise.all([...this.pages.values()].filter((page) => !page.isClosed()).map((page) =>
+        page.evaluate(([ev, p, to]) => {
           (globalThis as unknown as { __e2eDeliver(e: unknown, p: unknown, only?: string): void }).__e2eDeliver(ev, p, to);
-        }, [e.args.event, e.args.payload, only] as const).catch(() => {});
-      }
+        }, [e.args.event, e.args.payload, only] as const).catch(() => {})));
     });
     await ctx.route((u) => u.origin === PAGE_ORIGIN, async (route) => {
       const path = normalize(decodeURIComponent(new URL(route.request().url()).pathname)).replace(/^\/+/, "");
@@ -266,6 +265,7 @@ export class Engine {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    await this.context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
     await this.context.close().catch(() => {});
     const quit = await killAndWait(this.proc);
     rmSync(this.scratch, { recursive: true, force: true });
@@ -299,14 +299,6 @@ async function killAndWait(proc: Bun.Subprocess): Promise<string> {
     return `did not quit within ${STOP_GRACE_MS} ms of SIGTERM and was killed`;
   }
   return proc.exitCode === null || proc.exitCode === 0 ? "clean" : `could not stop cleanly and exited with code ${proc.exitCode}`;
-}
-
-async function freePort(): Promise<number> {
-  const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const p = s.port;
-  await s.stop(true);
-  if (p === undefined) throw new Error("no free port");
-  return p;
 }
 
 async function drain(stream: ReadableStream<Uint8Array>, onText: (s: string) => void): Promise<void> {

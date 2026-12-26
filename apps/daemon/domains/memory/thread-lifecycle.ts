@@ -21,11 +21,26 @@ function errorClass(err: unknown): string {
 const TOOLS_UNKNOWN_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
 const TAIL_MIN = 50;
 const TAIL_STEP = 20;
+const TAIL_CHARS_MAX = 24_000;
+const TAIL_CHARS_STEP = 8_000;
+const LATEST_KEPT = 10;
 
 const WHEN_IDLE_TIMEOUT_MS_DEFAULT = 5000;
 
 function tailLength(messages: number): number {
   return messages <= TAIL_MIN ? TAIL_MIN : TAIL_MIN + ((messages - TAIL_MIN) % TAIL_STEP);
+}
+
+function tooOld(messages: readonly SessionMessage[]): number {
+  const over = messages.reduce((sum, m) => sum + m.content.length, 0) - TAIL_CHARS_MAX;
+  if (over <= 0) return 0;
+  const drop = Math.ceil(over / TAIL_CHARS_STEP) * TAIL_CHARS_STEP;
+  const most = Math.floor(Math.max(0, messages.length - LATEST_KEPT) / LATEST_KEPT) * LATEST_KEPT;
+  let dropped = 0;
+  let count = 0;
+  while (count < most && (dropped < drop || messages[count]!.role === "assistant")) dropped += messages[count++]!.content.length;
+  while (count > 0 && messages[count]!.role === "assistant") count--;
+  return count;
 }
 
 export class ThreadLifecycle {
@@ -50,13 +65,13 @@ export class ThreadLifecycle {
   async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
     if (!inbound.thread_id) {
       const current = currentConversationId(this.store);
-      if (current) return this.continueThread(current);
+      if (current) return this.continueThread(current, inbound.text);
     }
     const requested = inbound.thread_id;
     const requestedMeta = requested ? this.store.readThreadMeta(requested) : null;
     const requestedForgotten = requestedMeta?.status === "forgotten";
     if (requested && requestedMeta && !requestedForgotten) {
-      return this.continueThread(requested);
+      return this.continueThread(requested, inbound.text);
     }
     const adoptId = requested && isUuidShaped(requested) && !requestedForgotten ? requested : undefined;
     const newThreadId = this.store.createThread(undefined, adoptId);
@@ -78,14 +93,14 @@ export class ThreadLifecycle {
       }
     }
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, newThreadId)
+      ? await this.memoryProvider.retrieve(this.store, newThreadId, inbound.text)
       : { messages: [], injectedFactIds: [] };
     return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds };
   }
 
-  private async continueThread(threadId: string): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  private async continueThread(threadId: string, said: string | undefined): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, threadId)
+      ? await this.memoryProvider.retrieve(this.store, threadId, said)
       : { messages: [], injectedFactIds: [] };
     const tail = this.readTail(threadId);
     return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
@@ -153,11 +168,12 @@ export class ThreadLifecycle {
     const fromOutside = saidFromOutsideText(this.store, replyIds);
     const recordsGone = (i: number): boolean =>
       entries[i]!.createdAt < Date.now() - TOOLS_UNKNOWN_AFTER_MS || entries[i - 1]?.message.content === REDACTION_MARKER;
-    return withReplyActions(entries, logged, audited, saved).map((m, i) => {
+    const messages = withReplyActions(entries, logged, audited, saved).map((m, i): SessionMessage => {
       const { id } = entries[i]!;
       const unknown = m.role === "assistant" && !logged?.has(id) && (fromOutside.has(id) || withTools.has(id) || recordsGone(i));
       return unknown ? { ...m, usedUnknownTools: true } : m;
     });
+    return messages.slice(tooOld(messages));
   }
 
   recalledFacts(messageId: string): readonly string[] | undefined {

@@ -10,6 +10,7 @@ import * as debugLog from "./debug-log.js";
 import * as distillerRegistration from "./distiller-registration.js";
 import * as embeddingDrain from "./embedding/embedding-drain.js";
 import * as embeddingProviderSelector from "./embedding/embedding-provider-selector.js";
+import * as factDates from "./fact-dates.js";
 import * as engineSays from "./engine-says.js";
 import * as spokenReplies from "./spoken-replies.js";
 import * as fixtureEmbeddingProvider from "./embedding/fixture-embedding-provider.js";
@@ -70,6 +71,7 @@ describe("memory door", () => {
       "memoryRoutes",
       "normalizeFactText",
       "registerDistiller",
+      "savedMark",
     ]);
   });
 
@@ -83,6 +85,7 @@ describe("memory door", () => {
       distillerRegistration,
       embeddingDrain,
       embeddingProviderSelector,
+      factDates,
       engineSays,
       spokenReplies,
       fixtureEmbeddingProvider,

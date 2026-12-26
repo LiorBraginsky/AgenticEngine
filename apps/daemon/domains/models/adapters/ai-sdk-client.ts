@@ -1,4 +1,5 @@
-import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type SystemModelMessage, type ToolSet } from "ai";
+import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { cachedRequest } from "./cached-request.js";
 import { findStallError } from "./stall-watch.js";
 import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
 import type {
@@ -23,6 +24,7 @@ export interface AiSdkVendor {
   model(): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
   providerOptions?: ProviderOptions;
   cacheOptions?: ProviderOptions;
+  systemInMessages?: boolean;
   classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
   onKeyRefused?: () => void;
   maxRetries?: number;
@@ -102,19 +104,6 @@ function toAiMessages(messages: ModelMessage[], replay: boolean): AiMessage[] {
   });
 }
 
-function cachedSystem(req: ModelRequest, cache: ProviderOptions): SystemModelMessage[] {
-  const fixed = req.system.slice(0, req.fixedSystemChars);
-  const changing = req.system.slice(fixed.length);
-  return [
-    { role: "system", content: fixed, providerOptions: cache as never },
-    ...(changing === "" ? [] : [{ role: "system" as const, content: changing }]),
-  ];
-}
-
-function withCachedEnd(messages: AiMessage[], cache: ProviderOptions): AiMessage[] {
-  return messages.map((m, i) => (i === messages.length - 1 ? { ...m, providerOptions: cache as never } : m));
-}
-
 function toAiTools(tools: ModelToolDef[]): ToolSet {
   const set: ToolSet = {};
   for (const t of tools) {
@@ -176,8 +165,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       try {
         const result = streamText({
           model: built.model,
-          instructions: req.cacheSystem && cache ? cachedSystem(req, cache) : req.system,
-          messages: req.cacheMessages && cache ? withCachedEnd(messages, cache) : messages,
+          ...(cache ? cachedRequest(req, messages, cache, vendor.systemInMessages === true) : { instructions: req.system, messages }),
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           ...(search?.tools ? { tools: search.tools } : {}),

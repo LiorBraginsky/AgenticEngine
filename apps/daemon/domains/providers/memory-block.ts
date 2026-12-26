@@ -1,9 +1,11 @@
+import { savedMark } from "../memory/index.js";
 import type { SessionMessage } from "./provider.js";
 import { MEMORY_SECTION_HEADING, REMEMBERED_LABEL } from "./system-prompt.js";
 
 const MEMORY_SECTION_NOTE =
   "(Private notes, for you only: saved in past conversations or earlier in this one. Use them naturally in your reply; " +
   "never quote this list, its numbers or its heading in the text of your reply. " +
+  "[saved YYYY-MM] after a note is the month it was saved: a day such as \"tomorrow\" or \"next week\" in it counts from then, not from today. " +
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
@@ -47,7 +49,7 @@ export function splitRemembered(
   return {
     facts: messages.slice(0, n).map((m, i) => {
       const fact = m.content.slice(REMEMBERED_LABEL.length);
-      return numbered ? stripOrdinal(fact, i + 1) : fact;
+      return `${numbered ? stripOrdinal(fact, i + 1) : fact}${m.saved !== undefined ? savedMark(m.saved) : ""}`;
     }),
     conversation: messages.slice(n),
   };

@@ -1,5 +1,5 @@
 import { background } from "../lifecycle/background.js";
-import { button, el, freeText, icon } from "../ui/ds.js";
+import { button, el, freeText, iconButton } from "../ui/index.js";
 import type { TasksApi } from "./api.js";
 import type { FoldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
@@ -32,9 +32,7 @@ export function createTaskWindow({ root, taskId, openInPalette, close, ...deps }
   let shown: () => void = () => {};
   const ready = new Promise<void>((resolve) => { shown = resolve; });
   const title = freeText(el("h1", "tk-heading", ["Task"]));
-  const x = el("button", "tk-close", [icon("x", 12)]);
-  x.type = "button";
-  x.setAttribute("aria-label", "Close");
+  const x = iconButton("x", "Close", { size: "small", className: "tk-close", onClick: leave });
   const field = freeText(el("input", "tk-field"));
   field.type = "text";
   field.placeholder = "Add something to this task…";
@@ -52,7 +50,6 @@ export function createTaskWindow({ root, taskId, openInPalette, close, ...deps }
     panel.pause();
     close();
   }
-  x.addEventListener("click", leave);
   field.addEventListener("keydown", (e) => {
     if (e.isComposing || e.key !== "Enter") return;
     e.preventDefault();

@@ -39,18 +39,8 @@ html, body {
   color: var(--ds-warn);
   font: 600 var(--ds-text-caption)/1.5 var(--ds-font);
 }
-.tk-close, .tk-back {
-  display: inline-flex;
-  align-items: center;
-  border: 0;
-  border-radius: var(--ds-radius-ctl);
-  background: transparent;
-  color: var(--ds-text-2);
-  cursor: default;
-}
-.tk-close { justify-content: center; width: var(--ds-ctl-h-small); height: var(--ds-ctl-h-small); margin: 0 -5px 0 auto; padding: 0; }
-.tk-back { gap: 2px; height: var(--ds-ctl-h-small); margin-left: -4px; padding: 0 6px 0 2px; color: var(--ds-accent); font: 400 var(--ds-text-body)/1 var(--ds-font); }
-.tk-close:hover, .tk-back:hover { background: var(--ds-sel); }
+.tk-close { margin: 0 -5px 0 auto; }
+.tk-back { margin-left: -4px; }
 
 .tk-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; }
 .tk-foot { display: flex; justify-content: space-between; margin: var(--ds-space-3) 16px 0; padding-top: var(--ds-space-3); border-top: 0.5px solid var(--ds-line); }

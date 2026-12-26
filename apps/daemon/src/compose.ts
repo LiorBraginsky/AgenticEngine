@@ -1,7 +1,7 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, registerDistiller, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
@@ -72,8 +72,10 @@ export function startDaemon(
   const store = new MemoryStore({ dataDir });
   const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
-  const gate = new WriteGate(store, scanner);
   const embedding = embeddingProvider ?? buildEmbeddingProvider({ dataDir });
+  const pages = ConversationPages.open(store.rawDb(), () => store.purgeErasedText());
+  const pageForgetter = pages === null ? undefined : new PageForgetter({ pages, store, embedding, setting: () => summariesSetting() });
+  const gate = new WriteGate(store, scanner, (factId, fact) => background(pageForgetter?.forget(factId, fact), "memory"));
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
   embeddingDrain.kick();
@@ -202,7 +204,20 @@ export function startDaemon(
   const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env, ledger }));
   const hook = new ConsolidationHook(store);
   const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on");
-  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
+  const summariesSetting = (): SummariesSetting => {
+    const { summaries, since } = settingsStore.get().memory;
+    return { on: summaries === "on", since };
+  };
+  const memoryModel = (): ModelClient => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" });
+  const pageKeeper = pages === null ? undefined : new PageKeeper({
+    pages,
+    scanner,
+    setting: summariesSetting,
+    ...(pageForgetter ? { forgetter: pageForgetter } : {}),
+    ...opts.dayRecords,
+    model: memoryModel,
+  });
+  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, (threadId) => pageKeeper?.forTurn(threadId));
 
   const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
@@ -319,6 +334,7 @@ export function startDaemon(
   let rebuildPending = false;
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
+    if (next.memory.summaries !== prev.memory.summaries) pageKeeper?.settingChanged();
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
@@ -344,7 +360,7 @@ export function startDaemon(
   });
   const pendingDismisses = new Set<Promise<unknown>>();
   const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
-    trackPending(pendingDismisses, hook.consolidate([threadId])),
+    trackPending(pendingDismisses, Promise.all([hook.consolidate([threadId]), pageKeeper?.quiet(threadId)]).then(() => {})),
   );
 
   const router = createRouter<SocketData>(
@@ -381,6 +397,7 @@ export function startDaemon(
       external,
       lifecycle,
       idleConsolidator,
+      ...(pageKeeper ? { pageKeeper } : {}),
       hook,
       pendingDismisses,
       toolDetector,
@@ -396,15 +413,13 @@ export function startDaemon(
   const dayRecords = store.periodRecords && new DayRecords({
     records: store.periodRecords,
     scanner,
-    setting: () => {
-      const { summaries, since } = settingsStore.get().memory;
-      return { on: summaries === "on", since };
-    },
+    setting: summariesSetting,
     endedTasks,
     ...opts.dayRecords,
-    model: () => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" }),
+    model: memoryModel,
   });
   dayRecords?.start();
+  pageKeeper?.settingChanged();
   ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   tasks?.start();
@@ -416,6 +431,7 @@ export function startDaemon(
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();
     const dayRecordsDone = dayRecords?.stop();
+    const pageDone = pageKeeper?.stop();
     unsubscribeFacts();
     const tasksDone = tasks?.stop();
     unsubscribeSettings();
@@ -430,6 +446,7 @@ export function startDaemon(
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
+    await pageDone;
     await tasksDone;
     await downloadsDone;
     ritualStore.close();

@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as actionRecords from "./action-records.js";
 import * as consolidationHook from "./consolidation-hook.js";
+import * as conversationPage from "./conversation-page.js";
 import * as currentConversation from "./current-conversation.js";
 import * as dayRecords from "./day-records.js";
 import * as debugLog from "./debug-log.js";
@@ -27,6 +28,8 @@ import * as normalizeFactText from "./normalize-fact-text.js";
 import * as dumbTailProvider from "./providers/dumb-tail-provider.js";
 import * as smartDistillerProvider from "./providers/smart-distiller-provider.js";
 import * as memoryScanner from "./scanner/memory-scanner.js";
+import * as pageForgetter from "./page-forgetter.js";
+import * as pageKeeper from "./page-keeper.js";
 import * as store from "./store.js";
 import * as swappableMemoryProvider from "./swappable-memory-provider.js";
 import * as threadLifecycle from "./thread-lifecycle.js";
@@ -40,6 +43,7 @@ describe("memory door", () => {
     expect(exportNames(door)).toEqual([
       "CHANGED_SUMMARY",
       "ConsolidationHook",
+      "ConversationPages",
       "DayRecords",
       "DumbTailProvider",
       "ENGINE_PLACE",
@@ -55,6 +59,8 @@ describe("memory door", () => {
       "MEMORY_SEARCH_MAX_PER_TURN",
       "MemoryActionPort",
       "MemoryStore",
+      "PageForgetter",
+      "PageKeeper",
       "REMEMBERED_LABEL",
       "RuleBasedScanner",
       "SmartDistillerProvider",
@@ -79,6 +85,7 @@ describe("memory door", () => {
     const sources = [
       actionRecords,
       consolidationHook,
+      conversationPage,
       currentConversation,
       dayRecords,
       debugLog,
@@ -101,6 +108,8 @@ describe("memory door", () => {
       dumbTailProvider,
       smartDistillerProvider,
       memoryScanner,
+      pageForgetter,
+      pageKeeper,
       store,
       swappableMemoryProvider,
       threadLifecycle,

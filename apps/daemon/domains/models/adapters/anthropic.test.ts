@@ -83,6 +83,20 @@ describe("request body on the wire", () => {
     expect(marks).toStrictEqual([[[undefined], [undefined], [mark]], [[undefined], [undefined, undefined], [undefined, mark]], [[undefined]]]);
   });
 
+  test("a block that changes rarely is cached on its own between the instructions and the conversation", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+    const c = createAnthropicModelClient({ model: "claude-sonnet-5-5", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const system = "FIXED\n\nPAGE\n\nCHANGING";
+    await complete(c, { ...REQ, system, fixedSystemChars: 5, steadySystemChars: 11, cacheMessages: true });
+    await complete(c, { ...REQ, system: "FIXED\n\nCHANGING", fixedSystemChars: 5, steadySystemChars: 5, cacheMessages: true });
+    const mark = { cache_control: { type: "ephemeral" } };
+    expect(bodies.map((b) => b["system"])).toStrictEqual([[{ type: "text", text: "FIXED", ...mark }, { type: "text", text: "\n\nPAGE", ...mark }], [{ type: "text", text: "FIXED", ...mark }]]);
+    for (const b of bodies) {
+      expect(JSON.stringify(b).match(/cache_control/g)!.length).toBeLessThanOrEqual(4);
+      expect(JSON.stringify(b["messages"]).match(/CHANGING/g)).toHaveLength(1);
+    }
+  });
+
   test("what changes each turn follows the user's latest message, so the instructions and the conversation before it stay cached", async () => {
     const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
     const c = createAnthropicModelClient({ model: "claude-sonnet-5-5", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });

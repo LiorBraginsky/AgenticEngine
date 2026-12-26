@@ -1,8 +1,11 @@
 import type { Database } from "@agentic/kernel";
+import { repliesWithTools } from "./action-records.js";
 import { FORMAT } from "./erased-text.js";
 import { PAGE_SECTIONS, type PageLine } from "./page-lines.js";
 import { type DayMessage, LIVE_MESSAGE } from "./period-records.js";
 import { REDACTION_MARKER } from "./schema.js";
+
+export const FROM_OUTSIDE = "(an answer from an outside source, left out here)";
 
 const CONVERSATION_PAGE_DDL = `
 CREATE TABLE IF NOT EXISTS conversation_page (
@@ -58,6 +61,10 @@ export class ConversationPages {
     return null;
   }
 
+  threads(since: number): string[] {
+    return (this.db.query("SELECT thread_id AS id FROM conversation_page UNION SELECT thread_id FROM messages WHERE created_at >= ?").all(since) as { id: string }[]).map((r) => r.id);
+  }
+
   read(threadId: string): ConversationPage | undefined {
     const row = this.db.query("SELECT through_turn AS throughTurn FROM conversation_page WHERE thread_id = ?").get(threadId) as { throughTurn: number } | null;
     if (row === null) return undefined;
@@ -111,6 +118,7 @@ export class ConversationPages {
   }
 
   clear(): void {
+    if (this.db.query("SELECT 1 FROM conversation_page LIMIT 1").get() === null) return;
     this.db.transaction(() => {
       this.db.query("DELETE FROM conversation_page_lines").run();
       this.db.query("DELETE FROM conversation_page").run();
@@ -118,12 +126,22 @@ export class ConversationPages {
     this.textErased();
   }
 
+  waiting(threadId: string, afterTurn: number, max = -1): { turn: number; role: string; chars: number }[] {
+    return this.db
+      .query("SELECT turn_index AS turn, role, length(content) AS chars FROM messages WHERE thread_id = ? AND turn_index > ? ORDER BY turn_index LIMIT ?")
+      .all(threadId, afterTurn, max) as { turn: number; role: string; chars: number }[];
+  }
+
+  lastTurnBefore(threadId: string, at: number): number | null {
+    return (this.db.query("SELECT MAX(turn_index) AS n FROM messages WHERE thread_id = ? AND created_at < ?").get(threadId, at) as { n: number | null }).n;
+  }
+
   lastTurn(threadId: string): number | null {
     return (this.db.query("SELECT MAX(turn_index) AS n FROM messages WHERE thread_id = ?").get(threadId) as { n: number | null }).n;
   }
 
   messages(threadId: string, range: { afterTurn: number; throughTurn: number; since: number; max: number }): PageMessage[] {
-    return this.db
+    const messages = this.db
       .query(
         `SELECT m.id AS id, m.turn_index AS turn, m.created_at AS at, m.role AS role,
                 COALESCE(
@@ -134,8 +152,33 @@ export class ConversationPages {
            FROM messages m
           WHERE m.thread_id = ? AND m.turn_index > ? AND m.turn_index <= ? AND m.created_at >= ? AND ${LIVE_MESSAGE}
             AND NOT EXISTS (SELECT 1 FROM conversation_page_skips s WHERE s.message_id = m.id)
+            AND m.turn_index NOT IN (SELECT value FROM json_each(?))
           ORDER BY m.turn_index LIMIT ?`,
       )
-      .all(threadId, range.afterTurn, range.throughTurn, range.since, REDACTION_MARKER, range.max) as PageMessage[];
+      .all(threadId, range.afterTurn, range.throughTurn, range.since, REDACTION_MARKER, JSON.stringify(this.askedToForget(threadId, range.afterTurn, range.throughTurn)), range.max) as PageMessage[];
+    const outside = repliesWithTools(this.db, messages.filter((m) => m.role === "assistant").map((m) => m.id));
+    return messages.map((m) => (outside.has(m.id) ? { ...m, text: FROM_OUTSIDE } : m));
+  }
+
+  private askedToForget(threadId: string, afterTurn: number, throughTurn: number): number[] {
+    const answered = this.db
+      .query(
+        `SELECT reply.turn_index AS reply, asked.turn_index AS asked
+           FROM messages reply
+           JOIN action_records a ON a.message_id = reply.id AND a.kind = 'forgot' AND a.outcome = 'done'
+           LEFT JOIN messages asked ON asked.thread_id = reply.thread_id AND asked.turn_index = reply.turn_index - 1 AND asked.role = 'user'
+          WHERE reply.thread_id = ? AND reply.turn_index > ? AND reply.turn_index <= ?`,
+      )
+      .all(threadId, afterTurn, throughTurn + 1) as { reply: number; asked: number | null }[];
+    const times = this.db.query("SELECT created_at AS at FROM memory_action_events WHERE thread_id = ? AND action = 'forget' AND outcome = 'applied'").all(threadId) as { at: number }[];
+    const next = this.db.query(
+      `SELECT m.turn_index AS turn, (SELECT r.role FROM messages r WHERE r.thread_id = m.thread_id AND r.turn_index = m.turn_index + 1) AS then_role
+         FROM messages m WHERE m.thread_id = ? AND m.turn_index > ? AND m.role = 'user' AND m.created_at >= ? ORDER BY m.turn_index LIMIT 1`,
+    );
+    const unanswered = times.flatMap(({ at }) => {
+      const m = next.get(threadId, afterTurn, at) as { turn: number; then_role: string | null } | null;
+      return m === null || m.then_role === "assistant" ? [] : [m.turn];
+    });
+    return [...answered.flatMap((r) => (r.asked === null ? [r.reply] : [r.reply, r.asked])), ...unanswered];
   }
 }

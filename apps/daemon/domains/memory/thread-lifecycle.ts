@@ -4,9 +4,11 @@ import { isUuidShaped } from "./store.js";
 import { currentConversationId } from "./current-conversation.js";
 import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
+import type { PageForTurn } from "./page-keeper.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { saidFromOutsideText } from "./engine-says.js";
+import type { PageLine } from "./page-lines.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
 import type { RememberedFact } from "./memory-provider.js";
@@ -43,6 +45,19 @@ function tooOld(messages: readonly SessionMessage[]): number {
   return count;
 }
 
+function latestQuestion(messages: readonly SessionMessage[], from: number): number {
+  let at = from;
+  while (at > 0 && messages[at]?.role === "assistant") at--;
+  return at;
+}
+
+export interface BegunTurn {
+  threadId: string;
+  priorMessages: SessionMessage[];
+  injectedFactIds: string[];
+  page?: readonly PageLine[];
+}
+
 export class ThreadLifecycle {
   private readonly sessionToThread = new Map<string, string>();
   private readonly sessionHydratedCount = new Map<string, number>();
@@ -58,11 +73,12 @@ export class ThreadLifecycle {
     private readonly memoryProvider?: MemoryProvider,
     private readonly whenIdle?: () => Promise<void>,
     whenIdleTimeoutMs?: number,
+    private readonly pageFor?: (threadId: string) => PageForTurn | undefined,
   ) {
     this.whenIdleTimeoutMs = whenIdleTimeoutMs ?? WHEN_IDLE_TIMEOUT_MS_DEFAULT;
   }
 
-  async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  async beginTurn(inbound: SessionStart): Promise<BegunTurn> {
     if (!inbound.thread_id) {
       const current = currentConversationId(this.store);
       if (current) return this.continueThread(current, inbound.text);
@@ -98,12 +114,13 @@ export class ThreadLifecycle {
     return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds };
   }
 
-  private async continueThread(threadId: string, said: string | undefined): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  private async continueThread(threadId: string, said: string | undefined): Promise<BegunTurn> {
     const slice = this.memoryProvider
       ? await this.memoryProvider.retrieve(this.store, threadId, said)
       : { messages: [], injectedFactIds: [] };
-    const tail = this.readTail(threadId);
-    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
+    const page = this.pageFor?.(threadId);
+    const tail = this.readTail(threadId, page);
+    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds, ...(page?.lines === undefined ? {} : { page: page.lines }) };
   }
 
   bindSession(sessionId: string, threadId: string, hydratedCount: number, input?: MessageInput): void {
@@ -155,9 +172,11 @@ export class ThreadLifecycle {
     }
   }
 
-  private readTail(threadId: string): SessionMessage[] {
+  private readTail(threadId: string, page?: PageForTurn): SessionMessage[] {
     const count = this.store.countMessages(threadId);
-    const limit = tailLength(count);
+    const needed = page?.tail ?? 0;
+    const exact = page?.lines !== undefined && page.tail !== undefined;
+    const limit = exact ? needed : Math.max(needed, tailLength(count));
     const meta = this.store.readThreadTailMeta(threadId, limit);
     const entries = this.store.readThreadTail(threadId, limit).map((message, i) => ({ ...meta[i]!, message }));
     const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), count <= limit);
@@ -173,7 +192,7 @@ export class ThreadLifecycle {
       const unknown = m.role === "assistant" && !logged?.has(id) && (fromOutside.has(id) || withTools.has(id) || recordsGone(i));
       return unknown ? { ...m, usedUnknownTools: true } : m;
     });
-    return messages.slice(tooOld(messages));
+    return exact ? messages : messages.slice(Math.min(tooOld(messages), latestQuestion(messages, messages.length - needed)));
   }
 
   recalledFacts(messageId: string): readonly string[] | undefined {

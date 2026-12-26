@@ -25,7 +25,6 @@
   --ds-press-ring:    1.5px;
   --ds-press-dot:     4px;
   --ds-press-tick:    var(--ds-text-tiny);
-  --ds-press-first:   0;
 
   --ds-blur:          blur(30px) saturate(1.6);
   --ds-blur-light:    blur(20px);

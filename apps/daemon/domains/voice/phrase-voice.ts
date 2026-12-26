@@ -45,8 +45,12 @@ export class SpeechPrints {
     this.soFar(end);
     if (!this.voices || end - this.from < TELLS_SAMPLES) return { prints: [], heard: Promise.resolve([]) };
     const reached = this.windows.length > 0 && this.next - STEP_SAMPLES + WINDOW_SAMPLES === end;
-    const windows = reached ? [...this.windows] : [...this.windows, this.print(Math.max(this.from, end - WINDOW_SAMPLES), end)];
+    const windows = reached ? [...this.windows] : [...this.windows, this.last(end)];
     return known(Promise.all(windows).then(wholeOrNothing));
+  }
+
+  last(end: number): Promise<readonly VoicePrint[]> {
+    return this.print(Math.max(this.from, end - WINDOW_SAMPLES), end);
   }
 
   private print(from: number, end: number): Promise<readonly VoicePrint[]> {

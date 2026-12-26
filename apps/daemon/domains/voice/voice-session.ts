@@ -327,8 +327,8 @@ export class VoiceSession {
           this.cancelSpeech();
           this.unlink();
           this.deps.send({ type: "barge_in" });
-          others.goOn(false);
         },
+        onDuck: (on) => this.deps.send({ type: "duck", on }),
         onError: (code, message) => this.fail(new Error(message), code),
         onTurnError: (code, message) => {
           console.error("[voice] turn dropped:", code);
@@ -490,6 +490,11 @@ export class VoiceSession {
         const sentence = job.queue.shift();
         if (sentence === undefined) break;
         const first = lang === undefined;
+        const clear = first ? taker.whenClearWhoSpeaks() : undefined;
+        if (clear) {
+          await clear;
+          if (job.cancelled) break;
+        }
         lang = this.voiceLang(job, sentence, lang);
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });

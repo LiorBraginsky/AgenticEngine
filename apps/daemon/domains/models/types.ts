@@ -36,6 +36,8 @@ export type ModelMessage =
 export interface ModelRequest {
   system: string;
   cacheSystem?: boolean;
+  fixedSystemChars?: number;
+  cacheMessages?: boolean;
   messages: ModelMessage[];
   tools?: ModelToolDef[];
   toolChoice?: "auto" | "none";

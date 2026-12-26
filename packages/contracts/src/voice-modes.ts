@@ -1,4 +1,4 @@
-import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, onceRecommendedVoice, recommendedVoice, type VoiceLanguage } from "./voice-catalog.js";
+import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, onceRecommendedVoice, recommendedVoice, type VoiceLanguage, type VoiceModel } from "./voice-catalog.js";
 
 export const VOICE_MODES = ["easy", "manual", "cloud"] as const;
 export type VoiceMode = (typeof VOICE_MODES)[number];
@@ -70,6 +70,18 @@ export function voiceMode(voice: VoiceChoices): VoiceMode {
   return voice.stt === DEFAULT_STT && (all(recommendedVoice) || all(onceRecommendedVoice)) ? "easy" : "manual";
 }
 
-export function speakerOf(voice: Pick<VoiceModeSettings, "speakers">, modelId: string): string | undefined {
-  return voice.speakers?.[modelId] ?? VOICE_MODELS.find((m) => m.id === modelId)?.defaultVoice;
+export function speakerIn(model: Pick<VoiceModel, "id" | "languages" | "voices" | "defaultVoice">, voice: Pick<VoiceChoices, "speakers" | "tts">): string | undefined {
+  const chosen = voice.speakers?.[model.id];
+  if (chosen !== undefined) return chosen;
+  const spoken = addedLanguages(voice).filter((l) => model.languages.includes(l));
+  const usual = model.voices?.find((v) => v.id === model.defaultVoice);
+  if (usual !== undefined && spoken.includes(usual.lang)) return usual.id;
+  const added = spoken.filter((l) => l !== DEFAULT_VOICE_LANGUAGE);
+  const own = (added.length > 0 ? added : [DEFAULT_VOICE_LANGUAGE]).flatMap((l) => model.voices?.find((v) => v.lang === l) ?? []);
+  return own[0]?.id ?? model.defaultVoice;
+}
+
+export function speakerOf(voice: Pick<VoiceChoices, "speakers" | "tts">, modelId: string): string | undefined {
+  const model = VOICE_MODELS.find((m) => m.id === modelId);
+  return model === undefined ? voice.speakers?.[modelId] : speakerIn(model, voice);
 }

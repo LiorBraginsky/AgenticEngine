@@ -1,10 +1,12 @@
 import { resolve } from "node:path";
-import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
-import { VOICE_HELPERS, VOICE_MODELS, type SpeechSpeed } from "@agentic/contracts";
+import { VOICE_HELPERS, VOICE_MODELS, VOICE_PRINTS, type SpeechSpeed } from "@agentic/contracts";
+import { base64ToPcm, pcmToBase64, WorkerEventLine, WorkerReplyLine, type WorkerReply } from "./worker-protocol.js";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
 import { spawnWorker } from "./worker-process.js";
 import { background, hostEnv, which } from "@agentic/kernel";
+
+export { bytesToPcm } from "./worker-protocol.js";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -53,6 +55,7 @@ export interface VoiceWorker {
   vad(pcm: Int16Array): Promise<number[]>;
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
+  voices(pcm: Int16Array): Promise<Float32Array[]>;
   stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
   warm?(lang: SpokenLang): void;
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
@@ -66,41 +69,12 @@ export interface VoiceWorker {
   dispose(reason?: string): Promise<void>;
 }
 
-const WorkerEventLine = z.discriminatedUnion("ev", [
-  z.object({ ev: z.literal("ready") }),
-  z.object({ ev: z.literal("loading"), model: z.string() }),
-  z.object({ ev: z.literal("loaded"), model: z.string() }),
-  z.object({ ev: z.literal("fatal"), message: z.string() }),
-  z.object({
-    ev: z.literal("warning"),
-    message: z.string().max(500),
-    model: z.string().max(100).optional(),
-    lang: z.string().max(10).optional(),
-    fallback: z.string().max(100).optional(),
-    why: z.string().max(100).optional(),
-    during: z.enum(["loading", "speaking"]).optional(),
-  }),
-]);
-
-const WorkerReplyLine = z.object({
-  id: z.union([z.string(), z.number()]).transform(String),
-  ok: z.boolean().optional(),
-  probs: z.array(z.number().finite()).optional(),
-  prob: z.number().finite().optional(),
-  text: z.string().optional(),
-  lang: z.string().optional(),
-  pcm: z.string().optional(),
-  done: z.boolean().optional(),
-  error: z.string().optional(),
-  degraded: z.boolean().optional(),
-});
-type WorkerReply = z.infer<typeof WorkerReplyLine>;
-
 export const WORKER_TIMEOUTS_MS = {
   load: 15 * 60_000,
   vad: 10_000,
   vad_reset: 10_000,
   turn: 15_000,
+  voices: 3_000,
   stt: 60_000,
   tts: 60_000,
 } as const;
@@ -116,20 +90,6 @@ export const DEFAULT_WORKER_COMMAND: readonly string[] = ["uv", "run", "--script
 export function repairCommandFor(command: readonly string[]): readonly string[] | undefined {
   const [exe, sub, ...rest] = command;
   return exe === "uv" && sub === "run" ? [exe, sub, "--refresh", ...rest] : undefined;
-}
-
-export function pcmToBase64(pcm: Int16Array): string {
-  return Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64");
-}
-
-export function bytesToPcm(bytes: Uint8Array): Int16Array {
-  const out = new Int16Array(bytes.byteLength >> 1);
-  new Uint8Array(out.buffer).set(bytes.subarray(0, out.length * 2));
-  return out;
-}
-
-export function base64ToPcm(b64: string): Int16Array {
-  return bytesToPcm(Buffer.from(b64, "base64"));
 }
 
 type Pending = {
@@ -165,7 +125,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private ears: { listen: ListenModels; added: readonly SpokenLang[] } = { listen: {}, added: [] };
   private readonly stoodIn = new Set<string>();
   private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
-  private readonly voices = new Map<string, string>();
+  private readonly spokenBy = new Map<string, string>();
   private readonly wantedLangs = new Set<string>();
   private readonly warming = new Map<string, Promise<void>>();
   private dead = false;
@@ -234,7 +194,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   ensureLoaded(asked: LoadConfig, opts: { again?: () => LoadConfig } = {}): Promise<void> {
     const wanted = asked.cloudHears ? { ...asked, listen: {} } : asked;
     const listener = wanted.cloudHears ? [] : [wanted.stt];
-    const absent = this.absent?.([...HELPER_IDS, ...listener, ...Object.values(wanted.listen ?? {}), ...Object.values(wanted.tts)]) ?? [];
+    const absent = this.absent?.([...HELPER_IDS, VOICE_PRINTS.id, ...listener, ...Object.values(wanted.listen ?? {}), ...Object.values(wanted.tts)]) ?? [];
     const needed = [...HELPER_IDS, ...listener].find((id) => absent.includes(id));
     if (needed !== undefined) {
       return Promise.reject(new VoiceWorkerError("model_missing", `${needed} is not downloaded: download it in Settings → Voice`));
@@ -249,7 +209,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const ears = [...new Set(Object.values(listen))].sort();
     const added = [...(cfg.added ?? [])].sort();
     const speakers = Object.fromEntries(Object.entries(cfg.speakers ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
-    const key = JSON.stringify({ stt: listener, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers });
+    const prints = !absent.includes(VOICE_PRINTS.id);
+    const key = JSON.stringify({ stt: listener, tts: Object.entries(cfg.tts).sort(([a], [b]) => (a < b ? -1 : 1)), added, ears, speakers, prints });
     this.ears = { listen, added };
     const first: readonly string[] = wanted.speakFirst ?? Object.keys(cfg.tts);
     const firstVoices = (): Promise<void> => Promise.all(first.map((lang) => this.voiceReady(lang))).then(() => undefined);
@@ -261,7 +222,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.loadedKey = undefined;
     this.degraded = undefined;
     this.warming.clear();
-    this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, ...(ears.length > 0 ? { listen: ears } : {}) } };
+    this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, prints, ...(ears.length > 0 ? { listen: ears } : {}) } };
     const promise = this.load(this.plan, first).then(
       (degraded) => {
         if (!degraded) {
@@ -286,15 +247,15 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const models = new Set(chosen.flatMap(([lang, model]) => (this.wantedLangs.has(lang) ? [model] : [])));
     const tts = chosen.filter(([, model]) => models.has(model));
     const { degraded } = await this.simple("load", { ...plan.rest, tts: Object.fromEntries(tts) });
-    this.voices.clear();
-    for (const [lang, model] of tts) this.voices.set(lang, model);
+    this.spokenBy.clear();
+    for (const [lang, model] of tts) this.spokenBy.set(lang, model);
     return degraded === true;
   }
 
   private voiceReady(lang: string): Promise<void> {
     const plan = this.plan;
     const model = Object.entries(plan?.tts ?? {}).find(([l]) => l === lang)?.[1];
-    if (plan === undefined || model === undefined || this.voices.get(lang) === model) return Promise.resolve();
+    if (plan === undefined || model === undefined || this.spokenBy.get(lang) === model) return Promise.resolve();
     const running = this.warming.get(model);
     if (running) return running;
     const loading = this.load(plan, [lang])
@@ -334,13 +295,23 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return r.prob;
   }
 
+  async voices(pcm: Int16Array): Promise<Float32Array[]> {
+    try {
+      const { voices } = await this.simple("voices", { pcm: pcmToBase64(pcm) });
+      return (voices ?? []).map((v) => Float32Array.from(v));
+    } catch (err) {
+      console.error(`[voice] no voice prints of a phrase (${err instanceof VoiceWorkerError ? err.code : "error"})`);
+      return [];
+    }
+  }
+
   async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
-    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang }): Promise<Heard> => {
+    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang; caption?: true }): Promise<Heard> => {
       const r = await this.simple("stt", { pcm: audio, ...body });
       return { text: r.text ?? "", lang: r.lang ?? "" };
     };
-    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}) });
+    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}), ...(opts.caption ? { caption: true } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);
@@ -358,7 +329,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
     const shared = VOICE_MODELS.find((m) => m.id === Object.entries(this.plan?.tts ?? {}).find(([l]) => l === voiceOf)?.[1]);
     const voice = voiceOf !== undefined && shared?.languages.includes(lang) ? voiceOf : lang;
-    if (this.plan === undefined || this.voices.has(voice)) return this.speak(text, lang, onChunk, speed, voiceOf);
+    if (this.plan === undefined || this.spokenBy.has(voice)) return this.speak(text, lang, onChunk, speed, voiceOf);
     let stream: TtsStream | undefined;
     const cancelled = Promise.withResolvers<void>();
     let stopped = false;

@@ -125,7 +125,7 @@ test("cross-thread: new thread beginTurn returns prior thread's distilled fact a
 
   const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
 
-  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
 
   lifecycle.bindSession("sb", begin.threadId, begin.priorMessages.length);
   lifecycle.endTurn(begin.threadId, "sb", [...begin.priorMessages, { role: "user", content: "hi" }]);

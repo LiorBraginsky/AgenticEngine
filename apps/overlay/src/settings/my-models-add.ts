@@ -23,10 +23,9 @@ async function offerOf(api: SettingsApiDeps, view: SettingsView, p: ProviderEntr
   const ref = (model: string): string => buildRef({ vendor: p.vendor, model, endpoint: p.endpoint?.name ?? "" });
   const ours = p.suggestedModels.map((id) => ({ id: ref(id), name: modelName(view, ref(id)), service: serviceOf(view, ref(id)).name }));
   const suggested = ours.map((m) => m.id);
-  if (p.endpoint === undefined) return { models: ours, suggested, silent: [] };
-  const all = await fetchRemoteModels(api, p.endpoint.name);
+  const all = await fetchRemoteModels(api, p.endpoint === undefined ? { provider: p.vendor } : { endpoint: p.endpoint.name });
   if (all === null || all.length === 0) return { models: ours, suggested, silent: [service] };
-  return { models: all.map((m) => ({ ...m, id: ref(m.id), service: serviceOf(view, ref(m.id)).name })), suggested, silent: [] };
+  return { models: all.map((m) => ({ ...m, priced: m.free || m.inPrice !== undefined, id: ref(m.id), service: serviceOf(view, ref(m.id)).name })), suggested, silent: [] };
 }
 
 export async function findOffers(api: SettingsApiDeps, view: SettingsView): Promise<Offer> {

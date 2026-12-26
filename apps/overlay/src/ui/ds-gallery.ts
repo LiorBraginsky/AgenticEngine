@@ -1,4 +1,5 @@
 import { applyTheme, button, dsRoot, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { dimLine } from "./dim-line/dim-line.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
 
 const SECTIONS = [
@@ -92,6 +93,9 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     h("div", "", { display: "flex", gap: "8px", flexWrap: "wrap" }),
   );
   glass.lastElementChild?.append(status("Listening", "ok"), status("Slow network", "warn"), status("Mic blocked", "bad"), status("Muted", "off"));
+  const passedOver = dimLine("Answer", () => undefined);
+  passedOver.set("I told you not to go there alone. They had been waiting for us since morning.");
+  glass.append(passedOver.el);
 
   const compact = dsRoot("window");
   Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });

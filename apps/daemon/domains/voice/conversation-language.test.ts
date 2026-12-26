@@ -157,6 +157,15 @@ test("one sentence in a language nobody used is not a change of language", () =>
   expect(language.current).toBe("uk");
 });
 
+test("a sentence without a word says nothing about the language", () => {
+  const { language, say } = talk("uk");
+  const { id } = say("uk");
+  const reply = language.reply(id, []);
+  reply.add("1, 2, 3.", "ru");
+  language.replied(id, reply, undefined);
+  expect(say("ru").told).toStrictEqual({ conversation: "uk", offer: undefined });
+});
+
 test("half a phrase that went on takes back what it did to the language", () => {
   const { language, say, answer } = talk("uk");
   answer(say("uk").id, ["ru", "ru"]);

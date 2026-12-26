@@ -32,6 +32,7 @@ export class ReplyLanguages {
   }
 
   add(sentence: string, lang: SpokenLang): void {
+    if (wordsOf(sentence).length === 0) return;
     const own = ownScriptText(sentence);
     const readers = [this.held, this.heard].filter((l) => l !== undefined);
     if (readers.length === 0 || readers.some((l) => readableBy(own, l))) this.said.push(lang);

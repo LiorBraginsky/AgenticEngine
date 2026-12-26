@@ -1,6 +1,6 @@
 export { ConsolidationHook } from "./consolidation-hook.js";
 export { currentConversationId } from "./current-conversation.js";
-export { DayRecords, type DayRecordsOptions, type EndedTask } from "./day-records.js";
+export { DayRecords, type DayRecordsOptions, type EndedTask, type SummariesSetting } from "./day-records.js";
 export { memDebug } from "./debug-log.js";
 export { savedMark } from "./fact-dates.js";
 export { BLOCK_CHARS_MAX, FactsBlocks, LOCAL_BLOCK_CHARS_MAX } from "./facts-block.js";
@@ -13,6 +13,12 @@ export { buildEmbeddingProvider } from "./embedding/embedding-provider-selector.
 export { FixtureEmbeddingProvider } from "./embedding/fixture-embedding-provider.js";
 export { HybridRanker } from "./embedding/hybrid-ranker.js";
 export { LocalWasmEmbeddingProvider } from "./embedding/local-wasm-embedding-provider.js";
+export { ConversationPages } from "./conversation-page.js";
+export { PageKeeper, type PageKeeperOptions } from "./page-keeper.js";
+export type { PageLine, PageSection } from "./page-lines.js";
+export type { PeriodLine } from "./period-records.js";
+export { recordSearch } from "./records-for-turn.js";
+export { PageForgetter } from "./page-forgetter.js";
 export { Hatch } from "./hatch.js";
 export { memoryRoutes } from "./http-routes.js";
 export { IdleConsolidator, memoryIdleMsFromEnv } from "./idle-consolidation.js";

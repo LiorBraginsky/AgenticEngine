@@ -27,6 +27,9 @@ export class VoiceWorkerError extends Error {
   }
 }
 
+const FATAL = new Set(["worker_crashed", "worker_stopped", "worker_unavailable"]);
+export const isFatal = (err: unknown): err is VoiceWorkerError => err instanceof VoiceWorkerError && FATAL.has(err.code);
+
 export interface LoadConfig {
   stt: string;
   tts: Readonly<Partial<Record<SpokenLang, string>>>;

@@ -1,5 +1,5 @@
 import { createDaemonClient, parseReply } from "@agentic/daemon-client";
-import type { ConversationReply, FactsReply } from "@agentic/contracts";
+import type { ConversationReply, FactsReply, NowReply } from "@agentic/contracts";
 
 export type FetchResult<T> =
   | { kind: "ok"; data: T }
@@ -15,7 +15,8 @@ export interface MemoryApiDeps {
 
 type MemoryGet =
   | { id: "memory.conversation"; query: { limit?: string; before?: string } }
-  | { id: "memory.facts" };
+  | { id: "memory.facts" }
+  | { id: "memory.now" };
 
 async function getChecked<T>(deps: MemoryApiDeps, req: MemoryGet): Promise<FetchResult<T>> {
   const client = createDaemonClient({ fetchFn: deps.fetchFn, baseUrl: deps.baseUrl, token: deps.token });
@@ -37,4 +38,8 @@ export function fetchConversationPage(deps: MemoryApiDeps, before?: string, limi
 
 export function fetchFacts(deps: MemoryApiDeps): Promise<FetchResult<FactsReply>> {
   return getChecked(deps, { id: "memory.facts" });
+}
+
+export function fetchNow(deps: MemoryApiDeps): Promise<FetchResult<NowReply>> {
+  return getChecked(deps, { id: "memory.now" });
 }

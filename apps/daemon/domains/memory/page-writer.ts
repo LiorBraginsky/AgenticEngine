@@ -2,7 +2,7 @@ import { complete, type ModelClient } from "../models/index.js";
 import type { ConversationPage, ConversationPages, PageMessage } from "./conversation-page.js";
 import type { SummariesSetting } from "./day-records.js";
 import { localDate, localTime } from "./local-day.js";
-import { applyChanges, firstThatFit, numberedPage, PAGE_SYSTEM_PROMPT, type PageChange, type PageLine, type PageSource, parseChanges } from "./page-lines.js";
+import { applyChanges, firstThatFit, numberedPage, PAGE_SYSTEM_PROMPT, type PageLine, type PageSource, parseChanges } from "./page-lines.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 
 export const PAGE_MESSAGES_MAX = 100;
@@ -102,12 +102,10 @@ export class PageWriter {
     const read = answer.stopReason === "end" ? parseChanges(answer.text) : undefined;
     if (read === undefined) return { failed: "no usable answer", countsAsTry: true };
     const sources = new Map<number, PageSource>(shown.map((m, i) => [i + 1, { messageId: m.id, day: localDate(m.at, timeZone), person: m.role === "user" }]));
-    const apply = (changes: readonly PageChange[]): ReturnType<typeof applyChanges> => applyChanges(page, changes, { sources, scanner: this.opts.scanner });
-    const { lines, refused } = apply(read.changes);
-    if (read.changes.length > 0 && refused === read.changes.length) return { failed: "no change could be taken", countsAsTry: true };
+    const { lines, taken, lost } = applyChanges(page, read, { sources, scanner: this.opts.scanner });
+    if (read.changes.length > 0 && taken === 0) return { failed: "no change could be taken", countsAsTry: true };
     if (page.length >= WHOLE_PAGE && lines.length === 0) return { failed: "the answer empties the page", countsAsTry: true };
-    const lost = refused + read.unreadable;
-    if (lost > 0) console.error(`[memory] the conversation page left out ${lost} proposed changes and kept the lines it was told to remove`);
-    return { lines: lost > 0 ? apply(read.changes.filter((c) => c.kind !== "drop")).lines : lines, model: `${model.ref.provider}:${model.ref.model}` };
+    if (lost > 0) console.error(`[memory] the conversation page left out changes from ${lost} messages`);
+    return { lines, model: `${model.ref.provider}:${model.ref.model}` };
   }
 }

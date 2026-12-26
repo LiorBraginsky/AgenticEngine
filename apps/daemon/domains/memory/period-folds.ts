@@ -23,6 +23,7 @@ export interface Fold {
   system: string;
   max: number;
   parts: PeriodLine[][];
+  ownWords: boolean;
   replaces: string[];
 }
 
@@ -42,6 +43,7 @@ function fold(kind: Fold["kind"], label: string, from: readonly StoredPeriod[], 
     system: foldPrompt(whole, parts, max),
     max,
     parts: from.map((r) => records.linesIn(r.id)),
+    ownWords: from.every((r) => records.vectors.inOwnWords(r.id)),
     replaces: replaces.map((r) => r.id),
   };
 }

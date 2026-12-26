@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { UNKNOWN_USAGE } from "../models/index.js";
+import { FROM_OUTSIDE, writeTurnRecords } from "./action-records.js";
 import { DAY_LINES_MAX, DayRecords, REFUSALS_MAX, type DayRecordsOptions, QUIET_MS, renderDay, type SummariesSetting } from "./day-records.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { MemoryStore } from "./store.js";
@@ -374,5 +375,33 @@ describe("what the model answers", () => {
     await reached.promise;
     await Promise.all([run, w.worker.stop()]);
     expect(w.saved()).toEqual([]);
+  });
+});
+
+describe("outside text", () => {
+  test("a reply that used a tool gives its place but not its text; new days and their weeks may be recalled, unsure older ones not", async () => {
+    const w = setup({ reply: () => "1| Asked about trains" });
+    const records = w.store.periodRecords!;
+    const usedTool = (id: string, iso: string): void => writeTurnRecords(w.store.rawDb(), { replyId: id, records: [{ kind: "tool", place: "Web", summary: "Searched", outcome: "done", count: 1 }], userIds: [], replaced: [], now: at(iso) });
+    const older = (day: string): string => records.save({ kind: "day", label: day, fromMs: at(`${day}T00:00:00Z`), toMs: at(`${day}T00:00:00Z`) + 86_400_000, tz: "UTC", model: "m", lines: [{ day, text: "older" }] }, 1);
+    const clean = older("2026-12-01");
+    const unsure = older("2026-12-02");
+    usedTool(w.say("2026-12-02T09:00:00Z", "OLD PAGE TEXT", "assistant"), "2026-12-02T09:00:01Z");
+    w.say("2026-12-09T09:00:00Z", "When is the train?");
+    usedTool(w.say("2026-12-09T09:01:00Z", "PAGE TEXT", "assistant"), "2026-12-09T09:01:01Z");
+    w.say("2026-12-09T09:02:00Z", "Glad to help", "assistant");
+    w.world.now = at("2026-12-10T08:00:00Z");
+    await w.worker.kick();
+    expect(w.asked[0]).toContain(FROM_OUTSIDE);
+    expect(w.asked[0]).toContain("Glad to help");
+    expect(w.asked.join()).not.toContain("PAGE TEXT");
+    expect(records.messagesBetween(at("2026-12-09T00:00:00Z"), w.world.now).map((m) => m.text)).toContain("PAGE TEXT");
+    expect([clean, unsure].map((id) => records.vectors.inOwnWords(id))).toStrictEqual([true, false]);
+    const mayBeRecalled = (kind: "day" | "week"): [string, boolean][] => records.allOf(kind).map((r) => [r.label, records.vectors.inOwnWords(r.id)]);
+    expect(mayBeRecalled("day")).toStrictEqual([["2026-12-09", true]]);
+    expect(mayBeRecalled("week")).toStrictEqual([["2026-W49", false]]);
+    w.world.now = at("2026-12-16T08:00:00Z");
+    await w.worker.kick();
+    expect(mayBeRecalled("week")).toStrictEqual([["2026-W49", false], ["2026-W50", true]]);
   });
 });

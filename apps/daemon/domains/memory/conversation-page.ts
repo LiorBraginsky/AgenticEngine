@@ -1,11 +1,10 @@
 import type { Database } from "@agentic/kernel";
-import { repliesWithTools } from "./action-records.js";
+import { FROM_OUTSIDE, repliesWithTools } from "./action-records.js";
 import { FORMAT } from "./erased-text.js";
 import { PAGE_SECTIONS, type PageLine } from "./page-lines.js";
 import { type DayMessage, LIVE_MESSAGE } from "./period-records.js";
 import { REDACTION_MARKER } from "./schema.js";
 
-export const FROM_OUTSIDE = "(an answer from an outside source, left out here)";
 
 const CONVERSATION_PAGE_DDL = `
 CREATE TABLE IF NOT EXISTS conversation_page (

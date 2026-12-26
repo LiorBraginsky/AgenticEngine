@@ -145,3 +145,15 @@ test("when the one-time cleaning fails the tables still open and the format stay
   expect(openStore(dir).periodRecords).not.toBeNull();
   expect(formatOf(dir)).toBe(0);
 });
+
+test("records made before Engine kept outside text out of them stay, and are not taken for clean ones", () => {
+  const dir = newDir();
+  const first = openStore(dir);
+  recordsOf(first).save(day("2026-12-23", 0, ["kept"]), 1);
+  first.rawDb().exec("ALTER TABLE period_records DROP COLUMN own_words");
+  stores.pop();
+  first.close();
+  const store = openStore(dir);
+  expect(recordsOf(store).linesOfDay("2026-12-23").map((l) => l.text)).toEqual(["kept"]);
+  expect(store.rawDb().query("SELECT own_words FROM period_records").all()).toEqual([{ own_words: 0 }]);
+});

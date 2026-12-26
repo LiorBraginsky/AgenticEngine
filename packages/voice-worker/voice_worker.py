@@ -732,12 +732,12 @@ def spoken_seconds(text: str) -> float:
     return 0.6 + letters + 0.4 * signs
 
 
-GROUPED = re.compile(r"(?<![\w.,:/])(\+ ?)?\(?\d+\)?(?:[ \u00a0\u202f-]\(?\d+\)?)*(?!\d|[.,:/]\d)")
+GROUPED = re.compile(r"(?<![\w.,:/])(\+ ?)?(?:\d+|\(\d+\))(?:[ \u00a0\u202f-](?:\d+|\(\d+\)))*(?!\d|[.,:/]\d)")
 THOUSANDS = re.compile(
-    r"(?<![\d.,])[1-9](?:\d?(?:,\d\d)+,\d{3}|\d{0,2}([ \u00a0\u202f.,'\u2019])\d{3}(?:\1\d{3})*)"
+    r"(?<![\w.,:/])(?<![^\W\d_]-)[1-9](?:\d?(?:,\d\d)+,\d{3}|\d{0,2}([ \u00a0\u202f.,'\u2019])\d{3}(?:\1\d{3})*)"
     r"(?:(?!\1)[.,](\d+))?(?!\d|[.,]\d|\1\d)"
 )
-NUMBER = re.compile(r"(?:(?<![\w)\]%\u00b0])[-\u2212])?(?:(?<![\d.,])\d+[.,]\d+(?!\d|[.,:]\d)|\d+)")
+NUMBER = re.compile(r"(?:(?<![\w)\]%\u00b0])[-\u2212]|(?<![^\s(])\u2013)?(?:(?<![\d.,])\d+[.,]\d+(?!\d|[.,:]\d)|\d+)")
 
 
 def read_by_digits(number: str) -> bool:
@@ -745,7 +745,7 @@ def read_by_digits(number: str) -> bool:
     groups = re.findall(r"\d+", number)
     total = sum(map(len, groups))
     amount = r"[1-9]\d{0,2}(?:\s\d{3})+"
-    if groups[-1].endswith("000") and re.fullmatch(rf"\+?(?:{amount}|[1-9]\d*)", number):
+    if groups[-1].endswith("000") and re.fullmatch(rf"(?:{amount}|[1-9]\d*)", number.lstrip("+") if total < 11 else number):
         return False
     if number.startswith("+") or len(groups) == 1:
         return total >= 7 and (number[0] in "+0" or total >= 10)
@@ -753,7 +753,7 @@ def read_by_digits(number: str) -> bool:
         return False
     if re.search(r"\s", number) and all(re.fullmatch(rf"(?:\d{{4}}\s)?{amount}|\d+", part) for part in number.split("-")):
         return bool(re.fullmatch(r"\d{3}(?:\s\d{3}){2,}", number))
-    return total >= 9 or (total >= 7 and (groups[0][0] == "0" or len(groups) > 2 and "-" in number))
+    return total >= 7 and (groups[0][0] == "0" or len(groups) > 2 and (total >= 9 or "-" in number))
 
 
 def numbers_aloud(text: str, say: Callable[[str], str], point: str) -> str:
@@ -770,8 +770,11 @@ def numbers_aloud(text: str, say: Callable[[str], str], point: str) -> str:
         return (m[1] or "") + ", ".join(map(digits, re.findall(r"\d+", m[0])))
 
     def number(m: re.Match[str]) -> str:
-        run = m[0].replace(",", ".").replace("\u2212", "-")
-        words = digits(run) if re.fullmatch(r"0\d+|\d{16,}", run) else say(run)
+        whole, dot, rest = re.sub("[\u2212\u2013]", "-", m[0]).replace(",", ".").partition(".")
+        if re.fullmatch(r"0\d+", whole + dot) or len(whole) > 15:
+            words = digits(re.sub(r"\D", "", whole + rest))
+        else:
+            words = say(whole + dot + rest[:9])
         before, after = text[: m.start()][-1:], text[m.end() :][:1]
         return " " * before.isalpha() + words + " " * after.isalpha()
 
@@ -786,7 +789,7 @@ def numbers_aloud(text: str, say: Callable[[str], str], point: str) -> str:
     text = GROUPED.sub(grouped, text)
     text = THOUSANDS.sub(amount, text)
     foreign = "," if point == "." else r"\."
-    text = re.sub(rf"\d+(?:[.,]\d+){{2,}}|(?<![\d.,])\d+{foreign}\d*0(?!\d|[.,]\d)", lambda m: re.sub(r"[.,]", ", ", m[0]), text)
+    text = re.sub(rf"\d+(?:[.,]\d+){{2,}}|(?<![\d.,])[1-9]\d*{foreign}\d*0(?!\d|[.,]\d)", lambda m: re.sub(r"[.,]", ", ", m[0]), text)
     text = re.sub(r"(?<=\d):(?=\d)", " ", text)
     text = re.sub(r"(?<=\d)[/\u2013-](?=\d)", ", ", text)
     return NUMBER.sub(number, text)

@@ -46,6 +46,9 @@ class FakeWorker implements VoiceWorker {
   async turn(): Promise<number> {
     return 0.95;
   }
+  async voices(): Promise<Float32Array[]> {
+    return [];
+  }
   heard = { text: "hello", lang: "en" };
   sttPriors: string[] = [];
   async stt(_pcm: Int16Array, prior: string): Promise<{ text: string; lang: string }> {
@@ -559,6 +562,14 @@ describe("VoiceSession — reply language", () => {
     await t.flush();
     expect(await exchange(t, { text: "Привіт, як справи?", lang: "uk" }, "Все работает хорошо, это уже готово.")).toEqual(["ru"]);
     expect(t.worker.ttsVoices).toEqual(["uk"]);
+  });
+
+  test("auto: a sentence of numbers alone is said in the language of the reply around it", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["en", "uk", "de"] });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Порахуй до десяти", lang: "uk" }, "1, 2, 3, 4, 5. Готово, це все.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "Порахуй німецькою", lang: "uk" }, "Natürlich, ich zähle jetzt. 1, 2, 3, 4, 5.")).toEqual(["de", "de"]);
   });
 
   test("auto: an announcement (not an answer to the user) never changes the user's language", async () => {

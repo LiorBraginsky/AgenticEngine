@@ -2,6 +2,9 @@ import { defaultColor, type VoiceChoices, type WindowFill } from "@agentic/contr
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
 import { acceleratorKeys, formatAccelerator } from "../hotkeys/accelerator.js";
+import type { HotkeyProblems } from "../hotkeys/notes.js";
+import type { ShortcutPicks } from "./shortcut-check.js";
+import { background } from "../lifecycle/background.js";
 import { attachRecorder } from "../hotkeys/recorder.js";
 import { DEFAULT_HOTKEYS, type HotkeyId, type MainWay, type MemorySwitches, type UsageMode } from "../settings/types.js";
 import type { VoiceChoice } from "./voice-choice.js";
@@ -34,6 +37,7 @@ export interface OnboardingInit {
   thinking?: Pick<ModelStepDeps, "api">;
   fill?: WindowFill;
   only?: "memory";
+  checkShortcuts?: (picks: ShortcutPicks) => Promise<HotkeyProblems>;
 }
 
 export interface OnboardingCallbacks {
@@ -257,10 +261,26 @@ export function renderOnboarding(host: HTMLElement, init: OnboardingInit, cb: On
       el(talk ? "h2" : "h1", talk ? "ob-subtitle" : "ob-title", "Your memory stays yours"),
       el("p", "ob-text", "What I remember is stored on this Mac. Open Memory from the menu bar icon to see what I know and to edit or delete any fact. I only speak first if you allow it."),
     );
-    if (talk) return;
+    const id: HotkeyId = talk ? "voice" : "palette";
+    const shortcut = hotkeys()[id];
     const open = el("p", "ob-hint ob-open");
-    open.append(keycaps(acceleratorKeys(hotkeys().palette)), " opens my window any time. Start opens it now.");
-    body.appendChild(open);
+    if (!talk) {
+      open.append(keycaps(acceleratorKeys(shortcut)), " opens my window any time. Start opens it now.");
+      body.appendChild(open);
+    }
+    if (init.checkShortcuts === undefined) return;
+    const { usage, voiceOff, hotkeys: picked } = result();
+    background(init.checkShortcuts({ ...(usage && { usage }), ...(voiceOff && { voiceOff }), ...(picked && { hotkeys: picked }) }).then((problems) => {
+      const problem = problems[id];
+      if (problem?.accelerator !== shortcut || !body.isConnected) return;
+      open.dataset["problem"] = "";
+      open.replaceChildren(
+        keycaps(acceleratorKeys(shortcut)),
+        ` ${problem.taken ? "is used by another app or by macOS" : "can't be used as a shortcut"}. Pick another in Settings → General, or choose Open Engine in the menu bar.`,
+      );
+      if (!open.isConnected) body.appendChild(open);
+      cb.onRender?.();
+    }), "onboarding");
   };
 
   let ended = false;

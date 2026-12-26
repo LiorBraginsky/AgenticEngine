@@ -39,7 +39,7 @@ export interface CardParts {
   actions: HTMLElement;
 }
 
-export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why?", never: "Never for this" }): CardParts {
+export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never speak for this"): CardParts {
   const note = el("p", "proactive-note");
   note.hidden = true;
   const say = (text: string): void => {
@@ -100,13 +100,14 @@ export function cardParts(item: OutboxItem, h: CardHandlers, words = { why: "Why
   const closeOr = (ev: CardEvent, failure: string) => () =>
     background(h.event(ev).then((r) => (r === "ok" ? h.close() : say(failure))), "proactive/card");
   links.append(
-    link(words.why, "why", () => {
+    link("Why?", "why", () => {
       why.hidden = !why.hidden;
       if (!why.hidden) background(h.event("why"), "proactive/card");
       h.onLayoutChange?.();
     }),
-    link("Mute today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")),
-    link(words.never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")),
   );
+  const mayBeSaid = item.canSay || item.trigger.kind === "task";
+  if (mayBeSaid) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
+  if (mayBeSaid && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
   return { say, note, links, why, actions };
 }

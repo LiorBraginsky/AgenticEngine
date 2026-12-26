@@ -917,12 +917,12 @@ describe("speak first, with permission (ADR-0022)", () => {
     await main.locator(".rt-panel").waitFor();
   }, T);
 
-  test("a trigger's card reaches the widget from the real daemon; Never for this is saved", async () => {
+  test("a trigger's card reaches the widget from the real daemon; Never speak for this is saved", async () => {
     const e = await start({ settings: { proactivity: { speakFirst: "once" } } });
     const res = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
       method: "POST",
       headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ trigger: { kind: "reminder", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
+      body: JSON.stringify({ trigger: { kind: "ritual", id: "c-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." }),
     });
     expect(res.status).toBe(202);
     await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
@@ -934,18 +934,18 @@ describe("speak first, with permission (ADR-0022)", () => {
     const order = e.calls.map((c) => (c.cmd === "plugin:window|show" && c.args["label"] === "widget" ? "show" : c.args["event"] === "show-proactive" ? "card" : "")).filter((x) => x !== "");
     expect(order.slice(0, 2)).toEqual(["show", "card"]);
     expect(await card.locator(".proactive-text").innerText()).toBe("You asked me to remind you to call the bank.");
-    expect(await card.locator(".proactive-kind").innerText()).toBe("Reminder · Call the bank");
+    expect(await card.locator(".proactive-kind").innerText()).toBe("Ritual · Call the bank");
     await card.getByRole("button", { name: "Say it" }).waitFor();
     await card.getByRole("button", { name: "Why?" }).click();
     expect(await card.locator(".proactive-why").innerText()).toContain("ask each time");
     await e.shot(widget, "speak-first-card");
-    await card.getByRole("button", { name: "Never for this" }).click();
+    await card.getByRole("button", { name: "Never speak for this" }).click();
     await waitFor("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
-    await waitFor("Never for this saved", () => {
+    await waitFor("Never speak for this saved", () => {
       const p = settingsJson(e)["proactivity"] as { silenced?: unknown[] } | undefined;
       return p?.silenced?.length === 1 ? true : undefined;
     });
-    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "reminder:c-1", label: "Call the bank", why: "never" }]);
+    expect((settingsJson(e)["proactivity"] as { silenced: unknown[] }).silenced).toEqual([{ key: "ritual:c-1", label: "Call the bank", why: "never" }]);
   }, T);
 
   test("a card waits while the palette is open and shows after the palette is closed", async () => {

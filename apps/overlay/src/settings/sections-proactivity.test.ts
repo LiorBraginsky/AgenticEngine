@@ -26,8 +26,9 @@ const status = (over: Partial<ProactiveStatus> = {}): ProactiveStatus => ({
   ...over,
 });
 
-function mount(s: ProactiveStatus | null, proactive = true, saveOk = true) {
+function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, change: (d: EngineSettings) => void = () => undefined) {
   const view = sampleView();
+  change(view.settings);
   const draft = view.settings;
   const edits: EngineSettings[] = [];
   const calls: string[] = [];
@@ -126,4 +127,27 @@ test("the section has no row about remembering: Memory has the switches", () => 
   mount(null, false);
   const labels = [...new Set([...host!.querySelectorAll<HTMLInputElement>("select, .dd-trigger, input:not([type=time])")].map((s) => s.name))];
   expect(labels).toStrictEqual(["speakFirst", "private-place", "prepare"]);
+});
+
+test("preparing has no 'Ask each time', because nothing asks: a saved one shows as Never", () => {
+  mount(null, false, true, (d) => { d.proactivity.prepare = "once"; d.proactivity.speakFirst = "once"; });
+  const buttons = (name: string): [string, boolean][] => [...host!.querySelectorAll<HTMLInputElement>(`input[name=${name}]`)].map((i) => [i.value, i.checked]);
+  expect(buttons("prepare")).toEqual([["never", true], ["armed", false]]);
+  expect(buttons("speakFirst")).toEqual([["never", false], ["once", true], ["armed", false]]);
+});
+
+test("while a check can't be done, a sentence says that Engine can't speak first at all, whatever else is in the way", async () => {
+  const sentence = async (checks: ProactiveStatus["checks"]): Promise<string | null> => {
+    host?.remove();
+    mount(status({ checks }));
+    await until(() => host!.querySelector("[data-check]") !== null, "the checks");
+    const p = host!.querySelector<HTMLElement>("[data-cannot-speak]")!;
+    return p.hidden ? null : p.textContent;
+  };
+  const mic = { id: "mic_in_use", state: "unknown", label: "Microphone is not in use" } as const;
+  const quiet = { id: "quiet_hours", state: "blocked", label: "Outside quiet hours" } as const;
+  expect(await sentence([mic])).toStartWith("Engine can't speak first on this Mac yet");
+  expect(await sentence([quiet, mic])).toStartWith("Engine can't speak first on this Mac yet");
+  expect(await sentence([{ ...mic, state: "clear" }, quiet])).toBeNull();
+  expect(await sentence([{ id: "private_audio", state: "unknown", label: "Headphones on" }])).toBeNull();
 });

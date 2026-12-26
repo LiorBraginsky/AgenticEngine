@@ -8,7 +8,7 @@ const EVERY_PAGE = ["object-src 'none'", "base-uri 'self'", "form-action 'none'"
 export function pageCsp(page: string, dev: boolean): string {
   const connect = ["'self'", TAURI_IPC, DAEMON, ...(dev ? [DEV_SERVER] : [])];
   if (APP_HOSTS.has(page)) {
-    return ["script-src 'self' 'unsafe-inline' blob: https:", `connect-src ${[...connect, "https:"].join(" ")}`, ...EVERY_PAGE].join("; ");
+    return ["script-src 'self' 'unsafe-inline' blob: https:", `connect-src ${[...connect, "https:"].join(" ")}`, "frame-src 'none'", ...EVERY_PAGE].join("; ");
   }
   return [
     "default-src 'self'",

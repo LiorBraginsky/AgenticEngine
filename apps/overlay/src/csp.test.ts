@@ -22,6 +22,7 @@ describe("each overlay page's Content-Security-Policy", () => {
     expect(d["script-src"]).toEqual(["'self'", "'unsafe-inline'", "blob:", "https:"]);
     expect(d["connect-src"]).toEqual(["'self'", "ipc:", "http://ipc.localhost", "http://127.0.0.1:*", "ws://127.0.0.1:*", "https:"]);
     expect(d["default-src"]).toBeUndefined();
+    expect(d["frame-src"]).toEqual(["'none'"]);
     expect(d["object-src"]).toEqual(["'none'"]);
     expect(d["form-action"]).toEqual(["'none'"]);
   });

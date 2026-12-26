@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import wave
 from pathlib import Path
@@ -192,6 +193,28 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(self.w.next(), {"id": "s", "text": "whisper-large-v3-turbo heard 1234 samples", "lang": "uk"})
         self.w.send({**ask, "id": "bad", "model": "kokoro-en"})
         self.assertIn("unknown stt", self.w.next()["error"])
+
+    def test_voices_tells_two_people_apart_window_by_window_once_prints_are_loaded(self) -> None:
+        def voices(samples: list[int]) -> Any:
+            self.w.send({"op": "voices", "id": "v", "pcm": pcm(samples)})
+            return self.w.reply("v")
+
+        second = 16000
+        self.assertEqual(voices([3000] * 2 * second), {"id": "v", "voices": []})
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": True})
+        seen = self.w.until(lambda m: m.get("id") == "l")
+        self.assertEqual(seen[-1], {"id": "l", "ok": True})
+        self.assertEqual({m["model"] for m in seen if "model" in m}, {"silero-vad", "smart-turn-v3"})
+        one, other = [1.0, 0.0], [0.0, 1.0]
+        self.assertEqual(voices([3000] * (second - 1))["voices"], [])
+        self.assertEqual(voices([3000] * second)["voices"], [one])
+        self.assertEqual(voices([-3000] * (second * 3 // 2))["voices"], [other])
+        self.assertEqual(voices([3000] * 2 * second + [-3000] * 2 * second)["voices"], [one, one, other, other, other])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": False})
+        self.w.reply("l")
+        self.assertEqual(voices([3000] * second)["voices"], [])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": "yes"})
+        self.assertIn("prints", self.w.reply("l")["error"])
 
     def test_tts_chunks_then_done(self) -> None:
         self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
@@ -674,17 +697,109 @@ class PokkaTest(unittest.TestCase):
         self.assertLess(short, 200)
         self.assertEqual(long, 300)
 
+    def test_a_long_text_full_of_signs_is_not_cut_before_its_last_word(self) -> None:
+        p = self.pokka({})
+        address = "Write to me at www.example.com/a/b or a.b@x.io, please."
+        list(p.stream(address, "en"))
+        self.assertGreaterEqual(p.made[0][1]["max_steps"], 133)
+
     def test_numbers_get_the_time_they_need_aloud(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(4, "1998"), 1.6)
-        self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
-        self.assertLess(seconds(3, "Да."), 1.5)
+        self.assertGreater(seconds("1998"), 1.6)
+        self.assertGreater(seconds("Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
+        self.assertLess(seconds("Да."), 1.5)
+
+    def test_a_normal_phrase_fits_the_same_rule_in_every_language(self) -> None:
+        measured = {
+            "Зупинився, більше нічого не натискаю.": 3.17,
+            "Наприклад: молоко, хліб, яйця.": 3.1,
+            "Коли будете готові, скажіть, що додати.": 3.01,
+            "Ich habe angehalten und drücke nichts mehr.": 2.84,
+            "Saya berhenti dan tidak menekan apa pun lagi.": 3.68,
+            "Jag har stannat och trycker inte på något mer.": 3.08,
+            "Zatrzymałem się, nic więcej nie naciskam.": 3.14,
+            "فتحت الآلة الحاسبة، ماذا بعد؟": 2.92,
+            "笔记已经保存，窗口也关了。": 4.01,
+        }
+        for text, took in measured.items():
+            self.assertGreater(self.vw.spoken_seconds(text), took, text)
+
+    def test_words_that_were_added_do_not_fit(self) -> None:
+        measured = {"Да.": 1.99, "Слушаю.": 2.04, "Danke!": 3.79, "Merci !": 2.49, "谢谢！": 2.95, "감사합니다!": 3.04}
+        for text, took in measured.items():
+            self.assertLess(self.vw.spoken_seconds(text), took, text)
+
+    def test_the_log_says_by_how_much_the_tries_missed_and_not_the_text(self) -> None:
+        with self.assertRaises(self.vw.Garbled) as miss:
+            list(self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 3.0)).stream("Ja.", "de"))
+        self.assertEqual(str(miss.exception), "de, 2 tokens, limit 0.90 s, tries 3.00 3.00 3.00 3.00 3.00 3.00 s")
 
     def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
-        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
-        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+        self.assertGreater(seconds("ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds("HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds("Oui, d'accord."), 2.5)
+
+    def test_each_kind_of_number_is_read_by_its_shape(self) -> None:
+        shapes = {
+            "+380 67 123 45 67.": "+{3} {8} {0}, {6} {7}, {1} {2} {3}, {4} {5}, {6} {7}.",
+            "0671234567": "{0} {6} {7} {1} {2} {3} {4} {5} {6} {7}",
+            "(044) 123-45-67": "{0} {4} {4}, {1} {2} {3}, {4} {5}, {6} {7}",
+            "501 234 567": "{5} {0} {1}, {2} {3} {4}, {5} {6} {7}",
+            "4111 1111 1111 1111": ", ".join(["{4} {1} {1} {1}"] + ["{1} {1} {1} {1}"] * 3),
+            "1 250 000 | 1,250,000 | 1.250.000 | 12,50,000": "{1250000} | {1250000} | {1250000} | {1250000}",
+            "1 250,50 | 1,250.50 | 3.14 | 0,125 | 1,085 | 1.085": "{1250.50} | {1250.50} | {3.14} | {0.125} | {1.085} | {1085}",
+            "100 000-200 000, 5-10, 1998-2003": "{100000}, {200000}, {5}, {10}, {1998}, {2003}",
+            "150 000 000 | +1 250 000 | 2024 1.500 | 2024 150 000": "{150000000} | +{1250000} | {2024} {1500} | {2024} {150000}",
+            "-10...-5, x=-3, \u20135": "{-10}...{-5}, x={-3}, {-5}",
+            "-0.50, 3.1415926535": "{-0.50}, {3.141592653}",
+            "S24 256 | COVID-19 100 000 | 14:30 150": "S {24} {256} | COVID-{19} {100000} | {14} {30} {150}",
+            "Rp1.250.000 | 약1.250원 | топ-10 000": "Rp {1250000} | 약 {1250} 원 | топ-{10000}",
+            "Rs.1.250 | ...3,5 | 24/7 100": "Rs.{1250} | ...{3.5} | {24}, {7} {100}",
+            "1 250/1 500 | 1:50 000 | 1/2 100 000": "{1250}, {1500} | {1} {50000} | {1}, {2} {100000}",
+            "1) 150 000 000 | 2024 (1 250 000)": "{1}) {150000000} | {2024} ({1250000})",
+            "40000-50000 | 8 (800) 555-35-35": "{40000}, {50000} | {8}, {8} {0} {0}, {5} {5} {5}, {3} {5}, {3} {5}",
+            "+491511234000": "+{4} {9} {1} {5} {1} {1} {2} {3} {4} {0} {0} {0}",
+            "\u0661\u066c\u0662\u0665\u0660 | \u0663\u066b\u0665": "{1250} | {3.5}",
+            "3.10 | 2.0": "{3}, {10} | {2}, {0}",
+            "14:30, 09:05": "{14} {30}, {0} {9} {0} {5}",
+            "26.12.2026 | 2026-12-26 | 26/12": "{26}, {12}, {2026} | {2026}, {12}, {26} | {26}, {12}",
+            "v1.4.5, 192.168.1.1": "v {1}, {4}, {5}, {192}, {168}, {1}, {1}",
+            "-5°C, 15%, $20": "{-5}°C, {15}%, ${20}",
+            "COVID-19, 3D, 1, 2.": "COVID-{19}, {3} D, {1}, {2}.",
+            "2026 | 911 | \u0663": "{2026} | {911} | {3}",
+        }
+        for text, words in shapes.items():
+            named = dict(zip("0123456789", "abcdefghij", strict=True))
+
+            def say(n: str, named: dict[str, str] = named) -> str:
+                return "{" + "".join(named.get(c, c) for c in n) + "}"
+
+            want = re.sub(r"\{(.*?)\}", lambda m: say(m[1]), words)
+            self.assertEqual(self.vw.numbers_aloud(text, say, ","), want, text)
+        self.assertEqual(self.vw.numbers_aloud("1,085 | 1.085", str, "."), "1085 | 1.085")
+        self.assertEqual(self.vw.numbers_aloud("A" + "1" * 400, str, ","), "A " + " ".join("1" * 400))
+
+    def test_digits_that_the_model_leaves_are_said_as_words_in_every_language_that_has_them(self) -> None:
+        class Rbnf:
+            @staticmethod
+            def for_language(lang: str) -> Any:
+                if lang == "bn":
+                    raise ValueError
+                return types.SimpleNamespace(format_number=lambda n: types.SimpleNamespace(text=f"{lang}\u00ad\u200b-five"))
+
+        fakes = {
+            "babel": types.ModuleType("babel"),
+            "babel.numbers": types.SimpleNamespace(get_decimal_symbol=lambda lang: ","),
+            "pokka": types.ModuleType("pokka"),
+            "pokka.frontend": types.SimpleNamespace(normalize_text=lambda t, lang: t.replace("5", "five") if lang == "en" else t),
+            "unicode_rbnf": types.SimpleNamespace(RbnfEngine=Rbnf),
+        }
+        p = self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 0.5))
+        with mock.patch.dict(sys.modules, fakes):
+            for lang in ("uk", "ko", "en", "bn"):
+                list(p.stream("5.", lang))
+        self.assertEqual([text for text, _ in p.made], ["uk-five.", "ko-five.", "5.", "5."])
 
     def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
         vw = self.vw
@@ -751,7 +866,7 @@ class PokkaTest(unittest.TestCase):
 
             def stream(self, text: str, lang: str) -> Any:
                 if text == "Ja.":
-                    raise vw.Garbled
+                    raise vw.Garbled("de, 2 tokens")
                 yield [0.0] * 10
 
         class Say(Voice):
@@ -767,6 +882,7 @@ class PokkaTest(unittest.TestCase):
             heard = [len(b"".join(m.tts(text, "de", out))) // 2 for text in ("Ja.", "Alles ist fertig.")]
         self.assertEqual(heard, [77, 10])
         self.assertEqual(out.seen, [])
+        self.assertIn("de, 2 tokens", "".join(logs.output))
         self.assertNotIn("Ja.", "".join(logs.output))
 
     def test_a_new_voice_is_used_without_loading_the_model_again(self) -> None:
@@ -1131,6 +1247,111 @@ class TtsCleanupTest(unittest.TestCase):
         self.assertEqual(sent[-1], {"id": "r", "done": True, "cancelled": True})
         self.assertEqual(len(cleaned_on), 1)
         self.assertNotEqual(cleaned_on[0], loop_thread)
+
+
+class VoicePrintsTest(unittest.TestCase):
+    """Voice prints are optional: nothing that goes wrong with them may be felt anywhere else."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def answers(self, prints: Any, sends: list[dict[str, Any]], after: Any = None) -> list[dict[str, Any]]:
+        """What the worker with the real models answers when `prints` stands in for the class."""
+        vw = self.vw
+        sent: list[dict[str, Any]] = []
+
+        class Out:
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+                if after is not None:
+                    after(obj)
+
+            def event(self, name: str, **kw: Any) -> None:
+                sent.append({"ev": name, **kw})
+
+        async def run() -> None:
+            models = vw.RealModels()
+            models.vad_model, models.turn_model = object(), object()
+            worker = vw.Worker(models, Out())
+            for request in sends:
+                worker.handle_line(json.dumps(request).encode())
+                if request["op"] == "load":
+                    await asyncio.gather(*worker.tasks)
+            await asyncio.wait_for(asyncio.gather(*worker.tasks), DEADLINE_S)
+
+        with mock.patch.object(vw, "VoicePrints", prints), mock.patch.object(vw, "to_float", lambda raw: raw):
+            asyncio.run(run())
+        return sent
+
+    LOAD = {"op": "load", "id": "l", "tts": {}, "prints": True}
+    VOICES = {"op": "voices", "id": "v", "pcm": pcm([1] * 16000)}
+
+    def test_a_model_that_cannot_load_is_logged_by_type_and_the_load_is_whole(self) -> None:
+        for broken in (FileNotFoundError("/secret/place"), ModuleNotFoundError("onnxruntime"), SystemExit(1)):
+            with self.assertLogs("voice-worker", "WARNING") as logged:
+                sent = self.answers(mock.Mock(side_effect=broken), [self.LOAD, self.VOICES])
+            self.assertEqual(sent, [{"id": "l", "ok": True}, {"id": "v", "voices": []}])
+            self.assertEqual([r.getMessage() for r in logged.records], [f"no voice prints: {type(broken).__name__}"])
+
+    def test_only_a_load_that_says_so_loads_the_model_and_only_once(self) -> None:
+        built = mock.Mock(return_value=mock.Mock(of=lambda audio: [[1.0]]))
+        quiet = {**self.LOAD, "prints": False}
+        self.assertEqual(self.answers(built, [quiet, self.VOICES])[-1], {"id": "v", "voices": []})
+        built.assert_not_called()
+        self.assertEqual(self.answers(built, [self.LOAD, self.LOAD, self.VOICES])[-1], {"id": "v", "voices": [[1.0]]})
+        built.assert_called_once()
+
+    def test_a_slow_print_holds_up_neither_the_load_nor_another_answer(self) -> None:
+        go_on = threading.Event()
+        threads: list[str] = []
+
+        class Slow:
+            def __init__(self) -> None:
+                go_on.wait(DEADLINE_S)
+
+            def of(self, audio: Any) -> list[list[float]]:
+                threads.append(threading.current_thread().name)
+                return [[1.0]]
+
+        sent = self.answers(Slow, [self.LOAD, self.VOICES, {"op": "ping", "id": "p"}], after=lambda m: m["id"] == "p" and go_on.set())
+        self.assertEqual([m["id"] for m in sent], ["l", "p", "v"])
+        self.assertEqual([name[:6] for name in threads], ["prints"])
+
+    def test_prints_are_never_logged(self) -> None:
+        with self.assertLogs("voice-worker", "INFO") as logged:
+            self.answers(mock.Mock(return_value=mock.Mock(of=lambda audio: [[0.12345]])), [self.LOAD, self.VOICES])
+        self.assertNotIn("12345", " ".join(r.getMessage() for r in logged.records))
+
+    def test_the_library_that_runs_the_model_may_not_report_to_its_maker(self) -> None:
+        for before in ({}, {"ORT_DISABLE_TELEMETRY": "0"}):
+            env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"} | before
+            read = "import os, voice_worker; print(os.environ['ORT_DISABLE_TELEMETRY'])"
+            done = subprocess.run([sys.executable, "-c", read], cwd=HERE, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.strip(), "1")
+
+    def test_the_file_is_the_one_that_was_downloaded_and_another_one_is_refused(self) -> None:
+        vw = self.vw
+        spec = vw.CATALOG["campplus-voxceleb"]
+        hub, ort = mock.MagicMock(), mock.MagicMock()
+        with tempfile.TemporaryDirectory() as folder:
+            hub.snapshot_download.return_value = folder
+            weights = Path(folder, spec.allow_patterns[0])
+            weights.write_bytes(b"weights")
+            with mock.patch.dict(sys.modules, {"huggingface_hub": hub, "onnxruntime": ort, "kaldi_native_fbank": mock.MagicMock()}):
+                vw.RealModels.download(mock.MagicMock(), "campplus-voxceleb")
+                with self.assertRaises(ValueError):
+                    vw.VoicePrints()
+                ort.InferenceSession.assert_not_called()
+                with mock.patch.object(vw.VoicePrints, "SHA256", vw.hashlib.sha256(b"weights").hexdigest()):
+                    vw.VoicePrints()
+        fetched, *loaded = hub.snapshot_download.call_args_list
+        for load in loaded:
+            self.assertEqual((load.args, load.kwargs), (fetched.args, {**fetched.kwargs, "local_files_only": True}))
+        self.assertEqual(ort.InferenceSession.call_args.args[0], b"weights")
 
 
 class TtsFallbackRetryTest(unittest.TestCase):

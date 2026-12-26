@@ -127,6 +127,7 @@
       "test-setup/fixtures/fake-claude.ts",
       "test-setup/keychain-guard.ts"
     ],
+    "ffi": [],
     "network": [
       "packages/e2e/src/safety-net/refusing-proxy.ts"
     ],
@@ -180,9 +181,9 @@
     }
   },
   "R7": {
-    "rootTsconfig": 838,
-    "overlayTsconfig": 279,
-    "tests": 566
+    "rootTsconfig": 853,
+    "overlayTsconfig": 282,
+    "tests": 574
   },
   "R8": [
     "apps/daemon/domains/memory/embedding/local-wasm-embedding-provider.ts import.meta.resolve",

@@ -316,3 +316,12 @@ export const VOICE_HELPERS: readonly VoiceHelper[] = [
   { id: "silero-vad", label: "Silero VAD (hears when you speak)", sizeMb: 2, license: "MIT", source: { repo: "mlx-community/silero-vad", required: ["config.json", "model.safetensors"] } },
   { id: "smart-turn-v3", label: "Smart Turn v3 (hears when you finished)", sizeMb: 32, license: "BSD-2-Clause", source: { repo: "mlx-community/smart-turn-v3", required: ["config.json", "model.safetensors"] } },
 ];
+
+export const VOICE_PRINTS: Pick<VoiceHelper, "id" | "source"> = {
+  id: "campplus-voxceleb",
+  source: {
+    repo: "Wespeaker/wespeaker-voxceleb-campplus",
+    revision: "acf623ad8ca746e50baa432255cf8fc57c669c45",
+    include: ["voxceleb_CAM++.onnx"],
+  },
+};

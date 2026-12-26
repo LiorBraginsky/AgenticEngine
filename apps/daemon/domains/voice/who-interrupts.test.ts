@@ -372,6 +372,69 @@ describe("while the user waits for an answer", () => {
   });
 });
 
+describe("Answer pressed while the television talks", () => {
+  const presses = async (t: Room) => {
+    t.send({ type: "answer_skipped", turn_id: t.skipped().at(-1)!.turn_id });
+    await t.flush();
+  };
+
+  test("the user waits for an answer of their own: it is spoken, and the pressed phrase is next", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.says(ME);
+    const mine = t.turns()[0]!.turn_id;
+    await presses(t);
+    await t.wait(2_000);
+    await t.mic(TV, 3);
+    t.send({ type: "speak", turn_id: mine, text: "Fine." });
+    await t.flush();
+    expect(types(t, "speak_text", "barge_in", "turn_retracted")).toEqual(["speak_text"]);
+    await t.mic(0, 0.4);
+    t.worker.finish();
+    await t.flush();
+    expect(t.turns().map((m) => m.turn_id)).toEqual([mine, pressed]);
+  });
+
+  for (const already of [0, 0.6]) {
+    test(`the reply to the pressed phrase is spoken to its end, when the television had ${already === 0 ? "paused" : "just begun a phrase"} at the press`, async () => {
+      const t = await knowsMe(await room());
+      await speaks(t, 8);
+      await t.says(TV);
+      const pressed = t.skipped()[0]!.turn_id;
+      if (already > 0) await t.mic(TV, already);
+      await presses(t);
+      t.worker.finish();
+      await t.flush();
+      await t.says(TV, 4);
+      expect(t.turns().map((m) => m.turn_id)).toEqual([pressed]);
+      t.out.length = 0;
+      t.send({ type: "speak", turn_id: pressed, text: "Fine." });
+      await t.flush();
+      t.worker.speaks(30);
+      await t.says(TV, 3);
+      expect(types(t, "speak_text", "barge_in", "user_turn")).toEqual(["speak_text"]);
+      expect(t.session.turnTaker!.state).toBe("speaking");
+    });
+  }
+});
+
+test("voice stops while the voice of a phrase is being told, and starts again: nothing of the old talk comes into the new one", async () => {
+  const t = await knowsMe(await room());
+  await thinks(t, 0);
+  const came = Promise.withResolvers<Float32Array[]>();
+  t.worker.prints = () => came.promise;
+  await t.mic(ME, 1.1);
+  while (t.state() === "hearing") await t.mic(0, FRAME_S);
+  t.send({ type: "voice_stop" });
+  t.send({ type: "voice_start", reply_lang: "en" });
+  await t.flush();
+  t.out.length = 0;
+  came.resolve([new Float32Array([1, 0])]);
+  await t.wait(200);
+  expect(types(t, "turn_retracted", "barge_in", "user_turn")).toEqual([]);
+});
+
 describe("the user goes on after a pause", () => {
   const goesOn = async (t: Room, seconds: number, first = 1.5) => {
     t.worker.hear = (pcm) => Promise.resolve({ text: `${pcm.length}`, lang: "en" });

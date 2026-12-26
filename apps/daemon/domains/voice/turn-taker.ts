@@ -94,7 +94,7 @@ export class TurnTaker {
     });
     this.prints = new SpeechPrints((from, end) => this.audio.slice(from, end), this.worker.voices && ((pcm) => this.worker.voices!(pcm)));
     this.whose = new WhoseTurn(opts.known, (rec, whose, before) => {
-      this.place(rec, whose, before);
+      if (!this.disposed) this.place(rec, whose, before);
       this.emitState();
     });
     this.voice = new WhoInterrupts({

@@ -1,4 +1,5 @@
 import type { MyModel } from "@agentic/contracts";
+import { button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { h, heading, setting } from "./dom.js";
 import { findLocalModels } from "./local-servers.js";
@@ -57,9 +58,8 @@ export interface AddScreen {
 export function createAddScreen(deps: AddScreenDeps): AddScreen {
   const said = h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" } });
   const body = h("div", {}, [h("p", { className: "hint", attrs: { role: "status" }, text: "Getting the lists of models…" })]);
-  const back = h("button", { className: "link", text: "Back to my models", attrs: { type: "button", "data-action": "back" } });
-  const done = h("button", { text: "Done", attrs: { type: "button", "data-action": "done" } });
-  for (const b of [back, done]) b.addEventListener("click", deps.onClose);
+  const back = button("Back to my models", { kind: "link", className: "link", onClick: deps.onClose, attrs: { "data-action": "back" } });
+  const done = button("Done", { kind: "primary", onClick: deps.onClose, attrs: { "data-action": "done" } });
   said.hidden = true;
   const el = setting("my-models", h("div", { className: "mm-add" }, [
     back,

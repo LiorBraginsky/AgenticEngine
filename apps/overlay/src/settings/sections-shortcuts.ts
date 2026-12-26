@@ -2,7 +2,7 @@ import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { boundHotkeys, withVoiceOn } from "../onboarding/usage.js";
 import { shortcutKeys } from "../palette/shortcut-keys.js";
-import { keycaps } from "../ui/ds.js";
+import { button, keycaps } from "../ui/index.js";
 import { h, setting } from "./dom.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "./types.js";
@@ -41,12 +41,15 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
     const reset =
       current[shortcut.id] === standard || current[other] === standard
         ? null
-        : h("button", { className: "plain", text: `Reset to ${formatAccelerator(standard)}`, attrs: { type: "button", "data-hotkey-reset": shortcut.id } });
-    reset?.addEventListener("click", () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [shortcut.id]: standard }; }));
+        : button(`Reset to ${formatAccelerator(standard)}`, {
+            kind: "plain",
+            tight: true,
+            onClick: () => cb.edit((d) => { d.hotkeys = { ...DEFAULT_HOTKEYS, ...d.hotkeys, [shortcut.id]: standard }; }),
+            attrs: { "data-hotkey-reset": shortcut.id },
+          });
     let off: HTMLElement | null = null;
     if (!inUse.includes(shortcut.id)) {
-      const on = h("button", { className: "plain", text: "Turn voice on", attrs: { type: "button", "data-voice-on": shortcut.id } });
-      on.addEventListener("click", () => cb.edit((d) => { Object.assign(d, withVoiceOn(d)); }));
+      const on = button("Turn voice on", { kind: "plain", tight: true, onClick: () => cb.edit((d) => { Object.assign(d, withVoiceOn(d)); }), attrs: { "data-voice-on": shortcut.id } });
       off = h("span", { className: "row", attrs: { "data-hotkey-off": shortcut.id } }, [h("span", { className: "hint", text: "Off while voice is off." }), on]);
     }
     return setting(shortcut.setting, h("div", { className: "hotkey-cell" }, [

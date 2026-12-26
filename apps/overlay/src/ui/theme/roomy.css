@@ -20,6 +20,7 @@
   --ds-btn-pad:       14px;
   --ds-btn-plain-pad: 14px;
   --ds-field-pad:     10px;
+  --ds-btn-hover:     var(--ds-sel);
   --ds-switch-w:      42px;
   --ds-switch-h:      26px;
   --ds-switch-inset:  3px;

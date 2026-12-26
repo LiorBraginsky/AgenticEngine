@@ -1,3 +1,4 @@
+import { button } from "../../ui/index.js";
 import { field, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import type { Screen } from "./live.js";
@@ -39,7 +40,6 @@ export function unused(s: Screen): HTMLElement {
 }
 
 export function disk(s: Screen): HTMLElement {
-  const all = h("button", { className: "secondary", text: nameOf("voice-models"), attrs: { type: "button", name: "all-voice-models" } });
-  all.addEventListener("click", () => s.openLibrary());
+  const all = button(nameOf("voice-models"), { onClick: () => s.openLibrary(), attrs: { name: "all-voice-models" } });
   return setting("voice-models", h("div", { className: "v-disk" }, [diskLine(s), all]));
 }

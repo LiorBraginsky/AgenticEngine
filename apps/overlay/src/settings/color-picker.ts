@@ -2,7 +2,7 @@ import { WINDOW_KINDS, defaultColor, type ColorPref, type PanelKind, type PanelP
 import { PRESETS, panelKind, swatch } from "../appearance/color.js";
 import { colorMixer, shareSlider } from "../appearance/color-mixer.js";
 import { presetOf, presetRow } from "../appearance/color-presets.js";
-import { segments, toggle } from "../ui/ds.js";
+import { button, segments, toggle } from "../ui/index.js";
 import { field, h, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 
@@ -75,10 +75,15 @@ export function mountColorPicker(root: HTMLElement, { value, onPreview, onCommit
   const presets = presetRow({ label: "Colour", onPick: (dots) => commit(fillWith({ dots })) });
   const mixer = colorMixer({ onPreview: (patch) => preview(fillWith(patch)), onSettle: settle, onCancel: () => preview(null) });
   mixer.el.hidden = true;
-  const mix = h("button", { className: "plain", text: "Mix your own", attrs: { type: "button", "aria-expanded": "false" } });
-  mix.addEventListener("click", () => {
-    mixer.el.hidden = !mixer.el.hidden;
-    mix.setAttribute("aria-expanded", String(!mixer.el.hidden));
+  const mix = button("Mix your own", {
+    kind: "plain",
+    tight: true,
+    className: "plain",
+    onClick: () => {
+      mixer.el.hidden = !mixer.el.hidden;
+      mix.setAttribute("aria-expanded", String(!mixer.el.hidden));
+    },
+    attrs: { "aria-expanded": "false" },
   });
   const panels = segments("Inner panel", (["off", "glass", "solid"] as const).map((kind) => ({ value: kind, label: PANEL_LABELS[kind] })), (kind) => commit(panelWith({ kind })));
   const depth = shareSlider("Depth", { onPreview: (share) => preview(panelWith({ depth: share })), onSettle: settle });

@@ -1,11 +1,13 @@
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { mountCatalogBrowser } from "./catalog-browser.js";
 import { h } from "./dom.js";
+import { setupFields, type SetupFields } from "./setup-fields.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
 import { background } from "../lifecycle/background.js";
 
 export interface EngineModelsPanelDeps {
   api: SettingsApiDeps;
+  fields?: SetupFields;
   onInstalled: () => void;
   onResize?: () => void;
   onView?: (view: EngineModelsView) => void;
@@ -31,12 +33,16 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   let cancel: (() => void) | null = null;
   let destroyed = false;
   let browsing = false;
-  const browser = mountCatalogBrowser({ api: deps.api, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
-  const browseButton = h("button", { className: "link", text: "Browse all models", attrs: { type: "button", "data-action": "browse-models" } });
-  browseButton.addEventListener("click", () => {
-    browsing = !browsing;
-    draw();
-    if (browsing) background(browser.search(""), "settings/engine-models-panel");
+  const fields = deps.fields ?? setupFields(false);
+  const browser = mountCatalogBrowser({ api: deps.api, fields, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
+  const browseButton = fields.button("Browse all models", {
+    kind: "link",
+    onClick: () => {
+      browsing = !browsing;
+      draw();
+      if (browsing) background(browser.search(""), "settings/engine-models-panel");
+    },
+    attrs: { "data-action": "browse-models" },
   });
 
   const busy = (v: EngineModelsView): boolean => Object.values(v.states).some((s) => s.state === "queued" || s.state === "downloading");
@@ -85,15 +91,11 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       const inUse = view?.inUse.includes(m.file.replace(/\.gguf$/, "")) === true;
       status.push(h("span", { className: "vm-ok", text: inUse && deps.manage === true ? "✓ In use" : "✓ In Engine" }));
       if (deps.manage === true && !inUse) {
-        const b = h("button", { className: "secondary", text: "Remove", attrs: { type: "button", "data-action": "engine-remove", "data-model": m.id } });
-        b.addEventListener("click", () => background(remove(m.id), "settings/engine-models-panel"));
-        status.push(b);
+        status.push(fields.button("Remove", { kind: "normal", onClick: () => background(remove(m.id), "settings/engine-models-panel"), attrs: { "data-action": "engine-remove", "data-model": m.id } }));
       }
     } else {
       if (st?.state === "failed") status.push(h("span", { className: "error", attrs: { "data-note": "failed" }, text: st.detail }));
-      const b = h("button", { className: "secondary", text: st?.state === "failed" ? "Try again" : "Download", attrs: { type: "button", "data-action": "engine-download", "data-model": m.id } });
-      b.addEventListener("click", () => background(download(m.id), "settings/engine-models-panel"));
-      status.push(b);
+      status.push(fields.button(st?.state === "failed" ? "Try again" : "Download", { kind: "normal", onClick: () => background(download(m.id), "settings/engine-models-panel"), attrs: { "data-action": "engine-download", "data-model": m.id } }));
     }
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-state": st?.state ?? "missing" } }, [
       h("span", { className: "em-name", text: m.name }),

@@ -1,3 +1,4 @@
+import { button } from "../ui/index.js";
 import { h } from "./dom.js";
 
 export interface DiskUse {
@@ -15,8 +16,7 @@ function textOf(bytes: number, others: boolean): string {
 
 export function mountDiskLine(el: HTMLElement, onAll: () => void): (use: DiskUse) => void {
   const text = h("p", {});
-  const all = h("button", { className: "plain", text: "All models", attrs: { type: "button", "data-action": "all-models" } });
-  all.addEventListener("click", onAll);
+  const all = button("All models", { kind: "plain", tight: true, onClick: onAll, attrs: { "data-action": "all-models" } });
   el.append(text, all);
   el.hidden = true;
   return ({ bytes, others, listed }) => {

@@ -55,6 +55,7 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
     free.hidden = o.models.find((m) => m.id === id)?.free !== true;
   };
   const list: ModelList = modelList({
+    fields: o.fields,
     models: o.models,
     suggested: o.suggested,
     selected: o.selected,

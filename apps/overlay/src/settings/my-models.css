@@ -19,12 +19,7 @@
 .mm-row > .link { flex: none; margin-left: 14px; }
 .mm-now { flex: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
 .mm-problem { flex: none; font-size: var(--ds-text-small); color: var(--ds-warn); }
-.card-head > .link, .mm-part .link, .mm-add .link, .mm-row .link {
-  align-self: flex-start; min-height: 0; height: auto; padding: 4px 2px; border: 0; background: none; box-shadow: none;
-  color: var(--ds-accent); font: 500 var(--ds-text-ctl)/1.3 var(--ds-font);
-}
-.mm-row .link { align-self: center; color: var(--ds-text-2); }
-.card-head > .link:hover, .mm-part .link:hover, .mm-add .link:hover, .mm-row .link:hover { text-decoration: underline; }
+.card-head > .link, .mm-add .link { align-self: flex-start; }
 .mm-add { display: flex; flex-direction: column; gap: 8px; }
 .mm-add .ml-list { max-height: min(420px, 55vh); }
 .mm-end { justify-content: flex-end; }

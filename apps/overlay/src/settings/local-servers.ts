@@ -1,5 +1,6 @@
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { modelList } from "./model-list.js";
+import type { SetupFields } from "./setup-fields.js";
 import type { LocalServerEntry } from "./types.js";
 
 export type LocalModels = { reachable: true; models: string[]; skipped: number } | { reachable: false; reason: string };
@@ -53,10 +54,10 @@ export function localProblem(found: readonly LocalFound[], single: (r: Extract<L
   return `${list(up.map((f) => f.server.label))} is running but has no models yet.`;
 }
 
-export function localModelPicker(found: readonly LocalFound[], current: string | null, onResize?: () => void): { nodes: Node[]; picked: () => { server: string; model: string } } {
+export function localModelPicker(found: readonly LocalFound[], current: string | null, fields: SetupFields, onResize?: () => void): { nodes: Node[]; picked: () => { server: string; model: string } } {
   const several = found.filter((f) => f.result.reachable && f.result.models.length > 0).length > 1;
   const models = found.flatMap((f) => (f.result.reachable ? f.result.models.map((m) => ({ id: `${m}@${f.server.name}`, name: m, ...(several ? { note: f.server.label } : {}) })) : []));
-  const list = modelList({ models, ...(current !== null ? { selected: current } : {}), ...(onResize ? { onResize } : {}) });
+  const list = modelList({ models, fields, ...(current !== null ? { selected: current } : {}), ...(onResize ? { onResize } : {}) });
   return {
     nodes: list.nodes,
     picked: () => {

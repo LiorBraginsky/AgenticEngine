@@ -115,9 +115,15 @@ test("text of several lines in the palette's field: undo goes step by step, a co
 
   await paste(main, "One\nTwo");
   await main.keyboard.press("ControlOrMeta+A");
-  await main.keyboard.press("ControlOrMeta+X");
-  expect(await input.inputValue()).toBe("");
-  expect(await main.evaluate(() => (navigator as unknown as { clipboard: { readText(): Promise<string> } }).clipboard.readText())).toBe("typed One\nTwo");
+  for (const [key, left] of [["C", "typed One Two"], ["X", ""]] as const) {
+    await main.evaluate(() => (navigator as unknown as { clipboard: { writeText(t: string): Promise<void> } }).clipboard.writeText("old"));
+    await main.keyboard.press(`ControlOrMeta+${key}`);
+    expect(await shown()).toBe(left);
+    expect(await main.evaluate(() => (navigator as unknown as { clipboard: { readText(): Promise<string> } }).clipboard.readText())).toBe("typed One\nTwo");
+  }
+
+  await paste(main, "a long line of words\n".repeat(20));
+  expect(await input.evaluate((el) => (el as unknown as { scrollLeft: number }).scrollLeft)).toBeGreaterThan(100);
 
   await input.fill("draft");
   await input.press("ControlOrMeta+A");

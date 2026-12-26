@@ -5,6 +5,7 @@ import { chromium, errors, type Browser, type BrowserContext, type Page, type We
 import { DAEMON_HOST, DAEMON_PORT } from "@agentic/contracts";
 import { daemonEnv } from "../../../test-setup/daemon-env.js";
 import { tauriShim } from "./tauri-shim.js";
+import { freePort } from "./free-port.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../..");
 const OVERLAY_DIR = join(REPO_ROOT, "apps/overlay");
@@ -298,14 +299,6 @@ async function killAndWait(proc: Bun.Subprocess): Promise<string> {
     return `did not quit within ${STOP_GRACE_MS} ms of SIGTERM and was killed`;
   }
   return proc.exitCode === null || proc.exitCode === 0 ? "clean" : `could not stop cleanly and exited with code ${proc.exitCode}`;
-}
-
-async function freePort(): Promise<number> {
-  const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const p = s.port;
-  await s.stop(true);
-  if (p === undefined) throw new Error("no free port");
-  return p;
 }
 
 async function drain(stream: ReadableStream<Uint8Array>, onText: (s: string) => void): Promise<void> {

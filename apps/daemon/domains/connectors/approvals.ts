@@ -1,3 +1,5 @@
+import { classifyAnswer } from "./short-answer.js";
+
 export const APPROVAL_TTL_MS = 10 * 60_000;
 export const MAX_PENDING_TOTAL = 32;
 export const SPOKEN_WINDOW_MS = 2 * 60_000;
@@ -67,6 +69,15 @@ export class PendingApprovals {
   markShown(id: string): void {
     const a = this.items.get(id);
     if (a && this.fresh(a)) a.cardShownAt = this.now();
+  }
+
+  isAnswer(text: string): boolean {
+    return classifyAnswer(text) !== "unclear";
+  }
+
+  waitsForWords(threadId: string, spokenFrom: number): boolean {
+    const shown = this.forThread(threadId).flatMap((a) => a.cardShownAt ?? []);
+    return shown.length === 1 && spokenFrom >= shown[0]! + CARD_NOTICE_MS && this.now() - shown[0]! < SPOKEN_WINDOW_MS;
   }
 
   openToWords(threadId: string, spokenFrom?: number): PendingApproval | undefined {

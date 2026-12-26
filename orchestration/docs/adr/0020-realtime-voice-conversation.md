@@ -80,7 +80,7 @@ Proposed decisions:
 2. **One default model per stage, others downloadable in settings** (the owner, 2026-12-09: "one
    good model", with a model picker like SuperWhisper):
    - voice detection: Silero VAD; end of turn: Smart Turn v3 at 0.9, waiting 0.8-1.2 s of silence
-     when it is unsure, and joining a turn the user continues within 2.5 s;
+     when it is unsure, and joining a turn the user continues within 2 s;
    - speech-to-text: Parakeet TDT 0.6B v3 fine-tuned for Ukrainian (CC-BY-4.0), which also handles
      English and English words inside Ukrainian. Whisper large-v3-turbo is the optional download
      for Russian speakers (better Russian, about 0.6 s slower);

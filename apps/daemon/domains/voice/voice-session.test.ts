@@ -3,7 +3,7 @@ import type { ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import { VAD_FRAME } from "./turn-taker.js";
 import { VoiceApprovals } from "../bridge/approvals.js";
 import type { AnnounceResult } from "./speech-job.js";
-import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import type { BridgeLink, VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { FATE_WAIT_MAX_MS, VOICE_OFF_CLOSE_CODE, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";
 import { ReplyTap } from "./reply-tap.js";
 import { DEFAULT_VOICE_SETTINGS, MAX_MIC_FRAME_BYTES, MAX_QUEUED_ANNOUNCE_SENTENCES, VoiceSession } from "./voice-session.js";
@@ -45,6 +45,9 @@ class FakeWorker implements VoiceWorker {
   }
   async turn(): Promise<number> {
     return 0.95;
+  }
+  async voices(): Promise<Float32Array[]> {
+    return [];
   }
   heard = { text: "hello", lang: "en" };
   sttPriors: string[] = [];
@@ -100,7 +103,7 @@ function setup(
   acquire?: () => VoiceWorker,
   settings: VoiceSettings = DEFAULT_VOICE_SETTINGS,
   replies?: ReplyTap,
-  extra: { interim?: boolean; now?: () => number; bridge?: BridgeLink } = {},
+  extra: Pick<VoiceSessionDeps, "interim" | "now" | "bridge" | "card" | "trace" | "lastReplies"> = {},
 ) {
   const worker = new FakeWorker();
   const out: ServerMessage[] = [];
@@ -376,8 +379,120 @@ describe("VoiceSession — reply language", () => {
     await exchange(t, { text: "Давай", lang: "" }, "Давай.");
     expect(t.session.spokenLang).toBe("ru");
     expect(t.worker.sttPriors.at(-1)).toBe("ru");
-    await exchange(t, { text: "А тепер українською, будь ласка", lang: "" }, "Гаразд.");
+    await exchange(t, { text: "А тепер українською, будь ласка", lang: "" }, "Гаразд, говорю українською.");
     expect(t.session.spokenLang).toBe("uk");
+  });
+
+  test("auto: phrases heard in another language move neither the hearing nor the voice until a reply is in that language", async () => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    await exchange(t, { text: "Привіт, як у тебе справи?", lang: "uk" }, "Привіт! Усе добре.");
+    expect(await exchange(t, { text: "Слушай, а какая сегодня погода", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(await exchange(t, { text: "Покажи мне мои задачи", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(t.session.spokenLang).toBe("uk");
+    expect(t.worker.sttPriors.slice(1)).toEqual(["uk", "uk"]);
+    await exchange(t, { text: "Давай по-русски", lang: "ru" }, "Хорошо, говорю по-русски.");
+    expect(t.session.spokenLang).toBe("ru");
+  });
+
+  const MIXED = ["Да, я тут и слышу тебя.", "Завтра буде тепло, без дощу.", "Привіт! Усе добре, а як ти?"];
+
+  test("auto: a voice conversation goes on in the language of the conversation before it, whatever its first phrase was heard as", async () => {
+    const t = setup(undefined, undefined, undefined, { lastReplies: () => MIXED });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Слушай, а какая сегодня погода", lang: "ru" }, "Готово.")).toEqual(["uk"]);
+    expect(t.worker.sttPriors).toEqual(["uk"]);
+    expect(t.session.spokenLang).toBe("uk");
+  });
+
+  const held = async (extra: { reply_lang?: string } = {}, replies?: string[]) => {
+    const t = setup(undefined, undefined, undefined, replies ? { lastReplies: () => replies } : {});
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto", ...extra }));
+    await t.flush();
+    return t;
+  };
+
+  for (const [asked, reply] of [
+    ["Давай говорить по-русски", "Хорошо, давай на русском. Как дела?"],
+    ["Да, давай", "Хорошо, продолжим на русском. Завтра в Киеве тепло и сухо."],
+  ] as const) {
+    test(`auto: "${asked}" changes the language, also when a later sentence could be either`, async () => {
+      const t = await held({}, MIXED);
+      expect(await exchange(t, { text: asked, lang: "ru" }, reply)).toEqual(["ru", "ru"]);
+      expect(t.session.spokenLang).toBe("ru");
+    });
+  }
+
+  for (const [asked, reply] of [["Як англійською добрий ранок?", "Good morning."], ["Яка пісня зараз грає?", "Bohemian Rhapsody."]] as const) {
+    test(`auto: the answer "${reply}" is a quote, the conversation stays where it was`, async () => {
+      const t = await held({}, MIXED);
+      await exchange(t, { text: asked, lang: "uk" }, reply);
+      expect(t.session.spokenLang).toBe("uk");
+      await exchange(t, { text: "Дякую, а що далі", lang: "uk" }, "Далі зустріч о третій.");
+      expect(t.session.spokenLang).toBe("uk");
+    });
+  }
+
+  test("auto: an offer to change language that was stopped while it played is made again, one heard to its end is not", async () => {
+    const offers: unknown[] = [];
+    let now = 0;
+    for (const stopped of [true, false]) {
+      const t = setup(undefined, undefined, new ReplyTap(), { now: () => now, lastReplies: () => MIXED });
+      t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+      await t.flush();
+      let n = 0;
+      const say = async (text: string): Promise<unknown> => {
+        now += 60_000;
+        t.worker.heard = { text, lang: "ru" };
+        t.mic(9000, 16);
+        t.mic(0, 10);
+        await t.flush();
+        const turn = t.out.filter((m) => m.type === "user_turn").at(-1) as { turn_id: string };
+        const id = `c${++n}`;
+        t.session.handleText(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: id }));
+        const offer = t.session.languageOf(id)?.offer;
+        t.session.handleText(JSON.stringify({ type: "speak", turn_id: turn.turn_id, text: "Перейдемо на російську мову?" }));
+        await t.flush();
+        if (stopped) t.worker.chunk(24000 * 30);
+        t.worker.finishTts();
+        await t.flush();
+        t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+        return offer;
+      };
+      offers.push([await say("Слушай, а какая сегодня погода"), await say("Покажи мне мои задачи"), await say("Открой мне сегодняшнюю почту")]);
+    }
+    expect(offers).toStrictEqual([[undefined, "ru", "ru"], [undefined, "ru", undefined]]);
+  });
+
+  test("auto: asked to change language, one sentence is enough of an answer", async () => {
+    const t = await held({}, MIXED.slice(1));
+    await exchange(t, { text: "Давай говорити російською", lang: "uk" }, "Хорошо, говорю по-русски.");
+    await exchange(t, { text: "Какая сегодня погода там", lang: "ru" }, "Готово.");
+    expect(t.session.spokenLang).toBe("ru");
+  });
+
+  test("auto: a mail read aloud in another language leaves the conversation where it was", async () => {
+    for (const reply of ["Іван пише тобі: «Мы приедем завтра вечером».", "Іван написав тобі сьогодні вранці. Привет, встречаемся завтра в десять, не опаздывай."]) {
+      const t = await held({}, MIXED);
+      await exchange(t, { text: "Прочитай последнее письмо от Ивана", lang: "ru" }, reply);
+      expect(t.session.spokenLang).toBe("uk");
+    }
+  });
+
+  test("auto: asked in one script to go on in another, the conversation is there with the next phrase", async () => {
+    const t = await held({}, MIXED);
+    await exchange(t, { text: "Давай говорити англійською", lang: "uk" }, "Sure, let's speak English.");
+    await exchange(t, { text: "What is the plan for today", lang: "en" }, "One meeting at three.");
+    expect(t.session.spokenLang).toBe("en");
+  });
+
+  test("a fixed reply language: the hearing follows the person, not an older conversation", async () => {
+    const t = await held({ reply_lang: "uk" }, ["Sure, English it is.", "One meeting at three."]);
+    await exchange(t, { text: "Привіт, як у тебе справи?", lang: "uk" }, "Добре.");
+    await exchange(t, { text: "Що в мене сьогодні?", lang: "uk" }, "Нічого.");
+    expect(t.worker.sttPriors.at(-1)).toBe("uk");
   });
 
   test("auto: a Ukrainian conversation heard by an STT that names no language never gets the Russian voice", async () => {
@@ -1480,6 +1595,252 @@ describe("VoiceSession: Claude Code as Engine's tool (spec engine-claude-code-to
     await flush();
     expect(out.filter((m) => m.type === "user_turn")).toHaveLength(1);
     expect(out.some((m) => m.type === "turn_retracted")).toBe(false);
+  });
+});
+
+describe("short words while a card waits for a yes or no", () => {
+  type Unheard = Extract<import("@agentic/kernel").TraceEntry, { kind: "unheard" }>;
+  async function talk(opts: { card?: boolean; bridge?: BridgeLink } = {}) {
+    let now = 1_000_000;
+    let waits = opts.card ?? true;
+    const asked: number[] = [];
+    const unheard: Unheard[] = [];
+    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, undefined, {
+      now: () => now,
+      ...(opts.bridge ? { bridge: opts.bridge } : {}),
+      card: { waiting: (at) => (asked.push(at), waits), isAnswer: (text) => text === "Yes." },
+      trace: { record: (e) => void (e.kind === "unheard" && unheard.push(e)) },
+    });
+    const stt = spyOn(t.worker, "stt");
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    const sound = async (frames: number, amp = 9_500) => {
+      t.mic(amp, frames);
+      t.mic(0, 20);
+      await t.flush();
+    };
+    const turns = () => t.out.flatMap((m) => (m.type === "user_turn" ? [m.text] : []));
+    return { ...t, sound, turns, unheard, asked, stt, now, pass: (ms: number) => void (now += ms), answered: () => void (waits = false) };
+  }
+
+  test("a clear short yes becomes the user's words, and the card is asked about the moment they began", async () => {
+    const t = await talk();
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes."]);
+    expect(new Set(t.asked)).toEqual(new Set([t.now]));
+    expect(t.unheard).toEqual([]);
+  });
+
+  test("anything else heard in a short sound is left out: no turn, and the log says how long it was, not what", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Thank you.", lang: "en" };
+    await t.sound(5);
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 160 }]);
+    expect(t.out.at(-1)).toEqual({ type: "voice_state", state: "listening" });
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes."]);
+  });
+
+  test("with no card, a click or a faint sound: nothing is recognized", async () => {
+    const none = await talk({ card: false });
+    await none.sound(5);
+    expect(none.unheard).toEqual([{ kind: "unheard", why: "short", ms: 160 }]);
+    const t = await talk();
+    await t.sound(3);
+    await t.sound(5, 9_400);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "short", ms: 96 }, { kind: "unheard", why: "faint", ms: 160 }]);
+    for (const { stt, turns } of [none, t]) {
+      expect(stt).toHaveBeenCalledTimes(0);
+      expect(turns()).toEqual([]);
+    }
+  });
+
+  test("while Engine speaks, its own voice cannot answer the card for the user", async () => {
+    const t = await talk();
+    t.session.announce("Shall I open it?");
+    await t.flush();
+    t.worker.chunk(24_000);
+    await t.sound(5);
+    expect(t.stt).toHaveBeenCalledTimes(0);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+  });
+
+  test("a short word never answers Claude Code's question or goes to it", async () => {
+    const answers: string[] = [];
+    const bridge: BridgeLink = { connected: true, forward: (x) => answers.push(x) > 0, consumeAnswer: (x) => answers.push(x) > 0, questionWaiting: () => true };
+    const asking = await talk({ bridge });
+    await asking.sound(5);
+    const target = await talk({ bridge: { connected: true, forward: (x) => answers.push(x) > 0 } });
+    target.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+    await target.sound(5);
+    expect(answers).toEqual([]);
+  });
+
+  test("a second noise while the first is still being recognized does not slip past the yes or no", async () => {
+    const t = await talk();
+    const { promise, resolve } = Promise.withResolvers<{ text: string; lang: string }>();
+    t.stt.mockImplementation(() => promise);
+    const sound = async (frames: number) => {
+      t.mic(9_500, frames);
+      t.mic(0, 20);
+      await t.session.turnTaker?.vadSettled();
+    };
+    await sound(5);
+    await sound(7);
+    expect(t.stt).toHaveBeenCalledTimes(2);
+    resolve({ text: "Thank you.", lang: "en" });
+    await t.flush();
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 224 }]);
+  });
+
+  async function openRecognition(first: number) {
+    const t = await talk();
+    const open: ((heard: { text: string; lang: string }) => void)[] = [];
+    t.stt.mockImplementation(() => new Promise((resolve) => void open.push(resolve)));
+    const sound = async (frames: number, amp = 9_500) => {
+      t.mic(amp, frames);
+      t.mic(0, 20);
+      await t.session.turnTaker?.vadSettled();
+    };
+    await sound(first);
+    const hear = async (text: string) => {
+      for (const resolve of open.splice(0)) resolve({ text, lang: "en" });
+      await t.flush();
+    };
+    return { ...t, sound, hear };
+  }
+
+  test("a second sound that is faint or may be Engine's echo is held to the same limits as the first", async () => {
+    const faint = await openRecognition(5);
+    await faint.sound(7, 9_400);
+    await faint.hear("Yes.");
+    expect(faint.turns()).toEqual([]);
+    expect(faint.unheard).toEqual([{ kind: "unheard", why: "faint", ms: 224 }]);
+    const echo = await openRecognition(5);
+    echo.session.turnTaker?.addPlayback(12_000);
+    echo.pass(600);
+    await echo.sound(7);
+    await echo.hear("Yes.");
+    expect(echo.turns()).toEqual([]);
+    expect(echo.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 224 }]);
+  });
+
+  test("a short yes taken back by a faint second sound is not put back by it, and the next yes is heard", async () => {
+    const t = await talk();
+    await t.sound(5);
+    await t.sound(7, 9_400);
+    expect(t.turns()).toEqual(["Yes."]);
+    expect(t.out.filter((m) => m.type === "turn_retracted")).toHaveLength(1);
+    t.pass(4_000);
+    const began = spyOn(t.session.gate, "spokenFrom");
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes.", "Yes."]);
+    expect(began.mock.calls.map(([, at]) => at)).toEqual([t.now + 4_000]);
+  });
+
+  test("ordinary speech after a noise still being recognized stands alone: no noise in front, its own beginning", async () => {
+    const t = await openRecognition(5);
+    t.pass(700);
+    const began = spyOn(t.session.gate, "spokenFrom");
+    const before = t.stt.mock.calls[0]![0].length;
+    await t.sound(20);
+    expect(t.stt.mock.calls.at(-1)![0].length).toBeLessThan(before + 40 * VAD_FRAME);
+    await t.hear("Open notes");
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(began.mock.calls.map(([, at]) => at)).toEqual([t.now + 700]);
+  });
+
+  test("a short sound that interrupts Engine while it thinks does not answer the card", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Open notes", lang: "en" };
+    await t.sound(20);
+    t.pass(4_000);
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    await t.sound(7);
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 224 }]);
+  });
+
+  test("a short sound that began while Engine was thinking does not answer the card, though Engine is done by its end", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Open notes", lang: "en" };
+    await t.sound(20);
+    t.pass(4_000);
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    t.mic(9_500, 5);
+    await t.session.turnTaker?.vadSettled();
+    const id = t.out.flatMap((m) => (m.type === "user_turn" ? [m.turn_id] : []))[0]!;
+    t.session.turnTaker?.beginReply(id);
+    t.session.turnTaker?.endReply(id);
+    t.mic(0, 20);
+    await t.flush();
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Open notes", "Yes."]);
+  });
+
+  test("ordinary speech after a noise still being recognized interrupts Engine as always", async () => {
+    const t = await openRecognition(5);
+    t.session.turnTaker?.addPlayback(240_000);
+    t.pass(700);
+    await t.sound(20);
+    expect(t.out.filter((m) => m.type === "barge_in")).toHaveLength(1);
+  });
+
+  test("a sound that may be the echo of Engine's last word does not answer the card, also when its speech was just stopped", async () => {
+    for (const stopped of [false, true]) {
+      const t = await talk();
+      t.session.announce("Shall I open it?");
+      await t.flush();
+      t.worker.chunk(24_000);
+      t.worker.finishTts();
+      await t.flush();
+      if (stopped) t.session.handleText(JSON.stringify({ type: "playback_stopped" }));
+      else t.pass(1_000);
+      t.pass(299);
+      await t.sound(5);
+      expect(t.turns()).toEqual([]);
+      expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+      t.pass(1);
+      await t.sound(5);
+      expect(t.turns()).toEqual(["Yes."]);
+    }
+  });
+
+  test("a card answered, or a talk turned to Claude Code, while the short word is being recognized: the word is dropped", async () => {
+    for (const change of ["answered", "claude_code"]) {
+      const forwarded: string[] = [];
+      const t = await talk({ bridge: { connected: true, forward: (x) => forwarded.push(x) > 0 } });
+      t.stt.mockImplementation(async () => {
+        if (change === "answered") t.answered();
+        else t.session.handleText(JSON.stringify({ type: "voice_target", target: "claude_code" }));
+        return { text: "Yes.", lang: "en" };
+      });
+      await t.sound(5);
+      expect(t.turns()).toEqual([]);
+      expect(forwarded).toEqual([]);
+    }
+  });
+
+  test("a short sound that could not be recognized shows no error", async () => {
+    const t = await talk();
+    t.stt.mockImplementation(async () => Promise.reject(new VoiceWorkerError("worker_error", "stt failed")));
+    await t.sound(5);
+    expect(t.out.some((m) => m.type === "voice_error")).toBe(false);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 160 }]);
+  });
+
+  test("a longer sound in which nothing was recognized is logged too", async () => {
+    const t = await talk();
+    t.worker.heard = { text: " ", lang: "" };
+    await t.sound(20);
+    expect(t.turns()).toEqual([]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "no-words", ms: 640 }]);
   });
 });
 

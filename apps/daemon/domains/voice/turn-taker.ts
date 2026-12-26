@@ -167,10 +167,10 @@ export class TurnTaker {
     this.emitState();
   }
 
-  openTurn(id: string, startedAt = this.now()): void {
+  openTurn(id: string, startedAt = this.now(), current = !this.inSpeech && !this.isBusy()): void {
     const rec = { ...withoutSpeech(id, this.now()), startedAt, forced: false };
     this.turns.set(id, rec);
-    if (!this.inSpeech && !this.isBusy()) this.current = rec;
+    if (current) this.current = rec;
   }
 
   takeAside(turnId: string): boolean {
@@ -188,8 +188,7 @@ export class TurnTaker {
     const free = !(this.inSpeech && this.phraseStartedAt < aheadOf) && !answering;
     if (free) {
       if (this.isSpeaking()) this.interrupt(undefined);
-      this.openTurn(turnId, 0);
-      this.current = this.turns.get(turnId);
+      this.openTurn(turnId, 0, true);
     }
     this.emitState();
     return free;

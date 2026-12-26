@@ -25,6 +25,10 @@ pub struct Kind {
     pub subrole: String,
 }
 
+pub fn takes_text(role: &str) -> bool {
+    ["AXTextField", "AXTextArea", "AXComboBox"].contains(&role)
+}
+
 pub fn has_known_place(own: &Kind, above: &[Kind]) -> bool {
     std::iter::once(own).chain(above).all(|k| !k.role.is_empty()) && above.iter().any(|k| ["AXWindow", "AXApplication"].contains(&k.role.as_str()))
 }

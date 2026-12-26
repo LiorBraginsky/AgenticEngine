@@ -11,10 +11,10 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::closed::Closed;
 use crate::geometry::{is_blind, paragraphs, real_window, same_page, shortened, union, Leaf, Rect};
-use crate::window::{Node, Unseen, Window};
+use crate::window::{takes_text, Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
-const MAX_CHILDREN: usize = 400;
+const MAX_CHILDREN: usize = 1500;
 const MAX_PARAGRAPHS: usize = 120;
 const MAX_DEPTH: usize = 60;
 const MAX_TEXT: usize = 600;
@@ -287,6 +287,10 @@ impl Reading {
             let whole = v.rect(4, 5).filter(|r| !r.is_empty());
             let visible = whole.and_then(|r| r.meet(&next.clip));
             if whole.is_some() && visible.is_none() {
+                continue;
+            }
+            let around = next.parent.map_or(front.rect, |p| read.nodes[p].rect);
+            if whole.is_some_and(|r| r.is_scrolled_out_of(&around)) && !v.is_true(9) && !takes_text(&role) {
                 continue;
             }
             let mut parent = next.parent;

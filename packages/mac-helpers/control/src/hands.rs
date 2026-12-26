@@ -8,7 +8,7 @@ use mac_windows::accessibility::{as_element, as_elements, is_allowed, Element, L
 use mac_windows::closed::{to_hands, Closed};
 use mac_windows::geometry::{shortened, Rect};
 use mac_windows::reading::{front, look, owners, text_now, Place, Seen, Sight};
-use mac_windows::window::{Holds, Node, Unseen};
+use mac_windows::window::{takes_text, Holds, Node, Unseen};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString};
 
@@ -38,7 +38,6 @@ const ELSEWHERE: &str = "Nothing was done. The app is open, but its window did n
 const NOT_HERE: &str = "The app is in front, but no window with this title is on this desktop. It may be on another desktop, where Engine cannot take it from: tell the user and ask them to go there, or go on in the window that is here if it will do.";
 const TAKEN: &str = "Typed, and Tab was pressed so that the field takes it. The app may have chosen a suggestion: check that it is exactly the one the user meant before you go on.";
 const TAKEN_AS_IS: &str = "The text was in the field already, so nothing was typed; Tab was pressed so that the field takes it. Check that it took exactly the one the user meant before you go on.";
-const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
 const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 const LISTED_CHARS: usize = 200;
 const MAX_SHOWN: usize = 4_000;
@@ -174,7 +173,7 @@ fn text_at_cursor_in_page(pid: i32) -> bool {
     let app = Element::app(pid);
     let Some(field) = app.get("AXFocusedUIElement").and_then(as_element) else { return app.holds("AXFocusedUIElement") == Holds::Silent };
     let Some(Lineage { own, above, .. }) = field.lineage() else { return true };
-    EDITABLE.contains(&own.role.as_str()) && is_in_page(&above) && !only_looks_up(&own, &above) && matches!(field.holds("AXValue"), Holds::Text | Holds::Silent)
+    takes_text(&own.role) && is_in_page(&above) && !only_looks_up(&own, &above) && matches!(field.holds("AXValue"), Holds::Text | Holds::Silent)
 }
 
 impl Hands {
@@ -287,7 +286,7 @@ impl Hands {
         let names = names(&nodes);
         let text = listing(self.last, &nodes, &names);
         let limits = if blind || partial { "\nA part of this window could not be read. Do not guess what is there." } else { "" };
-        let typed = nodes.iter().find(|node| node.marks.contains(&"focused") && EDITABLE.contains(&node.role.as_str())).and_then(|node| Some((node.n, sight.element(node.n)?.text("AXValue")?)));
+        let typed = nodes.iter().find(|node| node.marks.contains(&"focused") && takes_text(&node.role)).and_then(|node| Some((node.n, sight.element(node.n)?.text("AXValue")?)));
         let whole = typed.filter(|(_, v)| (LISTED_CHARS + 1..=MAX_SHOWN).contains(&v.chars().count())).map(|(n, v)| format!("\nThe whole text in {}-{n}: {v:?}", self.last)).unwrap_or_default();
         let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{whole}{limits}", window.app, window.title);
         Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial) }, out))
@@ -567,7 +566,7 @@ impl Hands {
     }
 
     fn focus(&self, held: &Held) -> Result<(), Failed> {
-        let is_field = EDITABLE.contains(&held.element.kind().role.as_str()) || held.element.get("AXHighestEditableAncestor").and_then(as_element).is_some_and(|e| e.is(held.element));
+        let is_field = takes_text(&held.element.kind().role) || held.element.get("AXHighestEditableAncestor").and_then(as_element).is_some_and(|e| e.is(held.element));
         if !is_field {
             return failed("not_a_field", "Nothing was done. This is not a field that takes text: take the id of a text field.");
         }

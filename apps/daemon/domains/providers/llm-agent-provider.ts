@@ -21,6 +21,7 @@ import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
 import { renderReplyLanguage, renderThisTurn } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
+import { renderPageSection } from "./page-block.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
   memDebug,
@@ -328,7 +329,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
       const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
       const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
-      const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount))]);
+      const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount)), renderPageSection(state?.page ?? [])]);
       const replyLanguage = inbound.trigger === "user" ? renderReplyLanguage(await hooks?.language?.()) : "";
       const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;

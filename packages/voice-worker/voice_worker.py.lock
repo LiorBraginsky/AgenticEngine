@@ -17,6 +17,7 @@ requirements = [
     { name = "torch", specifier = "<2.16" },
     { name = "transformers", specifier = ">=5" },
     { name = "ukrainian-word-stress", url = "https://github.com/patriotyk/ukrainian-word-stress/archive/d5b37ea0abe9711930d9c3b0b13edec5a0675512.tar.gz" },
+    { name = "unicode-rbnf", specifier = ">=2.5" },
 ]
 overrides = [{ name = "ukrainian-accentor", url = "https://github.com/egorsmkv/ukrainian-accentor/archive/3dff5ecd2ac91e879086c0e2a7f1ce079603c9f1.tar.gz" }]
 
@@ -2011,6 +2012,15 @@ requires-dist = [
     { name = "ukrainian-accentor", git = "https://github.com/egorsmkv/ukrainian-accentor?rev=main" },
 ]
 provides-extras = ["test", "dev"]
+
+[[package]]
+name = "unicode-rbnf"
+version = "2.5.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/d1/9525689eca5c731151e5b8505ed424bf94cb2114a7980a9e774208d46580/unicode_rbnf-2.5.2.tar.gz", hash = "sha256:768546f4b0a866aef8ece83e1053e690636eae66284449757cec5b70b0284d37", size = 108924, upload-time = "2026-11-30T20:08:34.117Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/83/8c9fcaef1244a10b52767f3bc60370e0a2d9e1fe31031de904d4e59b606e/unicode_rbnf-2.5.2-py3-none-any.whl", hash = "sha256:70611f5c2fb4f2a8b82c510df08e73a6bc79832803e212ac117e01fd49e34314", size = 153622, upload-time = "2026-11-30T20:08:32.789Z" },
+]
 
 [[package]]
 name = "uritemplate"

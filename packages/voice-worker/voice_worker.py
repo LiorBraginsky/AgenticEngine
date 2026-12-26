@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.13" # pokka-tts needs 3.12
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
-#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5", "unicode-rbnf>=2.5",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
 #   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
@@ -732,6 +732,54 @@ def spoken_seconds(text: str) -> float:
     return 0.6 + letters + 0.4 * signs
 
 
+GROUPED = re.compile(r"(?<![\w.,:/])(\+ ?)?\(?\d+\)?(?:[ \u00a0\u202f-]\(?\d+\)?)*(?!\d|[.,:/]\d)")
+THOUSANDS = re.compile(
+    r"(?<![\d.,])(?<!\d[ \u00a0\u202f])[1-9](?:\d?(?:,\d\d)+,\d{3}|\d{0,2}([ \u00a0\u202f.,'\u2019])\d{3}(?:\1\d{3})*)(?!\d|\1\d)"
+)
+NUMBER = re.compile(r"(?:(?<![^\s(])[-\u2212])?(?:(?<![\d.,])\d+[.,]\d+(?!\d|[.,:]\d)|\d+)")
+
+
+def read_by_digits(number: str) -> bool:
+    """A phone or card number, as opposed to an amount, a range of amounts or a date."""
+    groups = re.findall(r"\d+", number)
+    total = sum(map(len, groups))
+    amounts = all(re.fullmatch(r"\d+|[1-9]\d{0,2}(?:\s\d{3})+", part) for part in number.split("-"))
+    if number.startswith("+") or len(groups) == 1:
+        return total >= 7 and (number[0] in "+0" or total >= 10)
+    if len(groups) == 3 and max(map(len, groups)) == 4 and total <= 8:
+        return False
+    if amounts and re.search(r"\s", number):
+        return bool(re.fullmatch(r"\d{3}(?:\s\d{3}){2,}", number))
+    return total >= 9 or (total >= 7 and (groups[0][0] == "0" or len(groups) > 2 and "-" in number))
+
+
+def numbers_aloud(text: str, say: Callable[[str], str]) -> str:
+    """The text with its digits as words. `say` turns one number ("-5", "3.14") into words of the
+    language; what kind of number it is, is decided here by its shape alone, for every language."""
+
+    def digits(run: str) -> str:
+        return " ".join(map(say, run))
+
+    def grouped(m: re.Match[str]) -> str:
+        if not read_by_digits(m[0]):
+            return m[0]
+        return (m[1] or "") + ", ".join(map(digits, re.findall(r"\d+", m[0])))
+
+    def number(m: re.Match[str]) -> str:
+        run = m[0].replace(",", ".").replace("\u2212", "-")
+        words = digits(run) if re.fullmatch(r"0\d+", run) else say(run)
+        before, after = text[: m.start()][-1:], text[m.end() :][:1]
+        return " " * before.isalpha() + words + " " * after.isalpha()
+
+    text = re.sub(r"\d", lambda m: str(int(m[0])), text)
+    text = GROUPED.sub(grouped, text)
+    text = THOUSANDS.sub(lambda m: re.sub(r"\D", "", m[0]), text)
+    text = re.sub(r"\d+(?:[.,]\d+){2,}", lambda m: re.sub(r"[.,]", ", ", m[0]), text)
+    text = re.sub(r"(?<=\d):(?=\d)", " ", text)
+    text = re.sub(r"(?<=\d)[/\u2013-](?=\d)", ", ", text)
+    return NUMBER.sub(number, text)
+
+
 class Pokka(ReadyVoices):
     """Pokka (Apache-2.0): one voice for all its languages, also inside a mixed sentence. It knows
     Japanese too, but only with 100 MB of dictionaries that every voice user would have to download.
@@ -760,9 +808,28 @@ class Pokka(ReadyVoices):
     def knows(self, voice: str) -> bool:
         return voice in self.voices
 
+    def aloud(self, text: str, lang: str) -> str:
+        """Pokka turns digits into words by itself only for some of its languages, and mumbles the
+        digits of the others. Those that it leaves are spelled here."""
+        if not re.search(r"\d", text):
+            return text
+        from pokka.frontend import normalize_text
+        from unicode_rbnf import RbnfEngine
+
+        read = normalize_text(text, lang)
+        if not re.search(r"\d", read):
+            return text
+        try:
+            engine = RbnfEngine.for_language(lang)
+        except ValueError:
+            return text
+        hidden = str.maketrans("", "", "\u200b\u00ad")
+        return numbers_aloud(read, lambda n: engine.format_number(n).text.translate(hidden))
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         if not any(c.isalnum() for c in text):
             return
+        text = self.aloud(text, lang)
         tokens = len(self.model.frontend.encode(lang, text))
         limit_s = spoken_seconds(text)
         if tokens > self.SHORT_TOKENS:

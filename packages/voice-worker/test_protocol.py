@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import wave
 from pathlib import Path
@@ -603,6 +604,51 @@ class PokkaTest(unittest.TestCase):
         self.assertGreater(seconds("ДСНС, МВС, СБУ."), 2.6)
         self.assertGreater(seconds("HTTPS, SSL, TLS."), 3.4)
         self.assertLess(seconds("Oui, d'accord."), 2.5)
+
+    def test_each_kind_of_number_is_read_by_its_shape(self) -> None:
+        shapes = {
+            "+380 67 123 45 67.": "+{3} {8} {0}, {6} {7}, {1} {2} {3}, {4} {5}, {6} {7}.",
+            "0671234567": "{0} {6} {7} {1} {2} {3} {4} {5} {6} {7}",
+            "(044) 123-45-67": "{0} {4} {4}, {1} {2} {3}, {4} {5}, {6} {7}",
+            "501 234 567": "{5} {0} {1}, {2} {3} {4}, {5} {6} {7}",
+            "4111 1111 1111 1111": ", ".join(["{4} {1} {1} {1}"] + ["{1} {1} {1} {1}"] * 3),
+            "1 250 000 | 1,250,000 | 1.250.000 | 12,50,000": "{1250000} | {1250000} | {1250000} | {1250000}",
+            "1 250,50 | 1,250.50 | 3.14 | 0,125": "{1250.50} | {1250.50} | {3.14} | {0.125}",
+            "100 000-200 000, 5-10, 1998-2003": "{100000}, {200000}, {5}, {10}, {1998}, {2003}",
+            "14:30, 09:05": "{14} {30}, {0} {9} {0} {5}",
+            "26.12.2026 | 2026-12-26 | 26/12": "{26}, {12}, {2026} | {2026}, {12}, {26} | {26}, {12}",
+            "v1.4.5, 192.168.1.1": "v {1}, {4}, {5}, {192}, {168}, {1}, {1}",
+            "-5°C, 15%, $20": "{-5}°C, {15}%, ${20}",
+            "COVID-19, 3D, 1, 2.": "COVID-{19}, {3} D, {1}, {2}.",
+            "2026 | 911 | \u0663": "{2026} | {911} | {3}",
+        }
+        for text, words in shapes.items():
+            named = dict(zip("0123456789", "abcdefghij", strict=True))
+
+            def say(n: str, named: dict[str, str] = named) -> str:
+                return "{" + "".join(named.get(c, c) for c in n) + "}"
+
+            want = re.sub(r"\{(.*?)\}", lambda m: say(m[1]), words)
+            self.assertEqual(self.vw.numbers_aloud(text, say), want, text)
+
+    def test_digits_that_the_model_leaves_are_said_as_words_in_every_language_that_has_them(self) -> None:
+        class Rbnf:
+            @staticmethod
+            def for_language(lang: str) -> Any:
+                if lang == "bn":
+                    raise ValueError
+                return types.SimpleNamespace(format_number=lambda n: types.SimpleNamespace(text=f"{lang}\u00ad\u200b-five"))
+
+        fakes = {
+            "pokka": types.ModuleType("pokka"),
+            "pokka.frontend": types.SimpleNamespace(normalize_text=lambda t, lang: t.replace("5", "five") if lang == "en" else t),
+            "unicode_rbnf": types.SimpleNamespace(RbnfEngine=Rbnf),
+        }
+        p = self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 0.5))
+        with mock.patch.dict(sys.modules, fakes):
+            for lang in ("uk", "ko", "en", "bn"):
+                list(p.stream("5.", lang))
+        self.assertEqual([text for text, _ in p.made], ["uk-five.", "ko-five.", "5.", "5."])
 
     def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
         vw = self.vw

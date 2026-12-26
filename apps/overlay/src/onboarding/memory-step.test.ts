@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
-import { memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
+import { MEMORY_SWITCHES, memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
 import type { EngineSettings } from "../settings/types.js";
 import { DEFAULT_PRESENCE } from "../presence/prefs.js";
 
@@ -79,4 +79,8 @@ test("a person who answered either question is not asked again", () => {
   expect(memoryUnanswered({ facts: null, summaries: null })).toBe(true);
   expect(memoryUnanswered({ facts: "off", summaries: null })).toBe(false);
   expect(memoryUnanswered(undefined)).toBe(false);
+});
+
+test("the summaries switch says that turning it off erases the page", () => {
+  expect(MEMORY_SWITCHES.find((s) => s.key === "summaries")?.hint).toContain("If you turn this off, the page is erased.");
 });

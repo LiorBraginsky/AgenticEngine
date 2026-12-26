@@ -582,6 +582,27 @@ test("words whose speech began before the card was shown never answer it, howeve
   }
 });
 
+test("a card waits for words only while a spoken answer to it would count", async () => {
+  let t = 1_000_000;
+  const pending = new PendingApprovals(() => t);
+  const ask = (threadId: string) => pending.create({ threadId, connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  const { id } = ask("t1");
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(false);
+  pending.markShown(id);
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS - 1)).toBe(false);
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(true);
+  expect(pending.waitsForWords("t2", t + CARD_NOTICE_MS)).toBe(false);
+  for (const kind of ["final", "turn_on"] as const) {
+    pending.markShown(pending.create({ threadId: "t3", connectorId: "mac", connectorName: "Mac", toolName: "press_final", arguments: {}, kind }).id);
+    expect(pending.waitsForWords("t3", t + CARD_NOTICE_MS)).toBe(false);
+  }
+  t += SPOKEN_WINDOW_MS;
+  expect(pending.waitsForWords("t1", t)).toBe(false);
+  pending.markShown(ask("t1").id);
+  pending.openToWords("t1");
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(false);
+});
+
 test("a yes counts only from the moment a person could have noticed the card", async () => {
   let t = 1_000_000;
   const f = fakePort(SETS);

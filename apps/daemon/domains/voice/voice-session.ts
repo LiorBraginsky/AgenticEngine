@@ -15,6 +15,7 @@ import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played } from "./played.js";
+import { shortWords } from "./short-words.js";
 import { TurnGate } from "./continuation.js";
 import { BridgeTalk } from "./bridge-talk.js";
 import { PlaybackTick } from "./playback-tick.js";
@@ -268,6 +269,7 @@ export class VoiceSession {
       langOf: (text) => identifyLang(text, [...this.langs, ...this.added]),
       events: {
         onState: (s) => this.onTakerState(s),
+        ...shortWords(this.deps.card, this.deps.trace, () => this.bridge.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
         onUserTurn: (t) => {
           this.endTurnId = undefined;
           this.silence.talked();

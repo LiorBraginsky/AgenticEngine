@@ -1,3 +1,5 @@
+import type { Accepts } from "./short-words.js";
+
 export type TurnRecord = {
   id: string;
   audio: Int16Array;
@@ -9,6 +11,7 @@ export type TurnRecord = {
   replying: boolean;
   done: boolean;
   forced: boolean;
+  accepts?: Accepts | undefined;
   parts: Promise<string>[];
   text?: string;
 };

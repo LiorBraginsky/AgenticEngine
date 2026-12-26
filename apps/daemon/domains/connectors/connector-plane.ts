@@ -468,7 +468,7 @@ export class ConnectorTurn {
       }
       const reason = shortReason(err);
       console.error(`[connectors] ${e.connectorId}/${e.tool.name} call failed:`, reason);
-      return refusal(`the ${e.connectorName} connector failed: ${reason}`);
+      return refusal(`the ${e.connectorName} connector failed: ${reason}${whole ? `.${MAY_BE_DONE}` : ""}`);
     }
     if (!whole) this.mayRead = false;
     const flat = resultText(result);

@@ -36,6 +36,8 @@ const TOO_LATE: &str = "Nothing was done. The app answers too slowly right now: 
 const READY_FOR: Duration = Duration::from_millis(2000);
 const ELSEWHERE: &str = "Nothing was done. The app is open, but its window did not come to the front: it is on another desktop or hidden, and macOS did not switch to it. Say that to the user and ask them to click the app in the Dock; then go on. macOS switches by itself when \"When switching to an application, switch to a Space with open windows for the application\" is on in System Settings, Desktop & Dock.";
 const NOT_HERE: &str = "The app is in front, but no window with this title is on this desktop. It may be on another desktop, where Engine cannot take it from: tell the user and ask them to go there, or go on in the window that is here if it will do.";
+const TAKEN: &str = "Typed, and Tab was pressed so that the field takes it. The app may have chosen a suggestion: check that it is exactly the one the user meant before you go on.";
+const TAKEN_AS_IS: &str = "The text was in the field already, so nothing was typed; Tab was pressed so that the field takes it. Check that it took exactly the one the user meant before you go on.";
 const EDITABLE: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
 const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
 const LISTED_CHARS: usize = 200;
@@ -93,6 +95,9 @@ enum Press {
 impl Field for Element {
     fn holds(&self) -> Holds {
         Element::holds(self, "AXValue")
+    }
+    fn is_gone(&self) -> bool {
+        Element::holds(self, "AXRole") == Holds::Gone
     }
     fn same(&self, other: &Self) -> bool {
         self.is(other)
@@ -314,7 +319,11 @@ impl Hands {
         match found[..] {
             [] => failed("no_such_window", "This app has no window with this title. Use a title from list_windows."),
             [_, _, ..] if !any => failed("several_windows", format!("Several windows fit this title: {}. Nothing was done: the user has to choose.", listed(&titles, &found))),
-            [first, ..] => Ok((pid, windows.get(first).cloned())),
+            [first, ..] => {
+                let shown = front(&self.ignored).filter(|f| f.pid == pid).map(|f| f.rect());
+                let behind = found.iter().find(|n| windows[**n].rect().zip(shown).is_some_and(|(a, b)| !a.close_to(&b, SAME_FIELD)));
+                Ok((pid, windows.get(*behind.unwrap_or(&first)).cloned()))
+            }
         }
     }
 
@@ -327,6 +336,7 @@ impl Hands {
         let last_used = || ["AXFocusedWindow", "AXMainWindow"].iter().find_map(|name| Element::app(pid).get(name).and_then(as_element));
         let window = chosen.or_else(last_used).ok_or_else(|| Failed::new("no_such_window", "This app has no window to close."))?;
         let button = window.get("AXCloseButton").and_then(as_element).ok_or_else(|| Failed::new("no_close_button", "Nothing was closed. This window has no close button."))?;
+        self.in_time()?;
         if button.perform("AXPress") == Performed::Unsupported {
             return failed("press_refused", "Nothing was closed. The window did not take the press.");
         }
@@ -335,6 +345,7 @@ impl Hands {
     }
 
     fn switch_to(&self, app: &str, window: Option<&str>) -> Done {
+        self.in_time()?;
         let (pid, chosen) = match self.find(app, window, false, true) {
             Err(Failed { code: "app_not_open", .. }) if window.is_none() && installed_as(app).is_some() => return self.open(app),
             Err(Failed { code: "app_not_open", .. }) => match self.find(app, window, true, true) {
@@ -363,6 +374,7 @@ impl Hands {
     }
 
     fn open(&self, app: &str) -> Done {
+        self.in_time()?;
         let path = installed(app)?;
         let bundle = NSBundle::bundleWithPath(&NSString::from_str(&path)).and_then(|b| b.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
         if let Some(why) = to_hands(&bundle) {
@@ -466,15 +478,15 @@ impl Hands {
             }
         }
         self.in_time()?;
+        let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
+        if pressed == Performed::Unsupported {
+            click(&held, &rect)?;
+        }
         if how == Press::Allowed {
             self.written.borrow_mut().allowed_in(line.as_ref().and_then(Lineage::window).unwrap_or(held.sight.window()));
         }
-        let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };
         if pressed == Performed::Unsure {
             return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
-        }
-        if pressed == Performed::Unsupported {
-            click(&held, &rect)?;
         }
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
@@ -497,7 +509,8 @@ impl Hands {
             &one_line
         };
         self.in_time()?;
-        if !(take && !replace && held.element.text("AXValue").is_some_and(|v| is_typed_already(&v, text))) {
+        let is_there = take && !replace && held.element.text("AXValue").is_some_and(|v| is_typed_already(&v, text));
+        if !is_there {
             if replace {
                 input::select_all(pid);
             }
@@ -506,9 +519,9 @@ impl Hands {
         let first = text.lines().next().unwrap_or_default().trim();
         let value = held.element.text("AXValue");
         if !line.as_ref().is_some_and(|l| only_looks_up(&l.own, &l.above)) {
-            let window = line.as_ref().and_then(Lineage::window).unwrap_or(held.sight.window());
-            let is_document = held.node.role == MANY_LINES && is_own && window.text("AXDocument").is_some_and(|d| d.starts_with("file:"));
-            self.written.borrow_mut().wrote(held.element.clone(), window.clone(), line.as_ref().and_then(Lineage::page).cloned(), is_document);
+            let window = line.as_ref().and_then(Lineage::window);
+            let is_document = held.node.role == MANY_LINES && is_own && window.and_then(|w| w.text("AXDocument")).is_some_and(|d| d.starts_with("file:"));
+            self.written.borrow_mut().wrote(held.element.clone(), window.cloned(), line.as_ref().and_then(Lineage::page).cloned(), is_document);
         }
         let there = value.is_some_and(|v| v.contains(first));
         if take {
@@ -517,7 +530,7 @@ impl Hands {
             }
             input::tab(pid);
             self.written.borrow_mut().taken(held.element);
-            return Ok(Did::Acted("Typed, and Tab was pressed so that the field takes it. The app may have chosen a suggestion: check that it is exactly the one the user meant before you go on.", pid));
+            return Ok(Did::Acted(if is_there { TAKEN_AS_IS } else { TAKEN }, pid));
         }
         Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: its card asks them. Never ask with words instead." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
     }
@@ -584,6 +597,7 @@ impl Hands {
         let view = held.sight.window().rect().map_or(rect.h, |w| w.h) * PAGE_SHARE;
         let pixels = if direction == Direction::Down { -view } else { view };
         reachable(&held, &rect)?;
+        self.in_time()?;
         input::wheel(&rect, pixels as i32, pages);
         Ok(Did::Acted("Scrolled.", held.sight.front.pid))
     }

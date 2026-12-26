@@ -237,7 +237,8 @@ pub fn same_text(a: &str, b: &str) -> bool {
 }
 
 pub fn is_typed_already(field: &str, text: &str) -> bool {
-    !text.trim().is_empty() && field.trim_end().ends_with(text.trim())
+    let before = field.trim_end().strip_suffix(text.trim());
+    !text.trim().is_empty() && before.is_some_and(|b| b.is_empty() || b.ends_with(|c: char| c.is_whitespace() || [',', ';', '\u{fffc}'].contains(&c)))
 }
 
 #[derive(Debug, PartialEq)]
@@ -488,6 +489,7 @@ mod tests {
     #[test]
     fn a_recipient_already_in_the_field_is_not_typed_twice() {
         assert!(is_typed_already("\u{fffc} ann ", "ann"));
+        assert!(is_typed_already("bob,ann", "ann") && !is_typed_already("Joann", "ann"));
         assert!(!is_typed_already("ann, bob", "ann") && !is_typed_already("", "ann") && !is_typed_already("ann", " "));
     }
 

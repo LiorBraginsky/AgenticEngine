@@ -24,6 +24,7 @@ export interface SpokenTurnPath {
   warm(lang: SpokenLang): void;
   hearsWith(lang: SpokenLang): string;
   awaitReply(turnId: string): void;
+  forward(turnId: string, text: string): void;
 }
 
 export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath): void {
@@ -31,18 +32,14 @@ export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath): void {
   const { turnId, text, lang, startedAt } = turn;
   path.silence.talked();
   path.gate.spokenFrom(turnId, startedAt);
-  path.language.heard(turn, bridge.target !== "claude_code");
+  path.language.heard(turn, bridge.target === "engine");
   path.warm(path.spokenLang(lang));
   deps.onHeardLang?.(path.spokenLang(lang));
   deps.trace?.record({ kind: "heard", stt: path.hearsWith(lang), lang });
   const answer = deps.bridge?.consumeAnswer?.(text, startedAt) ?? false;
-  if (answer || bridge.target === "claude_code") path.taker()?.window.keep(turnId);
+  if (answer || bridge.target !== "engine") path.taker()?.window.keep(turnId);
   if (answer) return path.taker()?.endReply(turnId);
-  if (bridge.target === "claude_code") {
-    deps.trace?.record({ kind: "routed", to: "claude-code" });
-    bridge.forward(turnId, text, () => path.taker()?.endReply(turnId));
-    return;
-  }
+  if (bridge.target !== "engine") return path.forward(turnId, text);
   path.awaitReply(turnId);
   deps.send({ type: "user_turn", turn_id: turnId, text, lang });
 }

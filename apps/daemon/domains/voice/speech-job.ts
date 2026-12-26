@@ -1,3 +1,4 @@
+import type { ReplyLanguages } from "./conversation-language.js";
 import { SPEECH_SAMPLE_RATE } from "@agentic/voice-wire";
 import type { TtsStream } from "./worker-host.js";
 
@@ -15,6 +16,7 @@ export type SpeechJob = {
   exclusive?: boolean;
   langFromText?: string;
   cues?: Map<number, () => void>;
+  langs?: ReplyLanguages;
 };
 
 export function newJob(turnId: string, more: Partial<SpeechJob> = {}): SpeechJob {

@@ -1,0 +1,48 @@
+import type { RemoteModelEntry } from "@agentic/contracts";
+import { readCapped, type FetchFn } from "@agentic/kernel";
+import { resolveSecret, type ResolveOpts } from "../secrets/index.js";
+import { MODEL_LISTS } from "./adapters/model-lists.js";
+import { priceOf } from "./cost.js";
+
+export type ListFault = "unreachable" | "bad_reply";
+export type ListedModels = { reachable: true; models: RemoteModelEntry[] } | { reachable: false; reason: ListFault | "unknown_provider" | "no_key" };
+
+const MAX_BYTES = 8 * 1024 * 1024;
+const TIMEOUT_MS = 10_000;
+const ID = /^[A-Za-z0-9._/:-]{1,200}$/;
+
+export async function askForList(url: string, headers: Record<string, string>, fetchFn: FetchFn = (u, i) => fetch(u, i)): Promise<{ ok: true; body: unknown } | { ok: false; reason: ListFault }> {
+  let text: string | null;
+  try {
+    const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return { ok: false, reason: "unreachable" };
+    }
+    text = await readCapped(res, MAX_BYTES);
+  } catch {
+    return { ok: false, reason: "unreachable" };
+  }
+  try {
+    return text === null ? { ok: false, reason: "bad_reply" } : { ok: true, body: JSON.parse(text) };
+  } catch {
+    return { ok: false, reason: "bad_reply" };
+  }
+}
+
+export function usableModels<T extends { id: string }>(models: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return models.filter((m) => ID.test(m.id) && !seen.has(m.id) && seen.add(m.id));
+}
+
+export async function listVendorModels(provider: string, opts: { fetch?: FetchFn | undefined; resolverOpts?: ResolveOpts } = {}): Promise<ListedModels> {
+  const list = Object.hasOwn(MODEL_LISTS, provider) ? MODEL_LISTS[provider] : undefined;
+  if (!list) return { reachable: false, reason: "unknown_provider" };
+  const secret = resolveSecret(list.secret, opts.resolverOpts);
+  if (!secret.ok || !secret.key.trim()) return { reachable: false, reason: "no_key" };
+  const reply = await askForList(list.url, list.headers(secret.key), opts.fetch);
+  if (!reply.ok) return { reachable: false, reason: reply.reason };
+  const models = list.read(reply.body);
+  if (!models) return { reachable: false, reason: "bad_reply" };
+  return { reachable: true, models: usableModels(models).map((m) => ({ ...m, free: false, ...priceOf(provider, m.id) })) };
+}

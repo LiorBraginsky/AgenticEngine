@@ -180,7 +180,7 @@
     }
   },
   "R7": {
-    "rootTsconfig": 820,
+    "rootTsconfig": 841,
     "overlayTsconfig": 275,
     "tests": 555
   },

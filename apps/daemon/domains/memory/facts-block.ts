@@ -1,8 +1,10 @@
+import { savedMonths } from "./fact-dates.js";
 import type { MemoryStore } from "./store.js";
 
 export const BLOCK_CHARS_MAX = 6_000;
 export const LOCAL_BLOCK_CHARS_MAX = 1_900;
 export const LATE_CHARS_MAX = 1_500;
+const LATE_SHARE = 1 / 4;
 const NEWEST_SHARE = 300;
 const LONG_FACT_CHARS = 900;
 const LINE_EXTRA = 6;
@@ -11,6 +13,7 @@ const KEPT_MS = 5 * 60_000;
 export interface LiveFact {
   id: string;
   fact: string;
+  saved?: string;
 }
 
 interface Block {
@@ -83,13 +86,22 @@ export class FactsBlocks {
     if (held !== undefined && held.charsMax === charsMax) {
       const text = new Map(live.map((f) => [f.id, f.fact]));
       const late = live.filter((f) => held.whole.get(f.id) !== f.fact).map(cut);
-      if (held.facts.every((f) => text.get(f.id) === held.whole.get(f.id)) && sizeOf(late) <= LATE_CHARS_MAX) {
+      if (held.facts.every((f) => text.get(f.id) === held.whole.get(f.id)) && sizeOf(late) <= Math.min(LATE_CHARS_MAX, charsMax * LATE_SHARE)) {
         held.usedAt = at;
         return { block: held.facts, late };
       }
     }
-    const block = lasting(store, live, charsMax);
+    const months = savedMonths(store);
+    const block = lasting(store, live, charsMax).map((f) => {
+      const saved = months.get(f.id);
+      return saved === undefined ? f : { ...f, saved };
+    });
     this.blocks.set(threadId, { facts: block, whole: new Map(live.map((f) => [f.id, f.fact])), charsMax, usedAt: at });
     return { block, late: [] };
+  }
+
+  turnEnded(threadId: string): void {
+    const held = this.blocks.get(threadId);
+    if (held !== undefined) held.usedAt = this.now();
   }
 }

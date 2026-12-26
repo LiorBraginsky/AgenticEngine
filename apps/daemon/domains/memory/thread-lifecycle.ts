@@ -119,6 +119,7 @@ export class ThreadLifecycle {
   }
 
   endTurn(threadId: string, sessionId: string, finalMessages: SessionMessage[]): void {
+    this.blocks.turnEnded(threadId);
     const hydratedCount = this.sessionHydratedCount.get(sessionId) ?? 0;
     const delta = finalMessages.slice(hydratedCount);
     const input = this.sessionInput.get(sessionId);

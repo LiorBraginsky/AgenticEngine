@@ -92,7 +92,7 @@ export async function factsForTurn(store: MemoryStore, forThreadId: string, said
   const months = savedMonths(store);
   return {
     messages: facts.map((f) => {
-      const saved = months.get(f.id);
+      const saved = f.saved ?? months.get(f.id);
       return { role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}`, ...(saved !== undefined ? { saved } : {}) };
     }),
     injectedFactIds: facts.map((f) => f.id),

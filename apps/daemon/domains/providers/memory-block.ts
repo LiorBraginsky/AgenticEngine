@@ -10,7 +10,7 @@ const MEMORY_SECTION_NOTE =
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
 const MORE_NOTE =
-  "(More private notes of the same list, numbered on from it. The same rules hold. Where two notes disagree, the one here is newer or fits this message better.)";
+  "(More private notes of the same list, numbered on from it. The same rules hold. Where two notes disagree, trust the one with the later saved month, and within one month the one here.)";
 
 const OPEN = String.raw`(?<![⟦〚])[⟦〚]+([\d,\s]*)`;
 const CLOSE = String.raw`(?:[⟧〛]+|(?<=\d)[\p{Pe}\p{Pf}>])`;

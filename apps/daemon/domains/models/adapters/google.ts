@@ -6,6 +6,7 @@ import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
@@ -51,17 +52,13 @@ export function classifyGoogleError(err: unknown): { kind: ModelErrorKind; detai
   return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
 }
 
-const ListReply = z.object({
-  models: z.array(
-    z.object({
-      name: z.string(),
-      displayName: z.string().max(300).optional().catch(undefined),
-      inputTokenLimit: z.number().positive().optional().catch(undefined),
-      supportedGenerationMethods: z.array(z.string()).optional().catch(undefined),
-    }),
-  ).max(5000),
+const Listed = z.object({
+  name: z.string(),
+  displayName: z.string().max(300).optional().catch(undefined),
+  inputTokenLimit: z.number().positive().optional().catch(undefined),
+  supportedGenerationMethods: z.array(z.string()).optional().catch(undefined),
 });
-const OTHER_WORK = /(?:^|-)(?:image|tts|audio|live|embedding|robotics|computer-use)(?:-|$)/;
+const OTHER_WORK = /(?:^|-)(?:image|nano-banana|omni|tts|transcribe|audio|live|decision|embedding|robotics|computer-use)(?:-|$)/;
 
 // The reply marks neither tools nor models that draw or speak: https://ai.google.dev/api/models
 export const GOOGLE_MODELS: VendorModelList = {
@@ -69,9 +66,7 @@ export const GOOGLE_MODELS: VendorModelList = {
   url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
   headers: (key) => ({ "x-goog-api-key": key }),
   read(body) {
-    const reply = ListReply.safeParse(body);
-    if (!reply.success) return undefined;
-    return reply.data.models.flatMap((m) => {
+    return readItems((body as { models?: unknown } | null)?.models, Listed)?.flatMap((m) => {
       const id = m.name.replace(/^models\//, "");
       if (!id.startsWith("gemini-") || OTHER_WORK.test(id) || m.supportedGenerationMethods?.includes("generateContent") !== true) return [];
       return [{ id, name: m.displayName ?? id, ...(m.inputTokenLimit !== undefined ? { contextTokens: m.inputTokenLimit } : {}) }];

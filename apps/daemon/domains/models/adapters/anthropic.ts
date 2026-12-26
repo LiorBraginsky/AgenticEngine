@@ -5,6 +5,7 @@ import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
@@ -65,17 +66,13 @@ function statusOf(err: unknown): number | undefined {
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
-const ListReply = z.object({
-  data: z.array(
-    z.object({
-      id: z.string(),
-      display_name: z.string().max(300).optional().catch(undefined),
-      created_at: z.string().optional().catch(undefined),
-      lifecycle: z.string().optional().catch(undefined),
-      max_input_tokens: z.number().positive().optional().catch(undefined),
-      capabilities: z.object({ image_input: z.object({ supported: z.boolean() }) }).optional().catch(undefined),
-    }),
-  ).max(5000),
+const Listed = z.object({
+  id: z.string(),
+  display_name: z.string().max(300).optional().catch(undefined),
+  created_at: z.string().optional().catch(undefined),
+  lifecycle: z.string().optional().catch(undefined),
+  max_input_tokens: z.number().positive().optional().catch(undefined),
+  capabilities: z.object({ image_input: z.object({ supported: z.boolean() }) }).optional().catch(undefined),
 });
 
 // https://platform.claude.com/docs/en/api/models/list
@@ -84,10 +81,8 @@ export const ANTHROPIC_MODELS: VendorModelList = {
   url: `${ANTHROPIC_BASE_URL}/models?limit=1000`,
   headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
   read(body) {
-    const reply = ListReply.safeParse(body);
-    if (!reply.success) return undefined;
-    return reply.data.data
-      .filter((m) => m.lifecycle === undefined || m.lifecycle === "active")
+    return readItems((body as { data?: unknown } | null)?.data, Listed)
+      ?.filter((m) => m.lifecycle === undefined || m.lifecycle === "active")
       .map((m) => {
         const created = Date.parse(m.created_at ?? "") / 1000;
         return {

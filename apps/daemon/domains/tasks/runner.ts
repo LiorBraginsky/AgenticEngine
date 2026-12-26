@@ -2,7 +2,8 @@ import type { TaskFailure, TaskPause } from "@agentic/contracts";
 import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
-import { planState, waitingForPlan } from "./plan-consent.js";
+import type { MoveConsent } from "./move-consent.js";
+import { planState, waitingForPlan, type PlanState } from "./plan-consent.js";
 import { buildPrompt, resultLimit } from "./prompt.js";
 import { couldNot, RunLog, type NewTask, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
@@ -28,6 +29,7 @@ export interface TaskRunnerOptions {
   serverLabel?: (endpoint: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
   planConsent?: () => string | undefined;
+  move?: Pick<MoveConsent, "asks" | "agree" | "forget">;
   overLimit?: (task: Task) => boolean;
   onChange?: (task: Task) => void;
   onEnd?: (taskId: string) => void;
@@ -72,7 +74,7 @@ export class TaskRunner {
 
   planChanged(): void {
     for (const task of waitingForPlan(this.opts.store)) {
-      if (this.planOf(task) !== "ask" && this.log.planSettled(task.id, this.now())) this.wake(task.id);
+      if (this.consentOf(task) !== "ask" && this.log.planSettled(task.id, this.now())) this.wake(task.id);
     }
   }
 
@@ -102,6 +104,8 @@ export class TaskRunner {
   resume(taskId: string, modelRef?: string | null): boolean {
     const resumed = this.log.resume(taskId, modelRef, this.now());
     if (resumed) {
+      const task = this.opts.store.task(taskId);
+      if (modelRef && task !== undefined) this.opts.move?.agree(taskId, this.opts.model(task));
       this.cancel(taskId);
       this.launch(taskId);
     }
@@ -217,9 +221,9 @@ export class TaskRunner {
       await this.rest(taskId, wait, signal);
       return true;
     }
-    const plan = this.planOf(task);
-    if (plan === "signed_out") return this.fail(taskId, "connection");
-    if (plan === "ask") {
+    const consent = this.consentOf(task);
+    if (consent === "signed_out") return this.fail(taskId, "connection");
+    if (consent === "ask") {
       this.log.waitForPlan(taskId, this.now());
       this.tell(taskId);
       return false;
@@ -227,8 +231,10 @@ export class TaskRunner {
     return step === undefined ? this.askModel(taskId, signal) : this.useTool(task, step, signal);
   }
 
-  private planOf(task: Task): ReturnType<typeof planState> {
-    return planState(this.opts.model(task), this.opts.planConsent?.());
+  private consentOf(task: Task): PlanState {
+    const client = this.opts.model(task);
+    if (this.opts.move?.asks(task, client) === true) return "ask";
+    return planState(client, this.opts.planConsent?.());
   }
 
   private async useTool(task: Task, step: TaskStep, signal: AbortSignal): Promise<boolean> {
@@ -240,7 +246,7 @@ export class TaskRunner {
       this.gaveUpTool.add(task.id);
     }
     this.pauses.delete(task.id);
-    if (this.planOf(task) !== "free") return true;
+    if (this.consentOf(task) !== "free") return true;
     const begun = this.log.begin(task.id, step.n, tool, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {
@@ -282,7 +288,7 @@ export class TaskRunner {
       if (signal.aborted) return false;
       if (this.opts.store.task(taskId)?.status !== "working" || this.log.openStep(taskId) !== undefined) return true;
       if (this.opts.store.steps(taskId).length !== seen) return true;
-      if (this.planOf(task) !== "free") return true;
+      if (this.consentOf(task) !== "free") return true;
       return await this.callModel(taskId, client, tools, signal);
     } finally {
       release();
@@ -313,6 +319,7 @@ export class TaskRunner {
       { modelRef, text: answer.text, calls: answer.toolCalls, ...(problem ? { problem } : {}) },
       this.now(),
     );
+    this.opts.move?.forget(taskId);
     this.tell(taskId);
     return true;
   }

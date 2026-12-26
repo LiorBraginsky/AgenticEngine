@@ -32,12 +32,7 @@ export class RoomWorker implements VoiceWorker {
   private speaking: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
 
   static printsOf(pcm: Int16Array): Float32Array[] {
-    const out: Float32Array[] = [];
-    for (let at = 0; at === 0 || at + RATE <= pcm.length; at += RATE) {
-      const sum = pcm.subarray(at, at + RATE).reduce((a, b) => a + b, 0);
-      out.push(new Float32Array(sum >= 0 ? [1, 0] : [0, 1]));
-    }
-    return out;
+    return [new Float32Array(pcm.reduce((a, b) => a + b, 0) >= 0 ? [1, 0] : [0, 1])];
   }
 
   ensureLoaded = () => Promise.resolve();

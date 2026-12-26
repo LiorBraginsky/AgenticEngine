@@ -74,11 +74,12 @@ describe("while Engine speaks", () => {
     expect(types(t, "duck")).toEqual(["duck on", "duck off"]);
   });
 
-  test("the user speaks up at the very end of a television phrase and only the whole phrase tells it: Engine is interrupted before the new turn", async () => {
+  test("the user speaks up at the very end of a television phrase and only its last second tells it: Engine is interrupted before the new turn", async () => {
     const t = await knowsMe(await room());
     await speaks(t);
-    t.worker.prints = (pcm) => Promise.resolve([new Float32Array(pcm.length > 2 * RATE ? [1, 0] : [0, 1])]);
-    await t.says(TV, 3);
+    await t.mic(TV, 3);
+    t.worker.prints = () => Promise.resolve([new Float32Array([1, 0])]);
+    await t.mic(0, 0.4);
     expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "duck off", "barge_in", "user_turn"]);
   });
 
@@ -100,7 +101,7 @@ describe("while Engine speaks", () => {
     t.worker.prints = () => (asked++, Promise.reject(new Error("the voice model failed")));
     await t.mic(TV, 2.2);
     expect(types(t, "barge_in")).toEqual([]);
-    expect(asked).toBe(3);
+    expect(asked).toBe(4);
     await t.mic(0, 0.4);
     expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "duck off", "barge_in", "user_turn"]);
   });
@@ -266,11 +267,13 @@ describe("while the user waits for an answer", () => {
     expect(types(t, "speak_text")).toEqual([]);
   });
 
-  test("only the whole phrase, right after the user's words, tells their voice: it is a new turn, the words before it are not taken back unheard", async () => {
+  test("only the last second of a phrase, right after the user's words, tells their voice: it is a new turn, the words before it are not taken back unheard", async () => {
     const t = await knowsMe(await room());
     await thinks(t, 0);
-    t.worker.prints = (pcm) => Promise.resolve([new Float32Array(pcm.length > 1.6 * RATE ? [1, 0] : [0, 1])]);
-    await t.says(ME, 1.7);
+    t.worker.prints = () => Promise.resolve([new Float32Array([0, 1])]);
+    await t.mic(ME, 1.7);
+    t.worker.prints = () => Promise.resolve([new Float32Array([1, 0])]);
+    await t.mic(0, 0.4);
     expect(types(t, "turn_retracted", "barge_in", "user_turn")).toEqual(["barge_in", "user_turn"]);
   });
 

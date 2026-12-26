@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { TraceEntry } from "@agentic/kernel";
 import type { ServerMessage } from "@agentic/voice-wire";
-import { asked, FRAME_MS, knowsMe, ME, room, TV, useRooms, type Room } from "./room.test-util.js";
+import { asked, FRAME_MS, knowsMe, ME, RATE, room, TV, useRooms, type Room } from "./room.test-util.js";
 import type { BridgeLink } from "./session-deps.js";
 import { VOICE_WAIT_MS } from "./whose-turn.js";
 
@@ -254,6 +254,62 @@ describe("the owner of the voice waits for nothing", () => {
     await t.says(ME);
     await t.reply();
     expect(t.requests).toHaveLength(2);
+  });
+});
+
+const windowsIn = (samples: number): number => (samples < RATE ? 0 : 1 + Math.ceil(Math.max(0, samples / RATE - 1.5) / 0.75));
+
+function takesTime(t: Room, ms: { words: number; print: number }): void {
+  const { hear, prints } = t.worker;
+  let free = 0;
+  t.worker.hear = (pcm) => new Promise((resolve) => setTimeout(() => resolve(hear(pcm)), ms.words));
+  t.worker.prints = (pcm) => {
+    free = Math.max(free, Date.now()) + ms.print * windowsIn(pcm.length);
+    return new Promise((resolve) => setTimeout(() => resolve(prints(pcm)), free - Date.now()));
+  };
+  t.session.turnTaker!.settled = () => t.session.turnTaker!.vadSettled();
+}
+
+async function phraseWithPauses(t: Room, seconds: number, pauses: number): Promise<void> {
+  t.worker.turn = () => Promise.resolve(0);
+  for (let i = 0; i < pauses; i++) {
+    await t.mic(TV, seconds / (pauses + 1));
+    await t.mic(0, 0.3);
+  }
+  t.worker.turn = () => Promise.resolve(0.95);
+  await t.mic(TV, seconds / (pauses + 1));
+  await t.mic(0, 1);
+}
+
+describe("the voice of a long phrase", () => {
+  for (const pauses of [0, 14]) {
+    test(`half a minute of another voice with ${pauses} pauses is known when its words are, although each print takes 60 ms`, async () => {
+      const t = await knowsMe(await room());
+      takesTime(t, { words: 100, print: 60 });
+      await phraseWithPauses(t, 28, pauses);
+      expect([t.turns(), t.skipped().length]).toEqual([[], 1]);
+    });
+  }
+
+  test("a sound is printed once: a pause adds one window at most, however long the phrase before it", async () => {
+    const sent = async (seconds: number, pauses: number) => {
+      const t = await room();
+      await phraseWithPauses(t, seconds, pauses);
+      return t.worker.asked.reduce((sum, s) => sum + s, 0);
+    };
+    const [short, long, longWithPauses] = [await sent(12, 0), await sent(24, 0), await sent(24, 11)];
+    expect(short).toBeLessThanOrEqual(2 * 12 + 1.5);
+    expect(long).toBeLessThanOrEqual(2 * 24 + 1.5);
+    expect(longWithPauses).toBeLessThanOrEqual(2 * (24 + 11 * 0.3) + 12 * 1.5);
+  });
+
+  test("a print that fails leaves the whole phrase untold: Engine answers", async () => {
+    const t = await knowsMe(await room());
+    let asked = 0;
+    const { prints } = t.worker;
+    t.worker.prints = (pcm) => (++asked === 2 ? Promise.reject(new Error("the voice model failed")) : prints(pcm));
+    await t.says(TV, 4);
+    expect(t.texts()).toEqual(["tv"]);
   });
 });
 
@@ -712,6 +768,75 @@ describe("Answer", () => {
     await t.reply();
     expect(t.texts()).toEqual(["me"]);
     expect(t.state()).toBe("listening");
+  });
+});
+
+describe("Answer while somebody goes on speaking", () => {
+  const talksOn = async (t: Room, who: number, phrases: number) => {
+    for (let i = 0; i < phrases; i++) {
+      await t.mic(who, 1.6);
+      await t.mic(0, 0.224);
+    }
+  };
+  const ids = (t: Room) => t.turns().map((m) => m.turn_id);
+
+  test("a television that never pauses does not hold it: the turn opens at the press, before any later phrase", async () => {
+    const t = await knowsMe(await room());
+    await talksOn(t, TV, 3);
+    await t.mic(TV, 1.2);
+    const pressed = t.skipped().at(-1)!.turn_id;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    expect(ids(t)).toEqual([pressed]);
+    await talksOn(t, TV, 12);
+    expect(ids(t)[0]).toBe(pressed);
+    expect(ids(t).filter((id) => id === pressed)).toHaveLength(1);
+  });
+
+  test("pressed while the user waits for an answer: it is next after that turn, however long the television talks", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.says(ME);
+    const mine = ids(t)[0]!;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    expect(ids(t)).toEqual([mine]);
+    await t.wait(2_000);
+    await talksOn(t, TV, 12);
+    expect(ids(t).slice(0, 2)).toEqual([mine, pressed]);
+  });
+
+  test("the user is the one who speaks, also when they went on after a pause: their turn comes first", async () => {
+    for (const before of [0, 1.5]) {
+      const t = await knowsMe(await room());
+      await t.says(TV);
+      const pressed = t.skipped()[0]!.turn_id;
+      if (before > 0) await t.says(ME, before);
+      await t.mic(ME, 1.2);
+      const already = t.turns().length;
+      t.send({ type: "answer_skipped", turn_id: pressed });
+      await t.flush();
+      expect(t.turns()).toHaveLength(already);
+      await t.mic(0, 0.4);
+      expect(t.texts().at(-1)).toBe("me");
+      await t.reply();
+      expect(ids(t).at(-1)).toBe(pressed);
+    }
+  });
+
+  test("voice stops while the speaker is being told: nothing opens", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.mic(TV, 1.2);
+    const came = Promise.withResolvers<Float32Array[]>();
+    t.worker.prints = () => came.promise;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    t.send({ type: "voice_stop" });
+    came.resolve([new Float32Array([0, 1])]);
+    await t.flush();
+    expect(t.turns()).toEqual([]);
   });
 });
 

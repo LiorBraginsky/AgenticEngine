@@ -114,7 +114,7 @@ export class VoiceSession {
         this.bridge.turnTo(msg.target);
         return;
       case "answer_skipped":
-        this.others?.answerSkipped(msg.turn_id);
+        if (this.others) background(this.others.answerSkipped(msg.turn_id), "voice");
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -278,6 +278,7 @@ export class VoiceSession {
     const others = (this.others = new OtherVoices({
       taker: () => this.taker,
       model: () => this.deps.brain?.(),
+      now: this.now,
       toEngine: () => this.bridge.target === "engine",
       questionWaiting: () => this.deps.bridge?.questionWaiting?.() ?? false,
       answer: (turn) => {
@@ -326,6 +327,7 @@ export class VoiceSession {
           this.cancelSpeech();
           this.unlink();
           this.deps.send({ type: "barge_in" });
+          others.goOn(false);
         },
         onDuck: (on) => this.deps.send({ type: "duck", on }),
         onError: (code, message) => this.fail(new Error(message), code),
@@ -587,7 +589,7 @@ export class VoiceSession {
       this.sendState(s);
       if (s === "listening" && this.others?.known.state === "ready") this.silence.look();
     }
-    if (s === "listening") this.others?.engineIsFree();
+    this.others?.goOn(s === "listening");
   }
 
   private sendState(state: VoiceState, detail?: string): void {

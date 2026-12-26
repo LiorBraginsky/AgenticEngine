@@ -79,6 +79,13 @@ export class EmbeddingDrain {
       (limit) => this.store.pendingMessageEmbeddings(provider.modelId, limit).map((p) => ({ id: p.id, text: p.content })),
       (id, vec, text) => this.store.upsertMessageEmbedding(id, provider.modelId, provider.dims, encodeVector(vec), text),
     );
+    const lines = this.store.periodRecords?.vectors;
+    if (lines) {
+      await this.drainLeg(
+        (limit) => lines.pending(provider.modelId, limit),
+        (id, vec, text) => lines.save(id, provider.modelId, provider.dims, encodeVector(vec), text),
+      );
+    }
     return { factsEmbedded, messagesEmbedded };
   }
 

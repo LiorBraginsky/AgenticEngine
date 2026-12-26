@@ -177,6 +177,6 @@ test("the card takes the app's fonts, sizes and corner, and tells its new height
   expect([own("--size"), own("--radius"), own("--size-small"), own("--font-weight-bold")]).toEqual(["15px", "9px", "", ""]);
   const told = (): number => c.posted.filter((m) => m.method === "ui/notifications/size-changed").length;
   const before = told();
-  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { styles: { variables: { "--font-text-md-size": "18px" } } } });
-  expect([own("--size"), own("--radius"), told()]).toEqual(["18px", "", before + 1]);
+  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { styles: { variables: { "--font-text-md-size": "18px", "--font-sans": `${"A, ".repeat(100)}serif` } } } });
+  expect([own("--size"), own("--radius"), own("--font"), told()]).toEqual(["18px", "", "", before + 1]);
 });

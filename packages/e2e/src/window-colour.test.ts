@@ -111,18 +111,23 @@ test("an approval card is set in the fonts, sizes and corner the design system h
   const e = await openEngine();
   const widget = await e.open("widget", "widget.html");
   await settled(widget);
-  const show = async (id: string): Promise<string[]> => {
+  const show = async (id: string): Promise<{ look: string[]; fits: boolean }> => {
     await send(widget, "show-app", approvalCardArgs({ id, connectorName: "Notion", toolName: "create_page", arguments: { title: id } }));
     const card = widget.frameLocator("#widget-content iframe");
     await card.getByText(`title: ${id}`).waitFor();
     return card.locator("body").evaluate((body) => {
       const read = (at: string, what: string): string => body.ownerDocument.defaultView!.getComputedStyle(body.querySelector(at)!).getPropertyValue(what);
-      return [read("#allow", "font-size"), read("#allow", "border-top-left-radius"), read("h1", "font-size"), read(".note", "font-size"), read("#args", "font-size")];
+      const width = body.ownerDocument.documentElement.clientWidth;
+      return {
+        look: [read("#allow", "font-size"), read("#allow", "border-top-left-radius"), read("h1", "font-size"), read(".note", "font-size"), read(".v", "font-size"), read("#allow", "font-family"), read("#args", "font-family")],
+        fits: [...body.querySelectorAll("button")].every((b) => { const at = b.getBoundingClientRect(); return b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth && at.left >= 0 && at.right <= width; }),
+      };
     });
   };
-  expect(await show("first")).toEqual(["13px", "6px", "15px", "12px", "12px"]);
-  await widget.addStyleTag({ content: ":root { --ds-text-body: 16px; --ds-radius-ctl: 3px; --ds-text-heading: 19px; --ds-text-small: 14px; }" });
-  expect(await show("second")).toEqual(["16px", "3px", "19px", "14px", "14px"]);
+  const first = await show("first");
+  expect([first.look.slice(0, 5), first.fits]).toEqual([["13px", "6px", "15px", "12px", "12px"], true]);
+  await widget.addStyleTag({ content: ":root { --ds-text-body: 16px; --ds-radius-ctl: 3px; --ds-text-heading: 19px; --ds-text-small: 14px; --ds-font: serif; --ds-font-mono: cursive; }" });
+  expect(await show("second")).toEqual({ look: ["16px", "3px", "19px", "14px", "14px", "serif", "cursive"], fits: true });
 }, T);
 
 async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: Page; saves: () => number }> {

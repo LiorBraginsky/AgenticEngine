@@ -61,8 +61,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   pre { margin: 6px 0 0; padding: 8px 10px; border-radius: var(--radius, 6px); background: var(--sel); color: var(--text);
         white-space: pre-wrap; overflow-wrap: anywhere; font: var(--size-small, 12px)/1.4 var(--mono, ui-monospace, "SF Mono", Menlo, monospace); max-height: 140px; overflow: auto; }
   .note { margin: 10px 0 0; color: var(--text-2); font-size: var(--size-small, 12px); }
-  .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-  button { height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius, 6px); background: var(--ctl); color: var(--text);
+  .btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  button { min-height: 24px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: var(--radius, 6px); background: var(--ctl); color: var(--text);
            box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: var(--size, 13px); font-weight: 500; line-height: 1; cursor: default; }
   button#allow { background: var(--sys-accent, var(--accent)); color: var(--accent-fg); box-shadow: none; }
   button:focus { outline: none; }
@@ -94,7 +94,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function resize() {
-    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: Math.ceil(document.documentElement.getBoundingClientRect().height) || document.documentElement.scrollHeight });
   }
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
   // "create_page" -> "Create page?": a readable question; the exact name stays under Action.
@@ -108,7 +108,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     var given = ctx && ctx.styles && ctx.styles.variables;
     if (!given || typeof given !== "object") return;
     for (var name in LOOK) {
-      if (typeof given[name] === "string") document.documentElement.style.setProperty(LOOK[name], given[name].slice(0, 100));
+      if (typeof given[name] === "string" && given[name].length <= 200) document.documentElement.style.setProperty(LOOK[name], given[name]);
       else document.documentElement.style.removeProperty(LOOK[name]);
     }
   }

@@ -65,10 +65,15 @@ function statusOf(err: unknown): number | undefined {
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
-export function leastThinking(model: string): { type: "disabled" } | { type: "between_tools" } | undefined {
+export const ALWAYS_THINKING_HEADROOM_TOKENS = 8192;
+
+export type LeastThinking = { thinking: { type: "disabled" } | { type: "between_tools" } } | { effort: "low" };
+
+// https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide.md
+export function leastThinking(model: string): LeastThinking {
   const reasoning = anthropicModelCapabilities(model)?.endpoints.messages.capabilities.reasoning;
-  if (!reasoning || reasoning.canDisable) return { type: "disabled" };
-  return reasoning.betweenTools ? { type: "between_tools" } : undefined;
+  if (reasoning?.canDisable) return { thinking: { type: "disabled" } };
+  return reasoning?.betweenTools ? { thinking: { type: "between_tools" } } : { effort: "low" };
 }
 
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
@@ -82,11 +87,12 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     return resolved.key.trim() ? { ok: true, key: resolved.key } : { ok: false, detail: EMPTY_KEY_DETAIL };
   }
 
-  const thinking = leastThinking(opts.model);
+  const least = leastThinking(opts.model);
   return createAiSdkClient({
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
-    ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
+    providerOptions: { anthropic: least },
+    ...("effort" in least ? { outputHeadroomTokens: ALWAYS_THINKING_HEADROOM_TOKENS } : {}),
     systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     search: SEARCH,

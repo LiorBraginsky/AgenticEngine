@@ -1,7 +1,7 @@
 import { test, expect, describe, spyOn } from "bun:test";
 import { tracingChannel } from "node:diagnostics_channel";
 import { AI_SDK_TELEMETRY_TRACING_CHANNEL } from "ai";
-import { createAnthropicModelClient } from "./anthropic.js";
+import { ALWAYS_THINKING_HEADROOM_TOKENS, createAnthropicModelClient } from "./anthropic.js";
 import { complete } from "../complete.js";
 import { fakeAnthropicFetch, type FakeAnthropicResponse } from "../../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import type { ModelRequest } from "../types.js";
@@ -63,27 +63,33 @@ describe("request body on the wire", () => {
     expect(b["tool_choice"] === undefined || (b["tool_choice"] as { type: string }).type === "auto").toBe(true);
   });
 
-  test("thinking option fits the model (AI SDK rewrites disabled where the API would 400)", async () => {
+  test("every model gets the least thinking it accepts, and room for the thinking it can't turn off", async () => {
+    const off = { thinking: { type: "disabled" }, effort: undefined, maxTokens: 1024 };
+    const always = { thinking: undefined, effort: { effort: "low" }, maxTokens: 1024 + ALWAYS_THINKING_HEADROOM_TOKENS };
     const cases: Array<[string, unknown]> = [
-      ["claude-sonnet-4-6", { type: "disabled" }],
-      ["claude-haiku-4-5", { type: "disabled" }],
-      ["claude-sonnet-5-5", { type: "between_tools" }],
-      ["claude-opus-5-5", undefined],
-      ["claude-haiku-5-5", { type: "disabled" }],
+      ["claude-sonnet-4-6", off],
+      ["claude-haiku-4-5", off],
+      ["claude-haiku-5-5", off],
+      ["claude-sonnet-5-5", { ...off, thinking: { type: "between_tools" } }],
+      ["claude-opus-5-5", always],
+      ["claude-sonnet-5-6", always],
+      ["claude-opus-5-6", always],
+      ["claude-not-released-yet", always],
     ];
     for (const [model, expected] of cases) {
       const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
       const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
       const r = await complete(c, REQ);
       expect(r.ok).toBe(true);
-      expect({ model, thinking: bodies[0]!["thinking"] }).toEqual({ model, thinking: expected });
+      const { thinking, output_config: effort, max_tokens: maxTokens } = bodies[0]!;
+      expect({ model, sent: { thinking, effort, maxTokens } }).toEqual({ model, sent: expected });
     }
   });
 
   test("no AI SDK warning about thinking for any model: we send the option the model accepts", async () => {
     const warned = spyOn(process, "emitWarning").mockImplementation(() => undefined);
     try {
-      for (const model of ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"]) {
+      for (const model of ["claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "claude-fable-5-2"]) {
         const { fetch } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
         const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
         expect((await complete(c, REQ)).ok).toBe(true);

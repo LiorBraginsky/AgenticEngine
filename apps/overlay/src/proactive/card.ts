@@ -106,7 +106,8 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
       h.onLayoutChange?.();
     }),
   );
-  if (item.canSay) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
-  if (item.canSay && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
+  const mayBeSaid = item.canSay || item.trigger.kind === "task";
+  if (mayBeSaid) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
+  if (mayBeSaid && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
   return { say, note, links, why, actions };
 }

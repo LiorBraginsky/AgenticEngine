@@ -46,14 +46,12 @@ test("a failure says why; a task that can't be read leaves the plain news", asyn
   expect(plain.at(".proactive-text").hidden).toBe(true);
 });
 
-test("Why and the speech buttons stay behind the ⋯ button; with speaking off only Why is there", async () => {
-  const t = await shown(task(1, { status: "done", endedAt: NOW }), undefined, true, { ...ITEM, canSay: true });
+test("Why and the speech buttons stay behind the ⋯ button, also with Speak first off: an open conversation still tells of tasks", async () => {
+  const t = await shown(task(1, { status: "done", endedAt: NOW }), undefined, true, { ...ITEM, canSay: false });
   expect(t.at(".proactive-links").hidden).toBe(true);
   t.at('[data-proactive="more"]').click();
   expect(t.at(".proactive-links").hidden).toBe(false);
   expect([...t.at(".proactive-links").children].map((b) => b.textContent)).toEqual(["Why?", "Don't speak today", "Never speak for tasks"]);
-  const off = await shown(task(1, { status: "done", endedAt: NOW }));
-  expect([...off.at(".proactive-links").children].map((b) => b.textContent)).toEqual(["Why?"]);
   t.at('[data-proactive="why"]').click();
   expect(t.at(".proactive-why").hidden).toBe(false);
   t.at('[data-proactive="more"]').click();

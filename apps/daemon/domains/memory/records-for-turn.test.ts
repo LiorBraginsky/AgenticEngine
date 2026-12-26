@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeTurnRecords } from "./action-records.js";
 import { EmbeddingDrain } from "./embedding/embedding-drain.js";
 import { FixtureEmbeddingProvider } from "./embedding/fixture-embedding-provider.js";
 import type { PeriodKind, PeriodLine } from "./period-records.js";
@@ -63,6 +64,22 @@ test("nothing is searched while summaries are off, without a model, or when the 
   expect(await recordSearch({ store: w.store, embedding: null, setting: on })(thread, "the cafe")).toStrictEqual([]);
   expect(await recordSearch({ store: w.store, embedding: { modelId: "test", embed: () => new Promise(() => {}) }, setting: on, waitMs: 1 })(thread, "the cafe")).toStrictEqual([]);
   expect(await recordSearch({ store: w.store, embedding: { modelId: "test", embed: () => Promise.reject(new Error("x")) }, setting: on })(thread, "the cafe")).toStrictEqual([]);
+});
+
+test("a record of a time when a reply used a tool is not recalled by itself, because outside text may be in it", async () => {
+  const w = setup();
+  const at = Date.parse(CAFE.day);
+  w.records.save({ kind: "day", label: CAFE.day, fromMs: at, toMs: at + 86_400_000, tz: "UTC", model: "m", lines: [CAFE] }, 1);
+  await w.drain();
+  const thread = w.store.createThread();
+  const search = recordSearch({ store: w.store, embedding: byMeaning, setting: on });
+  const [reply] = w.store.appendMessages(thread, [{ role: "assistant", content: "Found a page" }], "s");
+  w.store.rawDb().query("UPDATE messages SET created_at = ?").run(at + 1);
+  const use = (kind: "recalled" | "tool"): void => writeTurnRecords(w.store.rawDb(), { replyId: reply!, records: [{ kind, place: "Web", summary: "Searched", outcome: "done", count: 1 }], userIds: [], replaced: [], now: at });
+  use("recalled");
+  expect(await search(thread, "what about that cafe of ours?")).toStrictEqual([CAFE]);
+  use("tool");
+  expect(await search(thread, "what about that cafe of ours?")).toStrictEqual([]);
 });
 
 test("search data is made for days and weeks, goes with its line, and is never kept for a line that is gone", async () => {

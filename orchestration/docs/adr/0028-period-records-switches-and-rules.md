@@ -40,6 +40,7 @@ must not be mixed with memory.
 7. **Reading.** `memory_search` takes `when` and returns lines with dates. Before a reply Engine
    also searches day and week lines by meaning on the device and adds up to three, 600 characters
    in all, as records, not instructions. Their vectors are stored beside them and go with them.
+   Records of a time when a reply used a tool are left out, because outside text may be in them.
    Days still in the shown messages are left out, and a line can still name a fact that was
    forgotten. A separate kind of data is the conversation page: up to 2400 characters in five
    sections, built from the conversation only, placed after the fixed instructions and before the messages. It exists only

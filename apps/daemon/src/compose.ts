@@ -220,7 +220,8 @@ export function startDaemon(
     ...opts.dayRecords,
     model: memoryModel,
   });
-  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (roleTarget("brain", env).ref.local === true ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: summariesSetting }));
+  const localBrain = (): boolean => roleTarget("brain", env).ref.local === true;
+  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (localBrain() ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: () => ({ ...summariesSetting(), ...(localBrain() ? { on: false } : {}) }) }));
 
   const currentLines = (): readonly PageLine[] => {
     const thread = currentConversation();

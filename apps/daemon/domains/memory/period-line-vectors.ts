@@ -18,6 +18,8 @@ CREATE TRIGGER IF NOT EXISTS period_line_embeddings_gone AFTER DELETE ON period_
 END;
 `;
 
+const ACTIONS_LAG_MS = 60 * 60_000;
+
 const idOf = (recordId: string, n: number): string => `${recordId}:${n}`;
 
 export class PeriodLineVectors {
@@ -51,21 +53,38 @@ export class PeriodLineVectors {
     return this.db.query("SELECT 1 FROM period_line_embeddings WHERE model_id = ? LIMIT 1").get(modelId) !== null;
   }
 
-  near(modelId: string, meanings: readonly Float32Array[], least: number): PeriodLine[] {
+  nearInOwnWords(modelId: string, meanings: readonly Float32Array[], least: number): PeriodLine[] {
     const rows = this.db
       .query(
-        `SELECT l.text AS text, l.day AS day, e.vector AS vector, e.dims AS dims
+        `SELECT l.record_id AS recordId, l.text AS text, l.day AS day, e.vector AS vector, e.dims AS dims
            FROM period_line_embeddings e JOIN period_lines l ON l.record_id = e.record_id AND l.n = e.n
           WHERE e.model_id = ?`,
       )
-      .all(modelId) as (PeriodLine & { vector: Uint8Array; dims: number })[];
+      .all(modelId) as (PeriodLine & { recordId: string; vector: Uint8Array; dims: number })[];
+    const outside = new Map<string, boolean>();
+    const mayHoldOutsideText = (recordId: string): boolean => {
+      const known = outside.get(recordId) ?? this.usedTools(recordId);
+      outside.set(recordId, known);
+      return known;
+    };
     return rows
-      .map(({ text, day, vector, dims }) => {
+      .map(({ recordId, text, day, vector, dims }) => {
         const own = decodeVector(vector, dims);
-        return { text, day, nearness: Math.max(...meanings.map((m) => cosine(m, own))) };
+        return { recordId, text, day, nearness: Math.max(...meanings.map((m) => cosine(m, own))) };
       })
-      .filter((l) => l.nearness >= least)
+      .filter((l) => l.nearness >= least && !mayHoldOutsideText(l.recordId))
       .sort((a, b) => b.nearness - a.nearness || b.day.localeCompare(a.day))
       .map(({ text, day }) => ({ text, day }));
+  }
+
+  private usedTools(recordId: string): boolean {
+    return this.db
+      .query(
+        `SELECT 1 FROM period_records r
+           JOIN action_records a ON a.created_at >= r.from_ms AND a.created_at < r.to_ms + ? AND a.kind IN ('connector','tool')
+           JOIN messages m ON m.id = a.message_id AND m.created_at >= r.from_ms AND m.created_at < r.to_ms
+          WHERE r.id = ? LIMIT 1`,
+      )
+      .get(ACTIONS_LAG_MS, recordId) !== null;
   }
 }

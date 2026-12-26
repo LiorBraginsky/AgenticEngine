@@ -31,6 +31,7 @@ import * as smartDistillerProvider from "./providers/smart-distiller-provider.js
 import * as memoryScanner from "./scanner/memory-scanner.js";
 import * as pageForgetter from "./page-forgetter.js";
 import * as pageKeeper from "./page-keeper.js";
+import * as recordsForTurn from "./records-for-turn.js";
 import * as store from "./store.js";
 import * as swappableMemoryProvider from "./swappable-memory-provider.js";
 import * as threadLifecycle from "./thread-lifecycle.js";
@@ -80,6 +81,7 @@ describe("memory door", () => {
       "memoryIdleMsFromEnv",
       "memoryRoutes",
       "normalizeFactText",
+      "recordSearch",
       "registerDistiller",
       "savedMark",
     ]);
@@ -115,6 +117,7 @@ describe("memory door", () => {
       memoryScanner,
       pageForgetter,
       pageKeeper,
+      recordsForTurn,
       store,
       swappableMemoryProvider,
       threadLifecycle,

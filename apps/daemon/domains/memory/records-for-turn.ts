@@ -29,7 +29,7 @@ export function recordSearch({ store, embedding, setting, waitMs = WAIT_MS }: Re
       if (!vectors.any(embedding.modelId)) return [];
       const about = said.trim().length <= SHORT_REPLY_CHARS ? [said, `${lastExchange(store, threadId)} ${said}`] : [bothEnds(said)];
       const meanings = await Promise.race([embedding.embed(about).catch(() => null), late]);
-      return meanings === null ? [] : vectors.near(embedding.modelId, meanings, LEAST_NEARNESS);
+      return meanings === null ? [] : vectors.nearInOwnWords(embedding.modelId, meanings, LEAST_NEARNESS);
     } catch (err) {
       console.error(`[memory] past days were not searched for this reply: ${(err as { code?: unknown } | null)?.code ?? "unknown error"}`);
       return [];

@@ -52,7 +52,7 @@
   --ds-accent: var(--ds-accent-base);
 }
 :where([data-window]) { --ds-accent: var(--ds-accent-base); }
-:root, :where([data-window]) { --ds-accent-soft: color-mix(in srgb, var(--ds-accent) 16%, transparent); }
+:root, :where([data-window]) { --ds-accent-soft: color-mix(in srgb, var(--ds-accent) 16%, transparent); --ds-press-on: var(--ds-accent-soft); }
 
 :where([data-window]), :root, :root[data-theme="light"] {
   --ds-win:        #f5f5f4;

@@ -6,7 +6,7 @@ const SETTING_RECHECK_MS = 15_000;
 
 export const silenceMs = (minutes: SilenceMinutes = DEFAULT_SILENCE_MINUTES): number => (minutes === "never" ? Infinity : minutes * 60_000);
 
-export type TalkActivity = "talking" | "waiting" | "quiet";
+export type TalkActivity = "talking" | "waiting" | "quiet" | "unknown-voice";
 
 export interface SilenceTimerDeps {
   now: () => number;
@@ -30,6 +30,10 @@ export class SilenceTimer {
     if (this.timer) this.restart(at);
   }
 
+  look(): void {
+    if (this.timer) this.check();
+  }
+
   stop(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
@@ -42,7 +46,8 @@ export class SilenceTimer {
     const quiet = this.deps.now() - this.lastTalk;
     const quietMs = this.deps.quietMs();
     const limit = activity === "waiting" ? Math.max(WAITING_END_MS, quietMs) : quietMs;
-    if (activity !== "talking" && quiet >= limit) return this.deps.onSilence();
-    this.timer = setTimeout(() => this.check(), activity !== "talking" && quiet < quietMs ? Math.min(quietMs - quiet, SETTING_RECHECK_MS) : RECHECK_MS);
+    const mayEnd = activity === "waiting" || activity === "quiet";
+    if (mayEnd && quiet >= limit) return this.deps.onSilence();
+    this.timer = setTimeout(() => this.check(), mayEnd && quiet < quietMs ? Math.min(quietMs - quiet, SETTING_RECHECK_MS) : RECHECK_MS);
   }
 }

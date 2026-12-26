@@ -107,4 +107,14 @@ export const MEMORY_FACTS_CAP = 1000;
 export const FactsReply = z.object({ facts: z.array(DistilledFactView).max(MEMORY_FACTS_CAP) });
 export type FactsReply = z.infer<typeof FactsReply>;
 
+export const PageSection = z.enum(["topic", "decided", "open", "details", "earlier"]);
+export type PageSection = z.infer<typeof PageSection>;
+export const NowReply = z.object({
+  on: z.boolean(),
+  lines: z.array(z.object({ id: MemoryId, section: PageSection, text: z.string(), day: z.iso.date() })),
+});
+export type NowReply = z.infer<typeof NowReply>;
+export const NowRemoveRequest = z.object({ line_id: MemoryId, text: z.string().min(1).max(1_000) });
+export type NowRemoveRequest = z.input<typeof NowRemoveRequest>;
+
 export const MEMORY_TIMEOUT_MS = 4000;

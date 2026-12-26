@@ -68,7 +68,6 @@ const DATED = /-\d{4}-\d{2}-\d{2}$/;
 
 // The reply does not say what a model is for: https://developers.openai.com/api/reference/resources/models/methods/list
 export const OPENAI_MODELS: VendorModelList = {
-  secret: "OPENAI_API_KEY",
   url: `${OPENAI_BASE_URL}/models`,
   headers: (key) => ({ authorization: `Bearer ${key}` }),
   read(body) {

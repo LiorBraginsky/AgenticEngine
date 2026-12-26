@@ -1,0 +1,6 @@
+{
+  "id": "chatgpt",
+  "kind": "model-connection",
+  "summary": "Answers through the person's ChatGPT plan after they sign in.",
+  "uses": []
+}

@@ -1,5 +1,4 @@
 import type { RemoteModelEntry } from "@agentic/contracts";
-import type { ApiKeyName } from "../secrets/index.js";
 export type ModelRole = "brain" | "fast" | "memory";
 
 export interface ModelRef {
@@ -97,7 +96,6 @@ export const UNKNOWN_USAGE: ModelUsage = { inputTokens: null, outputTokens: null
 export type VendorModel = Omit<RemoteModelEntry, "free" | "inPrice" | "outPrice">;
 
 export interface VendorModelList {
-  secret: ApiKeyName;
   url: string;
   headers(key: string): Record<string, string>;
   read(body: unknown): VendorModel[] | undefined;

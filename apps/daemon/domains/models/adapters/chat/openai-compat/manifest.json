@@ -1,0 +1,6 @@
+{
+  "id": "openai-compat",
+  "kind": "model-connection",
+  "summary": "Answers through a local model server or any server with the common chat API.",
+  "uses": []
+}

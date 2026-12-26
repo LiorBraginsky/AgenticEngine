@@ -1,7 +1,7 @@
 import type { RemoteModelEntry } from "@agentic/contracts";
 import { readCapped, type FetchFn } from "@agentic/kernel";
 import { resolveSecret, type ResolveOpts } from "../secrets/index.js";
-import { MODEL_LISTS } from "./adapters/model-lists.js";
+import { chatConnection } from "./adapters/chat/index.js";
 import { priceOf } from "./cost.js";
 
 export type ListFault = "unreachable" | "bad_reply";
@@ -36,9 +36,9 @@ export function usableModels<T extends { id: string }>(models: readonly T[]): T[
 }
 
 export async function listVendorModels(provider: string, opts: { fetch?: FetchFn | undefined; resolverOpts?: ResolveOpts } = {}): Promise<ListedModels> {
-  const list = Object.hasOwn(MODEL_LISTS, provider) ? MODEL_LISTS[provider] : undefined;
-  if (!list) return { reachable: false, reason: "unknown_provider" };
-  const secret = resolveSecret(list.secret, opts.resolverOpts);
+  const { access, list } = chatConnection(provider) ?? {};
+  if (!list || access?.kind !== "key") return { reachable: false, reason: "unknown_provider" };
+  const secret = resolveSecret(access.secret, opts.resolverOpts);
   if (!secret.ok || !secret.key.trim()) return { reachable: false, reason: "no_key" };
   const reply = await askForList(list.url, list.headers(secret.key), opts.fetch);
   if (!reply.ok) return { reachable: false, reason: reply.reason };

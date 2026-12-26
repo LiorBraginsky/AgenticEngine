@@ -1,31 +1,14 @@
 import { hostEnv } from "@agentic/kernel";
 import type { ModelRef, ModelRole } from "./types.js";
 import { COMPAT_ENDPOINT_NAME, compatSecretName, type ApiKeyName } from "../secrets/index.js";
+import { CHAT_CONNECTIONS, chatConnection } from "./adapters/chat/index.js";
 
 export const DEFAULT_ROLE_MODELS: Readonly<Record<Exclude<ModelRole, "memory">, ModelRef>> = {
   brain: { provider: "anthropic", model: "claude-sonnet-5-5" },
   fast: { provider: "anthropic", model: "claude-haiku-5-5" },
 };
 
-export const SUPPORTED_PROVIDERS = ["anthropic", "openai", "openai-compat", "google", "chatgpt"] as const;
-export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
-
-function isSupportedProvider(p: string): p is SupportedProvider {
-  return (SUPPORTED_PROVIDERS as readonly string[]).includes(p);
-}
-
-type VendorRule =
-  | { endpoint: "none"; secret: ApiKeyName }
-  | { endpoint: "none"; credential: "chatgpt-sign-in" }
-  | { endpoint: "required" };
-
-const VENDOR_RULES: Readonly<Record<SupportedProvider, VendorRule>> = {
-  anthropic: { endpoint: "none", secret: "ANTHROPIC_API_KEY" },
-  openai: { endpoint: "none", secret: "OPENAI_API_KEY" },
-  "openai-compat": { endpoint: "required" },
-  google: { endpoint: "none", secret: "GOOGLE_API_KEY" },
-  chatgpt: { endpoint: "none", credential: "chatgpt-sign-in" },
-};
+export const SUPPORTED_PROVIDERS: readonly string[] = CHAT_CONNECTIONS.map((c) => c.id);
 
 export const OPENAI_COMPAT_TOOL_MODELS: ReadonlySet<string> = new Set<string>([
   "anthropic/claude-sonnet-5.5",
@@ -48,7 +31,7 @@ export interface RoleTarget {
   ref: ModelRef;
   endpoint?: EndpointConfig;
   secret: ApiKeyName | null;
-  signIn?: "chatgpt";
+  signIn?: string;
   tools: boolean;
   configError?: string;
 }
@@ -82,10 +65,11 @@ export function parseModelRef(raw: string): Parsed<ModelRef> {
     if (!COMPAT_ENDPOINT_NAME.test(endpoint)) return { ok: false, detail: "endpoint name must be lowercase letters, digits, '-'" };
   }
   if (!VENDOR.test(provider) || !MODEL_ID.test(model)) return { ok: false, detail: "expected vendor:model" };
-  if (!isSupportedProvider(provider)) return { ok: false, detail: "unsupported provider" };
-  const rule = VENDOR_RULES[provider].endpoint;
-  if (rule === "none" && endpoint !== undefined) return { ok: false, detail: `${provider} takes no @endpoint` };
-  if (rule === "required" && endpoint === undefined) {
+  const connection = chatConnection(provider);
+  if (!connection) return { ok: false, detail: "unsupported provider" };
+  const needsEndpoint = connection.access.kind === "endpoint";
+  if (!needsEndpoint && endpoint !== undefined) return { ok: false, detail: `${provider} takes no @endpoint` };
+  if (needsEndpoint && endpoint === undefined) {
     return { ok: false, detail: `${provider} needs @endpoint (e.g. openai-compat:qwen3:8b@ollama)` };
   }
   return { ok: true, value: endpoint === undefined ? { provider, model } : { provider, model, endpoint } };
@@ -166,7 +150,9 @@ export function _resetConfigErrorLog(): void {
 
 function defaultTarget(role: ModelRole, env: Record<string, string | undefined>): RoleTarget {
   if (role === "memory") return roleTarget("brain", env);
-  return { ref: DEFAULT_ROLE_MODELS[role], secret: "ANTHROPIC_API_KEY", tools: true };
+  const ref = DEFAULT_ROLE_MODELS[role];
+  const access = chatConnection(ref.provider)?.access;
+  return { ref, secret: access?.kind === "key" ? access.secret : null, tools: true };
 }
 
 export function roleTarget(role: ModelRole, env: Record<string, string | undefined> = hostEnv()): RoleTarget {
@@ -186,10 +172,9 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   const parsed = parseModelRef(raw);
   if (!parsed.ok) return fail(parsed.detail);
   const ref = parsed.value;
-  const rule = VENDOR_RULES[ref.provider as SupportedProvider];
-  if (rule.endpoint === "none") {
-    return "secret" in rule ? { ref, secret: rule.secret, tools: true } : { ref, secret: null, signIn: "chatgpt", tools: true };
-  }
+  const access = chatConnection(ref.provider)?.access;
+  if (access?.kind === "key") return { ref, secret: access.secret, tools: true };
+  if (access?.kind === "sign-in") return { ref, secret: null, signIn: ref.provider, tools: true };
   if (ref.endpoint === undefined) return fail("missing @endpoint");
 
   const ep = endpointConfig(ref.endpoint, env);

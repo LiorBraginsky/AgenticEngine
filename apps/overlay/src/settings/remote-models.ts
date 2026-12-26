@@ -39,7 +39,7 @@ export interface RemotePickerOptions {
   suggested: readonly string[];
   selected?: string | undefined;
   inUse?: string | undefined;
-  tools?: boolean;
+  tools: boolean | undefined;
   hint: string;
   onResize?: () => void;
 }
@@ -48,10 +48,10 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
   const { row: check, box } = o.fields.yes("remote-tools", "This model can use Engine's tools", o.tools === true);
   const warning = h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING });
   const free = h("p", { className: "hint", attrs: { "data-note": "free" }, text: "Free models may keep what you send them." });
+  const asksForTools = (id: string): boolean => o.tools !== undefined && !o.suggested.includes(id);
   const sync = (id: string): void => {
-    const ourPick = o.suggested.includes(id);
-    check.hidden = ourPick;
-    warning.hidden = ourPick || !box.checked;
+    check.hidden = !asksForTools(id);
+    warning.hidden = !asksForTools(id) || !box.checked;
     free.hidden = o.models.find((m) => m.id === id)?.free !== true;
   };
   const list: ModelList = modelList({
@@ -73,6 +73,6 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
   sync(list.value());
   return {
     nodes: [h("p", { className: "hint", text: o.hint }), ...list.nodes, check, warning, free],
-    picked: () => ({ model: list.value(), tools: o.suggested.includes(list.value()) ? undefined : box.checked }),
+    picked: () => ({ model: list.value(), tools: asksForTools(list.value()) ? box.checked : undefined }),
   };
 }

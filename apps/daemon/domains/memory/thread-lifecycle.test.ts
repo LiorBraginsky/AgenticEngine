@@ -87,7 +87,7 @@ test("a NEW thread is injected with the cross-thread distilled slice (injection-
   store.appendMessages(tA, [{ role: "user", content: "deploy is yeet.sh" }], "sa");
   await hook.dismiss([tA]);
   const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
-  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
 });
 
 test("injected cross-thread slice is NOT re-persisted into the new thread (delta-flush guard)", async () => {
@@ -116,7 +116,7 @@ test("v2-08: a KNOWN-thread turn ALSO injects the cross-thread distilled slice B
   lifecycle.endTurn(b1.threadId, "sb1", [...b1.priorMessages, { role: "user", content: "hi" }]);
   const b2 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "and now?", thread_id: b1.threadId });
   expect(b2.threadId).toBe(b1.threadId);
-  expect(b2.priorMessages[0]).toEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(b2.priorMessages[0]).toEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
   expect(b2.priorMessages).toContainEqual({ role: "user", content: "hi" });
   lifecycle.bindSession("sb2", b2.threadId, b2.priorMessages.length);
   lifecycle.endTurn(b2.threadId, "sb2", [...b2.priorMessages, { role: "user", content: "and now?" }]);
@@ -353,5 +353,55 @@ test("while the whole conversation is read, the first reply keeps what it did, a
   const { priorMessages } = await restarted.beginTurn({ type: "session_start", trigger: "user", thread_id: t });
   expect(priorMessages).toHaveLength(60);
   expect(priorMessages[1]!.actions).toStrictEqual([{ tool: "memory_remember", outcome: "done" }]);
+  store.close();
+});
+
+test("when long old texts are left out, the first reply that stays keeps what it did, also after a restart", async () => {
+  const { store } = fresh();
+  const t = store.createThread();
+  const writer = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
+  for (let i = 0; i < 20; i++) writer.endTurn(t, `s${i}`, [{ role: "user", content: `q${i}` }, { role: "assistant", content: `${i} `.padEnd(2_000, "a") }]);
+  const start = Date.now() - 60_000;
+  store.rawDb().query("UPDATE messages SET created_at = ? + turn_index * 100").run(start);
+  const read = async () => (await new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner())).beginTurn({ type: "session_start", trigger: "user", thread_id: t })).priorMessages;
+  const kept = await read();
+  expect(kept.length).toBeLessThan(40);
+  store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: "likes tea", actor: "agent" });
+  store.rawDb().query("UPDATE memory_action_events SET created_at = ?").run(start + (40 - kept.length) * 100 - 50);
+  expect((await read()).map((m) => m.actions)).toStrictEqual(kept.map((_, i) => (i === 1 ? [{ tool: "memory_remember", outcome: "done" }] : undefined)));
+  store.close();
+});
+
+test("a history that would begin with a reply begins with the question before it", async () => {
+  const { store, lifecycle } = fresh();
+  const t = store.createThread();
+  for (let i = 0; i < 5; i++) lifecycle.endTurn(t, `s${i}`, [{ role: "user", content: `q${i}` }, { role: "assistant", content: "a".repeat(9_000) }]);
+  lifecycle.endTurn(t, "alone", [{ role: "user", content: "alone" }]);
+  for (let i = 5; i < 10; i++) lifecycle.endTurn(t, `s${i}`, [{ role: "user", content: `q${i}` }, { role: "assistant", content: "a".repeat(9_000) }]);
+  for (let i = 0; i < 9; i++) lifecycle.endTurn(t, `r${i}`, [{ role: "assistant", content: "a".repeat(9_000) }]);
+  const { priorMessages } = await lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: t });
+  expect(priorMessages[0]!.role).toBe("user");
+  expect(priorMessages.length).toBeLessThan(30);
+  store.close();
+});
+
+test("long old texts are left out in steps, and the latest messages stay whatever their size", async () => {
+  const { store, lifecycle } = fresh();
+  const t = store.createThread();
+  const seen: { first: string; count: number; chars: number }[] = [];
+  const say = async (i: number, reply: string): Promise<void> => {
+    lifecycle.endTurn(t, `s${i}`, [{ role: "user", content: `q${i}` }, { role: "assistant", content: reply }]);
+    const { priorMessages } = await lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: t });
+    expect(priorMessages[0]!.role).toBe("user");
+    expect(priorMessages.at(-1)!.content).toBe(reply);
+    seen.push({ first: priorMessages[0]!.content, count: priorMessages.length, chars: priorMessages.reduce((n, m) => n + m.content.length, 0) });
+  };
+  for (let i = 0; i < 25; i++) await say(i, "a".repeat(2_000));
+  expect(Math.max(...seen.map((s) => s.chars))).toBeLessThanOrEqual(24_000);
+  expect(seen.at(-1)!.chars).toBeGreaterThan(14_000);
+  const moves = seen.filter((s, i) => i > 0 && s.first !== seen[i - 1]!.first).length;
+  expect(moves).toBeLessThanOrEqual(6);
+  await say(25, "b".repeat(60_000));
+  expect(seen.at(-1)!.count).toBeGreaterThanOrEqual(10);
   store.close();
 });

@@ -16,6 +16,7 @@ export interface MemoryTurnSlice {
 interface SessionStateExtras {
   memoryActionSlice?: MemoryTurnSlice;
   rememberedCount?: number;
+  lastingCount?: number;
 }
 
 export type ProviderSessionState =

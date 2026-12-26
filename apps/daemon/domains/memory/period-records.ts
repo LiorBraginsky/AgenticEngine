@@ -1,5 +1,6 @@
 import type { Database } from "@agentic/kernel";
 import { FORMAT } from "./erased-text.js";
+import { PERIOD_LINE_VECTORS_DDL, PeriodLineVectors } from "./period-line-vectors.js";
 import { REDACTION_MARKER } from "./schema.js";
 
 const PERIOD_RECORDS_DDL = `
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS period_lines (
   PRIMARY KEY (record_id, n)
 );
 CREATE INDEX IF NOT EXISTS idx_period_lines_day ON period_lines(day);
-`;
+${PERIOD_LINE_VECTORS_DDL}`;
 
 export type PeriodKind = "day" | "week" | "month";
 
@@ -64,7 +65,16 @@ export const LIVE_MESSAGE = `m.role IN ('user','assistant') AND m.content <> ?
   AND NOT EXISTS (SELECT 1 FROM quarantine_markers q WHERE q.target_id = m.id)`;
 
 export class PeriodRecords {
-  private constructor(private readonly db: Database) {}
+  readonly vectors: PeriodLineVectors;
+  private savedListener: (() => void) | undefined;
+
+  private constructor(private readonly db: Database) {
+    this.vectors = new PeriodLineVectors(db);
+  }
+
+  onSaved(listener: () => void): void {
+    this.savedListener = listener;
+  }
 
   static open(db: Database): PeriodRecords | null {
     try {
@@ -95,6 +105,7 @@ export class PeriodRecords {
         this.db.query("DELETE FROM period_records WHERE id = ?").run(old);
       }
     })();
+    this.savedListener?.();
     return id;
   }
 

@@ -2,7 +2,7 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
@@ -21,6 +21,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   settings: SettingsStore;
   tokenStore: TokenVerifier;
   keyStatus: (name: ApiKeyName) => KeyState;
+  signedIn?: () => boolean;
   bootLayer: LayerResult;
   appliedSettings: () => EngineSettings;
   env: Record<string, string | undefined>;
@@ -309,7 +310,7 @@ function view(deps: SettingsHttpDeps) {
     },
     keyEntry: deps.setKey !== undefined,
     catalog: {
-      providers: PROVIDERS,
+      providers: providersFor(deps.signedIn?.() === true),
       localServers: deps.engineModels?.canDownload === true ? [ENGINE_SERVER, ...LOCAL_SERVERS] : LOCAL_SERVERS,
       voiceModels: VOICE_MODELS,
       replyLanguages: REPLY_LANGUAGES,

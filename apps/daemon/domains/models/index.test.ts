@@ -31,8 +31,10 @@ describe("models door", () => {
       "BrainToolDetector",
       "CHATGPT_HOST_ID_ACCOUNT",
       "CHATGPT_OAUTH_ACCOUNT",
+      "CHOOSE_MODEL_AGAIN",
       "DEFAULT_ROLE_MODELS",
       "ENDPOINT_PROFILES",
+      "MODEL_CHOICE_UNREAD",
       "MODEL_FILE_SUFFIX",
       "MODEL_SERVER_PORT",
       "MODEL_SERVER_URL",
@@ -67,6 +69,7 @@ describe("models door", () => {
       "roleTarget",
       "searchWeb",
       "signIn",
+      "subscriptionSignedIn",
       "withCostRecording",
     ]);
   });

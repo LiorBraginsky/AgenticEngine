@@ -1,4 +1,4 @@
-import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type SystemModelMessage, type ToolSet } from "ai";
 import { findStallError } from "./stall-watch.js";
 import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
 import type {
@@ -22,7 +22,7 @@ export interface AiSdkVendor {
   capabilities: ModelCapabilities;
   model(): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
   providerOptions?: ProviderOptions;
-  systemCacheOptions?: ProviderOptions;
+  cacheOptions?: ProviderOptions;
   classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
   onKeyRefused?: () => void;
   maxRetries?: number;
@@ -102,6 +102,19 @@ function toAiMessages(messages: ModelMessage[], replay: boolean): AiMessage[] {
   });
 }
 
+function cachedSystem(req: ModelRequest, cache: ProviderOptions): SystemModelMessage[] {
+  const fixed = req.system.slice(0, req.fixedSystemChars);
+  const changing = req.system.slice(fixed.length);
+  return [
+    { role: "system", content: fixed, providerOptions: cache as never },
+    ...(changing === "" ? [] : [{ role: "system" as const, content: changing }]),
+  ];
+}
+
+function withCachedEnd(messages: AiMessage[], cache: ProviderOptions): AiMessage[] {
+  return messages.map((m, i) => (i === messages.length - 1 ? { ...m, providerOptions: cache as never } : m));
+}
+
 function toAiTools(tools: ModelToolDef[]): ToolSet {
   const set: ToolSet = {};
   for (const t of tools) {
@@ -154,7 +167,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         yield { type: "error", kind: built.kind, detail: built.detail };
         return;
       }
-      const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
+      const cache = vendor.cacheOptions;
+      const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true);
       const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       const forcedFinal = req.toolChoice === "none";
       const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
@@ -162,10 +176,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       try {
         const result = streamText({
           model: built.model,
-          instructions: useCache
-            ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
-            : req.system,
-          messages: toAiMessages(req.messages, vendor.replayToolCallMetadata === true),
+          instructions: req.cacheSystem && cache ? cachedSystem(req, cache) : req.system,
+          messages: req.cacheMessages && cache ? withCachedEnd(messages, cache) : messages,
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           ...(search?.tools ? { tools: search.tools } : {}),

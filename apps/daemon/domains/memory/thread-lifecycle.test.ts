@@ -322,3 +322,20 @@ test("after a restart a reply that used tools is still known to have used them, 
   expect(await marks(restarted)).toStrictEqual([undefined, true, true, true]);
   store.close();
 });
+
+test("a long conversation drops its oldest messages in steps, so most turns begin with the same message", async () => {
+  const { store, lifecycle } = fresh();
+  const t = store.createThread();
+  const firsts: string[] = [];
+  const sizes: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    lifecycle.endTurn(t, `s${i}`, [{ role: "user", content: `q${i}` }, { role: "assistant", content: `a${i}` }]);
+    const { priorMessages } = await lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: t });
+    firsts.push(priorMessages[0]!.content);
+    sizes.push(priorMessages.length);
+  }
+  expect([...new Set(firsts)]).toStrictEqual(["q0", "q10", "q20"]);
+  expect(Math.min(...sizes.slice(25))).toBe(50);
+  expect(Math.max(...sizes)).toBe(68);
+  store.close();
+});

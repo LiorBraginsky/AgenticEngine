@@ -221,7 +221,13 @@ describe("onboarding: who does the thinking", () => {
     expect(await widget.locator(".ob-prov").count()).toBe(0);
     expect(await widget.locator('.ml-row[aria-checked="true"]').getAttribute("data-model")).toBe("anthropic/claude-sonnet-5.5");
     expect(await widget.locator(".ob-flow .check").isVisible()).toBe(false);
-    await widget.locator('[data-filter="free"]').click();
+    const free = widget.locator('[data-filter="free"]');
+    const image = (): Promise<string> => free.evaluate((n) => n.ownerDocument.defaultView!.getComputedStyle(n).backgroundImage);
+    expect(await image()).toBe("none");
+    await free.hover();
+    expect(await image()).toStartWith("linear-gradient");
+    expect(await image()).not.toContain("rgba(0, 0, 0, 0)");
+    await free.click();
     await widget.locator('.ml-row[data-model="lab/m-11"]').click();
     expect(await widget.locator(".ml-row").count()).toBe(1);
     const paint = (): Promise<string> => widget.locator(".ml-row").evaluate((n) => { const s = n.ownerDocument.defaultView!.getComputedStyle(n); return `${s.backgroundColor} ${s.backgroundImage}`; });

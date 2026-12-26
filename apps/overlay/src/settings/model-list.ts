@@ -1,4 +1,4 @@
-import { pressRow } from "../ui/index.js";
+import { chip, pressRow } from "../ui/index.js";
 import { h, select } from "./dom.js";
 import { setupFields, type SetupFields } from "./setup-fields.js";
 
@@ -187,15 +187,8 @@ export function modelList(o: ModelListOptions): ModelList {
 
 function filterBar(models: readonly ListModel[], fields: SetupFields, set: (change: Partial<ModelFilter>) => void): Node[] {
   const search = fields.input({ value: "", type: "search", name: "model-search", placeholder: `Search ${models.length} models`, label: "Search models", attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (text) => set({ text }) });
-  const chip = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement => {
-    const b = h("button", { className: "ml-chip", text, title, attrs: { type: "button", "aria-pressed": "false", "data-filter": key } });
-    b.addEventListener("click", () => {
-      const on = b.getAttribute("aria-pressed") !== "true";
-      b.setAttribute("aria-pressed", String(on));
-      set({ [key]: on });
-    });
-    return b;
-  };
+  const only = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement =>
+    chip(text, { title, className: "ml-chip", attrs: { "data-filter": key }, onChange: (on) => set({ [key]: on }) });
   const count = new Map<string, number>();
   for (const m of models) if (m.maker !== undefined) count.set(m.maker, (count.get(m.maker) ?? 0) + 1);
   const makers = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -218,9 +211,9 @@ function filterBar(models: readonly ListModel[], fields: SetupFields, set: (chan
   return [
     search,
     h("div", { className: "ml-filters" }, [
-      chip("free", "Free", "Models that cost nothing"),
-      chip("cheap", "Up to $1", "At most $1 per million tokens you send"),
-      chip("images", "Sees images", "Models that can look at a picture"),
+      only("free", "Free", "Models that cost nothing"),
+      only("cheap", "Up to $1", "At most $1 per million tokens you send"),
+      only("images", "Sees images", "Models that can look at a picture"),
       makers.length > 1 ? maker : null,
       sort,
     ]),

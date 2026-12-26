@@ -106,13 +106,12 @@ main :where(#connectors-root) button {
   font: 500 var(--ds-text-ctl)/1 var(--ds-font); cursor: default;
 }
 main :where(#connectors-root) button:disabled { opacity: 0.45; }
-main :is(#connectors-root button, .ml-chip, .qs-choice, .hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
+main :is(#connectors-root button, .qs-choice, .hotkey, .lk-spot, .wc-preset, .wc-dot):active:not(:disabled) { filter: brightness(0.94); }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .warn[data-note="tools-warning"] { padding: 0 0 11px; }
 code { font: var(--ds-text-caption) var(--ds-font-mono); background: var(--ds-sel); padding: 3px 6px; border-radius: var(--ds-radius-mark); overflow-x: auto; }
-.badge { font-size: var(--ds-text-caption); font-weight: 500; background: var(--ds-sel); color: var(--ds-text-2); border-radius: var(--ds-radius-pill); padding: 1px 8px; }
 .conn.connected { color: var(--ds-ok); }
 .conn.unreachable, .conn.unauthorized, .conn.no-token { color: var(--ds-bad); }
 .error { color: var(--ds-bad); }

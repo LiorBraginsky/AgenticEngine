@@ -39,6 +39,7 @@ export interface FakeEngine {
   puts: EngineSettings[];
   down: boolean;
   remote: unknown;
+  vendor: unknown;
 }
 
 export function fakeEngine(view: SettingsView): FakeEngine {
@@ -46,6 +47,7 @@ export function fakeEngine(view: SettingsView): FakeEngine {
     view,
     puts: [],
     down: false,
+    vendor: { reachable: true, models: (cloud?.suggestedModels ?? []).map((id) => ({ id, name: id, free: false })) },
     remote: { reachable: true, models: [{ id: "maker/ours", name: "Ours", free: false }, { id: "maker/a", name: "Model A", free: false, maker: "Maker" }, { id: "maker/b", name: "Model B", free: true, maker: "Maker" }] },
     api: {
       baseUrl: "http://127.0.0.1:7777",
@@ -55,7 +57,7 @@ export function fakeEngine(view: SettingsView): FakeEngine {
         const json = (body: unknown): Promise<Response> => Promise.resolve(new Response(JSON.stringify(body)));
         if (e.down) return Promise.resolve(new Response("", { status: 500 }));
         const path = new URL(url).pathname;
-        if (path === "/settings/remote-models") return json(e.remote);
+        if (path === "/settings/remote-models") return json(url.includes("provider=") ? e.vendor : e.remote);
         if (path === "/settings/local-models") return json(url.includes(server) ? { reachable: true, models: compat?.suggestedModels } : { reachable: false, reason: "unreachable" });
         if (init?.method === "PUT" && typeof init.body === "string") {
           const settings = JSON.parse(init.body) as EngineSettings;

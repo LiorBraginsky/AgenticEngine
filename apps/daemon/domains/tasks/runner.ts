@@ -284,7 +284,7 @@ export class TaskRunner {
     const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
-    const answer = await complete(client, { system, cacheSystem: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
+    const answer = await complete(client, { system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);

@@ -8,6 +8,7 @@ export interface ListModel {
   free?: boolean;
   maker?: string;
   contextTokens?: number;
+  priced?: boolean;
   inPrice?: number;
   outPrice?: number;
   images?: boolean;
@@ -61,7 +62,7 @@ export function modelFacts(m: ListModel): string {
 
 export function modelPrice(m: ListModel): string {
   if (m.free === true) return "Free";
-  return m.inPrice === undefined || m.outPrice === undefined ? "" : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
+  return m.inPrice === undefined || m.outPrice === undefined ? (m.priced === false ? "Price unknown" : "") : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
 }
 
 export interface ModelList {

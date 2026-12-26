@@ -184,6 +184,7 @@ export class TurnTaker {
     if (free) {
       if (this.isSpeaking()) this.interrupt(undefined);
       this.openTurn(turnId, 0);
+      this.current = this.turns.get(turnId);
     }
     this.emitState();
     return free;

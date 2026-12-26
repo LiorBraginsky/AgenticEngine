@@ -290,6 +290,13 @@ describe("the voice of a long phrase", () => {
     expect(longWithPauses).toBeLessThanOrEqual(2 * (24 + 11 * 0.3) + 12 * 1.5);
   });
 
+  test("while the words are shown live and the phrase is cut into parts, every window is still whole", async () => {
+    const t = await room();
+    await phraseWithPauses(t, 70, 9);
+    expect(t.out.some((m) => m.type === "user_partial")).toBe(true);
+    expect(new Set(t.worker.asked)).toEqual(new Set([1.5]));
+  });
+
   test("a print that fails leaves the whole phrase untold: Engine answers", async () => {
     const t = await knowsMe(await room());
     let asked = 0;
@@ -787,9 +794,41 @@ describe("Answer while somebody goes on speaking", () => {
     t.send({ type: "answer_skipped", turn_id: pressed });
     await t.flush();
     expect(ids(t)).toEqual([mine]);
-    await t.wait(2_000);
+    await t.reply(mine);
+    expect(ids(t)).toEqual([mine, pressed]);
     await talksOn(t, TV, 12);
     expect(ids(t).slice(0, 2)).toEqual([mine, pressed]);
+  });
+
+  test("the voice stays known until the pressed phrase is answered: a television phrase before that is skipped, one after it is answered", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    await t.wait(2_500);
+    await t.says(TV);
+    expect(ids(t)).toEqual([pressed]);
+    expect(t.skipped()).toHaveLength(2);
+    await t.reply(pressed);
+    await t.wait(2_500);
+    await t.says(TV);
+    expect(t.texts()).toEqual(["tv", "tv"]);
+    expect(t.skipped()).toHaveLength(2);
+  });
+
+  test("pressed in the first moment of the user's own words, before their voice can be told: their turn comes first", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.mic(ME, 0.6);
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    expect(t.turns()).toEqual([]);
+    await t.says(ME, 1);
+    expect(t.texts()).toEqual(["me"]);
+    await t.reply();
+    expect(ids(t).at(-1)).toBe(pressed);
   });
 
   test("the user is the one who speaks, also when they went on after a pause: their turn comes first", async () => {

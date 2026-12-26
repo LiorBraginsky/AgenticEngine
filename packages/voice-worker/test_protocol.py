@@ -175,6 +175,13 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"})
         self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
 
+    def test_stt_in_a_named_language(self) -> None:
+        ask = {"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "en"}
+        self.w.send({**ask, "lang": "uk"})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "uk"})
+        self.w.send({**ask, "lang": "xx"})
+        self.assertIn("lang must be", self.w.next()["error"])
+
     def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
         ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
         self.w.send({**ask, "id": "early"})
@@ -185,6 +192,28 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual(self.w.next(), {"id": "s", "text": "whisper-large-v3-turbo heard 1234 samples", "lang": "uk"})
         self.w.send({**ask, "id": "bad", "model": "kokoro-en"})
         self.assertIn("unknown stt", self.w.next()["error"])
+
+    def test_voices_tells_two_people_apart_window_by_window_once_prints_are_loaded(self) -> None:
+        def voices(samples: list[int]) -> Any:
+            self.w.send({"op": "voices", "id": "v", "pcm": pcm(samples)})
+            return self.w.reply("v")
+
+        second = 16000
+        self.assertEqual(voices([3000] * 2 * second), {"id": "v", "voices": []})
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": True})
+        seen = self.w.until(lambda m: m.get("id") == "l")
+        self.assertEqual(seen[-1], {"id": "l", "ok": True})
+        self.assertEqual({m["model"] for m in seen if "model" in m}, {"silero-vad", "smart-turn-v3"})
+        one, other = [1.0, 0.0], [0.0, 1.0]
+        self.assertEqual(voices([3000] * (second - 1))["voices"], [])
+        self.assertEqual(voices([3000] * second)["voices"], [one])
+        self.assertEqual(voices([-3000] * (second * 3 // 2))["voices"], [other])
+        self.assertEqual(voices([3000] * 2 * second + [-3000] * 2 * second)["voices"], [one, one, other, other, other])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": False})
+        self.w.reply("l")
+        self.assertEqual(voices([3000] * second)["voices"], [])
+        self.w.send({"op": "load", "id": "l", "tts": {}, "prints": "yes"})
+        self.assertIn("prints", self.w.reply("l")["error"])
 
     def test_tts_chunks_then_done(self) -> None:
         self.w.send({"op": "tts", "id": "x", "text": "a" * 25, "lang": "en"})
@@ -207,6 +236,9 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.assertEqual([spoken(), spoken(speed="normal")], [12000, 12000])
         self.assertAlmostEqual(spoken(speed="slow") * 0.85, 12000, delta=10)
         self.assertAlmostEqual(spoken(speed="fast") * 1.2, 12000, delta=10)
+        self.assertEqual(spoken(voice_of="uk"), 12000)
+        self.w.send({"op": "tts", "id": "s", "text": "a", "lang": "en", "voice_of": "xx"})
+        self.assertIn("voice_of must be one of", self.w.next()["error"])
         for bad in ("faster", "", None, 1.2, ["slow"]):
             self.w.send({"op": "tts", "id": "s", "text": "a", "lang": "en", "speed": bad})
             self.assertEqual(self.w.next(), {"id": "s", "error": "speed must be one of ['slow', 'normal', 'fast']"})
@@ -318,6 +350,26 @@ class PrepareTest(unittest.TestCase):
             self.assertTrue(vw.text_data(["a", "b", "macos-say"], fetch=True))
         self.assertEqual(got, ["b"])
 
+    def test_kept_off_the_hub_the_worker_gets_missing_text_data_in_a_process_that_may_reach_it(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        fetched: list[str | None] = []
+
+        def build() -> str:
+            if not fetched:
+                raise RuntimeError("not on this Mac")
+            return "ready"
+
+        def run(argv: list[str], env: dict[str, str], **_: object) -> None:
+            self.assertEqual(argv[1:], [str(WORKER.resolve()), "--prepare", "holos-uk"])
+            fetched.append(env.get("HF_HUB_OFFLINE"))
+
+        with mock.patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}), mock.patch.object(vw.subprocess, "run", run):
+            self.assertEqual(vw.with_text_data("holos-uk", build), "ready")
+            self.assertEqual(vw.with_text_data("holos-uk", build), "ready")
+        self.assertEqual(fetched, [None])
+
 
 class SttLanguageTest(unittest.TestCase):
     """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the
@@ -345,6 +397,99 @@ class SttLanguageTest(unittest.TestCase):
 
     def test_a_models_own_language_id_is_passed_on(self) -> None:
         self.assertEqual(self.stt(("Привет как дела", "ru")), ("Привет как дела", "ru"))
+
+
+class CaptionGivesWayTest(unittest.TestCase):
+    """The final hearing of a phrase never queues behind the live words on screen."""
+
+    def setUp(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        self.vw = vw
+        real = vw.to_float
+        vw.to_float = lambda raw: raw
+        self.addCleanup(setattr, vw, "to_float", real)
+
+    def hear(self, asks: list[tuple[str, bool]]) -> tuple[list[Any], list[str]]:
+        """Asks one after another: the first is at work on the model, the others are in its queue, in order."""
+        vw = self.vw
+        queued = threading.Semaphore(0)
+        at_work = threading.Event()
+        asked = threading.Event()
+        started: list[str] = []
+
+        class Ear:
+            def transcribe(self, audio: Any, prior: str, awaited: Any = None) -> tuple[str, str]:
+                started.append(audio.decode())
+                at_work.set()
+                asked.wait(DEADLINE_S)
+                vw.give_way(awaited)
+                return audio.decode(), "uk"
+
+        m = vw.RealModels()
+        m.stt_model = vw.Locked(Ear())
+        pool = m.stt_model.pool
+        self.addCleanup(pool.shutdown)
+        submit = pool.submit
+
+        def into_queue(*args: Any) -> Any:
+            job = submit(*args)
+            queued.release()
+            return job
+
+        pool.submit = into_queue
+        lines: list[Any] = []
+
+        class Sink:
+            def send(self, obj: Any) -> None:
+                lines.append(obj)
+
+        async def talk() -> None:
+            w = vw.Worker(m, Sink())
+            for i, (name, caption) in enumerate(asks):
+                ask = {"op": "stt", "pcm": base64.b64encode(name.encode()).decode(), "prior": "uk"}
+                w.dispatch(name, "stt", {**ask, **({"caption": True} if caption else {})})
+                await asyncio.to_thread(queued.acquire, timeout=DEADLINE_S)
+                if i == 0:
+                    await asyncio.to_thread(at_work.wait, DEADLINE_S)
+            asked.set()
+            await asyncio.gather(*w.tasks)
+
+        asyncio.run(talk())
+        return lines, started
+
+    def test_a_running_caption_stops_and_a_waiting_one_never_starts(self) -> None:
+        lines, started = self.hear([("cap1", True), ("cap2", True), ("said", False)])
+        self.assertEqual({m["id"]: m.get("text", "gave way") for m in lines}, {"cap1": "gave way", "cap2": "gave way", "said": "said"})
+        self.assertEqual(started, ["cap1", "said"])
+
+    def test_a_caption_with_no_phrase_waiting_is_heard(self) -> None:
+        self.assertEqual(self.hear([("cap1", True)])[0], [{"id": "cap1", "text": "cap1", "lang": "uk"}])
+
+    def test_a_phrase_never_gives_way(self) -> None:
+        lines, _ = self.hear([("one1", False), ("two2", False)])
+        self.assertEqual(sorted(m["text"] for m in lines), ["one1", "two2"])
+
+    def test_the_encoder_stops_between_two_blocks_and_is_whole_again(self) -> None:
+        vw = self.vw
+        ran: list[int] = []
+
+        def block(n: int) -> Any:
+            return lambda x: (ran.append(n), (x, None, None))[1]
+
+        class Encoder:
+            blocks = [block(n) for n in range(4)]
+
+        ear = object.__new__(vw.WhisperMLX)
+        ear.mx = mock.Mock()
+        ear.model = mock.Mock(encoder=Encoder())
+        whole = ear.model.encoder.blocks
+        with self.assertRaises(vw.GaveWay), ear.giving_way(lambda: len(ran) == 2):
+            for b in ear.model.encoder.blocks:
+                b("x")
+        self.assertEqual(ran, [0, 1])
+        self.assertIs(ear.model.encoder.blocks, whole)
 
 
 class FixedVersionTest(unittest.TestCase):
@@ -440,6 +585,26 @@ class TtsStreamTest(unittest.TestCase):
         self.assertEqual(len(voice.threads), 1)
         self.assertNotIn(next(iter(voice.threads)), [c[0] for c in callers] + [threading.get_ident()])
         self.assertEqual(voice.closed_on, next(iter(voice.threads)))
+
+    def test_a_language_without_a_voice_of_its_own_borrows_one_that_can_speak_it(self) -> None:
+        m = self.models(_Voice, say=_Voice)
+        voice, say = m.tts_by_model["some-voice"], m.tts_by_model["macos-say"]
+        m.tts_by_lang = {"uk": voice, "pl": say, "bg": say}
+        m.tts_ids = {"uk": "pokka", "pl": "macos-say", "bg": "macos-say"}
+
+        def speaker(lang: str, voice_of: str | None) -> Any:
+            before = voice.model.threads.copy(), say.model.threads.copy()
+            voice.model.threads.clear(), say.model.threads.clear()
+            list(m.tts("Gotowe.", lang, _Events(), voice_of))
+            used = [e for e in (voice, say) if e.model.threads]
+            voice.model.threads |= before[0]
+            say.model.threads |= before[1]
+            return used
+
+        self.assertEqual(speaker("pl", "uk"), [voice])
+        self.assertEqual(speaker("pl", None), [say])
+        self.assertEqual(speaker("bg", "uk"), [say])
+        self.assertEqual(speaker("pl", "de"), [say])
 
     def test_a_voice_that_breaks_mid_stream_is_replaced_by_say(self) -> None:
         m = self.models(lambda: _Voice(fail_after=1), say=_Voice)
@@ -988,6 +1153,111 @@ class TtsCleanupTest(unittest.TestCase):
         self.assertEqual(sent[-1], {"id": "r", "done": True, "cancelled": True})
         self.assertEqual(len(cleaned_on), 1)
         self.assertNotEqual(cleaned_on[0], loop_thread)
+
+
+class VoicePrintsTest(unittest.TestCase):
+    """Voice prints are optional: nothing that goes wrong with them may be felt anywhere else."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker
+
+        cls.vw = voice_worker
+
+    def answers(self, prints: Any, sends: list[dict[str, Any]], after: Any = None) -> list[dict[str, Any]]:
+        """What the worker with the real models answers when `prints` stands in for the class."""
+        vw = self.vw
+        sent: list[dict[str, Any]] = []
+
+        class Out:
+            def send(self, obj: dict[str, Any]) -> None:
+                sent.append(obj)
+                if after is not None:
+                    after(obj)
+
+            def event(self, name: str, **kw: Any) -> None:
+                sent.append({"ev": name, **kw})
+
+        async def run() -> None:
+            models = vw.RealModels()
+            models.vad_model, models.turn_model = object(), object()
+            worker = vw.Worker(models, Out())
+            for request in sends:
+                worker.handle_line(json.dumps(request).encode())
+                if request["op"] == "load":
+                    await asyncio.gather(*worker.tasks)
+            await asyncio.wait_for(asyncio.gather(*worker.tasks), DEADLINE_S)
+
+        with mock.patch.object(vw, "VoicePrints", prints), mock.patch.object(vw, "to_float", lambda raw: raw):
+            asyncio.run(run())
+        return sent
+
+    LOAD = {"op": "load", "id": "l", "tts": {}, "prints": True}
+    VOICES = {"op": "voices", "id": "v", "pcm": pcm([1] * 16000)}
+
+    def test_a_model_that_cannot_load_is_logged_by_type_and_the_load_is_whole(self) -> None:
+        for broken in (FileNotFoundError("/secret/place"), ModuleNotFoundError("onnxruntime"), SystemExit(1)):
+            with self.assertLogs("voice-worker", "WARNING") as logged:
+                sent = self.answers(mock.Mock(side_effect=broken), [self.LOAD, self.VOICES])
+            self.assertEqual(sent, [{"id": "l", "ok": True}, {"id": "v", "voices": []}])
+            self.assertEqual([r.getMessage() for r in logged.records], [f"no voice prints: {type(broken).__name__}"])
+
+    def test_only_a_load_that_says_so_loads_the_model_and_only_once(self) -> None:
+        built = mock.Mock(return_value=mock.Mock(of=lambda audio: [[1.0]]))
+        quiet = {**self.LOAD, "prints": False}
+        self.assertEqual(self.answers(built, [quiet, self.VOICES])[-1], {"id": "v", "voices": []})
+        built.assert_not_called()
+        self.assertEqual(self.answers(built, [self.LOAD, self.LOAD, self.VOICES])[-1], {"id": "v", "voices": [[1.0]]})
+        built.assert_called_once()
+
+    def test_a_slow_print_holds_up_neither_the_load_nor_another_answer(self) -> None:
+        go_on = threading.Event()
+        threads: list[str] = []
+
+        class Slow:
+            def __init__(self) -> None:
+                go_on.wait(DEADLINE_S)
+
+            def of(self, audio: Any) -> list[list[float]]:
+                threads.append(threading.current_thread().name)
+                return [[1.0]]
+
+        sent = self.answers(Slow, [self.LOAD, self.VOICES, {"op": "ping", "id": "p"}], after=lambda m: m["id"] == "p" and go_on.set())
+        self.assertEqual([m["id"] for m in sent], ["l", "p", "v"])
+        self.assertEqual([name[:6] for name in threads], ["prints"])
+
+    def test_prints_are_never_logged(self) -> None:
+        with self.assertLogs("voice-worker", "INFO") as logged:
+            self.answers(mock.Mock(return_value=mock.Mock(of=lambda audio: [[0.12345]])), [self.LOAD, self.VOICES])
+        self.assertNotIn("12345", " ".join(r.getMessage() for r in logged.records))
+
+    def test_the_library_that_runs_the_model_may_not_report_to_its_maker(self) -> None:
+        for before in ({}, {"ORT_DISABLE_TELEMETRY": "0"}):
+            env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"} | before
+            read = "import os, voice_worker; print(os.environ['ORT_DISABLE_TELEMETRY'])"
+            done = subprocess.run([sys.executable, "-c", read], cwd=HERE, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.strip(), "1")
+
+    def test_the_file_is_the_one_that_was_downloaded_and_another_one_is_refused(self) -> None:
+        vw = self.vw
+        spec = vw.CATALOG["campplus-voxceleb"]
+        hub, ort = mock.MagicMock(), mock.MagicMock()
+        with tempfile.TemporaryDirectory() as folder:
+            hub.snapshot_download.return_value = folder
+            weights = Path(folder, spec.allow_patterns[0])
+            weights.write_bytes(b"weights")
+            with mock.patch.dict(sys.modules, {"huggingface_hub": hub, "onnxruntime": ort, "kaldi_native_fbank": mock.MagicMock()}):
+                vw.RealModels.download(mock.MagicMock(), "campplus-voxceleb")
+                with self.assertRaises(ValueError):
+                    vw.VoicePrints()
+                ort.InferenceSession.assert_not_called()
+                with mock.patch.object(vw.VoicePrints, "SHA256", vw.hashlib.sha256(b"weights").hexdigest()):
+                    vw.VoicePrints()
+        fetched, *loaded = hub.snapshot_download.call_args_list
+        for load in loaded:
+            self.assertEqual((load.args, load.kwargs), (fetched.args, {**fetched.kwargs, "local_files_only": True}))
+        self.assertEqual(ort.InferenceSession.call_args.args[0], b"weights")
 
 
 class TtsFallbackRetryTest(unittest.TestCase):

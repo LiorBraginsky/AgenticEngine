@@ -1,3 +1,6 @@
+import { savedMonths, withoutSavedMark } from "./fact-dates.js";
+import { cutFact } from "./facts-block.js";
+import { withUnseenRest } from "./facts-for-turn.js";
 import type { MemoryStore } from "./store.js";
 import type { WriteGate } from "./write-gate.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
@@ -80,7 +83,7 @@ export class MemoryActionPort {
   }
 
   remember(ctx: MemoryActionTurnContext, input: MemoryRememberInput): MemoryActionResult {
-    return this.allOrNothing("rejected_by_scan", () => this.rememberInTransaction(ctx, input));
+    return this.allOrNothing("rejected_by_scan", () => this.rememberInTransaction(ctx, { ...input, fact: withoutSavedMark(input.fact) }));
   }
 
   refuseUnquoted(ctx: MemoryActionTurnContext, fact: string): MemoryActionResult {
@@ -155,7 +158,7 @@ export class MemoryActionPort {
       });
     }
 
-    if (normalizeExpectedText(input.expected_text) !== normalizeFactText(row.fact)) {
+    if (!wasShownAs(row.fact, input.expected_text)) {
       return this.audit(ctx, "forget", "", {
         ok: false,
         code: "stale_target",
@@ -222,7 +225,7 @@ export class MemoryActionPort {
     const provenance = `thread:${ctx.threadId}`;
 
     const outcome = input.replaces_ordinal !== undefined
-      ? this.rememberExplicitTarget(ctx, input, input.replaces_ordinal, norm, provenance)
+      ? this.rememberExplicitTarget(ctx, input, input.replaces_ordinal, provenance)
       : this.rememberNoTarget(input, norm, provenance);
 
     if (outcome.ok && wasForgotten) {
@@ -236,7 +239,6 @@ export class MemoryActionPort {
     ctx: MemoryActionTurnContext,
     input: MemoryRememberInput,
     ordinal: number,
-    norm: string,
     provenance: string,
   ): WriteActionResult {
     const factId = ctx.ordinalMap.get(ordinal);
@@ -249,23 +251,28 @@ export class MemoryActionPort {
       return { ok: false, code: "stale_target", message: "That fact no longer exists — it may already have been changed or removed." };
     }
 
-    const expectedNorm = normalizeExpectedText(input.expected_text ?? "");
-    if (expectedNorm !== normalizeFactText(row.fact)) {
+    if (!wasShownAs(row.fact, input.expected_text ?? "")) {
       return { ok: false, code: "stale_target", message: "That fact has changed since I last saw it — I won't replace it based on stale text." };
     }
+
+    const fact = wasShownAs(row.fact, input.expected_text ?? "", [row.fact]) ? input.fact : withUnseenRest(input.fact, row.fact);
+    if (fact === null) {
+      return { ok: false, code: "stale_target", message: "I only saw the start of that long note. To correct it, repeat the shown text with its [cut here] mark, and the rest stays. To replace the whole note, forget it and remember the new text." };
+    }
+    const norm = normalizeFactText(fact);
 
     if (row.authored_by === "human") {
       if (norm === normalizeFactText(row.fact)) {
         return { ok: false, code: "duplicate", message: "I already have that noted." };
       }
-      const applied = applyFactOp(this.store, { op: "new", fact: input.fact, canonical: norm, topics: [], provenance }, "agent");
+      const applied = applyFactOp(this.store, { op: "new", fact, canonical: norm, topics: [], provenance }, "agent");
       return { ok: true, action: "remember", factId: applied.factId, message: "Remembered. Your pinned fact still stands." };
     }
 
     if (norm === normalizeFactText(row.fact)) {
       return { ok: false, code: "duplicate", message: "I already have that noted." };
     }
-    const applied = applyFactOp(this.store, { op: "replace", fact: input.fact, canonical: norm, topics: [], provenance, targetId: factId, expectedTargetText: row.fact }, "agent");
+    const applied = applyFactOp(this.store, { op: "replace", fact, canonical: norm, topics: [], provenance, targetId: factId, expectedTargetText: row.fact }, "agent");
     return { ok: true, action: "remember", factId: applied.factId, message: "Remembered." };
   }
 
@@ -302,6 +309,7 @@ export class MemoryActionPort {
         this.store.readArchiveMessagesByIds(cands.filter((c) => c.kind === "archive").map((c) => c.id)).map((r) => [r.id, r]),
       );
 
+      const months = savedMonths(this.store, timeZone);
       const results: SearchHit[] = [];
       for (const c of cands) {
         if (results.length >= SEARCH_RESULT_CAP) break;
@@ -309,7 +317,7 @@ export class MemoryActionPort {
           const row = this.store.readFactById(c.id);
           if (row === null) continue;
           if (!this.store.isFactLive(row, Date.now())) continue;
-          results.push(this.toHit({ kind: "fact", source: "remembered fact", text: row.fact }));
+          results.push(this.toHit({ kind: "fact", source: `remembered fact, saved in ${months.get(c.id)}`, text: row.fact }));
         } else {
           if (this.store.isMessageQuarantined(c.id)) continue;
           const row = archiveById.get(c.id);
@@ -366,6 +374,8 @@ export class MemoryActionPort {
   }
 }
 
-function normalizeExpectedText(text: string): string {
-  return normalizeFactText(text.replace(/^\s*\d+\.\s+/, ""));
+function wasShownAs(fact: string, expected: string, ways = [fact, cutFact(fact)]): boolean {
+  const shown = ways.map(normalizeFactText);
+  const text = expected.replace(/^\s*\d+\.\s+/, "");
+  return [text, withoutSavedMark(text)].some((t) => shown.includes(normalizeFactText(t)));
 }

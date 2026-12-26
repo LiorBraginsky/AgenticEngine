@@ -93,8 +93,8 @@ describe("pill label", () => {
     expect(pillLabel("error")).toBe("Voice error");
   });
 
-  test("loading names the model the daemon is loading (a first run downloads it)", () => {
-    expect(pillLabel("loading", "holos-uk")).toBe("Loading holos-uk…");
+  test("loading speaks plainly and never shows a model id", () => {
+    expect(pillLabel("loading", "holos-uk")).toBe("Getting my voice ready…");
     expect(pillLabel("loading", "connecting")).toBe("Starting…");
   });
 });

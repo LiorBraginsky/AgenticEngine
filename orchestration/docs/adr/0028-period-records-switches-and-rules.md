@@ -38,7 +38,12 @@ must not be mixed with memory.
 6. **Deleting.** The person can delete only facts. Messages, days, records and tasks are kept; a full
    reset removes everything.
 7. **Reading.** Lines reach a model only through `memory_search`, which takes `when` and returns
-   dates. They are never placed in a prompt by themselves.
+   dates. They are never placed in a prompt by themselves. One exception is a separate kind of
+   data, the conversation page: up to 2400 characters in five sections, built from the
+   conversation only, placed after the fixed instructions and before the messages. It exists only
+   while `memory.summaries` is on. The model proposes line changes; code checks the source, sets
+   the date and applies them. The page is labelled as records, not instructions, and grants no
+   permission. The person can see it in Memory and delete a line.
 8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this
    turn is saved at once in their words. A rule in the model's words is saved at once unless this
    turn or the one before read outside text; then a button is needed. Undo removes the line.

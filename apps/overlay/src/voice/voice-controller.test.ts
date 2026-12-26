@@ -1,9 +1,13 @@
-import { test, expect } from "bun:test";
+import { test, expect, setSystemTime } from "bun:test";
 import type { ClientMessage } from "@agentic/voice-wire";
 import { makeFakeSocket } from "./fake-voice-socket.js";
 import type { CaptionEvent } from "./captions.js";
+import type { PlaybackCounters } from "./playback-meter.js";
 import { encodePcm16LE } from "./pcm.js";
 import {
+  MIC_REOPEN_MS,
+  MIC_REOPEN_TRIES,
+  MIC_STEADY_FRAMES,
   VoiceController,
   type MicCaptureLike,
   type SpeechPlayerLike,
@@ -25,8 +29,10 @@ class FakeCapture implements MicCaptureLike {
   stopped = false;
   onFrame: ((f: Int16Array) => void) | undefined;
   readonly ready = deferred<void>();
-  start(onFrame: (f: Int16Array) => void): Promise<void> {
+  onOtherMic: (() => void) | undefined;
+  start(onFrame: (f: Int16Array) => void, onOtherMic?: () => void): Promise<void> {
     this.onFrame = onFrame;
+    this.onOtherMic = onOtherMic;
     return this.ready.promise;
   }
   stop(): void {
@@ -39,6 +45,12 @@ class FakePlayer implements SpeechPlayerLike {
   flushes = 0;
   closed = false;
   pending = 0;
+  counters: PlaybackCounters | undefined;
+  takeCounters(): PlaybackCounters | undefined {
+    const c = this.counters;
+    this.counters = undefined;
+    return c;
+  }
   pendingMs(): number {
     return this.pending;
   }
@@ -413,12 +425,12 @@ test("captions: partial, final turn and activity pass through; start resets", ()
   const t = setup();
   t.ctl.start("auto");
   expect(t.captions).toEqual([{ type: "reset" }]);
-  t.server({ type: "user_partial", text: "what's on" });
+  t.server({ type: "user_partial", text: "what's on", draft_chars: 2 });
   t.server(turn("t1", "what's on my plate"));
   t.server({ type: "activity", turn_id: "t1", label: "Searching memory…" });
   t.server({ type: "turn_retracted", turn_id: "t1" });
   expect(t.captions.slice(1)).toEqual([
-    { type: "partial", text: "what's on" },
+    { type: "partial", text: "what's on", draft: 2 },
     { type: "user", text: "what's on my plate" },
     { type: "activity", text: "Searching memory…" },
     { type: "retract" },
@@ -588,4 +600,300 @@ test("voice_fallback names the voice that is not speaking and leaves the convers
   expect(t.fallbacks).toEqual(["kokoro-en"]);
   expect(t.ctl.active).toBe(true);
   expect(t.states.at(-1)).toEqual({ state: "speaking" });
+});
+
+const PLAYED: PlaybackCounters = { played_ms: 4000, gaps: 1, gap_ms: 300, stalls: 2, stall_ms: 180, page_late_ms: 12, sample_rate: 48_000 };
+
+test("how a reply played is reported once its last sound is over, with whether the mic was open", () => {
+  const t = setup();
+  const reports = () => t.fake.json().filter((m) => m?.type === "playback_report");
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.players[0]!.pending = 900;
+  t.server({ type: "speak_done", turn_id: "t0" });
+  expect(t.pendingTimers()).toBe(0);
+  t.server({ type: "speak_done", turn_id: "t1" });
+  t.fire(899);
+  expect(reports()).toEqual([]);
+  t.players[0]!.pending = 200;
+  t.fire(1);
+  expect(reports()).toEqual([]);
+  t.players[0]!.pending = 0;
+  t.fire(200);
+  expect(reports()).toEqual([{ type: "playback_report", ...PLAYED, mic: true }]);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.ctl.setMuted(true);
+  expect(reports()[1]).toMatchObject({ mic: true });
+  t.players[0]!.counters = PLAYED;
+  t.server({ type: "speak_done", turn_id: "t2" });
+  t.fire(0);
+  expect(reports()[2]).toMatchObject({ mic: false });
+});
+
+test("a reply that is cut short is still reported, and leaves no timer behind", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "speak_started", turn_id: "t1", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.players[0]!.pending = 900;
+  t.server({ type: "speak_done", turn_id: "t1" });
+  expect(t.pendingTimers()).toBe(1);
+  t.server({ type: "barge_in" });
+  expect(t.pendingTimers()).toBe(0);
+  expect(t.fake.json().slice(-2).map((m) => m?.type)).toEqual(["playback_report", "playback_stopped"]);
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  t.players[0]!.counters = PLAYED;
+  t.server({ type: "speak_done", turn_id: "t2" });
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
+  expect(t.fake.json().slice(-2).map((m) => m?.type)).toEqual(["playback_report", "voice_stop"]);
+});
+
+test("another microphone in the middle of a conversation is opened after a moment, and the old one is closed at once", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  expect(t.captures).toHaveLength(1);
+  expect(t.captures[0]!.stopped).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  expect(t.captures).toHaveLength(2);
+  t.captures[0]!.onFrame!(Int16Array.from([1]));
+  t.captures[1]!.onFrame!(Int16Array.from([2]));
+  expect(t.fake.binary().map((b) => Array.from(new Int16Array(b)))).toEqual([[2]]);
+  t.captures[1]!.onOtherMic!();
+  t.ctl.setMuted(true);
+  t.fire(60_000);
+  expect(t.captures).toHaveLength(2);
+});
+
+test("a microphone that went away gets some time to come back; the conversation ends only when none does", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  for (let i = 1; i <= MIC_REOPEN_TRIES; i++) {
+    t.fire(MIC_REOPEN_MS * 2 ** (i - 1));
+    expect(t.captures).toHaveLength(i + 1);
+    expect(t.ctl.active).toBe(true);
+    t.captures[i]!.ready.reject(new Error("no device"));
+    await settle();
+  }
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Microphone unavailable: no device" });
+  t.fire(60_000);
+  expect(t.captures).toHaveLength(MIC_REOPEN_TRIES + 1);
+});
+
+test("a microphone that changes while it is still opening does not end the conversation when that opening fails", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onOtherMic!();
+  t.captures[0]!.ready.reject(new Error("Context is closed"));
+  await settle();
+  expect(t.ctl.active).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  expect(t.captures).toHaveLength(2);
+});
+
+test("after unmute a missing microphone gets time to come back, a denied one ends the conversation at once", async () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.captures[0]!.onFrame!(Int16Array.from([1]));
+  t.ctl.setMuted(true);
+  t.ctl.setMuted(false);
+  t.captures[1]!.ready.reject(new Error("no device"));
+  await settle();
+  expect(t.ctl.active).toBe(true);
+  t.fire(MIC_REOPEN_MS);
+  t.captures[2]!.ready.reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+  await settle();
+  expect(t.ctl.active).toBe(false);
+  expect(t.states.at(-1)).toEqual({ state: "error", detail: "Microphone unavailable: denied" });
+});
+
+test("a microphone that keeps going away ends the conversation; one that worked steadily starts the count again", () => {
+  const run = (frames: number): boolean => {
+    const t = setup();
+    t.ctl.start("auto");
+    t.fake.fire("open");
+    for (let i = 0; i <= MIC_REOPEN_TRIES; i++) {
+      for (let f = 0; f < frames; f++) t.captures[i]!.onFrame!(Int16Array.from([1]));
+      t.captures[i]!.onOtherMic!();
+      t.fire(60_000);
+    }
+    return t.ctl.active;
+  };
+  expect(run(1)).toBe(false);
+  expect(run(MIC_STEADY_FRAMES)).toBe(true);
+});
+
+test("a question asked with a button waits for the session to be ready, then its reply is linked and spoken", async () => {
+  const asked: string[] = [];
+  const { ctl, fake, server } = setup({ brain: (text, onSent) => (asked.push(text), onSent?.("c1"), Promise.resolve("Bear is cheaper.")) });
+  ctl.ask("“Compare apps”?");
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "loading" });
+  await settle();
+  expect(asked).toEqual([]);
+  server({ type: "voice_state", state: "listening" });
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(asked).toEqual(["“Compare apps”?"]);
+  const [link, speak] = fake.json().slice(-2) as { type: string; turn_id: string }[];
+  expect([link!.type, speak!.type, link!.turn_id === speak!.turn_id, link!.turn_id.startsWith("ask-")]).toEqual(["turn_link", "speak", true, true]);
+});
+
+test("a question asked with a button is forgotten when the conversation ends before it was ready", async () => {
+  const { ctl, brainCalls, server } = setup();
+  ctl.start("auto");
+  ctl.ask("“Compare apps”?");
+  ctl.stop();
+  ctl.start("auto");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual([]);
+});
+
+test("a question asked while Engine talks or hears the person stops the talk and waits until it is quiet", async () => {
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "speaking" });
+  ctl.ask("“Compare apps”?");
+  expect(fake.json().at(-1)).toEqual({ type: "playback_stopped" });
+  server({ type: "voice_state", state: "hearing" });
+  await settle();
+  expect(brainCalls).toEqual([]);
+  server(turn("t1", "one more thing"));
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["one more thing"]);
+  brainReplies[0]!.resolve("Sure.");
+  await settle();
+  expect(brainCalls).toEqual(["one more thing", "“Compare apps”?"]);
+});
+
+test("a question asked during the goodbye is asked in the conversation opened next", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_end", reason: "user_asked" });
+  ctl.ask("“Compare apps”?");
+  expect(ctl.active).toBe(false);
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  await settle();
+  expect(brainCalls).toEqual(["“Compare apps”?"]);
+});
+
+test("a question asked during a running turn comes after it", async () => {
+  const { ctl, fake, server, brainCalls, brainReplies } = setup();
+  ctl.start("auto");
+  fake.fire("open");
+  server({ type: "voice_state", state: "listening" });
+  server(turn("t1", "first"));
+  ctl.ask("“Compare apps”?");
+  expect(brainCalls).toEqual(["first"]);
+  brainReplies[0]!.resolve("Done.");
+  await settle();
+  expect(brainCalls).toEqual(["first", "“Compare apps”?"]);
+});
+
+test("a question that could not be asked in time is not asked in a later conversation", async () => {
+  const { ctl, fake, server, brainCalls } = setup();
+  const before = Date.now();
+  ctl.ask("“Compare apps”?");
+  setSystemTime(before + 61_000);
+  try {
+    ctl.start("auto");
+    fake.fire("open");
+    server({ type: "voice_state", state: "listening" });
+    await settle();
+    expect(brainCalls).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+const skipped = (id: string, text = `said ${id}`) => ({ type: "turn_skipped", turn_id: id, text });
+const shownSkip = (id: string, text = `said ${id}`): CaptionEvent => ({ type: "skipped", turnId: id, text });
+
+function listening() {
+  const t = setup();
+  t.ctl.start("en");
+  t.fake.fire("open");
+  t.server({ type: "voice_state", state: "listening" });
+  t.captions.length = 0;
+  return { ...t, answers: () => t.fake.json().filter((m) => m?.type === "answer_skipped") };
+}
+
+test("a skipped phrase is shown and never reaches the brain; Answer sends its id once and makes it the user's line", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  expect(t.captions).toEqual([shownSkip("t1")]);
+  expect(t.brainCalls).toEqual([]);
+  t.ctl.answerSkipped("t1");
+  t.ctl.answerSkipped("t1");
+  expect(t.answers()).toEqual([{ type: "answer_skipped", turn_id: "t1" }]);
+  t.fire(6_000);
+  expect(t.captions).toEqual([shownSkip("t1"), { type: "user", text: "said t1" }]);
+});
+
+test("the turn that Answer opened goes to the brain without a second line of the same words", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  t.ctl.answerSkipped("t1");
+  t.server(turn("t1"));
+  expect(t.brainCalls).toEqual(["said t1"]);
+  t.server(turn("t2"));
+  expect(t.captions).toEqual([shownSkip("t1"), { type: "user", text: "said t1" }, { type: "user", text: "said t2" }]);
+});
+
+test("of two phrases skipped in a row only the last can be answered, and each gets its own 6 s", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  t.fire(4_000);
+  t.server(skipped("t2"));
+  t.ctl.answerSkipped("t1");
+  expect(t.answers()).toEqual([]);
+  t.fire(5_999);
+  expect(t.captions).toEqual([shownSkip("t1"), shownSkip("t2")]);
+  t.fire(1);
+  expect(t.captions.at(-1)).toEqual({ type: "skip_over" });
+  t.ctl.answerSkipped("t2");
+  expect(t.answers()).toEqual([]);
+});
+
+const ends: [string, (t: ReturnType<typeof listening>) => void][] = [
+  ["stop", (t) => t.ctl.stop()],
+  ["mute", (t) => t.ctl.setMuted(true)],
+  ["the end of the talk", (t) => t.server({ type: "voice_end", reason: "user_asked" })],
+];
+for (const [name, end] of ends) {
+  test(`${name} takes a skipped phrase away, and one that comes later is not shown`, () => {
+    const t = listening();
+    t.server(skipped("t1"));
+    end(t);
+    t.ctl.answerSkipped("t1");
+    t.server(skipped("t2"));
+    expect(t.captions).toEqual([shownSkip("t1"), { type: "skip_over" }]);
+    expect(t.answers()).toEqual([]);
+  });
+}
+
+test("stop leaves no timer of a skipped phrase behind", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  expect(t.pendingTimers()).toBe(1);
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
 });

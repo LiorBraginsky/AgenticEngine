@@ -2,13 +2,13 @@ import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBind
 import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
-import { listRemoteModels } from "./remote-models.js";
+import { listProviderModels, listRemoteModels } from "./remote-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
@@ -21,6 +21,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   settings: SettingsStore;
   tokenStore: TokenVerifier;
   keyStatus: (name: ApiKeyName) => KeyState;
+  signedIn?: () => boolean;
   bootLayer: LayerResult;
   appliedSettings: () => EngineSettings;
   env: Record<string, string | undefined>;
@@ -63,7 +64,10 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       ...voiceServicesRoutes(deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
-      "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
+      "settings.remote-models": async (_req, { url }) => {
+        const provider = url.searchParams.get("provider");
+        return Response.json(await (provider !== null ? listProviderModels(provider, deps.remoteFetch) : listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)));
+      },
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
       "settings.turns": () => turnsRoute(deps),
       ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), readJson: (r) => readJson(r) }),
@@ -309,7 +313,7 @@ function view(deps: SettingsHttpDeps) {
     },
     keyEntry: deps.setKey !== undefined,
     catalog: {
-      providers: PROVIDERS,
+      providers: providersFor(deps.signedIn?.() === true),
       localServers: deps.engineModels?.canDownload === true ? [ENGINE_SERVER, ...LOCAL_SERVERS] : LOCAL_SERVERS,
       voiceModels: VOICE_MODELS,
       replyLanguages: REPLY_LANGUAGES,

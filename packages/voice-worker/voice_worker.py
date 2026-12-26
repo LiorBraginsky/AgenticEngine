@@ -2,6 +2,7 @@
 # requires-python = ">=3.12,<3.13" # pokka-tts needs 3.12
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
+#   "onnxruntime>=1.20", "kaldi-native-fbank>=1.20",
 #   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
@@ -19,7 +20,7 @@
 The Bun daemon spawns it as `uv run --script packages/voice-worker/voice_worker.py [--fake]` and
 talks one JSON object per line over stdin/stdout (spec: orchestration/docs/specs/voice-in-app-v1.md,
 "Wire: daemon <-> worker"). Turn-taking lives in the daemon (TypeScript); this process only runs
-model calls: Silero VAD, Smart Turn v3, speech-to-text and text-to-speech.
+model calls: Silero VAD, Smart Turn v3, speech-to-text, text-to-speech and voice prints.
 
 The dependency block above is the voice spike's (spikes/voice/local/pipeline.py on
 spike/voice-stack) minus `websockets` and `httpx`, which only the spike's brain and server used.
@@ -30,10 +31,10 @@ in `voice_worker.py.lock`, which uv reads by itself; README.md says how to updat
 `--fake` is stdlib only (no numpy/MLX/torch import at all) and deterministic, so the daemon's tests
 and CI run without models. Every real-model import is lazy, inside the class that needs it.
 
-Privacy: mic audio and transcripts stay in memory. They are never written to disk and never
-logged; stderr logs carry model names, timings, sizes and error types only. The macOS `say`
-fallback writes the *assistant's* synthesized speech to a temp file that is deleted right after it
-is read, as in the spike.
+Privacy: mic audio, transcripts and voice prints stay in memory. They are never written to disk and
+never logged, and no sound or print is kept after its answer; stderr logs carry model names, timings,
+sizes and error types only. The macOS `say` fallback writes the *assistant's* synthesized speech to a
+temp file that is deleted right after it is read, as in the spike.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import math
@@ -59,10 +61,11 @@ import warnings
 import wave
 from array import array
 from collections.abc import Callable, Generator, Iterator
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
@@ -103,11 +106,15 @@ QWEN_LANGS = {
 }
 UNADDED_LANG_MIN_PROB = 0.5
 UNADDED_LANG_LEAD = 3.0
+PRINT_WINDOW = IN_RATE * 3 // 2
+PRINT_STEP = PRINT_WINDOW // 2
+PRINT_MIN = IN_RATE
 
 FAKE_TTS_SAMPLES_PER_CHAR = OUT_RATE // 50
 FAKE_TTS_CHUNK = OUT_RATE // 10
 
 log = logging.getLogger("voice-worker")
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 DEBUG = os.environ.get("AGENTIC_VOICE_DEBUG") == "1"
 
 
@@ -161,6 +168,12 @@ CATALOG: dict[str, ModelSpec] = {
     "macos-say": ModelSpec("tts", None),
     "silero-vad": ModelSpec("helper", "mlx-community/silero-vad"),
     "smart-turn-v3": ModelSpec("helper", "mlx-community/smart-turn-v3"),
+    "campplus-voxceleb": ModelSpec(
+        "helper",
+        "Wespeaker/wespeaker-voxceleb-campplus",
+        allow_patterns=("voxceleb_CAM++.onnx",),
+        revision="acf623ad8ca746e50baa432255cf8fc57c669c45",
+    ),
 }
 HELPERS = ("silero-vad", "smart-turn-v3")
 
@@ -180,6 +193,7 @@ class LoadConfig:
     added: tuple[str, ...] = ()
     listen: tuple[str, ...] = ()
     speakers: dict[str, str] = field(default_factory=dict)
+    prints: bool = False
 
 
 def is_listening_model(model: Any) -> bool:
@@ -219,7 +233,10 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
             raise BadRequest("speakers names an unknown tts model")
         if not isinstance(speaker, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", speaker):
             raise BadRequest(f"the voice of {model} must be a voice id")
-    return LoadConfig(stt, tts, tuple(added), tuple(listen), dict(speakers))
+    prints = msg.get("prints", False)
+    if not isinstance(prints, bool):
+        raise BadRequest("prints must be true or false")
+    return LoadConfig(stt, tts, tuple(added), tuple(listen), dict(speakers), prints)
 
 
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
@@ -282,6 +299,15 @@ def _samples(raw: bytes) -> array[int]:
     return a
 
 
+def print_windows(samples: int) -> list[slice]:
+    """The pieces of a sound that get a voice print each: 1.5 s long, every 0.75 s, the last one at
+    the very end. A sound of 1 to 1.5 s is one piece; a shorter one says too little about a voice."""
+    if samples < PRINT_MIN:
+        return []
+    last = max(0, samples - PRINT_WINDOW)
+    return [slice(at, at + PRINT_WINDOW) for at in (*range(0, last, PRINT_STEP), last)]
+
+
 class FakeModels:
     """Deterministic stand-ins with the real models' shapes, for the daemon's tests and CI."""
 
@@ -290,8 +316,10 @@ class FakeModels:
     def __init__(self) -> None:
         self.loaded: set[str] = set()
         self.pending = b""
+        self.prints = False
 
     async def load(self, cfg: LoadConfig, out: Out) -> bool:
+        self.prints = cfg.prints
         for model in [*HELPERS, cfg.stt, *cfg.listen, *cfg.tts.values()]:
             if model is not None and model not in self.loaded:
                 out.event("loading", model=model)
@@ -316,14 +344,19 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
         if model is not None:
             if model not in self.loaded:
                 raise BadRequest(f"{model} is not loaded")
             return f"{model} heard {len(raw) // 2} samples", prior
-        return f"fake transcript {len(raw) // 2} samples", "en"
+        return f"fake transcript {len(raw) // 2} samples", lang or "en"
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
+    def voices(self, raw: bytes) -> list[list[float]]:
+        """Two people: one speaks in samples that add up to zero or more, the other below zero."""
+        samples = _samples(raw) if self.prints else []
+        return [[1.0, 0.0] if sum(samples[w]) >= 0 else [0.0, 1.0] for w in print_windows(len(samples))]
+
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
         silence = bytes(2 * FAKE_TTS_CHUNK)
         left = len(text) * FAKE_TTS_SAMPLES_PER_CHAR
         while left > 0:
@@ -455,6 +488,75 @@ class SmartTurn:
         return finite(float(self.model.predict_endpoint(audio, sample_rate=IN_RATE).probability))
 
 
+class VoicePrints:
+    """Whose voice a sound is: WeSpeaker CAM++ (Apache-2.0) on the CPU, one unit vector per window.
+    Two prints of one person have a larger product than prints of two people.
+
+    One thread: more of them would take the cores from hearing and speaking. The features are part of
+    the model: another window shape, floor or scale moves every product and the threshold with it."""
+
+    SHA256 = "b50810498b5bcf5773d086f6993d344476bd0c88b566a41e8d801aaf8461efad"
+
+    def __init__(self) -> None:
+        import kaldi_native_fbank as knf
+        import onnxruntime as ort
+        from huggingface_hub import snapshot_download
+
+        spec = CATALOG["campplus-voxceleb"]
+        file = (spec.allow_patterns or ())[0]
+        weights = Path(snapshot_download(spec.repo, revision=spec.revision, allow_patterns=[file], local_files_only=True), file).read_bytes()
+        if hashlib.sha256(weights).hexdigest() != self.SHA256:
+            raise ValueError("not the expected file")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        self.session = ort.InferenceSession(weights, options, providers=["CPUExecutionProvider"])
+        self.input = self.session.get_inputs()[0].name
+        self.knf = knf
+        self.fbank = knf.FbankOptions()
+        self.fbank.frame_opts.dither = 0
+        self.fbank.frame_opts.samp_freq = IN_RATE
+        self.fbank.frame_opts.window_type = "hamming"
+        self.fbank.mel_opts.num_bins = 80
+        self.fbank.energy_floor = 0
+
+    def of(self, audio: np.ndarray) -> list[list[float]]:
+        return [self._print(audio[w]) for w in print_windows(audio.size)]
+
+    def _print(self, audio: np.ndarray) -> list[float]:
+        import numpy as np
+
+        bank = self.knf.OnlineFbank(self.fbank)
+        bank.accept_waveform(IN_RATE, (audio * 32768).tolist())
+        feats = np.stack([bank.get_frame(i) for i in range(bank.num_frames_ready)]).astype(np.float32)
+        feats -= feats.mean(0)
+        v = self.session.run(None, {self.input: feats[None]})[0].reshape(-1)
+        return np.round((v / np.linalg.norm(v)).astype(np.float64), 5).tolist()
+
+
+def voice_prints() -> VoicePrints | None:
+    """Without this model voice works as it did before there was one, so its failure is nobody's error."""
+    t0 = time.monotonic()
+    try:
+        prints = VoicePrints()
+    except (Exception, SystemExit) as e:
+        log.warning("no voice prints: %s", type(e).__name__, exc_info=DEBUG)
+        return None
+    log.info("loaded campplus-voxceleb in %.1f s", time.monotonic() - t0)
+    return prints
+
+
+Awaited = Callable[[], bool]
+
+
+class GaveWay(BadRequest):
+    """A live caption that stopped because a phrase waits for the same model."""
+
+
+def give_way(awaited: Awaited | None) -> None:
+    if awaited is not None and awaited():
+        raise GaveWay("a phrase waits; the live caption gave way")
+
+
 class Parakeet:
     """Parakeet TDT v3 through transformers on the Mac GPU (MPS): ~0.06-0.15 s per utterance.
     Three checkpoints, same architecture: the Ukrainian fine-tune (ihnatov-yuri/parakeet-tdt-0.6b-v3-uk,
@@ -475,7 +577,7 @@ class Parakeet:
         self.model = ParakeetForTDT.from_pretrained(source, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
         if audio.size < 1600:
             return "", ""
         inputs = self.proc(audio, sampling_rate=IN_RATE, return_tensors="pt").to("mps", self.torch.float16)
@@ -489,7 +591,8 @@ class Parakeet:
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
-    Nothing is locked: each utterance is heard in whatever language it is in."""
+    Nothing is locked: each utterance is heard in whatever language it is in. Only a live caption
+    names its language, so that the words on screen do not switch it inside one phrase."""
 
     added: tuple[str, ...] = ()
 
@@ -502,18 +605,38 @@ class WhisperMLX:
         self.model = ModelHolder.get_model(repo, mx.float16)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "") -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
         from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
         from mlx_whisper.decoding import DecodingOptions, decode, detect_language
 
         if audio.size < 1600:
             return "", ""
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
-        feats = self.model.encoder(mel.astype(self.mx.float16)[None])
+        with self.giving_way(awaited):
+            feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
-        lang = pick_language(probs[0], prior, self.added)
+        lang = lang or pick_language(probs[0], prior, self.added)
         out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
         return out.text.strip(), lang
+
+    @contextmanager
+    def giving_way(self, awaited: Awaited | None) -> Iterator[None]:
+        """Runs the encoder, most of the work, block by block, and stops it once a phrase waits."""
+        encoder = self.model.encoder
+        blocks = encoder.blocks
+
+        def step(block: Any, x: Any, **kwargs: Any) -> Any:
+            out = block(x, **kwargs)
+            self.mx.eval(out[0])
+            give_way(awaited)
+            return out
+
+        if awaited is not None:
+            encoder.blocks = [partial(step, block) for block in blocks]
+        try:
+            yield
+        finally:
+            encoder.blocks = blocks
 
 
 STT_MODELS: dict[str, Callable[[], Any]] = {
@@ -592,11 +715,10 @@ class Holos:
     def __init__(self) -> None:
         from holos_mlx import HolosTTS
         from ipa_uk import ipa
-        from ukrainian_word_stress import Stressifier
 
         self.model = HolosTTS()
         self.rate = int(getattr(self.model, "sample_rate", OUT_RATE))
-        self.stressify = Stressifier()
+        self.stressify = with_text_data("holos-uk", ukrainian_text)
         self.ipa = ipa
         voices = self.model.list_voices()
         wanted = os.environ.get("AGENTIC_HOLOS_VOICE")
@@ -788,11 +910,11 @@ TTS_MODELS: dict[str, Callable[[], Any]] = {
 }
 
 
-def ukrainian_text() -> None:
+def ukrainian_text() -> Any:
     """Holos's stress marks: they fetch Stanza's Ukrainian models on first use."""
     from ukrainian_word_stress import Stressifier
 
-    Stressifier()
+    return Stressifier()
 
 
 def has_ukrainian_text() -> bool:
@@ -805,7 +927,23 @@ def has_ukrainian_text() -> bool:
     return True
 
 
-TEXT_DATA: dict[str, tuple[Callable[[], bool], Callable[[], None]]] = {
+def with_text_data(voice: str, build: Callable[[], Any]) -> Any:
+    """The daemon keeps this worker off the model hub (HF_HUB_OFFLINE), so that a model on disk never
+    changes by itself. Text data comes through the same library, so a process of its own fetches it."""
+    try:
+        return build()
+    except Exception:
+        if os.environ.get("HF_HUB_OFFLINE") != "1":
+            raise
+        env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
+        subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--prepare", voice],
+            check=True, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return build()
+
+
+TEXT_DATA: dict[str, tuple[Callable[[], bool], Callable[[], Any]]] = {
     "holos-uk": (has_ukrainian_text, ukrainian_text),
 }
 
@@ -874,6 +1012,8 @@ class RealModels:
         self.tts_by_model: dict[str, Locked] = {}
         self.tts_by_lang: dict[str, Locked] = {}
         self.tts_ids: dict[str, str] = {}
+        self.prints: Future[VoicePrints | None] | None = None
+        self.prints_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prints")
         self._say_lock = threading.Lock()
         self.added: tuple[str, ...] = ()
 
@@ -891,6 +1031,10 @@ class RealModels:
     async def load(self, cfg: LoadConfig, out: Out) -> bool:
         """Returns True when a voice fell back to macOS say. That fallback is not remembered as the
         model: the next load tries the model again (e.g. after it was downloaded)."""
+        if not cfg.prints:
+            self.prints = None
+        elif self.prints is None:
+            self.prints = self.prints_pool.submit(voice_prints)
         degraded = False
         failed: dict[str, Locked | None] = {}
         why_failed: dict[str, str] = {}
@@ -996,17 +1140,35 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
         own = model is not None and model != self.stt_id
         engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
-        text, lang = engine.call(engine.model.transcribe, to_float(raw), prior)
+        text, lang = engine.call(self._hear, engine.model, to_float(raw), prior, lang, awaited)
         if not text:
             return "", prior if prior in LANGS else "en"
         return text, lang if lang in LANGS else ""
 
-    def tts(self, text: str, lang: str, out: Out) -> Generator[bytes, None, None]:
-        engine = self.tts_by_lang.get(lang)
+    def voices(self, raw: bytes) -> list[list[float]]:
+        prints = self.prints
+        if prints is None:
+            return []
+
+        def run() -> list[list[float]]:
+            model = prints.result()
+            return [] if model is None else model.of(to_float(raw))
+
+        return self.prints_pool.submit(run).result()
+
+    @staticmethod
+    def _hear(model: Any, audio: np.ndarray, prior: str, lang: str, awaited: Awaited | None) -> tuple[str, str]:
+        give_way(awaited)
+        return model.transcribe(audio, prior, **({"lang": lang} if lang else {}), **({"awaited": awaited} if awaited else {}))
+
+    def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
+        langs = CATALOG.get(self.tts_ids.get(voice_of or "", ""), ModelSpec("tts", None)).langs
+        shared = None if langs is not None and lang not in langs else self.tts_by_lang.get(voice_of or lang)
+        engine = shared or self.tts_by_lang.get(lang)
         if engine is None:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
@@ -1092,8 +1254,8 @@ def _rid(msg: dict[str, Any]) -> str | int:
 
 class Worker:
     """Reads requests, answers them. vad/turn run inline on the loop thread so they answer in
-    order and fast; stt/tts/load/download run in tasks over threads, so a slow transcript or a
-    long reply never delays a VAD answer (barge-in depends on that)."""
+    order and fast; stt/tts/voices/load/download run in tasks over threads, so a slow transcript or
+    a long reply never delays a VAD answer (barge-in depends on that)."""
 
     def __init__(self, models: Models, out: Out) -> None:
         self.models = models
@@ -1101,6 +1263,7 @@ class Worker:
         self.tasks: set[asyncio.Task[None]] = set()
         self.tts_cancel: dict[str | int, threading.Event] = {}
         self.load_lock = asyncio.Lock()
+        self.phrases = 0
 
     def error(self, rid: str | int | None, message: str) -> None:
         self.out.send({"id": rid, "error": message} if rid is not None else {"error": message})
@@ -1164,20 +1327,31 @@ class Worker:
             model = msg.get("model")
             if model is not None and not is_listening_model(model):
                 raise BadRequest("unknown stt model")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior, model))
+            lang = msg.get("lang", "")
+            if lang not in (*LANGS, ""):
+                raise BadRequest(f"lang must be empty or one of {list(LANGS)}")
+            caption = msg.get("caption", False)
+            if not isinstance(caption, bool):
+                raise BadRequest("caption must be true or false")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang, caption))
+        elif op == "voices":
+            self.spawn(rid, op, self.run_voices(rid, decode_pcm(msg.get("pcm"))))
         elif op == "tts":
             text, lang = msg.get("text"), msg.get("lang")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise BadRequest(f"text must be a string of at most {MAX_TEXT} characters")
             if lang not in LANGS:
                 raise BadRequest(f"lang must be one of {list(LANGS)}")
+            voice_of = msg.get("voice_of")
+            if voice_of is not None and voice_of not in LANGS:
+                raise BadRequest(f"voice_of must be one of {list(LANGS)}")
             speed = msg.get("speed", "normal")
             if not isinstance(speed, str) or speed not in SPEEDS:
                 raise BadRequest(f"speed must be one of {list(SPEEDS)}")
             if rid in self.tts_cancel:
                 raise BadRequest("a tts with this id is already running")
             self.tts_cancel[rid] = threading.Event()
-            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed]))
+            self.spawn(rid, op, self.run_tts(rid, text, lang, SPEEDS[speed], voice_of))
         elif op == "load":
             self.spawn(rid, op, self.run_load(rid, parse_load(msg)))
         elif op == "download":
@@ -1193,15 +1367,28 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str, caption: bool = False) -> None:
         t0 = time.monotonic()
-        text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model)
+        if caption:
+            text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, lambda: self.phrases > 0)
+        else:
+            self.phrases += 1
+            try:
+                text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked)
+            finally:
+                self.phrases -= 1
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
         self.out.send({"id": rid, "text": text, "lang": lang})
 
-    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0) -> None:
+    async def run_voices(self, rid: str | int, raw: bytes) -> None:
+        t0 = time.monotonic()
+        voices = await asyncio.to_thread(self.models.voices, raw)
+        log.info("voices %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
+        self.out.send({"id": rid, "voices": voices})
+
+    async def run_tts(self, rid: str | int, text: str, lang: str, factor: float = 1.0, voice_of: str | None = None) -> None:
         flag = self.tts_cancel[rid]
-        gen = self.models.tts(text, lang, self.out)
+        gen = self.models.tts(text, lang, self.out, **({"voice_of": voice_of} if voice_of else {}))
         if factor != 1.0:
             gen = self.models.at_speed(gen, factor)
         t0 = time.monotonic()

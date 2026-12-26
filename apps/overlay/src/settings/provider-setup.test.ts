@@ -839,9 +839,23 @@ test("a brain set up before with a key or with the subscription is in use under 
     expect(now()).toEqual(["chatgpt"]);
     await click('[data-choice="chatgpt"]');
     expect(now()).toEqual([way]);
+    expect(host.querySelector('[data-choice="chatgpt"] .hint')?.textContent).toBe(way === "chatgpt" ? "Your ChatGPT plan" : "Soon");
     setup?.destroy();
     host.remove();
   }
+});
+
+test("someone signed in to ChatGPT before can go back to the subscription", async () => {
+  const v = sampleView();
+  v.catalog.providers = v.catalog.providers.map((p) => (p.connection === "sign-in" ? { ...p, comingSoon: false } : p));
+  v.settings = { ...v.settings, agent: "llm", models: { brain: "anthropic:claude-sonnet-4-6", fast: null, memory: null } };
+  mount(fakeEngine({ view: v }).api);
+  await flush();
+  await click('[data-choice="chatgpt"]');
+  const way = host.querySelector<HTMLButtonElement>('[data-choice="chatgpt"]')!;
+  expect([way.disabled, way.querySelector(".hint")?.textContent]).toEqual([false, "Sign in with your ChatGPT plan"]);
+  await click('[data-choice="chatgpt"]');
+  expect(host.querySelector('[data-action="use-chatgpt"]')).not.toBeNull();
 });
 
 test("the first run keeps its own form markup; the same form in Settings has rows and a switch", async () => {

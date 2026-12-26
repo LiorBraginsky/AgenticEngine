@@ -121,7 +121,7 @@ test("DoD#4 — adopted-id FIRST turn still runs the MF-02 cross-thread retrieve
 
   expect(begin.threadId).toBe(adoptId);
   expect(store.readThreadMeta(adoptId)?.status).toBe("active");
-  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
   store.close();
 });
 

@@ -55,6 +55,7 @@ describe("caption messages (additive)", () => {
   };
   const newFrames = [
     { type: "user_partial", text: "what's on my" },
+    { type: "user_partial", text: "what's on my", draft_chars: 2 },
     { type: "speak_text", turn_id: "t1", text: "Two things." },
     { type: "activity", turn_id: "t1", label: "Searching memory…" },
   ];
@@ -78,13 +79,32 @@ describe("caption messages (additive)", () => {
 
   test("oversized caption text is rejected", () => {
     expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x".repeat(4_001) }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "user_partial", text: "x", draft_chars: 0 }))).toBeUndefined();
   });
 
   test("voice_end parses; an old parser without it ignores the frame (additive)", () => {
     const frame = JSON.stringify({ type: "voice_end", reason: "user_asked" });
     expect(parseServerMessage(frame)).toEqual({ type: "voice_end", reason: "user_asked" });
+    expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "silence" }))).toEqual({ type: "voice_end", reason: "silence" });
     expect(parseServerMessage(JSON.stringify({ type: "voice_end", reason: "other" }))).toBeUndefined();
     const Old = z.discriminatedUnion("type", [VoiceStateMsg, UserTurn, TurnRetracted, BargeIn, SpeakStarted, SpeakDone, VoiceError]);
     expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);
+  });
+});
+
+describe("skipped phrase", () => {
+  test("the daemon names the phrase it left unanswered, and the window can ask to answer it", () => {
+    const skipped = { type: "turn_skipped", turn_id: "t1", text: "Do not go there alone." };
+    expect(parseServerMessage(JSON.stringify(skipped))).toEqual(skipped as never);
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "t1" }))).toEqual({ type: "answer_skipped", turn_id: "t1" });
+  });
+
+  test("a phrase longer than a caption and a turn without an id are refused", () => {
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_000) }))?.type).toBe("turn_skipped");
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_001) }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "", text: "x" }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "" }))).toBeUndefined();
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "" }))).toBeUndefined();
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "x".repeat(101) }))).toBeUndefined();
   });
 });

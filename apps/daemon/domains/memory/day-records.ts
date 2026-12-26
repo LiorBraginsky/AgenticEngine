@@ -140,7 +140,7 @@ export class DayRecords {
 
   private dueDay(day: DueDay): Due {
     return {
-      record: { kind: "day", label: day.label, fromMs: day.fromMs, toMs: day.toMs, tz: day.timeZone },
+      record: { kind: "day", label: day.label, fromMs: day.fromMs, toMs: day.toMs, tz: day.timeZone, ownWords: true },
       system: DAY_SYSTEM_PROMPT,
       max: DAY_LINES_MAX,
       items: () => this.inputOf(day).map((i) => ({ ...headed(i, day.timeZone), day: day.label })),
@@ -149,9 +149,9 @@ export class DayRecords {
     };
   }
 
-  private dueFold({ kind, label, fromMs, toMs, tz, system, max, parts, replaces }: Fold): Due {
+  private dueFold({ kind, label, fromMs, toMs, tz, system, max, parts, ownWords, replaces }: Fold): Due {
     const items = parts.flat().map((l) => ({ head: l.day, ...l }));
-    return { record: { kind, label, fromMs, toMs, tz }, system, max, items: () => items, asIs: () => firstLines(parts, max), replaces };
+    return { record: { kind, label, fromMs, toMs, tz, ownWords }, system, max, items: () => items, asIs: () => firstLines(parts, max), replaces };
   }
 
   private tasks(fromMs: number, toMs: number): EndedTask[] {
@@ -159,7 +159,7 @@ export class DayRecords {
   }
 
   private inputOf(day: DueDay): DayInput[] {
-    const said = this.opts.records.messagesBetween(day.fromMs, day.toMs).map((m): DayInput => ({ at: m.at, who: m.role === "user" ? "person" : "assistant", text: m.text }));
+    const said = this.opts.records.messagesWithoutOutsideText(day.fromMs, day.toMs).map((m): DayInput => ({ at: m.at, who: m.role === "user" ? "person" : "assistant", text: m.text }));
     const ended = this.tasks(day.fromMs, day.toMs).map((t): DayInput => ({ at: t.endedAt, who: "task", text: `${t.title} (${t.state})` }));
     return [...said, ...ended].sort((a, b) => a.at - b.at);
   }

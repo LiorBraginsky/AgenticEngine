@@ -103,6 +103,8 @@ export function readActionRecords(db: Database, replyIds: readonly string[]): Ma
   return out;
 }
 
+export const FROM_OUTSIDE = "(an answer from an outside source, left out here)";
+
 export function repliesWithTools(db: Database, replyIds: readonly string[]): Set<string> {
   const records = [...readActionRecords(db, replyIds)];
   return new Set(records.flatMap(([id, rows]) => (rows.some((r) => r.kind === "connector" || r.kind === "tool") ? [id] : [])));

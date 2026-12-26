@@ -300,6 +300,8 @@ test("a press that got no answer is not called undone, before a card and after i
     const answered = await resolveSpokenApproval(manager.approvals, "t", "yes", yes);
     expect(answered).toMatchObject({ kind: "failed", note: expect.stringContaining("may have been done") });
     expect(await (await open()).call("press", NEXT)).toContain("may have been done");
+    silent.mockRejectedValue(new Error("connector call timed out after 30s"));
+    expect(await (await open()).call("press", NEXT)).toContain("may have been done");
   } finally {
     silent.mockRestore();
   }

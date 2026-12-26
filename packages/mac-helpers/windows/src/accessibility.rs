@@ -81,13 +81,14 @@ impl Element {
     }
 
     fn sure_kind(&self) -> Option<Kind> {
-        let mut value: *const CFType = null();
-        let err = unsafe { self.0.copy_attribute_value(&CFString::from_str("AXSubrole"), NonNull::from(&mut value)) };
-        let subrole = owned(err, value).and_then(|v| as_text(&v)).unwrap_or_default();
-        if err == AXError::CannotComplete {
-            return None;
-        }
-        Some(Kind { role: self.text("AXRole")?, subrole })
+        let told = |attribute: &str| {
+            let mut value: *const CFType = null();
+            let err = unsafe { self.0.copy_attribute_value(&CFString::from_str(attribute), NonNull::from(&mut value)) };
+            let text = owned(err, value).and_then(|v| as_text(&v)).unwrap_or_default();
+            (![AXError::CannotComplete, AXError::InvalidUIElement].contains(&err)).then_some(text)
+        };
+        let role = Some(told("AXRole")?).filter(|r| !r.is_empty()).unwrap_or_else(|| "AXUnknown".into());
+        Some(Kind { role, subrole: told("AXSubrole")? })
     }
 
     pub fn kind(&self) -> Kind {

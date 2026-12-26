@@ -1,10 +1,11 @@
 import { anthropic, anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import { forgetResolved, resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
+import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
@@ -65,10 +66,46 @@ function statusOf(err: unknown): number | undefined {
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
-export function leastThinking(model: string): { type: "disabled" } | { type: "between_tools" } | undefined {
+const Listed = z.object({
+  id: z.string(),
+  display_name: z.string().max(300).optional().catch(undefined),
+  created_at: z.string().optional().catch(undefined),
+  lifecycle: z.string().optional().catch(undefined),
+  max_input_tokens: z.number().positive().optional().catch(undefined),
+  capabilities: z.object({ image_input: z.object({ supported: z.boolean() }) }).optional().catch(undefined),
+});
+
+// https://platform.claude.com/docs/en/api/models/list
+export const ANTHROPIC_MODELS: VendorModelList = {
+  secret: "ANTHROPIC_API_KEY",
+  url: `${ANTHROPIC_BASE_URL}/models?limit=1000`,
+  headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+  read(body) {
+    return readItems((body as { data?: unknown } | null)?.data, Listed)
+      ?.filter((m) => m.lifecycle === undefined || m.lifecycle === "active")
+      .map((m) => {
+        const created = Date.parse(m.created_at ?? "") / 1000;
+        return {
+          id: m.id,
+          name: m.display_name ?? m.id,
+          ...(created > 0 ? { created } : {}),
+          ...(m.max_input_tokens !== undefined ? { contextTokens: m.max_input_tokens } : {}),
+          ...(m.capabilities?.image_input.supported ? { images: true } : {}),
+        };
+      });
+  },
+};
+
+export const ALWAYS_THINKING_HEADROOM_TOKENS = 16_000;
+
+export type LeastThinking = { thinking: { type: "disabled" } | { type: "between_tools" } } | { effort: "low" } | undefined;
+
+// https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide.md
+export function leastThinking(model: string): LeastThinking {
   const reasoning = anthropicModelCapabilities(model)?.endpoints.messages.capabilities.reasoning;
-  if (!reasoning || reasoning.canDisable) return { type: "disabled" };
-  return reasoning.betweenTools ? { type: "between_tools" } : undefined;
+  if (reasoning?.canDisable) return { thinking: { type: "disabled" } };
+  if (reasoning?.betweenTools) return { thinking: { type: "between_tools" } };
+  return reasoning?.efforts?.some((e) => e === "low") ? { effort: "low" } : undefined;
 }
 
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
@@ -82,11 +119,12 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     return resolved.key.trim() ? { ok: true, key: resolved.key } : { ok: false, detail: EMPTY_KEY_DETAIL };
   }
 
-  const thinking = leastThinking(opts.model);
+  const least = leastThinking(opts.model);
   return createAiSdkClient({
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
-    ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
+    ...(least ? { providerOptions: { anthropic: least } } : {}),
+    ...(least === undefined || "effort" in least ? { outputHeadroomTokens: ALWAYS_THINKING_HEADROOM_TOKENS } : {}),
     cacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     search: SEARCH,

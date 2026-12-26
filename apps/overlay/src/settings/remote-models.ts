@@ -25,8 +25,8 @@ function entry(m: unknown): RemoteModel | undefined {
   };
 }
 
-export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string): Promise<RemoteModel[] | null> {
-  const sent = await clientOf(api).send("settings.remote-models", { query: { endpoint } }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
+export async function fetchRemoteModels(api: SettingsApiDeps, from: { endpoint: string } | { provider: string }): Promise<RemoteModel[] | null> {
+  const sent = await clientOf(api).send("settings.remote-models", { query: from }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
   if (sent.kind !== "response" || !sent.ok) return null;
   const body = sent.value as { reachable?: unknown; models?: unknown } | undefined;
   if (body?.reachable !== true || !Array.isArray(body.models)) return null;

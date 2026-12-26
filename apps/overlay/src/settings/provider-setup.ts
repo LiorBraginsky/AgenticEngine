@@ -298,7 +298,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     let models: RemoteModel[] | null = null;
     if (server !== undefined) {
       go({ kind: "working", text: "Getting the list of models…" });
-      models = await fetchRemoteModels(deps.api, server.name);
+      models = await fetchRemoteModels(deps.api, { endpoint: server.name });
       if (mine !== run) return;
     }
     if (models !== null && models.length > 0) return go({ kind: "remote", vendor, models, whole: true });

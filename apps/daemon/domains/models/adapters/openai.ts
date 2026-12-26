@@ -1,10 +1,11 @@
 import { createOpenAI, openai } from "@ai-sdk/openai";
 import { z } from "zod";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
+import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
 
@@ -58,6 +59,26 @@ export function classifyOpenAIError(err: unknown): { kind: ModelErrorKind; detai
 }
 
 export const OPENAI_BASE_URL = "https://api.openai.com/v1";
+
+const Listed = z.object({ id: z.string(), created: z.number().positive().optional().catch(undefined) });
+const TALKS = /^(?:ft:)?(?:gpt-|chat-|chatgpt-|o\d)/;
+const OTHER_WORK = /(?:^|-)(?:audio|image|realtime|live|transcribe|translate|whisper|tts|instruct|search|deep-research)(?:-|$)/;
+const TUNED_FOR = /(?<=^ft:[^:]*):.*$/;
+const DATED = /-\d{4}-\d{2}-\d{2}$/;
+
+// The reply does not say what a model is for: https://developers.openai.com/api/reference/resources/models/methods/list
+export const OPENAI_MODELS: VendorModelList = {
+  secret: "OPENAI_API_KEY",
+  url: `${OPENAI_BASE_URL}/models`,
+  headers: (key) => ({ authorization: `Bearer ${key}` }),
+  read(body) {
+    const listed = readItems((body as { data?: unknown } | null)?.data, Listed);
+    const ids = new Set(listed?.map((m) => m.id));
+    return listed
+      ?.filter((m) => TALKS.test(m.id) && !OTHER_WORK.test(m.id.replace(TUNED_FOR, "")) && !(DATED.test(m.id) && ids.has(m.id.replace(DATED, ""))))
+      .map((m) => ({ id: m.id, name: m.id, ...(m.created !== undefined ? { created: m.created } : {}) }));
+  },
+};
 
 export function createOpenAIModelClient(opts: OpenAIClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createOpenAI> } | null = null;

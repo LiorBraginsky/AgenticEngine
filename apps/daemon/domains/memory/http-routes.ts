@@ -1,4 +1,4 @@
-import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery, ForgetRequest } from "@agentic/contracts";
+import { CONVERSATION_DEFAULT_LIMIT, ConversationQuery, ForgetRequest, NowRemoveRequest, type NowReply } from "@agentic/contracts";
 import { decodeCursor, readConversationPage } from "./conversation-feed.js";
 import type { Hatch } from "./hatch.js";
 import type { MemoryStore } from "./store.js";
@@ -13,6 +13,7 @@ export interface MemoryHttpDeps {
   hatch: Hatch;
   store: MemoryStore;
   tokenStore: TokenVerifier;
+  now?: { read(): NowReply; remove(lineId: string): boolean };
   recalledFacts?: (messageId: string) => readonly string[] | undefined;
   rememberedFacts?: (messageId: string) => readonly RememberedFact[] | undefined;
 }
@@ -46,6 +47,8 @@ export function memoryRoutes(deps: MemoryHttpDeps): HttpSurfaceBinding<"memory">
       },
       "memory.conversation": (_req, { url }) => handleConversation(url, deps),
       "memory.facts": () => Response.json(deps.hatch.facts()),
+      "memory.now": () => Response.json(deps.now?.read() ?? { on: false, lines: [] }),
+      "memory.now-remove": (req) => handleNowRemove(req, deps),
       "memory.forget": (req) => handleForget(req, deps),
       "memory.edit": (req) => handleEdit(req, deps),
     },
@@ -65,6 +68,14 @@ function handleConversation(url: URL, deps: MemoryHttpDeps): Response {
   const before = q.data.before === undefined ? undefined : decodeCursor(q.data.before);
   if (q.data.before !== undefined && before === undefined) return Response.json({ error: "bad_cursor" }, { status: 400 });
   return Response.json(readConversationPage(deps.store, q.data.limit ?? CONVERSATION_DEFAULT_LIMIT, before, { recalled: deps.recalledFacts, remembered: deps.rememberedFacts }));
+}
+
+async function handleNowRemove(req: Request, deps: MemoryHttpDeps): Promise<Response> {
+  const parsed = await parseBody(req);
+  if (!parsed.ok) return parsed.res;
+  const body = NowRemoveRequest.safeParse(parsed.data);
+  if (!body.success) return Response.json({ error: "bad_body" }, { status: 400 });
+  return deps.now?.remove(body.data.line_id) === true ? new Response(null, { status: 204 }) : Response.json({ error: "not_found" }, { status: 404 });
 }
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {

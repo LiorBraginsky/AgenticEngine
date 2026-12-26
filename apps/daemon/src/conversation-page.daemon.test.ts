@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NowReply } from "@agentic/contracts";
 import { openDb } from "@agentic/kernel";
 import { DumbTailProvider, MemoryStore } from "../domains/memory/index.js";
 import { type ModelClient, UNKNOWN_USAGE } from "../domains/models/index.js";
@@ -80,6 +81,11 @@ async function start(over: { idleMs?: string; local?: boolean; hold?: Promise<vo
       expect(put.status).toBe(200);
       if (value === "on") db.query("UPDATE messages SET created_at = ?").run(Date.now() + 1_000);
     },
+    now: async (): Promise<unknown> => {
+      const res = await fetch(`${base}/memory/now`, { headers });
+      return NowReply.parse(await res.json());
+    },
+    remove: async (lineId: string): Promise<number> => (await fetch(`${base}/memory/now/remove`, { method: "POST", headers, body: JSON.stringify({ line_id: lineId }) })).status,
     forget: (factId: string) => fetch(`${base}/memory/forget`, { method: "POST", headers, body: JSON.stringify({ target_type: "fact", fact_id: factId }) }),
     say: async (text: string): Promise<void> => {
       const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
@@ -167,4 +173,21 @@ test("a new question stops a page update that runs on the person's own computer,
   expect(cloud.signals[0]!.aborted).toBe(true);
   releaseCloud();
   await stopped;
+});
+
+test("the person sees the page and can delete a line, and sees nothing with summaries off", async () => {
+  seed(98);
+  const d = await start();
+  expect(await d.now()).toStrictEqual({ on: false, lines: [] });
+  await d.summaries("on");
+  await d.say("now");
+  await until("a page", () => d.lines().length === 2);
+  const { lines } = NowReply.parse(await d.now());
+  expect(lines.map(({ section, text }) => [section, text])).toStrictEqual([["topic", "Trip to Lisbon"], ["details", "No peanuts at dinner"]]);
+  expect(await d.remove(lines[1]!.id)).toBe(204);
+  expect(await d.remove(lines[1]!.id)).toBe(404);
+  expect(await d.remove("not an id")).toBe(400);
+  expect(d.lines()).toStrictEqual(["Trip to Lisbon"]);
+  await d.say("next");
+  expect(d.states.at(-1)!.page!.map((l) => l.text)).toStrictEqual(["Trip to Lisbon"]);
 });

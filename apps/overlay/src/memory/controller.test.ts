@@ -1,12 +1,15 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMemoryController, type MemoryController, type MemoryControllerEls } from "./controller.js";
 import { fakeConversation, history, type FakeConversation } from "../conversation/fake-daemon.test-util.js";
+import type { NowReply } from "@agentic/contracts";
+import { NOW_EMPTY, NOW_OFF } from "./now-view.js";
 import type { DistilledFactView } from "./types.js";
 
 const NOW = Date.UTC(2026, 11, 18, 12, 30);
 const made: HTMLElement[] = [];
+beforeEach(() => { document.body.replaceChildren(); });
 afterEach(() => { for (const e of made.splice(0)) e.remove(); });
 
 function host(tag: keyof HTMLElementTagNameMap = "div"): HTMLElement {
@@ -16,12 +19,13 @@ function host(tag: keyof HTMLElementTagNameMap = "div"): HTMLElement {
   return d;
 }
 function makeEls(): MemoryControllerEls {
-  return { title: host("h1"), back: host("button"), home: host("section"), history: host("section"), facts: host("section") };
+  return { title: host("h1"), back: host("button"), home: host("section"), now: host("section"), history: host("section"), facts: host("section") };
 }
 
 interface Daemon {
   conv: FakeConversation;
   facts: DistilledFactView[];
+  now: NowReply;
   down: boolean;
   posts: { url: string; body: unknown }[];
   gets: string[];
@@ -40,6 +44,7 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
     release() { const q = held ?? []; held = undefined; for (const f of q) f(); },
     conv: fakeConversation(messages),
     facts,
+    now: { on: true, lines: [] },
     down: false,
     posts: [],
     gets: [],
@@ -47,9 +52,10 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
       if (d.down) return Promise.reject(new Error("connection refused"));
       const u = new URL(url);
       if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string };
+        const body = JSON.parse(String(init.body)) as { fact_id?: string; replacement?: string; line_id?: string };
         d.posts.push({ url: u.pathname, body });
         if (d.postStatus !== undefined) return Promise.resolve(new Response(null, { status: d.postStatus }));
+        if (u.pathname === "/memory/now/remove") d.now = { ...d.now, lines: d.now.lines.filter((l) => l.id !== body.line_id) };
         if (u.pathname === "/memory/forget") d.facts = d.facts.filter((f) => f.id !== body.fact_id);
         if (u.pathname === "/memory/edit") d.facts = d.facts.map((f) => (f.id === body.fact_id ? { ...f, fact: body.replacement ?? "", authored_by: "human" } : f));
         return Promise.resolve(new Response(null, { status: 204 }));
@@ -58,6 +64,7 @@ function daemon(messages = history(70, NOW), facts: DistilledFactView[] = [fact(
       const answer = (): Response => {
         const reply = u.pathname === "/memory/facts"
           ? { facts: d.facts }
+          : u.pathname === "/memory/now" ? d.now
           : d.conv.page(u.searchParams.get("before") ?? undefined, Number(u.searchParams.get("limit") ?? "30"));
         return new Response(JSON.stringify(reply), { status: 200 });
       };
@@ -86,7 +93,7 @@ function make(d: Daemon): { c: MemoryController; els: MemoryControllerEls; keys:
 const esc = (keys: HTMLElement): void => { keys.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })); };
 const section = (els: MemoryControllerEls, id: string): HTMLElement => els.home.querySelector<HTMLElement>(`[data-section="${id}"]`)!;
 
-test("home is exactly the section list: History and Facts, each with one quiet line; no threads", async () => {
+test("home is exactly the section list: Right now, History and Facts, each with one quiet line; no threads", async () => {
   const d = daemon();
   const { c, els } = make(d);
   await settle();
@@ -94,10 +101,10 @@ test("home is exactly the section list: History and Facts, each with one quiet l
   expect(els.title.textContent).toBe("Memory");
   expect(els.back.hidden).toBe(true);
   const rows = [...els.home.querySelectorAll<HTMLElement>(".mem-section")];
-  expect(rows.map((r) => r.dataset.section)).toEqual(["history", "facts"]);
-  expect(rows.map((r) => r.querySelector(".mem-section-title")?.textContent)).toEqual(["History", "Facts"]);
+  expect(rows.map((r) => r.dataset.section)).toEqual(["now", "history", "facts"]);
+  expect(rows.map((r) => r.querySelector(".mem-section-title")?.textContent)).toEqual(["Right now", "History", "Facts"]);
   expect(rows.every((r) => (r.querySelector(".mem-section-sub")?.textContent ?? "").length > 0)).toBe(true);
-  expect(els.history.hidden && els.facts.hidden).toBe(true);
+  expect(els.now.hidden && els.history.hidden && els.facts.hidden).toBe(true);
   expect(document.body.textContent).not.toMatch(/thread|[0-9a-f]{8}-[0-9a-f]{4}/i);
   expect(d.gets).toEqual([]);
 });
@@ -557,4 +564,78 @@ test("Facts: an edit that Engine refuses keeps the list and the typed text, says
   row.querySelector<HTMLButtonElement>(".act-save")!.click();
   await settle();
   expect([...els.facts.querySelectorAll(".fact-text")].map((e) => e.firstChild?.textContent)).toEqual(["Prefers green tea", "Lives in Kyiv"]);
+});
+
+const LINE_IDS = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"] as const;
+const page = (): NowReply => ({
+  on: true,
+  lines: [
+    { id: LINE_IDS[0], section: "topic", text: "Trip to Lisbon", day: "2026-12-16" },
+    { id: LINE_IDS[1], section: "decided", text: "<b>No car</b>", day: "2026-12-17" },
+    { id: LINE_IDS[2], section: "decided", text: "Flat in Estrela", day: "2026-12-17" },
+  ],
+});
+const labels = (els: MemoryControllerEls): (string | null)[] => [...els.now.querySelectorAll(".ds-row-label")].map((l) => l.textContent);
+
+test("Right now shows the page by section with its days, as plain text, and a line is deleted after a second click", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  section(els, "now").click();
+  await settle();
+  expect(els.title.textContent).toBe("Right now");
+  expect([...els.now.querySelectorAll(".ds-group-title")].map((t) => t.textContent)).toStrictEqual(["Working on", "Decided"]);
+  expect(labels(els)).toStrictEqual(["Trip to Lisbon", "<b>No car</b>", "Flat in Estrela"]);
+  expect(els.now.querySelector("b")).toBeNull();
+  expect(els.now.querySelector(".ds-row-sub")!.textContent).toMatch(/16/);
+
+  const remove = els.now.querySelectorAll<HTMLButtonElement>(".act-forget")[1]!;
+  remove.focus();
+  remove.click();
+  expect(remove.textContent).toBe("Delete this line?");
+  expect(c.asking()).toBe(true);
+  expect(d.posts).toHaveLength(0);
+  c.onShown();
+  await settle();
+  expect(c.asking()).toBe(true);
+  c.dropQuestions();
+  expect(remove.textContent).toBe("Delete");
+  remove.click();
+  remove.click();
+  await settle();
+  expect(d.posts).toStrictEqual([{ url: "/memory/now/remove", body: { line_id: LINE_IDS[1] } }]);
+  expect(labels(els)).toStrictEqual(["Trip to Lisbon", "Flat in Estrela"]);
+  expect(document.activeElement).toBe(els.now.querySelectorAll(".act-forget")[1]!);
+});
+
+test("Right now says why it is empty: nothing yet, or summaries are off", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.open("now");
+  await settle();
+  expect(els.now.textContent).toBe(NOW_EMPTY);
+  d.now = { on: false, lines: [] };
+  c.onShown();
+  await settle();
+  expect(els.now.textContent).toBe(NOW_OFF);
+});
+
+test("Right now follows the connection: a refused or lost engine replaces the page, and it comes back", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  c.onLivenessState("connected");
+  c.open("now");
+  await settle();
+  c.onLivenessState("unreachable");
+  expect(els.now.textContent).toContain("Daemon unreachable");
+  c.onLivenessState("connected");
+  await settle();
+  expect(labels(els)).toHaveLength(3);
+  d.postStatus = 401;
+  const remove = els.now.querySelector<HTMLButtonElement>(".act-forget")!;
+  remove.click();
+  remove.click();
+  await settle();
+  expect(els.now.textContent).toContain("Token rejected");
 });

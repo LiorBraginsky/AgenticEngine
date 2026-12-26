@@ -1582,6 +1582,101 @@ describe("short words while a card waits for a yes or no", () => {
     expect(t.unheard).toEqual([{ kind: "unheard", why: "not-an-answer", ms: 224 }]);
   });
 
+  async function openRecognition(first: number) {
+    const t = await talk();
+    const open: ((heard: { text: string; lang: string }) => void)[] = [];
+    t.stt.mockImplementation(() => new Promise((resolve) => void open.push(resolve)));
+    const sound = async (frames: number, amp = 9_500) => {
+      t.mic(amp, frames);
+      t.mic(0, 20);
+      await t.session.turnTaker?.vadSettled();
+    };
+    await sound(first);
+    const hear = async (text: string) => {
+      for (const resolve of open.splice(0)) resolve({ text, lang: "en" });
+      await t.flush();
+    };
+    return { ...t, sound, hear };
+  }
+
+  test("a second sound that is faint or may be Engine's echo is held to the same limits as the first", async () => {
+    const faint = await openRecognition(5);
+    await faint.sound(7, 9_400);
+    await faint.hear("Yes.");
+    expect(faint.turns()).toEqual([]);
+    expect(faint.unheard).toEqual([{ kind: "unheard", why: "faint", ms: 224 }]);
+    const echo = await openRecognition(5);
+    echo.session.turnTaker?.addPlayback(12_000);
+    echo.pass(600);
+    await echo.sound(7);
+    await echo.hear("Yes.");
+    expect(echo.turns()).toEqual([]);
+    expect(echo.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 224 }]);
+  });
+
+  test("a short yes taken back by a faint second sound is not put back by it, and the next yes is heard", async () => {
+    const t = await talk();
+    await t.sound(5);
+    await t.sound(7, 9_400);
+    expect(t.turns()).toEqual(["Yes."]);
+    expect(t.out.filter((m) => m.type === "turn_retracted")).toHaveLength(1);
+    t.pass(4_000);
+    const began = spyOn(t.session.gate, "spokenFrom");
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Yes.", "Yes."]);
+    expect(began.mock.calls.map(([, at]) => at)).toEqual([t.now + 4_000]);
+  });
+
+  test("ordinary speech after a noise still being recognized stands alone: no noise in front, its own beginning", async () => {
+    const t = await openRecognition(5);
+    t.pass(700);
+    const began = spyOn(t.session.gate, "spokenFrom");
+    const before = t.stt.mock.calls[0]![0].length;
+    await t.sound(20);
+    expect(t.stt.mock.calls.at(-1)![0].length).toBeLessThan(before + 40 * VAD_FRAME);
+    await t.hear("Open notes");
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(began.mock.calls.map(([, at]) => at)).toEqual([t.now + 700]);
+  });
+
+  test("a short sound that interrupts Engine while it thinks does not answer the card", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Open notes", lang: "en" };
+    await t.sound(20);
+    t.pass(4_000);
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    await t.sound(7);
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 224 }]);
+  });
+
+  test("a short sound that began while Engine was thinking does not answer the card, though Engine is done by its end", async () => {
+    const t = await talk();
+    t.worker.heard = { text: "Open notes", lang: "en" };
+    await t.sound(20);
+    t.pass(4_000);
+    t.worker.heard = { text: "Yes.", lang: "en" };
+    t.mic(9_500, 5);
+    await t.session.turnTaker?.vadSettled();
+    const id = t.out.flatMap((m) => (m.type === "user_turn" ? [m.turn_id] : []))[0]!;
+    t.session.turnTaker?.beginReply(id);
+    t.session.turnTaker?.endReply(id);
+    t.mic(0, 20);
+    await t.flush();
+    expect(t.turns()).toEqual(["Open notes"]);
+    expect(t.unheard).toEqual([{ kind: "unheard", why: "engine-busy", ms: 160 }]);
+    await t.sound(5);
+    expect(t.turns()).toEqual(["Open notes", "Yes."]);
+  });
+
+  test("ordinary speech after a noise still being recognized interrupts Engine as always", async () => {
+    const t = await openRecognition(5);
+    t.session.turnTaker?.addPlayback(240_000);
+    t.pass(700);
+    await t.sound(20);
+    expect(t.out.filter((m) => m.type === "barge_in")).toHaveLength(1);
+  });
+
   test("a sound that may be the echo of Engine's last word does not answer the card, also when its speech was just stopped", async () => {
     for (const stopped of [false, true]) {
       const t = await talk();

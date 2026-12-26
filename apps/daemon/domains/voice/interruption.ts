@@ -80,7 +80,7 @@ export class WhoInterrupts {
   }
 
   decided(): void {
-    if (!this.undecided) this.duck(false);
+    this.duck(false);
   }
 
   over(undecided?: Interruption): void {

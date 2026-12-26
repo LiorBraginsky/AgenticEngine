@@ -3,48 +3,22 @@ import { interruptionBy } from "./interruption.js";
 import { TURN } from "./turn-timing.js";
 import type { SpokenTurn } from "./spoken-turn.js";
 import { Aside } from "./aside.js";
-import type { KnownVoice, Whose } from "./known-voice.js";
+import type { Whose } from "./known-voice.js";
 import { voiceOfPhrase, voiceOfPiece, type PhraseVoice } from "./phrase-voice.js";
+import type { TakerState, TurnTakerEvents, TurnTakerOptions, TurnWorker } from "./taker-options.js";
 import { WhoseTurn, type GoesOn } from "./whose-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
 import { AudioLog, joinedAfterGap } from "./audio-log.js";
 import { RecentVoice } from "./recent-voice.js";
 import { ContinuationWindow } from "./continuation.js";
-import { Aloud, type Accepts, type ShortWordsEvents } from "./short-words.js";
+import { Aloud, type Accepts } from "./short-words.js";
 import { LiveWords } from "./live-words.js";
-import { VoiceWorkerError, type VoiceWorker } from "./worker-host.js";
+import { VoiceWorkerError } from "./worker-host.js";
 
 export const VAD_FRAME = 512;
 
-export type TakerState = "listening" | "hearing" | "thinking" | "speaking";
-
-export interface TurnTakerEvents extends Partial<ShortWordsEvents> {
-  onState(state: TakerState): void;
-  onUserTurn(turn: SpokenTurn, voice: PhraseVoice): void;
-  onOtherVoice?(turn: SpokenTurn, voice: PhraseVoice): void;
-  onSkipped?(turn: SpokenTurn): void;
-  onRetract(turnId: string): void;
-  onTurnKept?(turnId: string): void;
-  onBargeIn(): void;
-  onError(code: string, message: string): void;
-  onTurnError?(code: string, message: string): void;
-  onPartial?(text: string, draft: number): void;
-}
-
-export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt" | "sendsAudioAway"> & Partial<Pick<VoiceWorker, "voices">>;
-
-export interface TurnTakerOptions {
-  worker: TurnWorker;
-  events: TurnTakerEvents;
-  now?: () => number;
-  bargeIn?: boolean;
-  newId?: () => string;
-  prior?: () => string;
-  langOf?: (text: string) => SpokenLang;
-  interim?: boolean;
-  known?: Pick<KnownVoice, "state" | "whose">;
-}
+export type { TakerState, TurnWorker } from "./taker-options.js";
 
 type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined; voice: PhraseVoice };
 

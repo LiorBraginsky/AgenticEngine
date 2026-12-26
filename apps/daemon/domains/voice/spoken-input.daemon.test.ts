@@ -14,6 +14,7 @@ const ENV_KEYS = ["AGENTIC_DATA_DIR", "LLM_PROVIDER", "EMBEDDING_PROVIDER", "AGE
 
 let gate: Promise<void> = Promise.resolve();
 let streams = 0;
+let answer = "Heard you.";
 const systems: string[] = [];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
@@ -22,7 +23,7 @@ const brainModel: ModelClient = {
     streams++;
     systems.push(req.system);
     await gate;
-    yield { type: "text", delta: "Heard you." };
+    yield { type: "text", delta: answer };
     yield { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
   },
 };
@@ -185,3 +186,38 @@ test("words still on their way when the person ends the talk are known to have b
   expect(began).toBeGreaterThanOrEqual(beforeSpeech);
   expect(began).toBeLessThanOrEqual(ended);
 });
+
+test("a voice conversation is held in the language Engine last spoke in, not in one it only wrote; a typed message is not held", async () => {
+  const session = await open("/");
+  const ends = (): number => session.frames.filter((f) => (JSON.parse(f) as { type: string }).type === "session_end").length;
+  const type = async (id: string): Promise<void> => {
+    const before = ends();
+    session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "typed words", client_session_id: id }));
+    await until(() => (ends() > before ? true : undefined), "typed turn");
+  };
+  const speak = async (id: string): Promise<void> => {
+    const before = ends();
+    const voice = await open("/voice");
+    const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);
+    voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await until(() => messages().find((m) => m.type === "voice_state" && m.state === "listening"), "listening");
+    for (let i = 0; i < 10; i++) voice.ws.send(new Int16Array(1600).fill(5000));
+    for (let i = 0; i < 5; i++) voice.ws.send(new Int16Array(1600).fill(0));
+    const turn = await until(() => messages().find((m): m is Extract<ServerMessage, { type: "user_turn" }> => m.type === "user_turn"), "user_turn");
+    expect(turn.lang).toBe("en");
+    session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: turn.text, client_session_id: id }));
+    voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turn.turn_id, client_session_id: id }));
+    await until(() => (ends() > before ? true : undefined), "spoken turn");
+    voice.ws.close();
+    await until(() => ([...liveVoiceHubs].every((h) => h.stats().sessions === 0) ? true : undefined), "voice session closed");
+  };
+  answer = "Привіт! Я вже переглянув твої листи, нічого термінового немає.";
+  await speak("spoken-1");
+  answer = "I have read your mail, nothing urgent there.";
+  for (let i = 0; i < 3; i++) await type(`typed-${i}`);
+  systems.length = 0;
+  await speak("held");
+  await type("typed-last");
+  expect(systems.map((s) => s.includes("This spoken conversation is in Ukrainian."))).toEqual([true, false]);
+  session.ws.close();
+}, 20_000);

@@ -87,7 +87,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
     ...(thinking ? { providerOptions: { anthropic: { thinking } } } : {}),
-    systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+    cacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     search: SEARCH,
     onKeyRefused: () => forgetResolved("ANTHROPIC_API_KEY", opts.resolverOpts),

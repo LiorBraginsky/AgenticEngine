@@ -38,6 +38,7 @@ export class OtherVoices {
   private said = { turnId: "", text: "" };
   private lastSkipped: SpokenTurn | undefined;
   private pressed: Pressed[] = [];
+  private wrongSample = false;
   private standsBy: SpokenTurn | undefined;
 
   constructor(private readonly deps: OtherVoicesDeps) {}
@@ -80,6 +81,10 @@ export class OtherVoices {
       else this.pressed.unshift(next);
       return;
     }
+    if (engineIsFree && this.wrongSample) {
+      this.wrongSample = false;
+      this.known.forget();
+    }
     const accepted = this.standsBy;
     if (!engineIsFree || !accepted) return;
     this.standsBy = undefined;
@@ -102,9 +107,9 @@ export class OtherVoices {
     const pressedAt = this.deps.now();
     const taker = this.deps.taker();
     const speech = taker?.whoSpeaks();
-    const somebodyElse = speech && this.known.whose(await speech.voice.heard) !== "own";
+    const somebodyElse = speech && this.known.whose(await speech.voice.heard) === "other";
     if (!taker || taker !== this.deps.taker()) return;
-    this.known.forget();
+    this.wrongSample = true;
     this.pressed.push({ turn, aheadOf: somebodyElse ? speech.startedAt : pressedAt });
     this.goOn(false);
   }

@@ -97,3 +97,12 @@ test("everything the Mac shows about the app calls it Engine: windows, the micro
   expect(shown).toEqual(expect.arrayContaining(["src-tauri/tauri.conf.json", "src-tauri/Info.plist", "src-tauri/src/lib.rs", "settings.html"]));
   expect(shown.filter((path) => /agentic ?engine/i.test(read(path)))).toEqual([]);
 });
+
+test("the menu bar opens Engine with its first item, the same way as the shortcut", () => {
+  const rust = readFileSync(join(import.meta.dir, "../../src-tauri/src/lib.rs"), "utf8");
+  const first = /Menu::with_items\(app, &\[&(\w+),/.exec(rust)?.[1];
+  expect(rust).toContain(`let ${first} = MenuItem::with_id(app, "open_engine", "Open Engine", true`);
+  expect(rust).toContain('"open_engine" => show_palette(app),');
+  expect(rust.match(/show_palette\(app\)/g)).toHaveLength(2);
+  expect(rust.match(/"panel-shown"/g)).toHaveLength(1);
+});

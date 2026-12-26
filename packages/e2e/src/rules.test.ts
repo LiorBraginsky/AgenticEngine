@@ -171,6 +171,7 @@ test("the answer fails after a rule was saved: the window goes when both the err
   await ask(WORDS);
   const card = widget.locator(".rule-note");
   await card.waitFor();
+  await card.getByRole("button", { name: "Undo" }).focus();
   const status = widget.locator(".status-card");
   await status.waitFor();
   await status.waitFor({ state: "detached" });

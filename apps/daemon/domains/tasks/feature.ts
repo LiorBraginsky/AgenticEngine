@@ -1,14 +1,14 @@
 import type { TaskMode } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
-import type { TaskConnectors } from "../connectors/index.js";
-import type { ModelClient, ToolSupport } from "../models/index.js";
+import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
+import { LOCAL_BUDGET_CHARS, type ModelClient, type ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import { type EngineToolPort, renderRules } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
 import { BypassDoor } from "./bypass-door.js";
 import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
-import { connectorTools, fittingTools, type ConnectorsPort } from "./connector-tools.js";
+import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
@@ -22,7 +22,6 @@ import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
 import { type EngineSaysPort, TaskNews } from "./news.js";
 import { answerPlan, planState } from "./plan-consent.js";
-import { LOCAL_BUDGET_CHARS } from "./prompt.js";
 import { TaskRunner } from "./runner.js";
 import { type EndedTask, TaskStore, type Task } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -67,8 +66,6 @@ export interface Tasks {
   start: () => void;
   stop: () => Promise<void>;
 }
-
-const CONNECTOR_SHARE = 4;
 
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 

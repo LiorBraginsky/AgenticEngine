@@ -134,8 +134,31 @@ describe("while Engine speaks", () => {
     expect(types(t, "barge_in")).toEqual([]);
     expect(asked).toBe(4);
     await t.mic(0, 0.4);
-    expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "duck off", "barge_in", "user_turn"]);
+    expect(types(t, "duck", "barge_in", "user_turn")).toEqual(["duck on", "barge_in", "duck off", "user_turn"]);
   });
+
+  for (const [who, print, after] of [["the user", [1, 0], ["duck on", "barge_in", "duck off"]], ["another voice", [0, 1], ["duck on", "duck off"]]] as const) {
+    test(`a phrase of ${who} ends before its voice is told: the volume stays low until then, also when a knock is heard meanwhile`, async () => {
+      const t = await knowsMe(await room());
+      await speaks(t);
+      const came = Promise.withResolvers<Float32Array[]>();
+      const words = Promise.withResolvers<{ text: string; lang: string }>();
+      t.worker.prints = () => came.promise;
+      t.worker.sendsAudioAway = true;
+      t.worker.hear = () => words.promise;
+      t.session.turnTaker!.settled = () => t.session.turnTaker!.vadSettled();
+      await t.mic(ME, 1.5);
+      await t.mic(0, 1);
+      expect(t.session.turnTaker!.state).toBe("speaking");
+      expect(types(t, "duck", "barge_in")).toEqual(["duck on"]);
+      await t.mic(ME, 0.1);
+      await t.mic(0, 0.5);
+      expect(types(t, "duck", "barge_in")).toEqual(["duck on"]);
+      came.resolve([new Float32Array(print)]);
+      await t.flush();
+      expect(types(t, "duck", "barge_in")).toEqual([...after]);
+    });
+  }
 
   test("the voice of a phrase that is already over does not count for the next one", async () => {
     const t = await knowsMe(await room());

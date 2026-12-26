@@ -65,20 +65,33 @@ test("a rule said in the palette: the card under the answer shows the words, Und
   await card.waitFor({ state: "detached" });
 }, T);
 
-test("a rule out of pasted text of several lines waits for the button, though the field shows it as one line", async () => {
-  const { e, main } = await start({ rule: "Prices in comparisons.", quote: WORDS });
-  await openPalette(main);
-  const input = main.locator("#query-input");
-  await input.focus();
-  await paste(main, `Hi,\n${WORDS}\nBye`);
-  await input.pressSequentially(" ok?");
-  expect(await input.inputValue()).toContain(WORDS);
-  await input.press("Enter");
-  const card = main.locator(".rule-note");
-  await card.waitFor();
-  expect(await card.locator(".rule-note-head").innerText()).toBe("Save this rule?");
-  expect(e.readData("rules.md")).toBeUndefined();
-}, T);
+const PASTED = `Hi,\n${WORDS}\nBye`;
+const EDITS: readonly [string, (page: Page) => Promise<void>, string][] = [
+  ["as it is", async () => {}, PASTED],
+  ["after an edit where the lines meet", async (p) => {
+    await p.keyboard.press("Home");
+    for (let i = 0; i < 3; i++) await p.keyboard.press("ArrowRight");
+    await p.keyboard.type("!");
+  }, `Hi,!\n${WORDS}\nBye`],
+  ["cut and pasted back", async (p) => { for (const key of ["A", "X", "V"]) await p.keyboard.press(`ControlOrMeta+${key}`); }, PASTED],
+  ["deleted and brought back by undo", async (p) => { for (const key of ["ControlOrMeta+A", "Delete", "ControlOrMeta+Z"]) await p.keyboard.press(key); }, PASTED],
+];
+for (const [how, edit, sent] of EDITS) {
+  test(`a rule out of pasted text of several lines waits for the button: ${how}`, async () => {
+    const { e, main } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+    await openPalette(main);
+    const input = main.locator("#query-input");
+    await input.focus();
+    await paste(main, PASTED);
+    await edit(main);
+    await input.press("Enter");
+    const card = main.locator(".rule-note");
+    await card.waitFor();
+    expect(await card.locator(".rule-note-head").innerText()).toBe("Save this rule?");
+    expect(model!.requests.some((r) => lastUserText(r)?.endsWith(sent))).toBe(true);
+    expect(e.readData("rules.md")).toBeUndefined();
+  }, T);
+}
 
 test("with the palette closed the card stands under the answer; closing the answer leaves Undo, and the window goes with the last of them", async () => {
   const { e, widget, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });

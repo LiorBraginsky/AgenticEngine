@@ -1,17 +1,25 @@
 import { expect, test } from "bun:test";
-import { putLinesBack } from "./pasted-lines.js";
+import { keepPastedLines, withLineBreaks } from "./pasted-lines.js";
 
-test("the line breaks a one-line field dropped come back where they were", () => {
-  expect(putLinesBack("Hi, always be short Bye", "Hi,\nalways be short\r\n\r\nBye")).toBe("Hi,\nalways be short\n\nBye");
-  expect(putLinesBack("Hi,always be shortBye", "Hi,\nalways be short\nBye\n")).toBe("Hi,\nalways be short\nBye");
+function pasteInto(text: string): { taken: boolean; inserted: string[] } {
+  const input = document.createElement("input");
+  const inserted: string[] = [];
+  const real = document.execCommand;
+  document.execCommand = (_name, _ui, value) => inserted.push(value ?? "") > 0;
+  keepPastedLines(input);
+  const e = Object.assign(new window.Event("paste", { cancelable: true }), { clipboardData: { getData: () => text } });
+  input.dispatchEvent(e);
+  document.execCommand = real;
+  return { taken: e.defaultPrevented, inserted };
+}
+
+test("a paste of several lines keeps its breaks in the field, and they are sent as line breaks", () => {
+  const { taken, inserted } = pasteInto("Hi,\nalways be short\r\n\r\nBye\n");
+  expect(taken).toBe(true);
+  expect(inserted.map(withLineBreaks)).toEqual(["Hi,\nalways be short\n\nBye"]);
+  expect(inserted[0]).not.toMatch(/[\n\r]/);
 });
 
-test("words typed before, after and inside the pasted text stay, and so do the breaks between untouched lines", () => {
-  expect(putLinesBack("Look: Hi, always be very short Bye now", "Hi,\nalways be short\nBye")).toBe("Look: Hi,\nalways be very short\nBye now");
-  expect(putLinesBack("Dear all, always be short Bye", "Hi,\nalways be short\nBye")).toBe("Dear all, always be short\nBye");
-});
-
-test("a text that is not the pasted one, and a paste of one line, change nothing", () => {
-  expect(putLinesBack("What is the weather?", "Hi,\nalways be short")).toBe("What is the weather?");
-  expect(putLinesBack("always be short", "always be short\n")).toBe("always be short");
+test("a paste of one line is left to the browser", () => {
+  expect(pasteInto("always be short\n")).toEqual({ taken: false, inserted: [] });
 });

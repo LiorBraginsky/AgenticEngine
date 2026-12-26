@@ -118,6 +118,11 @@ test("a server Engine offers is called by its name, another by the person's own"
   expect(sourceName(row({ endpoint: "router" }))).toBe("router");
 });
 
+test("a service with no server of its own is called what the catalogue calls it, once the catalogue is here", () => {
+  const catalog = { ...sampleView().catalog, providers: [{ vendor: "xai", label: "xAI (Grok)", name: "Grok", connection: "api-key" as const, suggestedModels: [] }] };
+  expect([sourceName(row({ provider: "xai" }), catalog), sourceName(row({ provider: "xai" })), sourceName(row(), catalog)]).toStrictEqual(["Grok", "xai", "Anthropic"]);
+});
+
 describe("the period", () => {
   test("starts at midnight here, today included", () => {
     expect(periodStart("today", NOW)).toBe(new Date(2026, 11, 24).getTime());

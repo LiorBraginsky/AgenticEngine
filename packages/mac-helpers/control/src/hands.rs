@@ -13,9 +13,10 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Answered, Call, Direction, Failed, Target};
+use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::input;
+use crate::second_look::{clickable_between, look_at, looks_final, page_of};
 use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, listing, may_send, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Match, Name, MANY_LINES};
 
 const KEEP: usize = 4;
@@ -73,6 +74,15 @@ pub struct Hands {
     last: u64,
     written: RefCell<Drafts<Element>>,
     on: RefCell<Option<String>>,
+    look: RefCell<Option<Look>>,
+    looked: RefCell<Option<(Element, Look)>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Press {
+    Asked,
+    Checked,
+    Allowed,
 }
 
 impl Field for Element {
@@ -187,12 +197,11 @@ fn reachable(held: &Held, rect: &Rect) -> Result<(), Failed> {
 
 fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
     reachable(held, rect)?;
+    if clickable_between(held.element, rect) {
+        return failed("another_part", "Nothing was pressed. Another button or link lies in the middle of this element: take that one by its own id.");
+    }
     input::click(rect);
     Ok(())
-}
-
-fn page_of(element: &Element) -> Option<Element> {
-    element.parents().filter(|e| e.text("AXRole").as_deref() == Some("AXWebArea")).last()
 }
 
 fn text_at_cursor_in_page(pid: i32) -> bool {
@@ -205,13 +214,14 @@ fn text_at_cursor_in_page(pid: i32) -> bool {
 impl Hands {
     pub fn new() -> Self {
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default() }
     }
 
     pub fn act(&mut self, call: Call) -> Answered {
         self.on.take();
+        self.look.take();
         let result = self.done(call);
-        Answered { result, on: self.on.take() }
+        Answered { result, on: self.on.take(), look: self.look.take() }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {
@@ -219,7 +229,7 @@ impl Hands {
             return failed("no_permission", NOT_ALLOWED);
         }
         let held_in = match &call {
-            Call::Press(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
+            Call::Press(Target { element, .. }) | Call::PressChecked(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
                 element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
             }
             _ => None,
@@ -230,8 +240,9 @@ impl Hands {
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
-            Call::Press(target) => self.press(&target, false),
-            Call::PressFinal(target) => self.press(&target, true),
+            Call::Press(target) => self.press(&target, Press::Asked),
+            Call::PressChecked(target) => self.press(&target, Press::Checked),
+            Call::PressFinal(target) => self.press(&target, Press::Allowed),
             Call::PressEnter(target) => self.press_enter(&target, None),
             Call::PressEnterFinal { app, name, element, text } => self.press_enter(&Target { app, name, element }, Some(&text)),
             Call::TypeText { app, name, element, text, replace } => self.type_text(&Target { app, name, element }, &text, replace),
@@ -446,14 +457,23 @@ impl Hands {
         may_send(&element.kind(), &above, &around)
     }
 
-    fn press(&self, target: &Target, allowed: bool) -> Done {
+    fn press(&self, target: &Target, how: Press) -> Done {
         let held = self.held(target)?;
         self.touches(&held);
-        if !allowed && self.sends(&held) {
+        if how != Press::Allowed && self.sends(&held) {
             return failed("may_send", "Nothing was pressed. Text is waiting in a field, or the app is asking something, so this press may send or confirm it: use press_final, it asks the user.");
         }
         let rect = self.rect(&held)?;
-        if allowed {
+        if how != Press::Allowed && looks_final(held.element) {
+            let look = look_at(held.element, &target.app, &self.ignored);
+            let same = how == Press::Checked && self.looked.take().is_some_and(|(element, seen)| element.is(held.element) && look.as_ref() == Some(&seen));
+            if !same {
+                self.looked.replace(look.clone().filter(|_| how == Press::Asked).map(|look| (held.element.clone(), look)));
+                self.look.replace(look.filter(|_| how == Press::Asked));
+                return failed("second_look", "Nothing was pressed. This press may do something that cannot be taken back: use press_final, it asks the user.");
+            }
+        }
+        if how == Press::Allowed {
             self.written.borrow_mut().allowed_in(held.sight.window());
         }
         let pressed = if held.node.role == "paragraph" || !held.element.can("AXPress") { Performed::Unsupported } else { held.element.perform("AXPress") };

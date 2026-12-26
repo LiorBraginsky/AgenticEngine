@@ -1,0 +1,26 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "Nothing was pressed."
+    }
+  ],
+  "isError": true,
+  "_meta": {
+    "engine": {
+      "code": "second_look",
+      "on": "AXButton in page",
+      "look": {
+        "app": "Safari",
+        "window": "Shop",
+        "page": "https://shop.example/basket",
+        "role": "AXButton",
+        "name": "Buy now",
+        "around": [
+          "Total: 40 EUR"
+        ]
+      },
+      "then": "press_checked"
+    }
+  }
+}

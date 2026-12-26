@@ -76,7 +76,8 @@ beforeEach(() => {
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
-      return problem === "connection" ? undefined : client(problem !== "model");
+      const made = client(problem !== "model");
+      return problem === "connection" ? undefined : ref?.startsWith("local:") ? { ...made, ref: { ...made.ref, local: true } } : made;
     },
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
@@ -673,8 +674,8 @@ test("when the month's limit holds tasks, a finished one is told of without aski
 
 test.each([
   ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready. Bear is cheaper."],
-  ["the same service", "fake:older", 1, "Bear came out cheaper."],
-])("what a task by %s found goes to an AI outside only if that AI had it already", async (_what, ref, calls, words) => {
+  ["another service outside", "other:m@service", 1, "Bear came out cheaper."],
+])("what a task by %s found goes to an AI outside for words only if it was outside before", async (_what, ref, calls, words) => {
   answer = () => "Bear came out cheaper.";
   endBefore(ref);
   tasks.start();

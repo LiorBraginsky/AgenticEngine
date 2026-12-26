@@ -21,6 +21,8 @@
   --ds-btn-plain-pad: 14px;
   --ds-field-pad:     10px;
   --ds-btn-hover:     var(--ds-sel);
+  --ds-chip-h:        28px;
+  --ds-chip-pad:      12px;
   --ds-press-min:     var(--ds-row-min);
   --ds-press-pad:     9px 0;
   --ds-press-gap:     14px;

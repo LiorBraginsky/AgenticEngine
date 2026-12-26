@@ -16,6 +16,8 @@
   --ds-ctl-h-link:    18px;
   --ds-ctl-h-icon:    28px;
 
+  --ds-chip-h:        24px;
+  --ds-chip-pad:      10px;
   --ds-press-min:     46px;
   --ds-press-pad:     6px 12px;
   --ds-press-gap:     10px;

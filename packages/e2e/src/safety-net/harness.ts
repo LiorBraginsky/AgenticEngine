@@ -21,6 +21,7 @@ import { parseEnvelope } from "../../../protocol/src/index.js";
 import { parseServerMessage, type ServerMessage } from "../../../voice-wire/src/index.js";
 import { daemonEnv } from "../../../../test-setup/daemon-env.js";
 import type { SeedItem } from "./keychain-seed.js";
+import { freePort } from "../free-port.js";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 const DAEMON_ENTRY = join(REPO_ROOT, "apps/daemon/src/index.ts");
@@ -277,14 +278,6 @@ async function killAndWait(proc: Bun.Subprocess): Promise<void> {
     proc.kill("SIGKILL");
     await proc.exited;
   }
-}
-
-async function freePort(): Promise<number> {
-  const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const p = s.port;
-  await s.stop(true);
-  if (p === undefined) throw new Error("no free port");
-  return p;
 }
 
 async function drain(stream: ReadableStream<Uint8Array>, onText: (s: string) => void): Promise<void> {

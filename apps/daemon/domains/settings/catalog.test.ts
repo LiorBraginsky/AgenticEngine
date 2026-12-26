@@ -3,9 +3,15 @@ import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPP
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
 import { localServerLabel, PROVIDERS } from "./catalog.js";
 
-test("every selectable catalogue vendor is one the model layer can build, and vice versa", () => {
-  const selectable = [...new Set(PROVIDERS.filter((p) => !p.comingSoon).map((p) => p.vendor))].sort();
-  expect(selectable).toEqual([...SUPPORTED_PROVIDERS].sort());
+test("a choice that has no sign-in button yet is marked as coming soon", () => {
+  const signIn = PROVIDERS.filter((p) => p.connection === "sign-in").map((p) => [p.vendor, p.comingSoon]);
+  expect(signIn).toEqual([["chatgpt", true]]);
+  expect(PROVIDERS.filter((p) => p.comingSoon).map((p) => p.vendor)).toEqual(["chatgpt"]);
+});
+
+test("every catalogue vendor is one the model layer can build, and vice versa", () => {
+  const vendors = [...new Set(PROVIDERS.map((p) => p.vendor))].sort();
+  expect(vendors).toEqual([...SUPPORTED_PROVIDERS].sort());
 });
 
 test("every key provider has its own key name, and the key route's provider argument resolves to a Keychain account", () => {

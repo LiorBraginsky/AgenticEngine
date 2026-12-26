@@ -28,7 +28,7 @@ import {
 } from "../memory/index.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
-import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
+import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
 import {
   CONNECTOR_CALLS_MAX_PER_TURN,
   ConnectorTurn,
@@ -442,6 +442,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             }
             if (toCorrect) {
               replyText = MEMORY_CORRECTION_TEXT;
+              break;
+            }
+            if (res.detail === CHOOSE_MODEL_AGAIN) {
+              replyText = CHOOSE_MODEL_AGAIN;
               break;
             }
             tapText?.({ type: "done" });

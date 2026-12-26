@@ -132,16 +132,19 @@ test("a task that is not there is not found", async () => {
   expect([res.status, TaskRefusal.parse(await res.json())]).toStrictEqual([404, { error: "not_found" }]);
 });
 
-test("the sources are the addresses the searches found, each once, and none from the words of a model or a page", async () => {
+test("the sources are the pages the task opened, each once, and none that a search, a page or a model only named", async () => {
   const id = create("t");
   const found = (name: string, text: string, urls: string[]) => ({ ...tool(name, {}), output: JSON.stringify({ text, urls }) });
   expect((await view(id)).sources).toStrictEqual([]);
-  store.addStep(id, found("web_search", "see https://prose.example/", ["https://b.example/2", "javascript:alert(1)", "http://a.example/1#top"]), 2);
+  store.addStep(id, found("web_search", "see https://prose.example/", ["https://never.example/", "https://b.example/2"]), 2);
   store.addStep(id, { kind: "model", status: "done", output: "https://model.example/" }, 3);
-  store.addStep(id, found("read_page", "page", ["https://page.example/"]), 4);
-  store.addStep(id, found("web_search", "again", ["https://a.example/1", "https://c.example/3"]), 5);
-  expect((await view(id)).sources).toStrictEqual(["https://b.example/2", "https://a.example/1", "https://c.example/3"]);
-  store.addStep(id, found("web_search", "many", Array.from({ length: SOURCES_MAX }, (_, i) => `https://many.example/${i}`)), 6);
+  store.addStep(id, found("read_page", "page", ["https://b.example/2", "https://linked.example/"]), 4);
+  store.addStep(id, found("read_page", "page", ["http://a.example/1#top"]), 5);
+  store.addStep(id, found("read_page", "again", ["https://b.example/2"]), 6);
+  store.addStep(id, found("read_page", "odd", ["javascript:alert(1)"]), 7);
+  store.addStep(id, { ...tool("read_page", {}), output: JSON.stringify({ text: "This page could not be opened." }) }, 8);
+  expect((await view(id)).sources).toStrictEqual(["https://b.example/2", "https://a.example/1"]);
+  for (let i = 0; i < SOURCES_MAX; i++) store.addStep(id, found("read_page", "many", [`https://many.example/${i}`]), 9 + i);
   expect((await view(id)).sources).toHaveLength(SOURCES_MAX);
 });
 

@@ -54,8 +54,9 @@ export async function resolveSpokenApproval(
   text: string,
   understand: Understand,
   deadlineMs: number = CONNECTOR_TURN_BUDGET_MS,
+  spokenFrom?: number,
 ): Promise<AnsweredApproval | OpenApproval | undefined> {
-  const shown = threadId === undefined ? undefined : gate.pending.openToWords(threadId);
+  const shown = threadId === undefined ? undefined : gate.pending.openToWords(threadId, spokenFrom);
   if (!shown) return undefined;
   const what = whatOf(shown);
   const { ended } = gate.work;
@@ -103,9 +104,10 @@ export async function answerNow(
   words: { said: string } | "card" | "none",
   understand: Understand,
   deadlineMs: number,
+  spokenFrom?: number,
 ): Promise<AnsweredApproval | OpenApproval | undefined> {
   if (words === "card") return gate.takeAnswered(threadId);
-  if (words !== "none") return resolveSpokenApproval(gate, threadId, words.said, understand, deadlineMs);
-  const answer = await resolveSpokenApproval(gate, threadId, "", understand, deadlineMs);
+  if (words !== "none") return resolveSpokenApproval(gate, threadId, words.said, understand, deadlineMs, spokenFrom);
+  const answer = await resolveSpokenApproval(gate, threadId, "", understand, deadlineMs, spokenFrom);
   return answer?.kind === "open" ? undefined : answer;
 }

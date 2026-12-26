@@ -43,7 +43,7 @@ test("switching in the palette: the next answer comes from the other model, whic
   await e.open("widget", "widget.html");
   const main = await e.open("main", "index.html");
   const input = main.locator("#query-input");
-  const chip = main.getByRole("button", { name: /Switch model/ });
+  const chip = main.getByRole("combobox", { name: /^Model:/ });
   await main.evaluate("window.dispatchEvent(new Event('focus'))");
   await input.fill("my cat is called Pixel");
   await input.press("Enter");
@@ -52,7 +52,7 @@ test("switching in the palette: the next answer comes from the other model, whic
 
   await chip.click();
   await e.shot(main, "palette-switch-model");
-  await main.getByRole("menuitemradio", { name: /Model Two/ }).click();
+  await main.getByRole("option", { name: /Model Two/ }).click();
   await waitFor("the chip to name the new model", async () => (await chip.textContent()) === "Model Two" || undefined);
   expect(saved(e).models.brain).toBe("openai-compat:two@second");
 
@@ -74,4 +74,36 @@ test("switching in the palette: the next answer comes from the other model, whic
   await waitFor("Model Two gone from the list", () => saved(e).myModels?.length === 1 || undefined);
   await main.evaluate("window.dispatchEvent(new Event('focus'))");
   await waitFor("the palette to follow", async () => (await chip.textContent()) === "Model One" || undefined);
+}, T);
+
+test("in the palette's footer, which drags the window, a press in either menu belongs to the menu", async () => {
+  const e = (engine = await Engine.start({
+    llmProvider: null,
+    settings: {
+      version: 1,
+      agent: "llm",
+      models: { brain: "openai-compat:one@first", fast: null, memory: null },
+      endpoints: { first: { baseUrl: "http://127.0.0.1:9/v1", profile: "generic" } },
+      myModels: [{ ref: "openai-compat:one@first", name: "Model One" }, { ref: "openai-compat:two@first", name: "Model Two" }],
+    },
+  }));
+  const main = await e.open("main", "index.html");
+  await main.evaluate("window.dispatchEvent(new Event('focus'))");
+  await main.route((u) => u.pathname === "/settings", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500, body: "" }) : route.fallback()));
+  const chip = main.getByRole("combobox", { name: /^Model:/ });
+  const focused = (): Promise<unknown> => main.evaluate("document.activeElement.id || document.activeElement.name");
+  await chip.click();
+  await main.getByText("The conversation goes on").click();
+  expect([await chip.getAttribute("aria-expanded"), await focused()]).toEqual(["true", "model"]);
+  await main.getByRole("option", { name: /Model Two/ }).click();
+  await main.getByRole("alert").filter({ hasText: "unreachable" }).waitFor();
+  expect([await chip.getAttribute("aria-expanded"), await chip.textContent(), await focused()]).toEqual(["true", "Model One", "model"]);
+  await main.locator(".pl-actions-btn").click();
+  expect(await chip.getAttribute("aria-expanded")).toBe("false");
+  const from = (await main.getByRole("option", { name: "Open Settings" }).boundingBox())!;
+  await main.mouse.move(from.x + 40, from.y + 8);
+  await main.mouse.down();
+  await main.mouse.move(from.x + 60, from.y + 14, { steps: 4 });
+  await main.mouse.up();
+  await waitFor("Settings opened", () => e.callsOf("open_window").some((c) => c.args["label"] === "settings") || undefined);
 }, T);

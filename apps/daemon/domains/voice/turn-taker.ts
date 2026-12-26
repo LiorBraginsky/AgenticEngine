@@ -6,7 +6,7 @@ import { Aside } from "./aside.js";
 import type { Whose } from "./known-voice.js";
 import { SpeechPrints, voiceOfPhrase, WINDOW_SAMPLES, type PhraseVoice } from "./phrase-voice.js";
 import type { TakerState, TurnTakerEvents, TurnTakerOptions, TurnWorker } from "./taker-options.js";
-import { silenceThatEnds } from "./phrase-end.js";
+import { whenItMayEnd } from "./phrase-end.js";
 import { WhoseTurn, type Before, type GoesOn } from "./whose-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
@@ -328,15 +328,12 @@ export class TurnTaker {
     const gen = this.gen;
     if (stt) this.live.wholePhrase(end, stt, this.mayGoOnFrom?.parts ?? this.parts);
     this.underWay.track(
-      silenceThatEnds(this.worker.turn(audio), stt).then(
-        (silence) => {
-          if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-          this.endSilence = silence;
-          if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
-          this.emitState();
-        },
-        () => undefined,
-      ),
+      whenItMayEnd(this.worker.turn(audio), stt, (silence) => {
+        if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
+        this.endSilence = silence;
+        if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
+        this.emitState();
+      }),
     );
   }
 

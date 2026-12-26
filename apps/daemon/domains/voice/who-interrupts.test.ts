@@ -394,3 +394,9 @@ describe("the user goes on after a pause", () => {
     expect(await after(await knowsMe(await room({ card })))).toEqual(plain);
   });
 });
+
+test("without a sample the last words are not shown once more right before the turn that carries them", async () => {
+  const t = await room({}, false, (w) => (w.prints = () => Promise.resolve([])));
+  await t.says(ME);
+  expect(types(t, "user_partial", "user_turn")).toEqual(["user_turn"]);
+});

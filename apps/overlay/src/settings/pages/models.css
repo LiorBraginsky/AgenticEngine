@@ -10,7 +10,7 @@
 .an-fix:empty { display: none; }
 .sv-row > .ml-logo { width: 20px; margin-right: -2px; }
 .sv-row > .field-text { flex-basis: 200px; }
-.sv-row .key-state.denied { color: var(--error); }
+.sv-row .key-state.denied { color: var(--ds-bad); }
 .sv-row > .sv-wide { width: 100%; }
 .disk-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: 48px; padding-top: 8px; border-top: 1px solid var(--ds-line); }
 .disk-line > p { font-size: 13px; color: var(--ds-text-2); }
@@ -59,3 +59,4 @@
 .st-shell .ml-name { font-weight: 400; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters button.ml-chip { height: 28px; padding: 0 12px; border-radius: 14px; }
+.st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }

@@ -15,8 +15,11 @@ export function defaultRef(view: SettingsView): string | null {
   return p === undefined || first === undefined ? null : `${p.vendor}:${first}`;
 }
 
+export const modelUnchosen = (view: SettingsView): boolean => view.settings.models.brain === null && view.status.running.brain.error !== null;
+
 export function talkingRef(view: SettingsView, s: EngineSettings = view.settings): string | null {
-  return s.agent === "mock" ? null : (s.models.brain ?? defaultRef(view));
+  if (s.agent === "mock") return null;
+  return s.models.brain ?? (modelUnchosen(view) ? null : defaultRef(view));
 }
 
 export function providerOf(view: SettingsView, ref: string): ProviderEntry | undefined {
@@ -65,7 +68,8 @@ export function myModels(view: SettingsView): MyModel[] {
 }
 
 export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
-  next.models = models;
+  const named = models.brain === null && modelUnchosen(before) ? defaultRef(before) : null;
+  next.models = named === null ? models : { ...models, brain: named, fast: named };
   const ref = talkingRef(before, next);
   const list = myModels(before);
   if (ref === null) return undefined;
@@ -192,7 +196,7 @@ export function switchModel(api: SettingsApiDeps, ref: string): Promise<ListChan
     if (refused !== undefined) return refused;
     const server = remoteServer(next, ref);
     if (server !== undefined && (server.tools === true) !== (entry.tools === true)) server.tools = entry.tools === true;
-    const brain = ref === defaultRef(latest) ? null : ref;
+    const brain = ref === defaultRef(latest) && !modelUnchosen(latest) ? null : ref;
     next.agent = "llm";
     next.models = { brain, fast: brain, memory: next.models.memory };
     return keep(next, list);

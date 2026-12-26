@@ -2,7 +2,7 @@ import { test, expect, afterAll } from "bun:test";
 import { tmpdir } from "node:os";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { VoiceSampleReply } from "@agentic/contracts";
+import { VOICE_LANGUAGES, VoiceSampleReply } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { SETTINGS_FILENAME } from "./store.js";
 
@@ -64,17 +64,25 @@ async function load(n: number): Promise<Load> {
 }
 
 test("an old settings file keeps each language's voice, a changed one included", async () => {
-  writeFileSync(
-    join(dataDir, SETTINGS_FILENAME),
-    JSON.stringify({ version: 1, voice: { enabled: true, tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } }),
-  );
-  server = await start();
-  const first = await load(0);
-  const { uk, en, ru, ...others } = first.tts;
-  expect({ uk, en, ru }).toEqual({ uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" });
-  expect([...new Set(Object.values(others))]).toEqual(["macos-say"]);
-  expect(first.added).toEqual(["en", "ru", "uk"]);
-  expect(first.speakers).toEqual({ "qwen3-tts-ru": "serena" });
+  const loads: Load[] = [];
+  for (const replyLanguage of ["uk", "ru", "en"]) {
+    writeFileSync(
+      join(dataDir, SETTINGS_FILENAME),
+      JSON.stringify({ version: 1, voice: { enabled: true, replyLanguage, tts: { uk: "holos-uk", en: "macos-say", ru: "qwen3-tts-ru" } } }),
+    );
+    server = await start();
+    loads.push(await load(loads.length));
+    if (loads.length < 3) await server.stop(true);
+  }
+  const [ukrainian, russian, english] = loads.map((l) => l.tts);
+  expect(ukrainian).toEqual({ uk: "holos-uk" });
+  expect(russian).toEqual({ ru: "qwen3-tts-ru" });
+  expect(Object.keys(english!)).toHaveLength(VOICE_LANGUAGES.length - 2);
+  expect([...new Set(Object.values(english!))]).toEqual(["macos-say"]);
+  for (const l of loads) {
+    expect(l.added).toEqual(["en", "ru", "uk"]);
+    expect(l.speakers).toEqual({ "qwen3-tts-ru": "serena" });
+  }
 });
 
 test("the voice chosen for a model reaches the worker, the model's own default when nothing is chosen", async () => {
@@ -83,7 +91,7 @@ test("the voice chosen for a model reaches the worker, the model's own default w
   for (const speakers of [undefined, { pokka: "en-us-m" }]) {
     writeFileSync(join(dataDir, SETTINGS_FILENAME), JSON.stringify({ version: 1, voice: { enabled: true, tts: { languages: { uk: "pokka" } }, speakers } }));
     server = await start();
-    said.push((await load(said.length + 1)).speakers);
+    said.push((await load(said.length + 3)).speakers);
     if (said.length === 1) await server.stop(true);
   }
   expect(said).toEqual([{ pokka: "uk" }, { pokka: "en-us-m" }]);

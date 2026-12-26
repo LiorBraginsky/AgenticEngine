@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, settled, waitFor } from "./harness.js";
 import { micShim } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 import { fakeOpenAIFetch } from "../../../test-setup/model-fakes/fake-openai-fetch.js";
 import { requestOfTurn } from "../../../test-setup/turn-request.js";
 
@@ -185,7 +186,7 @@ describe("onboarding: languages and their voice models", () => {
       const v = (settingsJson(e) as { voice?: { stt?: string; tts?: { languages?: Record<string, string> }; replyLanguage?: string } }).voice;
       return v?.tts?.languages?.["uk"] !== undefined ? v : undefined;
     });
-    expect(voice.tts?.languages).toMatchObject({ en: "kokoro-en", uk: "holos-uk" });
+    expect(voice.tts?.languages).toMatchObject({ en: "pokka", uk: "pokka" });
     expect(voice.replyLanguage ?? "auto").toBe("auto");
   }, T);
 });
@@ -293,7 +294,7 @@ describe("onboarding: main way (ONB-04)", () => {
     expect(asked).toEqual([]);
     await widget.locator(".ob-next").click();
     await waitFor("every needed part asked for", () => (new Set(asked).size === 4 ? true : undefined));
-    expect([...new Set(asked)].sort()).toEqual(["kokoro-en", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
+    expect([...new Set(asked)].sort()).toEqual(["pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
     await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
     expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
     expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
@@ -711,7 +712,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the voice surface (the companion) opens on the monitor in use; a drag is remembered and shown in Settings", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);
@@ -796,7 +797,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the companion: a click closes and reopens the mic; it tucks behind the screen edge with the mic closed; a click brings it back listening", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);
@@ -848,7 +849,7 @@ describe("live test 2026-12-10: windows open on the monitor in use, and cards ca
 
   test("the companion: a press on the crossed-out microphone opens the mic again; left alone, it goes and the mic stays closed", async () => {
     const e = await start({
-      initScripts: [micShim()],
+      initScripts: [micShim(), UNPAINTED_ORB],
       env: { AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_VOICE_WORKER, "--fake"]) },
     });
     twoMonitors(e);

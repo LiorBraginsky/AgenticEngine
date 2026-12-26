@@ -1,0 +1,115 @@
+specification {
+  element person { style { color amber; size sm; textSize md } }
+  element part { style { color sky; size sm; textSize md } }
+  element store { style { shape storage; color slate; size sm; textSize md } }
+  element outside { style { color muted; border dashed; size sm; textSize md } }
+}
+
+model {
+  you = person 'You'
+  engine = part 'Engine'
+  task = part 'Task'
+  voice = part 'Voice worker'
+  memory = store 'Memory'
+  steps = store 'Saved steps'
+  reminders = store 'Reminders'
+  model = outside 'Model'
+  connector = outside 'Connector'
+}
+
+views {
+  dynamic view voice {
+    title 'A spoken question'
+    variant sequence
+    you -> engine 'talk'
+    engine -> voice 'sound'
+    engine <- voice 'finished: the words'
+    engine -> memory 'what do I know?'
+    engine <- memory 'facts about you'
+    engine -> model 'words, facts, tools'
+    loop 'sentence by sentence' {
+      engine <- model 'answer'
+      engine -> voice 'say it'
+      engine <- voice 'sound'
+      you <- engine 'speech'
+    }
+    opt 'you interrupt' {
+      you -> engine 'talk'
+      engine -> voice 'stop'
+    }
+  }
+
+  dynamic view remember {
+    title 'What Engine remembers'
+    variant sequence
+    you -> engine 'a conversation'
+    engine -> memory 'save every message'
+    opt 'you let it save facts' {
+      engine -> model 'what is worth keeping?'
+      engine <- model 'a few facts'
+      engine -> engine 'check each one'
+      engine -> memory 'save the facts'
+    }
+    opt 'you delete a fact' {
+      you -> engine 'delete it'
+      engine -> memory 'erase it, leave a mark'
+    }
+  }
+
+  dynamic view action {
+    title 'An action in another service'
+    variant sequence
+    you -> engine 'add this to my notes'
+    engine -> model 'words, tools'
+    engine <- model 'call add_note'
+    engine -> engine 'may it run?'
+    you <- engine 'card: what will be sent'
+    alt {
+      when 'you allow it' {
+        you -> engine 'Allow once'
+        engine -> connector 'add_note'
+        engine <- connector 'result'
+        you <- engine 'done'
+      }
+      else 'you deny it' {
+        you -> engine 'Deny'
+        engine -> engine 'nothing is sent'
+      }
+    }
+  }
+
+  dynamic view background {
+    title 'A task in the background'
+    variant sequence
+    you -> engine 'compare three apps'
+    engine -> task 'start'
+    you <- engine 'started, keep talking'
+    loop 'until it is done' {
+      task -> model 'what next?'
+      task <- model 'save a file'
+      task -> steps 'save the step'
+      you <- task 'may I? (if needed)'
+      you -> task 'Allow once'
+      task -> task 'run it'
+      task -> steps 'save the result'
+    }
+    engine <- task 'finished'
+    you <- engine 'the result'
+  }
+
+  dynamic view reminder {
+    title 'A reminder'
+    variant sequence
+    you -> engine 'remind me at six'
+    engine -> reminders 'save it'
+    engine <- reminders 'it is six'
+    engine -> engine 'may I speak?'
+    you <- engine 'a silent card'
+    opt 'you press Say it' {
+      you -> engine 'Say it'
+      engine -> voice 'one sentence'
+      engine <- voice 'sound'
+      you <- engine 'speech'
+    }
+  }
+}

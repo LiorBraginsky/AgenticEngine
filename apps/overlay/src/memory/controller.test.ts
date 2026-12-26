@@ -672,3 +672,24 @@ test("a quiet refresh keeps focus on the same line when a new one comes above it
   expect(labels(els)).toHaveLength(4);
   expect(focusedText()).toBe("<b>No car</b>");
 });
+
+test("finishing one delete keeps the focus and the open question on another line", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  c.open("now");
+  await settle();
+  const button = (i: number): HTMLButtonElement => els.now.querySelectorAll<HTMLButtonElement>(".act-forget")[i]!;
+  button(0).click();
+  d.hold();
+  button(0).click();
+  button(2).focus();
+  button(2).click();
+  await settle();
+  d.release();
+  await settle();
+  expect(labels(els)).toStrictEqual(["<b>No car</b>", "Flat in Estrela"]);
+  expect(button(1).textContent).toBe("Delete this line?");
+  expect(document.activeElement).toBe(button(1));
+  expect(d.posts).toHaveLength(1);
+});

@@ -167,8 +167,12 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const rows = (): HTMLElement[] => [...els.now.querySelectorAll<HTMLElement>("[data-line-id]")];
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-line-id]") : null;
     const index = opts.index ?? (focused === null ? -1 : rows().indexOf(focused));
+    const labelOf = (l?: HTMLElement | null): string | null | undefined => l?.querySelector(".ds-row-label")?.textContent;
+    const asked = els.now.querySelector(".act-forget.armed:not([disabled])")?.closest<HTMLElement>("[data-line-id]");
     renderNow(els.now, r.data, (lineId, text) => background(removeLine(lineId, text), "memory/controller"), deps.locale);
-    const same = opts.index === undefined ? rows().find((l) => l.dataset.lineId === focused?.dataset.lineId) : undefined;
+    const askedAgain = rows().find((l) => l.dataset.lineId === asked?.dataset.lineId && labelOf(l) === labelOf(asked));
+    askedAgain?.querySelector("button")?.click();
+    const same = rows().find((l) => l.dataset.lineId === focused?.dataset.lineId);
     if (index >= 0 && current === "now") refocus((same ?? rows()[index] ?? rows().at(-1))?.querySelector("button"));
   }
 

@@ -35,5 +35,8 @@ export function renderNow(el: HTMLElement, reply: NowReply, onRemove: (lineId: s
     });
     return rows.length === 0 ? [] : [group({ title }, rows)];
   });
-  el.replaceChildren(intro, ...groups);
+  const list = document.createElement("div");
+  list.className = "mem-now-groups";
+  list.append(...groups);
+  el.replaceChildren(intro, list);
 }

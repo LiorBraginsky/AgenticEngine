@@ -23,7 +23,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -314,6 +314,13 @@ export function startDaemon(
   const proactiveDeps = { proactivity: speakFirst };
   opts.onProactivity?.(speakFirst);
   if (voiceHub.enabled && voiceOpts.prewarm) background(voiceHub.prewarm(), "voice");
+  const fetchVoicePrints = async (): Promise<void> => {
+    if (!voiceModels.canDownload || voiceOpts.workerCommand !== undefined) return;
+    await voiceModels.settled();
+    if (!voiceHub.enabled || voiceModels.absent([VOICE_PRINTS.id]).length === 0) return;
+    if (voiceModels.request(VOICE_PRINTS.id)) voiceHub.warmAfter(voiceModels.settled());
+  };
+  background(fetchVoicePrints(), "voice-models");
 
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
@@ -332,6 +339,7 @@ export function startDaemon(
     }
     const changed = relayerSettings(next, prev, baseEnv, env, settingsStore.modelsUnread());
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
+    if (turnedOn) background(fetchVoicePrints(), "voice-models");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
       rebuildPending = true;
       rebuildModels();

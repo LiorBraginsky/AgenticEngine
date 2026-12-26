@@ -153,7 +153,8 @@ export class TurnTaker {
   }
 
   openTurn(id: string): void {
-    const rec = this.turns.add({ ...withoutSpeech(id, this.now()), forced: false });
+    const rec = { ...withoutSpeech(id, this.now()), forced: false };
+    this.turns.set(id, rec);
     if (!this.inSpeech && !this.isBusy()) this.current = rec;
   }
 

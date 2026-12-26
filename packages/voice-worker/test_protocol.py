@@ -613,8 +613,12 @@ class PokkaTest(unittest.TestCase):
             "501 234 567": "{5} {0} {1}, {2} {3} {4}, {5} {6} {7}",
             "4111 1111 1111 1111": ", ".join(["{4} {1} {1} {1}"] + ["{1} {1} {1} {1}"] * 3),
             "1 250 000 | 1,250,000 | 1.250.000 | 12,50,000": "{1250000} | {1250000} | {1250000} | {1250000}",
-            "1 250,50 | 1,250.50 | 3.14 | 0,125": "{1250.50} | {1250.50} | {3.14} | {0.125}",
+            "1 250,50 | 1,250.50 | 3.14 | 0,125 | 1,085 | 1.085": "{1250.50} | {1250.50} | {3.14} | {0.125} | {1.085} | {1085}",
             "100 000-200 000, 5-10, 1998-2003": "{100000}, {200000}, {5}, {10}, {1998}, {2003}",
+            "150 000 000 | +1 250 000 | 2024 1.500 | 2024 150 000": "{150000000} | +{1250000} | {2024} {1500} | {2024} {150000}",
+            "-10...-5, x=-3": "{-10}...{-5}, x={-3}",
+            "\u0661\u066c\u0662\u0665\u0660 | \u0663\u066b\u0665": "{1250} | {3.5}",
+            "3.10 | 2.0": "{3}, {10} | {2}, {0}",
             "14:30, 09:05": "{14} {30}, {0} {9} {0} {5}",
             "26.12.2026 | 2026-12-26 | 26/12": "{26}, {12}, {2026} | {2026}, {12}, {26} | {26}, {12}",
             "v1.4.5, 192.168.1.1": "v {1}, {4}, {5}, {192}, {168}, {1}, {1}",
@@ -629,7 +633,9 @@ class PokkaTest(unittest.TestCase):
                 return "{" + "".join(named.get(c, c) for c in n) + "}"
 
             want = re.sub(r"\{(.*?)\}", lambda m: say(m[1]), words)
-            self.assertEqual(self.vw.numbers_aloud(text, say), want, text)
+            self.assertEqual(self.vw.numbers_aloud(text, say, ","), want, text)
+        self.assertEqual(self.vw.numbers_aloud("1,085 | 1.085", str, "."), "1085 | 1.085")
+        self.assertEqual(self.vw.numbers_aloud("A" + "1" * 400, str, ","), "A " + " ".join("1" * 400))
 
     def test_digits_that_the_model_leaves_are_said_as_words_in_every_language_that_has_them(self) -> None:
         class Rbnf:
@@ -640,6 +646,8 @@ class PokkaTest(unittest.TestCase):
                 return types.SimpleNamespace(format_number=lambda n: types.SimpleNamespace(text=f"{lang}\u00ad\u200b-five"))
 
         fakes = {
+            "babel": types.ModuleType("babel"),
+            "babel.numbers": types.SimpleNamespace(get_decimal_symbol=lambda lang: ","),
             "pokka": types.ModuleType("pokka"),
             "pokka.frontend": types.SimpleNamespace(normalize_text=lambda t, lang: t.replace("5", "five") if lang == "en" else t),
             "unicode_rbnf": types.SimpleNamespace(RbnfEngine=Rbnf),

@@ -4,6 +4,7 @@ requires-python = ">=3.12, <3.13"
 
 [manifest]
 requirements = [
+    { name = "babel", specifier = ">=2.17" },
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "holos-tts-mlx", specifier = ">=0.1" },
     { name = "ipa-uk", url = "https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz" },

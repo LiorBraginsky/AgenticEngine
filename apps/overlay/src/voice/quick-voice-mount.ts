@@ -106,7 +106,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
     else opts.voice()?.stop();
   };
   let pref = opts.pref;
-  const view = createPillView(document.body, opts.pref, endFromPill);
+  const view = createPillView(document.body, opts.pref, endFromPill, (turnId) => opts.voice()?.answerSkipped(turnId));
   const pill = view.el;
   pill.hidden = true;
   const presence = view.presence;

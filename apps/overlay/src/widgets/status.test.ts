@@ -111,3 +111,13 @@ test("parseRestartOutcome accepts the four outcomes and maps anything else to un
   expect(parseRestartOutcome("rm -rf")).toBe("unavailable");
   expect(parseRestartOutcome(undefined)).toBe("unavailable");
 });
+
+test("a status Settings can help with has a button that opens them", () => {
+  const host = makeHost();
+  let opened = 0;
+  renderStatus(host, "error", "Your AI key was refused.", undefined, () => { opened += 1; });
+  const button = host.querySelector<HTMLButtonElement>(".status-actions button")!;
+  expect(button.textContent).toBe("Open Settings");
+  button.click();
+  expect(opened).toBe(1);
+});

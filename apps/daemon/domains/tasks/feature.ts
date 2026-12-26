@@ -12,6 +12,7 @@ import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
+import { folderRemoveRoute, foldersRoute } from "./folders-route.js";
 import { Gate } from "./gate.js";
 import { allGrants } from "./grants.js";
 import { TaskLookUp } from "./look-up.js";
@@ -191,6 +192,8 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       routes: {
         "tasks.list": listRoute(view),
         "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
+        "tasks.folders": foldersRoute(store.db),
+        "tasks.folders-remove": folderRemoveRoute(store.db),
         "tasks.view": viewRoute(view),
         "tasks.answer": answerRoute({
           gate,

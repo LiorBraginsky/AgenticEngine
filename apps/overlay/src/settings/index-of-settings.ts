@@ -53,6 +53,7 @@ export const SETTINGS = [
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
   { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
+  { id: "task-folders", name: "Folders tasks may use", page: "tasks", words: "always allow permission grant files remove revoke internet commands" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
   { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },

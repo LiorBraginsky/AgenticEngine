@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import wave
 from pathlib import Path
@@ -696,17 +697,109 @@ class PokkaTest(unittest.TestCase):
         self.assertLess(short, 200)
         self.assertEqual(long, 300)
 
+    def test_a_long_text_full_of_signs_is_not_cut_before_its_last_word(self) -> None:
+        p = self.pokka({})
+        address = "Write to me at www.example.com/a/b or a.b@x.io, please."
+        list(p.stream(address, "en"))
+        self.assertGreaterEqual(p.made[0][1]["max_steps"], 133)
+
     def test_numbers_get_the_time_they_need_aloud(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(4, "1998"), 1.6)
-        self.assertGreater(seconds(24, "Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
-        self.assertLess(seconds(3, "Да."), 1.5)
+        self.assertGreater(seconds("1998"), 1.6)
+        self.assertGreater(seconds("Зустріч о 14:30, це коштує 1250 грн і 15%."), 5.8)
+        self.assertLess(seconds("Да."), 1.5)
+
+    def test_a_normal_phrase_fits_the_same_rule_in_every_language(self) -> None:
+        measured = {
+            "Зупинився, більше нічого не натискаю.": 3.17,
+            "Наприклад: молоко, хліб, яйця.": 3.1,
+            "Коли будете готові, скажіть, що додати.": 3.01,
+            "Ich habe angehalten und drücke nichts mehr.": 2.84,
+            "Saya berhenti dan tidak menekan apa pun lagi.": 3.68,
+            "Jag har stannat och trycker inte på något mer.": 3.08,
+            "Zatrzymałem się, nic więcej nie naciskam.": 3.14,
+            "فتحت الآلة الحاسبة، ماذا بعد؟": 2.92,
+            "笔记已经保存，窗口也关了。": 4.01,
+        }
+        for text, took in measured.items():
+            self.assertGreater(self.vw.spoken_seconds(text), took, text)
+
+    def test_words_that_were_added_do_not_fit(self) -> None:
+        measured = {"Да.": 1.99, "Слушаю.": 2.04, "Danke!": 3.79, "Merci !": 2.49, "谢谢！": 2.95, "감사합니다!": 3.04}
+        for text, took in measured.items():
+            self.assertLess(self.vw.spoken_seconds(text), took, text)
+
+    def test_the_log_says_by_how_much_the_tries_missed_and_not_the_text(self) -> None:
+        with self.assertRaises(self.vw.Garbled) as miss:
+            list(self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 3.0)).stream("Ja.", "de"))
+        self.assertEqual(str(miss.exception), "de, 2 tokens, limit 0.90 s, tries 3.00 3.00 3.00 3.00 3.00 3.00 s")
 
     def test_an_acronym_gets_the_time_to_be_spelled(self) -> None:
         seconds = self.vw.spoken_seconds
-        self.assertGreater(seconds(15, "ДСНС, МВС, СБУ."), 2.6)
-        self.assertGreater(seconds(15, "HTTPS, SSL, TLS."), 3.4)
-        self.assertLess(seconds(9, "Oui, d'accord."), 2.5)
+        self.assertGreater(seconds("ДСНС, МВС, СБУ."), 2.6)
+        self.assertGreater(seconds("HTTPS, SSL, TLS."), 3.4)
+        self.assertLess(seconds("Oui, d'accord."), 2.5)
+
+    def test_each_kind_of_number_is_read_by_its_shape(self) -> None:
+        shapes = {
+            "+380 67 123 45 67.": "+{3} {8} {0}, {6} {7}, {1} {2} {3}, {4} {5}, {6} {7}.",
+            "0671234567": "{0} {6} {7} {1} {2} {3} {4} {5} {6} {7}",
+            "(044) 123-45-67": "{0} {4} {4}, {1} {2} {3}, {4} {5}, {6} {7}",
+            "501 234 567": "{5} {0} {1}, {2} {3} {4}, {5} {6} {7}",
+            "4111 1111 1111 1111": ", ".join(["{4} {1} {1} {1}"] + ["{1} {1} {1} {1}"] * 3),
+            "1 250 000 | 1,250,000 | 1.250.000 | 12,50,000": "{1250000} | {1250000} | {1250000} | {1250000}",
+            "1 250,50 | 1,250.50 | 3.14 | 0,125 | 1,085 | 1.085": "{1250.50} | {1250.50} | {3.14} | {0.125} | {1.085} | {1085}",
+            "100 000-200 000, 5-10, 1998-2003": "{100000}, {200000}, {5}, {10}, {1998}, {2003}",
+            "150 000 000 | +1 250 000 | 2024 1.500 | 2024 150 000": "{150000000} | +{1250000} | {2024} {1500} | {2024} {150000}",
+            "-10...-5, x=-3, \u20135": "{-10}...{-5}, x={-3}, {-5}",
+            "-0.50, 3.1415926535": "{-0.50}, {3.141592653}",
+            "S24 256 | COVID-19 100 000 | 14:30 150": "S {24} {256} | COVID-{19} {100000} | {14} {30} {150}",
+            "Rp1.250.000 | 약1.250원 | топ-10 000": "Rp {1250000} | 약 {1250} 원 | топ-{10000}",
+            "Rs.1.250 | ...3,5 | 24/7 100": "Rs.{1250} | ...{3.5} | {24}, {7} {100}",
+            "1 250/1 500 | 1:50 000 | 1/2 100 000": "{1250}, {1500} | {1} {50000} | {1}, {2} {100000}",
+            "1) 150 000 000 | 2024 (1 250 000)": "{1}) {150000000} | {2024} ({1250000})",
+            "40000-50000 | 8 (800) 555-35-35": "{40000}, {50000} | {8}, {8} {0} {0}, {5} {5} {5}, {3} {5}, {3} {5}",
+            "+491511234000": "+{4} {9} {1} {5} {1} {1} {2} {3} {4} {0} {0} {0}",
+            "\u0661\u066c\u0662\u0665\u0660 | \u0663\u066b\u0665": "{1250} | {3.5}",
+            "3.10 | 2.0": "{3}, {10} | {2}, {0}",
+            "14:30, 09:05": "{14} {30}, {0} {9} {0} {5}",
+            "26.12.2026 | 2026-12-26 | 26/12": "{26}, {12}, {2026} | {2026}, {12}, {26} | {26}, {12}",
+            "v1.4.5, 192.168.1.1": "v {1}, {4}, {5}, {192}, {168}, {1}, {1}",
+            "-5°C, 15%, $20": "{-5}°C, {15}%, ${20}",
+            "COVID-19, 3D, 1, 2.": "COVID-{19}, {3} D, {1}, {2}.",
+            "2026 | 911 | \u0663": "{2026} | {911} | {3}",
+        }
+        for text, words in shapes.items():
+            named = dict(zip("0123456789", "abcdefghij", strict=True))
+
+            def say(n: str, named: dict[str, str] = named) -> str:
+                return "{" + "".join(named.get(c, c) for c in n) + "}"
+
+            want = re.sub(r"\{(.*?)\}", lambda m: say(m[1]), words)
+            self.assertEqual(self.vw.numbers_aloud(text, say, ","), want, text)
+        self.assertEqual(self.vw.numbers_aloud("1,085 | 1.085", str, "."), "1085 | 1.085")
+        self.assertEqual(self.vw.numbers_aloud("A" + "1" * 400, str, ","), "A " + " ".join("1" * 400))
+
+    def test_digits_that_the_model_leaves_are_said_as_words_in_every_language_that_has_them(self) -> None:
+        class Rbnf:
+            @staticmethod
+            def for_language(lang: str) -> Any:
+                if lang == "bn":
+                    raise ValueError
+                return types.SimpleNamespace(format_number=lambda n: types.SimpleNamespace(text=f"{lang}\u00ad\u200b-five"))
+
+        fakes = {
+            "babel": types.ModuleType("babel"),
+            "babel.numbers": types.SimpleNamespace(get_decimal_symbol=lambda lang: ","),
+            "pokka": types.ModuleType("pokka"),
+            "pokka.frontend": types.SimpleNamespace(normalize_text=lambda t, lang: t.replace("5", "five") if lang == "en" else t),
+            "unicode_rbnf": types.SimpleNamespace(RbnfEngine=Rbnf),
+        }
+        p = self.pokka(dict.fromkeys(self.vw.Pokka.SEEDS, 0.5))
+        with mock.patch.dict(sys.modules, fakes):
+            for lang in ("uk", "ko", "en", "bn"):
+                list(p.stream("5.", lang))
+        self.assertEqual([text for text, _ in p.made], ["uk-five.", "ko-five.", "5.", "5."])
 
     def test_a_cancel_ends_the_tries_and_nobody_else_says_the_text(self) -> None:
         vw = self.vw
@@ -773,7 +866,7 @@ class PokkaTest(unittest.TestCase):
 
             def stream(self, text: str, lang: str) -> Any:
                 if text == "Ja.":
-                    raise vw.Garbled
+                    raise vw.Garbled("de, 2 tokens")
                 yield [0.0] * 10
 
         class Say(Voice):
@@ -789,6 +882,7 @@ class PokkaTest(unittest.TestCase):
             heard = [len(b"".join(m.tts(text, "de", out))) // 2 for text in ("Ja.", "Alles ist fertig.")]
         self.assertEqual(heard, [77, 10])
         self.assertEqual(out.seen, [])
+        self.assertIn("de, 2 tokens", "".join(logs.output))
         self.assertNotIn("Ja.", "".join(logs.output))
 
     def test_a_new_voice_is_used_without_loading_the_model_again(self) -> None:

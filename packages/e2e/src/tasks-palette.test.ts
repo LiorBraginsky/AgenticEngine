@@ -391,9 +391,11 @@ test("the card about a finished task has Engine's own words, with the rare actio
   await widget.getByText(RESULT).waitFor();
   await widget.getByRole("button", { name: "Open file" }).waitFor();
   await e.shot(widget, "task-card-ready");
-  expect(await widget.getByText("Mute today").isVisible()).toBe(false);
+  expect(await widget.getByText("Don't speak today").isVisible()).toBe(false);
   await widget.getByRole("button", { name: "More" }).click();
-  await widget.getByText("Mute today").waitFor();
+  await widget.getByText("Don't speak today").waitFor();
+  const [card, last] = await Promise.all([widget.locator(".proactive-card").boundingBox(), widget.getByText("Never speak for tasks").boundingBox()]);
+  expect(last!.x + last!.width).toBeLessThanOrEqual(card!.x + card!.width);
   await e.shot(widget, "task-card-more");
   await widget.getByRole("button", { name: "Open file" }).click();
   await waitFor("the file asked for", () => state.sent.length > 0 || undefined);

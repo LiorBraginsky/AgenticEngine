@@ -1,4 +1,4 @@
-import { el } from "../dom/el.js";
+import { el } from "../dom/dom.js";
 import { icon, type IconName } from "../icon/icon.js";
 
 interface PressOptions {
@@ -26,7 +26,6 @@ interface LinkLook {
 type ButtonLook = BoxLook | PlainLook | LinkLook;
 export type ButtonKind = NonNullable<ButtonLook["kind"]>;
 export type ButtonOptions = PressOptions & ButtonLook & { icon?: IconName };
-export type IconButtonOptions = PressOptions;
 
 const TONES = { accent: "", quiet: "ds-btn-quiet", danger: "ds-btn-bad" } as const;
 
@@ -57,7 +56,7 @@ export function button(label: string, opts: ButtonOptions = {}): HTMLButtonEleme
   return press(classesOf(opts), [opts.icon ? icon(opts.icon, 13) : null, label], opts);
 }
 
-export function iconButton(name: IconName, label: string, opts: IconButtonOptions = {}): HTMLButtonElement {
+export function iconButton(name: IconName, label: string, opts: PressOptions = {}): HTMLButtonElement {
   if (label.trim() === "") throw new Error(`the ${name} icon button needs a label`);
   const b = press(["ds-btn-icon"], [icon(name, 14)], opts);
   b.setAttribute("aria-label", label);

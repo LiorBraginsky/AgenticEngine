@@ -1,4 +1,4 @@
-import { el } from "../dom/el.js";
+import { el } from "../dom/dom.js";
 
 export interface FieldOptions {
   value: string;
@@ -11,7 +11,7 @@ export interface FieldOptions {
   attrs?: Readonly<Record<string, string>>;
 }
 
-export interface RadioOptions {
+interface RadioOptions {
   name: string;
   value: string;
   onPick?: () => void;

@@ -248,3 +248,21 @@ test("stop() is idempotent and safe: no-op when nothing is scheduled, safe on a 
   expect(() => idleDrain.stop()).not.toThrow();
   store.close();
 });
+
+test("a fact corrected while its vector is being made gets the vector of the new text", async () => {
+  const { store } = fresh();
+  const id = store.insertFact(baseFact(), "dumb-tail");
+  const fixture = new FixtureEmbeddingProvider();
+  const seen: string[] = [];
+  const drain = new EmbeddingDrain(store, {
+    id: "slow", modelId: fixture.modelId, dims: fixture.dims,
+    embed: async (texts) => {
+      seen.push(...texts);
+      if (seen.length === 1) store.editFactById(id, "deploy is ship.sh", CTX);
+      return fixture.embed(texts);
+    },
+  });
+  expect((await drain.drain()).factsEmbedded).toBe(1);
+  expect(seen).toEqual(["deploy is yeet.sh", "deploy is ship.sh"]);
+  expect(store.pendingFactEmbeddings(fixture.modelId, 10)).toEqual([]);
+});

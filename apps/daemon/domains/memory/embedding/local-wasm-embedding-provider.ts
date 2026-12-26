@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-web";
-import { hostEnv } from "@agentic/kernel";
+import { background, hostEnv } from "@agentic/kernel";
 import type { EmbeddingProvider } from "./embedding-provider.js";
 import { TextTokenizer } from "./tokenizer.js";
 
@@ -24,6 +24,10 @@ export function assertPinnedSha256(file: string, bytes: Uint8Array): void {
   const got = createHash("sha256").update(bytes).digest("hex");
   if (want === undefined || got !== want) throw new Error(`download integrity check failed for ${file}`);
 }
+
+const DOWNLOAD_MAX_MS = 60 * 60_000;
+const FIRST_RETRY_MS = 60_000;
+const LAST_RETRY_MS = 60 * 60_000;
 
 let ortConfigured = false;
 function configureOrtOnce(): void {
@@ -53,15 +57,20 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   readonly modelId = MODEL_ID;
   readonly dims = DIMS;
 
+  private readonly now: () => number;
   private readonly modelDir: string;
   private readonly earlierModelDir: string;
   private session: ort.InferenceSession | null = null;
   private tokenizer: TextTokenizer | null = null;
   private ready = false;
   private loading: Promise<void> | null = null;
+  private downloading = false;
+  private retryMs = FIRST_RETRY_MS;
+  private retryAt = 0;
   private loggedUnavailable = false;
 
-  constructor(opts: { dataDir: string }) {
+  constructor(opts: { dataDir: string; now?: () => number }) {
+    this.now = opts.now ?? Date.now;
     this.modelDir = join(opts.dataDir, "models", MODEL_DIR_SLUG);
     this.earlierModelDir = join(opts.dataDir, "models", EARLIER_MODEL_DIR_SLUG);
     configureOrtOnce();
@@ -84,16 +93,27 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
       const modelPath = join(this.modelDir, FILES.model);
       const present = existsSync(tokenizerPath) && existsSync(modelPath);
       if (!present && hostEnv()["AGENTIC_EMBED_AUTODOWNLOAD"] === "1") {
-        await this.downloadModelFiles(tokenizerPath, modelPath);
+        this.downloading = true;
+        await this.downloadModelFiles(tokenizerPath, modelPath).finally(() => { this.downloading = false; });
       }
       await this.loadFromDisk(tokenizerPath, modelPath);
       this.ready = true;
-      rmSync(this.earlierModelDir, { recursive: true, force: true });
     } catch (err) {
+      this.retryAt = this.now() + this.retryMs;
+      this.retryMs = Math.min(this.retryMs * 2, LAST_RETRY_MS);
       console.error(
         `[embedding] local-wasm model unavailable (${err instanceof Error ? err.message : String(err)}); degrading to lexical-only`,
       );
       this.ready = false;
+    }
+    if (this.ready) this.removeEarlierModel();
+  }
+
+  private removeEarlierModel(): void {
+    try {
+      rmSync(this.earlierModelDir, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`[embedding] the earlier model stays on the disk: ${(err as { code?: unknown }).code ?? "unknown error"}`);
     }
   }
 
@@ -105,7 +125,7 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   private async downloadOne(file: string, destPath: string): Promise<void> {
     const url = `${HF_BASE}/${file}`;
     const partPath = `${destPath}.part`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_MAX_MS) });
     if (!res.ok) throw new Error(`download failed: ${url} (HTTP ${res.status})`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     assertPinnedSha256(file, bytes);
@@ -139,8 +159,9 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   async embed(texts: string[]): Promise<Float32Array[] | null> {
     try {
       if (!this.ready) {
-        if (this.loading) await this.loading;
-        else await this.loadFromCacheIfPresent();
+        if (this.loading && !this.downloading) await this.loading;
+        else if (!this.loading) await this.loadFromCacheIfPresent();
+        if (!this.ready && !this.loading && this.retryAt > 0 && this.now() >= this.retryAt) background(this.warmup(), "embedding");
       }
       if (!this.ready || !this.session || !this.tokenizer) {
         if (!this.loggedUnavailable) {

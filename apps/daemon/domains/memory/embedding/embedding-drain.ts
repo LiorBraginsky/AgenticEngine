@@ -71,18 +71,18 @@ export class EmbeddingDrain {
     const provider = this.provider!;
     const factsEmbedded = await this.drainLeg(
       (limit) => this.store.pendingFactEmbeddings(provider.modelId, limit).map((p) => ({ id: p.id, text: p.fact })),
-      (id, vec) => this.store.upsertFactEmbedding(id, provider.modelId, provider.dims, encodeVector(vec)),
+      (id, vec, text) => this.store.upsertFactEmbedding(id, provider.modelId, provider.dims, encodeVector(vec), text),
     );
     const messagesEmbedded = await this.drainLeg(
       (limit) => this.store.pendingMessageEmbeddings(provider.modelId, limit).map((p) => ({ id: p.id, text: p.content })),
-      (id, vec) => this.store.upsertMessageEmbedding(id, provider.modelId, provider.dims, encodeVector(vec)),
+      (id, vec, text) => this.store.upsertMessageEmbedding(id, provider.modelId, provider.dims, encodeVector(vec), text),
     );
     return { factsEmbedded, messagesEmbedded };
   }
 
   private async drainLeg(
     scan: (limit: number) => { id: string; text: string }[],
-    upsert: (id: string, vec: Float32Array) => "written" | "skipped",
+    upsert: (id: string, vec: Float32Array, text: string) => "written" | "skipped",
   ): Promise<number> {
     const provider = this.provider!;
     const skipped = new Set<string>();
@@ -93,7 +93,7 @@ export class EmbeddingDrain {
       const vectors = await provider.embed(pending.map((r) => r.text));
       if (vectors !== null) {
         pending.forEach((row, i) => {
-          if (upsert(row.id, vectors[i]!) === "written") embedded++;
+          if (upsert(row.id, vectors[i]!, row.text) === "written") embedded++;
         });
         continue;
       }
@@ -105,7 +105,7 @@ export class EmbeddingDrain {
           skipped.add(row.id);
           continue;
         }
-        if (upsert(row.id, vec) === "written") embedded++;
+        if (upsert(row.id, vec, row.text) === "written") embedded++;
         wroteAny = true;
       }
       if (!wroteAny) break;

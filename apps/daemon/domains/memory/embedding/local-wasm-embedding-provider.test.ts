@@ -135,3 +135,59 @@ test("the earlier model leaves the disk only once the new one works", async () =
     expect(existsSync(earlier)).toBe(false);
   } finally { log.mockRestore(); m.close(); }
 });
+
+test("vectors of this model are told apart from those of the earlier one", () => {
+  const p = new LocalWasmEmbeddingProvider({ dataDir: tmpdir() });
+  expect(p.modelId).toBe("hotchpotch/bekko-embedding-v1-a8m");
+});
+
+function downloading(answer: () => Promise<Response>) {
+  const dataDir = mkdtempSync(join(tmpdir(), "download-"));
+  const saved = process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+  process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = "1";
+  const download = spyOn(globalThis, "fetch").mockImplementation(answer as unknown as typeof fetch);
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  return { dataDir, download, close: () => {
+    download.mockRestore();
+    log.mockRestore();
+    if (saved === undefined) delete process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
+    else process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = saved;
+    rmSync(dataDir, { recursive: true, force: true });
+  } };
+}
+
+test("a search does not wait for the model to download", async () => {
+  let fail = (_: Error): void => {};
+  const d = downloading(() => new Promise((_, reject) => { fail = reject; }));
+  try {
+    const p = new LocalWasmEmbeddingProvider({ dataDir: d.dataDir });
+    const warm = p.warmup();
+    expect(await p.embed(["tea"])).toBeNull();
+    fail(new Error("offline"));
+    await warm;
+  } finally { d.close(); }
+});
+
+test("a download that failed is tried again later, and less and less often", async () => {
+  const d = downloading(async () => { throw new Error("offline"); });
+  let now = 1_000;
+  try {
+    const p = new LocalWasmEmbeddingProvider({ dataDir: d.dataDir, now: () => now });
+    await p.embed(["tea"]);
+    expect(d.download).toHaveBeenCalledTimes(0);
+    await p.warmup();
+    await p.embed(["tea"]);
+    expect(d.download).toHaveBeenCalledTimes(1);
+    now += 60_000;
+    await p.embed(["tea"]);
+    expect(d.download).toHaveBeenCalledTimes(2);
+    await p.warmup();
+    now += 60_000;
+    await p.embed(["tea"]);
+    expect(d.download).toHaveBeenCalledTimes(2);
+    now += 60_000;
+    await p.embed(["tea"]);
+    expect(d.download).toHaveBeenCalledTimes(3);
+    await p.warmup();
+  } finally { d.close(); }
+});

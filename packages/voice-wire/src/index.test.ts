@@ -108,3 +108,8 @@ describe("skipped phrase", () => {
     expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "x".repeat(101) }))).toBeUndefined();
   });
 });
+
+test("the daemon can ask the window to lower the volume and to bring it back", () => {
+  for (const on of [true, false]) expect(parseServerMessage(JSON.stringify({ type: "duck", on }))).toEqual({ type: "duck", on });
+  expect(parseServerMessage(JSON.stringify({ type: "duck" }))).toBeUndefined();
+});

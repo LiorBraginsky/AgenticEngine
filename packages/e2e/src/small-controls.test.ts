@@ -54,20 +54,34 @@ test("the small buttons of Memory answer the pointer like the buttons of Setting
   const armed = s.locator(".act-forget.armed");
   expect((await lookOf(armed)).fill).not.toBe(calm.fill);
   expect(await answers(s, armed)).toEqual(BOX);
+  await s.setViewportSize({ width: 480, height: 560 });
+  const sideways = await s.locator("#mem-facts").evaluate((el) => {
+    const { scrollWidth, clientWidth } = el as unknown as { scrollWidth: number; clientWidth: number };
+    return scrollWidth - clientWidth;
+  });
+  expect(sideways).toBe(0);
   await s.locator(".act-edit").nth(1).click();
   await s.locator(".inline-editor textarea").waitFor();
-  await e.shot(s, "memory-small-controls");
 }, T);
 
 test("the way back and the cross of the tasks window answer the pointer like the rest", async () => {
   const e = (engine = await Engine.start());
-  await e.context.route((u) => u.pathname === "/tasks", (route) => route.fulfill({ json: { mode: "auto", tasks: [] } }));
+  const at = Date.now();
+  const task = {
+    id: "11111111-1111-4111-8111-000000000001", title: "Compare three note apps", status: "waiting", reason: null, retryAt: null, doing: null, resultLine: null,
+    cost: { usd: 0.05, unknownCalls: 0 }, createdAt: at, updatedAt: at, endedAt: null,
+    card: { n: 6, hash: "hash-a", answers: ["deny", "always", "once"], ask: { kind: "file", path: "/Users/dana/Documents/Notes.md", exists: false, cloud: false, content: { text: "# Notes", truncated: false } } },
+  };
+  await e.context.route((u) => u.pathname === "/tasks", (route) => route.fulfill({ json: { mode: "auto", tasks: [task] } }));
   const s = await e.open("tasks", "tasks.html");
   await s.setViewportSize({ width: 384, height: 400 });
+  const back = s.getByRole("button", { name: "Tasks", exact: true });
+  await back.waitFor();
+  expect(await answers(s, back)).toEqual(WORDS);
   const cross = s.getByRole("button", { name: "Hide Tasks" });
-  await cross.waitFor();
   expect(await answers(s, cross)).toEqual(BOX);
   const box = await cross.boundingBox();
   expect([box?.width, box?.height]).toEqual([22, 22]);
-  await e.shot(s, "tasks-small-controls");
+  await back.click();
+  await s.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
 }, T);

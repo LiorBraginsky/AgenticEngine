@@ -50,13 +50,6 @@
 .em-browse input[type="search"] { flex: 1; min-width: 160px; }
 .em-results { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }
 .st-shell .ml-list { background: none; border-radius: 0; box-shadow: none; }
-.st-shell .ml-list button.ml-row { min-height: var(--ds-row-min); padding: 9px 0; gap: 14px; border-top: 1px solid var(--ds-line); font-size: var(--ds-text-body); }
-.st-shell .ml-list button.ml-row, .st-shell .ml-list button.ml-row[aria-checked="true"] { background: none; }
-.st-shell .ml-list button.ml-row:hover { background: var(--ds-sel); }
-.st-shell .ml-mark { width: 18px; height: 18px; border-width: 2px; }
-.st-shell .ml-row[aria-checked="true"] .ml-mark { border-width: 5px; }
-.st-shell .ml-row[role="checkbox"][aria-checked="true"] .ml-mark { border-width: 0; font-size: var(--ds-text-caption); line-height: 18px; }
-.st-shell .ml-name { font-weight: 400; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
 .st-shell .ml-filters button.ml-chip { display: inline-flex; align-items: center; white-space: nowrap; height: 28px; padding: 0 12px; border-radius: var(--ds-radius-pill); }
 .st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }

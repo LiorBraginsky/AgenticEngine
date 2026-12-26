@@ -1,3 +1,4 @@
+import { pressRow } from "../ui/index.js";
 import { h, select } from "./dom.js";
 import { setupFields, type SetupFields } from "./setup-fields.js";
 
@@ -132,17 +133,19 @@ export function modelList(o: ModelListOptions): ModelList {
   const row = (m: ListModel): HTMLElement => {
     const facts = modelFacts(m);
     const price = modelPrice(m);
-    const b = h("button", { className: "ml-row", attrs: { type: "button", role: many !== undefined ? "checkbox" : "radio", "data-model": m.id } }, [
-      h("span", { className: "ml-mark" }),
-      many !== undefined ? h("span", { className: "ml-logo" }, [many.mark(m.id)]) : null,
-      h("span", { className: "ml-text" }, [h("span", { className: "ml-name", text: m.name }), facts !== "" ? h("span", { className: "ml-facts", text: facts }) : null]),
-      price !== "" ? h("span", { className: "ml-price", text: price }) : null,
-    ]);
-    b.addEventListener("click", () => {
-      if (many === undefined) pick(m.id);
-      else if (!many.locked(m.id)) many.flip(m.id);
+    return pressRow({
+      title: h("span", { className: "ml-name", text: m.name }),
+      ...(facts !== "" ? { sub: h("span", { className: "ml-facts", text: facts }) } : {}),
+      mark: true,
+      lead: many?.mark(m.id) ?? null,
+      aside: price,
+      className: "ml-row",
+      attrs: { role: many !== undefined ? "checkbox" : "radio", "data-model": m.id },
+      onClick: () => {
+        if (many === undefined) pick(m.id);
+        else if (!many.locked(m.id)) many.flip(m.id);
+      },
     });
-    return b;
   };
 
   const draw = (): void => {

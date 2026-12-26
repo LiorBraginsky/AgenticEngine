@@ -1,4 +1,4 @@
-import { button, controlOf, hasOpenList } from "../ui/index.js";
+import { button, controlOf, hasOpenList, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
@@ -80,12 +80,16 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   }
 
   function modelRow(v: SettingsView, m: ModelRow, now: AnswersNow, tabbable: boolean): HTMLElement {
-    const pick = h("button", { className: "ml-row", attrs: { type: "button", role: "radio", "aria-checked": String(m.inUse), "data-model": m.ref, "data-focus": `use ${m.ref}` } }, [
-      h("span", { className: "ml-mark" }),
-      h("span", { className: "ml-logo" }, [serviceMark(m.service, 18)]),
-      h("span", { className: "ml-text" }, [h("span", { className: "ml-name", text: m.name }), h("span", { className: "ml-facts", text: m.problem === undefined ? connectedBy(v, m.ref) : m.service.name })]),
-      stateOf(m, now),
-    ]);
+    const pick = pressRow({
+      title: h("span", { className: "ml-name", text: m.name }),
+      sub: h("span", { className: "ml-facts", text: m.problem === undefined ? connectedBy(v, m.ref) : m.service.name }),
+      mark: true,
+      lead: serviceMark(m.service, 18),
+      aside: stateOf(m, now),
+      look: "bare",
+      className: "ml-row",
+      attrs: { role: "radio", "aria-checked": String(m.inUse), "data-model": m.ref, "data-focus": `use ${m.ref}` },
+    });
     pick.tabIndex = tabbable ? 0 : -1;
     if (m.problem !== undefined && !m.inUse) pick.setAttribute("aria-disabled", "true");
     else if (!m.inUse) pick.addEventListener("click", guard(() => switchModel(deps.api, m.ref)));

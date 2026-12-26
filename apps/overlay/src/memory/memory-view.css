@@ -5,21 +5,6 @@
 .mem-root .mem-body[hidden] { display: none; }
 .mem-root .mem-now-groups { display: flex; flex-direction: column; gap: var(--ds-space-4); }
 
-.mem-root .mem-section {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  cursor: default;
-}
-.mem-root .mem-section:first-child { border-radius: var(--ds-radius-group) var(--ds-radius-group) 0 0; }
-.mem-root .mem-section:last-child { border-radius: 0 0 var(--ds-radius-group) var(--ds-radius-group); }
-.mem-root .mem-section:only-child { border-radius: var(--ds-radius-group); }
-.mem-root .mem-section:hover { background: var(--ds-sel); }
-.mem-root .mem-section:focus-visible { background: var(--ds-sel); outline: 2px solid var(--ds-accent); outline-offset: -2px; }
-.mem-root .mem-section-title { font-weight: 500; }
 .mem-root .mem-chevron { display: flex; flex: none; color: var(--ds-text-3); transform: scaleX(-1); }
 
 .mem-root .mem-feed { display: flex; flex-direction: column; gap: var(--ds-space-4); padding-right: var(--ds-space-2); }

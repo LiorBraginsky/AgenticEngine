@@ -2,7 +2,7 @@ import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort
 import type { NowReply } from "@agentic/contracts";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
@@ -79,6 +79,7 @@ export function startDaemon(
   const gate = new WriteGate(store, scanner, (factId, fact) => background(pageForgetter?.forget(factId, fact), "memory"));
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
+  store.periodRecords?.onSaved(() => embeddingDrain.kick());
   embeddingDrain.kick();
   embedding?.onReady?.(() => embeddingDrain.kick());
   background(embedding?.warmup?.(), "embedding");
@@ -219,7 +220,7 @@ export function startDaemon(
     ...opts.dayRecords,
     model: memoryModel,
   });
-  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (roleTarget("brain", env).ref.local === true ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId));
+  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (roleTarget("brain", env).ref.local === true ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: summariesSetting }));
 
   const currentLines = (): readonly PageLine[] => {
     const thread = currentConversation();

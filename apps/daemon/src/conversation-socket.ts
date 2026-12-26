@@ -131,6 +131,7 @@ export function createSocketHandlers(deps: SocketDeps) {
               messages: priorMessages,
               rememberedCount: begin.injectedFactIds.length,
               ...(begin.page === undefined ? {} : { page: begin.page }),
+              ...(begin.records === undefined ? {} : { records: begin.records }),
               lastingCount: begin.lastingCount ?? 0,
               ...(memoryActionSlice ? { memoryActionSlice } : {}),
             }

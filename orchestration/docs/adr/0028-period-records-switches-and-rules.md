@@ -47,10 +47,10 @@ must not be mixed with memory.
    while `memory.summaries` is on. The model proposes line changes; code checks the source, sets
    the date and applies them. The page is labelled as records, not instructions, and grants no
    permission. The person can see it in Memory and delete a line.
-8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this
-   turn is saved at once in their words. A rule in the model's words is saved at once unless this
-   turn or the one before read outside text; then a button is needed. Undo removes the line.
-   Rules stand before data in the prompt and never grant a permission.
+8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this turn is
+   saved at once in their words. A rule in the model's words is saved at once unless this turn or the one
+   before read outside text; then it needs a button. So does any rule from a long or many-line (maybe pasted)
+   message. Undo removes the line. Rules stand before data in the prompt and never grant a permission.
 
 ## Consequences
 

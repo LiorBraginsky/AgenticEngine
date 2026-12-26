@@ -189,7 +189,7 @@ export function createModelStep(deps: ModelStepDeps): ModelStep {
   const tiles = (body: HTMLElement): void => {
     body.append(
       el("h1", "ob-title", "Who should do my thinking?"),
-      el("p", "ob-text", "Pick one. You can switch any time in Settings."),
+      el("p", "ob-text", view !== null && inUse() === undefined ? "Pick one. Until you do, I can't answer. You can also add it later in Settings." : "Pick one. You can switch any time in Settings."),
     );
     const options = setupOptions(view);
     const grid = el("div", "ob-tiles ob-provs");

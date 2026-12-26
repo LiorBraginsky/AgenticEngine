@@ -13,6 +13,8 @@
   --ds-radius-pill:   999px;
 
   --ds-ctl-h-small:   22px;
+  --ds-ctl-h-link:    18px;
+  --ds-ctl-h-icon:    28px;
 
   --ds-blur:          blur(30px) saturate(1.6);
   --ds-blur-light:    blur(20px);

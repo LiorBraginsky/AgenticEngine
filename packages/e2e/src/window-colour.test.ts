@@ -107,6 +107,24 @@ test("an approval card on screen takes the cards' accent and follows the next co
   expect(seen).toEqual(["oklch(0.46 0 255)", "oklch(0.46 0.111 35)", "oklch(0.82 0.102 35)"]);
 }, T);
 
+test("an approval card is set in the fonts, sizes and corner the design system has", async () => {
+  const e = await openEngine();
+  const widget = await e.open("widget", "widget.html");
+  await settled(widget);
+  const show = async (id: string): Promise<string[]> => {
+    await send(widget, "show-app", approvalCardArgs({ id, connectorName: "Notion", toolName: "create_page", arguments: { title: id } }));
+    const card = widget.frameLocator("#widget-content iframe");
+    await card.getByText(`title: ${id}`).waitFor();
+    return card.locator("body").evaluate((body) => {
+      const read = (at: string, what: string): string => body.ownerDocument.defaultView!.getComputedStyle(body.querySelector(at)!).getPropertyValue(what);
+      return [read("#allow", "font-size"), read("#allow", "border-top-left-radius"), read("h1", "font-size"), read(".note", "font-size"), read("#args", "font-size")];
+    });
+  };
+  expect(await show("first")).toEqual(["13px", "6px", "15px", "12px", "12px"]);
+  await widget.addStyleTag({ content: ":root { --ds-text-body: 16px; --ds-radius-ctl: 3px; --ds-text-heading: 19px; --ds-text-small: 14px; }" });
+  expect(await show("second")).toEqual(["16px", "3px", "19px", "14px", "14px"]);
+}, T);
+
 async function openAppearance(e: Engine): Promise<{ palette: Locator; settings: Page; saves: () => number }> {
   const main = await e.open("main", "index.html");
   const settings = await e.open("settings", "settings.html");

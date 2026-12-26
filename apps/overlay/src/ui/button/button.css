@@ -1,5 +1,5 @@
 .ds-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--ds-btn-gap); flex: none; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: safe center; gap: var(--ds-btn-gap); flex: none; white-space: nowrap;
   height: var(--ds-ctl-h); padding: 0 var(--ds-btn-pad); margin: 0; border: 0;
   border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text);

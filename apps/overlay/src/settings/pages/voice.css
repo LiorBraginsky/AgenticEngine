@@ -55,7 +55,7 @@
 .v-service { border-top: 1px solid var(--ds-line); }
 .v-service-head { display: flex; align-items: center; min-height: 58px; padding: 9px 0; }
 .v-service-head > .v-row-text { flex: 1; padding-right: 16px; }
-.v-service-head > .ds-btn + .ds-btn { margin-left: 8px; }
+.v-service-head > button + button { margin-left: 8px; }
 .v-connect { display: flex; flex-direction: column; gap: 10px; padding: 0 0 16px 30px; }
 .v-form-field { display: flex; flex-direction: column; gap: 5px; max-width: 420px; }
 .v-form-note { color: var(--ds-text); font-size: var(--ds-text-caption); }

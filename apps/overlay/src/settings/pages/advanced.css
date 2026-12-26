@@ -1,4 +1,4 @@
-.ds-btn[data-action="add-endpoint"] { padding: 0; }
+main button[data-action="add-endpoint"] { padding: 0; }
 .endpoint .hint { overflow-wrap: anywhere; }
 .endpoint-details { margin-bottom: 14px; padding-left: 20px; }
 .running { list-style: none; color: var(--ds-text-2); font-size: var(--ds-text-small); padding: 11px 0; border-top: 1px solid var(--ds-line); }

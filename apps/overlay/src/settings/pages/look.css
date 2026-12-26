@@ -63,4 +63,4 @@
   .st-shell .wc-kinds label > span { gap: 4px; padding: 0 4px; }
 }
 .st-shell .wc-mix-foot { font-size: var(--ds-text-caption); }
-.st-shell .wc-mix-foot .ds-btn { width: 32px; }
+.st-shell .wc-mix-foot button { width: 32px; }

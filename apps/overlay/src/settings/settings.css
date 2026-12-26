@@ -87,7 +87,7 @@ h3 { font: 600 var(--ds-text-body)/1.3 var(--ds-font); margin: 0; }
 .warn, .error, .conn { font-size: var(--ds-text-caption); line-height: 1.45; }
 .row { display: flex; gap: var(--ds-space-2); align-items: center; }
 .check { display: flex; gap: var(--ds-space-2); align-items: center; padding: 11px 0; }
-.field :where(.ds-field[type="text"]) { width: 280px; }
+.field :where(input[type="text"]) { width: 280px; }
 main :where(#connectors-root :is(input:not([type="checkbox"]), textarea)) {
   height: var(--ds-ctl-h); padding: 0 10px; max-width: 100%;
   border: 0; border-radius: var(--ds-radius-ctl);

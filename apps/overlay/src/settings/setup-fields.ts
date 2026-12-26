@@ -37,8 +37,8 @@ const IN_FIRST_RUN: SetupFields = {
     return { row: h("label", { className: "check" }, [box, h("span", { text: label })]), box };
   },
   button(text, { kind, onClick, attrs = {} }) {
-    const b = h("button", { className: HOOKS[kind], text, attrs: { type: "button", ...attrs } });
-    if (onClick) b.addEventListener("click", onClick);
+    const b = button(text, { ...(onClick ? { onClick } : {}), attrs });
+    b.className = HOOKS[kind];
     return b;
   },
   input(opts) {

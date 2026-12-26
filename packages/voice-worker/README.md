@@ -99,8 +99,6 @@ seconds of a speaker who agreed, no transcript needed) or else uses the English 
 Pokka sometimes adds words of its own to a text of a few words ("Yes."). So a short text is made
 whole, its length is checked against the text, and it is tried again with other seeds; when no try
 fits, `say` speaks that one text. Longer texts are streamed with a limit on their length.
-It reads digits by itself only in some of its languages; the worker writes the rest as words, with the
-rules of Unicode CLDR (`unicode-rbnf`). Bengali has no such rules there and keeps its digits.
 Its ready voices and their licences are in `packages/contracts/src/voice-catalog.ts` and `NOTICE`.
 
 ## Smoke test (real models, on the Mac)

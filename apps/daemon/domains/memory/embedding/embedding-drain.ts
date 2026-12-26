@@ -17,6 +17,7 @@ export class EmbeddingDrain {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private rerun = false;
+  private stopped = false;
 
   constructor(
     private readonly store: MemoryStore,
@@ -28,7 +29,7 @@ export class EmbeddingDrain {
   }
 
   kick(): void {
-    if (this.provider === null) return;
+    if (this.provider === null || this.stopped) return;
     if (this.timer !== null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -37,6 +38,7 @@ export class EmbeddingDrain {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;

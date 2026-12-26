@@ -64,6 +64,7 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   private tokenizer: TextTokenizer | null = null;
   private ready = false;
   private loading: Promise<void> | null = null;
+  private readyListener: (() => void) | undefined;
   private downloading = false;
   private retryMs = FIRST_RETRY_MS;
   private retryAt = 0;
@@ -86,13 +87,27 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
     }
   }
 
+  private get tokenizerPath(): string {
+    return join(this.modelDir, FILES.tokenizer);
+  }
+
+  private get modelPath(): string {
+    return join(this.modelDir, FILES.model);
+  }
+
+  private filesPresent(): boolean {
+    return existsSync(this.tokenizerPath) && existsSync(this.modelPath);
+  }
+
+  onReady(listener: () => void): void {
+    this.readyListener = listener;
+  }
+
   private async doWarmup(): Promise<void> {
     if (this.ready) return;
     try {
-      const tokenizerPath = join(this.modelDir, FILES.tokenizer);
-      const modelPath = join(this.modelDir, FILES.model);
-      const present = existsSync(tokenizerPath) && existsSync(modelPath);
-      if (!present && hostEnv()["AGENTIC_EMBED_AUTODOWNLOAD"] === "1") {
+      const { tokenizerPath, modelPath } = this;
+      if (!this.filesPresent() && hostEnv()["AGENTIC_EMBED_AUTODOWNLOAD"] === "1") {
         this.downloading = true;
         await this.downloadModelFiles(tokenizerPath, modelPath).finally(() => { this.downloading = false; });
       }
@@ -106,7 +121,9 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
       );
       this.ready = false;
     }
-    if (this.ready) this.removeEarlierModel();
+    if (!this.ready) return;
+    this.removeEarlierModel();
+    this.readyListener?.();
   }
 
   private removeEarlierModel(): void {
@@ -140,28 +157,11 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
     await this.downloadOne(FILES.model, modelPath);
   }
 
-  private async loadFromCacheIfPresent(): Promise<void> {
-    if (this.ready) return;
-    try {
-      const tokenizerPath = join(this.modelDir, FILES.tokenizer);
-      const modelPath = join(this.modelDir, FILES.model);
-      if (!existsSync(tokenizerPath) || !existsSync(modelPath)) return;
-      await this.loadFromDisk(tokenizerPath, modelPath);
-      this.ready = true;
-    } catch (err) {
-      console.error(
-        `[embedding] local-wasm lazy cache-load failed (${err instanceof Error ? err.message : String(err)}); degrading to lexical-only`,
-      );
-      this.ready = false;
-    }
-  }
-
   async embed(texts: string[]): Promise<Float32Array[] | null> {
     try {
       if (!this.ready) {
+        if (!this.loading && this.now() >= this.retryAt && (this.retryAt > 0 || this.filesPresent())) background(this.warmup(), "embedding");
         if (this.loading && !this.downloading) await this.loading;
-        else if (!this.loading) await this.loadFromCacheIfPresent();
-        if (!this.ready && !this.loading && this.retryAt > 0 && this.now() >= this.retryAt) background(this.warmup(), "embedding");
       }
       if (!this.ready || !this.session || !this.tokenizer) {
         if (!this.loggedUnavailable) {

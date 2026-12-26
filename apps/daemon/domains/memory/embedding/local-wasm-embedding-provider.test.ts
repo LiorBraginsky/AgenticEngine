@@ -191,3 +191,22 @@ test("a download that failed is tried again later, and less and less often", asy
     await p.warmup();
   } finally { d.close(); }
 });
+
+test("whoever waits for the model hears of it also when only a later try worked", async () => {
+  const m = readyModel(async (ids) => new Float32Array(ids.length * 2).fill(1));
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  let now = 1_000;
+  let ready = 0;
+  try {
+    const load = spyOn(ort.InferenceSession, "create").mockRejectedValueOnce(new Error("broken file"));
+    const p = new LocalWasmEmbeddingProvider({ dataDir: m.dataDir, now: () => now });
+    p.onReady(() => { ready++; });
+    await p.warmup();
+    expect(await p.embed(["tea"])).toBeNull();
+    expect({ ready, loads: load.mock.calls.length }).toEqual({ ready: 0, loads: 1 });
+    now += 60_000;
+    const both = await Promise.all([p.embed(["tea"]), p.embed(["milk"])]);
+    expect(both.map((v) => v?.length)).toEqual([1, 1]);
+    expect({ ready, loads: load.mock.calls.length }).toEqual({ ready: 1, loads: 2 });
+  } finally { log.mockRestore(); m.close(); }
+});

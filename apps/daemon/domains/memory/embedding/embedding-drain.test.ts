@@ -266,3 +266,15 @@ test("a fact corrected while its vector is being made gets the vector of the new
   expect(seen).toEqual(["deploy is yeet.sh", "deploy is ship.sh"]);
   expect(store.pendingFactEmbeddings(fixture.modelId, 10)).toEqual([]);
 });
+
+test("after stop a kick starts nothing", async () => {
+  const { store } = fresh();
+  store.insertFact(baseFact(), "dumb-tail");
+  const drain = new EmbeddingDrain(store, new FixtureEmbeddingProvider());
+  drain.stop();
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    drain.kick();
+    expect(timers).not.toHaveBeenCalled();
+  } finally { timers.mockRestore(); }
+});

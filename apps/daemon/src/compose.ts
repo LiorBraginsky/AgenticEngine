@@ -79,7 +79,8 @@ export function startDaemon(
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
   embeddingDrain.kick();
-  background(embedding?.warmup?.().then(() => embeddingDrain.kick()), "embedding");
+  embedding?.onReady?.(() => embeddingDrain.kick());
+  background(embedding?.warmup?.(), "embedding");
   const factRanker = new HybridRanker(store, embedding);
   store.setFactRanker(factRanker);
   const hatch = new Hatch(store, gate);

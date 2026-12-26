@@ -46,7 +46,7 @@ flowchart TD
 | 11 | tasks | secrets … projects | models, connectors, providers, proactivity |
 | 12 | rituals | secrets … tasks | models, providers, proactivity |
 | 13 | evals | secrets … rituals | models, memory, providers |
-## Routes (`packages/contracts/src/http-routes.ts`, 67 routes; auth level per route)
+## Routes (`packages/contracts/src/http-routes.ts`, 69 routes; auth level per route)
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |

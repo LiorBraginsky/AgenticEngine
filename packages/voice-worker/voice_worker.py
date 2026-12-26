@@ -843,14 +843,14 @@ class Zonos3:
             yield r.audio
 
 
-def spoken_seconds(tokens: int, text: str) -> float:
-    """The longest a text may plausibly take to say, by its tokens or its letters, whichever is less.
+def spoken_seconds(text: str) -> float:
+    """The longest a text may plausibly take to say, by its letters: one rule for every language.
     A digit, a sign or a letter of an acronym is a word of its own aloud, and a wide letter (Chinese,
     Korean) a syllable."""
     signs = sum(unicodedata.category(c)[0] in "NS" for c in text)
     signs += sum(len(run) for run in re.findall(r"[^\W\d_]{2,}", text) if run.isupper())
-    letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.12 for c in text)
-    return 0.6 + min(0.13 * tokens, letters) + 0.4 * signs
+    letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.1 for c in text)
+    return 0.6 + letters + 0.4 * signs
 
 
 class Pokka(ReadyVoices):
@@ -885,19 +885,21 @@ class Pokka(ReadyVoices):
         if not any(c.isalnum() for c in text):
             return
         tokens = len(self.model.frontend.encode(lang, text))
-        limit_s = spoken_seconds(tokens, text)
+        limit_s = spoken_seconds(text)
         if tokens > self.SHORT_TOKENS:
-            steps = min(300, math.ceil(1.2 * limit_s * self.STEPS_PER_S) + 25)
+            steps = min(300, math.ceil(1.45 * limit_s * self.STEPS_PER_S) + 25)
             yield from self.model.stream(text, lang=lang, voice=self.voice, max_steps=steps)
             return
         steps = math.ceil(limit_s * self.STEPS_PER_S) + 40
+        tries: list[str] = []
         for seed in self.SEEDS:
             audio, _ = self.model.generate(text, lang=lang, voice=self.voice, seed=seed, max_steps=steps)
             if 0 < len(audio) <= limit_s * self.rate:
                 yield audio
                 return
+            tries.append(f"{len(audio) / self.rate:.2f}")
             yield ()
-        raise Garbled
+        raise Garbled(f"{lang}, {tokens} tokens, limit {limit_s:.2f} s, tries {' '.join(tries)} s")
 
 
 TTS_MODELS: dict[str, Callable[[], Any]] = {
@@ -1173,8 +1175,8 @@ class RealModels:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
             yield from self._stream(engine, text, lang)
-        except Garbled:
-            log.warning("a short text did not come out right; the system voice says it")
+        except Garbled as e:
+            log.warning("a short text did not come out right (%s); the system voice says it", e)
             say = self._say_engine()
             if say is None:
                 raise

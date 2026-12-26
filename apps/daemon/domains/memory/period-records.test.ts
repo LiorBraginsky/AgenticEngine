@@ -98,7 +98,7 @@ test("a file of an older build gets the tables and format 1, keeps its rows, and
   const after = store.rawDb().query("SELECT name, sql FROM sqlite_master ORDER BY name").all() as { name: string }[];
   const added = after.filter((o) => !before.some((b) => b.name === o.name)).map((o) => o.name);
   expect(after.filter((o) => !added.includes(o.name))).toEqual(before);
-  expect(added.filter((n) => !n.startsWith("sqlite_autoindex"))).toEqual(["idx_period_lines_day", "idx_period_records_kind", "period_lines", "period_records"]);
+  expect(added.filter((n) => !n.startsWith("sqlite_autoindex"))).toEqual(["idx_period_lines_day", "idx_period_records_kind", "period_line_embeddings", "period_line_embeddings_gone", "period_lines", "period_records"]);
   stores.pop();
   store.close();
   expect(formatOf(dir)).toBe(1);

@@ -37,17 +37,20 @@ must not be mixed with memory.
 5. **Who does it.** The `memory` role is the person's main model unless they chose another.
 6. **Deleting.** The person can delete only facts. Messages, days, records and tasks are kept; a full
    reset removes everything.
-7. **Reading.** Lines reach a model only through `memory_search`, which takes `when` and returns
-   dates. They are never placed in a prompt by themselves. One exception is a separate kind of
-   data, the conversation page: up to 2400 characters in five sections, built from the
-   conversation only, placed after the fixed instructions and before the messages. It exists only
+7. **Reading.** `memory_search` takes `when` and returns lines with dates. Before a reply Engine
+   also searches day and week lines by meaning on the device and adds up to three, 600 characters
+   in all, as records, not instructions. Their vectors are stored beside them and go with them.
+   Records of a time when a reply used a tool are left out, because outside text may be in them.
+   Days still in the shown messages are left out, and a line can still name a fact that was
+   forgotten. A separate kind of data is the conversation page: up to 2400 characters in five
+   sections, built from the conversation only, placed after the fixed instructions and before the messages. It exists only
    while `memory.summaries` is on. The model proposes line changes; code checks the source, sets
    the date and applies them. The page is labelled as records, not instructions, and grants no
    permission. The person can see it in Memory and delete a line.
-8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this
-   turn is saved at once in their words. A rule in the model's words is saved at once unless this
-   turn or the one before read outside text; then a button is needed. Undo removes the line.
-   Rules stand before data in the prompt and never grant a permission.
+8. **Rules.** `rules.md` holds one rule per line. A rule quoted from the person's message of this turn is
+   saved at once in their words. A rule in the model's words is saved at once unless this turn or the one
+   before read outside text; then it needs a button. So does any rule from a long or many-line (maybe pasted)
+   message. Undo removes the line. Rules stand before data in the prompt and never grant a permission.
 
 ## Consequences
 

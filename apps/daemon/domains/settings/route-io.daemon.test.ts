@@ -77,7 +77,7 @@ test("every settings route the overlay calls answers what ROUTE_IO declares", as
   const turns = (await call("settings.turns", "/settings/turns")) as { voice: { stt: unknown }; recentTurns: unknown };
   expect(typeof turns.voice.stt).toBe("string");
   expect(Array.isArray(turns.recentTurns)).toBe(true);
-  expect(await call("settings.usage", "/settings/usage")).toStrictEqual({ since: null, rows: [] });
+  expect(await call("settings.usage", "/settings/usage")).toStrictEqual({ since: null, rows: [], paid: ["task"] });
 });
 
 test("the time asked for is a plain number of milliseconds, and without a ledger there are no sums", async () => {

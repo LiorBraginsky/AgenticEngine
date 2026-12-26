@@ -6,7 +6,7 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_FAILURES = ["key", "credit", "model", "context", "crashing", "connection"] as const;
 export type TaskFailure = (typeof TASK_FAILURES)[number];
 
-export const TASK_PAUSES = ["offline", "busy", "away"] as const;
+export const TASK_PAUSES = ["offline", "busy", "away", "limit"] as const;
 export type TaskPause = (typeof TASK_PAUSES)[number];
 
 export const TASK_MODES = ["manual", "auto", "bypass"] as const;
@@ -101,6 +101,13 @@ export const TaskModeRequest = z.discriminatedUnion("mode", [
 export type TaskModeRequest = z.infer<typeof TaskModeRequest>;
 export const TaskModeReply = z.object({ mode: z.enum(TASK_MODES), allowedFolders: z.number().int().nonnegative() });
 export type TaskModeReply = z.infer<typeof TaskModeReply>;
+
+export const AllowedFolder = z.object({ id: z.uuid(), path: z.string(), internet: z.boolean() });
+export type AllowedFolder = z.infer<typeof AllowedFolder>;
+export const AllowedFoldersReply = z.object({ folders: z.array(AllowedFolder) });
+export type AllowedFoldersReply = z.infer<typeof AllowedFoldersReply>;
+export const FolderRemoveRequest = z.strictObject({ id: z.uuid() });
+export type FolderRemoveRequest = z.infer<typeof FolderRemoveRequest>;
 
 export const TaskReply = z.object({ task: TaskRow });
 export type TaskReply = z.infer<typeof TaskReply>;

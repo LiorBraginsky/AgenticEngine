@@ -1,3 +1,4 @@
+import type { SilenceMinutes } from "./limits.js";
 import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, onceRecommendedVoice, recommendedVoice, type VoiceLanguage, type VoiceModel } from "./voice-catalog.js";
 
 export const VOICE_MODES = ["easy", "manual", "cloud"] as const;
@@ -36,6 +37,7 @@ export interface VoiceModeSettings {
   listen?: Partial<Record<VoiceLanguage, string>> | undefined;
   speakers?: Record<string, string> | undefined;
   cloud?: CloudVoice | undefined;
+  silenceMinutes?: SilenceMinutes | undefined;
 }
 
 export interface VoiceChoices extends VoiceModeSettings {

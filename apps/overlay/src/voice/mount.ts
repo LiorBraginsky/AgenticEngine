@@ -59,6 +59,7 @@ export interface MountedVoice {
   readonly muted: boolean;
   setMuted(muted: boolean): void;
   hush(): void;
+  answerSkipped(turnId: string): void;
 }
 
 export function mountVoice(opts: MountVoiceOptions): MountedVoice {
@@ -206,5 +207,6 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     },
     setMuted: (muted) => controller.setMuted(muted),
     hush: () => controller.hush(),
+    answerSkipped: (turnId) => controller.answerSkipped(turnId),
   };
 }

@@ -339,3 +339,19 @@ test("a long conversation drops its oldest messages in steps, so most turns begi
   expect(Math.max(...sizes)).toBe(68);
   store.close();
 });
+
+test("while the whole conversation is read, the first reply keeps what it did, also after a restart", async () => {
+  const { store } = fresh();
+  const t = store.createThread();
+  const writer = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
+  for (let i = 0; i < 30; i++) writer.endTurn(t, `s${i}`, [{ role: "user", content: "hi" }, { role: "assistant", content: "Done." }]);
+  store.recordMemoryActionEvent({ thread_id: t, action: "remember", outcome: "applied", fact_text: "likes tea", actor: "agent" });
+  const start = Date.now() - 60_000;
+  store.rawDb().query("UPDATE messages SET created_at = ? + turn_index * 100").run(start);
+  store.rawDb().query("UPDATE memory_action_events SET created_at = ?").run(start + 50);
+  const restarted = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()));
+  const { priorMessages } = await restarted.beginTurn({ type: "session_start", trigger: "user", thread_id: t });
+  expect(priorMessages).toHaveLength(60);
+  expect(priorMessages[1]!.actions).toStrictEqual([{ tool: "memory_remember", outcome: "done" }]);
+  store.close();
+});

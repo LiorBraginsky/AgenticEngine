@@ -24,7 +24,7 @@ const TAIL_STEP = 20;
 
 const WHEN_IDLE_TIMEOUT_MS_DEFAULT = 5000;
 
-export function tailLength(messages: number): number {
+function tailLength(messages: number): number {
   return messages <= TAIL_MIN ? TAIL_MIN : TAIL_MIN + ((messages - TAIL_MIN) % TAIL_STEP);
 }
 
@@ -141,10 +141,11 @@ export class ThreadLifecycle {
   }
 
   private readTail(threadId: string): SessionMessage[] {
-    const limit = tailLength(this.store.countMessages(threadId));
+    const count = this.store.countMessages(threadId);
+    const limit = tailLength(count);
     const meta = this.store.readThreadTailMeta(threadId, limit);
     const entries = this.store.readThreadTail(threadId, limit).map((message, i) => ({ ...meta[i]!, message }));
-    const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), entries.length < limit);
+    const audited = auditActionsByReply(entries, this.store.readMemoryActionEvents(threadId), count <= limit);
     const replyIds = entries.filter((e) => e.message.role === "assistant").map((e) => e.id);
     const saved = rememberedFactIds(this.store.rawDb(), replyIds);
     const logged = this.replyActions.forThread(threadId);

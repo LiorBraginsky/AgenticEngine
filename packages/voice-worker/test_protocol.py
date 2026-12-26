@@ -328,6 +328,26 @@ class PrepareTest(unittest.TestCase):
             self.assertTrue(vw.text_data(["a", "b", "macos-say"], fetch=True))
         self.assertEqual(got, ["b"])
 
+    def test_kept_off_the_hub_the_worker_gets_missing_text_data_in_a_process_that_may_reach_it(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        fetched: list[str | None] = []
+
+        def build() -> str:
+            if not fetched:
+                raise RuntimeError("not on this Mac")
+            return "ready"
+
+        def run(argv: list[str], env: dict[str, str], **_: object) -> None:
+            self.assertEqual(argv[1:], [str(WORKER.resolve()), "--prepare", "holos-uk"])
+            fetched.append(env.get("HF_HUB_OFFLINE"))
+
+        with mock.patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}), mock.patch.object(vw.subprocess, "run", run):
+            self.assertEqual(vw.with_text_data("holos-uk", build), "ready")
+            self.assertEqual(vw.with_text_data("holos-uk", build), "ready")
+        self.assertEqual(fetched, [None])
+
 
 class SttLanguageTest(unittest.TestCase):
     """The language of a transcript is told once, by the daemon (identifyLang in text.ts): the

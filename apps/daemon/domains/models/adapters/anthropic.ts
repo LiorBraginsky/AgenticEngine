@@ -77,6 +77,9 @@ export function leastThinking(model: string): LeastThinking {
   return reasoning?.efforts?.some((e) => e === "low") ? { effort: "low" } : undefined;
 }
 
+// https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#limitations
+const SYSTEM_IN_MESSAGES = /^claude-(?:opus-(?:4-8|5)|sonnet-5-5|haiku-5-5|fable-5)(?:-|$)/;
+
 export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createAnthropic> } | null = null;
 
@@ -89,10 +92,12 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
   }
 
   const least = leastThinking(opts.model);
+  const systemInMessages = SYSTEM_IN_MESSAGES.test(opts.model);
   return createAiSdkClient({
     ref: { provider: "anthropic", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: true },
-    ...(least ? { providerOptions: { anthropic: least } } : {}),
+    providerOptions: { anthropic: { ...least, ...(systemInMessages ? { midConversationSystemMessages: true } : {}) } },
+    systemInMessages,
     ...(least === undefined || "effort" in least ? { outputHeadroomTokens: ALWAYS_THINKING_HEADROOM_TOKENS } : {}),
     cacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,

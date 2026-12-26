@@ -2,7 +2,7 @@
 
 The local voice worker: the Engine's ears and mouth on the Mac. It is one Python script that runs
 the speech models (Silero VAD, Smart Turn v3, Parakeet or Whisper for speech-to-text, Holos / Kokoro
-/ Qwen3-TTS / Pokka / macOS `say` for speech). It has no brain and does no turn-taking: the daemon decides
+/ Qwen3-TTS / Pokka / macOS `say` for speech, WeSpeaker CAM++ for voice prints). It has no brain and does no turn-taking: the daemon decides
 when a turn ends and what to say, and asks the worker for single model calls.
 
 ## How the daemon runs it
@@ -45,11 +45,12 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 
 | Request | Reply |
 | --- | --- |
-| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. |
+| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}, prints?}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. `prints` is true when the voice print model is on disk; a failure to load it is logged and changes nothing else. |
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
 | `stt {pcm, prior, lang?}` | `{id, text, lang}`; `lang` is given only for a live caption |
+| `voices {pcm}` | `{id, voices}`: a voice print (a unit vector of 512 numbers) for every 1.5 s of the sound, each 0.75 s, and for its end. A sound of 1 to 1.5 s gives one; a shorter one, or no model, gives `[]`. The product of two prints says how alike the voices are |
 | `tts {text, lang, speed, voice_of?}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same. `voice_of` names the language whose voice says the text, if that voice knows `lang` |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |
@@ -59,12 +60,12 @@ Errors are `{id, error}` (no `id` when the line was not valid JSON) and the work
 Startup is `{"ev":"ready","fake":bool}`; a crash is `{"ev":"fatal","message"}` and a non-zero exit.
 Audio over 60 s and text over 5000 characters are refused.
 
-`vad` and `turn` answer on the main loop; `stt` and `tts` run on threads, so VAD keeps answering
+`vad` and `turn` answer on the main loop; `stt`, `tts` and `voices` run on threads, so VAD keeps answering
 while a reply is being spoken (barge-in depends on that).
 
 ## Privacy
 
-- Mic audio and transcripts stay in memory. They are never written to disk and never logged.
+- Mic audio, transcripts and voice prints stay in memory: never on disk, never in a log.
 - Logs (stderr) hold model names, timings, sizes and error types only. Set
   `AGENTIC_VOICE_DEBUG=1` for tracebacks without the exceptions' messages, which can quote speech.
 - The `say` fallback writes the assistant's synthesized speech to a temp file and deletes it right
@@ -84,7 +85,7 @@ while a reply is being spoken (barge-in depends on that).
 | `zonos3-mini` (experimental, one voice for uk/en/ru) | `mlx-community/ZONOS3-Mini` | ~1.4 GB |
 | `pokka` (one voice for 21 languages) | `bgub/pokka` (`pokka-q8/` folder, its own Rust runtime on Metal) | ~0.5 GB |
 | `macos-say` | built into macOS | 0 |
-| `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
+| `silero-vad`, `smart-turn-v3`; `campplus-voxceleb` (optional, voice prints on the CPU) | `mlx-community/…`; `Wespeaker/wespeaker-voxceleb-campplus` (Apache 2.0) | < 50 MB; 29 MB |
 
 The default set (Whisper + Pokka) is roughly **2 GB of models**, plus about
 1-2 GB of Python packages (torch, MLX) that uv caches on the first run. These sizes are estimates;
@@ -115,9 +116,8 @@ python3 packages/voice-worker/smoke.py --tts-all zonos3-mini --out ~/agentic-voi
 python3 packages/voice-worker/smoke.py --wav ~/me-ru.wav=ru="Привет, как дела"   # a real recording
 ```
 
-Synthetic speech is easier than a real voice: the round trip ranks STT models, but only `--wav`
-with your own voice shows the real error rate. Record a 16-bit WAV with QuickTime or
-`sox -d -r 16000 -c 1 -b 16 me-ru.wav`.
+Synthetic speech is easier than a real voice: the round trip ranks STT models, but only `--wav` with your
+own voice shows the real error rate. Record it with QuickTime or `sox -d -r 16000 -c 1 -b 16 me-ru.wav`.
 
 ## Tests
 

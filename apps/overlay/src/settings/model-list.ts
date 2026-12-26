@@ -8,6 +8,7 @@ export interface ListModel {
   free?: boolean;
   maker?: string;
   contextTokens?: number;
+  priced?: boolean;
   inPrice?: number;
   outPrice?: number;
   images?: boolean;
@@ -61,7 +62,7 @@ export function modelFacts(m: ListModel): string {
 
 export function modelPrice(m: ListModel): string {
   if (m.free === true) return "Free";
-  return m.inPrice === undefined || m.outPrice === undefined ? "" : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
+  return m.inPrice === undefined || m.outPrice === undefined ? (m.priced === false ? "Price unknown" : "") : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
 }
 
 export interface ModelList {
@@ -194,10 +195,22 @@ function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilt
   const count = new Map<string, number>();
   for (const m of models) if (m.maker !== undefined) count.set(m.maker, (count.get(m.maker) ?? 0) + 1);
   const makers = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const maker = select("model-maker", [{ value: "", label: "All makers" }, ...makers.map(([m, n]) => ({ value: m, label: `${m} (${n})` }))], "", (v) => set({ maker: v }));
-  maker.setAttribute("aria-label", "Maker");
-  const sort = select("model-sort", [{ value: "new", label: "Newest" }, { value: "price", label: "Cheapest" }, { value: "name", label: "Name" }], "new", (v) => set({ sort: v as ModelSort }));
-  sort.setAttribute("aria-label", "Sort");
+  const maker = select({
+    label: "Maker",
+    name: "model-maker",
+    size: "small",
+    options: [{ value: "", label: "All makers" }, ...makers.map(([m, n]) => ({ value: m, label: `${m} (${n})` }))],
+    value: "",
+    onChange: (v) => set({ maker: v }),
+  });
+  const sort = select<ModelSort>({
+    label: "Sort",
+    name: "model-sort",
+    size: "small",
+    options: [{ value: "new", label: "Newest" }, { value: "price", label: "Cheapest" }, { value: "name", label: "Name" }],
+    value: "new",
+    onChange: (v) => set({ sort: v }),
+  });
   return [
     search,
     h("div", { className: "ml-filters" }, [

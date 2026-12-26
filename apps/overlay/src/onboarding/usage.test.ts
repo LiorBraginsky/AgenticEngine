@@ -48,10 +48,10 @@ test("choiceFromPayload keeps a voice choice; withChoice applies its languages a
   expect(choiceFromPayload({ voice: { add: "uk" } })).toBeUndefined();
   expect(choiceFromPayload({ usage: "voice", voice: "uk" })).toEqual({ usage: "voice" });
   const s = withChoice(base, { voice });
-  expect(s.voice).toEqual({ enabled: false, stt: "s", tts: { default: "a", languages: { uk: "holos-uk" } }, replyLanguage: "auto" });
+  expect(s.voice).toEqual({ enabled: false, stt: "s", tts: { default: "a", languages: { uk: "pokka" } }, replyLanguage: "auto" });
   expect(withChoice(s, { voice: { add: [], remove: ["uk"] } })).toEqual(base);
   expect(withChoice(base, { voice: { add: [], remove: [] } })).toEqual(base);
-  expect(withChoice(base, { usage: "voice", voice })).toMatchObject({ usage: "voice", voice: { enabled: true, tts: { languages: { uk: "holos-uk" } } } });
+  expect(withChoice(base, { usage: "voice", voice })).toMatchObject({ usage: "voice", voice: { enabled: true, tts: { languages: { uk: "pokka" } } } });
 });
 
 test("a memory answer changes only the switches it names", () => {

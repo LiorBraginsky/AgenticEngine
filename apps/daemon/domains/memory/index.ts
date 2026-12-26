@@ -5,6 +5,8 @@ export { memDebug } from "./debug-log.js";
 export { savedMark } from "./fact-dates.js";
 export { registerDistiller } from "./distiller-registration.js";
 export { EmbeddingDrain } from "./embedding/embedding-drain.js";
+export { lastRepliesToSpeech } from "./spoken-replies.js";
+export { EngineSays } from "./engine-says.js";
 export type { EmbeddingProvider } from "./embedding/embedding-provider.js";
 export { buildEmbeddingProvider } from "./embedding/embedding-provider-selector.js";
 export { FixtureEmbeddingProvider } from "./embedding/fixture-embedding-provider.js";

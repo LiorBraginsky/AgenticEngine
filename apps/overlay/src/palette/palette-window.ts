@@ -38,7 +38,7 @@ export function makePaletteDraggable(palette: Pick<Palette, "root" | "input">, d
     let pressed = false;
     window.addEventListener("pointerdown", (e) => {
       const at = e.target as Element | null;
-      pressed = e.button === 0 && at !== null && handle.contains(at) && at.closest("button") === null;
+      pressed = e.button === 0 && at !== null && handle.contains(at) && at.closest("button, [data-no-drag]") === null;
     }, true);
     handle.addEventListener("pointerup", () => {
       if (pressed) palette.input.focus();

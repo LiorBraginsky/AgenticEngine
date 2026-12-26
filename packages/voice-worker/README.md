@@ -49,8 +49,8 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
-| `stt {pcm, prior, lang?}` | `{id, text, lang}`; `lang` is given only for a live caption |
-| `tts {text, lang, speed}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same |
+| `stt {pcm, prior, lang?, caption?}` | `{id, text, lang}`; `lang` is given only for a live caption. With `caption` it stops with an error as soon as an `stt` without it waits, so a phrase never queues behind the words on screen |
+| `tts {text, lang, speed, voice_of?}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same. `voice_of` names the language whose voice says the text, if that voice knows `lang` |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |
 | `download {model}` | `download` events `started`/`done`/`failed`, then `{id, ok}` |
 | `ping` | `{id, ok}` |
@@ -86,7 +86,7 @@ while a reply is being spoken (barge-in depends on that).
 | `macos-say` | built into macOS | 0 |
 | `silero-vad`, `smart-turn-v3` | `mlx-community/…` | < 50 MB |
 
-The default set (Whisper + Kokoro) is roughly **2 GB of models**, plus about
+The default set (Whisper + Pokka) is roughly **2 GB of models**, plus about
 1-2 GB of Python packages (torch, MLX) that uv caches on the first run. These sizes are estimates;
 the first `load` on a clean Mac takes several minutes. `download` fetches a model ahead of time
 without loading it.

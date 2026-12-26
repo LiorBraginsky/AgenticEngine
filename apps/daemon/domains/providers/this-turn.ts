@@ -1,14 +1,17 @@
 import type { ModelRef } from "../models/index.js";
-import type { TurnInput } from "./provider.js";
+import type { ReplyLanguage, TurnInput } from "./provider.js";
 
 const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
   voice: "The user SPOKE their latest message aloud. You read a transcript, so a word may be misheard, and your reply is spoken back to them.",
   text: "The user TYPED their latest message.",
 };
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined): string {
+const PRESSED = "The user PRESSED a button in the app to ask the latest message; they did not write it. Answer in the language they use in this conversation.";
+
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
-  if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
+  if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);
+  else if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
   return `# Right now\n${lines.join("\n")}`;
 }
 
@@ -18,3 +21,20 @@ export const REPLY_LANGUAGE_SECTION =
   "Write the whole reply in that language, even when every earlier message, every reply of yours and every remembered fact is in another one. " +
   "Use another language only when the user asks for it or a standing rule of theirs says so.\n" +
   "Example: the conversation so far is in language A, the latest message is in language B: reply in language B.";
+
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+
+export function renderReplyLanguage(held: ReplyLanguage | undefined): string {
+  if (held === undefined) return REPLY_LANGUAGE_SECTION;
+  const now = languageNames.of(held.conversation);
+  const lines = [
+    "# Language of your reply",
+    `This spoken conversation is in ${now}. Write the whole reply in ${now}, also when the latest message mixes in or is written in another language: people mix languages, and the transcript can take one language for another. Do not remark on it.`,
+    "Use another language only when the user asks for it, agrees to your offer to change, or has a standing rule that says so. Then write the whole reply in that language, and say in it that you go on in it.",
+  ];
+  if (held.offer !== undefined) {
+    const other = languageNames.of(held.offer);
+    lines.push(`The user's last two phrases were in ${other}. Answer in ${now}, then make the last sentence of this reply a question, in ${now}: would they like to go on in ${other}? Leave the question out if they have just asked for a language.`);
+  }
+  return lines.join("\n");
+}

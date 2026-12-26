@@ -9,11 +9,13 @@ const MEMORY_SECTION_NOTE =
   "If your reply uses any of these notes, end it with their numbers in the brackets ⟦ ⟧, for example ⟦2⟧ or ⟦1,4⟧; " +
   "add no mark when you used none. The mark is removed before the user sees or hears your reply.)";
 
-const CLOSED_MARK = /⟦([\d,\s]*)⟧/g;
-const MARK_WITH_LEAD = /(?<![^\S\n])[^\S\n]*⟦[\d,\s]*(?:⟧|$)/g;
+const OPEN = String.raw`(?<![⟦〚])[⟦〚]+([\d,\s]*)`;
+const CLOSE = String.raw`(?:[⟧〛]+|(?<=\d)[\p{Pe}\p{Pf}>])`;
+const CLOSED_MARK = new RegExp(`${OPEN}${CLOSE}`, "gu");
+const MARK_WITH_LEAD = new RegExp(String.raw`(?<![^\S\n])[^\S\n]*${OPEN}(?:${CLOSE}|$)`, "gu");
 
 export function withoutMemoryMarks(text: string): string {
-  return text.replace(MARK_WITH_LEAD, (mark: string, at: number) => {
+  return text.replace(MARK_WITH_LEAD, (mark: string, _numbers: string, at: number) => {
     const before = text[at - 1];
     const after = text[at + mark.length];
     const glued = before !== undefined && after !== undefined && /[\p{L}\p{N}.!?…]/u.test(before) && /[\p{L}\p{N}]/u.test(after);

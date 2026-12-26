@@ -1,12 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../../ui/dropdown/dropdown.test-util.js";
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS } from "@agentic/contracts";
 import type { ModelState } from "../types.js";
+import { voiceName } from "./speaker-rows.js";
 import { closePages, HELPER, openVoice, picks, settle } from "./voice-page.test-util.js";
 
 afterEach(closePages);
 
 const here = (mb: number): ModelState => ({ state: "installed", bytes: mb * 1e6 });
-const ready = { [DEFAULT_STT]: here(1615), "kokoro-en": here(345) };
+const ready = { [DEFAULT_STT]: here(1615), pokka: here(497) };
 const title = (p: Awaited<ReturnType<typeof openVoice>>) => p.main().querySelector(".v-stage-title")?.textContent;
 const modes = (p: Awaited<ReturnType<typeof openVoice>>) => [...p.main().querySelectorAll<HTMLInputElement>('input[name="voice-mode"]')].map((i) => [i.value, i.checked]);
 
@@ -41,17 +43,17 @@ test("the switch turns voice on without touching the mode, and the first line sa
 });
 
 test("Easy asks for what is missing, shows progress with Stop, and is ready when both models are here", async () => {
-  const p = await openVoice({ states: { "kokoro-en": here(345) } });
+  const p = await openVoice({ states: { pokka: here(497) } });
   expect(title(p)).toBe("Almost ready to talk");
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
   expect(p.load("easy-speak")?.textContent).toBe("DownloadedDelete");
-  p.set({ "kokoro-en": here(345), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } });
+  p.set({ pokka: here(497), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } });
   await p.click("load easy-hear");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: DEFAULT_STT } }]);
   expect(p.load("easy-hear")?.textContent).toBe("0.7 of 1.6 GBStop");
   const stop = p.named("load easy-hear");
   stop.focus();
-  p.set({ "kokoro-en": here(345), [DEFAULT_STT]: { state: "downloading", bytes: 1200e6 } });
+  p.set({ pokka: here(497), [DEFAULT_STT]: { state: "downloading", bytes: 1200e6 } });
   await p.tick();
   expect(p.load("easy-hear")?.textContent).toBe("1.2 of 1.6 GBStop");
   expect(document.activeElement).toBe(stop);
@@ -62,7 +64,7 @@ test("Easy asks for what is missing, shows progress with Stop, and is ready when
 });
 
 test("Easy waits for the small helper files too, and one press asks for all that is missing", async () => {
-  const p = await openVoice({ states: { "kokoro-en": here(345), [HELPER.id]: { state: "missing", bytes: 0 } } });
+  const p = await openVoice({ states: { pokka: here(497), [HELPER.id]: { state: "missing", bytes: 0 } } });
   await p.click("load easy-hear");
   expect(p.posts.map((x) => x.body)).toEqual([{ model: DEFAULT_STT }, { model: HELPER.id }]);
 });
@@ -84,12 +86,12 @@ test("Easy uses the recommended voice of every added language, whatever Manual s
   const p = await openVoice({ voice: { mode: "easy", stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "macos-say", uk: "zonos3-mini" } } } });
   p.named("load easy-speak").click();
   await settle();
-  expect(p.posts.map((x) => x.body)).toEqual([{ model: recommendedVoice("en") }, { model: recommendedVoice("uk") }]);
+  expect(p.posts.map((x) => x.body)).toEqual([{ model: "pokka" }]);
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
 });
 
 const oneVoice = VOICE_MODELS.map((m) => ({ ...m, voices: [] }));
-const twoVoices = oneVoice.map((m) => (m.id !== "kokoro-en" ? m : {
+const twoVoices = oneVoice.map((m) => (m.id !== "pokka" ? m : {
   ...m,
   defaultVoice: "one",
   voices: [
@@ -100,27 +102,66 @@ const twoVoices = oneVoice.map((m) => (m.id !== "kokoro-en" ? m : {
 
 test("a choice of voice shows only for a model with several voices, and saves that model's voice alone", async () => {
   const one = await openVoice({ states: ready, models: oneVoice });
-  expect(one.main().querySelectorAll(".v-speaker").length).toBe(0);
-  for (const mode of ["easy", "manual"] as const) {
-    const p = await openVoice({ voice: { mode, speakers: { other: "x" } }, states: ready, models: twoVoices });
-    const where = mode === "easy" ? "easy" : "en";
-    expect(p.main().querySelectorAll(".v-speaker")).toHaveLength(1);
-    expect(p.named(`menu speaker ${where} kokoro-en`).textContent).toBe("Voice one");
-    await p.click(`menu speaker ${where} kokoro-en`);
-    expect(picks(p)).toEqual(["one", "two"]);
-    expect(p.main().querySelector('[data-pick="two"]')?.textContent).toBe("Voice twoUkrainian");
-    await p.click("pick two");
-    await p.c.flush();
-    expect(p.voice()).toMatchObject({ mode, speakers: { other: "x", "kokoro-en": "two" } });
-    closePages();
+  expect(one.main().querySelectorAll('[name^="menu speaker"]').length).toBe(0);
+  expect(one.main().querySelectorAll('[name^="menu voice-language"]').length).toBe(0);
+  closePages();
+  const p = await openVoice({ voice: { mode: "manual", speakers: { other: "x" } }, states: ready, models: twoVoices });
+  expect(p.main().querySelectorAll('[name^="menu speaker"]')).toHaveLength(1);
+  expect(p.named("menu speaker en pokka").textContent).toBe("Voice one");
+  await p.click("menu speaker en pokka");
+  expect(picks(p)).toEqual(["one", "two"]);
+  expect(p.pickRow("two").querySelector(".dd-text")?.textContent).toBe("Voice twoUkrainian");
+  await p.click("pick two");
+  await p.c.flush();
+  expect(p.voice()).toMatchObject({ mode: "manual", speakers: { other: "x", "pokka": "two" } });
+});
+
+const rowText = (p: Awaited<ReturnType<typeof openVoice>>, label: string): string | undefined =>
+  [...p.main().querySelectorAll(".field")].find((f) => f.querySelector(".field-label")?.textContent === label)?.textContent;
+
+test("Easy asks for the voice's language first, then offers only the voices of that language", async () => {
+  const p = await openVoice({ voice: { mode: "easy", speakers: { other: "x" }, tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka", pl: "pokka" } } }, states: ready });
+  expect(rowText(p, "Voice language")).toStartWith("Voice languageThe language this voice speaks best.Ukrainian");
+  expect(rowText(p, "Voice")).toBe("VoiceAlso speaks English. May mispronounce Polish.FemaleListen");
+  expect(p.main().textContent).toContain("Pokka answers youSpeaks English, Polish and Ukrainian. 497 MB, free.");
+  await p.click("menu voice-language easy pokka");
+  expect(picks(p).slice(0, 5)).toEqual(["en", "pl", "uk", "ar", "bn"]);
+  expect([...(p.openList()?.querySelectorAll(".dd-group-name") ?? [])].map((n) => n.textContent)).toEqual(["Your languages", "Other languages"]);
+  expect(p.pickRow("en").textContent).toContain("11 voices");
+  await p.click("pick en");
+  await p.c.flush();
+  expect(p.voice()).toMatchObject({ mode: "easy", speakers: { other: "x", pokka: "en-us-f" } });
+  await p.click("menu speaker easy pokka");
+  expect(picks(p)).toHaveLength(11);
+  expect(picks(p).every((id) => id.startsWith("en-"))).toBe(true);
+  await p.click("pick en-gb-m2");
+  await p.c.flush();
+  expect(rowText(p, "Voice")).toStartWith("VoiceMay mispronounce Polish and Ukrainian.Male 2, UK");
+  await p.click("menu voice-language easy pokka");
+  await p.click("pick en");
+  await p.c.flush();
+  expect(p.voice().speakers).toEqual({ other: "x", pokka: "en-gb-m2" });
+});
+
+test("the only voice of a language is shown with its own Listen that the keyboard reaches", async () => {
+  const p = await openVoice({ voice: { mode: "easy", speakers: { pokka: "pl" } }, states: ready });
+  expect(p.has("menu speaker easy pokka")).toBe(false);
+  expect(p.named("listen Polish, male").getAttribute("tabindex")).toBeNull();
+});
+
+test("inside one language every voice of a model has its own name", () => {
+  expect(voiceName({ label: "Heart, English (US), female", lang: "en" })).toBe("Heart, female, US");
+  for (const m of VOICE_MODELS) {
+    const names = (m.voices ?? []).map((v) => `${v.lang} ${voiceName(v)}`);
+    expect(new Set(names).size).toBe(names.length);
   }
 });
 
 test("Listen asks for the sample; an answer without one disables the button with a plain word", async () => {
-  const p = await openVoice({ states: ready, models: twoVoices });
-  await p.click("menu speaker easy kokoro-en");
+  const p = await openVoice({ voice: { mode: "manual" }, states: ready, models: twoVoices });
+  await p.click("menu speaker en pokka");
   await p.click("listen Voice two");
-  expect(p.gets).toContain("/settings/voice-sample?model=kokoro-en&voice=two");
+  expect(p.gets).toContain("/settings/voice-sample?model=pokka&voice=two");
   const listen = p.named("listen Voice two") as HTMLButtonElement;
   expect([listen.textContent, listen.getAttribute("aria-disabled")]).toEqual(["No sample yet", "true"]);
 });
@@ -145,7 +186,7 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
   const p = await openVoice({ states: { ...ready, "holos-uk": here(540), "parakeet-tdt-0.6b-v3": here(2500) } });
   expect(unused(p).hidden).toBe(false);
   expect(unused(p).textContent).toContain("Nothing you chose uses them.");
-  expect(unused(p).textContent).not.toContain("Kokoro");
+  expect(unused(p).textContent).not.toContain("Pokka");
   await p.click("load unused");
   expect(p.posts).toEqual([]);
   await p.click("ask unused");
@@ -154,7 +195,7 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
 });
 
 test("a model the Engine still counts as used is never named as unused", async () => {
-  const p = await openVoice({ states: { ...ready, "pokka": here(700) }, view: { inUse: ["pokka"] } });
+  const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) }, view: { inUse: ["kokoro-en"] } });
   expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
 });
 
@@ -165,14 +206,21 @@ test("with a cloud service the models of Manual are kept: they answer where the 
 });
 
 test("a voice that failed says why under the switch, and Try again asks for the same model", async () => {
-  const f = { lang: "en", model: "kokoro-en", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
+  const f = { lang: "en", model: "pokka", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
   const p = await openVoice({ states: ready, view: { fallbacks: [{ ...f, label: "My voice" } as typeof f] } });
   const slot = p.main().querySelector<HTMLElement>('[data-setting="voice-on"] [data-fallback="en"]')!;
   expect(slot.textContent).toContain("The macOS system voice speaks instead");
   expect(slot.textContent).toContain("My voice did not load (OSError).");
   slot.querySelector("button")!.click();
   await settle();
-  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "kokoro-en" } }]);
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
+});
+
+test("a voice that failed for many languages is named once, under an added one", async () => {
+  const f = { model: "pokka", fallback: "macos-say", why: "OSError", during: "loading" as const, trying: false };
+  const p = await openVoice({ states: ready, view: { fallbacks: ["ar", "en", "uk"].map((lang) => ({ ...f, lang })) } });
+  const said = [...p.main().querySelectorAll<HTMLElement>("[data-fallback]")].filter((n) => n.textContent !== "");
+  expect(said.map((n) => n.dataset["fallback"])).toEqual(["en"]);
 });
 
 test("All voice models credits the voices that ask for it", async () => {
@@ -191,10 +239,9 @@ test("All voice models credits the authors of a listening model that asks for it
 });
 
 test("a voice can be heard before its model is downloaded", async () => {
-  const p = await openVoice();
-  await p.click("menu speaker easy kokoro-en");
-  await p.click("listen Emma, English (UK), female");
-  expect(p.gets).toContain("/settings/voice-sample?model=kokoro-en&voice=bf_emma");
+  const p = await openVoice({ voice: { speakers: { pokka: "pl" } } });
+  await p.click("listen Polish, male");
+  expect(p.gets).toContain("/settings/voice-sample?model=pokka&voice=pl");
 });
 
 const many = VOICE_MODELS.find((m) => (m.voices?.length ?? 0) > 30)!;
@@ -205,12 +252,12 @@ test("the voices of the row's language come first, then of the other languages i
   const shown = picks(p);
   expect(shown).toHaveLength(many.voices!.length);
   expect(shown.slice(0, 3)).toEqual(["pl", "uk", "en-us-f"]);
-  expect(p.main().querySelector('[data-note="next-conversation"]')?.textContent).toBe("One voice for Polish and Ukrainian. You will hear a new voice from the next conversation.");
+  expect(p.openList()?.querySelector(".dd-foot")?.textContent).toBe("One voice for Polish and Ukrainian. You will hear a new voice from the next conversation.");
   await p.click("pick pl");
   await p.c.flush();
   expect(p.voice().speakers).toEqual({ [many.id]: "pl" });
   await p.click("menu speak pl");
-  expect(p.main().querySelector(".v-item-mark")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
+  expect(p.openList()?.querySelector(".dd-aside")?.closest<HTMLElement>("[data-pick]")?.dataset["pick"]).toBe(recommendedVoice("pl"));
 });
 
 test("a credit shared by every voice of a model is said once, under the model's name", async () => {
@@ -220,4 +267,19 @@ test("a credit shared by every voice of a model is said once, under the model's 
   expect(lines).toContain("Kokoro (English): Kokoro-82M, hexgrad (Apache-2.0)");
   expect(lines).toContain("Ukrainian, female: OpenTTS Ukrainian, Yehor Smoliakov (Apache-2.0)");
   expect(new Set(lines).size).toBe(lines.length);
+});
+
+test("opening the reply language closes a voice menu and stays marked as open; news about downloads leaves it open", async () => {
+  const p = await openVoice({ voice: { mode: "easy" }, states: { pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } } });
+  await p.click("menu speaker easy pokka");
+  expect(picks(p)).not.toEqual([]);
+  const reply = listOn(p.main(), "replyLanguage");
+  reply.open();
+  expect(picks(p)).toEqual([]);
+  expect(p.named("menu speaker easy pokka").getAttribute("aria-expanded")).toBe("false");
+  expect(reply.isOpen()).toBe(true);
+  p.set({ pokka: here(345), [DEFAULT_STT]: { state: "downloading", bytes: 1200e6 } });
+  await p.tick();
+  expect(p.load("easy-hear")?.textContent).toBe("1.2 of 1.6 GBStop");
+  expect([reply.isOpen(), reply.trigger.isConnected, document.activeElement === reply.trigger]).toEqual([true, true, true]);
 });

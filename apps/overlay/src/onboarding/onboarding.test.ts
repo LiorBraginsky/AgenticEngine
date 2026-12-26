@@ -472,3 +472,36 @@ test("with reduced motion the orb on the first page stays idle", () => {
     jest.useRealTimers();
   }
 });
+
+test("the last step says when the shortcut is taken, and how to open Engine without it", async () => {
+  const asked: unknown[] = [];
+  const lastLine = async (accelerator: string): Promise<string | null> => {
+    const host = makeHost();
+    const checked = Promise.withResolvers<void>();
+    renderOnboarding(host, { ...init, checkShortcuts: (picks) => {
+      asked.push(picks);
+      return Promise.resolve({ palette: { accelerator, taken: true } }).finally(() => { checked.resolve(); });
+    } }, { onDone: () => {} });
+    for (let i = 1; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+    await checked.promise;
+    await Promise.resolve();
+    return host.querySelector(".ob-open")!.textContent;
+  };
+  expect(await lastLine("CommandOrControl+Shift+Space")).toBe("⌘⇧Space is used by another app or by macOS. Pick another in Settings → General, or choose Open Engine in the menu bar.");
+  expect(await lastLine("Alt+K")).toContain("opens my window any time.");
+  expect(asked).toEqual([{}, {}]);
+});
+
+test("for a person who talks, the last step names the shortcut only when it is taken", async () => {
+  const host = makeHost();
+  const checked = Promise.withResolvers<void>();
+  renderOnboarding(host, { ...init, checkShortcuts: () =>
+    Promise.resolve({ voice: { accelerator: DEFAULT_HOTKEYS.voice, taken: true } }).finally(() => { checked.resolve(); }) }, { onDone: () => {} });
+  click(host, ".ob-next");
+  click(host, '.ob-mode[data-usage="voice"]');
+  for (let i = 2; i < ONBOARDING_STEPS; i++) click(host, ".ob-next");
+  expect(host.querySelector(".ob-open")).toBeNull();
+  await checked.promise;
+  await Promise.resolve();
+  expect(host.querySelector(".ob-open")!.textContent).toContain("is used by another app or by macOS");
+});

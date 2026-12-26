@@ -481,6 +481,7 @@ describe("project tools", () => {
     const filtered = JSON.parse((await tool.call(PROJECTS_LIST_TOOL, { query: "p2" })).content) as { projects: unknown[] };
     expect(filtered.projects.length).toBe(1);
     expect(JSON.parse((await tool.call(PROJECTS_LIST_TOOL, { query: 5 })).content).ok).toBe(false);
+    expect(tool.tools().map((t) => t.name).filter((n) => tool.onlyReads(n))).toStrictEqual([PROJECTS_LIST_TOOL]);
   });
 
   test("open_project: the project's own IDE by default, an app when asked, only registry paths; it becomes current", async () => {

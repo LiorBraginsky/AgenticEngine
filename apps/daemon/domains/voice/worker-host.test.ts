@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
-import { VOICE_MODELS } from "@agentic/contracts";
-import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
+import { VOICE_MODELS, VOICE_PRINTS } from "@agentic/contracts";
+import { ProcessVoiceWorker, VoiceWorkerError, WORKER_TIMEOUTS_MS, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
@@ -71,6 +71,18 @@ describe("ProcessVoiceWorker", () => {
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
   });
 
+  test("only a caption is marked as one for the worker, so it is the caption that gives way to a phrase", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  print(json.dumps({'id': m['id'], 'text': str(m.get('caption')), 'lang': 'en'}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    expect((await w.stt(new Int16Array(160), "", { caption: true })).text).toBe("True");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("None");
+  });
+
   test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {
     const gone = new Set([CFG.stt]);
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
@@ -106,6 +118,13 @@ describe("ProcessVoiceWorker", () => {
     expect(own).toEqual(VOICE_MODELS.flatMap((m) => m.defaultVoice ?? []));
   });
 
+  test("the worker opens exactly the voice print file that the daemon downloads", async () => {
+    const script = await Bun.file(FAKE_WORKER).text();
+    const own = /"campplus-voxceleb": ModelSpec\(([\s\S]*?)\n {4}\),/.exec(script)?.[1] ?? "";
+    const { repo, revision, include } = VOICE_PRINTS.source;
+    expect([...own.matchAll(/"([^"]+)"/g)].map((m) => m[1]!)).toEqual(["helper", repo, ...include!, revision!]);
+  });
+
   test("a model whose files are gone is never fetched by the worker: no listening model is an error, a missing voice is the system one until it is back", async () => {
     const gone = new Set(["kokoro-en"]);
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
@@ -129,6 +148,43 @@ describe("ProcessVoiceWorker", () => {
       const err = await w.ensureLoaded(CFG).catch((e: unknown) => e);
       expect((err as VoiceWorkerError).code).toBe("model_missing");
     }
+  });
+
+  test("without the voice print model voice starts as before and no print is made; once its file is here the next load takes it", async () => {
+    const gone = new Set([VOICE_PRINTS.id]);
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const events: WorkerEvent[] = [];
+    w.onEvent((e) => events.push(e));
+    const phrase = new Int16Array(40_000).fill(3000, 0, 20_000).fill(-3000, 20_000);
+
+    await w.ensureLoaded(CFG);
+    expect(await w.voices(phrase)).toEqual([]);
+    expect((await w.stt(phrase, "")).text).toBe("fake transcript 40000 samples");
+
+    gone.clear();
+    await w.ensureLoaded(CFG);
+    expect(await w.voices(phrase)).toEqual([Float32Array.of(1, 0), Float32Array.of(0, 1), Float32Array.of(0, 1)]);
+    expect(await w.voices(phrase.subarray(0, 15_999))).toEqual([]);
+    expect(JSON.stringify(events)).not.toContain(VOICE_PRINTS.id);
+    expect(events.filter((e) => e.ev === "warning")).toEqual([]);
+  });
+
+  test("prints that do not come in time, or a worker that is gone, are no prints and no error", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const w = spawn(["python3", "-c", "import sys\nfor line in sys.stdin: pass"]);
+    jest.useFakeTimers();
+    try {
+      const late = w.voices(new Int16Array(16_000));
+      jest.advanceTimersByTime(WORKER_TIMEOUTS_MS.voices);
+      expect(await late).toEqual([]);
+      expect(error.mock.calls.flat().join()).toContain("worker_timeout");
+    } finally {
+      jest.useRealTimers();
+      error.mockRestore();
+    }
+    await w.dispose();
+    expect(await w.voices(new Int16Array(16_000))).toEqual([]);
   });
 
   test("talks to the real worker in --fake mode: load once, vad, turn, stt, streamed tts", async () => {

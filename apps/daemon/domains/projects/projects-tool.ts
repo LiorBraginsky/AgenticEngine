@@ -109,6 +109,10 @@ export class ProjectsTool implements EngineToolPort {
     return name === PROJECTS_LIST_TOOL || name === OPEN_PROJECT_TOOL;
   }
 
+  onlyReads(name: string): boolean {
+    return name === PROJECTS_LIST_TOOL;
+  }
+
   async call(name: string, input: unknown): Promise<EngineToolResult> {
     if (name === PROJECTS_LIST_TOOL) return this.list(input);
     if (name === OPEN_PROJECT_TOOL) return this.openProject(input);

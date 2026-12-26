@@ -9,6 +9,9 @@ import { FactsBlocks } from "./facts-block.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { saidFromOutsideText } from "./engine-says.js";
+import { localDate } from "./local-day.js";
+import type { PeriodLine } from "./period-records.js";
+import { fittingRecords, type RecordSearch } from "./records-for-turn.js";
 import type { PageLine } from "./page-lines.js";
 import { REDACTION_MARKER } from "./schema.js";
 import { auditActionsByReply, RecalledFactLog, RememberedFactLog, ReplyActionLog, withReplyActions } from "./turn-actions.js";
@@ -58,6 +61,7 @@ export interface BegunTurn {
   injectedFactIds: string[];
   lastingCount?: number;
   page?: readonly PageLine[];
+  records?: readonly PeriodLine[];
 }
 
 export class ThreadLifecycle {
@@ -77,6 +81,7 @@ export class ThreadLifecycle {
     whenIdleTimeoutMs?: number,
     private readonly blocks = new FactsBlocks(),
     private readonly pageFor?: (threadId: string) => PageForTurn | undefined,
+    private readonly searchRecords?: RecordSearch,
   ) {
     this.whenIdleTimeoutMs = whenIdleTimeoutMs ?? WHEN_IDLE_TIMEOUT_MS_DEFAULT;
   }
@@ -118,12 +123,14 @@ export class ThreadLifecycle {
   }
 
   private async continueThread(threadId: string, said: string | undefined): Promise<BegunTurn> {
-    const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, threadId, said, this.blocks)
-      : { messages: [], injectedFactIds: [], lastingCount: 0 };
+    const [slice, nearest] = await Promise.all([
+      this.memoryProvider?.retrieve(this.store, threadId, said, this.blocks) ?? { messages: [], injectedFactIds: [], lastingCount: 0 },
+      this.searchRecords?.(threadId, said ?? "") ?? [],
+    ]);
     const page = this.pageFor?.(threadId);
-    const tail = this.readTail(threadId, page);
-    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds, ...(slice.lastingCount !== undefined ? { lastingCount: slice.lastingCount } : {}), ...(page?.lines === undefined ? {} : { page: page.lines }) };
+    const { messages: tail, since } = this.readTail(threadId, page);
+    const records = fittingRecords(nearest, since === undefined ? undefined : localDate(since, Intl.DateTimeFormat().resolvedOptions().timeZone));
+    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds, ...(slice.lastingCount !== undefined ? { lastingCount: slice.lastingCount } : {}), ...(page?.lines === undefined ? {} : { page: page.lines }), ...(records.length > 0 ? { records } : {}) };
   }
 
   bindSession(sessionId: string, threadId: string, hydratedCount: number, input?: MessageInput): void {
@@ -176,7 +183,7 @@ export class ThreadLifecycle {
     }
   }
 
-  private readTail(threadId: string, page?: PageForTurn): SessionMessage[] {
+  private readTail(threadId: string, page?: PageForTurn): { messages: SessionMessage[]; since: number | undefined } {
     const count = this.store.countMessages(threadId);
     const needed = page?.tail ?? 0;
     const exact = page?.lines !== undefined && page.tail !== undefined;
@@ -196,7 +203,8 @@ export class ThreadLifecycle {
       const unknown = m.role === "assistant" && !logged?.has(id) && (fromOutside.has(id) || withTools.has(id) || recordsGone(i));
       return unknown ? { ...m, usedUnknownTools: true } : m;
     });
-    return exact ? messages : messages.slice(Math.min(tooOld(messages), latestQuestion(messages, messages.length - needed)));
+    const from = exact ? 0 : Math.min(tooOld(messages), latestQuestion(messages, messages.length - needed));
+    return { messages: messages.slice(from), since: entries[from]?.createdAt };
   }
 
   recalledFacts(messageId: string): readonly string[] | undefined {

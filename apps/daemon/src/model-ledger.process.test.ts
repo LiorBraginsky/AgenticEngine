@@ -90,8 +90,8 @@ test("the real daemon saves conversation, memory and ritual calls, and a call cu
 
   const usage = async (query = ""): Promise<unknown> => (await fetch(`http://127.0.0.1:${port}/settings/usage${query}`, { headers: { authorization: `Bearer ${token}` } })).json();
   const summed = (activity: string, model: string) => ({ provider: "openai-compat", model, endpoint: "near", activity, billing: "local", calls: 1, tokens: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, cost: { usd: 0, unknownCalls: 0 } });
-  expect(await usage()).toStrictEqual({ since: expect.any(Number), rows: [summed("conversation", "main"), summed("ritual", "main"), summed("memory", "small")] });
-  expect(await usage(`?from=${Date.now() + 60_000}`)).toStrictEqual({ since: expect.any(Number), rows: [] });
+  expect(await usage()).toStrictEqual({ since: expect.any(Number), rows: [summed("conversation", "main"), summed("ritual", "main"), summed("memory", "small")], paid: [] });
+  expect(await usage(`?from=${Date.now() + 60_000}`)).toStrictEqual({ since: expect.any(Number), rows: [], paid: [] });
 
   const after = new Map(schema().map((o) => [o.name, o.sql]));
   for (const o of oldBuild) expect(after.get(o.name)).toBe(o.sql);

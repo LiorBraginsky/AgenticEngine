@@ -299,6 +299,8 @@ fn open_window(
     let section = match (label.as_str(), section.as_deref()) {
         (_, None) => None,
         ("settings", Some("quick-setup")) => Some("quick-setup"),
+        ("settings", Some("my-models")) => Some("my-models"),
+        ("settings", Some("limits")) => Some("limits"),
         _ => return Err("unknown section".into()),
     };
     match label.as_str() {

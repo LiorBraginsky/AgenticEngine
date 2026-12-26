@@ -2,11 +2,11 @@ import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort
 import type { NowReply } from "@agentic/contracts";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
+import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -24,7 +24,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -79,7 +79,9 @@ export function startDaemon(
   const gate = new WriteGate(store, scanner, (factId, fact) => background(pageForgetter?.forget(factId, fact), "memory"));
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
+  store.periodRecords?.onSaved(() => embeddingDrain.kick());
   embeddingDrain.kick();
+  embedding?.onReady?.(() => embeddingDrain.kick());
   background(embedding?.warmup?.(), "embedding");
   const factRanker = new HybridRanker(store, embedding);
   store.setFactRanker(factRanker);
@@ -99,6 +101,7 @@ export function startDaemon(
   const ritualsNow = opts.ritualsNow ?? Date.now;
   const speakFirstRef: { port?: ProactivityPort } = {};
   const proactivity = (): ProactivityPort => opts.proactivity ?? speakFirstRef.port ?? NO_PROACTIVITY;
+  const brainRef = (): ModelRef => opts.brainModel?.ref ?? roleTarget("brain", env).ref;
   const prepWorker = new PrepWorker({
     store: ritualStore,
     model: () => {
@@ -110,6 +113,7 @@ export function startDaemon(
       }
     },
     permission: () => settingsStore.get().proactivity.prepare,
+    waits: () => tasksWait(brainRef()),
     proactivity,
     now: ritualsNow,
   });
@@ -151,6 +155,7 @@ export function startDaemon(
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
     planConsent: () => settingsStore.get().planConsent,
+    overLimit: ({ ref }) => tasksWait(ref),
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),
     serverLabel: localServerLabel,
@@ -204,21 +209,23 @@ export function startDaemon(
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env, ledger }));
   const hook = new ConsolidationHook(store);
-  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on");
+  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on", () => memoryWaits());
   const summariesSetting = (): SummariesSetting => {
     const { summaries, since } = settingsStore.get().memory;
     return { on: summaries === "on", since };
   };
-  const memoryModel = (): ModelClient => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" });
+  const memoryModel = (): ModelClient => ledger.record(summaryModel(), { activity: "memory" });
   const pageKeeper = pages === null ? undefined : new PageKeeper({
     pages,
     scanner,
     setting: summariesSetting,
     ...(pageForgetter ? { forgetter: pageForgetter } : {}),
     ...opts.dayRecords,
+    waits: () => memoryWaits(),
     model: memoryModel,
   });
-  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (roleTarget("brain", env).ref.local === true ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId));
+  const localBrain = (): boolean => roleTarget("brain", env).ref.local === true;
+  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (localBrain() ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: () => ({ ...summariesSetting(), ...(localBrain() ? { on: false } : {}) }) }));
 
   const currentLines = (): readonly PageLine[] => {
     const thread = currentConversation();
@@ -270,7 +277,10 @@ export function startDaemon(
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => ledger.usage(from),
+    usage: (from: number) => {
+      const usage = ledger.usage(from);
+      return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
+    },
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
     retryVoice: (model: string) => {
@@ -337,7 +347,7 @@ export function startDaemon(
           return voice === undefined ? [] : [[model, voice]];
         }),
       );
-      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
+      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, silenceMinutes: v.silenceMinutes, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge
@@ -350,6 +360,29 @@ export function startDaemon(
     voice: speakFirstVoice(voiceHub, external?.approvals ?? NO_QUESTION_WAITING),
   });
   speakFirstRef.port = speakFirst.port;
+  const paid = (ref: ModelRef): boolean => billingOf(ref) === "metered";
+  const tasksWait = (ref: ModelRef): boolean => paid(ref) && limits.waits("task");
+  const summaryModel = (): ModelClient => opts.dayRecords?.model?.() ?? createSummaryModel(env);
+  const memoryWaits = (): boolean => limits.waits("memory") && paid(summaryModel().ref);
+  const groupPaid = (group: HeldGroup): boolean => {
+    if (group === "task") return [brainRef(), ...(tasks?.workingModels() ?? [])].some(paid);
+    const { facts, summaries } = settingsStore.get().memory;
+    return (facts === "on" || summaries === "on") && paid(summaryModel().ref);
+  };
+  const limits = new MonthLimitsWatch({
+    settings: settingsStore,
+    usage: (from) => ledger.usage(from),
+    paid: groupPaid,
+    tell: async ({ id, label, text, action }) => (await proactivity().offer({ trigger: { kind: "limit", id, label }, text, action })).delivered !== "dropped",
+    free: (group) => {
+      if (group === "task") return kickPrep();
+      const monthAgo = new Date();
+      const waited = store.threadsToDistill(new Date(monthAgo.getFullYear(), monthAgo.getMonth() - 1, 1).getTime());
+      background(trackPending(pendingDismisses, hook.consolidate(waited)), "limits");
+      if (dayRecords) background(dayRecords.kick(), "limits");
+    },
+  });
+  ledger.onCounted(() => limits.check());
   const proactiveDeps = { proactivity: speakFirst };
   opts.onProactivity?.(speakFirst);
   if (voiceHub.enabled && voiceOpts.prewarm) background(voiceHub.prewarm(), "voice");
@@ -390,6 +423,7 @@ export function startDaemon(
     tasks?.settingsChanged();
     if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
+  const unsubscribeLimits = settingsStore.subscribe(() => limits.check());
   const pendingDismisses = new Set<Promise<unknown>>();
   const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
     trackPending(pendingDismisses, Promise.all([hook.consolidate([threadId]), pageKeeper?.quiet(threadId)]).then(() => {})),
@@ -448,6 +482,7 @@ export function startDaemon(
     setting: summariesSetting,
     endedTasks,
     ...opts.dayRecords,
+    waits: memoryWaits,
     model: memoryModel,
   });
   dayRecords?.start();
@@ -455,6 +490,7 @@ export function startDaemon(
   ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   tasks?.start();
+  limits.start();
   kickPrep();
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
@@ -467,6 +503,8 @@ export function startDaemon(
     unsubscribeFacts();
     const tasksDone = tasks?.stop();
     unsubscribeSettings();
+    unsubscribeLimits();
+    limits.stop();
     toolDetector?.stop();
     external?.stop();
     speakFirst.stop();

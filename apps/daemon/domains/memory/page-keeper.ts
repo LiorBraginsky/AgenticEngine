@@ -26,6 +26,7 @@ export interface PageKeeperOptions {
   scanner: MemoryScanner;
   setting: () => SummariesSetting;
   model: () => ModelClient;
+  waits?: () => boolean;
   forgetter?: Pick<PageForgetter, "stop">;
   now?: () => number;
   timeZone?: () => string;
@@ -119,7 +120,7 @@ export class PageKeeper {
   private async update(threadId: string, limit: typeof DUE): Promise<void> {
     const { pages, setting } = this.opts;
     const { on, since } = setting();
-    if (this.stopped || !on || since === null || this.running.has(threadId) || this.now() < (this.restUntil.get(threadId) ?? 0)) return;
+    if (this.stopped || !on || since === null || this.opts.waits?.() === true || this.running.has(threadId) || this.now() < (this.restUntil.get(threadId) ?? 0)) return;
     const covered = pages.read(threadId)?.throughTurn ?? pages.lastTurnBefore(threadId, since) ?? -1;
     const throughTurn = dueUpTo(pages.waiting(threadId, covered), limit);
     if (throughTurn === undefined) return;
@@ -131,7 +132,7 @@ export class PageKeeper {
 
   private async cover(threadId: string, throughTurn: number, signal: AbortSignal): Promise<void> {
     let outcome: PageOutcome = "partly_saved";
-    for (let part = 0; part < PARTS_MAX && outcome === "partly_saved" && !signal.aborted; part++) outcome = await this.writer.cover(threadId, throughTurn, signal, Math.max(-1, throughTurn - FIRST_PAGE_MESSAGES));
+    for (let part = 0; part < PARTS_MAX && outcome === "partly_saved" && !signal.aborted && (part === 0 || this.opts.waits?.() !== true); part++) outcome = await this.writer.cover(threadId, throughTurn, signal, Math.max(-1, throughTurn - FIRST_PAGE_MESSAGES));
     if (outcome === "failed" && !signal.aborted) this.restUntil.set(threadId, this.now() + REST_AFTER_FAILURE_MS);
     else this.restUntil.delete(threadId);
   }

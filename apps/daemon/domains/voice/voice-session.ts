@@ -21,7 +21,7 @@ import { BridgeTalk } from "./bridge-talk.js";
 import { PlaybackTick } from "./playback-tick.js";
 import { answerTurn, type SpokenTurnPath } from "./spoken-turn.js";
 import { OtherVoices } from "./other-voices.js";
-import { SilenceTimer, type TalkActivity } from "./silence.js";
+import { silenceMs, SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -74,6 +74,7 @@ export class VoiceSession {
     this.silence = new SilenceTimer({
       now: this.now,
       activity: () => this.activity(),
+      quietMs: () => silenceMs(this.deps.settings().silenceMinutes),
       onSilence: () => this.endNow("silence"),
     });
   }

@@ -79,10 +79,14 @@ export const models: SettingsPage = {
       background(installed.refresh(), "settings");
     };
     refresh();
-    if (location.hash === "#quick-setup") connect();
-    background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => {
-      if (e.payload.section === "quick-setup") connect();
-    }), "settings");
+    const focus = (section: unknown): void => {
+      if (section === "quick-setup") connect();
+      if (section !== "my-models") return;
+      ctx.open("models");
+      reveal("my-models");
+    };
+    focus(location.hash.slice(1));
+    background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
     return {
       onLoaded: (draft) => setup.sync(draft),
       onSaved(settings) {

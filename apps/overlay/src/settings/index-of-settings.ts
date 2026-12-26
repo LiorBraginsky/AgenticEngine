@@ -53,6 +53,7 @@ export const SETTINGS = [
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
   { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
+  { id: "task-folders", name: "Folders tasks may use", page: "tasks", words: "always allow permission grant files remove revoke internet commands" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
   { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },
@@ -62,6 +63,13 @@ export const SETTINGS = [
   { id: "usage-period", name: "Period", page: "usage", words: "today week month all time days" },
   { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
   { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
+
+  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
+  { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
+  { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
+  { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },
+  { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
+  { id: "microphone-silence", name: "Turn the microphone off after silence", page: "limits", words: "mic mute quiet minutes never stop listening automatically" },
 
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
   { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },

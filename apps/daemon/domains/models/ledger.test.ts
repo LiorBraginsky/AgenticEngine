@@ -87,6 +87,16 @@ describe("a row for every call", () => {
   });
 });
 
+test("whoever watches the money hears of a call only once its price is saved", async () => {
+  const db = database();
+  const ledger = new ModelLedger(db);
+  const heard: (number | null)[] = [];
+  ledger.onCounted(() => heard.push(ledger.spentOnTask("t1").usd));
+  await complete(ledger.record(replies(PAID, DONE), TASK), REQ);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toBeGreaterThan(0);
+});
+
 describe("what a task spent", () => {
   test("adds up its own calls and counts the ones with an unknown price; a plan is not unknown", async () => {
     const db = database();

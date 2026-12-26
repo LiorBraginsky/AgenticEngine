@@ -374,6 +374,27 @@ describe("the owner of the voice waits for nothing", () => {
     expect(t.texts()).toEqual(["me", "me", "tv"]);
     expect(t.requests).toHaveLength(4);
   });
+
+  test("no question about a phrase too short to tell a voice, and none while the user is speaking", async () => {
+    const t = await room();
+    await t.says(ME, 0.8);
+    await t.reply();
+    await t.wait(5_000);
+    expect(t.requests).toEqual([]);
+    await t.says(ME);
+    t.send({ type: "speak", turn_id: t.turns().at(-1)!.turn_id, text: "Fine." });
+    await t.flush();
+    t.worker.speaks(10);
+    await t.wait(3_000);
+    await t.mic(ME, 1.2);
+    expect(t.out.some((m) => m.type === "barge_in")).toBe(true);
+    expect(t.state()).toBe("hearing");
+    expect(t.requests).toEqual([]);
+    await t.mic(0, 0.4);
+    await t.reply();
+    await t.wait(5_000);
+    expect(t.requests).toHaveLength(2);
+  });
 });
 
 describe("a phrase in another voice stands aside", () => {
@@ -443,7 +464,7 @@ describe("a phrase in another voice stands aside", () => {
     expect(t.texts()).toEqual(["me"]);
   });
 
-  test("a phrase skipped while someone speaks is shown when they finish; of two only the last", async () => {
+  test("a phrase skipped while someone speaks is shown when they finish", async () => {
     const t = await knowsMe(await room());
     t.verdict(() => "never");
     await t.says(TV);
@@ -462,6 +483,27 @@ describe("a phrase in another voice stands aside", () => {
     t.waiting[2]!("others");
     await t.flush();
     expect(new Set(t.skipped().map((m) => m.turn_id)).size).toBe(3);
+    expect(t.state()).toBe("listening");
+  });
+
+  test("words that come late, after a newer phrase was skipped, are not shown over it", async () => {
+    const t = await knowsMe(await room());
+    const late = Promise.withResolvers<{ text: string; lang: string }>();
+    const hear = t.worker.hear;
+    t.worker.turn = () => Promise.resolve(0);
+    t.worker.sendsAudioAway = true;
+    t.worker.hear = () => late.promise;
+    const taker = t.session.turnTaker!;
+    taker.settled = () => taker.vadSettled();
+    await t.mic(TV, 1.5);
+    await t.mic(0, 3);
+    t.worker.hear = hear;
+    await t.mic(TV, 1.2);
+    await t.mic(0, 3);
+    expect(t.skipped()).toHaveLength(1);
+    late.resolve({ text: "tv before", lang: "en" });
+    await t.flush();
+    expect(t.skipped().map((m) => m.text)).toEqual(["tv"]);
     expect(t.state()).toBe("listening");
   });
 

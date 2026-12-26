@@ -224,7 +224,7 @@ describe("onboarding: who does the thinking", () => {
     await widget.locator('[data-filter="free"]').click();
     await widget.locator('.ml-row[data-model="lab/m-11"]').click();
     expect(await widget.locator(".ml-row").count()).toBe(1);
-    const paint = (): Promise<string> => widget.locator(".ml-row").evaluate((n) => { const s = getComputedStyle(n); return `${s.backgroundColor} ${s.backgroundImage}`; });
+    const paint = (): Promise<string> => widget.locator(".ml-row").evaluate((n) => { const s = n.ownerDocument.defaultView!.getComputedStyle(n); return `${s.backgroundColor} ${s.backgroundImage}`; });
     await widget.locator(".ob-next").hover();
     const chosen = await paint();
     await widget.locator(".ml-row").hover();

@@ -114,3 +114,27 @@ test("a model whose key is gone: the band says it, and Add a key opens the field
   const field = s.locator('[data-service="studio"] input');
   await waitFor("the field focused", async () => (await field.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
+
+test("list rows: no line above the first one, and the section Memory focuses is tinted", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.getByRole("button", { name: "Add a model" }).click();
+  const list = s.locator(".mm-add .ml-list");
+  await list.getByRole("checkbox").first().waitFor();
+  const lines = await list.evaluate((n) => {
+    const row = n.querySelector(".ml-row")!;
+    n.prepend(row);
+    const view = n.ownerDocument.defaultView!;
+    return [row, n.querySelectorAll(".ml-row")[1]!].map((r) => view.getComputedStyle(r).borderTopWidth);
+  });
+  expect(lines).toEqual(["0px", "1px"]);
+
+  const m = await e.open("memory", "memory.html");
+  const section = m.locator(".mem-section").nth(1);
+  const back = (): Promise<string> => section.evaluate((n) => n.ownerDocument.defaultView!.getComputedStyle(n).backgroundColor);
+  const rest = await back();
+  await m.locator(".mem-section").first().focus();
+  await m.keyboard.press("Tab");
+  expect(await section.evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
+  expect(await back()).not.toBe(rest);
+}, T);

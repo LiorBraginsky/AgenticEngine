@@ -71,26 +71,8 @@
 .mem-root .fact-meta { margin-top: 2px; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-3); }
 .mem-root .fact-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
-.mem-root .act-btn {
-  display: inline-flex; align-items: center;
-  min-height: var(--ds-ctl-h-small); padding: 2px 9px; margin: 0;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: var(--ds-ctl); color: var(--ds-text);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
-  font: 500 var(--ds-text-small)/1.3 var(--ds-font); text-align: left; cursor: default;
-}
-.mem-root .act-btn:hover { background: var(--ds-sel); }
-.mem-root .act-btn[disabled] { opacity: 0.5; }
-.mem-root .act-forget { color: var(--ds-bad); }
-.mem-root .act-forget.armed { background: var(--ds-bad); color: var(--ds-bad-fg, var(--ds-accent-fg)); box-shadow: none; }
 .mem-root .inline-editor { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
-.mem-root .inline-editor textarea {
-  flex-basis: 100%; box-sizing: border-box; padding: 6px 8px;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: var(--ds-ctl); color: var(--ds-text);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
-  font: 400 var(--ds-text-body)/1.4 var(--ds-font); resize: vertical;
-}
+.mem-root .inline-editor textarea { flex-basis: 100%; }
 
 .mem-root .empty { margin: 0; color: var(--ds-text-2); font: 400 var(--ds-text-body)/1.4 var(--ds-font); }
 .mem-root .mem-feed > .empty { align-self: center; margin-top: var(--ds-space-6); }

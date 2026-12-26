@@ -13,12 +13,5 @@ body { overflow: hidden; }
   padding: var(--ds-space-5) var(--ds-space-6) 0;
 }
 .mem-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-1); margin-bottom: var(--ds-space-4); }
-.mem-back {
-  display: inline-flex; align-items: center; gap: 2px;
-  height: var(--ds-ctl-h); margin-left: -6px; padding: 0 8px 0 4px;
-  border: 0; border-radius: var(--ds-radius-ctl);
-  background: transparent; color: var(--ds-accent);
-  font: 500 var(--ds-text-body)/1 var(--ds-font); cursor: default;
-}
-.mem-back:hover { background: var(--ds-sel); }
+.mem-back { margin-left: -4px; }
 .mem-back[hidden] { display: none; }

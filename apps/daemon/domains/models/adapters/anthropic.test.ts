@@ -83,6 +83,84 @@ describe("request body on the wire", () => {
     expect(marks).toStrictEqual([[[undefined], [undefined], [mark]], [[undefined], [undefined, undefined], [undefined, mark]], [[undefined]]]);
   });
 
+  test("what changes each turn follows the user's latest message, so the instructions and the conversation before it stay cached", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+    const c = createAnthropicModelClient({ model: "claude-sonnet-5-5", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const history: ModelRequest["messages"] = [{ role: "user", content: "one" }, { role: "assistant", content: "two" }, { role: "user", content: "three" }];
+    const step: ModelRequest["messages"] = [
+      { role: "assistant", content: "", toolCalls: [{ id: "a", name: "memory_search", input: {} }] },
+      { role: "tool", results: [{ callId: "a", name: "memory_search", content: "A" }] },
+    ];
+    const cached = { ...REQ, system: "FIXED\n\nCHANGING", fixedSystemChars: 5, cacheMessages: true };
+    await complete(c, { ...cached, messages: history });
+    await complete(c, { ...cached, messages: [...history, ...step] });
+    const mark = { cache_control: { type: "ephemeral" } };
+    const asked = [
+      { role: "user", content: [{ type: "text", text: "one" }] },
+      { role: "assistant", content: [{ type: "text", text: "two" }] },
+      { role: "user", content: [{ type: "text", text: "three", ...mark }] },
+      { role: "system", content: [{ type: "text", text: "CHANGING" }] },
+    ];
+    expect(bodies.map((b) => b["system"])).toStrictEqual([[{ type: "text", text: "FIXED", ...mark }], [{ type: "text", text: "FIXED", ...mark }]]);
+    expect(bodies[0]!["messages"]).toEqual(asked);
+    const second = bodies[1]!["messages"] as Array<{ role: string; content: Array<{ type: string; cache_control?: unknown }> }>;
+    expect(second.slice(0, 4)).toEqual(asked as never);
+    expect(second.slice(4).map((m) => [m.role, m.content.map((part) => [part.type, part.cache_control])])).toStrictEqual([
+      ["assistant", [["tool_use", undefined]]],
+      ["user", [["tool_result", mark.cache_control]]],
+    ]);
+  });
+
+  test("the next turn repeats the request up to the message that was cached, though the changing text is new", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+    const c = createAnthropicModelClient({ model: "claude-sonnet-5-5", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const history: ModelRequest["messages"] = [{ role: "user", content: "one" }, { role: "assistant", content: "two" }, { role: "user", content: "three" }];
+    const turn = { ...REQ, fixedSystemChars: 5, cacheMessages: true };
+    await complete(c, { ...turn, system: "FIXED\n\n10:00", messages: history });
+    await complete(c, { ...turn, system: "FIXED\n\n10:05", messages: [...history, { role: "assistant", content: "four" }, { role: "user", content: "five" }] });
+    const prefix = (body: Record<string, unknown>): unknown => {
+      const plain = JSON.parse(JSON.stringify(body, (key, value: unknown) => (key === "cache_control" ? undefined : value))) as { tools: unknown; system: unknown; messages: unknown[] };
+      return [plain.tools, plain.system, plain.messages.slice(0, 3)];
+    };
+    const first = bodies[0]!["messages"] as Array<{ content: Array<{ cache_control?: unknown }> }>;
+    expect(first[2]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(prefix(bodies[1]!)).toEqual(prefix(bodies[0]!));
+    expect(JSON.stringify(bodies[1])).not.toContain("10:00");
+  });
+
+  test("lasting facts are cached on their own after the fixed instructions, with every model and never over four marks", async () => {
+    for (const model of ["claude-sonnet-5-5", "m"]) {
+      const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+      const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+      await complete(c, {
+        ...REQ, system: "FIXED\n\nLASTING\n\nCHANGING", fixedSystemChars: 5, lastingSystemChars: 14, cacheMessages: true,
+        messages: [
+          { role: "user", content: "one" },
+          { role: "assistant", content: "", toolCalls: [{ id: "a", name: "memory_search", input: {} }] },
+          { role: "tool", results: [{ callId: "a", name: "memory_search", content: "A" }] },
+        ],
+      });
+      const mark = { cache_control: { type: "ephemeral" } };
+      expect((bodies[0]!["system"] as unknown[]).slice(0, 2)).toStrictEqual([{ type: "text", text: "FIXED", ...mark }, { type: "text", text: "LASTING", ...mark }]);
+      const sent = JSON.stringify(bodies[0]);
+      expect(sent.match(/CHANGING/g)).toHaveLength(1);
+      expect(sent.match(/cache_control/g)!.length).toBeLessThanOrEqual(4);
+    }
+  });
+
+  test("only a model that takes instructions inside the conversation, and still calculates right after them, gets them there", async () => {
+    const inside = async (model: string): Promise<boolean> => {
+      const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+      const c = createAnthropicModelClient({ model, apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+      expect((await complete(c, { ...REQ, system: "FIXED\n\nCHANGING", fixedSystemChars: 5, cacheMessages: true })).ok).toBe(true);
+      const b = bodies[0]!;
+      expect(JSON.stringify([b["system"], b["messages"]]).match(/CHANGING/g)).toHaveLength(1);
+      return (b["messages"] as Array<{ role: string }>).some((m) => m.role === "system");
+    };
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-8", "claude-fable-5-2"]) expect({ model, inside: await inside(model) }).toEqual({ model, inside: true });
+    for (const model of ["claude-sonnet-5-6", "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-4-7", "claude-haiku-4-5", "claude-not-released-yet"]) expect({ model, inside: await inside(model) }).toEqual({ model, inside: false });
+  });
+
   test("every model gets the least thinking it accepts, and room for the thinking it can't turn off", async () => {
     const off = { thinking: "disabled", effort: undefined, maxTokens: 1024 };
     const always = { thinking: undefined, effort: { effort: "low" }, maxTokens: 1024 + ALWAYS_THINKING_HEADROOM_TOKENS };

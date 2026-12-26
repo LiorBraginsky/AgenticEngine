@@ -2,6 +2,8 @@ export { ConsolidationHook } from "./consolidation-hook.js";
 export { currentConversationId } from "./current-conversation.js";
 export { DayRecords, type DayRecordsOptions, type EndedTask } from "./day-records.js";
 export { memDebug } from "./debug-log.js";
+export { savedMark } from "./fact-dates.js";
+export { BLOCK_CHARS_MAX, FactsBlocks, LOCAL_BLOCK_CHARS_MAX } from "./facts-block.js";
 export { registerDistiller } from "./distiller-registration.js";
 export { EmbeddingDrain } from "./embedding/embedding-drain.js";
 export { lastRepliesToSpeech } from "./spoken-replies.js";

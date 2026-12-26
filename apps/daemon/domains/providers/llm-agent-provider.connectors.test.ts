@@ -353,3 +353,20 @@ test("before the phrase is kept, only a connector tool marked as reading and all
     expect([name, calls.length + created.mock.calls.length]).toStrictEqual([name, 1]);
   }
 });
+
+test("the person goes on while a connector that only reads is still at work: the turn ends without waiting for it", async () => {
+  const sets: ConnectorToolSet[] = [
+    { connectorId: "wx", connectorName: "Weather", tools: [{ name: "get", inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto" }] },
+  ];
+  const { port } = fakePort(sets);
+  let started = (): void => undefined;
+  const atWork = new Promise<void>((r) => (started = r));
+  const slow: ConnectorToolPort = { ...port, callTool: () => (started(), new Promise(() => undefined)) };
+  const { client } = scriptedModel([[CALL("t", "wx__get", {}), DONE("tool_use")]]);
+  let decide: (kept: boolean) => void = () => undefined;
+  const window = new Promise<boolean>((r) => (decide = r));
+  const done = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: slow }).advance(undefined, START, { threadId: "th", turnKept: () => window });
+  await atWork;
+  decide(false);
+  expect((await done).outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
+});

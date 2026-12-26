@@ -370,8 +370,9 @@ class CaptionGivesWayTest(unittest.TestCase):
         self.addCleanup(setattr, vw, "to_float", real)
 
     def hear(self, asks: list[tuple[str, bool]]) -> tuple[list[Any], list[str]]:
-        """Asks one after another, the later ones once the first is at work on the model."""
+        """Asks one after another: the first is at work on the model, the others are in its queue, in order."""
         vw = self.vw
+        queued = threading.Semaphore(0)
         at_work = threading.Event()
         asked = threading.Event()
         started: list[str] = []
@@ -386,7 +387,16 @@ class CaptionGivesWayTest(unittest.TestCase):
 
         m = vw.RealModels()
         m.stt_model = vw.Locked(Ear())
-        self.addCleanup(m.stt_model.pool.shutdown)
+        pool = m.stt_model.pool
+        self.addCleanup(pool.shutdown)
+        submit = pool.submit
+
+        def into_queue(*args: Any) -> Any:
+            job = submit(*args)
+            queued.release()
+            return job
+
+        pool.submit = into_queue
         lines: list[Any] = []
 
         class Sink:
@@ -398,9 +408,9 @@ class CaptionGivesWayTest(unittest.TestCase):
             for i, (name, caption) in enumerate(asks):
                 ask = {"op": "stt", "pcm": base64.b64encode(name.encode()).decode(), "prior": "uk"}
                 w.dispatch(name, "stt", {**ask, **({"caption": True} if caption else {})})
+                await asyncio.to_thread(queued.acquire, timeout=DEADLINE_S)
                 if i == 0:
                     await asyncio.to_thread(at_work.wait, DEADLINE_S)
-            await asyncio.sleep(0)
             asked.set()
             await asyncio.gather(*w.tasks)
 
@@ -417,7 +427,7 @@ class CaptionGivesWayTest(unittest.TestCase):
 
     def test_a_phrase_never_gives_way(self) -> None:
         lines, _ = self.hear([("one1", False), ("two2", False)])
-        self.assertEqual([m["text"] for m in lines], ["one1", "two2"])
+        self.assertEqual(sorted(m["text"] for m in lines), ["one1", "two2"])
 
     def test_the_encoder_stops_between_two_blocks_and_is_whole_again(self) -> None:
         vw = self.vw

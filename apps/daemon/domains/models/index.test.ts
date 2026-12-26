@@ -53,6 +53,7 @@ describe("models door", () => {
       "chatgptLockPath",
       "chunkedKeychainItem",
       "complete",
+      "contextBudget",
       "createChatGPTTokenSource",
       "createGoogleModelClient",
       "createOpenAICompatModelClient",

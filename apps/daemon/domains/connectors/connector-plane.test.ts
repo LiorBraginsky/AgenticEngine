@@ -592,6 +592,10 @@ test("a card waits for words only while a spoken answer to it would count", asyn
   expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS - 1)).toBe(false);
   expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(true);
   expect(pending.waitsForWords("t2", t + CARD_NOTICE_MS)).toBe(false);
+  for (const kind of ["final", "turn_on"] as const) {
+    pending.markShown(pending.create({ threadId: "t3", connectorId: "mac", connectorName: "Mac", toolName: "press_final", arguments: {}, kind }).id);
+    expect(pending.waitsForWords("t3", t + CARD_NOTICE_MS)).toBe(false);
+  }
   t += SPOKEN_WINDOW_MS;
   expect(pending.waitsForWords("t1", t)).toBe(false);
   pending.markShown(ask("t1").id);

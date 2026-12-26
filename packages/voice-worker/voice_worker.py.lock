@@ -8,11 +8,13 @@ requirements = [
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "holos-tts-mlx", specifier = ">=0.1" },
     { name = "ipa-uk", url = "https://github.com/patriotyk/ipa-uk/archive/3faf05ec50fd4880965b6c76f8e479a4f82117f5.tar.gz" },
+    { name = "kaldi-native-fbank", specifier = ">=1.20" },
     { name = "misaki", extras = ["en"] },
     { name = "mlx", specifier = "<0.33" },
     { name = "mlx-audio", specifier = ">=0.6.6" },
     { name = "mlx-whisper", specifier = ">=0.4" },
     { name = "numpy", specifier = ">=2" },
+    { name = "onnxruntime", specifier = ">=1.20" },
     { name = "parakeet-mlx", specifier = ">=0.8" },
     { name = "pokka-tts", specifier = ">=1.0.5" },
     { name = "torch", specifier = "<2.16" },
@@ -424,6 +426,15 @@ wheels = [
 ]
 
 [[package]]
+name = "flatbuffers"
+version = "26.12.11"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/5e/b88b67bff5f878109d34db3b2c01054aea23d1934524e618ea57e546ff13/flatbuffers-26.12.11.tar.gz", hash = "sha256:9b2ec241bf7e98b82efd06f422308af4a47e5dbe920997caa4debc7318d532ca", size = 25925, upload-time = "2026-12-12T03:56:22.95Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl", hash = "sha256:d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3", size = 30962, upload-time = "2026-12-12T03:56:21.984Z" },
+]
+
+[[package]]
 name = "fsspec"
 version = "2026.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -603,6 +614,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/74/a633ee74eb36c44aa6d1095e7cc5569bebf04342ee146178e2d36600708b/jsonschema_specifications-2025.9.1.tar.gz", hash = "sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d", size = 32855, upload-time = "2025-09-08T01:34:59.186Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl", hash = "sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe", size = 18437, upload-time = "2025-09-08T01:34:57.871Z" },
+]
+
+[[package]]
+name = "kaldi-native-fbank"
+version = "1.24.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/fe/92e19dd18550519d9b72bd44f51c016e6404d221aba441cc028ede6f04ba/kaldi_native_fbank-1.24.0.tar.gz", hash = "sha256:b804c9044b66e14541a9395f88417d4b4a4a9e6830784e98441ca894f98c334b", size = 198965, upload-time = "2026-12-15T07:09:35.443Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/83/d2/850613cfb0392af120bc6bdbe788d8d5064c2974855a46c06c67865bf81a/kaldi_native_fbank-1.24.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:d927951edd5df70aa4b425edd47cc23a4a5fd8d0996eae2a381220046bc3bad9", size = 845503, upload-time = "2026-12-15T07:06:11.723Z" },
+    { url = "https://files.pythonhosted.org/packages/33/77/e58a4f4ae3525c8ffbd1e4a605570b2367bd067635a48472a712d99ee597/kaldi_native_fbank-1.24.0-cp312-cp312-macosx_10_15_x86_64.whl", hash = "sha256:0b832b3be45d15c77a6892568dd9cb6e5301de88f025170d7be755c49868175b", size = 482324, upload-time = "2026-12-15T07:10:16.64Z" },
+    { url = "https://files.pythonhosted.org/packages/93/b9/b0e887cf54c713b121e7791722dd046151861a0682405d56a06a8138995b/kaldi_native_fbank-1.24.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:338528bae4f46999989e66e09ef3ed7cbeec0b6adb2d92707927a864ea1b4000", size = 449561, upload-time = "2026-12-15T07:12:35.342Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/a5/d0a4a46f58d983e1745429e4708eb1298572f6d1d4570e2c7bd691f2b567/kaldi_native_fbank-1.24.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d247a08ed5ca151931e34d1a972258ac1ac068dd62d9db55abb746160fca6f92", size = 507655, upload-time = "2026-12-15T07:09:44.79Z" },
+    { url = "https://files.pythonhosted.org/packages/29/da/ee74225c5c2ce3e872481f11f41d7142af976dcf12fbb06ace5e995844cd/kaldi_native_fbank-1.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:7ed85b42d624f909448a7608b9722f7d5461af402ff6f794c1c8cfcb405c0cf1", size = 549880, upload-time = "2026-12-15T07:08:41.587Z" },
+    { url = "https://files.pythonhosted.org/packages/34/a1/8487e3f3169d7173821b7114ed3ec0255d39a0f2ad4b7fbd4b757dc71b30/kaldi_native_fbank-1.24.0-cp312-cp312-manylinux_2_34_armv7l.manylinux_2_35_armv7l.whl", hash = "sha256:c8bd190dbe7b57565e87697499ccbee8014d1419ed245c598e9818086ee6e528", size = 424487, upload-time = "2026-12-15T07:36:39.245Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/c3/f6d21fc6335d16231c81d41ac68872db99475c3c75a66eee0495199799ea/kaldi_native_fbank-1.24.0-cp312-cp312-win32.whl", hash = "sha256:e35bb6fbd23c26defeb79e6d2c6afc2c448edc20fdbd6fa21b30a6507259d011", size = 377935, upload-time = "2026-12-15T07:11:00.523Z" },
+    { url = "https://files.pythonhosted.org/packages/83/d1/6529d8dad19790555f04985d88a00f0cf6c6d830e2b303a0dd4221fed85b/kaldi_native_fbank-1.24.0-cp312-cp312-win_amd64.whl", hash = "sha256:0dc3d9358d6cf43572b54f0af7cbdd9d1475b8c253ec7910e5050eab5e45642a", size = 435977, upload-time = "2026-12-15T07:06:06.357Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/ec/469c7fd16e264066c87e815a28098d1529e8de93ff9250be0c71b3122611/kaldi_native_fbank-1.24.0-cp312-cp312-win_arm64.whl", hash = "sha256:0771886b7390e2c8eff2a527d9300c0f18c1afc8e6e935cdefff5c8e5b29dfc8", size = 407402, upload-time = "2026-12-15T07:07:03.957Z" },
 ]
 
 [[package]]
@@ -1095,6 +1123,24 @@ source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/ee/16bde09927e7ffacd50b117cd7d1dc764d145f03249fc41fdf6dfba3301f/nvidia_nvtx-13.2.86-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:968ce72baee2a01791c7d3254000eac81f24677b0b91c62d21b449a1f309c245", size = 153463, upload-time = "2026-07-16T09:41:23.242Z" },
     { url = "https://files.pythonhosted.org/packages/52/5f/74e2d29240de30a971d59ca20f4a3c4f2720cd49752809eeb4177d385c2c/nvidia_nvtx-13.2.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1c6ae1be92fba569dd271f7b9b3056f99f5642726dc6c53d1b93ae4110c398fb", size = 154292, upload-time = "2026-07-16T09:40:53.791Z" },
+]
+
+[[package]]
+name = "onnxruntime"
+version = "1.32.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "flatbuffers" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "protobuf" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6f/a4/480cd367bc135dd9951c89d461cc6af6be9302cd2ce91e231f6cb0e7ee1b/onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e", size = 22519308, upload-time = "2026-11-13T11:06:13.395Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054", size = 23196724, upload-time = "2026-11-13T11:06:16.67Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8", size = 27780211, upload-time = "2026-11-13T11:06:19.734Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/onnxruntime-1.32.0-cp312-cp312-win_amd64.whl", hash = "sha256:efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40", size = 16698767, upload-time = "2026-11-13T11:06:22.618Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/e1/2ee4e15cebe7c2868e1d9ef391450db0951e6bbb2f01b2eb926722e19397/onnxruntime-1.32.0-cp312-cp312-win_arm64.whl", hash = "sha256:64d394c69d561af3efd4d4f49dcac8f11d0ce135a20701c16d53b74056cd4cf8", size = 16030610, upload-time = "2026-11-13T11:06:25.786Z" },
 ]
 
 [[package]]

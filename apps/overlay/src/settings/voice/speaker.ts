@@ -1,20 +1,20 @@
 import { recommendedVoice, voiceMode, type VoiceSampleQuery } from "@agentic/contracts";
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
-import { field, h, setting } from "../dom.js";
+import { h } from "../dom.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
 import { listed, speakerId, speaksWith, tableLanguages, type VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
 import { inUse } from "./menu.js";
-import { languageName, modelOf } from "./models-text.js";
+import { languageName } from "./models-text.js";
 import { canPress, sampleWord, type SampleState } from "./player.js";
 
-export function listenButton(s: Screen, query: VoiceSampleQuery, name: string): HTMLElement {
+export function listenButton(s: Screen, query: VoiceSampleQuery, name: string, place: "list" | "row" = "list"): HTMLElement {
   const read = (): SampleState => s.player.state(query);
   return s.island(
     () => JSON.stringify(read()),
     () => {
       const state = read();
-      const b = h("button", { text: sampleWord(state), attrs: { type: "button", tabindex: "-1", name: `listen ${name}`, "aria-label": `${sampleWord(state)}: ${name}`, "data-sample": state.at } });
+      const b = h("button", { text: sampleWord(state), className: place === "row" ? "secondary" : "", attrs: { type: "button", ...(place === "list" ? { tabindex: "-1" } : {}), name: `listen ${name}`, "aria-label": `${sampleWord(state)}: ${name}`, "data-sample": state.at } });
       if (!canPress(state)) b.setAttribute("aria-disabled", "true");
       b.addEventListener("click", () => s.player.press(query));
       return b;
@@ -26,9 +26,9 @@ export const NEXT_NOTE = "You will hear a new voice from the next conversation."
 
 export const hasChoice = (m: VoiceModel | undefined): m is VoiceModel & { voices: NonNullable<VoiceModel["voices"]> } => (m?.voices?.length ?? 0) > 1;
 
-type Speaker = NonNullable<VoiceModel["voices"]>[number];
+export type Speaker = NonNullable<VoiceModel["voices"]>[number];
 
-function spokenWith(voice: VoiceSettings, model: string): VoiceLanguage[] {
+export function spokenWith(voice: VoiceSettings, model: string): VoiceLanguage[] {
   const isEasy = voiceMode(voice) === "easy";
   return tableLanguages(voice).filter((l) => (isEasy ? recommendedVoice(l) : speaksWith(voice, l)) === model);
 }
@@ -63,13 +63,5 @@ export function speakerPicker(s: Screen, model: VoiceModel, where: string, here?
       side: listenButton(s, { model: model.id, voice: v.id }, v.label),
       pick: () => s.edit((voice) => { voice.speakers = { ...voice.speakers, [model.id]: v.id }; }, name),
     })) }] }),
-  });
-}
-
-export function speakerRows(s: Screen, ids: readonly string[], where: string): HTMLElement[] {
-  return ids.flatMap((id) => {
-    const model = modelOf(s, id);
-    const pick = model === undefined ? null : speakerPicker(s, model, where);
-    return pick === null ? [] : [setting("speaks-with", field("Voice", pick, ids.length > 1 ? model?.label : undefined))];
   });
 }

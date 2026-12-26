@@ -1,6 +1,7 @@
 export const APPROVAL_TTL_MS = 10 * 60_000;
 export const MAX_PENDING_TOTAL = 32;
 export const SPOKEN_WINDOW_MS = 2 * 60_000;
+export const CARD_NOTICE_MS = 500;
 
 export interface PendingApproval {
   id: string;
@@ -68,11 +69,12 @@ export class PendingApprovals {
     if (a && this.fresh(a)) a.cardShownAt = this.now();
   }
 
-  openToWords(threadId: string): PendingApproval | undefined {
+  openToWords(threadId: string, spokenFrom?: number): PendingApproval | undefined {
     const pending = this.forThread(threadId);
     const shown = pending.filter((a) => a.cardShownAt !== undefined && this.now() - a.cardShownAt < SPOKEN_WINDOW_MS);
+    const early = spokenFrom !== undefined && pending.some((a) => a.cardShownAt !== undefined && spokenFrom < a.cardShownAt + CARD_NOTICE_MS);
     for (const a of pending) delete a.cardShownAt;
-    return shown.length === 1 ? shown[0] : undefined;
+    return !early && shown.length === 1 ? shown[0] : undefined;
   }
 
   forThread(threadId: string): PendingApproval[] {

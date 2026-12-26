@@ -21,6 +21,17 @@
   --ds-btn-plain-pad: 14px;
   --ds-field-pad:     10px;
   --ds-btn-hover:     var(--ds-sel);
+  --ds-press-min:     var(--ds-row-min);
+  --ds-press-pad:     9px 0;
+  --ds-press-gap:     14px;
+  --ds-press-line:    1px;
+  --ds-press-name:    400;
+  --ds-press-mark:    18px;
+  --ds-press-ring:    2px;
+  --ds-press-dot:     5px;
+  --ds-press-tick:    var(--ds-text-caption);
+  --ds-press-first:   1px;
+  --ds-press-on:      transparent;
   --ds-switch-w:      42px;
   --ds-switch-h:      26px;
   --ds-switch-inset:  3px;

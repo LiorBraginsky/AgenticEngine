@@ -16,6 +16,17 @@
   --ds-ctl-h-link:    18px;
   --ds-ctl-h-icon:    28px;
 
+  --ds-press-min:     46px;
+  --ds-press-pad:     6px 12px;
+  --ds-press-gap:     10px;
+  --ds-press-line:    0.5px;
+  --ds-press-name:    500;
+  --ds-press-mark:    14px;
+  --ds-press-ring:    1.5px;
+  --ds-press-dot:     4px;
+  --ds-press-tick:    var(--ds-text-tiny);
+  --ds-press-first:   0;
+
   --ds-blur:          blur(30px) saturate(1.6);
   --ds-blur-light:    blur(20px);
 }

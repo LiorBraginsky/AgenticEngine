@@ -1,10 +1,10 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
 import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, withRememberedIndex } from "../domains/providers/index.js";
-import { type ConsolidationHook, type IdleConsolidator, memDebug, type ThreadLifecycle } from "../domains/memory/index.js";
+import { type ConsolidationHook, type IdleConsolidator, memDebug, type PageKeeper, type ThreadLifecycle } from "../domains/memory/index.js";
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
 import type { ExternalAgents } from "./features.js";
-import type { TurnTrace } from "@agentic/kernel";
+import { background, type TurnTrace } from "@agentic/kernel";
 import { trackPending } from "./lifecycle.js";
 
 const sessions = new Map<string, ProviderSessionState>();
@@ -48,6 +48,7 @@ export interface SocketDeps {
   external: ExternalAgents | undefined;
   lifecycle: ThreadLifecycle;
   idleConsolidator: IdleConsolidator;
+  pageKeeper?: PageKeeper;
   hook: ConsolidationHook;
   pendingDismisses: Set<Promise<unknown>>;
   toolDetector: BrainToolDetector | undefined;
@@ -107,6 +108,7 @@ export function createSocketHandlers(deps: SocketDeps) {
         turnThreadId = begin.threadId;
         ws.data.activeThreadId = turnThreadId;
         idleConsolidator.cancel(turnThreadId);
+        deps.pageKeeper?.personSpoke(turnThreadId);
         if (turnThreadId) (ws.data.touchedThreadIds ??= new Set<string>()).add(turnThreadId);
 
         let priorMessages = begin.priorMessages;
@@ -128,6 +130,8 @@ export function createSocketHandlers(deps: SocketDeps) {
               session_id: "",
               messages: priorMessages,
               rememberedCount: begin.injectedFactIds.length,
+              ...(begin.page === undefined ? {} : { page: begin.page }),
+              ...(begin.records === undefined ? {} : { records: begin.records }),
               lastingCount: begin.lastingCount ?? 0,
               ...(memoryActionSlice ? { memoryActionSlice } : {}),
             }
@@ -196,6 +200,7 @@ export function createSocketHandlers(deps: SocketDeps) {
             if (threadId) {
               lifecycle.endTurn(threadId, sid, result.nextState.messages);
               if (!ws.data.closed) idleConsolidator.touch(threadId);
+              if (deps.pageKeeper) background(deps.pageKeeper.replied(threadId), "memory");
             }
             sessions.delete(sid);
             sessionProviders.delete(sid);

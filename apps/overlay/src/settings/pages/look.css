@@ -24,7 +24,7 @@
 .lk-pill {
   display: flex; align-items: center; gap: 9px; padding: 0 11px; overflow: hidden; pointer-events: none;
   background: var(--ds-glass); color: var(--ds-text); box-shadow: 0 5px 16px rgba(0, 0, 0, 0.35);
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--ds-blur-light); backdrop-filter: var(--ds-blur-light);
   font-size: 11px; line-height: 1.35; white-space: nowrap;
   transition: left var(--ds-med) var(--ds-ease), top var(--ds-med) var(--ds-ease);
 }
@@ -38,7 +38,7 @@
 .lk-desk .lk-palette {
   position: absolute; top: 76px; left: calc(50% - 125px); width: 250px; height: 99px;
   border-radius: 9px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-size: 12px; pointer-events: none;
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--ds-blur-light); backdrop-filter: var(--ds-blur-light);
 }
 .lk-palette .pl-search { height: 36px; padding: 0 12px; font-size: 13px; color: var(--ds-text-3); }
 .lk-palette.lk-palette .pl-body { margin: 0 5px 5px; border-radius: 6px; }

@@ -4,7 +4,7 @@
 .v-orb { flex: none; width: 76px; height: 76px; transition: opacity 0.2s; }
 .v-stage-row[data-on="false"] .v-orb { opacity: 0.4; }
 .v-stage-text { flex: 1; min-width: 0; }
-.v-stage-title { font: 650 20px/1.3 var(--ds-font); }
+.v-stage-title { font: 650 var(--ds-text-large)/1.3 var(--ds-font); }
 .v-stage-sub { margin-top: 3px; color: var(--ds-text-2); }
 
 .voice-fallback { display: flex; align-items: center; gap: 12px; padding: 14px 0 0; }
@@ -28,9 +28,9 @@ main .v-link { height: 18px; min-height: 0; padding: 0; background: none; color:
 main .v-link:hover { text-decoration: underline; }
 main button.v-danger { color: var(--ds-bad); }
 .v-progress { display: inline-flex; align-items: center; gap: 4px 10px; }
-.v-progress progress { appearance: none; -webkit-appearance: none; width: 72px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--ds-sel); }
+.v-progress progress { appearance: none; -webkit-appearance: none; width: 72px; height: 4px; border: 0; border-radius: var(--ds-radius-pill); overflow: hidden; background: var(--ds-sel); }
 .v-progress progress::-webkit-progress-bar { background: var(--ds-sel); }
-.v-progress progress::-webkit-progress-value { border-radius: 2px; background: var(--ds-accent); }
+.v-progress progress::-webkit-progress-value { border-radius: var(--ds-radius-pill); background: var(--ds-accent); }
 .v-load-row .v-progress { flex-direction: column; align-items: flex-end; }
 .v-load-row .v-progress progress { width: 150px; }
 

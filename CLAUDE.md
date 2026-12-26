@@ -19,6 +19,8 @@ A bug you find during a move or seam PR is not fixed there: list it under
 - A new feature, model connection or harness is a folder plus a manifest. No core edit.
 - No vendor names and no per-language special cases outside adapters.
 - One schema per process boundary, in packages/contracts. No hand-written mirrors.
+- The overlay's look lives in apps/overlay/src/ui; features only place it. A missing
+  control is added there first, never in a feature.
 
 ## Done means proven
 - Reading code is not proof. Behaviour needs a passing behavioural test or a live run.

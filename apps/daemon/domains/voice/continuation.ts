@@ -25,13 +25,22 @@ export class ContinuationWindow {
     else this.open = { id: turnId, endedAt };
   }
 
-  continued(speechStart: number): string | undefined {
+  mayGoOn(speechStart: number): string | undefined {
     const open = this.open;
-    if (!open || speechStart - open.endedAt >= this.ms) return undefined;
+    return open && speechStart - open.endedAt < this.ms ? open.id : undefined;
+  }
+
+  retract(turnId: string): void {
+    if (this.open?.id !== turnId) return;
     this.open = undefined;
-    this.fates.set(open.id, "retracted");
-    this.tell(open.id, false);
-    return open.id;
+    this.fates.set(turnId, "retracted");
+    this.tell(turnId, false);
+  }
+
+  continued(speechStart: number): string | undefined {
+    const id = this.mayGoOn(speechStart);
+    if (id !== undefined) this.retract(id);
+    return id;
   }
 
   due(now: number, undecided: number | undefined): void {

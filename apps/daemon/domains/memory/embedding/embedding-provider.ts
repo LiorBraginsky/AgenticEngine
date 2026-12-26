@@ -4,4 +4,5 @@ export interface EmbeddingProvider {
   readonly dims: number;
   embed(texts: string[]): Promise<Float32Array[] | null>;
   warmup?(): Promise<void>;
+  onReady?(listener: () => void): void;
 }

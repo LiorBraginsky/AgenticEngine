@@ -19,8 +19,8 @@
   background: var(--ds-glass);
   border-radius: var(--ds-radius-window);
   box-shadow: var(--ds-edge);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
-  backdrop-filter: blur(30px) saturate(1.6);
+  -webkit-backdrop-filter: var(--ds-blur);
+  backdrop-filter: var(--ds-blur);
 }
 .palette .rule-notes { flex-shrink: 0; max-height: 60%; overflow-y: auto; border-top: 0.5px solid var(--ds-line); }
 .palette .rule-note { padding: var(--ds-space-3) 18px 14px; }

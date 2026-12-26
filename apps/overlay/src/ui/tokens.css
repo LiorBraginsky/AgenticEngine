@@ -1,3 +1,5 @@
+@import "./theme/scale.css";
+
 :root {
   --ds-font:          -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --ds-font-display:  -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;

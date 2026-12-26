@@ -8,6 +8,8 @@ mod listing;
 mod rpc;
 
 #[cfg(target_os = "macos")]
+mod forward;
+#[cfg(target_os = "macos")]
 mod hands;
 #[cfg(target_os = "macos")]
 mod input;
@@ -21,15 +23,15 @@ fn main() {
     let (send, lines) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
-            if send.send(line).is_err() {
+            if send.send((line, std::time::Instant::now())).is_err() {
                 return;
             }
         }
         std::process::exit(0);
     });
     let mut hands = hands::Hands::new();
-    for line in lines {
-        let answer = objc2::rc::autoreleasepool(|_| rpc::answer(&line, &mut |call| hands.act(call)));
+    for (line, asked_at) in lines {
+        let answer = objc2::rc::autoreleasepool(|_| rpc::answer(&line, &mut |call| hands.act(call, asked_at)));
         let Some(answer) = answer else { continue };
         let mut out = stdout().lock();
         if writeln!(out, "{answer}").and_then(|()| out.flush()).is_err() {

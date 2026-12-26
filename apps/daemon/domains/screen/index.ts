@@ -1,1 +1,1 @@
-export { createScreen, type Screen } from "./screen.js";
+export { createScreen, SEE_SCREEN, type Screen } from "./screen.js";

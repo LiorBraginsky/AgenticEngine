@@ -11,7 +11,7 @@ import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, type Vo
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
-import { createScreen, type Screen } from "../domains/screen/index.js";
+import { createScreen, SEE_SCREEN, type Screen } from "../domains/screen/index.js";
 import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
 import { makeShutdown, parseParentPid, settlePending, trackPending, watchParent } from "./lifecycle.js";
@@ -162,11 +162,16 @@ export function startDaemon(
     appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
+  connectorManager.approvals.switches = () => (screen ? [{ ...SEE_SCREEN, isOn: settingsStore.get().seeScreen !== false, turnOn: () => settingsStore.save({ ...settingsStore.get(), seeScreen: true }).ok }] : []);
   connectorManager.approvals.canBeTakenBack = canBeTakenBack(() => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }));
   connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
   const voiceMoment = (moment: VoiceMoment): void => {
     if (moment === "began") return screen?.speechBegan();
     if (moment === "said") return connectorManager.approvals.work.userSpoke();
+    connectorManager.approvals.work.userSpoke();
+    screen?.conversationOver();
+  };
+  const conversationOver = (): void => {
     connectorManager.approvals.work.end();
     screen?.conversationOver();
   };
@@ -422,7 +427,7 @@ export function startDaemon(
       trace,
       providerModel,
       conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
-      conversationOver: () => voiceMoment("over"),
+      conversationOver,
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),

@@ -44,7 +44,12 @@ function place(rect: ScreenRect, window: ScreenRect): string {
   return `[left ${share(rect.x - window.x, window.w)}% top ${share(rect.y - window.y, window.h)}%, ${share(rect.w, window.w)}×${share(rect.h, window.h)}%]`;
 }
 
-function lines(items: readonly Item[], window: ScreenRect, max: number, depth = 0): string[] {
+interface Line {
+  node: ScreenNode;
+  text: string;
+}
+
+function lines(items: readonly Item[], window: ScreenRect, max: number, depth = 0): Line[] {
   return items.flatMap(({ node, children }) => {
     const label = cut(flat(node.label), max);
     const value = cut(flat(node.value), max);
@@ -56,16 +61,43 @@ function lines(items: readonly Item[], window: ScreenRect, max: number, depth = 
       node.marks.length > 0 && `(${node.marks.join(", ")})`,
       children.length > 0 && place(node.rect, window),
     ];
-    return ["  ".repeat(depth) + parts.filter(Boolean).join(" "), ...lines(children, window, max, depth + 1)];
+    return [{ node, text: "  ".repeat(depth) + parts.filter(Boolean).join(" ") }, ...lines(children, window, max, depth + 1)];
   });
+}
+
+const TAKES_TEXT = new Set(["AXTextField", "AXTextArea", "AXComboBox"]);
+const ONLY_SAYS = new Set(["AXStaticText", "AXHeading", "AXImage", "AXGroup", "paragraph"]);
+const FIRST: ReadonlyArray<{ fits: (node: ScreenNode) => boolean; limit: number }> = [
+  { fits: (node) => TAKES_TEXT.has(node.role) || node.marks.includes("focused"), limit: MAX_LISTING_CHARS },
+  { fits: (node) => !ONLY_SAYS.has(node.role), limit: MAX_LISTING_CHARS / 2 },
+  { fits: () => true, limit: MAX_LISTING_CHARS },
+];
+
+const joined = (all: readonly Line[]): string => all.map((l) => l.text).join("\n");
+
+function fitting(all: readonly Line[]): string {
+  const kept = new Set<Line>();
+  let used = 0;
+  const field = all.findLastIndex((line) => FIRST[0]?.fits(line.node));
+  const nearest = field < 0 ? all : all.map((line, i) => ({ line, far: Math.abs(i - field) })).sort((a, b) => a.far - b.far).map(({ line }) => line);
+  for (const [turn, { fits, limit }] of FIRST.entries()) {
+    for (const line of turn === 1 ? nearest : all) {
+      if (kept.has(line) || !fits(line.node)) continue;
+      if (used + line.text.length + 1 > limit) break;
+      used += line.text.length + 1;
+      kept.add(line);
+    }
+  }
+  return joined(all.filter((line) => kept.has(line)));
 }
 
 export function describeWindow(seen: ScreenSeen): { text: string; whole: boolean } {
   const items = tidy(treeOf(seen.nodes));
-  let text = "";
+  let all: Line[] = [];
   for (const max of TEXT_LIMITS) {
-    text = lines(items, seen.window.rect, max).join("\n");
+    all = lines(items, seen.window.rect, max);
+    const text = joined(all);
     if (text.length <= MAX_LISTING_CHARS) return { text, whole: !seen.partial };
   }
-  return { text: text.slice(0, text.lastIndexOf("\n", MAX_LISTING_CHARS)), whole: false };
+  return { text: fitting(all), whole: false };
 }

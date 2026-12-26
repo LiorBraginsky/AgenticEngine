@@ -10,11 +10,11 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::closed::Closed;
-use crate::geometry::{is_blind, paragraphs, same_page, shortened, union, Leaf, Rect};
-use crate::window::{Node, Unseen, Window};
+use crate::geometry::{is_blind, paragraphs, real_window, same_page, shortened, union, Leaf, Rect};
+use crate::window::{takes_text, Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
-const MAX_CHILDREN: usize = 400;
+const MAX_CHILDREN: usize = 1500;
 const MAX_PARAGRAPHS: usize = 120;
 const MAX_DEPTH: usize = 60;
 const MAX_TEXT: usize = 600;
@@ -23,6 +23,7 @@ const WAKE_FOR: Duration = Duration::from_millis(3000);
 const WAKE_AGAIN_FOR: Duration = Duration::from_millis(500);
 const WAKE_STEP: Duration = Duration::from_millis(250);
 const SMALLEST: (f64, f64) = (120.0, 80.0);
+const PANEL: (f64, f64) = (480.0, 320.0);
 const SAME_PLACE: f64 = 3.0;
 
 const ATTRIBUTES: [&str; 13] = [
@@ -66,6 +67,7 @@ pub struct Front {
     pub pid: i32,
     number: i64,
     rect: Rect,
+    layer: f64,
 }
 
 struct Part {
@@ -124,26 +126,55 @@ impl Front {
     }
 }
 
-fn windows(options: CGWindowListOption, ignored: &[i32]) -> Vec<Front> {
+fn windows(options: CGWindowListOption) -> Vec<Front> {
     let Some(list) = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else { return Vec::new() };
     let list: CFRetained<objc2_core_foundation::CFArray<CFDictionary<CFString, CFType>>> = unsafe { CFRetained::cast_unchecked(list) };
     let read = |info: &CFDictionary<CFString, CFType>| {
         let number = |key: &CFString| info.get(key).and_then(|v| v.downcast_ref::<CFNumber>().and_then(CFNumber::as_f64));
         let (layer, alpha, pid, id) = unsafe { (number(kCGWindowLayer)?, number(kCGWindowAlpha).unwrap_or(1.0), number(kCGWindowOwnerPID)? as i32, number(kCGWindowNumber)? as i64) };
         let rect = bounds(info)?;
-        let counts = layer == 0.0 && alpha > 0.0 && rect.w >= SMALLEST.0 && rect.h >= SMALLEST.1 && !ignored.contains(&pid);
-        counts.then_some(Front { pid, number: id, rect })
+        (alpha > 0.0 && rect.w >= SMALLEST.0 && rect.h >= SMALLEST.1).then_some(Front { pid, number: id, rect, layer })
     };
     list.iter().filter_map(|info| read(&info)).collect()
 }
 
+fn on_screen() -> Vec<Front> {
+    windows(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements)
+}
+
+fn windows_of(app: &Element) -> Vec<Element> {
+    app.get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default()
+}
+
+fn of_others(ignored: &[i32]) -> Vec<Front> {
+    on_screen().into_iter().filter(|w| w.layer == 0.0 && !ignored.contains(&w.pid)).collect()
+}
+
+fn used_window(app: &Element) -> Option<Element> {
+    app.get("AXFocusedWindow").and_then(as_element)
+}
+
 pub fn front(ignored: &[i32]) -> Option<Front> {
-    windows(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, ignored).first().copied()
+    let shown = of_others(ignored);
+    let pid = shown.first()?.pid;
+    let of_app: Vec<Front> = shown.into_iter().filter(|w| w.pid == pid).collect();
+    let rects: Vec<Rect> = of_app.iter().map(Front::rect).collect();
+    let app = Element::app(pid);
+    let own = || used_window(&app).iter().chain(&windows_of(&app)).filter_map(Element::rect).collect();
+    of_app.get(real_window(&rects, own)).copied()
+}
+
+fn engine_window(engine: &[i32]) -> Option<Front> {
+    let shown: Vec<Front> = on_screen().into_iter().filter(|w| engine.contains(&w.pid)).collect();
+    let used = engine.iter().find_map(|pid| used_window(&Element::app(*pid))?.rect());
+    let largest = || shown.iter().max_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
+    let on_top = || shown.iter().find(|w| w.rect.w >= PANEL.0 && w.rect.h >= PANEL.1);
+    used.and_then(|r| shown.iter().find(|w| w.rect.close_to(&r, SAME_PLACE))).or_else(on_top).or_else(largest).copied()
 }
 
 pub fn owners(ignored: &[i32]) -> Vec<i32> {
     let mut pids = Vec::new();
-    for window in windows(CGWindowListOption::ExcludeDesktopElements, ignored) {
+    for window in windows(CGWindowListOption::ExcludeDesktopElements).into_iter().filter(|w| w.layer == 0.0 && !ignored.contains(&w.pid)) {
         if !pids.contains(&window.pid) {
             pids.push(window.pid);
         }
@@ -164,12 +195,12 @@ pub fn text_now(element: &Element) -> String {
 }
 
 fn window_of(app: &Element, front: &Front) -> Option<Element> {
-    let focused = app.get("AXFocusedWindow").and_then(as_element);
+    let focused = used_window(app);
     let here = |w: &Element| w.rect().is_some_and(|r| r.close_to(&front.rect, SAME_PLACE));
     if let Some(w) = focused.as_ref().filter(|w| here(w)) {
         return Some(w.clone());
     }
-    let all = app.get("AXWindows").map(|v| as_elements(&v)).unwrap_or_default();
+    let all = windows_of(app);
     all.iter().find(|w| here(w)).cloned().or(focused).or_else(|| all.first().cloned())
 }
 
@@ -177,7 +208,17 @@ pub fn look(ignored: &[i32], closed: fn(&str) -> Option<Closed>) -> Result<Seen,
     if !is_allowed(true) {
         return Err(Unseen::NoPermission);
     }
-    let front = front(ignored).ok_or(Unseen::NoWindow)?;
+    read(front(ignored).ok_or(Unseen::NoWindow)?, closed)
+}
+
+pub fn look_at_engine(engine: &[i32]) -> Result<Seen, Unseen> {
+    if !is_allowed(true) {
+        return Err(Unseen::NoPermission);
+    }
+    read(engine_window(engine).ok_or(Unseen::NoWindow)?, |_| None)
+}
+
+fn read(front: Front, closed: fn(&str) -> Option<Closed>) -> Result<Seen, Unseen> {
     let running = NSRunningApplication::runningApplicationWithProcessIdentifier(front.pid);
     let bundle = running.as_ref().and_then(|a| a.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
     if let Some(why) = closed(&bundle) {
@@ -246,6 +287,10 @@ impl Reading {
             let whole = v.rect(4, 5).filter(|r| !r.is_empty());
             let visible = whole.and_then(|r| r.meet(&next.clip));
             if whole.is_some() && visible.is_none() {
+                continue;
+            }
+            let around = next.parent.map_or(front.rect, |p| read.nodes[p].rect);
+            if whole.is_some_and(|r| r.is_scrolled_out_of(&around)) && !v.is_true(9) && !takes_text(&role) {
                 continue;
             }
             let mut parent = next.parent;
@@ -326,7 +371,11 @@ impl Sight {
     }
 
     pub fn is_in_front(&self, ignored: &[i32]) -> bool {
-        front(ignored).map(|f| (f.pid, f.number)) == Some((self.front.pid, self.front.number))
+        if ignored.contains(&self.front.pid) {
+            return on_screen().iter().any(|w| w.number == self.front.number);
+        }
+        let mine = |f: &Front| (f.pid, f.number) == (self.front.pid, self.front.number);
+        of_others(ignored).first().is_some_and(mine) || front(ignored).is_some_and(|f| mine(&f))
     }
 
     pub fn window(&self) -> &Element {

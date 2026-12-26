@@ -342,6 +342,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
         outsideBefore: outside.before || afterUnknown,
+        ...(goesOn && settled?.kind === "ran" && settled.approval.kind === "turn_on" ? { turnedOn: settled.approval.toolName } : {}),
         ...(hooks?.clientSessionId !== undefined ? { clientSessionId: hooks.clientSessionId } : {}),
         ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
       };

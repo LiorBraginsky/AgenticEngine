@@ -61,7 +61,7 @@ pub enum Call {
     PressFinal(Target),
     PressEnter(Target),
     PressEnterFinal { app: String, name: String, element: String, text: String },
-    TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool },
+    TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool, #[serde(default)] take: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
 }
 

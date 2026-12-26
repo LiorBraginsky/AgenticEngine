@@ -30,7 +30,7 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
       note: JSON.stringify({
         ...what,
         outcome: "failed",
-        note: `The user approved it, but it did not run successfully. ${GO_ON} If there is nothing else to try, tell the user in one short sentence.`,
+        note: `The user approved it, but it did not run successfully. If the error says that no answer came in time, it may have been done all the same: check that before you do it again. ${GO_ON} If there is nothing else to try, tell the user in one short sentence.`,
         error: JSON.parse(wrapResultText(approval.connectorName, { text: capUtf8(outcome.message, 500), isError: true })) as unknown,
       }),
     };

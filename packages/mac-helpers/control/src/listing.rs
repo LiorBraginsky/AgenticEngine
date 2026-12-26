@@ -1,9 +1,10 @@
 use mac_windows::geometry::{has_hidden, shortened};
-use mac_windows::window::{Kind, Node};
+use mac_windows::window::{takes_text, Kind, Node};
 
 const MAX_NAME: usize = 100;
 const MAX_VALUE: usize = 200;
 const MAX_CHARS: usize = 12_000;
+const ONLY_SAYS: [&str; 5] = ["AXStaticText", "AXHeading", "AXImage", "AXGroup", "paragraph"];
 const CUT_FROM: usize = 500;
 const ONE_LINE: [&str; 2] = ["AXTextField", "AXComboBox"];
 pub const MANY_LINES: &str = "AXTextArea";
@@ -71,7 +72,7 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
         }
     }
     stack.reverse();
-    let mut out = String::new();
+    let mut lines: Vec<(usize, String)> = Vec::new();
     while let Some((n, depth)) = stack.pop() {
         let node = &nodes[n];
         let quiet = QUIET.contains(&node.role.as_str()) && node.label.is_empty();
@@ -84,17 +85,43 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
             if !node.marks.is_empty() {
                 line.push_str(&format!(" ({})", node.marks.join(", ")));
             }
-            if out.len() + line.len() > MAX_CHARS {
-                out.push_str("(the window holds more than fits here)\n");
-                break;
-            }
-            out.push_str(&line);
-            out.push('\n');
+            line.push('\n');
+            lines.push((n, line));
         }
         let depth = depth + usize::from(!quiet);
         stack.extend(children[n].iter().rev().map(|c| (*c, depth)));
     }
-    out
+    fitting(nodes, lines)
+}
+
+fn fitting(nodes: &[Node], lines: Vec<(usize, String)>) -> String {
+    let size = |lines: &[(usize, String)]| lines.iter().map(|(_, l)| l.len()).sum::<usize>();
+    if size(&lines) <= MAX_CHARS {
+        return lines.into_iter().map(|(_, l)| l).collect();
+    }
+    let to_write_in = |node: &Node| takes_text(&node.role) || node.marks.contains(&"focused");
+    let turn_of = |node: &Node| if to_write_in(node) { 0 } else { 1 + usize::from(ONLY_SAYS.contains(&node.role.as_str())) };
+    let field = lines.iter().rposition(|(n, _)| to_write_in(&nodes[*n]));
+    let mut nearest: Vec<usize> = (0..lines.len()).collect();
+    nearest.sort_by_key(|at| field.map_or(0, |f| f.abs_diff(*at)));
+    let mut kept = vec![false; lines.len()];
+    let mut used = 0;
+    for (turn, limit) in [MAX_CHARS, MAX_CHARS / 2, MAX_CHARS].into_iter().enumerate() {
+        let in_order: Vec<usize> = if turn == 1 { nearest.clone() } else { (0..lines.len()).collect() };
+        for at in in_order {
+            let (n, line) = &lines[at];
+            if kept[at] || turn_of(&nodes[*n]) > turn {
+                continue;
+            }
+            if used + line.len() > limit {
+                break;
+            }
+            used += line.len();
+            kept[at] = true;
+        }
+    }
+    let shown: String = lines.into_iter().zip(kept).filter(|(_, kept)| *kept).map(|((_, l), _)| l).collect();
+    format!("{shown}(the window holds more than fits here: some texts and buttons are not listed)\n")
 }
 
 pub fn same_name(given: &str, name: &str) -> bool {
@@ -150,16 +177,26 @@ pub struct Around {
     pub pressable: bool,
 }
 
-pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    Free,
+    Looks,
+    Asks,
+}
+
+pub fn hold(pressed: &Kind, above: &[Kind], around: &Around) -> Hold {
     let inside = |roles: &[&str]| std::iter::once(pressed).chain(above).take_while(|k| k.role != PAGE).any(|k| roles.contains(&k.role.as_str()));
     let whole = above.iter().any(|k| ROOTS.contains(&k.role.as_str()));
     let is_button = inside(&["AXButton"]);
     if CHOOSES.contains(&pressed.role.as_str()) {
-        return false;
+        return Hold::Free;
     }
     let asked = around.asked || above.iter().any(|k| QUESTIONS.contains(&k.role.as_str()) || QUESTIONS.contains(&k.subrole.as_str()));
     let is_text = pressed.role == "AXStaticText" && !around.pressable && !inside(&["AXButton", "AXLink"]);
-    (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
+    if (is_button && (!whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text) {
+        return Hold::Asks;
+    }
+    if is_button && asked { Hold::Looks } else { Hold::Free }
 }
 
 pub fn needs_second_look(pressed: &Kind, above: &[Kind], link: Option<&str>, pressable: bool) -> bool {
@@ -224,6 +261,11 @@ pub fn only_goes_to_the_web(typed: &str) -> bool {
 
 pub fn same_text(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
+}
+
+pub fn is_typed_already(field: &str, text: &str) -> bool {
+    let before = field.trim_end().strip_suffix(text.trim());
+    !text.trim().is_empty() && before.is_some_and(|b| b.is_empty() || b.ends_with(|c: char| c.is_whitespace() || [',', ';', '\u{fffc}'].contains(&c)))
 }
 
 #[derive(Debug, PartialEq)]
@@ -296,6 +338,23 @@ mod tests {
         );
         assert_eq!(element_id("7-2"), Some((7, 2)));
         assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn the_field_under_a_long_chat_is_listed_also_when_the_texts_do_not_fit() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Chat", "")];
+        nodes.extend((1..400).map(|n| node(n, Some(0), "AXStaticText", "", &format!("message {n} {}", "word ".repeat(20)))));
+        nodes.push(node(400, Some(0), "AXTextArea", "Write a message", ""));
+        nodes.push(node(401, Some(0), "AXButton", "Send", ""));
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.contains("3-400 text area \"Write a message\"") && text.contains("3-401 button \"Send\""));
+        assert!(text.contains("message 1 ") && !text.contains("message 399 ") && text.contains("holds more"));
+        assert!(text.len() < MAX_CHARS + 200);
+        for node in &mut nodes[1..400] {
+            node.role = "AXButton".into();
+        }
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.contains("3-400 text area") && text.contains("3-401 button \"Send\""));
     }
 
     #[test]
@@ -411,8 +470,12 @@ mod tests {
     const IN_PAGE: [&str; 3] = ["AXGroup", "AXWebArea", "AXWindow"];
     const IN_APP: [&str; 2] = ["AXToolbar", "AXWindow"];
 
+    fn held(pressed: &str, above: &[&str], around: &Around) -> Hold {
+        hold(&kinds(&[pressed])[0], &kinds(above), around)
+    }
+
     fn asks(pressed: &str, above: &[&str], around: &Around) -> bool {
-        may_send(&kinds(&[pressed])[0], &kinds(above), around)
+        held(pressed, above, around) == Hold::Asks
     }
 
     #[test]
@@ -438,12 +501,18 @@ mod tests {
     }
 
     #[test]
-    fn a_button_that_answers_a_question_of_the_app_asks() {
-        assert!(asks("AXButton", &["AXSheet", "AXWindow"], &QUIETLY));
-        assert!(asks("AXButton", &["AXWindow/AXDialog"], &ASKED) && !asks("AXButton", &["AXWindow/AXDialog"], &QUIETLY));
-        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY));
-        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY));
-        assert!(!asks("AXRow", &["AXSheet", "AXWindow"], &QUIETLY));
+    fn a_button_that_answers_a_question_of_the_app_gets_a_second_look_and_asks_while_text_waits() {
+        for (pressed, above, around, expected) in [
+            ("AXButton", &["AXSheet", "AXWindow"][..], &QUIETLY, Hold::Looks),
+            ("AXButton", &["AXSheet", "AXWindow"], &WRITTEN, Hold::Asks),
+            ("AXButton", &["AXWindow/AXDialog"], &ASKED, Hold::Looks),
+            ("AXButton", &["AXWindow/AXDialog"], &QUIETLY, Hold::Free),
+            ("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY, Hold::Looks),
+            ("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY, Hold::Free),
+            ("AXRow", &["AXSheet", "AXWindow"], &QUIETLY, Hold::Free),
+        ] {
+            assert_eq!(held(pressed, above, around), expected, "{pressed} in {above:?}");
+        }
     }
 
     #[test]
@@ -459,6 +528,13 @@ mod tests {
         assert_eq!(titled("notes", &titles), [2, 3]);
         assert!(titled("mail", &titles).is_empty());
         assert!(!is_own_field(&kinds(&["AXGroup"])));
+    }
+
+    #[test]
+    fn a_recipient_already_in_the_field_is_not_typed_twice() {
+        assert!(is_typed_already("\u{fffc} ann ", "ann"));
+        assert!(is_typed_already("bob,ann", "ann") && !is_typed_already("Joann", "ann"));
+        assert!(!is_typed_already("ann, bob", "ann") && !is_typed_already("", "ann") && !is_typed_already("ann", " "));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 @import "./theme/roomy.css";
 @import "./windows.css";
 @import "./dropdown/dropdown.css";
+@import "./dim-line/dim-line.css";
 
 .ds {
   color-scheme: light dark;

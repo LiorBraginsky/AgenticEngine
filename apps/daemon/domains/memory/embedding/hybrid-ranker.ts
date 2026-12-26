@@ -33,7 +33,7 @@ export class HybridRanker implements FactCandidateRanker {
 
   async searchFacts(query: string, k: number): Promise<RankHit[]> {
     const bm25 = this.store.searchFactsFts(toFtsOrQuery(query), this.legKFacts);
-    const cosineLeg = await this.cosineLeg(query, () => this.store.readFactVectors(this.modelId()), this.legKFacts);
+    const cosineLeg = await this.cosineLeg(query, () => this.store.readFactVectors(this.modelId()), Math.max(k, this.legKFacts));
     return this.fuse(bm25, cosineLeg, k);
   }
 

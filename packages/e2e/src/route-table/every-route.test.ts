@@ -39,6 +39,8 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "memory.edit": { path: "/memory/edit", body: { target_type: "fact", fact_id: someId(), replacement: "x" } },
   "memory.conversation": { path: "/memory/conversation?limit=5" },
   "memory.facts": { path: "/memory/facts" },
+  "memory.now": { path: "/memory/now" },
+  "memory.now-remove": { path: "/memory/now/remove", body: { line_id: someId(), text: "gone" } },
   "rituals.view": { path: "/rituals" },
   "rituals.create": { path: "/rituals", body: {} },
   "rituals.run-start": { path: () => `/rituals/runs/${someId()}/start`, body: { threadId: 1 } },

@@ -1,4 +1,4 @@
-import type { SessionMessage, TurnAction, TurnActionOutcome } from "../memory/index.js";
+import type { PageLine, PeriodLine, SessionMessage, TurnAction, TurnActionOutcome } from "../memory/index.js";
 import type { Envelope } from "@agentic/protocol";
 
 export type ReplyTextEvent =
@@ -16,6 +16,8 @@ export interface MemoryTurnSlice {
 interface SessionStateExtras {
   memoryActionSlice?: MemoryTurnSlice;
   rememberedCount?: number;
+  page?: readonly PageLine[];
+  records?: readonly PeriodLine[];
   lastingCount?: number;
 }
 

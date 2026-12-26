@@ -1,0 +1,19 @@
+:root {
+  --ds-text-tiny:     11px;
+  --ds-text-code:     12px;
+  --ds-text-live:     13.5px;
+  --ds-text-reading:  14px;
+  --ds-text-heading:  15px;
+  --ds-text-large:    20px;
+  --ds-text-headline: 26px;
+  --ds-text-figure:   40px;
+
+  --ds-radius-mark:   4px;
+  --ds-radius-item:   8px;
+  --ds-radius-pill:   999px;
+
+  --ds-ctl-h-small:   22px;
+
+  --ds-blur:          blur(30px) saturate(1.6);
+  --ds-blur-light:    blur(20px);
+}

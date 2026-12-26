@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   const controller = createMemoryController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token },
     markers: ritualMarkers(() => rituals.view()),
-    els: { title: el("mem-title"), back: el("mem-back"), home: el("mem-home"), history: el("mem-history"), facts: el("mem-facts") },
+    els: { title: el("mem-title"), back: el("mem-back"), home: el("mem-home"), now: el("mem-now"), history: el("mem-history"), facts: el("mem-facts") },
   });
   controller.start();
 

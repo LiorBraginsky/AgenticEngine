@@ -50,7 +50,7 @@ flowchart TD
 | Surface | Routes | Auth |
 | --- | --- | --- |
 | connectors | 12 | oauth-state 1, token 11 |
-| memory | 6 | token 6 |
+| memory | 8 | token 8 |
 | rituals | 8 | token 8 |
 | settings | 22 | token 22 |
 | proactive | 6 | token 6 |

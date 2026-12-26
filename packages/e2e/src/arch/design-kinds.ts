@@ -7,12 +7,12 @@ const PLACE_IT = "to place it, put your own class on it or on its wrapper";
 
 export const FIXES = {
   colour: "take a colour token, var(--ds-...)",
-  "text size": "take a font token, var(--ds-text-...) and var(--ds-font...)",
+  "text size": "take a font token, var(--ds-text-...) and var(--ds-font...); a missing size gets a name in ui/theme/scale.css",
   radius: "take a radius token, var(--ds-radius-...)",
-  shadow: "take a shadow token, var(--ds-shadow), var(--ds-edge) or a new one in ui/tokens.css",
+  shadow: "take a shadow token, var(--ds-shadow), var(--ds-edge) or a new one in ui/theme/",
   motion: "take a duration token, var(--ds-fast) or var(--ds-med)",
   "hidden size": "a raw size or time behind a custom property is still raw; point the property at a token, var(--ds-...)",
-  token: `tokens are set only in ${DESIGN_ROOT}tokens.css and by the theme in ${APPEARANCE_ROOT}; use the token, do not redefine it`,
+  token: `tokens are set only in ${THEME_ROOT}, ${DESIGN_ROOT}tokens.css and ${APPEARANCE_ROOT}; use the token, do not redefine it`,
   control: `style the control in ${DESIGN_ROOT}, not from a feature; ${PLACE_IT}`,
   "part of ui": `call the component (or give it an option) instead of using or restyling its ds-* and dd-* parts; ${PLACE_IT}`,
   element: "call the component (button, dropdown, textField, toggle, segments...) instead of building the control",

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { ensureDir, hostEnv, hostExecPath, listFiles, pathExists, runProcess, serve, startProcess, tempDir, writeFileAtomic } from "@agentic/kernel";
+import { ensureDir, hostEnv, hostExecPath, listFiles, pathExists, runProcess, startProcess, tempDir, writeFileAtomic } from "@agentic/kernel";
 import { modelServerReleaseFor, parseRustHostTriple, UV_VERSION, uvReleaseFor } from "../../../../apps/daemon/scripts/build-sidecar-lib.js";
 import { ALLOWED_ORIGIN, localModelSettings, MainSocket } from "../safety-net/harness.js";
 import { lastUserText, ScriptedModel } from "../safety-net/scripted-model.js";
@@ -8,6 +8,7 @@ import { bunTest } from "./flows-daemon.js";
 import { afterStop, guardDescendants, instanceEnv, recordDaemon } from "./instances.js";
 import { listeners, stopPid, until } from "./proc.js";
 import { REPO_ROOT, SCRATCH_PREFIX, type Run } from "./run.js";
+import { freePort } from "../free-port.js";
 
 const TAURI = join(REPO_ROOT, "apps/overlay/src-tauri");
 const APP = join(TAURI, "target/release/bundle/macos/overlay.app");
@@ -29,14 +30,6 @@ function toolchainEnv(): Record<string, string> {
   if (pathExists(join(toolchainHome, ".rustup"))) env["RUSTUP_HOME"] = join(toolchainHome, ".rustup");
   if (pathExists(join(toolchainHome, ".cargo"))) env["CARGO_HOME"] = join(toolchainHome, ".cargo");
   return env;
-}
-
-async function freePort(): Promise<number> {
-  const s = serve({ port: 0, fetch: () => new Response() });
-  const p = s.port;
-  await s.stop(true);
-  if (p === undefined) throw new Error("no free port");
-  return p;
 }
 
 async function archivesCached(ctx: FlowCtx): Promise<void> {

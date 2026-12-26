@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { fakeXaiFetch, type FakeXaiModels, type FakeXaiReply } from "../../../../../test-setup/model-fakes/fake-xai-fetch.js";
 import { _resetMemo } from "../../secrets/index.js";
-import { complete } from "../complete.js";
+import { complete, searchWeb } from "../complete.js";
 import { estimateUsd } from "../cost.js";
 import type { ModelEvent, ModelRequest } from "../types.js";
 import { createXaiModelClient, type XaiClientOptions } from "./xai.js";
@@ -153,5 +153,38 @@ describe("cost", () => {
     if (!res.ok) throw new Error("call failed");
     expect(res.usage).toMatchObject({ inputTokens: 1_000_000, outputTokens: 0 });
     expect(estimateUsd(c.ref, res.usage)).toBe(usd);
+  });
+});
+
+describe("web search", () => {
+  test("goes to the same address with the same key and cache key as an answer, and a model we did not pick keeps its own effort", async () => {
+    const plain = client([{ text: "a" }]);
+    await complete(plain.c, REQ);
+    const { c, requests } = client([{ text: "b" }], { model: "grok-search-plain" }, () => Response.json({ data: [{ id: "grok-search-plain" }] }));
+    await searchWeb(c, "next eclipse");
+    const [asked, search] = [plain.requests[0]!, requests[0]!];
+    expect(search.url).toBe(asked.url);
+    expect(search.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    expect(search.body["prompt_cache_key"]).toBe(asked.body["prompt_cache_key"]);
+    expect(search.body["tools"]).toEqual([{ type: "web_search" }]);
+    expect(search.body).not.toHaveProperty("reasoning");
+  });
+
+  test.each([
+    ["a wrong key", 400, "Incorrect API key provided.", "auth"],
+    ["no credit", 429, "Your team has either used all available credits or reached its monthly spending limit.", "no_credit"],
+    ["too many requests", 429, "Too many requests", "rate_limit"],
+    ["a query that is too long", 400, "This model's maximum prompt length is 131072 but the request contains 136973 tokens.", "too_long"],
+    ["its own fault", 500, "Oops", "unavailable"],
+    ["a model that has no search", 400, "This model does not take this tool", "no_search"],
+  ] as const)("refused because of %s says so", async (_name, status, error, reason) => {
+    let asked = 0;
+    const refuse = (async () => {
+      asked++;
+      return Response.json({ code: "x", error }, { status });
+    }) as unknown as typeof globalThis.fetch;
+    const c = createXaiModelClient({ model: "grok-4.7", apiKey: KEY, fetch: refuse, maxRetries: 0 });
+    expect(await searchWeb(c, "next eclipse")).toMatchObject({ ok: false, reason });
+    expect(asked).toBe(1);
   });
 });

@@ -12,6 +12,7 @@ import { createGoogleModelClient } from "./google.js";
 import { createOpenAICompatModelClient } from "./openai-compat.js";
 import { createOpenAIModelClient } from "./openai.js";
 import { SourceList } from "./web-search.js";
+import { createXaiModelClient } from "./xai.js";
 
 const KEY = "test-key";
 const QUERY = "when is the next eclipse";
@@ -54,19 +55,28 @@ const anthropicCall: Frame = { type: "server_tool_use", id: "srv_1", name: "web_
 const anthropicResult = (content: unknown): Frame => ({ type: "web_search_tool_result", tool_use_id: "srv_1", content });
 const page = (url: string, title: string): Frame => ({ type: "web_search_result", url, title, encrypted_content: "x", page_age: null });
 
-const responsesFrames = (items: Frame[]): Frame[] => [
-  typed("response.created", { response: { id: "r", object: "response", created_at: 1, model: "m", status: "in_progress" } }),
+const cited = (item: Frame): Frame[] => ((item["content"] ?? []) as Array<{ annotations: Frame[] }>).flatMap((part) => part.annotations);
+const responsesFrames = (items: Frame[], usage: Frame = {}): Frame[] => [
+  typed("response.created", { response: { id: "r", object: "response", created_at: 1, model: "m", status: "in_progress", output: [] } }),
   ...items.flatMap((item, output_index) => [
     typed("response.output_item.added", { output_index, item: { ...item, status: "in_progress", ...(item["type"] === "message" ? { content: [] } : {}) } }),
     ...(item["type"] === "message"
-      ? [typed("response.output_text.delta", { item_id: item["id"], output_index, content_index: 0, delta: "In August." })]
+      ? [
+          typed("response.output_text.delta", { item_id: item["id"], output_index, content_index: 0, delta: "In August." }),
+          ...cited(item).map((annotation, annotation_index) =>
+            typed("response.output_text.annotation.added", { item_id: item["id"], output_index, content_index: 0, annotation_index, annotation }),
+          ),
+        ]
       : []),
     typed("response.output_item.done", { output_index, item }),
   ]),
   typed("response.completed", {
     response: {
       id: "r",
-      usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 100, output_tokens_details: { reasoning_tokens: 0 } },
+      object: "response",
+      status: "completed",
+      output: items,
+      usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 100, output_tokens_details: { reasoning_tokens: 0 }, ...usage },
     },
   }),
 ];
@@ -78,6 +88,11 @@ const searchCall: Frame = {
   action: { type: "search", query: QUERY, sources: [{ type: "url", url: A }, { type: "url", url: B }] },
 };
 const openPage: Frame = { type: "web_search_call", id: "ws_2", status: "completed", action: { type: "open_page", url: A } };
+const citing = (...pages: Array<{ url: string; title?: string }>): Frame => ({
+  ...message,
+  content: [{ type: "output_text", text: "In August.", annotations: pages.map((p) => ({ type: "url_citation", start_index: 0, end_index: 0, ...p })) }],
+});
+const xaiUsage = (ticks: number, web_search_calls: number): Frame => ({ cost_in_usd_ticks: ticks, server_side_tool_usage_details: { web_search_calls } });
 
 const chatFrames = (annotations: unknown[], usage: Frame): Frame[] => {
   const chunk = (delta: Frame, finish_reason: string | null): Frame => ({
@@ -129,6 +144,19 @@ const VENDORS: Record<string, Vendor> = {
     sources: [{ url: A }, { url: B }],
     row: { searches: 1, est_usd: null },
     wire: responsesWire,
+  },
+  xai: {
+    client: (fetch) => createXaiModelClient({ model: "grok-4.7", apiKey: KEY, maxRetries: 0, fetch }),
+    searched: responsesFrames([searchCall, openPage, citing({ url: A, title: "1" }, { url: B, title: "2" }, { url: A, title: "1" })], xaiUsage(131_000_000, 2)),
+    answeredWithoutSearch: responsesFrames([message], xaiUsage(26_000_000, 0)),
+    sources: [{ url: A }, { url: B }],
+    row: { searches: 2, est_usd: 0.0131 },
+    wire(body) {
+      expect(body["tools"]).toEqual([{ type: "web_search" }]);
+      expect(body["include"]).toContain("no_inline_citations");
+      expect(body["store"]).toBe(false);
+      expect(body["reasoning"]).toEqual({ effort: "low" });
+    },
   },
   openrouter: {
     client: (fetch) => compat(OPENROUTER, "anthropic/claude-sonnet-5.5", fetch),
@@ -253,6 +281,18 @@ test("a search whose number or price the provider does not give has an unknown p
   expect(rows()).toStrictEqual([{ state: "done", searches: null, est_usd: null }]);
 });
 
+test("what a Grok search cost is unknown when the reply does not say, although the model and a search have prices", async () => {
+  const { client, rows } = answer(VENDORS["xai"]!, responsesFrames([searchCall, citing({ url: A })], { server_side_tool_usage_details: { web_search_calls: 1 } }));
+  expect(await searchWeb(client, QUERY)).toMatchObject({ ok: true });
+  expect(rows()).toStrictEqual([{ state: "done", searches: 1, est_usd: null }]);
+});
+
+test("a Grok answer that names neither a search nor a source is not passed on, and the number of searches stays unknown", async () => {
+  const { client, rows } = answer(VENDORS["xai"]!, responsesFrames([message], { cost_in_usd_ticks: 26_000_000 }));
+  expect(await searchWeb(client, QUERY)).toMatchObject({ ok: false, reason: "not_searched" });
+  expect(rows()).toStrictEqual([{ state: "done", searches: null, est_usd: 0.0026 }]);
+});
+
 const WITHOUT_SEARCH: Record<string, (fetch: typeof globalThis.fetch) => ModelClient> = {
   google: (fetch) => createGoogleModelClient({ model: "gemini-3.5-flash-lite", apiKey: KEY, maxRetries: 0, fetch }),
   "google through openrouter": (fetch) => compat(OPENROUTER, "google/gemini-3.8-flash", fetch),
@@ -324,6 +364,16 @@ test("only distinct web addresses become sources, and not without end", () => {
   expect(list.add(A)).toBeUndefined();
   const added = Array.from({ length: 80 }, (_, i) => list.add(`https://c.example/${i}`)).filter((s) => s !== undefined);
   expect(added).toHaveLength(49);
+});
+
+test("a title that is only a number or the address itself is not shown as a title", () => {
+  const list = new SourceList();
+  expect(list.add(A, " 12 ")).toStrictEqual({ url: A });
+  expect(list.add(B, B)).toStrictEqual({ url: B });
+  expect(list.add("https://c.example", "https://c.example")).toStrictEqual({ url: "https://c.example/" });
+  const long = `https://a.example/${"x".repeat(400)}`;
+  expect(list.add(long, long)).toStrictEqual({ url: long });
+  expect(list.add("https://d.example/", "1984 by George Orwell")).toStrictEqual({ url: "https://d.example/", title: "1984 by George Orwell" });
 });
 
 test("an address or title cannot carry line breaks or a password", () => {

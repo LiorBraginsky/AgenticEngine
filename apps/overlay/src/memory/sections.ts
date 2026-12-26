@@ -1,6 +1,6 @@
 import { group, icon } from "../ui/ds.js";
 
-export type SectionId = "history" | "facts";
+export type SectionId = "now" | "history" | "facts";
 
 export interface SectionDescriptor {
   readonly id: SectionId;
@@ -9,6 +9,7 @@ export interface SectionDescriptor {
 }
 
 export const SECTIONS: readonly SectionDescriptor[] = [
+  { id: "now", title: "Right now", description: "What Engine keeps in mind from this conversation." },
   { id: "history", title: "History", description: "Everything you and Engine said, latest at the bottom." },
   { id: "facts", title: "Facts", description: "What Engine knows about you." },
 ];

@@ -3,6 +3,7 @@
 
 .mem-root .mem-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--ds-space-5); scrollbar-width: thin; }
 .mem-root .mem-body[hidden] { display: none; }
+.mem-root .mem-now-groups { display: flex; flex-direction: column; gap: var(--ds-space-4); }
 
 .mem-root .mem-section {
   width: 100%;

@@ -128,6 +128,7 @@ export async function room(extra: Pick<VoiceSessionDeps, "bridge" | "card" | "tr
   const mic = async (amp: number, seconds: number) => {
     for (let left = Math.round((seconds * RATE) / VAD_FRAME); left > 0; left--) {
       session.handleBinary(new Uint8Array(new Int16Array(VAD_FRAME).fill(amp).buffer));
+      await flush();
       jest.advanceTimersByTime(FRAME_MS);
       await flush();
     }

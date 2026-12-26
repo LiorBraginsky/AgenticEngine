@@ -152,7 +152,7 @@ describe("the owner of the voice waits for nothing", () => {
     await t.mic(TV, 1.5);
     while (t.state() !== "thinking") await t.mic(0, FRAME_MS / 1_000);
     expect(t.turns()).toEqual([]);
-    await t.wait(VOICE_WAIT_MS - 1);
+    await t.wait(VOICE_WAIT_MS - FRAME_MS - 1);
     expect(t.turns()).toEqual([]);
     await t.wait(1);
     expect(t.texts()).toEqual(["tv"]);

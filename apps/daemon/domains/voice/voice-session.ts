@@ -7,7 +7,6 @@ import {
   type ReplyLang,
   SpokenLang,
   type VoiceState,
-  type VoiceTargetName,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, SentenceStream, speakableSentences } from "./text.js";
@@ -19,6 +18,8 @@ import { Played } from "./played.js";
 import { shortWords } from "./short-words.js";
 import { ConversationLanguage, type TurnLanguage } from "./conversation-language.js";
 import { TurnGate } from "./continuation.js";
+import { BridgeTalk } from "./bridge-talk.js";
+import { answerTurn, type SpokenTurnPath } from "./spoken-turn.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
@@ -55,10 +56,9 @@ export class VoiceSession {
   private link: ReplyLink | undefined;
   private playbackTimer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
-  private target: VoiceTargetName = "engine";
+  private readonly bridge: BridgeTalk;
   private announceSeq = 0;
   private endTurnId: string | undefined;
-  private awaitsBridge = false;
   private awaitsReply: string | undefined;
   private readonly silence: SilenceTimer;
   private readonly played = new Played(() => this.now());
@@ -67,6 +67,7 @@ export class VoiceSession {
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.bridge = new BridgeTalk(deps, "Claude Code could not be reached.");
     this.silence = new SilenceTimer({
       now: this.now,
       activity: () => this.activity(),
@@ -79,7 +80,7 @@ export class VoiceSession {
     const speech = this.speech;
     if (state === "hearing" || speech?.stream || speech?.queue.length || this.now() < (this.taker?.playbackEndsAt ?? 0)) return "talking";
     const bridge = this.deps.bridge;
-    return speech || this.awaitsBridge || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
+    return speech || this.bridge.awaits || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
   }
 
   handleText(raw: string): void {
@@ -106,9 +107,7 @@ export class VoiceSession {
         this.speakFinal(msg.turn_id, msg.text);
         return;
       case "voice_target":
-        this.target = msg.target;
-        if (msg.target === "engine") this.awaitsBridge = false;
-        this.sendBridgeStatus();
+        this.bridge.turnTo(msg.target);
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -163,7 +162,7 @@ export class VoiceSession {
   }
 
   bridgeChanged(): void {
-    this.sendBridgeStatus();
+    if (!this.closed) this.bridge.sendStatus();
   }
 
   get spokenLang(): SpokenLang | undefined {
@@ -222,24 +221,6 @@ export class VoiceSession {
     return { spoken: true };
   }
 
-  private sendBridgeStatus(): void {
-    if (this.closed) return;
-    this.deps.send({ type: "bridge_status", target: this.target, connected: this.deps.bridge?.connected ?? false });
-  }
-
-  private toBridge(turnId: string, text: string): void {
-    this.deps.send({ type: "bridge_turn", turn_id: turnId, text: captionText(text) });
-    this.taker?.endReply(turnId);
-    this.awaitsBridge = this.deps.bridge?.forward(text) ?? false;
-    if (!this.awaitsBridge) {
-      this.deps.send({
-        type: "voice_error",
-        code: "bridge_not_connected",
-        message: this.deps.bridge?.unavailableReason ?? "Claude Code could not be reached.",
-      });
-    }
-  }
-
   get turnTaker(): TurnTaker | undefined { return this.taker; }
 
   private async start(replyLang: ReplyLang): Promise<void> {
@@ -279,6 +260,20 @@ export class VoiceSession {
     if (gen !== this.gen || this.closed) return;
     await worker.vadReset().catch(() => undefined);
     if (gen !== this.gen || this.closed) return;
+    const path: SpokenTurnPath = {
+      deps: this.deps,
+      bridge: this.bridge,
+      gate: this.gate,
+      language: this.language,
+      silence: this.silence,
+      taker: () => this.taker,
+      spokenLang: (heard) => this.spokenLang ?? heard,
+      warm: (lang) => {
+        for (const ahead of voicesAhead(lang, this.talk, worker)) worker.warm?.(ahead);
+      },
+      hearsWith: (lang) => worker.hearsWith?.() ?? cfg.listen?.[lang] ?? cfg.stt,
+      awaitReply: (turnId) => (this.awaitsReply = turnId),
+    };
     this.taker = new TurnTaker({
       worker,
       now: this.now,
@@ -289,26 +284,10 @@ export class VoiceSession {
       langOf: (text) => identifyLang(text, [...this.language.known, ...this.added]),
       events: {
         onState: (s) => this.onTakerState(s),
-        ...shortWords(this.deps.card, this.deps.trace, () => this.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
-        onUserTurn: (t) => {
+        ...shortWords(this.deps.card, this.deps.trace, () => this.bridge.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
+        onUserTurn: (turn) => {
           this.endTurnId = undefined;
-          this.silence.talked();
-          this.gate.spokenFrom(t.turnId, t.startedAt);
-          this.language.heard(t, this.target !== "claude_code");
-          for (const lang of voicesAhead(this.spokenLang ?? t.lang, this.talk, worker)) worker.warm?.(lang);
-          this.deps.onHeardLang?.(this.spokenLang ?? t.lang);
-          this.deps.trace?.record({ kind: "heard", stt: worker.hearsWith?.() ?? cfg.listen?.[t.lang] ?? cfg.stt, lang: t.lang });
-          const answer = this.deps.bridge?.consumeAnswer?.(t.text, t.startedAt) ?? false;
-          if (answer || this.target === "claude_code") this.taker?.window.keep(t.turnId);
-          if (answer) return this.taker?.endReply(t.turnId);
-          if (this.target === "claude_code") {
-            this.deps.trace?.record({ kind: "routed", to: "claude-code" });
-            this.toBridge(t.turnId, t.text);
-          }
-          else {
-            this.awaitsReply = t.turnId;
-            this.deps.send({ type: "user_turn", turn_id: t.turnId, text: t.text, lang: t.lang });
-          }
+          answerTurn(turn, path);
         },
         onRetract: (id) => {
           this.language.retracted(id);
@@ -350,7 +329,7 @@ export class VoiceSession {
     if (this.phase === "loading" || this.phase === "active") console.log(`[voice] session ended (${why})`);
     this.gen++;
     this.endTurnId = undefined;
-    this.awaitsBridge = false;
+    this.bridge.awaits = false;
     this.awaitsReply = undefined;
     this.silence.stop();
     this.phase = "off";

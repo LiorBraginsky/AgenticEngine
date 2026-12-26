@@ -69,8 +69,8 @@ async function talk() {
   const send = (msg: object) => voice.send(JSON.stringify(msg));
   const until = <T extends ServerMessage["type"]>(type: T, count: number) =>
     waitFor(async () => heard.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type)[count - 1]);
-  const says = (sample: number) => {
-    voice.send(new Int16Array(RATE * 1.5).fill(sample));
+  const says = (sample: number, seconds = 1.5) => {
+    for (let left = seconds; left > 0; left -= 0.1) voice.send(new Int16Array(RATE * 0.1).fill(sample));
     voice.send(new Int16Array(RATE * 0.5));
   };
   const app = async (turn: { turn_id: string; text: string }, threadId: string): Promise<void> => {
@@ -95,10 +95,10 @@ async function talk() {
   await waitFor(async () => asked[1]);
   return {
     dataDir, daemon, token, manager, heard, asked, answered, threadId, send, until, says, app,
-    television: () => {
+    television: (seconds = 1.5) => {
       words = FROM_TV;
       verdict = "others";
-      says(-5_000);
+      says(-5_000, seconds);
     },
     me: (text: string) => {
       words = text;
@@ -129,6 +129,24 @@ test("the television is not answered and leaves no trace on disk; a window that 
   const files = filesIn(t.dataDir);
   expect(files.length).toBeGreaterThan(0);
   expect(files.filter((f) => readFileSync(f).includes("zatmarena"))).toEqual([]);
+}, 30_000);
+
+test("the television talks over Engine's answer: the answer goes on, only its volume drops for a moment; the user's voice ends it", async () => {
+  const t = await talk();
+  t.me("Tell me a long story.");
+  const turn = await t.until("user_turn", 3);
+  t.send({ type: "turn_link", turn_id: turn.turn_id, client_session_id: turn.turn_id });
+  t.send({ type: "speak", turn_id: turn.turn_id, text: "Once upon a time there was a house at the edge of a forest. ".repeat(12) });
+  await Promise.all([...liveVoiceHubs].map((h) => h.turnKept(turn.turn_id)));
+  const from = t.heard.length;
+  const since = () => t.heard.slice(from).filter((m) => m.type === "duck" || m.type === "barge_in");
+  t.television(3);
+  await t.until("turn_skipped", 1);
+  expect(since()).toEqual([{ type: "duck", on: true }, { type: "duck", on: false }]);
+  t.me("Stop, please.");
+  await t.until("user_turn", 4);
+  expect(since().map((m) => m.type)).toEqual(["duck", "duck", "duck", "barge_in", "duck"]);
+  expect(since().at(-1)).toEqual({ type: "duck", on: false });
 }, 30_000);
 
 test("a \"yes\" from the television, answered through the button, reaches Engine but does not approve the waiting card", async () => {

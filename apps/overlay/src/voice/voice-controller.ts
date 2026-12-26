@@ -3,6 +3,7 @@ import type { CaptionEvent } from "./captions.js";
 import { VoiceClient, type VoiceSocketFactory } from "./voice-client.js";
 import type { PlaybackCounters } from "./playback-meter.js";
 import { createMicLevel } from "./mic-level.js";
+import { SkippedPhrase } from "./skipped-phrase.js";
 import { background } from "../lifecycle/background.js";
 
 export type VoiceIndicatorState = VoiceState | "muted";
@@ -86,6 +87,7 @@ interface Session {
   ending: boolean;
   playedTimer: unknown;
   speaking: string | undefined;
+  skipped: SkippedPhrase;
 }
 
 export class VoiceController {
@@ -159,6 +161,11 @@ export class VoiceController {
       ending: false,
       playedTimer: undefined,
       speaking: undefined,
+      skipped: new SkippedPhrase(
+        this.deps.timers ?? realTimers,
+        (ev) => this.deps.onCaption?.(ev),
+        (turnId) => client.send({ type: "answer_skipped", turn_id: turnId }),
+      ),
     };
     this.session = s;
     this.deps.onCaption?.({ type: "reset" });
@@ -179,6 +186,10 @@ export class VoiceController {
     this.deps.onState("idle");
   }
 
+  answerSkipped(turnId: string): void {
+    this.session?.skipped.answer(turnId);
+  }
+
   setMuted(muted: boolean): void {
     if (this.muted === muted) return;
     this.muted = muted;
@@ -186,6 +197,7 @@ export class VoiceController {
     if (s === undefined) return;
     this.reportPlayback(s);
     if (muted) {
+      s.skipped.clear();
       s.capture?.stop();
       s.capture = undefined;
       s.client.send({ type: "mute", muted: true });
@@ -286,6 +298,7 @@ export class VoiceController {
     this.reportCut(s);
     this.session = undefined;
     this.clearCaptionTimers(s);
+    s.skipped.clear();
     s.capture?.stop();
     s.capture = undefined;
     s.player.flush();
@@ -326,12 +339,15 @@ export class VoiceController {
         this.deps.onState("error", msg.message);
         return;
       case "user_turn":
-        this.deps.onCaption?.({ type: "user", text: msg.text });
+        this.captionUser(s, msg);
         if (s.brainBusy) s.pending = { turn_id: msg.turn_id, text: msg.text };
         else background(this.runTurn(s, msg.turn_id, msg.text), "voice/voice-controller");
         return;
       case "bridge_turn":
-        this.deps.onCaption?.({ type: "user", text: msg.text });
+        this.captionUser(s, msg);
+        return;
+      case "turn_skipped":
+        if (!this.muted && !s.ending) s.skipped.show(msg.turn_id, msg.text);
         return;
       case "bridge_status":
         this.deps.onBridgeStatus?.({ target: msg.target, connected: msg.connected });
@@ -378,6 +394,7 @@ export class VoiceController {
   private endAfterPlayback(s: Session): void {
     if (s.ending) return;
     s.ending = true;
+    s.skipped.clear();
     this.reportPlayback(s);
     s.capture?.stop();
     s.capture = undefined;
@@ -386,6 +403,10 @@ export class VoiceController {
     timers.set(() => {
       if (this.isLive(s)) this.stop();
     }, wait);
+  }
+
+  private captionUser(s: Session, turn: { turn_id: string; text: string }): void {
+    if (!s.skipped.wasAnswered(turn.turn_id)) this.deps.onCaption?.({ type: "user", text: turn.text });
   }
 
   private captionAtPlayback(s: Session, text: string): void {

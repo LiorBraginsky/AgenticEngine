@@ -10,7 +10,7 @@ import type {
   ProviderSessionState,
   SessionMessage,
 } from "./provider.js";
-import { inTurns } from "./in-turns.js";
+import { inTurns, takeUnanswered } from "./in-turns.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -26,6 +26,7 @@ import {
   type MemoryActionResult,
   type MemoryActionTurnContext,
 } from "../memory/index.js";
+import { ReadAhead } from "./read-ahead.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
@@ -368,7 +369,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const convo = inTurns([...conversation, spoken ? { ...userMessage, content: withSpokenOutcome(userMessage.content, spoken) } : userMessage]);
+      const past = inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m)));
+      const asked = takeUnanswered(past, spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content);
+      const ahead = new ReadAhead(await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
+      const convo: ModelMessage[] = [...past, ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
@@ -465,6 +469,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const settled = await settleHeld();
           if (settled === "taken back") {
             tapText?.({ type: "done" });
@@ -557,6 +562,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();
 
+      replyText = enginePort?.finishReply?.(replyText, engineTurn) ?? replyText;
       const marked = takeMemoryMarks(replyText, facts.length);
       const ordinalMap = state?.memoryActionSlice?.ordinalMap;
       const recalled = (marked.used ? markedOrdinals(replyText, facts.length) : []).flatMap((n) => {

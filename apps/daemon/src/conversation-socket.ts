@@ -1,5 +1,5 @@
 import { parseEnvelope, type Envelope } from "@agentic/protocol";
-import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, withRememberedIndex } from "../domains/providers/index.js";
+import { type AgentProvider, buildOrdinalMap, type MemoryTurnSlice, type ProviderInput, type ProviderSessionState, SESSION_END_CLOSED_BY_REQUEST, withRememberedIndex } from "../domains/providers/index.js";
 import { type ConsolidationHook, type IdleConsolidator, memDebug, type ThreadLifecycle } from "../domains/memory/index.js";
 import type { BrainToolDetector } from "../domains/models/index.js";
 import type { ReplyTap, ReplyTextEvent, VoiceHub } from "../domains/voice/index.js";
@@ -55,6 +55,7 @@ export interface SocketDeps {
   trace: TurnTrace;
   providerModel: WeakMap<AgentProvider, string | null>;
   conversationTurn: () => () => void;
+  conversationOver: () => void;
   activeProvider: () => AgentProvider;
   memoryActionsActive: () => boolean;
 }
@@ -209,11 +210,13 @@ export function createSocketHandlers(deps: SocketDeps) {
         console.error("[daemon] post-turn bookkeeping failed:", err instanceof Error ? `${err.name}: ${err.message}` : "non-Error thrown");
       }
       for (const out of result.outbound) send(ws, out);
+      if (result.outbound.some((e) => e.type === "session_end" && e.reason === SESSION_END_CLOSED_BY_REQUEST)) deps.conversationOver();
     },
     async close(ws: DaemonSocket) {
       ws.data.closed = true;
       if (ws.data.voice) return voiceHub.close(ws);
       if (ws.data.bridge) return external?.bridge.close(ws);
+      deps.conversationOver();
       for (const sid of ws.data.sessionIds) {
         const session = sessions.get(sid);
         const threadId = lifecycle.threadForSession(sid);

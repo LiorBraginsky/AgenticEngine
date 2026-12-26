@@ -1,3 +1,4 @@
+import type { SpeechCues } from "./speech-cues.js";
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
 import type { ReplyLang, ServerMessage, SpokenLang } from "@agentic/voice-wire";
@@ -26,6 +27,7 @@ export interface VoiceSessionDeps {
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string, turnId: string) => void;
   onLeft?: (startedAt: number) => void;
+  cues?: SpeechCues;
   lastReplies?: () => readonly string[];
   expectedLang?: () => SpokenLang;
   onHeardLang?: (lang: SpokenLang) => void;

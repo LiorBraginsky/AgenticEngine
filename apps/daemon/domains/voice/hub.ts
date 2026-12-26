@@ -4,6 +4,7 @@ import type { VoiceFallbackView } from "@agentic/contracts";
 import { SpokenLang, type ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
+import type { SpeechCues } from "./speech-cues.js";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
 import type { CardWords } from "./short-words.js";
@@ -13,6 +14,8 @@ import type { TurnLanguage } from "./conversation-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
+
+export type VoiceMoment = "began" | "said" | "over";
 
 export interface VoiceHubOptions {
   enabled?: boolean;
@@ -26,6 +29,8 @@ export interface VoiceHubOptions {
   bridge?: BridgeLink;
   card?: CardWords;
   trace?: TraceSink;
+  cues?: SpeechCues;
+  onMoment?: (moment: VoiceMoment) => void;
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
   cloud?: CloudVoice;
@@ -134,6 +139,7 @@ export class VoiceHub {
     this.ended.add(key);
     if (this.vadOwner === session) this.vadOwner = undefined;
     session.close("voice switched off");
+    this.opts.onMoment?.("over");
     ws?.close?.(VOICE_OFF_CLOSE_CODE, "voice is off");
   }
 
@@ -155,6 +161,7 @@ export class VoiceHub {
     this.sockets.delete(ws.data);
     if (this.vadOwner === session) this.vadOwner = undefined;
     session.close();
+    this.opts.onMoment?.("over");
     if (this.sessions.size === 0) this.armIdle();
   }
 
@@ -249,7 +256,12 @@ export class VoiceHub {
   private open(ws: VoiceSocket): VoiceSession {
     const session: VoiceSession = new VoiceSession({
       send: (msg: ServerMessage) => {
-        if (msg.type === "user_turn") session.gate.sentToApp(msg.turn_id);
+        if (msg.type === "user_turn") {
+          session.gate.sentToApp(msg.turn_id);
+          this.opts.onMoment?.("said");
+        }
+        if (msg.type === "voice_state" && msg.state === "hearing") this.opts.onMoment?.("began");
+        if (msg.type === "voice_state" && msg.state === "idle" && msg.detail === undefined) this.opts.onMoment?.("over");
         if (msg.type === "turn_retracted") session.gate.retracted(msg.turn_id);
         ws.send(JSON.stringify(msg));
       },
@@ -264,6 +276,7 @@ export class VoiceHub {
       ...(this.opts.bridge ? { bridge: this.opts.bridge } : {}),
       ...(this.opts.card ? { card: this.opts.card } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
+      ...(this.opts.cues ? { cues: this.opts.cues } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),
       onLeft: (startedAt) => {

@@ -244,6 +244,7 @@ export const EngineSettingsSchema = z
       .object({ mode: z.enum(["manual", "auto", "bypass"]).catch("manual").default("auto") })
       .catch({ mode: "manual" })
       .default({}),
+    seeScreen: z.boolean().catch(false).optional(),
     planConsent: z.string().regex(/^[0-9a-f]{64}$/).optional().catch(undefined),
     proactivity: z
       .object({

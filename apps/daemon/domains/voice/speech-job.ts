@@ -15,6 +15,7 @@ export type SpeechJob = {
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
   exclusive?: boolean;
   langFromText?: string;
+  cues?: Map<number, () => void>;
   langs?: ReplyLanguages;
 };
 

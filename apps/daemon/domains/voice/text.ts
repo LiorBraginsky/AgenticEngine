@@ -210,23 +210,26 @@ export class SentenceStream {
   private emittedInRound = 0;
   private opened = false;
 
-  constructor(private readonly unclear: (opening: string, next: string) => boolean = () => false) {}
+  constructor(
+    private readonly unclear: (opening: string, next: string) => boolean = () => false,
+    private readonly settle: (raw: string) => string = (raw) => raw,
+  ) {}
 
   get ahead(): string {
     const wholeWords = this.round.replace(/\S+$/u, "");
-    return splitSentences(speakableText(wholeWords))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
+    return splitSentences(speakableText(this.settle(wholeWords)))[this.emittedInRound + (this.opened ? 0 : 1)] ?? "";
   }
 
   push(delta: string): string[] {
     this.round += delta;
-    const sents = splitSentences(speakableText(this.round));
+    const sents = splitSentences(speakableText(this.settle(this.round)));
     const finished = sents.length - 1;
     if (!this.opened && finished === 1 && this.unclear(sents[0]!, this.ahead)) return [];
     return this.take(sents, finished);
   }
 
   endRound(): string[] {
-    const sents = splitSentences(speakableText(this.round));
+    const sents = splitSentences(speakableText(this.settle(this.round)));
     const out = this.take(sents, sents.length);
     this.round = "";
     this.emittedInRound = 0;
@@ -264,6 +267,7 @@ export function activityLabel(tools: readonly string[]): string {
   if (first === "claude_code") return "Handing it to Claude Code…";
   if (first === "claude_code_status") return "Checking on Claude Code…";
   if (first === "end_conversation") return "Wrapping up…";
+  if (first === "screen_look") return "Looking at the screen…";
   const sep = first.indexOf("__");
   if (sep > 0) {
     const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);

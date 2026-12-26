@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as brainProvider from "./brain-provider.js";
 import * as door from "./index.js";
+import * as engineTools from "./engine-tools.js";
 import * as injector from "./injector.js";
 import * as llmAgentProvider from "./llm-agent-provider.js";
 import * as memoryActionTools from "./memory-action-tools.js";
@@ -25,6 +26,7 @@ describe("providers door", () => {
       "OutsideText",
       "REMEMBERED_LABEL",
       "RuleTool",
+      "SESSION_END_CLOSED_BY_REQUEST",
       "buildInjector",
       "buildOrdinalMap",
       "composeSystemPrompt",
@@ -41,6 +43,7 @@ describe("providers door", () => {
   test("every export is the source module's own value", () => {
     const sources = [
       brainProvider,
+      engineTools,
       injector,
       llmAgentProvider,
       memoryActionTools,

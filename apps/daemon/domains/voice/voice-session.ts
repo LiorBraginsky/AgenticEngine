@@ -20,6 +20,7 @@ import { TurnGate } from "./continuation.js";
 import { BridgeTalk } from "./bridge-talk.js";
 import { PlaybackTick } from "./playback-tick.js";
 import { answerTurn, type SpokenTurnPath } from "./spoken-turn.js";
+import { OtherVoices } from "./other-voices.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
 
@@ -29,6 +30,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   replyLang: "auto",
 };
 
+const MAX_SKIPPED_CHARS = 4_000;
 export const MAX_MIC_FRAME_BYTES = 64 * 1024;
 
 export const BRIDGE_SPEECH_PREFIX = "cc-";
@@ -51,6 +53,7 @@ export class VoiceSession {
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
   private taker: TurnTaker | undefined;
+  private others: OtherVoices | undefined;
   private speech: SpeechJob | undefined;
   private link: ReplyLink | undefined;
   private readonly playback: PlaybackTick;
@@ -78,7 +81,8 @@ export class VoiceSession {
   private activity(): TalkActivity {
     const state = this.taker?.state;
     const speech = this.speech;
-    if (state === "hearing" || speech?.stream || speech?.queue.length || this.now() < (this.taker?.playbackEndsAt ?? 0)) return "talking";
+    if (speech?.stream || speech?.queue.length || this.now() < (this.taker?.playbackEndsAt ?? 0)) return "talking";
+    if (state === "hearing") return this.others?.known.state === "ready" ? "unknown-voice" : "talking";
     const bridge = this.deps.bridge;
     return speech || this.bridge.awaits || this.awaitsReply !== undefined || this.link || state === "thinking" || bridge?.questionWaiting?.() || bridge?.working?.() ? "waiting" : "quiet";
   }
@@ -108,6 +112,9 @@ export class VoiceSession {
         return;
       case "voice_target":
         this.bridge.turnTo(msg.target);
+        return;
+      case "answer_skipped":
+        if (this.others) background(this.others.answerSkipped(msg.turn_id), "voice");
         return;
       case "playback_stopped":
         this.cancelSpeech();
@@ -268,8 +275,20 @@ export class VoiceSession {
         this.bridge.forward(turnId, text, () => this.taker?.endReply(turnId));
       },
     };
+    const others = (this.others = new OtherVoices({
+      taker: () => this.taker,
+      model: () => this.deps.brain?.(),
+      now: this.now,
+      toEngine: () => this.bridge.target === "engine",
+      questionWaiting: () => this.deps.bridge?.questionWaiting?.() ?? false,
+      answer: (turn) => {
+        this.endTurnId = undefined;
+        answerTurn(turn, path, "no-consent");
+      },
+    }));
     this.taker = new TurnTaker({
       worker,
+      known: others.known,
       now: this.now,
       bargeIn: this.deps.bargeIn ?? true,
       interim: this.deps.interim ?? false,
@@ -279,11 +298,18 @@ export class VoiceSession {
       events: {
         onState: (s) => this.onTakerState(s),
         ...shortWords(this.deps.card, this.deps.trace, () => this.bridge.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
-        onUserTurn: (turn) => {
+        onUserTurn: (turn, voice) => {
           this.endTurnId = undefined;
-          answerTurn(turn, path);
+          others.answered(turn, voice, answerTurn(turn, path, "may-consent") === "said");
+        },
+        onOtherVoice: (turn, voice) => background(others.heard(turn, voice), "voice"),
+        onSkipped: (turn) => {
+          if (this.muted) return;
+          others.skipped(turn);
+          this.deps.send({ type: "turn_skipped", turn_id: turn.turnId, text: turn.text.slice(0, MAX_SKIPPED_CHARS) });
         },
         onRetract: (id) => {
+          others.takenBack(id);
           this.language.retracted(id);
           this.endTurnId = undefined;
           if (this.awaitsReply === id) this.awaitsReply = undefined;
@@ -301,6 +327,7 @@ export class VoiceSession {
           this.cancelSpeech();
           this.unlink();
           this.deps.send({ type: "barge_in" });
+          others.goOn(false);
         },
         onError: (code, message) => this.fail(new Error(message), code),
         onTurnError: (code, message) => {
@@ -332,6 +359,8 @@ export class VoiceSession {
     this.playback.stop();
     this.offWorkerEvents?.();
     this.offWorkerEvents = undefined;
+    this.others?.close();
+    this.others = undefined;
     if (this.taker) {
       this.taker.dispose();
       this.taker = undefined;
@@ -347,6 +376,7 @@ export class VoiceSession {
     this.muted = muted;
     if (this.phase !== "active") return;
     if (muted) {
+      this.others?.forgetSkipped();
       this.silence.stop();
       this.taker?.reset();
       this.sendState("idle", "muted");
@@ -463,6 +493,7 @@ export class VoiceSession {
         lang = this.voiceLang(job, sentence, lang);
         if (first) this.deps.send({ type: "speak_started", turn_id: job.turnId, lang });
         this.deps.send({ type: "speak_text", turn_id: job.turnId, text: captionText(sentence) });
+        if (!job.turnId.startsWith(BRIDGE_SPEECH_PREFIX)) this.others?.engineSays(job.turnId, sentence);
         const voice = lang;
         const like = voiceOf(voice, this.talk);
         const speaker = speakerFor(voice, this.talk, worker);
@@ -509,6 +540,7 @@ export class VoiceSession {
           if (!cut && !this.deps.bridge?.questionWaiting?.()) this.endNow("user_asked");
           else this.endTurnId = undefined;
         }
+        if (this.others) background(this.others.learn(), "voice");
       }
     }
   }
@@ -546,8 +578,12 @@ export class VoiceSession {
   }
 
   private onTakerState(s: TakerState): void {
-    if (this.phase !== "active" || this.muted) return;
-    this.sendState(s);
+    if (this.phase !== "active") return;
+    if (!this.muted) {
+      this.sendState(s);
+      if (s === "listening" && this.others?.known.state === "ready") this.silence.look();
+    }
+    this.others?.goOn(s === "listening");
   }
 
   private sendState(state: VoiceState, detail?: string): void {

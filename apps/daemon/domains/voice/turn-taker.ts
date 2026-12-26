@@ -95,6 +95,7 @@ export class TurnTaker {
     this.prints = new SpeechPrints((from, end) => this.audio.slice(from, end), this.worker.voices && ((pcm) => this.worker.voices!(pcm)));
     this.whose = new WhoseTurn(opts.known, (rec, whose, before) => {
       if (!this.disposed) this.place(rec, whose, before);
+      this.voice.decided();
       this.emitState();
     });
     this.voice = new WhoInterrupts({
@@ -399,8 +400,7 @@ export class TurnTaker {
   private drop(spoken: number): void {
     if (this.parts.length > 0 || (this.carry && !this.carry.accepts)) return this.endTurn();
     const busy = this.beganBusy || (this.barged && !this.carry) || this.isBusy() || this.aloud.mayEcho(this.speechStartWall);
-    const peak = this.recent.peakAfter(this.speechStart);
-    const accepts = this.events.onShort?.({ ms: Math.round(spoken * 1000), peak, startedAt: this.speechStartWall, busy });
+    const accepts = this.events.onShort?.({ ms: Math.round(spoken * 1000), peak: this.recent.peakAfter(this.speechStart), startedAt: this.speechStartWall, busy });
     if (accepts) return this.endTurn(false, this.carry?.accepts ?? accepts);
     this.clearSpeech();
   }
@@ -447,7 +447,7 @@ export class TurnTaker {
       ms: Math.round(sec(this.lastVoiceEnd - this.speechStart) * 1000),
     };
     this.aside.newerEnded();
-    this.clearSpeech();
+    this.clearSpeech(interrupts);
     this.whose.ended(rec, { goesOn, interrupts, otherSoFar });
   }
 
@@ -523,7 +523,7 @@ export class TurnTaker {
     );
   }
 
-  private clearSpeech(): void {
+  private clearSpeech(undecided = this.whose.interrupts): void {
     if (this.inSpeech) this.live.over();
     this.inSpeech = false;
     this.paused = false;
@@ -535,7 +535,7 @@ export class TurnTaker {
     this.carry = undefined;
     this.voices = [];
     this.goesOn = undefined;
-    this.voice.over();
+    this.voice.over(undecided);
     this.aside.show();
   }
 

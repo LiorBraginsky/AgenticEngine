@@ -29,7 +29,7 @@ test("an \"okay\" that began before the card was shown leaves it to its buttons;
   const d = await startConnectorDaemon(dataDir, (port) => {
     const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: join(dataDir, "none.json") });
     return { store, manager: new ConnectorManager({ store, port }) };
-  }, [[{ type: "text", delta: "The card waits for you." }, DONE("end")], [{ type: "text", delta: "Sent." }, DONE("end")]]);
+  }, [[{ type: "text", delta: "The card waits for you." }, DONE("end")], [{ type: "text", delta: "yes" }, DONE("end")], [{ type: "text", delta: "Sent." }, DONE("end")]]);
   cleanups.push(async () => {
     await d.stop();
     rmSync(dataDir, { recursive: true, force: true });

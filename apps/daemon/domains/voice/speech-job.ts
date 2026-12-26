@@ -16,6 +16,8 @@ export type SpeechJob = {
   exclusive?: boolean;
   langFromText?: string;
   cues?: Map<number, () => void>;
+  before?: SpeechJob | undefined;
+  over?: Promise<void>;
   langs?: ReplyLanguages;
 };
 
@@ -41,6 +43,13 @@ export interface AnnounceOptions {
 }
 
 export const ANNOUNCE_BUSY = "busy";
+
+export function silence(job: SpeechJob): void {
+  job.cancelled = true;
+  job.stream?.cancel();
+  job.wake?.();
+  heard(job, undefined);
+}
 
 export function heard(job: SpeechJob, at: number | undefined): void {
   const fn = job.onHeard;

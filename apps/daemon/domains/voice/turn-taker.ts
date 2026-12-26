@@ -152,9 +152,27 @@ export class TurnTaker {
     this.emitState();
   }
 
+  goOn(turnId: string): boolean {
+    if (this.disposed || this.inSpeech || (this.isPending() && this.current?.replying !== true)) return false;
+    this.current = this.turns.add(withoutSpeech(turnId, this.now()));
+    this.emitState();
+    return true;
+  }
+
+  stillWorking(turnId: string): void {
+    const rec = this.turns.get(turnId);
+    if (!rec || rec.done) return;
+    rec.endedAt = this.now();
+    rec.replying = false;
+    this.emitState();
+  }
+
+  knows(turnId: string): boolean {
+    return this.turns.has(turnId);
+  }
+
   openTurn(id: string): void {
-    const rec = { ...withoutSpeech(id, this.now()), forced: false };
-    this.turns.set(id, rec);
+    const rec = this.turns.add({ ...withoutSpeech(id, this.now()), forced: false });
     if (!this.inSpeech && !this.isBusy()) this.current = rec;
   }
 

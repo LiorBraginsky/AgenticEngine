@@ -1,3 +1,4 @@
+import { goesOnByItself } from "@agentic/contracts";
 import { background } from "@agentic/kernel";
 import { ShowTextArgs, type ShowAppArgs } from "@agentic/protocol";
 import type { Envelope } from "@agentic/protocol";
@@ -26,19 +27,20 @@ import {
   type MemoryActionResult,
   type MemoryActionTurnContext,
 } from "../memory/index.js";
-import { ReadAhead } from "./read-ahead.js";
 import { TurnRecord } from "./turn-record.js";
-import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
+import { actionInputText, buildMemoryToolsParam, MEMORY_ACTION_TOOLS, searchDebugFields, serializeToolResult } from "./memory-action-tools.js";
 import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
 import {
-  CONNECTOR_CALLS_MAX_PER_TURN,
   ConnectorTurn,
   ConnectorTurnBudget,
+  goOnAfter,
   refusal,
-  resolveSpokenApproval,
+  answerNow,
   withSpokenOutcome,
   type ConnectorToolPort,
 } from "../connectors/index.js";
+import { ReadAhead } from "./read-ahead.js";
+import { yesOrNo } from "./yes-or-no.js";
 import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
@@ -150,18 +152,6 @@ async function dispatchSearch(input: unknown, port: MemoryActionPort, ctx: Memor
   }
 }
 
-function actionInputText(name: string, input: unknown): string {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
-  return typeof src === "string" ? src : "";
-}
-
-function searchDebugFields(input: unknown): { scope: string; query: string } {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
-  return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
-}
-
 const ENGINE_MEMORY_TOOLS = new Set(["memory_remember", "memory_forget"]);
 
 interface MemoryWrite {
@@ -255,7 +245,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
       const priorMessages: SessionMessage[] = state?.messages ?? [];
       const userMessage: SessionMessage = { role: "user", content: inbound.text ?? "" };
-      const messages: SessionMessage[] = [...priorMessages, userMessage];
+      const goesOn = goesOnByItself(inbound);
+      const messages: SessionMessage[] = goesOn ? [...priorMessages] : [...priorMessages, userMessage];
 
       const doneState: ProviderSessionState = { phase: "done", session_id, messages };
 
@@ -324,18 +315,19 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
       const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
       const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount))]);
-      const replyLanguage = inbound.trigger === "user" ? renderReplyLanguage(await hooks?.language?.()) : "";
-      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection]);
+      const replyLanguage = inbound.trigger === "user" || goesOn ? renderReplyLanguage(await hooks?.language?.()) : "";
+      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
-      const spoken =
-        gate && connectorBudget
-          ? await resolveSpokenApproval(gate, hooks?.threadId, afterUnknown || inbound.trigger !== "user" ? "" : inbound.text ?? "", connectorBudget.remaining(), hooks?.spokenFrom?.())
-          : undefined;
-      if (spoken) console.log(`[connectors] approval ${spoken.kind} by the user's reply: ${spoken.approval.connectorId}/${spoken.approval.toolName}`);
+      const words = inbound.trigger === "user" ? { said: afterUnknown ? "" : inbound.text ?? "" } : goesOn ? "card" : "none";
+      const answer = gate && connectorBudget ? await answerNow(gate, hooks?.threadId, words, yesOrNo(model), connectorBudget.remaining(), hooks?.spokenFrom?.()) : undefined;
+      if (goesOn && !answer) return takenBack();
+      const settled = answer?.kind === "open" ? undefined : answer;
+      if (settled) console.log(`[connectors] approval ${settled.kind}: ${settled.approval.connectorId}/${settled.approval.toolName}`);
       connectorTurn = connectorPort
         ? await ConnectorTurn.open(connectorPort, {
             reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
+            goesOn: settled !== undefined,
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })
@@ -347,11 +339,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const roundBackstop =
         MEMORY_ACTIONS_MAX_PER_TURN +
         MEMORY_SEARCH_MAX_PER_TURN +
-        (connectorTools.length > 0 ? CONNECTOR_CALLS_MAX_PER_TURN : 0) +
+        (connectorTurn && connectorTools.length > 0 ? connectorTurn.maxCalls : 0) +
         (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
       const engineTurn: EngineToolTurn = {
         model,
-        untrustedSeen: spoken !== undefined,
+        untrustedSeen: settled !== undefined,
         used: new Set(),
         onlyOwnWords: inbound.trigger === "user" && enginePort !== undefined && lastReplyOwnWords(conversation, enginePort),
         said: inbound.trigger === "user" ? userMessage.content : "",
@@ -363,19 +355,19 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         engineTurn.untrustedSeen = true;
         outside.read();
       };
-      if (spoken) sawOutsideText();
+      if (settled) sawOutsideText();
       const slice = state?.memoryActionSlice;
       const turnCtx: MemoryActionTurnContext | undefined = useMemory
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
       const past = inTurns(conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m)));
-      const asked = takeUnanswered(past, spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content);
-      const ahead = new ReadAhead(await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
+      const asked = takeUnanswered(past, !answer ? userMessage.content : goesOn && answer.kind !== "open" ? goOnAfter(answer) : withSpokenOutcome(userMessage.content, answer));
+      const ahead = new ReadAhead(goesOn ? undefined : await enginePort?.readAhead?.(engineTurn), asked, sawOutsideText);
       const convo: ModelMessage[] = [...past, ahead.question];
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
-      if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
+      if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
       let rounds = 0;
       let requestTools = useTools;
 
@@ -470,13 +462,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
           if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
-          const settled = await settleHeld();
-          if (settled === "taken back") {
+          const heldWrites = await settleHeld();
+          if (heldWrites === "taken back") {
             tapText?.({ type: "done" });
             return takenBack();
           }
           if (lastRound) {
-            if (settled === "changed") continue;
+            if (heldWrites === "changed") continue;
             replyText = res.text;
             break;
           }
@@ -546,7 +538,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           record.noteResults(results);
 
           rounds++;
-          if (rounds >= roundBackstop) requestTools = false;
+          if (rounds >= roundBackstop || connectorTurn?.overtaken) requestTools = false;
         }
       } catch (err: unknown) {
         if (phraseWentOn.signal.aborted) {

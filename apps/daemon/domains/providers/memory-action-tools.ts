@@ -101,3 +101,15 @@ export function serializeToolResult(result: MemoryActionResult, stored?: string)
   if (result.ok && stored !== undefined) return JSON.stringify({ ...result, stored, note: "Only the words in `stored` were saved, nothing else." });
   return JSON.stringify(result);
 }
+
+export function actionInputText(name: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
+  return typeof src === "string" ? src : "";
+}
+
+export function searchDebugFields(input: unknown): { scope: string; query: string } {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
+  return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
+}

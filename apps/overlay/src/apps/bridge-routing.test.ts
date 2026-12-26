@@ -31,6 +31,21 @@ test("routeAppToolCall: the app cannot redirect the call to another connector", 
   expect(calls[0]!.connector_id).toBe("weather");
 });
 
+test("routeAppToolCall: tells which button was answered, and also when what it allowed then failed", async () => {
+  const done: string[] = [];
+  const ask = async (reply: ApiResult<unknown>, name: string) => {
+    await routeAppToolCall({ connectorId: "engine", api: fakeApi(reply).api, onDone: (tool) => done.push(tool) }, { name });
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  await ask({ kind: "unreachable" }, "approve");
+  expect(done).toEqual([]);
+  await ask({ kind: "ok", data: okResult }, "approve");
+  expect(done).toEqual(["approve"]);
+  await ask({ kind: "not_found" }, "approve");
+  await ask({ kind: "failed" }, "approve");
+  expect(done).toEqual(["approve", "approve"]);
+});
+
 test("routeAppToolCall: missing arguments default to {}", async () => {
   const { api, calls } = fakeApi({ kind: "ok", data: okResult });
   await routeAppToolCall({ connectorId: "weather", api }, { name: "forecast" });

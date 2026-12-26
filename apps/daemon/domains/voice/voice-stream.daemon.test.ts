@@ -246,3 +246,25 @@ test("the real path: the user goes on right after a turn, so its brain ends canc
     main.close();
   }
 });
+
+test("the real path: a turn that goes on by itself shows on the voice socket that Engine works, until the turn ends", async () => {
+  const voice = await open("/voice");
+  const main = await open("/");
+  const vmsgs: ServerMessage[] = [];
+  voice.addEventListener("message", (e: MessageEvent) => {
+    const m = typeof e.data === "string" ? parseServerMessage(e.data) : undefined;
+    if (m) vmsgs.push(m);
+  });
+  const states = () => vmsgs.flatMap((m) => (m.type === "voice_state" ? [m.state] : []));
+  try {
+    voice.send(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await until(() => (states().at(-1) === "listening" ? true : undefined), "listening");
+    main.send(JSON.stringify({ type: "session_start", trigger: "external", client_session_id: crypto.randomUUID() }));
+    const sign = await until(() => vmsgs.find((m) => m.type === "activity"), "the sign");
+    expect(sign).toMatchObject({ label: "Working…" });
+    await until(() => (states().at(-1) === "listening" && states().includes("thinking") ? true : undefined), "the sign is gone");
+  } finally {
+    voice.close();
+    main.close();
+  }
+});

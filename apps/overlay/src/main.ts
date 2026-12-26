@@ -18,6 +18,7 @@ import { OFFLINE_TITLE, type StatusVariant } from "./widgets/status.js";
 const OFFLINE_CARD_MS = 12_000;
 import { createPalette } from "./palette/palette.js";
 import { createDaemonFeed } from "./conversation/daemon-feed.js";
+import { controlsNow, stopWork, untilFree } from "./conversation/go-on.js";
 import { forgetFact } from "./memory/memory-write.js";
 import { joinMarkers } from "./conversation/feed-markers.js";
 import { ritualMarkers } from "./rituals/feed-markers.js";
@@ -33,7 +34,7 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_CARD_ALLOWED, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
@@ -173,6 +174,8 @@ background(listen("panel-hidden", () => {
   if (voiceRef.current?.active === true) voiceRef.current.stop();
   markPaletteHidden();
   quick?.paletteHidden();
+  const unseen = () => inFlight && !paletteVisible && lastRenderKind === undefined;
+  if (unseen()) background(controlsNow(memoryApi).then((on) => { if (on && unseen()) showLoader(undefined, true); }), "main");
 }), "main");
 const POP_TO_ROOT_MS = 90_000;
 
@@ -287,6 +290,16 @@ setInterval(() => {
 }, RITUALS_POLL_MS);
 
 let inFlight = false;
+function turnSettled(): void {
+  inFlight = false;
+  activeCtx = undefined;
+  pickerSettled = false;
+}
+function showLoader(prompt: string | undefined, goesOn: boolean): void {
+  lastRenderKind = "loader";
+  emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt, goesOn }).catch(() => {});
+  widgetWindow.show().catch(() => {});
+}
 
 const hideScheduler = new HideScheduler();
 const closeScheduler = createHeldClose({ held: () => palette.asking() });
@@ -302,6 +315,7 @@ function closeAfterReply(): void {
 let sessionToken = 0;
 
 function hostKey(e: KeyboardEvent): boolean {
+  if (e.key === "Escape" && inFlight) background(stopWork(memoryApi), "main");
   if (e.key === "Escape" && voiceRef.current?.active === true) {
     voiceRef.current.stop();
     e.preventDefault();
@@ -317,13 +331,13 @@ input.addEventListener("keydown", (e: KeyboardEvent) => {
 document.addEventListener("pointerdown", () => closeScheduler.cancelPending());
 
 function submitText(
-  raw: string,
+  raw: string | undefined,
   onSent?: (clientSessionId: string) => void,
   spoken = false, trigger: "user" | "external" = "user",
 ): Promise<string | undefined> {
   if (inFlight) return Promise.resolve(undefined);
-  const text = raw.trim();
-  if (!text) return Promise.resolve(undefined);
+  const text = raw?.trim();
+  if (text === "") return Promise.resolve(undefined);
 
   if (lastRenderKind !== undefined) {
     widgetWindow.hide().catch(() => {});
@@ -344,7 +358,7 @@ function submitText(
       pillVisible: quick?.isPill === true && voiceRef.current?.active === true,
       widgetKind: lastRenderKind,
     });
-  if (viaPalette) palette.requestStarted(text, spoken); else palette.turnStartedElsewhere();
+  if (viaPalette) palette.requestStarted(text, spoken || text === undefined); else palette.turnStartedElsewhere();
 
   let shown: string | undefined;
   let recorded = false;
@@ -381,9 +395,7 @@ function submitText(
       palettePresenceEvent({ type: "request-sent" });
       if (viaPalette) return;
       if (inPill()) return;
-      lastRenderKind = "loader";
-      emitTo(WIDGET_LABEL, EV_SHOW_LOADER, { prompt: text }).catch(() => {});
-      widgetWindow.show().catch(() => {});
+      showLoader(text, text === undefined);
     },
   })
     .then((result) => {
@@ -396,9 +408,7 @@ function submitText(
         palette.failed(endStatus?.message ?? "No answer this time. Try again.");
       }
       if (outcomeInline(route())) {
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
       if (
@@ -413,17 +423,13 @@ function submitText(
         widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
         return;
       }
 
       if (isContent(lastRenderKind)) {
         hidePanel().catch(() => {});
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       } else if (lastRenderKind === "picker") {
         const myToken = sessionToken;
         hideScheduler.scheduleHide(1200, () => {
@@ -431,9 +437,7 @@ function submitText(
           hidePanel().catch(() => {});
           widgetWindow.hide().catch(() => {});
           input.value = "";
-          inFlight = false;
-          activeCtx = undefined;
-          pickerSettled = false;
+          turnSettled();
           lastRenderKind = undefined;
         });
       } else {
@@ -443,9 +447,7 @@ function submitText(
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }
-        inFlight = false;
-        activeCtx = undefined;
-        pickerSettled = false;
+        turnSettled();
       }
     })
     .catch((err: unknown) => {
@@ -478,9 +480,7 @@ function submitText(
           hideScheduler.scheduleHide(isOffline ? OFFLINE_CARD_MS : 2000, () => { widgetWindow.hide().catch(() => {}); });
         }
       }
-      inFlight = false;
-      activeCtx = undefined;
-      pickerSettled = false;
+      turnSettled();
     })
     .then(() => { background(ruleNotes.check(), "main"); return shown; });
 }
@@ -501,6 +501,7 @@ window.addEventListener("blur", () => {
   hidePanel().catch(() => {});
 });
 
+background(listen(EV_CARD_ALLOWED, () => background(untilFree(() => inFlight).then((free) => (free ? submitText(undefined, undefined, voiceRef.current?.active === true) : undefined)), "main")), "main");
 const voiceButton = document.createElement("button");
 voiceButton.id = "voice-toggle";
 voiceButton.type = "button";
@@ -520,10 +521,7 @@ voiceRef.current = mountVoice({
   label: voiceLabel,
   token: authToken,
   askBrain: async (text, onSent, asked) => {
-    const deadline = Date.now() + 35_000;
-    while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    if (inFlight) return undefined;
-    return submitText(text, onSent, true, asked === true ? "external" : "user");
+    return (await untilFree(() => inFlight)) ? submitText(text, onSent, true, asked === true ? "external" : "user") : undefined;
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),

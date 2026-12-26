@@ -100,7 +100,7 @@ export class ConnectionManager {
     this.ws?.close();
   }
 
-  runSession(text: string, options: RunSessionOptions = {}): Promise<SessionResult> {
+  runSession(text: string | undefined, options: RunSessionOptions = {}): Promise<SessionResult> {
     return new Promise<SessionResult>((resolve, reject) => {
       const { msg, clientSessionId } = buildSessionStart(text, options.trigger);
       const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;

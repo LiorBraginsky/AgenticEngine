@@ -14,10 +14,11 @@ import { RemoteCalls, markFailed, markRefused, type Connection, type ReadyClient
 import { oauthAccount } from "./secrets.js";
 import { stdioEnv } from "./stdio-env.js";
 import { background, CUT_MARK, hostEnv, KEY_BLOCK_BEGIN, KEY_BLOCK_END, MAX_LINE_CHARS, readAhead, redact } from "@agentic/kernel";
-import { PendingApprovals, type PendingApproval } from "./approvals.js";
-import type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
-import type { ConnectorStore } from "./store.js";
+import type { PendingApproval } from "./approvals.js";
+import { ConnectorGate } from "./gate.js";
 import { effectivePolicy, parseTools, type ConnectorTool } from "./tools.js";
+import type { ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
+import type { ConnectorStore } from "./store.js";
 import { chosenPolicy, type ConnectorErrorKind, type ConnectorRecord, type ConnectorStatus, type ConnectorToolView, type ConnectorView } from "./types.js";
 
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -211,7 +212,7 @@ export class ConnectorManager implements ConnectorToolPort {
     now: () => this.now(),
   });
   readonly pendingOAuth: PendingOAuthFlows;
-  readonly approvals: ApprovalGatePort;
+  readonly approvals: ConnectorGate;
   private closed = false;
 
   constructor(opts: ConnectorManagerOpts) {
@@ -223,11 +224,7 @@ export class ConnectorManager implements ConnectorToolPort {
     this.now = opts.now ?? Date.now;
     this.fetchFn = opts.fetch;
     this.pendingOAuth = new PendingOAuthFlows(this.now);
-    this.approvals = {
-      pending: new PendingApprovals(this.now),
-      run: (a: PendingApproval, deadlineMs: number) =>
-        this.callChecked(a.connectorId, a.toolName, a.arguments, { allowAsk: true, deadlineMs, instance: a.connectorInstance ?? null }),
-    };
+    this.approvals = new ConnectorGate({ connectors: this, now: this.now });
   }
 
   get redirectUrl(): string {

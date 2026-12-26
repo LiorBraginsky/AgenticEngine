@@ -15,6 +15,7 @@ import * as oauth from "./oauth.js";
 import * as secrets from "./secrets.js";
 import * as store from "./store.js";
 import * as taskConnectors from "./task-connectors.js";
+import * as work from "./work.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -34,15 +35,17 @@ describe("connectors door", () => {
       "ENGINE_EXAMPLES_FLAG",
       "PendingApprovals",
       "TaskConnectors",
+      "Work",
+      "answerNow",
       "approvalCardApp",
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
       "createMemoryConnectorSecrets",
+      "goOnAfter",
       "isCompiledModulePath",
       "oauthAccount",
       "openLinkMacOS",
       "refusal",
-      "resolveSpokenApproval",
       "runEngineExamplesServer",
       "withSpokenOutcome",
     ]);
@@ -62,6 +65,7 @@ describe("connectors door", () => {
       secrets,
       store,
       taskConnectors,
+      work,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);
   });

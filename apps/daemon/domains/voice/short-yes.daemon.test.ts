@@ -42,7 +42,7 @@ test("a \"yes\" too short for ordinary speech answers a waiting card; a noise of
   const d = await startConnectorDaemon(dataDir, (port) => {
     const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets(), claudeDesktopConfigPath: join(dataDir, "none.json") });
     return { store, manager: new ConnectorManager({ store, port, now: () => Date.now() - 1_000 }) };
-  }, [[{ type: "text", delta: "Hello." }, DONE("end")], [{ type: "text", delta: "Sent." }, DONE("end")]]);
+  }, [[{ type: "text", delta: "Hello." }, DONE("end")], [{ type: "text", delta: "yes" }, DONE("end")], [{ type: "text", delta: "Sent." }, DONE("end")]]);
   cleanups.push(async () => {
     await d.stop();
     rmSync(dataDir, { recursive: true, force: true });

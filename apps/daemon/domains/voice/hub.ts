@@ -88,6 +88,7 @@ export const liveVoiceHubs = new Set<VoiceHub>();
 
 export class VoiceHub {
   private readonly sessions = new Map<object, VoiceSession>();
+  private readonly goingOn = new Map<string, VoiceSession>();
   private leftWords: { startedAt: number; until: number } | undefined;
   private readonly spokenLinks = new Map<string, number>();
   private readonly sockets = new Map<object, VoiceSocket>();
@@ -170,6 +171,19 @@ export class VoiceHub {
     const owner = this.speaker();
     if (!owner) return { spoken: false, reason: "Engine voice is not on (no open voice session)" };
     return owner.announce(text, opts);
+  }
+
+  goOn(clientSessionId: string): void {
+    const owner = this.stopped ? undefined : this.speaker();
+    if (!owner?.goOn(clientSessionId)) return;
+    this.noteSpoken(clientSessionId, Date.now());
+    this.goingOn.set(clientSessionId, owner);
+  }
+
+  wentOn(clientSessionId: string, text = ""): void {
+    const owner = this.goingOn.get(clientSessionId);
+    this.goingOn.delete(clientSessionId);
+    if (!owner?.wentOn(clientSessionId, text) && text !== "") this.announce(text, { langFromText: true });
   }
 
   get canSpeak(): boolean {

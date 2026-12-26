@@ -1894,6 +1894,115 @@ describe("turn trace — who heard and who spoke", () => {
     expect(trace).toContainEqual({ kind: "voice-warning", message: "reply not spoken: speech with kokoro-en failed (lang en)" });
   });
 
+  describe("a request that goes on after the person allowed it on a card", () => {
+    const talking = async () => {
+      const worker = new FakeWorker();
+      const tap = new ReplyTap();
+      const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, replies: tap });
+      const sent: ServerMessage[] = [];
+      const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+      const tick = async () => {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      };
+      hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+      for (let i = 0; i < 100 && !sent.some((m) => m.type === "voice_state" && m.state === "listening"); i++) await tick();
+      const states = () => sent.flatMap((m) => (m.type === "voice_state" ? [m.state] : []));
+      const labels = () => sent.flatMap((m) => (m.type === "activity" ? [m.label] : []));
+      return { worker, tap, hub, ws, sent, tick, states, labels };
+    };
+
+    test("shows at once that Engine works, says each sentence as it comes, and stays at work until the end", async () => {
+      const t = await talking();
+      try {
+        t.hub.goOn("c1");
+        expect(t.states().at(-1)).toBe("thinking");
+        expect(t.labels()).toEqual(["Working…"]);
+        expect(await t.hub.inputOf("c1")).toBe("voice");
+
+        t.tap.publish("c1", { type: "delta", text: "Opening Safari." });
+        t.tap.publish("c1", { type: "round_end", toolUse: true, tools: ["mac__open_app"] });
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Opening Safari."]);
+        expect(t.states().at(-1)).toBe("thinking");
+        expect(t.labels()).toEqual(["Working…", "Using Mac…"]);
+
+        t.worker.finishTts();
+        t.tap.publish("c1", { type: "delta", text: "It is open." });
+        t.tap.publish("c1", { type: "round_end", toolUse: false });
+        t.tap.publish("c1", { type: "done" });
+        t.hub.wentOn("c1", "It is open.");
+        await t.tick();
+        t.worker.finishTts();
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Opening Safari.", "It is open."]);
+        expect(t.states().at(-1)).toBe("listening");
+      } finally {
+        await t.hub.stop();
+      }
+    });
+
+    test("other news and the answer are both heard, whichever speaks first, and speaking over them stops both", async () => {
+      const t = await talking();
+      const finish = async () => {
+        t.worker.finishTts();
+        await t.tick();
+      };
+      try {
+        t.hub.goOn("c1");
+        t.tap.publish("c1", { type: "delta", text: "Opening Safari." });
+        t.tap.publish("c1", { type: "round_end", toolUse: true, tools: ["mac__open_app"] });
+        t.hub.announce("Claude Code is done.");
+        await t.tick();
+        await finish();
+        await finish();
+        t.hub.wentOn("c1", "It is open.");
+        await t.tick();
+        await finish();
+        expect(t.worker.ttsTexts).toEqual(["Opening Safari.", "Claude Code is done.", "It is open."]);
+
+        t.worker.ttsTexts = [];
+        t.hub.goOn("c2");
+        t.hub.announce("Two files changed.");
+        await t.tick();
+        t.hub.wentOn("c2", "The note is saved.");
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Two files changed."]);
+        await finish();
+        expect(t.worker.ttsTexts).toEqual(["Two files changed.", "The note is saved."]);
+        expect(t.worker.ttsCancelled).toBe(0);
+        await finish();
+
+        t.worker.ttsTexts = [];
+        t.hub.goOn("c3");
+        t.hub.announce("Three files changed.");
+        await t.tick();
+        t.hub.wentOn("c3", "The page is open.");
+        t.hub.message(t.ws, JSON.stringify({ type: "playback_stopped" }));
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["Three files changed."]);
+        expect(t.worker.ttsCancelled).toBe(1);
+        expect(t.states().at(-1)).toBe("listening");
+      } finally {
+        await t.hub.stop();
+      }
+    });
+
+    test("ends quietly when there was nothing to say, and is announced when the voice began only later", async () => {
+      const t = await talking();
+      try {
+        t.hub.goOn("c1");
+        t.hub.wentOn("c1");
+        expect(t.states().at(-1)).toBe("listening");
+        expect(t.worker.ttsTexts).toEqual([]);
+        t.hub.wentOn("c2", "It is done.");
+        await t.tick();
+        expect(t.worker.ttsTexts).toEqual(["It is done."]);
+      } finally {
+        await t.hub.stop();
+      }
+    });
+  });
+
   test("records the STT model, the voice asked for, and the stand-in when that voice failed to load", async () => {
     const worker = new FakeWorker();
     const tap = new ReplyTap();

@@ -561,3 +561,12 @@ html, body {
 .em-browse { display: flex; flex-direction: column; gap: 8px; }
 .em-browse input[type="search"] { flex: 1; min-width: 160px; }
 .em-results { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+
+.work-stop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  margin-top: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+}

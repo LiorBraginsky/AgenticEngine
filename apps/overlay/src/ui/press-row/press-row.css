@@ -6,7 +6,7 @@
   background: transparent; color: var(--ds-text); box-shadow: none;
   font: 400 var(--ds-text-body)/1.2 var(--ds-font); text-align: left; white-space: normal; cursor: default;
 }
-:root button.ds-press:first-child:not(.ds-press-bare, .ds-press-tile) { border-top-width: var(--ds-press-first); }
+:root button.ds-press:first-child:not(.ds-press-bare, .ds-press-tile) { border-top-width: 0; }
 :root button.ds-press[hidden] { display: none; }
 :root button.ds-press-bare { flex: 1; min-width: 0; border-top: 0; }
 :root button.ds-press-tile {
@@ -53,5 +53,6 @@
 :root button.ds-press[aria-selected="true"] { background-color: var(--ds-sel); }
 :root button.ds-press:not([role="option"], :disabled):hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
 :root button.ds-press:not(:disabled, [aria-disabled="true"]):active { filter: brightness(0.94); }
+:root .ds-group-body > button.ds-press:focus-visible { background-color: var(--ds-sel); }
 :root button.ds-press:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
 .ds-press:not([role="checkbox"]):is(:disabled, [aria-disabled="true"]) { opacity: 0.55; }

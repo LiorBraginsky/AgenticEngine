@@ -63,6 +63,26 @@ describe("request body on the wire", () => {
     expect(b["tool_choice"] === undefined || (b["tool_choice"] as { type: string }).type === "auto").toBe(true);
   });
 
+  test("text that changes stands outside the cached instructions, and the conversation is cached to its last message", async () => {
+    const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
+    const c = createAnthropicModelClient({ model: "m", apiKey: "sk-ant-test-x", fetch, maxRetries: 0 });
+    const cached = { ...REQ, system: "FIXED\n\nCHANGING", fixedSystemChars: 5, cacheMessages: true };
+    await complete(c, { ...cached, messages: [{ role: "user", content: "one" }, { role: "assistant", content: "two" }, { role: "user", content: "three" }] });
+    await complete(c, {
+      ...cached,
+      messages: [
+        { role: "user", content: "one" },
+        { role: "assistant", content: "", toolCalls: [{ id: "a", name: "memory_search", input: {} }, { id: "b", name: "memory_search", input: {} }] },
+        { role: "tool", results: [{ callId: "a", name: "memory_search", content: "A" }, { callId: "b", name: "memory_search", content: "B" }] },
+      ],
+    });
+    await complete(c, REQ);
+    const mark = { type: "ephemeral" };
+    expect(bodies[0]!["system"]).toStrictEqual([{ type: "text", text: "FIXED", cache_control: mark }, { type: "text", text: "\n\nCHANGING" }]);
+    const marks = bodies.map((b) => (b["messages"] as Array<{ content: Array<{ cache_control?: unknown }> }>).map((m) => m.content.map((part) => part.cache_control)));
+    expect(marks).toStrictEqual([[[undefined], [undefined], [mark]], [[undefined], [undefined, undefined], [undefined, mark]], [[undefined]]]);
+  });
+
   test("every model gets the least thinking it accepts, and room for the thinking it can't turn off", async () => {
     const off = { thinking: "disabled", effort: undefined, maxTokens: 1024 };
     const always = { thinking: undefined, effort: { effort: "low" }, maxTokens: 1024 + ALWAYS_THINKING_HEADROOM_TOKENS };

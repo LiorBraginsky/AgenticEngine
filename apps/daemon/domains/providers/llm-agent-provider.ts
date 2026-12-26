@@ -28,7 +28,7 @@ import {
 } from "../memory/index.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
-import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
+import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
 import {
   CONNECTOR_CALLS_MAX_PER_TURN,
   ConnectorTurn,
@@ -318,7 +318,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
+      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" ? REPLY_LANGUAGE_SECTION : ""]);
+      const systemPromptText = sections([fixedSystemText, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external"), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
@@ -417,6 +419,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             {
               system: systemPromptText,
               cacheSystem: true,
+              fixedSystemChars: fixedSystemText.length,
+              cacheMessages: true,
               messages: convo,
               ...(useTools ? { tools: toolsParam } : {}),
               ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
@@ -438,6 +442,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             }
             if (toCorrect) {
               replyText = MEMORY_CORRECTION_TEXT;
+              break;
+            }
+            if (res.detail === CHOOSE_MODEL_AGAIN) {
+              replyText = CHOOSE_MODEL_AGAIN;
               break;
             }
             tapText?.({ type: "done" });

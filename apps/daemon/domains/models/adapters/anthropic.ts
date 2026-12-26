@@ -94,7 +94,7 @@ export function createAnthropicModelClient(opts: AnthropicClientOptions): ModelC
     capabilities: { tools: true, streaming: true, promptCaching: true },
     ...(least ? { providerOptions: { anthropic: least } } : {}),
     ...(least === undefined || "effort" in least ? { outputHeadroomTokens: ALWAYS_THINKING_HEADROOM_TOKENS } : {}),
-    systemCacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+    cacheOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     classifyError: classifyAnthropicError,
     search: SEARCH,
     onKeyRefused: () => forgetResolved("ANTHROPIC_API_KEY", opts.resolverOpts),

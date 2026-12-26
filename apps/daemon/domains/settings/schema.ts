@@ -316,13 +316,18 @@ export function neverRemembers(file: unknown): boolean {
 }
 
 export type SettingsParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[] };
+export type SettingsFileParse = { ok: true; value: EngineSettings } | { ok: false; issues: string[]; sections: string[] };
 
-export function parseSettingsFile(file: unknown): SettingsParse {
-  return parseSettings(dropBadVoiceFields(file));
+export function parseSettingsFile(file: unknown): SettingsFileParse {
+  const r = EngineSettingsSchema.safeParse(dropBadVoiceFields(file));
+  if (r.success) return { ok: true, value: r.data };
+  return { ok: false, issues: issueTexts(r.error), sections: [...new Set(r.error.issues.map((i) => String(i.path[0])))] };
 }
+
+const issueTexts = (e: z.ZodError): string[] => e.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
 
 export function parseSettings(input: unknown): SettingsParse {
   const r = EngineSettingsSchema.safeParse(input);
   if (r.success) return { ok: true, value: r.data };
-  return { ok: false, issues: r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
+  return { ok: false, issues: issueTexts(r.error) };
 }

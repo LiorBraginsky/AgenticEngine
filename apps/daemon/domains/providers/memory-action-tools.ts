@@ -48,7 +48,7 @@ export const MEMORY_ACTION_TOOLS = {
     input_schema: {
       type: "object",
       properties: {
-        fact: { type: "string", description: "The fact text to remember, in the same language the user used in this turn." },
+        fact: { type: "string", description: "The fact text to remember, in the same language the user used in this turn. It is read months later: write a day such as \"tomorrow\", \"next week\" or \"in May\" as the absolute date, month or year it means, counted from today's date, never as the relative word. Add no date to a fact that has no time in it." },
         replaces_ordinal: { type: "integer", description: "The number of the fact this replaces, if any." },
         expected_text: { type: "string", description: "Current text of the fact being replaced, without the leading number." },
         quote: { type: "string", description: "The user's exact words that state the fact, copied from their latest message without changes." },
@@ -100,4 +100,16 @@ export function serializeToolResult(result: MemoryActionResult, stored?: string)
   }
   if (result.ok && stored !== undefined) return JSON.stringify({ ...result, stored, note: "Only the words in `stored` were saved, nothing else." });
   return JSON.stringify(result);
+}
+
+export function actionInputText(name: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
+  return typeof src === "string" ? src : "";
+}
+
+export function searchDebugFields(input: unknown): { scope: string; query: string } {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
+  return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
 }

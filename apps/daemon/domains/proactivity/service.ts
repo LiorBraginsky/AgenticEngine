@@ -4,8 +4,9 @@ import { randomUUID } from "node:crypto";
 import type { EngineSettings, SaveResult } from "../settings/index.js";
 import { CHECK_LABELS, decide, evaluate, inQuietHours, unknownSignals, type Check, type CheckId, type PolicyInput } from "./policy.js";
 import type { SignalSource } from "./signals.js";
-import { ANNOUNCE_BUSY, speakableText, splitSentences } from "../voice/index.js";
-import { ProactiveOfferSchema, type Delivery, type ProactiveOffer, type ProactivityPort } from "./types.js";
+import { AtPause } from "./at-pause.js";
+import { ANNOUNCE_BUSY, MAX_SPOKEN_SENTENCES, speakableText, splitSentences } from "../voice/index.js";
+import { ProactiveOfferSchema, type CardWatch, type Delivery, type ProactiveOffer, type ProactivityPort } from "./types.js";
 
 export const CUE_DELAY_MS = 1500;
 export const PICKUP_TIMEOUT_MS = 30_000;
@@ -15,9 +16,14 @@ export const OUTBOX_MAX = 20;
 export const IGNORES_TO_SILENCE = 2;
 export const MAX_TEXT = 200;
 
+const TASK_WORDS_MAX = 400;
+
+const plain = (text: string): string => speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " "));
+const cutTo = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).toWellFormed().trimEnd()}…`);
+const clean = (text: string): string => cutTo(plain(text), TASK_WORDS_MAX);
+
 export function oneSentence(text: string): string {
-  const first = splitSentences(speakableText(text.replace(/[\u0000-\u001f\u007f]+/g, " ")))[0] ?? "";
-  return first.length <= MAX_TEXT ? first : `${first.slice(0, MAX_TEXT - 1).trimEnd()}…`;
+  return cutTo(splitSentences(plain(text))[0] ?? "", MAX_TEXT);
 }
 
 export type ItemState = "card" | "waiting_cue" | "speaking_soon" | "spoken";
@@ -31,11 +37,12 @@ interface Item extends OutboxItemView {
   handled: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   settle: ((d: Delivery) => void) | undefined;
+  watch: CardWatch | undefined;
 }
 
 export interface SpeakerPort {
   readonly canSpeakFirst: boolean;
-  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void }): { spoken: boolean; reason?: string };
+  announce(text: string, opts?: { polite?: boolean; requireUnmuted?: boolean; langFromText?: boolean; onHeard?: (heardAt: number | undefined) => void; onCut?: () => void }): { spoken: boolean; reason?: string };
 }
 
 export interface SettingsPort {
@@ -71,6 +78,8 @@ function localMinutes(now: number): number {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+const TASK_WHY = "You gave Engine this task. It tells you aloud only while a voice conversation is open and the microphone is on.";
+
 const LEVEL_WHY: Record<EngineSettings["proactivity"]["speakFirst"], string> = {
   never: "Speak first is off (Settings → Tasks)",
   once: "Speak first is set to ask each time",
@@ -81,12 +90,15 @@ export class Proactivity implements ProactivityPort {
   readonly epoch = randomUUID();
   private seq = 0;
   private items: Item[] = [];
+  private readonly pushedOut = new Map<string, CardWatch>();
   private readonly ignores = new Map<string, number>();
   private stopped = false;
   private readonly d: Required<ProactivityDeps>;
+  private readonly atPause: AtPause;
 
   constructor(deps: ProactivityDeps) {
     this.d = { now: Date.now, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t), ...deps };
+    this.atPause = new AtPause(this.d);
   }
 
   private p(): EngineSettings["proactivity"] {
@@ -119,52 +131,73 @@ export class Proactivity implements ProactivityPort {
   }
 
   readonly port: ProactivityPort = {
-    offer: (raw) =>
+    offer: (raw, watch) =>
       new Promise<Delivery>((resolve) => {
         const queued = (): void => resolve({ delivered: "queued", reason: "speak_after_cue" });
-        this.offer(raw, queued).then((d) => {
+        this.offer(raw, watch, queued).then((d) => {
           if (d.delivered === "dropped") console.warn(`[proactivity] offer dropped: ${d.reason}`);
           resolve(d);
         }, () => resolve({ delivered: "dropped", reason: "error" }));
       }),
   };
 
-  async offer(raw: ProactiveOffer, onQueued?: () => void): Promise<Delivery> {
+  async offer(raw: ProactiveOffer, watch?: CardWatch, onQueued?: () => void): Promise<Delivery> {
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
     const parsed = ProactiveOfferSchema.safeParse(raw);
     if (!parsed.success) return { delivered: "dropped", reason: "bad_offer" };
     const o = parsed.data;
-    const text = oneSentence(o.text);
+    const text = o.trigger.kind === "task" ? clean(o.text) : oneSentence(o.text);
     if (text.length === 0) return { delivered: "dropped", reason: "empty_text" };
     const muteKey = `${o.trigger.kind}:${o.trigger.muteKey ?? o.trigger.id}`;
+    const level = this.p().speakFirst;
+    const push = (state: ItemState, why: string, cardWatch?: CardWatch): Item => {
+      const now = this.d.now();
+      const item: Item = {
+        id: randomUUID(),
+        seq: ++this.seq,
+        createdAt: new Date(now).toISOString(),
+        text,
+        trigger: { kind: o.trigger.kind, label: o.trigger.label },
+        ...(o.action ? { action: o.action } : {}),
+        state,
+        canSay: level !== "never",
+        why,
+        muteKey,
+        expiresAt: now + ITEM_TTL_MS,
+        interacted: false,
+        handled: false,
+        timer: undefined,
+        settle: undefined,
+        watch: cardWatch,
+      };
+      this.push(item);
+      return item;
+    };
+    if (o.trigger.kind === "task" && !(o.action?.kind === "open_task" && o.action.asks === true)) {
+      onQueued?.();
+      const notice = push("spoken", TASK_WHY);
+      const told = await this.atPause.say(text, () => this.mayTell(muteKey));
+      if (told && splitSentences(text).length <= MAX_SPOKEN_SENTENCES) return { delivered: "spoken", reason: "allowed" };
+      if (this.stopped) return { delivered: "dropped", reason: "stopping" };
+      notice.handled = true;
+      push("card", TASK_WHY, watch);
+      return { delivered: "card", reason: told ? "too_long" : "voice_open" };
+    }
     const decision = decide(await this.input(muteKey));
     if (this.stopped) return { delivered: "dropped", reason: "stopping" };
-    const now = this.d.now();
-    const level = this.p().speakFirst;
-    const item: Item = {
-      id: randomUUID(),
-      seq: ++this.seq,
-      createdAt: new Date(now).toISOString(),
-      text,
-      trigger: { kind: o.trigger.kind, label: o.trigger.label },
-      ...(o.action ? { action: o.action } : {}),
-      state: decision.action === "speak" ? "waiting_cue" : "card",
-      canSay: level !== "never",
-      why: this.why(level, o.trigger.label, decision.reason),
-      muteKey,
-      expiresAt: now + ITEM_TTL_MS,
-      interacted: false,
-      handled: false,
-      timer: undefined,
-      settle: undefined,
-    };
-    this.push(item);
+    const item = push(decision.action === "speak" ? "waiting_cue" : "card", this.why(level, o.trigger.label, decision.reason), watch);
     if (decision.action === "card") return { delivered: "card", reason: decision.reason };
     return new Promise<Delivery>((resolve) => {
       item.settle = resolve;
       this.awaitCue(item);
       onQueued?.();
     });
+  }
+
+  private async mayTell(muteKey: string): Promise<boolean> {
+    const { locked } = await this.d.signals.read();
+    const p = this.p();
+    return locked !== "blocked" && !this.mutedToday(p) && !p.silenced.some((s) => s.key === muteKey);
   }
 
   private awaitCue(item: Item): void {
@@ -184,8 +217,11 @@ export class Proactivity implements ProactivityPort {
     this.prune();
     this.items.push(item);
     while (this.items.length > OUTBOX_MAX) {
-      const old = this.items.shift();
-      if (old) this.finish(old, "card", "outbox_full");
+      const [old] = this.items.splice(Math.max(0, this.items.findIndex((i) => i.handled)), 1);
+      if (!old) return;
+      if (old.watch) this.pushedOut.set(old.id, old.watch);
+      for (const id of [...this.pushedOut.keys()].slice(0, -OUTBOX_MAX)) this.pushedOut.delete(id);
+      this.leave(old, "outbox_full");
     }
   }
 
@@ -193,10 +229,17 @@ export class Proactivity implements ProactivityPort {
     const now = this.d.now();
     const keep: Item[] = [];
     for (const i of this.items) {
-      if (i.expiresAt > now) keep.push(i);
-      else this.finish(i, "card", "expired");
+      if (i.expiresAt <= now) this.leave(i, "expired");
+      else if (i.watch?.wanted() === false) this.leave(i, "not_wanted");
+      else keep.push(i);
     }
     this.items = keep;
+  }
+
+  private leave(item: Item, reason: string): void {
+    this.finish(item, "card", reason);
+    item.watch?.gone();
+    item.watch = undefined;
   }
 
   private finish(item: Item, state: "card" | "spoken", reason: string): void {
@@ -223,6 +266,7 @@ export class Proactivity implements ProactivityPort {
 
   private async speak(item: Item): Promise<void> {
     item.timer = undefined;
+    this.prune();
     if (this.stopped || item.state !== "speaking_soon") return;
     const decision = decide(await this.input(item.muteKey));
     if (item.state !== "speaking_soon") return;
@@ -288,8 +332,13 @@ export class Proactivity implements ProactivityPort {
 
   event(id: string, ev: CardEvent): EventResult {
     const item = this.items.find((i) => i.id === id);
+    if (!item && ev !== "withdrawn") this.pushedOut.get(id)?.seen();
     if (!item && ev === "mute_today") return this.muteToday();
     if (!item) return { ok: false, status: 404, error: "unknown_item" };
+    if (ev !== "withdrawn") {
+      item.watch?.seen();
+      item.watch = undefined;
+    }
     if (ev === "shown") {
       if (item.state === "waiting_cue") this.cueShown(item);
       return { ok: true };
@@ -343,6 +392,7 @@ export class Proactivity implements ProactivityPort {
 
   stop(): void {
     this.stopped = true;
+    this.atPause.stop();
     for (const it of this.items) this.finish(it, "card", "stopping");
   }
 }
@@ -355,6 +405,6 @@ const saved = (ok: boolean): EventResult => (ok ? { ok: true } : { ok: false, st
 
 function view(i: Item): OutboxItemView {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- daemon-only fields stay here
-  const { muteKey, expiresAt, interacted, handled, timer, settle, ...v } = i;
+  const { muteKey, expiresAt, interacted, handled, timer, settle, watch, ...v } = i;
   return v;
 }

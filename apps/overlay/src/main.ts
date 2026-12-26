@@ -46,6 +46,7 @@ import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type
 import { paintWindows } from "./appearance/look.js";
 import { readEngineAppearance, writeEnginePill } from "./appearance/engine.js";
 import { cardAction } from "./proactive/card-action.js";
+import { createTell } from "./proactive/tell.js";
 import { createProactiveHost, type ProactiveHost } from "./proactive/host.js";
 import { mountRuleNotes } from "./rules/host.js";
 import { createRitualsApi } from "./rituals/api.js";
@@ -318,7 +319,7 @@ document.addEventListener("pointerdown", () => closeScheduler.cancelPending());
 function submitText(
   raw: string,
   onSent?: (clientSessionId: string) => void,
-  spoken = false,
+  spoken = false, trigger: "user" | "external" = "user",
 ): Promise<string | undefined> {
   if (inFlight) return Promise.resolve(undefined);
   const text = raw.trim();
@@ -349,6 +350,7 @@ function submitText(
   let recorded = false;
 
   return connection.runSession(text, {
+    trigger,
     onToolCall: (ctx) => {
       if (viaPalette) palette.handedOff();
       onToolCall(ctx, viaPalette);
@@ -517,11 +519,11 @@ voiceRef.current = mountVoice({
   button: voiceButton,
   label: voiceLabel,
   token: authToken,
-  askBrain: async (text, onSent) => {
+  askBrain: async (text, onSent, asked) => {
     const deadline = Date.now() + 35_000;
     while (inFlight && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (inFlight) return undefined;
-    return submitText(text, onSent, true);
+    return submitText(text, onSent, true, asked === true ? "external" : "user");
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
@@ -577,7 +579,7 @@ proactive = createProactiveHost({
   forgetContent: () => { lastRenderKind = undefined; },
   arrived: tasksSide.arrived,
   seen: tasksSide.seen,
-  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual }),
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual, tell: createTell({ voiceOn: () => engineVoiceOn(settingsApi), voice: () => voiceRef.current, openVoice: () => quick?.open(), busy: () => inFlight, openPalette: openPaletteForCard, submit: (text) => background(submitText(text, undefined, false, "external"), "main") }) }),
 });
 proactive.start();
 

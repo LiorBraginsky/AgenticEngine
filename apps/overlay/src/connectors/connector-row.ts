@@ -1,6 +1,7 @@
 import type { ConnectorPatch, ConnectorView, Policy, TransportView } from "./connectors-api.js";
 import { field, setting } from "../settings/dom.js";
 import { openButton } from "../settings/open-button.js";
+import { controlOf, dropdown, type DropdownOption } from "../ui/index.js";
 
 export const ERROR_HINTS: Record<string, string> = {
   not_installed: "The command could not be started. Install it (for npx: Node.js, for uvx: uv) and check again.",
@@ -23,7 +24,9 @@ export function describeChecked(checkedAt: number, now: number): string {
   return `checked ${Math.round(h / 24)} d ago`;
 }
 
-const CHOICE_LABELS: Record<Policy | "default", string> = { default: "Default", auto: "Auto", ask: "Ask first", off: "Off" };
+const CHOICES: readonly DropdownOption<Policy | "default">[] = [
+  { value: "default", label: "Default" }, { value: "auto", label: "Auto" }, { value: "ask", label: "Ask first" }, { value: "off", label: "Off" },
+];
 const PLAIN_SIGN_IN = "sign-in required";
 const STATUS_LABELS: Record<ConnectorView["status"], string> = {
   disabled: "Disabled", idle: "Idle", connecting: "Connecting…", ready: "Ready",
@@ -56,6 +59,7 @@ export interface ConnectorRowDeps {
   open: boolean;
   importedFrom?: string;
   onOpen(open: boolean): void;
+  onListClosed(): void;
   patch(patch: ConnectorPatch): void;
   signIn(button: HTMLButtonElement): void;
   check(button: HTMLButtonElement): void;
@@ -87,7 +91,7 @@ function about(c: ConnectorView): HTMLElement {
   return text;
 }
 
-function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], patch: ConnectorRowDeps["patch"]): HTMLLIElement {
+function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], { patch, onListClosed }: ConnectorRowDeps): HTMLLIElement {
   const row = h("li", "cx-tool");
   row.dataset["tool"] = t.name;
   const name = h("span", "cx-tool-name", t.title ?? t.name);
@@ -95,21 +99,20 @@ function toolRow(c: ConnectorView, t: ConnectorView["tools"][number], patch: Con
   row.append(name);
   if (t.read_only) row.append(h("span", "cx-badge cx-readonly", "read-only"));
   if (t.has_app) row.append(h("span", "cx-badge cx-hasapp", "app"));
-  const select = control(`tool ${t.name}`, h("select", "cx-policy"));
-  select.setAttribute("aria-label", `Permission for ${t.title ?? t.name}`);
-  for (const p of ["default", "auto", "ask", "off"] as const) {
-    const opt = h("option", undefined, CHOICE_LABELS[p]);
-    opt.value = p;
-    select.append(opt);
-  }
-  select.value = c.default_tools?.includes(t.name) ? "default" : t.policy;
-  select.addEventListener("change", () => {
-    const value = select.value;
-    if (value !== "default" && value !== "auto" && value !== "ask" && value !== "off") return;
-    select.disabled = true;
-    patch(value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } });
+  const policy = dropdown<Policy | "default">({
+    label: `Permission for ${t.title ?? t.name}`,
+    name: `policy ${c.id} ${t.name}`,
+    size: "small",
+    value: c.default_tools?.includes(t.name) ? "default" : t.policy,
+    groups: [{ options: CHOICES }],
+    onClose: onListClosed,
+    onChange: (value) => {
+      policy.disabled = true;
+      patch(value === "default" ? { default_tools: [t.name] } : { tools: { [t.name]: value } });
+    },
   });
-  row.append(select);
+  controlOf(policy.el)?.setAttribute("data-key", `tool ${t.name}`);
+  row.append(policy.el);
   return row;
 }
 
@@ -156,7 +159,7 @@ export function connectorRow(c: ConnectorView, deps: ConnectorRowDeps): HTMLLIEl
   more.append(enabledRow(c, deps.patch));
   if (c.tools.length > 0) {
     const tools = setting("connector-tools", h("ul", "cx-tools"));
-    tools.append(...c.tools.map((t) => toolRow(c, t, deps.patch)));
+    tools.append(...c.tools.map((t) => toolRow(c, t, deps)));
     more.append(tools);
   }
   more.append(server(c, deps));

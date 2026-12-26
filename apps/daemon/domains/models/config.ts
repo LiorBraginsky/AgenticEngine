@@ -61,6 +61,9 @@ const ENV_VAR: Readonly<Record<ModelRole, string>> = {
   memory: "AGENTIC_MODEL_MEMORY",
 };
 
+export const MODEL_CHOICE_UNREAD = "unread";
+export const CHOOSE_MODEL_AGAIN = "I could not read which AI model you chose, so I sent nothing. Choose a model again in Settings.";
+
 const VENDOR = /^[a-z0-9-]+$/;
 const MODEL_ID = /^[A-Za-z0-9._/:-]+$/;
 
@@ -170,7 +173,7 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
   const raw = env[ENV_VAR[role]];
   if (raw === undefined || raw === "") return defaultTarget(role, env);
   const fail = (detail: string): RoleTarget => {
-    const configError = `${ENV_VAR[role]} is invalid: ${detail}`;
+    const configError = raw === MODEL_CHOICE_UNREAD ? detail : `${ENV_VAR[role]} is invalid: ${detail}`;
     const line = `[models] ${configError}; the ${role} role is off until it is fixed`;
     const key = `${ENV_VAR[role]}\u0000${raw}\u0000${detail}`;
     if (!loggedConfigErrors.has(key)) {
@@ -179,6 +182,7 @@ export function roleTarget(role: ModelRole, env: Record<string, string | undefin
     }
     return { ref: UNCONFIGURED_REF, secret: null, tools: false, configError };
   };
+  if (raw === MODEL_CHOICE_UNREAD) return fail(CHOOSE_MODEL_AGAIN);
   const parsed = parseModelRef(raw);
   if (!parsed.ok) return fail(parsed.detail);
   const ref = parsed.value;

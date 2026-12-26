@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { ENGINE_LOCAL_SERVER } from "./local-servers.js";
 import type { AnswersNow } from "./answers-now.js";
 import { mountMyModels, type MyModelsPanel } from "./my-models-panel.js";
@@ -77,12 +78,31 @@ test("tools are offered for a model of ours not suggested, with the warning, and
 test("memory can use another of my models or follow the one that talks", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  const pick = q<HTMLSelectElement>('[name="my-memory-model"]');
-  expect([...pick.options].map((o) => o.text)).toEqual(["Same as talking", "Model A · Router", "Ours · Router"]);
-  pick.value = OURS;
-  pick.dispatchEvent(new window.Event("change"));
+  const pick = listOn(host, "my-memory-model");
+  expect(pick.labels()).toEqual(["Same as talking", "Model A · Router", "Ours · Router"]);
+  pick.pick("Ours · Router");
+  expect(listOn(host, "my-memory-model").trigger.disabled).toBe(true);
   await flush();
   expect(e.view.settings.models).toEqual({ brain: A, fast: A, memory: OURS });
+  const again = listOn(host, "my-memory-model");
+  expect([again.trigger.disabled, again.trigger.value, document.activeElement === again.trigger]).toEqual([false, OURS, true]);
+  again.open();
+  await panel.refresh();
+  expect(document.activeElement === listOn(host, "my-memory-model").trigger).toBe(true);
+  expect(e.view.settings.models.memory).toBe(OURS);
+});
+
+test("a long memory list is searched; a reload without news leaves it open, one with news closes it, saves nothing and leaves the keyboard on it", async () => {
+  const e = fakeEngine(routerView({ models: { brain: A, fast: A, memory: null }, myModels: [A, ...Array.from({ length: 11 }, (_, i) => B.replace("maker/b", `m${i}`))].map((ref, i) => ({ ref, name: `Model ${i}` })) }));
+  await mount(e);
+  listOn(host, "my-memory-model").open();
+  expect(document.activeElement?.className).toBe("dd-input");
+  await panel.refresh();
+  expect(listOn(host, "my-memory-model").isOpen()).toBe(true);
+  e.view.settings.myModels?.pop();
+  await panel.refresh();
+  const list = listOn(host, "my-memory-model");
+  expect([list.isOpen(), document.activeElement === list.trigger, e.view.settings.models.memory]).toEqual([false, true, null]);
 });
 
 test("Add a model: ticks from every connected service, saved at once, the model in use stays ticked", async () => {
@@ -217,4 +237,21 @@ test("after Done, a later save that worked does not hide the one that failed", a
   await click('[data-action="done"]');
   expect(puts).toBe(2);
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
+});
+
+test("Add a model: a model the service has and we never heard of is offered, under All models, with its price unknown", async () => {
+  const e = fakeEngine(two());
+  const [service = "", ours = ""] = DEFAULT.split(/:(.*)/);
+  e.vendor = { reachable: true, models: [{ id: "brand-new", name: "Brand New", free: false }, { id: ours, name: "Our pick", free: false, inPrice: 2, outPrice: 10 }] };
+  await mount(e);
+  await click('[data-action="add"]');
+  const fresh = q(row(`${service}:brand-new`));
+  expect(fresh.textContent).toContain("Brand New");
+  expect(fresh.textContent).toContain("Price unknown");
+  expect(q(row(DEFAULT)).textContent).toContain("$2 in · $10 out");
+  const order = [...host.querySelectorAll(".ml-group, .ml-row")].map((n) => (n instanceof HTMLElement ? n.dataset["model"] ?? n.textContent : ""));
+  const at = (what: string): number => order.findIndex((o) => o?.startsWith(what));
+  expect(at("Suggested")).toBeLessThan(at(DEFAULT));
+  expect(at("All models")).toBeGreaterThan(at(DEFAULT));
+  expect(at(`${service}:brand-new`)).toBeGreaterThan(at("All models"));
 });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { Outbox, TasksReply, TaskViewReply, type TaskRow } from "../../../contracts/src/index.js";
+import { ConversationReply, Outbox, TasksReply, TaskViewReply, type TaskRow } from "../../../contracts/src/index.js";
 import { openDb } from "../../../kernel/src/index.js";
 import { requestOfTurn } from "../../../../test-setup/turn-request.js";
 import { Installation, localModelSettings, waitFor, type Daemon } from "../safety-net/harness.js";
@@ -9,13 +9,19 @@ import { McpServer } from "../safety-net/mcp-server.js";
 import { ScriptedModel, type ModelReply, type SeenRequest } from "../safety-net/scripted-model.js";
 
 const REPORT = "Bear is cheaper. https://bear.example/";
+const WORDS = "Bear came out cheaper. I saved the report.";
 const TASK_TOOLS = ["task_start", "task_message", "task_stop", "task_read", "task_find"];
 
 const isTask = (req: SeenRequest): boolean => req.messages[0]!.content.startsWith("You are doing one background task");
 
+const isNews = (req: SeenRequest): boolean => req.messages[0]!.content.includes("Background tasks that the user gave you have ended");
+
 let taskModel: Promise<void> | undefined;
+let newsModel: Promise<void> | undefined;
 
 async function brain(req: SeenRequest): Promise<ModelReply> {
+  if (isNews(req) || req.messages.at(-1)!.content.includes("meanwhile")) await newsModel;
+  if (isNews(req)) return { text: WORDS };
   if (isTask(req)) await taskModel;
   const last = req.messages.at(-1)!;
   const send = req.tools.find((t) => t.name.endsWith("send_message"));
@@ -81,6 +87,14 @@ const rows = async (): Promise<TaskRow[]> => TasksReply.parse((await d.api("GET"
 const rowWhen = (title: string, status: TaskRow["status"]): Promise<TaskRow> =>
   waitFor(`"${title}" to be ${status}`, async () => (await rows()).find((t) => t.title === title && t.status === status));
 const answerCard = async ({ id, card }: TaskRow, answer: string): Promise<number> => (await d.api("POST", `/tasks/${id}/answer`, { n: card!.n, hash: card!.hash, answer })).status;
+const conversation = async (): Promise<string[]> => ConversationReply.parse((await d.api("GET", "/memory/conversation")).body).messages.map((m) => m.content);
+const toldOf = (title: string): Promise<unknown> =>
+  waitFor(`Engine to tell of "${title}"`, async () => model.requests.some((r) => isNews(r) && r.messages[1]!.content.includes(title)) && (await conversation())[0] === WORDS);
+const doneAndTold = async (title: string): Promise<TaskRow> => {
+  const done = await rowWhen(title, "done");
+  await toldOf(title);
+  return done;
+};
 const news = async (): Promise<string[]> => Outbox.parse((await d.api("GET", "/proactive?after=0")).body).items.map((i) => i.text);
 
 test("a task asked for in the conversation saves its file after the person's yes, also over a restart", async () => {
@@ -102,9 +116,12 @@ test("a task asked for in the conversation saves its file after the person's yes
   const done = await rowWhen(title, "done");
   expect(readFileSync(file, "utf8")).toBe(REPORT);
   expect(done.resultLine).toBe("Bear is cheaper. The report is in ~/Documents/report.md.");
-  expect(await news()).toStrictEqual([`“${title}” is ready`]);
+  await waitFor("Engine to tell of the ended task", async () => (await news()).includes(WORDS));
   await say("anything new?");
   expect(requestOfTurn(model.requests, "anything new?").messages[0]!.content).toContain(`"${title}": done`);
+  const after = requestOfTurn(model.requests, "anything new?").messages;
+  expect(after.slice(1).map((m) => m.role)).toStrictEqual(after.slice(1).map((_, i) => (i % 2 === 0 ? "user" : "assistant")));
+  expect(after.at(-2)!.content).toContain(WORDS);
   const view = TaskViewReply.parse((await d.api("GET", `/tasks/${done.id}`)).body);
   expect(view.steps.map((s) => s.tool ?? s.kind)).toStrictEqual(["user", "model", "write_file", "model"]);
   expect(view.file).toStrictEqual({ name: "report.md", opens: true });
@@ -143,13 +160,38 @@ test("a restart between the outside text and the task does not skip the person's
   expect(await say("hello", "and one more in the background")).toContain('"state":"working"');
 }, 60_000);
 
+test("Engine tells of a task after a turn that began meanwhile, and a task asked for right after it waits for the person's yes", async () => {
+  const thinking = Promise.withResolvers<void>();
+  newsModel = thinking.promise;
+  try {
+    const waiting = await rowWhen("and one more in the background", "waiting");
+    expect(await answerCard(waiting, "once")).toBe(200);
+    await waitFor("the news to be asked for", () => model.requests.some((r) => isNews(r) && r.messages[1]!.content.includes('"state":"done"') && r.messages[1]!.content.includes(waiting.title)));
+    const main = await d.openMain();
+    try {
+      const turn = main.turn("hello meanwhile");
+      await waitFor("the turn to begin", () => model.requests.some((r) => r.messages.at(-1)!.content.includes("hello meanwhile")));
+      thinking.resolve();
+      await turn;
+    } finally {
+      await main.close();
+    }
+    await toldOf(waiting.title);
+    expect((await conversation()).slice(0, 3)).toStrictEqual([WORDS, "ok", "hello meanwhile"]);
+  } finally {
+    thinking.resolve();
+    newsModel = undefined;
+  }
+  expect(await say("one after the news in the background")).toContain("waiting for the user's answer on its card");
+}, 30_000);
+
 test("a task that was working when Engine quit goes on after the next start", async () => {
   const title = "Slow in the background";
   const thinking = Promise.withResolvers<void>();
   taskModel = thinking.promise;
   const asked = model.requests.filter(isTask).length;
   try {
-    await say(title);
+    await say("hello", title);
     await waitFor("the task's model to be asked", () => model.requests.filter(isTask).length > asked);
     d = await inst.restart();
     await waitFor("the task's model to be asked again", () => model.requests.filter(isTask).length > asked + 1);
@@ -159,13 +201,13 @@ test("a task that was working when Engine quit goes on after the next start", as
     taskModel = undefined;
   }
   expect(await answerCard(await rowWhen(title, "waiting"), "once")).toBe(200);
-  expect((await rowWhen(title, "done")).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
+  expect((await doneAndTold(title)).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
 }, 60_000);
 
 test("in Auto a task uses a connector of the person at once; Manual, from the next step on and over a restart, asks until Always allow", async () => {
   const sent = (): number => mcp.calls.filter((c) => c.name === "send_message").length;
   await say("hello", "Tell Dana in the background");
-  expect((await rowWhen("Tell Dana in the background", "done")).resultLine).toContain("From the connector Notebook.");
+  expect((await doneAndTold("Tell Dana in the background")).resultLine).toContain("From the connector Notebook.");
   expect(sent()).toBe(1);
 
   const thinking = Promise.withResolvers<void>();
@@ -178,7 +220,7 @@ test("in Auto a task uses a connector of the person at once; Manual, from the ne
     taskModel = undefined;
   }
   expect(await answerCard(await rowWhen("Tell Dana slowly in the background", "waiting"), "deny")).toBe(200);
-  await rowWhen("Tell Dana slowly in the background", "done");
+  await doneAndTold("Tell Dana slowly in the background");
   expect(sent()).toBe(1);
 
   d = await inst.restart();
@@ -189,10 +231,10 @@ test("in Auto a task uses a connector of the person at once; Manual, from the ne
   expect(waiting.card!.ask).toMatchObject({ kind: "connector", connector: "Notebook", tool: "send_message", why: "manual" });
   expect(sent()).toBe(1);
   expect(await answerCard(waiting, "always")).toBe(200);
-  await rowWhen(waiting.title, "done");
+  await doneAndTold(waiting.title);
 
   await say("hello", "Tell Dana once more in the background");
-  await rowWhen("Tell Dana once more in the background", "done");
+  await doneAndTold("Tell Dana once more in the background");
   expect(sent()).toBe(3);
   await d.api("POST", "/tasks/mode", { mode: "auto" });
 }, 60_000);
@@ -201,7 +243,7 @@ test("a task cannot write into the folder of Engine, reached under another name 
   symlinkSync(inst.dataDir, join(inst.home, "data"));
   const title = "Write in the background";
   await say("hello", title);
-  expect((await rowWhen(title, "done")).card).toBeNull();
+  expect((await doneAndTold(title)).card).toBeNull();
   expect(existsSync(join(inst.dataDir, "notes.txt"))).toBe(false);
 }, 30_000);
 

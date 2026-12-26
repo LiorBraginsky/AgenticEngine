@@ -11,7 +11,7 @@ const COMPILED_FROM: Readonly<Record<string, readonly string[]>> = {
   ".cjs": [".cts"],
 };
 
-export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun", "network", "worker"] as const;
+export const PLATFORM_KINDS = ["fs", "os", "child_process", "sqlite", "process", "bun", "ffi", "network", "worker"] as const;
 export type PlatformKind = (typeof PLATFORM_KINDS)[number];
 
 const PLATFORM_MODULES: ReadonlyMap<string, PlatformKind> = new Map([
@@ -22,6 +22,7 @@ const PLATFORM_MODULES: ReadonlyMap<string, PlatformKind> = new Map([
   ["process", "process"],
   ["bun", "bun"],
   ["bun:sqlite", "sqlite"],
+  ["bun:ffi", "ffi"],
   ["net", "network"],
   ["http", "network"],
   ["https", "network"],

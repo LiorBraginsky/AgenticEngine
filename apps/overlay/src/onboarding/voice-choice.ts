@@ -21,6 +21,8 @@ export function withLanguages<V extends VoiceChoices>(stored: V, { add, remove }
   const voice = structuredClone(stored);
   for (const l of add) if (voice.tts.languages[l] === undefined) addLanguage(voice, l);
   for (const l of remove) if (voice.tts.languages[l] !== undefined) removeLanguage(voice, l);
+  const mode = voiceMode(stored);
+  if (voiceMode(voice) !== mode) voice.mode = mode;
   return voice;
 }
 

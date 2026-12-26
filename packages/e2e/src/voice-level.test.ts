@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { CLEANUP_LIMIT_MS, Engine, REPO_ROOT, closeBrowser, waitFor } from "./harness.js";
 import { micShim, pcmToBase64, toneBurst } from "./mic-shim.js";
+import { UNPAINTED_ORB } from "./tauri-shim.js";
 
 const T = 90_000;
 const FAKE_WORKER = resolve(REPO_ROOT, "packages/voice-worker/voice_worker.py");
@@ -38,7 +39,7 @@ interface Page {
 test("the orb moves with the voice in the mic: more for a louder one, and rests when it stops", async () => {
   engine = await Engine.start({
     llmProvider: "llm",
-    initScripts: [micShim()],
+    initScripts: [micShim(), UNPAINTED_ORB],
     env: {
       AGENTIC_VOICE: "1",
       AGENTIC_VOICE_PREWARM: "0",

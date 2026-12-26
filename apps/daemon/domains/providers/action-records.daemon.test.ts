@@ -49,7 +49,7 @@ function scriptedModel(): ModelClient {
       const users = req.messages.filter((m) => m.role === "user");
       const asked = users[users.length - 1]?.content ?? "";
       const last = req.messages[req.messages.length - 1]!;
-      const ordinal = /^(\d+)\. likes oolong tea$/m.exec(req.system ?? "")?.[1];
+      const ordinal = /^(\d+)\. likes oolong tea \[saved [\d-]+\]$/m.exec(req.system ?? "")?.[1];
       if (last.role !== "tool") {
         const calls = [];
         const fact = /remember: ([^.]+)\./.exec(asked)?.[1];

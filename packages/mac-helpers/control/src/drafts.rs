@@ -11,6 +11,7 @@ struct Draft<F> {
     page: Option<F>,
     is_document: bool,
     readable: bool,
+    taken: bool,
 }
 
 pub struct Place<'a, F> {
@@ -29,14 +30,21 @@ impl<F: Field> Drafts<F> {
     pub fn wrote(&mut self, field: F, window: F, page: Option<F>, is_document: bool) {
         self.0.retain(|d| !d.field.same(&field));
         let readable = field.holds() != Holds::Nothing;
-        self.0.push(Draft { field, window, page, is_document, readable });
+        self.0.push(Draft { field, window, page, is_document, readable, taken: false });
+    }
+
+    pub fn taken(&mut self, field: &F) {
+        for d in self.0.iter_mut().filter(|d| d.field.same(field)) {
+            d.taken = true;
+        }
     }
 
     pub fn wait_at(&mut self, place: &Place<F>) -> bool {
         self.0.retain(|d| match d.field.holds() {
             Holds::Text | Holds::Silent => true,
-            Holds::Nothing => !d.readable,
-            Holds::Blank | Holds::Gone => false,
+            Holds::Nothing => d.taken || !d.readable,
+            Holds::Blank => d.taken,
+            Holds::Gone => false,
         });
         let here = |d: &Draft<F>| d.page.as_ref().zip(place.page).map_or(true, |(a, b)| a.same(b)) && !(d.is_document && place.in_toolbar);
         self.0.iter().any(|d| d.window.same(place.window) && here(d))
@@ -44,6 +52,9 @@ impl<F: Field> Drafts<F> {
 
     pub fn allowed_in(&mut self, window: &F) {
         self.0.retain(|d| d.readable || !d.window.same(window));
+        for d in self.0.iter_mut().filter(|d| d.window.same(window)) {
+            d.taken = false;
+        }
     }
 }
 
@@ -110,6 +121,18 @@ mod tests {
         drafts.wrote(field, window.clone(), None, false);
         assert!(waits(&mut drafts, &window, None));
         drafts.allowed_in(&fake("other"));
+        assert!(waits(&mut drafts, &window, None));
+        drafts.allowed_in(&window);
+        assert!(!waits(&mut drafts, &window, None));
+    }
+
+    #[test]
+    fn a_field_that_took_its_text_and_looks_empty_waits_until_a_press_is_allowed() {
+        let (field, window) = (fake("recipient"), fake("window"));
+        let mut drafts = Drafts::new();
+        drafts.wrote(field.clone(), window.clone(), None, false);
+        drafts.taken(&field);
+        field.1.set(Holds::Blank);
         assert!(waits(&mut drafts, &window, None));
         drafts.allowed_in(&window);
         assert!(!waits(&mut drafts, &window, None));

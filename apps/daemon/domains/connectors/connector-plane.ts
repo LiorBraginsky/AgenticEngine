@@ -303,6 +303,8 @@ const NOT_ASKED = "Windows are read here only for what the user asked, not after
 const WAITS = "Another action waits for the user's button, so nothing else is done until they answer. Tell the user what waits.";
 const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
 
+const MAY_BE_DONE = " It may have been done all the same: look before you do it again.";
+
 export function budgetRefusal(connectorName: string): string {
   return `the ${connectorName} connector timed out (this turn's time for connectors is used up); tell the user it timed out and answer with what you have`;
 }
@@ -452,7 +454,7 @@ export class ConnectorTurn {
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
-          return refusal(`the ${e.connectorName} connector failed: ${done.message}`);
+          return refusal(`the ${e.connectorName} connector failed: ${done.message}.${MAY_BE_DONE}`);
         }
         result = done.result;
       } else {
@@ -462,7 +464,7 @@ export class ConnectorTurn {
       took("failed call_error");
       if (this.budget.remaining() <= 0) {
         console.error(`[connectors] ${e.connectorId}/${e.tool.name} call ran out of the turn's time budget`);
-        return refusal(budgetRefusal(e.connectorName));
+        return refusal(`${budgetRefusal(e.connectorName)}${whole ? `.${MAY_BE_DONE}` : ""}`);
       }
       const reason = shortReason(err);
       console.error(`[connectors] ${e.connectorId}/${e.tool.name} call failed:`, reason);

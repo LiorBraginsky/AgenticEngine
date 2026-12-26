@@ -236,6 +236,10 @@ pub fn same_text(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
 
+pub fn is_typed_already(field: &str, text: &str) -> bool {
+    !text.trim().is_empty() && field.trim_end().ends_with(text.trim())
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Match {
     One(usize),
@@ -479,6 +483,12 @@ mod tests {
         assert_eq!(titled("notes", &titles), [2, 3]);
         assert!(titled("mail", &titles).is_empty());
         assert!(!is_own_field(&kinds(&["AXGroup"])));
+    }
+
+    #[test]
+    fn a_recipient_already_in_the_field_is_not_typed_twice() {
+        assert!(is_typed_already("\u{fffc} ann ", "ann"));
+        assert!(!is_typed_already("ann, bob", "ann") && !is_typed_already("", "ann") && !is_typed_already("ann", " "));
     }
 
     #[test]

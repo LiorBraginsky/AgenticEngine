@@ -46,6 +46,9 @@ class FakeWorker implements VoiceWorker {
   async turn(): Promise<number> {
     return 0.95;
   }
+  async voices(): Promise<Float32Array[]> {
+    return [];
+  }
   heard = { text: "hello", lang: "en" };
   sttPriors: string[] = [];
   async stt(_pcm: Int16Array, prior: string): Promise<{ text: string; lang: string }> {

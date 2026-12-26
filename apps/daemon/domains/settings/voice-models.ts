@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
-import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
+import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
 
 export function voiceModelsInUse(s: EngineSettings): string[] {
@@ -44,7 +44,7 @@ export const RECHECK_LIBRARIES_MS = 10_000;
 export function librarySources(): Map<string, HfSource | null> {
   const m = new Map<string, HfSource | null>();
   for (const v of VOICE_MODELS) m.set(v.id, v.source ?? null);
-  for (const h of VOICE_HELPERS) m.set(h.id, h.source);
+  for (const h of [...VOICE_HELPERS, VOICE_PRINTS]) m.set(h.id, h.source);
   return m;
 }
 
@@ -196,7 +196,8 @@ export class VoiceModelLibrary {
   }
 
   states(): Record<string, ModelState> {
-    return Object.fromEntries([...this.sources.keys(), ...(this.deps.libraries ? [VOICE_LIBRARIES.id] : [])].map((id) => [id, this.state(id)]));
+    const shown = [...this.sources.keys()].filter((id) => id !== VOICE_PRINTS.id);
+    return Object.fromEntries([...shown, ...(this.deps.libraries ? [VOICE_LIBRARIES.id] : [])].map((id) => [id, this.state(id)]));
   }
 
   request(id: string): boolean {
@@ -210,7 +211,7 @@ export class VoiceModelLibrary {
       }
     }
     const nothingNew = this.queue.length === 0 && (this.fetching(VOICE_LIBRARIES.id) || this.librariesReady(this.voicesOnDisk()));
-    if (this.deps.libraries && !nothingNew) {
+    if (this.deps.libraries && !nothingNew && id !== VOICE_PRINTS.id) {
       this.failures.delete(VOICE_LIBRARIES.id);
       this.librariesWanted = true;
     }
@@ -290,7 +291,7 @@ export class VoiceModelLibrary {
   remove(id: string): { ok: true } | { ok: false; error: "unknown_model" | "busy" | "not_removable" } {
     const source = this.sources.get(id);
     if (source === undefined) return { ok: false, error: "unknown_model" };
-    if (source === null || VOICE_HELPERS.some((h) => h.id === id)) return { ok: false, error: "not_removable" };
+    if (source === null || [...VOICE_HELPERS, VOICE_PRINTS].some((h) => h.id === id)) return { ok: false, error: "not_removable" };
     if (this.fetching(id) || this.queue.includes(id)) return { ok: false, error: "busy" };
     if (this.active === id) this.removeOnceStopped = true;
     rmSync(repoDir(hfCacheRoot(this.deps.env), source.repo), { recursive: true, force: true });

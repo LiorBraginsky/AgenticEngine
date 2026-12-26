@@ -21,6 +21,7 @@ export const WorkerReplyLine = z.object({
   ok: z.boolean().optional(),
   probs: z.array(z.number().finite()).optional(),
   prob: z.number().finite().optional(),
+  voices: z.array(z.array(z.number().finite()).min(1)).optional(),
   text: z.string().optional(),
   lang: z.string().optional(),
   pcm: z.string().optional(),

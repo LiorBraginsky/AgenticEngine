@@ -127,6 +127,7 @@
       "test-setup/fixtures/fake-claude.ts",
       "test-setup/keychain-guard.ts"
     ],
+    "ffi": [],
     "network": [
       "packages/e2e/src/safety-net/refusing-proxy.ts"
     ],
@@ -180,7 +181,7 @@
     }
   },
   "R7": {
-    "rootTsconfig": 812,
+    "rootTsconfig": 841,
     "overlayTsconfig": 265,
     "tests": 555
   },

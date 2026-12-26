@@ -545,15 +545,38 @@ describe("prep recovery and edge cases", () => {
 
 describe("prep", () => {
   const setup = (permission: PrepPermission = "armed") => {
+    let now = permission;
+    const allow = (): void => { now = "armed"; };
     const s = memStore();
     const rec = recorder();
     const model = textModel("Hi Dana, about Friday: [time] works for me.");
-    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => permission, proactivity: () => rec.port, now: () => 50 });
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => now, proactivity: () => rec.port, now: () => 50 });
     const r = s.createRitual({ name: "Close", purpose: "close the day", times: ["21:00"] }, 1);
     if (!r.ok) throw new Error("setup");
     const run = s.insertRun(r.value.id, 10, "due")!;
-    return { s, rec, model, worker, run, ritualId: r.value.id };
+    return { s, rec, model, worker, run, allow, ritualId: r.value.id };
   };
+
+  test.each(["once", "never"] as const)("with '%s' nothing goes to the model, nothing stays waiting for a draft, and allowing it later sends no old promise", async (permission) => {
+    const { s, model, worker, run, allow } = setup(permission);
+    s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+    expect(s.openCommitments(10)[0]!.prepStatus).toBe("none");
+    allow();
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+  });
+
+  test("when preparing is turned off half way, the drafts that are ready are still announced", async () => {
+    const { s, rec, model, run, ritualId } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    await new PrepWorker({ store: s, model: () => model.client, permission: () => (model.requests.length === 0 ? "armed" : "never"), proactivity: () => rec.port }).kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["none", "ready"]);
+    expect(rec.offers).toEqual([
+      { trigger: { kind: "handoff", id: run.id, label: "Close", muteKey: ritualId }, text: "1 draft is ready.", action: { kind: "open_commitments" } },
+    ]);
+  });
 
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {
     const { s, rec, model, worker, run, ritualId } = setup();

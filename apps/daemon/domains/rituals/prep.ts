@@ -50,9 +50,14 @@ export class PrepWorker {
   private async drain(): Promise<void> {
     const { store } = this.opts;
     for (;;) {
-      if (this.stopped || this.opts.permission() === "never") return;
+      if (this.stopped) return;
       const job = store.nextQueuedPrep();
       if (!job) return;
+      if (this.opts.permission() !== "armed") {
+        store.setPrep(job.id, "none", null, this.now());
+        if (job.runId) await this.maybeHandoff(job.runId);
+        continue;
+      }
       store.setPrep(job.id, "running", null, this.now());
       const result = await this.runOne(job);
       const cur = store.getCommitment(job.id);

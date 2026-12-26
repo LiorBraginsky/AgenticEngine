@@ -248,6 +248,12 @@ describe("identifyLang", () => {
       for (const [text, conversation, lang] of withoutStats) expect([text, identifyLang(text, [conversation])]).toEqual([text, lang]);
     });
 
+    test("a text without letters goes on in the language of the conversation, whichever it is", () => {
+      for (const lang of ["uk", "de", "ko", "ar"] as const) {
+        expect(identifyLang("1, 2, 3, 4, 5, 6, 7, 8, 9, 10.", [lang, "en"])).toBe(lang);
+      }
+    });
+
     test("a text that is plainly one language is that language, whatever the conversation is in", () => {
       expect(identifyLang("Конечно, давай поговорим по-русски.", ["uk"])).toBe("ru");
       expect(identifyLang("Привет! Чем могу помочь?", ["uk"])).toBe("ru");

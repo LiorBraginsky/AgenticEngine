@@ -8,3 +8,5 @@ export { pickList, type PickContent, type PickGroup, type PickList, type PickLis
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
 export { dimLine, type DimLine } from "./dim-line/dim-line.js";
 export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
+export { chip, type ChipOptions } from "./chip/chip.js";
+export { badge, type BadgeOptions } from "./badge/badge.js";

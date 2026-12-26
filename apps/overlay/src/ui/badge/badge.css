@@ -1,0 +1,7 @@
+.ds-badge {
+  flex: none; padding: 1px 7px; border-radius: var(--ds-radius-pill);
+  background: var(--ds-sel); color: var(--ds-text-2);
+  font-size: var(--ds-text-caption); font-weight: 500;
+}
+.ds-badge-accent { background: color-mix(in srgb, var(--ds-accent) 14%, transparent); color: var(--ds-accent); }
+.ds-badge[hidden] { display: none; }

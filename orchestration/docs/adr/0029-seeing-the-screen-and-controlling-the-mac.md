@@ -37,10 +37,10 @@ hold text written to mislead the model.
 7. **Control is off until a button turns it on.** After that one yes covers one piece of work in the
    conversation. It ends when the conversation closes, on Stop, or after five minutes without actions;
    the program is stopped with it. A voice talk that closes does not end it. Background tasks cannot use control.
-8. **A spoken yes** is understood by the model in any language. Turning control on, and anything that
-   sends, pays or deletes, needs the button every time. So does Enter, except in an address field and
-   in a search field; in a web page that is a field the page itself marks as search. If it is not
-   clear, Engine asks.
+8. **A spoken yes** is understood by the model in any language. Turning control on, and
+   anything that pays or deletes, needs the button every time. Sending asks once per chat in a
+   conversation, and a spoken yes is enough. Enter counts as sending, except in an address or search
+   field. If it is not clear, the button asks.
 9. **Closed apps.** Password apps are never read. Control is also closed to System Settings,
    terminals, code editors and automation apps. Engine's own windows are read when the person asks
    about them, but never pressed or typed in: its permission cards are there. The list is code, not a

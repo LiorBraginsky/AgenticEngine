@@ -116,6 +116,11 @@ test("tools are declared only when Claude Code is installed", () => {
   expect(setup({ available: false }).tool.tools()).toEqual([]);
 });
 
+test("only asking how Claude Code is doing counts as reading; handing it a task does not", () => {
+  const { tool } = setup();
+  expect(tool.tools().map((t) => t.name).filter((n) => tool.onlyReads(n))).toStrictEqual(["claude_code_status"]);
+});
+
 test("a task starts at once; the report is summarized by the same model in the user's language and said politely", async () => {
   const { tool, tasks, said } = setup({ lang: "uk" });
   const m = model("Готово: тести знову зелені.");

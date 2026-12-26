@@ -303,6 +303,11 @@ export class ConnectorTurn {
     return this.entries.has(name);
   }
 
+  onlyReads(name: string): boolean {
+    const tool = this.entries.get(name)?.tool;
+    return tool !== undefined && tool.readOnly && !tool.destructive && tool.policy === "auto";
+  }
+
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
     const e = this.entries.get(name);
     return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };

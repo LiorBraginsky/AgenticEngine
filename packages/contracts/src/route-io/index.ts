@@ -51,6 +51,7 @@ import {
   type EngineSettings,
   type KeyRequest,
   type LocalModelsQuery,
+  type RemoteModelsQuery,
   type LocalModelsReply,
   VoiceSampleReply,
   VoiceServicesReply,
@@ -144,7 +145,7 @@ export interface RouteTypes {
   "settings.voice-services-voices": { request: VoiceServiceVoicesQuery; reply: VoiceServiceVoicesReply };
   "settings.voice-sample": { request: VoiceSampleQuery; reply: VoiceSampleReply };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
-  "settings.remote-models": { request: LocalModelsQuery; reply: RemoteModelsReply };
+  "settings.remote-models": { request: RemoteModelsQuery; reply: RemoteModelsReply };
   "settings.engine-models": { request: undefined; reply: EngineModelsView };
   "settings.engine-models-download": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };

@@ -15,6 +15,6 @@ main[data-finding] :is(.st-back, .st-head, .st-page, [data-cards="status"]) { di
 .st-found-row .ds-icon { color: var(--ds-text-2); }
 
 [data-setting] { scroll-margin: 24px; }
-[data-found] { border-radius: 4px; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); animation: st-found 1.8s ease-in; }
-@keyframes st-found { 60% { background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } to { background: transparent; box-shadow: 0 0 0 8px transparent; } }
+[data-found] { border-radius: 4px; background: var(--ds-accent-soft); box-shadow: 0 0 0 8px var(--ds-accent-soft); animation: st-found 1.8s ease-in; }
+@keyframes st-found { 60% { background: var(--ds-accent-soft); box-shadow: 0 0 0 8px var(--ds-accent-soft); } to { background: transparent; box-shadow: 0 0 0 8px transparent; } }
 @media (prefers-reduced-motion: reduce) { [data-found] { animation: none; } }

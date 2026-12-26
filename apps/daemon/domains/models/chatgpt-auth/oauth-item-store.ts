@@ -91,3 +91,5 @@ export function chunkedKeychainItem(account: string, opts: KeychainItemOpts = {}
     },
   };
 }
+
+export const subscriptionSignedIn = (): boolean => keychainItem(CHATGPT_OAUTH_ACCOUNT).read().ok;

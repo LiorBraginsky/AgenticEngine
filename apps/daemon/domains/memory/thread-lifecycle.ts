@@ -65,13 +65,13 @@ export class ThreadLifecycle {
   async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
     if (!inbound.thread_id) {
       const current = currentConversationId(this.store);
-      if (current) return this.continueThread(current);
+      if (current) return this.continueThread(current, inbound.text);
     }
     const requested = inbound.thread_id;
     const requestedMeta = requested ? this.store.readThreadMeta(requested) : null;
     const requestedForgotten = requestedMeta?.status === "forgotten";
     if (requested && requestedMeta && !requestedForgotten) {
-      return this.continueThread(requested);
+      return this.continueThread(requested, inbound.text);
     }
     const adoptId = requested && isUuidShaped(requested) && !requestedForgotten ? requested : undefined;
     const newThreadId = this.store.createThread(undefined, adoptId);
@@ -93,14 +93,14 @@ export class ThreadLifecycle {
       }
     }
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, newThreadId)
+      ? await this.memoryProvider.retrieve(this.store, newThreadId, inbound.text)
       : { messages: [], injectedFactIds: [] };
     return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds };
   }
 
-  private async continueThread(threadId: string): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  private async continueThread(threadId: string, said: string | undefined): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, threadId)
+      ? await this.memoryProvider.retrieve(this.store, threadId, said)
       : { messages: [], injectedFactIds: [] };
     const tail = this.readTail(threadId);
     return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };

@@ -16,7 +16,7 @@ export class SwappableMemoryProvider implements MemoryProvider {
     return this.current.distill(store, threadId);
   }
 
-  retrieve(store: MemoryStore, forThreadId: string): ReturnType<MemoryProvider["retrieve"]> {
-    return this.current.retrieve(store, forThreadId);
+  retrieve(store: MemoryStore, forThreadId: string, said?: string): ReturnType<MemoryProvider["retrieve"]> {
+    return this.current.retrieve(store, forThreadId, said);
   }
 }

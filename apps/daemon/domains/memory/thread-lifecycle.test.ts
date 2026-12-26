@@ -87,7 +87,7 @@ test("a NEW thread is injected with the cross-thread distilled slice (injection-
   store.appendMessages(tA, [{ role: "user", content: "deploy is yeet.sh" }], "sa");
   await hook.dismiss([tA]);
   const begin = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "hi", thread_id: crypto.randomUUID() });
-  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(begin.priorMessages).toContainEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
 });
 
 test("injected cross-thread slice is NOT re-persisted into the new thread (delta-flush guard)", async () => {
@@ -116,7 +116,7 @@ test("v2-08: a KNOWN-thread turn ALSO injects the cross-thread distilled slice B
   lifecycle.endTurn(b1.threadId, "sb1", [...b1.priorMessages, { role: "user", content: "hi" }]);
   const b2 = await lifecycle.beginTurn({ type: "session_start", trigger: "user", text: "and now?", thread_id: b1.threadId });
   expect(b2.threadId).toBe(b1.threadId);
-  expect(b2.priorMessages[0]).toEqual({ role: "user", content: "[remembered] deploy is yeet.sh" });
+  expect(b2.priorMessages[0]).toEqual({ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) });
   expect(b2.priorMessages).toContainEqual({ role: "user", content: "hi" });
   lifecycle.bindSession("sb2", b2.threadId, b2.priorMessages.length);
   lifecycle.endTurn(b2.threadId, "sb2", [...b2.priorMessages, { role: "user", content: "and now?" }]);

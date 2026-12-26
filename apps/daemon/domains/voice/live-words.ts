@@ -16,6 +16,7 @@ export interface LiveWordsDeps {
 export class LiveWords {
   private readonly caption = new LiveCaption();
   private phrase = 0;
+  private open = false;
   private askedAt = 0;
   private asking = false;
 
@@ -27,12 +28,14 @@ export class LiveWords {
 
   begin(start: number, from: number): void {
     this.phrase++;
+    this.open = true;
     this.askedAt = start;
     this.caption.begin(from);
   }
 
   over(): void {
     this.phrase++;
+    this.open = false;
   }
 
   goOnFrom(text: string): void {
@@ -67,7 +70,7 @@ export class LiveWords {
     return this.deps.listen(from, to, this.caption.lang).then(
       (r) => {
         this.asking = false;
-        if (this.phrase !== phrase || this.caption.window !== window) return;
+        if (!this.open || this.phrase !== phrase || this.caption.window !== window) return;
         const text = r.text.trim();
         if (close) {
           this.caption.openAt(to);

@@ -1139,6 +1139,13 @@ class VoicePrintsTest(unittest.TestCase):
             self.answers(mock.Mock(return_value=mock.Mock(of=lambda audio: [[0.12345]])), [self.LOAD, self.VOICES])
         self.assertNotIn("12345", " ".join(r.getMessage() for r in logged.records))
 
+    def test_the_library_that_runs_the_model_may_not_report_to_its_maker(self) -> None:
+        for before in ({}, {"ORT_DISABLE_TELEMETRY": "0"}):
+            env = {k: v for k, v in os.environ.items() if k != "ORT_DISABLE_TELEMETRY"} | before
+            read = "import os, voice_worker; print(os.environ['ORT_DISABLE_TELEMETRY'])"
+            done = subprocess.run([sys.executable, "-c", read], cwd=HERE, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.strip(), "1")
+
     def test_the_file_is_the_one_that_was_downloaded_and_another_one_is_refused(self) -> None:
         vw = self.vw
         spec = vw.CATALOG["campplus-voxceleb"]

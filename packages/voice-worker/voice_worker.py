@@ -114,6 +114,7 @@ FAKE_TTS_SAMPLES_PER_CHAR = OUT_RATE // 50
 FAKE_TTS_CHUNK = OUT_RATE // 10
 
 log = logging.getLogger("voice-worker")
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 DEBUG = os.environ.get("AGENTIC_VOICE_DEBUG") == "1"
 
 

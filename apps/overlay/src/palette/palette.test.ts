@@ -171,6 +171,18 @@ test("no ask while busy; a failure keeps the prompt and shows the error", () => 
   expect([...p.root.querySelectorAll(".pl-chat .turn")].map((t) => t.textContent)).toEqual(["hello"]);
 });
 
+test("a failure Settings can help with has a button that opens them; the next failure without one has none", () => {
+  const { p } = setup();
+  let opened = 0;
+  p.failed("Your AI key was refused.", () => { opened += 1; });
+  const button = p.root.querySelector<HTMLButtonElement>(".pl-error button")!;
+  expect(button.textContent).toBe("Open Settings");
+  button.click();
+  expect(opened).toBe(1);
+  p.failed("The AI is busy.");
+  expect(p.root.querySelector(".pl-error")!.textContent).toBe("The AI is busy.");
+});
+
 test("handed off to a widget card: thinking ends with a note", () => {
   const { p } = setup();
   p.requestStarted("pick a colour");

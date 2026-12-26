@@ -1000,3 +1000,21 @@ test("a message to a paused task makes it try at once, and the waits begin again
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
   expect(waits).toEqual([5_000, 5_000]);
 });
+
+test("a task over the month's limit waits without asking the model, says why, and goes on once the limit lets it", async () => {
+  let over = true;
+  const naps: (() => void)[] = [];
+  const t = setup([call("read"), text("the report")], {
+    overLimit: () => over,
+    nap: (_ms, signal) => new Promise((resolve) => { naps.push(resolve); signal.addEventListener("abort", () => resolve(), { once: true }); }),
+  });
+  const id = t.start();
+  await until(() => naps.length === 1);
+  naps[0]!();
+  await until(() => naps.length === 2);
+  expect([t.requests.length, t.runner.pausedBy(id), t.store.task(id)?.status, t.store.task(id)?.retryAt]).toStrictEqual([0, "limit", "working", null]);
+  over = false;
+  t.runner.limitChanged();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect([t.runner.pausedBy(id), t.requests.length, naps.length]).toStrictEqual([null, 2, 2]);
+});

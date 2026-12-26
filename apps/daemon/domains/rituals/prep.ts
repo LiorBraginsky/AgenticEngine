@@ -16,6 +16,7 @@ export interface PrepWorkerOptions {
   store: RitualStore;
   model: () => ModelClient | undefined;
   permission: () => PrepPermission;
+  waits?: () => boolean;
   proactivity: () => ProactivityPort;
   now?: () => number;
   maxTokens?: number;
@@ -52,7 +53,7 @@ export class PrepWorker {
     for (;;) {
       if (this.stopped) return;
       const job = store.nextQueuedPrep();
-      if (!job) return;
+      if (!job || this.opts.waits?.() === true) return;
       if (this.opts.permission() !== "armed") {
         store.setPrep(job.id, "none", null, this.now());
         if (job.runId) await this.maybeHandoff(job.runId);

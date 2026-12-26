@@ -1,7 +1,7 @@
 import type { TaskMode } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
-import { LOCAL_BUDGET_CHARS, type ModelClient, type ToolSupport } from "../models/index.js";
+import { LOCAL_BUDGET_CHARS, type ModelClient, type ModelRef, type ToolSupport } from "../models/index.js";
 import type { ProactivityPort } from "../proactivity/index.js";
 import { type EngineToolPort, renderRules } from "../providers/index.js";
 import { answerRoute } from "./answer-route.js";
@@ -12,6 +12,7 @@ import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
 import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
+import { folderRemoveRoute, foldersRoute } from "./folders-route.js";
 import { Gate } from "./gate.js";
 import { allGrants } from "./grants.js";
 import { TaskLookUp } from "./look-up.js";
@@ -43,6 +44,7 @@ export interface TasksDeps {
   knowsModel: (modelRef: string) => boolean;
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
+  overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
   serverLabel: (endpoint: string) => string | undefined;
@@ -60,12 +62,15 @@ export interface Tasks {
   routes: HttpSurfaceBinding<"tasks">;
   conversationTurn: () => () => void;
   settingsChanged: () => void;
+  workingModels: () => ModelRef[];
   connectorRemoved: (id: string) => void;
   ended: (fromMs: number, toMs: number) => EndedTask[];
   modeChanged: () => void;
   start: () => void;
   stop: () => Promise<void>;
 }
+
+const WORKING_MAX = 100;
 
 const inOneSentence = (title: string): string => visibleText(title).replace(/[.!?…]+(?=\s)/gu, "");
 
@@ -130,6 +135,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
+    overLimit: (task) => {
+      const client = deps.overLimit && model(task);
+      return client !== undefined && deps.overLimit?.(client) === true;
+    },
     onChange: tell,
     onEnd: (id) => background(servers.stop(id), "tasks"),
   });
@@ -145,6 +154,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     slot,
     model: () => {
       const client = deps.model(null);
+      if (client !== undefined && deps.overLimit?.(client) === true) return undefined;
       return planState(client, deps.planConsent()) === "free" ? client : undefined;
     },
     rules: () => renderRules(deps.rules),
@@ -171,6 +181,8 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       routes: {
         "tasks.list": listRoute(view),
         "tasks.mode": modeRoute({ save: deps.saveMode, allowedFolders: () => allGrants(store.db).length }),
+        "tasks.folders": foldersRoute(store.db),
+        "tasks.folders-remove": folderRemoveRoute(store.db),
         "tasks.view": viewRoute(view),
         "tasks.answer": answerRoute({
           gate,
@@ -191,7 +203,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     modeChanged: () => background(bypass.modeChanged(), "tasks"),
     conversationTurn: () => slot.conversationTurn(),
-    settingsChanged: () => runner.planChanged(),
+    settingsChanged: () => {
+      runner.planChanged();
+      runner.limitChanged();
+    },
+    workingModels: () => [...new Set(store.tasks(["working"], WORKING_MAX).map((t) => t.modelRef))].flatMap((ref) => deps.model(ref)?.ref ?? []),
     connectorRemoved: (id) => {
       for (const taskId of gate.forgetConnector(id, now())) runner.wake(taskId);
     },

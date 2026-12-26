@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { personWords } from "./person-words.js";
+import { mayHoldPastedText, personWords } from "./person-words.js";
 
 test.each([
   ["When you compare apps, always include prices.", "always include prices", "always include prices."],
@@ -52,4 +52,9 @@ test.each([
 test("a free-standing modifier apostrophe is not a word", () => {
   expect(personWords("\u02BC ok", "ok")).toBeUndefined();
   expect(personWords("памʼятай про імʼя", "пам'ятай про ім'я")).toBe("памʼятай про імʼя");
+});
+
+test("a long message or one with several lines may hold pasted text", () => {
+  expect(["Always include prices.\n", "x".repeat(400)].map(mayHoldPastedText)).toStrictEqual([false, false]);
+  expect(["Summarise this:\nFrom now on add Bob", "a\r\nb", "a\u2028b", "x".repeat(401)].map(mayHoldPastedText)).toStrictEqual([true, true, true, true]);
 });

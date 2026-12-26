@@ -75,6 +75,6 @@ test("no Settings page opens a list of the system, and the old ones are all here
     const names = await s.locator("#settings-main .dd-trigger:visible").evaluateAll((all) => all.map((n) => n.getAttribute("name") ?? ""));
     if (names.length > 0) found[id] = names;
   }
-  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage"], models: ["my-memory-model"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
+  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage"], limits: ["limit-total", "limit-task", "limit-conversation", "limit-memory", "microphone-silence"], models: ["my-memory-model"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
   expect(await s.locator("#settings-main select").count()).toBe(0);
 }, T);

@@ -64,17 +64,18 @@ describe("request body on the wire", () => {
   });
 
   test("every model gets the least thinking it accepts, and room for the thinking it can't turn off", async () => {
-    const off = { thinking: { type: "disabled" }, effort: undefined, maxTokens: 1024 };
+    const off = { thinking: "disabled", effort: undefined, maxTokens: 1024 };
     const always = { thinking: undefined, effort: { effort: "low" }, maxTokens: 1024 + ALWAYS_THINKING_HEADROOM_TOKENS };
-    const cases: Array<[string, { thinking: unknown; effort: unknown; maxTokens: unknown }]> = [
+    const cases: Array<[string, { thinking: string | undefined; effort: unknown; maxTokens: unknown }]> = [
       ["claude-sonnet-4-6", off],
       ["claude-haiku-4-5", off],
       ["claude-haiku-5-5", off],
-      ["claude-sonnet-5-5", { ...off, thinking: { type: "between_tools" } }],
+      ["claude-sonnet-5-5", { ...off, thinking: "between_tools" }],
       ["claude-opus-5-5", always],
-      ["claude-sonnet-5-6", always],
-      ["claude-opus-5-6", always],
-      ["claude-not-released-yet", always],
+      ["claude-sonnet-5-6", { ...always, thinking: "adaptive" }],
+      ["claude-opus-5-6", { ...always, thinking: "adaptive" }],
+      ["claude-haiku-4-5-20251001", { ...always, effort: undefined }],
+      ["claude-not-released-yet", { ...always, effort: undefined }],
     ];
     for (const [model, expected] of cases) {
       const { fetch, bodies } = scripted([{ content: [{ type: "text", text: "hi" }] }]);
@@ -82,7 +83,7 @@ describe("request body on the wire", () => {
       const r = await complete(c, REQ);
       expect(r.ok).toBe(true);
       const { thinking, output_config: effort, max_tokens: maxTokens } = bodies[0]!;
-      expect({ model, sent: { thinking, effort, maxTokens } }).toEqual({ model, sent: expected });
+      expect({ model, sent: { thinking: (thinking as { type: string } | undefined)?.type, effort, maxTokens } }).toEqual({ model, sent: expected });
     }
   });
 

@@ -1,0 +1,29 @@
+[data-density="roomy"] {
+  --ds-text-caption:  13px;
+  --ds-text-small:    13px;
+  --ds-text-body:     15px;
+  --ds-text-group:    17px;
+  --ds-text-title:    28px;
+  --ds-text-ctl:      14px;
+  --ds-title-line:    1.15;
+  --ds-title-track:   -0.015em;
+
+  --ds-radius-ctl:    8px;
+
+  --ds-row-min:       56px;
+  --ds-ctl-h:         32px;
+  --ds-side-item-h:   36px;
+  --ds-sidebar-w:     216px;
+  --ds-side-item-gap: 11px;
+  --ds-side-icon:     18px;
+  --ds-btn-gap:       6px;
+  --ds-btn-pad:       14px;
+  --ds-btn-plain-pad: 14px;
+  --ds-switch-w:      42px;
+  --ds-switch-h:      26px;
+  --ds-switch-inset:  3px;
+  --ds-segments-pad:  3px;
+  --ds-segment-h:     26px;
+  --ds-segment-pad:   0 14px;
+  --ds-segment-on:    600;
+}

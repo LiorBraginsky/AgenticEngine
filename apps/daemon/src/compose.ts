@@ -1,6 +1,6 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
-import { type AgentProvider, buildInjector, canBeTakenBack, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
+import { type AgentProvider, buildInjector, canBeTakenBack, createBrainProvider, type EngineToolPort, OutsideText, RuleTool, whatItDoes } from "../domains/providers/index.js";
 import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices } from "../domains/models/index.js";
@@ -161,7 +161,9 @@ export function startDaemon(
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
   connectorManager.approvals.switches = () => (screen ? [{ ...SEE_SCREEN, isOn: settingsStore.get().seeScreen !== false, turnOn: () => settingsStore.save({ ...settingsStore.get(), seeScreen: true }).ok }] : []);
-  connectorManager.approvals.canBeTakenBack = canBeTakenBack(() => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }));
+  const judge = (): ModelClient => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" });
+  connectorManager.approvals.canBeTakenBack = canBeTakenBack(judge);
+  connectorManager.approvals.whatItDoes = whatItDoes(judge);
   connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
   const voiceMoment = (moment: VoiceMoment): void => {
     if (moment === "began") return screen?.speechBegan();

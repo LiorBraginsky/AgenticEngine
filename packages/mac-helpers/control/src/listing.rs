@@ -1,9 +1,10 @@
 use mac_windows::geometry::{has_hidden, shortened};
-use mac_windows::window::{Kind, Node};
+use mac_windows::window::{takes_text, Kind, Node};
 
 const MAX_NAME: usize = 100;
 const MAX_VALUE: usize = 200;
 const MAX_CHARS: usize = 12_000;
+const ONLY_SAYS: [&str; 5] = ["AXStaticText", "AXHeading", "AXImage", "AXGroup", "paragraph"];
 const CUT_FROM: usize = 500;
 const ONE_LINE: [&str; 2] = ["AXTextField", "AXComboBox"];
 pub const MANY_LINES: &str = "AXTextArea";
@@ -71,7 +72,7 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
         }
     }
     stack.reverse();
-    let mut out = String::new();
+    let mut lines: Vec<(usize, String)> = Vec::new();
     while let Some((n, depth)) = stack.pop() {
         let node = &nodes[n];
         let quiet = QUIET.contains(&node.role.as_str()) && node.label.is_empty();
@@ -84,17 +85,43 @@ pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
             if !node.marks.is_empty() {
                 line.push_str(&format!(" ({})", node.marks.join(", ")));
             }
-            if out.len() + line.len() > MAX_CHARS {
-                out.push_str("(the window holds more than fits here)\n");
-                break;
-            }
-            out.push_str(&line);
-            out.push('\n');
+            line.push('\n');
+            lines.push((n, line));
         }
         let depth = depth + usize::from(!quiet);
         stack.extend(children[n].iter().rev().map(|c| (*c, depth)));
     }
-    out
+    fitting(nodes, lines)
+}
+
+fn fitting(nodes: &[Node], lines: Vec<(usize, String)>) -> String {
+    let size = |lines: &[(usize, String)]| lines.iter().map(|(_, l)| l.len()).sum::<usize>();
+    if size(&lines) <= MAX_CHARS {
+        return lines.into_iter().map(|(_, l)| l).collect();
+    }
+    let to_write_in = |node: &Node| takes_text(&node.role) || node.marks.contains(&"focused");
+    let turn_of = |node: &Node| if to_write_in(node) { 0 } else { 1 + usize::from(ONLY_SAYS.contains(&node.role.as_str())) };
+    let field = lines.iter().rposition(|(n, _)| to_write_in(&nodes[*n]));
+    let mut nearest: Vec<usize> = (0..lines.len()).collect();
+    nearest.sort_by_key(|at| field.map_or(0, |f| f.abs_diff(*at)));
+    let mut kept = vec![false; lines.len()];
+    let mut used = 0;
+    for (turn, limit) in [MAX_CHARS, MAX_CHARS / 2, MAX_CHARS].into_iter().enumerate() {
+        let in_order: Vec<usize> = if turn == 1 { nearest.clone() } else { (0..lines.len()).collect() };
+        for at in in_order {
+            let (n, line) = &lines[at];
+            if kept[at] || turn_of(&nodes[*n]) > turn {
+                continue;
+            }
+            if used + line.len() > limit {
+                break;
+            }
+            used += line.len();
+            kept[at] = true;
+        }
+    }
+    let shown: String = lines.into_iter().zip(kept).filter(|(_, kept)| *kept).map(|((_, l), _)| l).collect();
+    format!("{shown}(the window holds more than fits here: some texts and buttons are not listed)\n")
 }
 
 pub fn same_name(given: &str, name: &str) -> bool {
@@ -311,6 +338,23 @@ mod tests {
         );
         assert_eq!(element_id("7-2"), Some((7, 2)));
         assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn the_field_under_a_long_chat_is_listed_also_when_the_texts_do_not_fit() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Chat", "")];
+        nodes.extend((1..400).map(|n| node(n, Some(0), "AXStaticText", "", &format!("message {n} {}", "word ".repeat(20)))));
+        nodes.push(node(400, Some(0), "AXTextArea", "Write a message", ""));
+        nodes.push(node(401, Some(0), "AXButton", "Send", ""));
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.contains("3-400 text area \"Write a message\"") && text.contains("3-401 button \"Send\""));
+        assert!(text.contains("message 1 ") && !text.contains("message 399 ") && text.contains("holds more"));
+        assert!(text.len() < MAX_CHARS + 200);
+        for node in &mut nodes[1..400] {
+            node.role = "AXButton".into();
+        }
+        let text = listing(3, &nodes, &names(&nodes));
+        assert!(text.contains("3-400 text area") && text.contains("3-401 button \"Send\""));
     }
 
     #[test]

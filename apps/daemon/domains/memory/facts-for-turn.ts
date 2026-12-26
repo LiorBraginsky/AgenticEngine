@@ -4,10 +4,10 @@ import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import { REMEMBERED_LABEL, type RetrievedSlice } from "./memory-provider.js";
 import type { MemoryStore } from "./store.js";
 
-export const FACTS_CHARS_MAX = 6_000;
-const FITTING_SHARE = 2_000;
-const NEWEST_SHARE = 600;
-const LONG_FACT_CHARS = 1_800;
+export const FACTS_CHARS_MAX = 2_500;
+const FITTING_SHARE = 1000;
+const NEWEST_SHARE = 300;
+const LONG_FACT_CHARS = 900;
 const LINE_EXTRA = 6;
 const QUERY_END_CHARS = 200;
 const RANKING_WAIT_MS = 1_000;

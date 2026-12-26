@@ -47,8 +47,8 @@ function talk(embedding: EmbeddingProvider | null = null) {
 
 test("while everything Engine knows is short, every fact is in every turn", async () => {
   const t = talk();
-  t.noticed(60);
-  expect((await t.turn("hello")).facts).toHaveLength(60);
+  t.noticed(40);
+  expect((await t.turn("hello")).facts).toHaveLength(40);
 });
 
 test("a fact the person just asked to remember is in the next turn, also when many facts were edited by hand", async () => {
@@ -78,10 +78,10 @@ test("what the person asked to remember keeps its place after Engine made the fa
 
 test("an old fact Engine only noticed is in the turn whose question is about it", async () => {
   const t = talk();
-  t.noticed(1, () => "Sister Olena gets married in Odesa");
+  t.noticed(1, () => "Sister Olena gets married in Odesa on a Saturday in June");
   t.noticed(300);
-  expect((await t.turn("when is Olena in Odesa?")).facts).toContain("Sister Olena gets married in Odesa");
-  expect((await t.turn("hello")).facts).not.toContain("Sister Olena gets married in Odesa");
+  expect((await t.turn("when is Olena in Odesa?")).facts).toContain("Sister Olena gets married in Odesa on a Saturday in June");
+  expect((await t.turn("hello")).facts).not.toContain("Sister Olena gets married in Odesa on a Saturday in June");
 });
 
 test("a fact that shares no word with the question is found by meaning", async () => {
@@ -99,7 +99,7 @@ test("the facts of a turn stay within one total size, and their ids stand in the
   t.noticed(1_000);
   const { facts, ids } = await t.turn("tell me about the summer house and chess");
   expect(facts.join("\n").length).toBeLessThanOrEqual(FACTS_CHARS_MAX);
-  expect(facts.length).toBeGreaterThan(50);
+  expect(facts.length).toBeGreaterThan(40);
   expect(ids.map((id) => t.store.readFactById(id)!.fact)).toEqual(facts);
 });
 
@@ -191,7 +191,7 @@ test("the newest fact is in the turn, however many facts fit the question or wer
 
 test("newer facts leave room for everything the person asked to remember, up to the whole size", async () => {
   const t = talk();
-  const kept = t.noticed(80, (i) => `Asked to keep note ${i} about the garden`, "agent");
+  const kept = t.noticed(40, (i) => `Asked to keep note ${i} about the garden`, "agent");
   t.noticed(400);
   const { ids } = await t.turn("hello");
   expect(kept.filter((id) => !ids.includes(id))).toEqual([]);

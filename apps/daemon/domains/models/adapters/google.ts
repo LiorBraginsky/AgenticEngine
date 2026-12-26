@@ -1,6 +1,6 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
+import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { APICallError } from "ai";
 import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
@@ -50,6 +50,34 @@ export function classifyGoogleError(err: unknown): { kind: ModelErrorKind; detai
   if (status === undefined && isConnectionFailure(err)) return { kind: "unavailable", detail: "provider not reachable" };
   return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
 }
+
+const ListReply = z.object({
+  models: z.array(
+    z.object({
+      name: z.string(),
+      displayName: z.string().max(300).optional().catch(undefined),
+      inputTokenLimit: z.number().positive().optional().catch(undefined),
+      supportedGenerationMethods: z.array(z.string()).optional().catch(undefined),
+    }),
+  ).max(5000),
+});
+const OTHER_WORK = /(?:^|-)(?:image|tts|audio|live|embedding|robotics|computer-use)(?:-|$)/;
+
+// The reply marks neither tools nor models that draw or speak: https://ai.google.dev/api/models
+export const GOOGLE_MODELS: VendorModelList = {
+  secret: "GOOGLE_API_KEY",
+  url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+  headers: (key) => ({ "x-goog-api-key": key }),
+  read(body) {
+    const reply = ListReply.safeParse(body);
+    if (!reply.success) return undefined;
+    return reply.data.models.flatMap((m) => {
+      const id = m.name.replace(/^models\//, "");
+      if (!id.startsWith("gemini-") || OTHER_WORK.test(id) || m.supportedGenerationMethods?.includes("generateContent") !== true) return [];
+      return [{ id, name: m.displayName ?? id, ...(m.inputTokenLimit !== undefined ? { contextTokens: m.inputTokenLimit } : {}) }];
+    });
+  },
+};
 
 export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createGoogleGenerativeAI> } | null = null;

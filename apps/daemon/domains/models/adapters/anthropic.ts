@@ -1,7 +1,7 @@
 import { anthropic, anthropicModelCapabilities, createAnthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import { forgetResolved, resolveAnthropicKey, type ResolveOpts } from "../../secrets/index.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
+import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
@@ -64,6 +64,42 @@ function statusOf(err: unknown): number | undefined {
 }
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
+
+const ListReply = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      display_name: z.string().max(300).optional().catch(undefined),
+      created_at: z.string().optional().catch(undefined),
+      lifecycle: z.string().optional().catch(undefined),
+      max_input_tokens: z.number().positive().optional().catch(undefined),
+      capabilities: z.object({ image_input: z.object({ supported: z.boolean() }) }).optional().catch(undefined),
+    }),
+  ).max(5000),
+});
+
+// https://platform.claude.com/docs/en/api/models/list
+export const ANTHROPIC_MODELS: VendorModelList = {
+  secret: "ANTHROPIC_API_KEY",
+  url: `${ANTHROPIC_BASE_URL}/models?limit=1000`,
+  headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+  read(body) {
+    const reply = ListReply.safeParse(body);
+    if (!reply.success) return undefined;
+    return reply.data.data
+      .filter((m) => m.lifecycle === undefined || m.lifecycle === "active")
+      .map((m) => {
+        const created = Date.parse(m.created_at ?? "") / 1000;
+        return {
+          id: m.id,
+          name: m.display_name ?? m.id,
+          ...(created > 0 ? { created } : {}),
+          ...(m.max_input_tokens !== undefined ? { contextTokens: m.max_input_tokens } : {}),
+          ...(m.capabilities?.image_input.supported ? { images: true } : {}),
+        };
+      });
+  },
+};
 
 export const ALWAYS_THINKING_HEADROOM_TOKENS = 16_000;
 

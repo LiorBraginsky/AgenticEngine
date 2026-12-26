@@ -13,7 +13,7 @@ export interface MemoryHttpDeps {
   hatch: Hatch;
   store: MemoryStore;
   tokenStore: TokenVerifier;
-  now?: { read(): NowReply; remove(lineId: string): boolean };
+  now?: { read(): NowReply; remove(lineId: string, text: string): boolean };
   recalledFacts?: (messageId: string) => readonly string[] | undefined;
   rememberedFacts?: (messageId: string) => readonly RememberedFact[] | undefined;
 }
@@ -75,7 +75,7 @@ async function handleNowRemove(req: Request, deps: MemoryHttpDeps): Promise<Resp
   if (!parsed.ok) return parsed.res;
   const body = NowRemoveRequest.safeParse(parsed.data);
   if (!body.success) return Response.json({ error: "bad_body" }, { status: 400 });
-  return deps.now?.remove(body.data.line_id) === true ? new Response(null, { status: 204 }) : Response.json({ error: "not_found" }, { status: 404 });
+  return deps.now?.remove(body.data.line_id, body.data.text) === true ? new Response(null, { status: 204 }) : Response.json({ error: "not_found" }, { status: 404 });
 }
 
 async function handleForget(req: Request, deps: MemoryHttpDeps): Promise<Response> {

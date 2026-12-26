@@ -85,7 +85,7 @@ async function start(over: { idleMs?: string; local?: boolean; hold?: Promise<vo
       const res = await fetch(`${base}/memory/now`, { headers });
       return NowReply.parse(await res.json());
     },
-    remove: async (lineId: string): Promise<number> => (await fetch(`${base}/memory/now/remove`, { method: "POST", headers, body: JSON.stringify({ line_id: lineId }) })).status,
+    remove: async (lineId: string, text: string): Promise<number> => (await fetch(`${base}/memory/now/remove`, { method: "POST", headers, body: JSON.stringify({ line_id: lineId, text }) })).status,
     forget: (factId: string) => fetch(`${base}/memory/forget`, { method: "POST", headers, body: JSON.stringify({ target_type: "fact", fact_id: factId }) }),
     say: async (text: string): Promise<void> => {
       const ws = new WebSocket(`ws://127.0.0.1:${server.port}`, { headers: { Origin: "tauri://localhost" }, protocols: [token] });
@@ -184,9 +184,11 @@ test("the person sees the page and can delete a line, and sees nothing with summ
   await until("a page", () => d.lines().length === 2);
   const { lines } = NowReply.parse(await d.now());
   expect(lines.map(({ section, text }) => [section, text])).toStrictEqual([["topic", "Trip to Lisbon"], ["details", "No peanuts at dinner"]]);
-  expect(await d.remove(lines[1]!.id)).toBe(204);
-  expect(await d.remove(lines[1]!.id)).toBe(404);
-  expect(await d.remove("not an id")).toBe(400);
+  expect(await d.remove(lines[1]!.id, "What it said before a rewrite")).toBe(404);
+  expect(d.lines()).toHaveLength(2);
+  expect(await d.remove(lines[1]!.id, lines[1]!.text)).toBe(204);
+  expect(await d.remove(lines[1]!.id, lines[1]!.text)).toBe(404);
+  expect(await d.remove("not an id", "x")).toBe(400);
   expect(d.lines()).toStrictEqual(["Trip to Lisbon"]);
   await d.say("next");
   expect(d.states.at(-1)!.page!.map((l) => l.text)).toStrictEqual(["Trip to Lisbon"]);

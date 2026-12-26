@@ -18,14 +18,14 @@ function dayOf(day: string, locale?: string | readonly string[]): string {
   return new Date(`${day}T12:00:00`).toLocaleDateString(locale as string | string[] | undefined, { day: "numeric", month: "short" });
 }
 
-export function renderNow(el: HTMLElement, reply: NowReply, onRemove: (lineId: string) => void, locale?: string | readonly string[]): void {
+export function renderNow(el: HTMLElement, reply: NowReply, onRemove: (lineId: string, text: string) => void, locale?: string | readonly string[]): void {
   if (reply.lines.length === 0) { renderState(el, reply.on ? NOW_EMPTY : NOW_OFF); return; }
   const intro = document.createElement("p");
   intro.className = "mem-banner";
   intro.textContent = NOW_INTRO;
   const groups = Object.entries(TITLES).flatMap(([section, title]) => {
     const rows = reply.lines.filter((l) => l.section === section).map((l) => {
-      const control = buildForgetControl(() => onRemove(l.id), { ask: "Delete", confirm: "Delete this line?", working: "Deleting…" });
+      const control = buildForgetControl(() => onRemove(l.id, l.text), { ask: "Delete", confirm: "Delete this line?", working: "Deleting…" });
       const line = row({ label: l.text, sub: dayOf(l.day, locale), control });
       const label = line.querySelector<HTMLElement>(".ds-row-label")!;
       freeText(label);

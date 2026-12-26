@@ -603,7 +603,7 @@ test("Right now shows the page by section with its days, as plain text, and a li
   remove.click();
   remove.click();
   await settle();
-  expect(d.posts).toStrictEqual([{ url: "/memory/now/remove", body: { line_id: LINE_IDS[1] } }]);
+  expect(d.posts).toStrictEqual([{ url: "/memory/now/remove", body: { line_id: LINE_IDS[1], text: "<b>No car</b>" } }]);
   expect(labels(els)).toStrictEqual(["Trip to Lisbon", "Flat in Estrela"]);
   expect(document.activeElement).toBe(els.now.querySelectorAll(".act-forget")[1]!);
 });
@@ -638,4 +638,37 @@ test("Right now follows the connection: a refused or lost engine replaces the pa
   remove.click();
   await settle();
   expect(els.now.textContent).toContain("Token rejected");
+});
+
+test("showing the window while a deleted line is still being reloaded does not leave it on screen", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  c.open("now");
+  await settle();
+  const remove = els.now.querySelector<HTMLButtonElement>(".act-forget")!;
+  remove.click();
+  d.hold();
+  remove.click();
+  await settle();
+  c.onShown();
+  d.release();
+  await settle();
+  expect(labels(els)).toStrictEqual(["<b>No car</b>", "Flat in Estrela"]);
+  expect(c.asking()).toBe(false);
+});
+
+test("a quiet refresh keeps focus on the same line when a new one comes above it", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  c.open("now");
+  await settle();
+  const focusedText = (): string | null | undefined => document.activeElement?.closest("[data-line-id]")?.querySelector(".ds-row-label")?.textContent;
+  els.now.querySelectorAll<HTMLButtonElement>(".act-forget")[1]!.focus();
+  d.now.lines.splice(1, 0, { id: "44444444-4444-4444-8444-444444444444", section: "topic", text: "Hotels", day: "2026-12-18" });
+  c.onShown();
+  await settle();
+  expect(labels(els)).toHaveLength(4);
+  expect(focusedText()).toBe("<b>No car</b>");
 });

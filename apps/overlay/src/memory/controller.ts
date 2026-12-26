@@ -167,13 +167,14 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const rows = (): HTMLElement[] => [...els.now.querySelectorAll<HTMLElement>("[data-line-id]")];
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-line-id]") : null;
     const index = opts.index ?? (focused === null ? -1 : rows().indexOf(focused));
-    renderNow(els.now, r.data, (lineId) => background(removeLine(lineId), "memory/controller"), deps.locale);
-    if (index >= 0 && current === "now") refocus((rows()[index] ?? rows().at(-1))?.querySelector("button"));
+    renderNow(els.now, r.data, (lineId, text) => background(removeLine(lineId, text), "memory/controller"), deps.locale);
+    const same = opts.index === undefined ? rows().find((l) => l.dataset.lineId === focused?.dataset.lineId) : undefined;
+    if (index >= 0 && current === "now") refocus((same ?? rows()[index] ?? rows().at(-1))?.querySelector("button"));
   }
 
-  async function removeLine(lineId: string): Promise<void> {
+  async function removeLine(lineId: string, text: string): Promise<void> {
     const index = [...els.now.querySelectorAll<HTMLElement>("[data-line-id]")].findIndex((l) => l.dataset.lineId === lineId);
-    const r = await removeNowLine(deps.api, lineId);
+    const r = await removeNowLine(deps.api, lineId, text);
     if (current !== "now") return;
     if (r.kind === "ok" || r.kind === "stale") await loadNow({ quiet: true, index });
     else if (r.kind === "bad_request") { renderState(els.now, REJECTED); refocus(); }
@@ -275,7 +276,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
     if (current === "history") background(loadHistory(), "memory/controller");
     else if (current === "facts" && !beingChanged()) background(loadFacts({ quiet: true }), "memory/controller");
-    else if (current === "now") background(loadNow({ quiet: true }), "memory/controller");
+    else if (current === "now" && els.now.querySelector(".armed") === null) background(loadNow({ quiet: true }), "memory/controller");
   }
 
   function start(): void {

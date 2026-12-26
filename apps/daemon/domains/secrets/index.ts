@@ -5,6 +5,7 @@ export {
   forgetResolved,
   KEYCHAIN_SERVICE,
   keychainGetMacOS,
+  providerForSecretName,
   resolveAnthropicKey,
   resolveSecret,
   speechSecretName,

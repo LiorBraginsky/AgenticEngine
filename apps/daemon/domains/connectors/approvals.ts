@@ -85,7 +85,7 @@ export class PendingApprovals {
   }
 
   waitsForWords(threadId: string, spokenFrom: number): boolean {
-    const shown = this.forThread(threadId).flatMap((a) => a.cardShownAt ?? []);
+    const shown = this.forThread(threadId).filter((a) => !needsButton(a)).flatMap((a) => a.cardShownAt ?? []);
     return shown.length === 1 && spokenFrom >= shown[0]! + CARD_NOTICE_MS && this.now() - shown[0]! < SPOKEN_WINDOW_MS;
   }
 

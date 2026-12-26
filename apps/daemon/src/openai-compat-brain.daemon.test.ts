@@ -96,7 +96,7 @@ test("a model without tool support gets no tools and replies with text only", as
   });
 });
 
-test("a model server that sends nothing: the client gets session_ack + session_end{error} after the first-byte limit", async () => {
+test("a model server that sends nothing: the client gets session_ack + session_end{local_unreachable} after the first-byte limit", async () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   try {
     await withDaemon(
@@ -105,7 +105,7 @@ test("a model server that sends nothing: the client gets session_ack + session_e
       async ({ port, token }) => {
         const envelopes = await runTurn(port, token, "hello");
         expect(envelopes.map((e) => e.type)).toEqual(["session_ack", "session_end"]);
-        expect(envelopes[1]!["reason"]).toBe("error");
+        expect(envelopes[1]!["reason"]).toBe("local_unreachable");
       },
       { firstByteMs: 100 },
     );

@@ -68,7 +68,7 @@ export async function f1TextTurn(run: Run, ctx: FlowCtx): Promise<void> {
     const types = frames.map((f) => (f.type === "tool_call" ? `tool_call ${f.payload?.tool}` : f.type));
     ctx.check("frames: session_ack, tool_call show_text, session_end", types.includes("session_ack") && types.includes("tool_call show_text") && types.includes("session_end"), types);
     const end = frames.find((f) => f.type === "session_end");
-    ctx.check("session_end is not an error", end !== undefined && end.reason !== "error", end);
+    ctx.check("the turn completed", end?.reason === "completed", end);
     ctx.check("the model was asked what was typed", h.model?.chats().some((r) => lastUserText(r) === "hello engine") === true);
   });
 }

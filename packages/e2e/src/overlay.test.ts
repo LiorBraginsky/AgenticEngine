@@ -494,6 +494,40 @@ describe("live test 2026-12-10: the default agent is the real model", () => {
   }, T);
 });
 
+describe("an answer that cannot come says why and leads to Settings", () => {
+  const opened = (e: Engine): Record<string, unknown>[] => e.callsOf("open_window").map((c) => c.args);
+  const KEY = "Your AI key or sign-in is missing or was refused. Check it in Settings.";
+
+  test("in the palette", async () => {
+    const e = await start({ llmProvider: null });
+    const main = await e.open("main", "index.html");
+    await main.evaluate(() => { (globalThis as unknown as { dispatchEvent(e: Event): void }).dispatchEvent(new Event("focus")); });
+    await main.locator("#query-input").fill("hello");
+    await main.locator("#query-input").press("Enter");
+    const error = main.locator(".pl-error");
+    await error.getByText(KEY).waitFor();
+    await e.shot(main, "palette-no-key");
+    await error.getByRole("button", { name: "Open Settings" }).click();
+    await waitFor("Settings to be asked for", () => opened(e).length > 0 || undefined);
+    expect(opened(e)).toEqual([{ label: "settings", section: "quick-setup" }]);
+  }, T);
+
+  test("on the card, when the palette is away", async () => {
+    const e = await start({ llmProvider: null });
+    await e.context.addInitScript(() => { (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1"); });
+    e.handlers.set("plugin:window|get_all_windows", () => ["main", "widget", "settings", "memory"]);
+    const widget = await e.open("widget", "widget.html");
+    const main = await e.open("main", "index.html");
+    await main.locator("#query-input").fill("hello");
+    await main.locator("#query-input").press("Enter");
+    await widget.locator(".status-card").getByText(KEY).waitFor();
+    await e.shot(widget, "widget-no-key");
+    await widget.locator(".status-card").getByRole("button", { name: "Open Settings" }).click();
+    await waitFor("Settings to be asked for", () => opened(e).length > 0 || undefined);
+    expect(opened(e)).toEqual([{ label: "settings", section: "quick-setup" }]);
+  }, T);
+});
+
 describe("the card in the widget window closes by its own rule (main.ts)", () => {
   const CONFIRMATION_MS = 1200;
 

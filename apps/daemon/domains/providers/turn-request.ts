@@ -1,0 +1,69 @@
+import type { ModelMessage, ModelRequest, ModelToolDef } from "../models/index.js";
+import { inTurns } from "./in-turns.js";
+import type { HistoryBudget, HistoryCut } from "./history-cut.js";
+import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
+import type { SessionMessage } from "./provider.js";
+
+interface TurnParts {
+  systemText: string;
+  fixedSystemChars: number;
+  lastingSystemChars: number;
+  conversation: readonly SessionMessage[];
+  asked: SessionMessage;
+  offered: OfferedConnectors;
+  memoryTools: readonly ModelToolDef[];
+  engineTools: readonly ModelToolDef[];
+}
+
+export class TurnRequest {
+  rounds = 0;
+  readonly steps: ModelMessage[] = [];
+  private readonly history: HistoryCut;
+
+  constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
+    this.history = budget.open(parts.conversation, this.restChars());
+  }
+
+  toModel(mayAskForTools: boolean): ModelRequest {
+    const { tools } = this;
+    const { fixedSystemChars, lastingSystemChars } = this.parts;
+    return {
+      system: this.system,
+      cacheSystem: true,
+      fixedSystemChars,
+      lastingSystemChars,
+      cacheMessages: true,
+      messages: [...inTurns([...this.history.messages, this.parts.asked]), ...this.steps],
+      ...(tools.length > 0 ? { tools } : {}),
+      ...(tools.length > 0 && !mayAskForTools ? { toolChoice: "none" as const } : {}),
+      maxTokens: tools.length > 0 ? 1024 : 512,
+    };
+  }
+
+  private get system(): string {
+    return [this.parts.systemText, this.parts.offered.promptSection()].filter((x) => x.length > 0).join("\n\n");
+  }
+
+  get tools(): ModelToolDef[] {
+    return [...this.parts.memoryTools, ...this.parts.offered.tools, ...this.parts.engineTools];
+  }
+
+  sendLess(why: "too_long" | "bad_request"): boolean {
+    const offered = this.rounds === 0 ? this.parts.offered : undefined;
+    if (why === "bad_request") return offered?.leaveOut("refused") ?? false;
+    return makeShorter(this.history, offered, this.turnChars(), this.restChars());
+  }
+
+  accepted(): void {
+    this.history.accepted(this.restChars());
+    this.parts.offered.accepted();
+  }
+
+  private turnChars(): number {
+    return this.parts.asked.content.length + JSON.stringify(this.steps).length;
+  }
+
+  private restChars(): number {
+    return this.system.length + JSON.stringify(this.tools).length + this.turnChars();
+  }
+}

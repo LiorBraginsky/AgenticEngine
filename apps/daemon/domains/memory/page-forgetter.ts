@@ -5,8 +5,8 @@ import { cosine } from "./embedding/hybrid-ranker.js";
 import { decodeVector } from "./embedding/vector-codec.js";
 import type { MemoryStore } from "./store.js";
 
-const SAME_MEANING = 0.84;
-const SAME_WITH_SHARED_WORD = 0.8;
+const SAME_MEANING = 0.35;
+const SAME_WITH_SHARED_WORD = 0.3;
 const FIRST_PAGE_MESSAGES_MAX = 160;
 const COMMON_WORD_SHARE = 0.3;
 const COMMON_WORD_MESSAGES = 20;

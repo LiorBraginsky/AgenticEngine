@@ -1,5 +1,5 @@
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
-import { safeLine } from "./summary-lines.js";
+import { type NumberedItem, safeLine } from "./summary-lines.js";
 
 export const PAGE_SECTIONS = ["topic", "decided", "open", "details", "earlier"] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
@@ -7,6 +7,9 @@ export type PageSection = (typeof PAGE_SECTIONS)[number];
 export const SECTION_MAX: Readonly<Record<PageSection, number>> = { topic: 2, decided: 8, open: 5, details: 6, earlier: 8 };
 export const PAGE_LINE_MAX = 160;
 export const PAGE_CHARS_MAX = 2_400;
+const LINES_FROM_ONE_MESSAGE = 4;
+const MESSAGE_MAX_CHARS = 2_400;
+const MESSAGE_START_CHARS = 1_600;
 
 const FROM_THE_PERSON: ReadonlySet<PageSection> = new Set(["decided", "open"]);
 const FIRST_TO_GO: readonly PageSection[] = ["earlier", "details", "open", "decided"];
@@ -59,9 +62,24 @@ export function numberedPage(lines: readonly PageLine[]): string {
   return lines.length === 0 ? "(empty)" : lines.map((l, i) => `${i + 1}| ${l.section}, ${l.day}: ${l.text}`).join("\n");
 }
 
+export function firstThatFit(items: readonly NumberedItem[], budget: number): string[] {
+  const rows: string[] = [];
+  let left = budget;
+  for (const { head, text } of items) {
+    const flat = text.replace(/\s+/gu, " ").trim();
+    const shown = flat.length > MESSAGE_MAX_CHARS ? `${flat.slice(0, MESSAGE_START_CHARS)} … ${flat.slice(MESSAGE_START_CHARS - MESSAGE_MAX_CHARS)}` : flat;
+    const row = `${rows.length + 1}| ${head}: ${shown}`.toWellFormed();
+    if (rows.length > 0 && row.length > left) break;
+    rows.push(row);
+    left -= row.length;
+  }
+  return rows;
+}
+
 const ADD = /^\+\s*(\p{L}+)\s+(\d{1,6})\s*\|\s*(\S.*)$/u;
 const REPLACE = /^=\s*(\d{1,3})\s+(\d{1,6})\s*\|\s*(\S.*)$/u;
-const DROP = /^-\s*(\d{1,3})$/u;
+const DROP = /^-\s*(\d{1,3})(?:\s*[|(].*)?$/u;
+const CHANGE_LIKE = /^[+=-]\s*(?:\p{L}+\s+)?\d/u;
 
 const isSection = (name: string): name is PageSection => (PAGE_SECTIONS as readonly string[]).includes(name);
 
@@ -77,11 +95,18 @@ function changeIn(row: string): PageChange | undefined {
   return drop === null ? undefined : { kind: "drop", line: Number(drop[1]) };
 }
 
-export function parseChanges(answer: string): PageChange[] | undefined {
+export interface ReadAnswer {
+  changes: PageChange[];
+  unreadable: number;
+}
+
+export function parseChanges(answer: string): ReadAnswer | undefined {
   const rows = answer.split("\n").map((r) => r.trim()).filter((r) => r !== "");
-  const changes = rows.map(changeIn).filter((c) => c !== undefined);
-  if (changes.length > 0) return changes;
-  return rows.some((r) => /^none\.?$/iu.test(r)) ? [] : undefined;
+  const changes = rows.map(changeIn);
+  const read = changes.filter((c) => c !== undefined);
+  const unreadable = rows.filter((r, i) => changes[i] === undefined && CHANGE_LIKE.test(r)).length;
+  if (read.length > 0) return { changes: read, unreadable };
+  return unreadable === 0 && rows.some((r) => /^\W*none\W*$/iu.test(r)) ? { changes: [], unreadable } : undefined;
 }
 
 export interface ApplyOptions {
@@ -90,36 +115,39 @@ export interface ApplyOptions {
   newId?: () => string;
 }
 
-export function applyChanges(page: readonly PageLine[], changes: readonly PageChange[], opts: ApplyOptions): PageLine[] {
+export function applyChanges(page: readonly PageLine[], changes: readonly PageChange[], opts: ApplyOptions): { lines: PageLine[]; refused: number } {
+  const newId = opts.newId ?? (() => crypto.randomUUID());
+  const personSpoke = [...opts.sources.values()].some((s) => s.person);
   const gone = new Set<string>();
   const written: PageLine[] = [];
   const write = (id: string, section: PageSection, source: number, raw: string): boolean => {
     const from = opts.sources.get(source);
     if (from === undefined || (FROM_THE_PERSON.has(section) && !from.person)) return false;
+    if (written.filter((l) => l.messageId === from.messageId).length >= LINES_FROM_ONE_MESSAGE) return false;
     const text = safeLine(raw, opts.scanner, PAGE_LINE_MAX);
     if (text === undefined) return false;
     written.push({ id, section, text, messageId: from.messageId, day: from.day });
     return true;
   };
-  for (const change of changes) {
-    if (change.kind === "add") {
-      write((opts.newId ?? (() => crypto.randomUUID()))(), change.section, change.source, change.text);
-      continue;
-    }
+  const applied = (change: PageChange): boolean => {
+    if (change.kind === "add") return write(newId(), change.section, change.source, change.text);
     const line = page[change.line - 1];
-    if (line === undefined || gone.has(line.id)) continue;
-    if (change.kind === "drop" || write(line.id, line.section, change.source, change.text)) gone.add(line.id);
-  }
+    if (line === undefined || gone.has(line.id)) return false;
+    if (change.kind === "drop" ? line.section === "decided" && !personSpoke : !write(line.id, line.section, change.source, change.text)) return false;
+    gone.add(line.id);
+    return true;
+  };
+  const refused = changes.filter((c) => !applied(c)).length;
   const all = [...page.filter((l) => !gone.has(l.id)), ...written];
   const once = all.filter((l, i) => all.findIndex((o) => o.section === l.section && o.text === l.text) === i);
-  return withinLimits(PAGE_SECTIONS.flatMap((section) => once.filter((l) => l.section === section).slice(-SECTION_MAX[section])));
+  return { lines: withinLimits(PAGE_SECTIONS.flatMap((section) => once.filter((l) => l.section === section).slice(-SECTION_MAX[section]))), refused };
 }
 
 function withinLimits(lines: readonly PageLine[]): PageLine[] {
   let kept = [...lines];
   while (kept.reduce((sum, l) => sum + l.text.length, 0) > PAGE_CHARS_MAX) {
-    const removable = FIRST_TO_GO.flatMap((section) => kept.filter((l) => l.section === section));
-    const oldest = removable.reduce((a, b) => (b.day < a.day ? b : a));
+    const section = FIRST_TO_GO.find((name) => kept.some((l) => l.section === name));
+    const oldest = kept.filter((l) => l.section === section).reduce((a, b) => (b.day < a.day ? b : a));
     kept = kept.filter((l) => l !== oldest);
   }
   return kept;

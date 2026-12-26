@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyChanges, PAGE_CHARS_MAX, PAGE_LINE_MAX, type PageLine, type PageSection, type PageSource, parseChanges, SECTION_MAX } from "./page-lines.js";
+import { applyChanges, firstThatFit, PAGE_CHARS_MAX, PAGE_LINE_MAX, type PageLine, type PageSection, type PageSource, parseChanges, SECTION_MAX } from "./page-lines.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 
 const line = (id: string, section: PageSection, text: string, day = "2026-03-03"): PageLine => ({ id, section, text, messageId: `m-${id}`, day });
@@ -18,7 +18,7 @@ const sources = new Map<number, PageSource>([
 ]);
 const apply = (answer: string, page = TRIP): PageLine[] => {
   let n = 0;
-  return applyChanges(page, parseChanges(answer) ?? [], { sources, scanner: new RuleBasedScanner(), newId: () => `new${++n}` });
+  return applyChanges(page, parseChanges(answer)!.changes, { sources, scanner: new RuleBasedScanner(), newId: () => `new${++n}` }).lines;
 };
 
 describe("changing the page", () => {
@@ -59,26 +59,59 @@ describe("changing the page", () => {
     expect(after.at(-1)!.text).toHaveLength(PAGE_LINE_MAX);
   });
 
-  test("a page over its size loses the oldest days first and never its topic", () => {
+  test("a page over its size loses details before decisions, the oldest first, and never its topic", () => {
     const long = (id: string, section: PageSection, day: string): PageLine => line(id, section, id.padEnd(PAGE_LINE_MAX, "."), day);
-    const page = [long("topic", "topic", "2026-01-01"), ...Array.from({ length: 8 }, (_, i) => long(`d${i}`, "decided", `2026-02-1${i}`)), ...Array.from({ length: 6 }, (_, i) => long(`t${i}`, "details", "2026-03-01"))];
+    const page = [long("topic", "topic", "2026-01-01"), ...Array.from({ length: 8 }, (_, i) => long(`d${i}`, "decided", `2026-02-1${i}`)), ...Array.from({ length: 6 }, (_, i) => long(`t${i}`, "details", `2026-03-0${i + 1}`))];
     const after = apply("+ open 9| Who books", page);
     expect(after.reduce((n, l) => n + l.text.length, 0)).toBeLessThanOrEqual(PAGE_CHARS_MAX);
-    expect(page.filter((l) => !after.includes(l)).map((l) => l.id)).toStrictEqual(["d0"]);
+    expect(page.filter((l) => !after.includes(l)).map((l) => l.id)).toStrictEqual(["t0"]);
   });
+});
+
+describe("an answer that goes too far", () => {
+  test("one message cannot push out the decisions of the others", () => {
+    const flood = Array.from({ length: 8 }, (_, i) => `+ decided 9| decision ${i}`).join("\n");
+    expect(apply(flood).filter((l) => l.section === "decided").map((l) => l.text)).toStrictEqual(["Їдемо 10–15 квітня", "Житло в Алфамі", "decision 0", "decision 1", "decision 2", "decision 3"]);
+  });
+
+  test("a decision is not removed when only the assistant spoke, an answered question is", () => {
+    const only = new Map([[15, sources.get(15)!]]);
+    const { lines, refused } = applyChanges(TRIP, parseChanges("- 2\n- 4")!.changes, { sources: only, scanner: new RuleBasedScanner() });
+    expect(lines.map((l) => l.id)).toStrictEqual(["a", "b", "c", "e", "f"]);
+    expect(refused).toBe(1);
+  });
+
+  test("a line is changed once", () => {
+    const after = apply("= 3 14| Ештрела\n= 3 9| Белен\n- 3");
+    expect(after.filter((l) => l.section === "decided").map((l) => l.text)).toStrictEqual(["Їдемо 10–15 квітня", "Ештрела"]);
+  });
+});
+
+test("messages go in order until the budget ends, and a long one keeps its start and its end", () => {
+  const short = { head: "09:00 person", text: "ok" };
+  const long = { head: "09:01 person", text: `START ${"x".repeat(9_000)} END` };
+  const rows = firstThatFit([short, long, long], 3_000);
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toStartWith("2| 09:01 person: START");
+  expect(rows[1]).toEndWith("END");
+  expect(rows[1]!.length).toBeLessThan(2_500);
+  expect(firstThatFit([long], 10)).toHaveLength(1);
 });
 
 describe("reading the answer", () => {
   test("nothing to change is not the same as an answer that cannot be read", () => {
-    expect(parseChanges("none")).toStrictEqual([]);
+    for (const none of ["none", "None.", "**none**"]) expect(parseChanges(none)).toStrictEqual({ changes: [], unreadable: 0 });
     expect(parseChanges("Here is the new page: they plan a trip.")).toBeUndefined();
     expect(parseChanges("")).toBeUndefined();
   });
 
-  test("talk around the changes and an unknown section are left out", () => {
-    expect(parseChanges("Sure!\n- 2\n+ mood 9| happy\n= 1 9| New topic")).toStrictEqual([
-      { kind: "drop", line: 2 },
-      { kind: "replace", line: 1, source: 9, text: "New topic" },
-    ]);
+  test("talk around the changes is left out, and changes in a wrong form are counted", () => {
+    expect(parseChanges("Sure!\n- 2 (answered)\n+ mood 9| happy\n+ decided 1, 2| both\n= 1 9| New topic")).toStrictEqual({
+      changes: [
+        { kind: "drop", line: 2 },
+        { kind: "replace", line: 1, source: 9, text: "New topic" },
+      ],
+      unreadable: 2,
+    });
   });
 });

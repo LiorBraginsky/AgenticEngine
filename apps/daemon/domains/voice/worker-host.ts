@@ -3,7 +3,8 @@ import { z } from "zod";
 import { SpokenLang } from "@agentic/voice-wire";
 import { VOICE_HELPERS, VOICE_MODELS, type SpeechSpeed } from "@agentic/contracts";
 import { hearAgain, type Heard, type ListenModels } from "./listening.js";
-import { background, hostEnv, startProcess, which } from "@agentic/kernel";
+import { spawnWorker } from "./worker-process.js";
+import { background, hostEnv, which } from "@agentic/kernel";
 
 export type VoiceWorkerErrorCode =
   | "voice_disabled"
@@ -139,11 +140,6 @@ type Pending = {
 };
 
 type Proc = ReturnType<typeof spawnWorker>;
-
-function spawnWorker(cmd: string[], modelsOnDiskOnly: boolean) {
-  const env = Object.fromEntries(Object.entries(hostEnv()).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
-  return startProcess(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...env, ...(modelsOnDiskOnly ? { HF_HUB_OFFLINE: "1" } : {}) } });
-}
 
 export type AbsentModels = (ids: readonly string[]) => readonly string[];
 

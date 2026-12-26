@@ -3,14 +3,13 @@ import { background } from "@agentic/kernel";
 import {
   ASKED_TURN,
   parseClientMessage,
-  SPEECH_SAMPLE_RATE,
   type ReplyLang,
   SpokenLang,
   type VoiceState,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, SentenceStream, speakableSentences } from "./text.js";
-import { ANNOUNCE_BUSY, heard, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
+import { ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
@@ -19,6 +18,7 @@ import { shortWords } from "./short-words.js";
 import { ConversationLanguage, type TurnLanguage } from "./conversation-language.js";
 import { TurnGate } from "./continuation.js";
 import { BridgeTalk } from "./bridge-talk.js";
+import { PlaybackTick } from "./playback-tick.js";
 import { answerTurn, type SpokenTurnPath } from "./spoken-turn.js";
 import { SilenceTimer, type TalkActivity } from "./silence.js";
 import { bytesToPcm, VoiceWorkerError, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -30,7 +30,6 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 };
 
 export const MAX_MIC_FRAME_BYTES = 64 * 1024;
-const SPEECH_FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 2;
 
 export const BRIDGE_SPEECH_PREFIX = "cc-";
 export const MAX_QUEUED_ANNOUNCE_SENTENCES = 9;
@@ -54,7 +53,7 @@ export class VoiceSession {
   private taker: TurnTaker | undefined;
   private speech: SpeechJob | undefined;
   private link: ReplyLink | undefined;
-  private playbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly playback: PlaybackTick;
   private closed = false;
   private readonly bridge: BridgeTalk;
   private announceSeq = 0;
@@ -67,6 +66,7 @@ export class VoiceSession {
   constructor(deps: VoiceSessionDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.playback = new PlaybackTick(this.now);
     this.bridge = new BridgeTalk(deps, "Claude Code could not be reached.");
     this.silence = new SilenceTimer({
       now: this.now,
@@ -202,17 +202,7 @@ export class VoiceSession {
     }
     this.cancelSpeech();
     const turnId = `${BRIDGE_SPEECH_PREFIX}${++this.announceSeq}`;
-    const job: SpeechJob = {
-      turnId,
-      cancelled: false,
-      stream: undefined,
-      queue: [],
-      said: [],
-      ended: false,
-      wake: undefined,
-      onHeard: this.played.follow(opts),
-      exclusive: opts.exclusive === true,
-    };
+    const job = newJob(turnId, { onHeard: this.played.follow(opts), exclusive: opts.exclusive === true });
     if (opts.langFromText) job.langFromText = sentences.join(" ");
     this.speech = job;
     this.enqueue(job, sentences);
@@ -339,8 +329,7 @@ export class VoiceSession {
     this.phase = "off";
     this.cancelSpeech();
     this.unlink();
-    if (this.playbackTimer) clearTimeout(this.playbackTimer);
-    this.playbackTimer = undefined;
+    this.playback.stop();
     this.offWorkerEvents?.();
     this.offWorkerEvents = undefined;
     if (this.taker) {
@@ -443,7 +432,7 @@ export class VoiceSession {
     }
     if (!taker.beginReply(turnId)) return undefined;
     this.cancelSpeech();
-    const job: SpeechJob = { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+    const job = newJob(turnId);
     this.speech = job;
     background(this.pump(job, taker, worker), "voice");
     return job;
@@ -487,10 +476,7 @@ export class VoiceSession {
               this.deps.trace?.record({ kind: "spoke", tts, lang: voice, ...(fallback ? { fallback } : {}) });
             }
           }
-          for (let i = 0; i < pcm.length; i += SPEECH_FRAME_SAMPLES) {
-            const part = pcm.subarray(i, i + SPEECH_FRAME_SAMPLES);
-            this.deps.sendAudio(new Uint8Array(part.buffer, part.byteOffset, part.byteLength));
-          }
+          sendInFrames(pcm, (bytes) => this.deps.sendAudio(bytes));
           taker.addPlayback(pcm.length);
           this.schedulePlaybackTick();
         }, this.deps.settings().speed, like);
@@ -556,19 +542,7 @@ export class VoiceSession {
   }
 
   private schedulePlaybackTick(): void {
-    if (this.playbackTimer) clearTimeout(this.playbackTimer);
-    this.playbackTimer = undefined;
-    const taker = this.taker;
-    if (!taker || this.closed) return;
-    const wait = taker.playbackEndsAt - this.now();
-    if (wait <= 0) {
-      taker.tick();
-      return;
-    }
-    this.playbackTimer = setTimeout(() => {
-      this.playbackTimer = undefined;
-      taker.tick();
-    }, wait + 1);
+    this.playback.schedule(this.closed ? undefined : this.taker);
   }
 
   private onTakerState(s: TakerState): void {

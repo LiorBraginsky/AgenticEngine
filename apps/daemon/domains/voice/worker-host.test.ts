@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
-import { VOICE_MODELS } from "@agentic/contracts";
-import { ProcessVoiceWorker, VoiceWorkerError, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
+import { VOICE_MODELS, VOICE_PRINTS } from "@agentic/contracts";
+import { ProcessVoiceWorker, VoiceWorkerError, WORKER_TIMEOUTS_MS, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const CFG = { stt: "parakeet-tdt-0.6b-v3-uk", tts: { uk: "holos-uk", en: "kokoro-en", ru: "qwen3-tts-ru" } };
@@ -40,6 +40,18 @@ describe("ProcessVoiceWorker", () => {
     expect((err as VoiceWorkerError).message).toContain("brew install uv");
   });
 
+  test("a worker whose models the daemon downloads never goes to the model hub; one that fetches its own still can", async () => {
+    const script = "import json, os; print(json.dumps({'ev': 'fatal', 'message': str(os.environ.get('HF_HUB_OFFLINE'))}), flush=True)";
+    const told = (opts: { absent?: () => string[] }): Promise<string> =>
+      new Promise((done) => {
+        const w = new ProcessVoiceWorker(["python3", "-c", `${script}\nimport sys; sys.stdin.read()`], opts);
+        workers.push(w);
+        w.onEvent((e) => e.ev === "fatal" && done(e.message));
+      });
+    expect(await told({ absent: () => [] })).toBe("1");
+    expect(await told({})).toBe("None");
+  });
+
   test("a language with its own listening model is heard a second time by that model; captions and other languages are not", async () => {
     const gone = new Set<string>();
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
@@ -49,6 +61,7 @@ describe("ProcessVoiceWorker", () => {
     await w.ensureLoaded(cfg);
     expect(await w.stt(pcm, "uk")).toEqual({ text: "whisper-large-v3-turbo heard 160 samples", lang: "en" });
     expect(await w.stt(pcm, "uk", { caption: true })).toEqual({ text: "fake transcript 160 samples", lang: "en" });
+    expect(await w.stt(pcm, "uk", { caption: true, lang: "uk" })).toEqual({ text: "fake transcript 160 samples", lang: "uk" });
 
     await w.ensureLoaded({ ...CFG, listen: { uk: "whisper-large-v3-turbo" } });
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
@@ -56,6 +69,18 @@ describe("ProcessVoiceWorker", () => {
     gone.add("whisper-large-v3-turbo");
     await w.ensureLoaded(cfg);
     expect((await w.stt(pcm, "uk")).text).toBe("fake transcript 160 samples");
+  });
+
+  test("only a caption is marked as one for the worker, so it is the caption that gives way to a phrase", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  print(json.dumps({'id': m['id'], 'text': str(m.get('caption')), 'lang': 'en'}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    expect((await w.stt(new Int16Array(160), "", { caption: true })).text).toBe("True");
+    expect((await w.stt(new Int16Array(160), "")).text).toBe("None");
   });
 
   test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {
@@ -73,7 +98,7 @@ describe("ProcessVoiceWorker", () => {
     expect(loaded).toContain(CFG.stt);
   });
 
-  test("when the second listening fails, what the automatic model heard stays", async () => {
+  test("when the second listening fails, what the first model heard stays", async () => {
     const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
     workers.push(w);
     await expect(w.ensureLoaded({ ...CFG, listen: { en: "no-such-model" } })).rejects.toThrow("listen");
@@ -91,6 +116,13 @@ describe("ProcessVoiceWorker", () => {
     const script = await Bun.file(FAKE_WORKER).text();
     const own = [...script.matchAll(/^ {4}VOICE = "([\w-]+)"$/gm)].map((m) => m[1]!);
     expect(own).toEqual(VOICE_MODELS.flatMap((m) => m.defaultVoice ?? []));
+  });
+
+  test("the worker opens exactly the voice print file that the daemon downloads", async () => {
+    const script = await Bun.file(FAKE_WORKER).text();
+    const own = /"campplus-voxceleb": ModelSpec\(([\s\S]*?)\n {4}\),/.exec(script)?.[1] ?? "";
+    const { repo, revision, include } = VOICE_PRINTS.source;
+    expect([...own.matchAll(/"([^"]+)"/g)].map((m) => m[1]!)).toEqual(["helper", repo, ...include!, revision!]);
   });
 
   test("a model whose files are gone is never fetched by the worker: no listening model is an error, a missing voice is the system one until it is back", async () => {
@@ -118,6 +150,43 @@ describe("ProcessVoiceWorker", () => {
     }
   });
 
+  test("without the voice print model voice starts as before and no print is made; once its file is here the next load takes it", async () => {
+    const gone = new Set([VOICE_PRINTS.id]);
+    const w = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"], { absent: (ids) => ids.filter((id) => gone.has(id)) });
+    workers.push(w);
+    const events: WorkerEvent[] = [];
+    w.onEvent((e) => events.push(e));
+    const phrase = new Int16Array(40_000).fill(3000, 0, 20_000).fill(-3000, 20_000);
+
+    await w.ensureLoaded(CFG);
+    expect(await w.voices(phrase)).toEqual([]);
+    expect((await w.stt(phrase, "")).text).toBe("fake transcript 40000 samples");
+
+    gone.clear();
+    await w.ensureLoaded(CFG);
+    expect(await w.voices(phrase)).toEqual([Float32Array.of(1, 0), Float32Array.of(0, 1), Float32Array.of(0, 1)]);
+    expect(await w.voices(phrase.subarray(0, 15_999))).toEqual([]);
+    expect(JSON.stringify(events)).not.toContain(VOICE_PRINTS.id);
+    expect(events.filter((e) => e.ev === "warning")).toEqual([]);
+  });
+
+  test("prints that do not come in time, or a worker that is gone, are no prints and no error", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const w = spawn(["python3", "-c", "import sys\nfor line in sys.stdin: pass"]);
+    jest.useFakeTimers();
+    try {
+      const late = w.voices(new Int16Array(16_000));
+      jest.advanceTimersByTime(WORKER_TIMEOUTS_MS.voices);
+      expect(await late).toEqual([]);
+      expect(error.mock.calls.flat().join()).toContain("worker_timeout");
+    } finally {
+      jest.useRealTimers();
+      error.mockRestore();
+    }
+    await w.dispose();
+    expect(await w.voices(new Int16Array(16_000))).toEqual([]);
+  });
+
   test("talks to the real worker in --fake mode: load once, vad, turn, stt, streamed tts", async () => {
     const w = spawn(["python3", FAKE_WORKER, "--fake"]);
     const events: WorkerEvent[] = [];
@@ -140,6 +209,106 @@ describe("ProcessVoiceWorker", () => {
     const s = w.tts("Hello there.", "en", (pcm) => (samples += pcm.length));
     await s.done;
     expect(samples).toBeGreaterThan(0);
+  });
+
+  test("only the voice of the expected language is loaded ahead; another one loads once, when it has to speak", async () => {
+    const w = spawn(["python3", FAKE_WORKER, "--fake"]);
+    const loaded: string[] = [];
+    w.onEvent((e) => e.ev === "loaded" && loaded.push(e.model));
+    const cfg: LoadConfig = { ...CFG, speakFirst: ["uk"] };
+    await w.ensureLoaded(cfg);
+    expect(loaded).toEqual(["silero-vad", "smart-turn-v3", CFG.stt, "holos-uk"]);
+
+    let samples = 0;
+    await w.tts("Hello there.", "en", (pcm) => (samples += pcm.length)).done;
+    expect(samples).toBeGreaterThan(0);
+    w.warm("en");
+    await w.tts("Again.", "en", () => undefined).done;
+    expect(loaded.slice(4)).toEqual(["kokoro-en"]);
+
+    await w.tts("Guten Tag.", "de", () => undefined, undefined, "ru").done;
+    expect(loaded.slice(5)).toEqual(["qwen3-tts-ru"]);
+  });
+
+  test("a voice changed while the one before it still loads is the one that speaks, with its speaker", async () => {
+    const script = [
+      "import json, sys",
+      "now = {}",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m['op'] == 'load':",
+      "        now.update({l: v + ' ' + m['speakers'].get(v, '') for l, v in m['tts'].items()})",
+      "    else:",
+      "        print(json.dumps({'ev': 'loading', 'model': now[m['lang']]}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True, 'done': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const spoke: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && spoke.push(e.model));
+    const say = (): Promise<void> => w.tts("Hello.", "en", () => undefined).done;
+    await w.ensureLoaded({ ...CFG, speakFirst: ["uk"] });
+    w.warm("en");
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "pokka" }, speakFirst: ["uk"] });
+    await say();
+    w.warm("en");
+    await w.ensureLoaded({ ...CFG, tts: { ...CFG.tts, en: "pokka" }, speakers: { pokka: "pl" }, speakFirst: ["uk"] });
+    await say();
+    expect(spoke).toEqual(["pokka ", "pokka pl"]);
+  });
+
+  test("after a change of voices a language speaks with its new one, also when it shared the old one, and the talk's voice that cannot speak it is replaced", async () => {
+    const script = [
+      "import json, sys",
+      "now = {}",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    if m['op'] == 'load':",
+      "        now = {l: v + ' ' + m['speakers'].get(v, '') for l, v in m['tts'].items()}",
+      "    else:",
+      "        print(json.dumps({'ev': 'loading', 'model': m['lang'] + ' ' + str(now.get(m['lang']))}), flush=True)",
+      "    print(json.dumps({'id': m['id'], 'ok': True, 'done': True}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const spoke: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && spoke.push(e.model));
+    const base: LoadConfig = { ...CFG, tts: { uk: "pokka", en: "pokka", pl: "macos-say" }, speakers: {}, speakFirst: ["uk"] };
+    await w.ensureLoaded(base);
+    await w.ensureLoaded({ ...base, tts: { ...base.tts, uk: "holos-uk" }, speakers: { pokka: "pl" } });
+    await w.tts("Hello.", "en", () => undefined).done;
+    await w.ensureLoaded({ ...base, tts: { ...base.tts, en: "kokoro-en" } });
+    await w.tts("Hello.", "en", () => undefined).done;
+    await w.tts("Dzień dobry.", "pl", () => undefined, undefined, "en").done;
+    expect(spoke).toEqual(["en pokka pl", "en kokoro-en ", "pl macos-say "]);
+  });
+
+  test("speech cancelled while its voice still loads ends at once and never sounds; a voice that falls back on the way is asked again later", async () => {
+    const script = [
+      "import json, sys",
+      "for line in sys.stdin:",
+      "    m = json.loads(line)",
+      "    print(json.dumps({'ev': 'loading', 'model': m['op'] + ' ' + ' '.join(m.get('tts', {}))}), flush=True)",
+      "    if m['op'] == 'load':",
+      "        print(json.dumps({'id': m['id'], 'ok': True, **({'degraded': True} if 'en' in m['tts'] else {})}), flush=True)",
+      "    else:",
+      "        print(json.dumps({'id': m['id'], 'done': True}), flush=True)",
+    ].join("\n");
+    let t = 0;
+    const w = new ProcessVoiceWorker(["python3", "-c", script], { degradedRetryMs: 1000, now: () => t });
+    workers.push(w);
+    const asked: string[] = [];
+    w.onEvent((e) => e.ev === "loading" && asked.push(e.model));
+    const cfg: LoadConfig = { ...CFG, speakFirst: ["uk"] };
+    await w.ensureLoaded(cfg);
+    const s = w.tts("Hello.", "en", () => undefined);
+    s.cancel();
+    await s.done;
+    await w.tts("Hello.", "en", () => undefined).done;
+    expect(asked).toEqual(["load uk", "load uk en", "tts "]);
+    await w.ensureLoaded(cfg);
+    expect(asked).toHaveLength(3);
+    t = 1000;
+    await w.ensureLoaded(cfg);
+    expect(asked.at(-1)).toBe("load uk en");
   });
 
   test("another voice of the same model is a new load that names it; the same one is not", async () => {

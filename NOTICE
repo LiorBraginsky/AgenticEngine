@@ -1,4 +1,4 @@
-AgenticEngine
+Engine
 Copyright 2026 Lior Braginsky
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
@@ -35,3 +35,10 @@ recordings:
 - Kyutai voice donations and Voice-Zero (CC0 1.0)
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Voice prints
+------------
+Engine can download the CAM++ speaker model of WeSpeaker
+(https://huggingface.co/Wespeaker/wespeaker-voxceleb-campplus, Apache License 2.0), trained on
+VoxCeleb (CC BY 4.0), VGG, University of Oxford. It runs with ONNX Runtime, Microsoft (MIT License),
+and kaldi-native-fbank (Apache License 2.0).

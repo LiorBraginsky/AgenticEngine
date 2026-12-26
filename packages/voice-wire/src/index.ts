@@ -40,17 +40,33 @@ export const Speak = z.object({
   turn_id: z.string().min(1).check(maxUnits(100)),
   text: z.string().check(maxUnits(20_000)),
 });
+export const ASKED_TURN = "ask-";
 export const TurnLink = z.object({
   type: z.literal("turn_link"),
   turn_id: z.string().min(1).check(maxUnits(100)),
   client_session_id: z.string().min(1).check(maxUnits(100)),
 });
+export const AnswerSkipped = z.object({ type: z.literal("answer_skipped"), turn_id: z.string().min(1).check(maxUnits(100)) });
 export const PlaybackStopped = z.object({ type: z.literal("playback_stopped") });
+
+const Count = z.number().int().min(0).max(86_400_000);
+export const PlaybackReport = z.object({
+  type: z.literal("playback_report"),
+  played_ms: Count,
+  gaps: Count,
+  gap_ms: Count,
+  stalls: Count,
+  stall_ms: Count,
+  page_late_ms: Count,
+  sample_rate: Count,
+  mic: z.boolean(),
+});
+export type PlaybackReport = z.infer<typeof PlaybackReport>;
 
 export const VoiceTarget = z.object({ type: z.literal("voice_target"), target: z.enum(["engine", "claude_code"]) });
 export type VoiceTargetName = z.infer<typeof VoiceTarget>["target"];
 
-export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, VoiceTarget]);
+export const ClientMessage = z.discriminatedUnion("type", [VoiceStart, VoiceStop, Mute, Speak, TurnLink, PlaybackStopped, PlaybackReport, VoiceTarget, AnswerSkipped]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const VoiceStateMsg = z.object({
@@ -65,13 +81,18 @@ export const UserTurn = z.object({
   lang: SpokenLang,
 });
 export const TurnRetracted = z.object({ type: z.literal("turn_retracted"), turn_id: z.string() });
+export const TurnSkipped = z.object({
+  type: z.literal("turn_skipped"),
+  turn_id: z.string().min(1).check(maxUnits(100)),
+  text: z.string().min(1).check(maxUnits(4_000)),
+});
 export const BargeIn = z.object({ type: z.literal("barge_in") });
 export const SpeakStarted = z.object({ type: z.literal("speak_started"), turn_id: z.string(), lang: SpokenLang });
 export const SpeakDone = z.object({ type: z.literal("speak_done"), turn_id: z.string() });
 export const VoiceErrorCode = z.enum(["worker_unavailable", "worker_crashed", "model_load_failed", "stt_failed", "tts_failed"]).or(z.string());
 export const VoiceError = z.object({ type: z.literal("voice_error"), code: VoiceErrorCode, message: z.string() });
 
-export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)) });
+export const UserPartial = z.object({ type: z.literal("user_partial"), text: z.string().check(maxUnits(4_000)), draft_chars: z.number().int().min(1).max(4_000).optional() });
 export const SpeakText = z.object({
   type: z.literal("speak_text"),
   turn_id: z.string(),
@@ -101,6 +122,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   VoiceStateMsg,
   UserTurn,
   TurnRetracted,
+  TurnSkipped,
   BargeIn,
   SpeakStarted,
   SpeakDone,

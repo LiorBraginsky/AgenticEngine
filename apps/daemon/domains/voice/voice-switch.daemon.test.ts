@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
+import type { HfSource } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { VoiceModelLibrary } from "../settings/index.js";
 import { liveVoiceHubs, type VoiceHub } from "./hub.js";
@@ -23,12 +24,15 @@ const arrived = new Promise<void>((r) => {
   arrive = r;
 });
 
-function putOnDisk(repo: string): void {
+function putOnDisk({ repo, include = [], required = include }: HfSource): void {
   const at = join(dataDir, "hub", `models--${repo.replace("/", "--")}`);
   const sha = "0123456789abcdef0123456789abcdef01234567";
-  for (const sub of ["refs", `snapshots/${sha}/mlx`]) mkdirSync(join(at, sub), { recursive: true });
+  mkdirSync(join(at, "refs"), { recursive: true });
   writeFileSync(join(at, "refs", "main"), sha);
-  for (const f of ["model.safetensors", "mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz"]) writeFileSync(join(at, "snapshots", sha, f), "x");
+  for (const f of ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz", ...required.map((r) => r.replaceAll("*", "safetensors"))]) {
+    mkdirSync(dirname(join(at, "snapshots", sha, f)), { recursive: true });
+    writeFileSync(join(at, "snapshots", sha, f), "x");
+  }
 }
 
 beforeAll(async () => {
@@ -53,7 +57,7 @@ beforeAll(async () => {
         await new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })).finally(() => ended.push(source.repo));
       }
       await arrived;
-      putOnDisk(source.repo);
+      putOnDisk(source);
     } },
   });
   daemon = startDaemon(0, undefined, undefined, null, {
@@ -186,7 +190,7 @@ describe("/voice follows Settings → Voice", () => {
     await early.closed;
     arrive();
     await waitFor("the other missing models to be asked for", () => asked.length === 4);
-    expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "mlx-community/Kokoro-82M-bf16", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
+    expect(asked).toEqual(["mlx-community/whisper-large-v3-turbo", "bgub/pokka", "mlx-community/silero-vad", "mlx-community/smart-turn-v3"]);
     expect(await upgrade({ token, origin: ORIGIN })).toBe(101);
 
     const v = await openVoice();
@@ -195,17 +199,17 @@ describe("/voice follows Settings → Voice", () => {
     const pid = hub.stats().workerPid;
     expect(pid).toBeDefined();
 
-    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
     await waitFor("a voice chosen during the talk to load once it is here", () => hub.voiceHealth().loaded.includes("holos-uk"));
     expect(asked).toHaveLength(5);
 
-    await setVoice(true, { tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "zonos3-mini", uk: "holos-uk" } } });
     await waitFor("the next voice to start downloading", () => asked.length === 6);
     library.stop("zonos3-mini");
     await library.settled();
     await new Promise<void>((r) => setImmediate(r));
     expect(hub.voiceHealth().fallbacks).toEqual([]);
-    await setVoice(true, { tts: { languages: { en: "kokoro-en", uk: "holos-uk" } } });
+    await setVoice(true, { mode: "manual", tts: { languages: { en: "pokka", uk: "holos-uk" } } });
 
     await setVoice(false);
     const { code } = await v.closed;

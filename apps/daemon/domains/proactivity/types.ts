@@ -39,6 +39,12 @@ export interface Delivery {
   reason: string;
 }
 
+export interface CardWatch {
+  seen(): void;
+  gone(): void;
+  wanted(): boolean;
+}
+
 export interface ProactivityPort {
-  offer(offer: ProactiveOffer): Promise<Delivery>;
+  offer(offer: ProactiveOffer, watch?: CardWatch): Promise<Delivery>;
 }

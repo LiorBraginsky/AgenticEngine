@@ -38,6 +38,11 @@ async function cardOf(e: Engine, action: ProactiveAction): Promise<Page> {
   return widget;
 }
 
+async function choose(page: Page, list: string, option: string): Promise<void> {
+  await page.getByRole("combobox", { name: list }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
 test("the card about a reached limit opens the Limits page, where the limit is changed and saved", async () => {
   const e = (engine = await startFull({ proactivity: { speakFirst: "once" } }));
   const s = await e.open("settings", "settings.html");
@@ -50,9 +55,9 @@ test("the card about a reached limit opens the Limits page, where the limit is c
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "limits" } })`);
   await s.locator('#settings-main[data-tab="limits"]').waitFor();
   await s.getByText("About $2.68", { exact: true }).waitFor();
-  await s.getByLabel("Limit for the month").selectOption("20");
-  await s.getByLabel("Limit for tasks").selectOption("10");
-  await s.getByLabel("Turn the microphone off after silence").selectOption("5");
+  await choose(s, "Limit for the month", "$20");
+  await choose(s, "Limit for tasks", "$10");
+  await choose(s, "Turn the microphone off after silence", "5 minutes");
   await s.getByText("About $2.68 of $20").waitFor();
   await waitFor("the choices on disk", () => {
     const { limits, voice } = saved(e);

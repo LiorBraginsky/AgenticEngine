@@ -177,35 +177,6 @@ export function segments<T extends string>(label: string, options: readonly Segm
   };
 }
 
-export interface PopupOption {
-  value: string;
-  label: string;
-  disabled?: boolean;
-}
-
-export interface PopupOptions {
-  options: readonly PopupOption[];
-  value: string;
-  onChange?: (value: string) => void;
-  disabled?: boolean;
-  label?: string;
-}
-
-export function popup(opts: PopupOptions): HTMLSelectElement {
-  const s = el("select", "ds-popup");
-  for (const o of opts.options) {
-    const opt = el("option", undefined, [o.label]);
-    opt.value = o.value;
-    opt.disabled = o.disabled ?? false;
-    s.appendChild(opt);
-  }
-  s.value = opts.value;
-  s.disabled = opts.disabled ?? false;
-  if (opts.label !== undefined) s.setAttribute("aria-label", opts.label);
-  s.addEventListener("change", () => opts.onChange?.(s.value));
-  return s;
-}
-
 export interface FieldOptions {
   value: string;
   placeholder?: string;

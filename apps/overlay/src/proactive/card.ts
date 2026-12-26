@@ -1,11 +1,11 @@
 import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
-import type { CardEvent, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
+import type { CardEvent, CardAction, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
 import { background } from "../lifecycle/background.js";
 
 export interface CardHandlers {
   event(ev: CardEvent): Promise<CardEventResult>;
-  action(a: ProactiveAction): Promise<boolean>;
+  action(a: CardAction): Promise<boolean>;
   close(): void;
   onLayoutChange?(): void;
 }
@@ -51,7 +51,7 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
   };
 
   const actions = el("div", "proactive-actions");
-  if (item.canSay && item.state !== "spoken") {
+  if (item.canSay && item.state !== "spoken" && item.trigger.kind !== "task") {
     const sayBtn = button("Say it", {
       onClick: () => {
         sayBtn.disabled = true;
@@ -113,7 +113,8 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
       h.onLayoutChange?.();
     }),
   );
-  if (item.canSay) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
-  if (item.canSay && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
+  const mayBeSaid = item.canSay || item.trigger.kind === "task";
+  if (mayBeSaid) links.append(link("Don't speak today", "mute_today", closeOr("mute_today", "Couldn't mute. Try Settings → Tasks.")));
+  if (mayBeSaid && item.trigger.kind !== "reminder") links.append(link(never, "never", closeOr("never", "Couldn't save that. Try Settings → Tasks.")));
   return { say, note, links, why, actions };
 }

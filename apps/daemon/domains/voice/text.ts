@@ -46,8 +46,10 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
   zh: /[\p{Script=Han}]/u,
 };
 
-const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
+export const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
+
+export const hasLetters = (text: string): boolean => letters(text).length > 0;
 
 export function readableBy(text: string, lang: SpokenLang): boolean {
   return letters(text).some((c) => ALPHABET[lang].test(c));
@@ -85,7 +87,7 @@ export function identifyLang(text: string, prefer: readonly (SpokenLang | undefi
   const kept = prefer.filter((l): l is SpokenLang => l !== undefined);
   const whole = LANGS.filter((l) => own.length > 0 && own.every((c) => ALPHABET[l].test(c)));
   const base = whole.length > 0 ? whole : LANGS.filter((l) => own.some((c) => ALPHABET[l].test(c)));
-  const pool = LANGS.filter((l) => base.includes(l) || (kept.includes(l) && borrows(own, l)));
+  const pool = LANGS.filter((l) => base.includes(l) || (own.length > 0 && kept.includes(l) && borrows(own, l)));
   const fits = kept.filter((l) => pool.includes(l));
   const ranked = rank(part, pool);
   const scoreOf = (l: SpokenLang): number => ranked.find((r) => r.l === l)?.score ?? 0;

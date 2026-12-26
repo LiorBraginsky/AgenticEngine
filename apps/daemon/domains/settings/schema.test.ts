@@ -1,4 +1,4 @@
-import { resolveTts } from "./catalog.js";
+import { voicePlan } from "./catalog.js";
 import { test, expect } from "bun:test";
 import { defaultSettings, EngineSettingsSchema, listAllowedModel, parseSettings, parseSettingsFile } from "./schema.js";
 
@@ -6,7 +6,7 @@ test("defaults follow ADR-0022 and ADR-0020: speak first off, English the only d
   const s = defaultSettings();
   expect(s.proactivity).toEqual({ prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] });
   expect(s.voice.stt).toBe("whisper-large-v3-turbo");
-  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "kokoro-en" } });
+  expect(s.voice.tts).toEqual({ default: "macos-say", languages: { en: "pokka" } });
   expect(s.voice.replyLanguage).toBe("auto");
   expect(s.voice.enabled).toBe(false);
   expect(s.models).toEqual({ brain: null, fast: null, memory: null });
@@ -25,7 +25,7 @@ test("a partial (older) file gets defaults for every missing section", () => {
   if (r.ok) {
     expect(r.value.voice.replyLanguage).toBe("uk");
     expect(r.value.voice.stt).toBe("whisper-large-v3-turbo");
-    expect(r.value.voice.tts.languages).toEqual({ en: "kokoro-en" });
+    expect(r.value.voice.tts.languages).toEqual({ en: "pokka" });
     expect(r.value.presence.mode).toBe("orb");
   }
 });
@@ -284,11 +284,11 @@ test("my models: an entry whose server is gone does not make the file unreadable
   expect(parseSettings({ endpoints: {}, myModels: [{ ref: "openai-compat:x@gone", name: "x" }] }).ok).toBe(true);
 });
 
-test("voice.tts: any offered language round-trips with a voice that speaks it; an old one-voice default still loads and the rest get the Mac's voice", () => {
+test("voice.tts: any offered language round-trips with a voice that speaks it; an old one-voice default still loads and the languages not added get the Mac's voice", () => {
   const ok = parseSettings({ voice: { tts: { default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } } } });
   if (!ok.ok) throw new Error("refused");
   expect(ok.value.voice.tts).toEqual({ default: "zonos3-mini", languages: { de: "qwen3-tts-ru", pl: "macos-say" } });
-  expect(resolveTts(ok.value.voice.tts)).toMatchObject({ de: "qwen3-tts-ru", pl: "macos-say", uk: "zonos3-mini", fr: "macos-say" });
+  expect(voicePlan(ok.value.voice).tts).toMatchObject({ de: "qwen3-tts-ru", pl: "macos-say", en: "zonos3-mini", uk: "macos-say", fr: "macos-say" });
   expect(parseSettings({ voice: { tts: { languages: { pl: "qwen3-tts-ru" } } } }).ok).toBe(false);
   expect(parseSettings({ voice: { tts: { languages: { xx: "macos-say" } } } }).ok).toBe(false);
 });

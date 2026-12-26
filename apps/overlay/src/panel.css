@@ -105,7 +105,7 @@ body {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-pill);
   background: var(--ds-sel);
   color: var(--ds-text-2);
   cursor: pointer;
@@ -121,18 +121,26 @@ body {
   height: 40px;
   overflow: hidden;
   flex: none;
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
 }
 #voice-pill[data-style="compact"] .vp-text { height: 20px; -webkit-mask-image: none; mask-image: none; }
+#voice-pill .vp-text:has(> .ds-dim:not([hidden])) { padding-bottom: 2px; margin-bottom: -2px; }
+#voice-pill[data-style="compact"] .vp-text:has(> .ds-dim:not([hidden])) { padding-top: 2px; margin-top: -2px; }
+#voice-pill .vp-text > * { flex: none; }
+#voice-pill .vp-text > .ds-dim { height: 20px; }
 #voice-pill .vp-line,
 #voice-pill .vp-status { display: block; flex: none; overflow-wrap: anywhere; transition: color var(--ds-med) var(--ds-ease); }
 #voice-pill .vp-line[data-age="0"] { color: var(--ds-text); }
 #voice-pill .vp-line:not([data-age="0"]) { color: var(--ds-text-3); }
 #voice-pill .vp-line[data-kind="activity"][data-age="0"] { color: var(--ds-text-2); }
 #voice-pill .vp-status { color: var(--ds-text-2); }
+.lw { transition: opacity var(--ds-med) var(--ds-ease); }
+.lw-draft { opacity: 0.55; }
+.lw-new { animation: lw-in 320ms ease-out backwards; }
+@keyframes lw-in { from { opacity: 0; } }
 #voice-pill .vp-status[hidden] { display: none; }
 #voice-pill[data-state="error"] .vp-status { color: var(--ds-bad); }
 
@@ -140,6 +148,8 @@ body {
   #voice-pill .vp-dots > span { animation: none; opacity: 0.6; }
   #voice-pill .vp-wave > span,
   #voice-pill .vp-line { transition: none; }
+  .lw { transition: none; }
+  .lw-new { animation: none; }
 }
 
 :root[data-layout="companion"] #palette-host { display: none; }
@@ -176,10 +186,10 @@ body {
   border-radius: var(--ds-radius-window);
   background: var(--ds-glass);
   border: 0.5px solid var(--ds-glass-line);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--ds-blur-light);
+  backdrop-filter: var(--ds-blur-light);
   color: var(--ds-text);
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   text-align: center;
 }

@@ -1,9 +1,9 @@
 .ml-logo { flex: none; display: flex; width: 18px; color: var(--ds-text); }
-.ml-row[role="checkbox"] .ml-mark { border-radius: 4px; }
+.ml-row[role="checkbox"] .ml-mark { border-radius: var(--ds-radius-mark); }
 .ml-list button.ml-row[role="checkbox"][aria-checked="true"] { background: none; }
 .ml-list button.ml-row[role="checkbox"]:hover { background: var(--ds-sel); }
 .ml-row[role="checkbox"][aria-checked="true"] .ml-mark {
-  border: 0; background: var(--ds-accent); color: var(--ds-accent-fg); font: 600 11px/14px var(--ds-font); text-align: center;
+  border: 0; background: var(--ds-accent); color: var(--ds-accent-fg); font: 600 var(--ds-text-tiny)/14px var(--ds-font); text-align: center;
 }
 .ml-row[role="checkbox"][aria-checked="true"] .ml-mark::before { content: "✓"; }
 .ml-row[role="checkbox"][aria-disabled="true"] .ml-mark { opacity: 0.5; }

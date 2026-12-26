@@ -1,0 +1,2 @@
+export const REMOTE_BUDGET_CHARS = 400_000;
+export const LOCAL_BUDGET_CHARS = 24_000;

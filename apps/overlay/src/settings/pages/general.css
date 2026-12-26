@@ -11,11 +11,11 @@
 .hotkey-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .hotkey-name { margin-top: 10px; font-weight: 600; }
 .hotkey-cell > .row { flex-wrap: wrap; justify-content: center; column-gap: 4px; }
-.hotkey-cell .hint.error { color: var(--error); }
+.hotkey-cell .hint.error { color: var(--ds-bad); }
 .hotkey-cell .hint.error:empty { display: none; }
-main button.hotkey { height: auto; min-height: 54px; max-width: 100%; padding: 4px; border-radius: 12px; background: transparent; color: var(--ds-text); white-space: normal; line-height: 1.3; }
+main button.hotkey { height: auto; min-height: 54px; max-width: 100%; padding: 4px; border-radius: var(--ds-radius-window); background: transparent; color: var(--ds-text); white-space: normal; line-height: 1.3; }
 main button.hotkey .ds-keys { flex-wrap: wrap; justify-content: center; gap: 5px; }
-main button.hotkey .ds-key { min-width: 46px; height: 46px; padding: 0 14px; border-radius: 10px; font-size: 20px; color: var(--ds-text); }
+main button.hotkey .ds-key { min-width: 46px; height: 46px; padding: 0 14px; border-radius: var(--ds-radius-group); font-size: var(--ds-text-large); color: var(--ds-text); }
 main button.hotkey.recording { padding: 4px 14px; outline: 2px solid var(--ds-accent); outline-offset: 1px; }
 .reset-ask { padding: 14px 0; border-top: 1px solid var(--ds-line); }
 .reset-ask > * + * { margin: var(--ds-space-2) 0 0; }

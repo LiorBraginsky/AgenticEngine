@@ -1,5 +1,5 @@
 import type { SilenceMinutes } from "./limits.js";
-import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, type VoiceLanguage } from "./voice-catalog.js";
+import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, onceRecommendedVoice, recommendedVoice, type VoiceLanguage, type VoiceModel } from "./voice-catalog.js";
 
 export const VOICE_MODES = ["easy", "manual", "cloud"] as const;
 export type VoiceMode = (typeof VOICE_MODES)[number];
@@ -49,12 +49,41 @@ export function addedLanguages(voice: Pick<VoiceChoices, "tts">): VoiceLanguage[
   return VOICE_LANGUAGES.filter((l) => l === DEFAULT_VOICE_LANGUAGE || voice.tts.languages[l] !== undefined);
 }
 
-export function voiceMode(voice: VoiceChoices): VoiceMode {
-  if (voice.mode !== undefined) return voice.mode;
-  const recommended = addedLanguages(voice).every((l) => (voice.tts.languages[l] ?? voice.tts.default) === recommendedVoice(l));
-  return voice.stt === DEFAULT_STT && recommended ? "easy" : "manual";
+export const listensWith = (voice: Pick<VoiceChoices, "stt" | "listen">, lang: VoiceLanguage): string => voice.listen?.[lang] ?? voice.stt;
+
+export const modelKnows = (id: string, lang: VoiceLanguage): boolean => VOICE_MODELS.find((m) => m.id === id)?.languages.includes(lang) ?? false;
+
+export function hearsFirst(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">): string {
+  const languages = addedLanguages(voice);
+  const chosen = new Set(languages.map((l) => listensWith(voice, l)));
+  const knows = (id: string): number => languages.filter((l) => modelKnows(id, l)).length;
+  const ranked = [voice.stt, listensWith(voice, DEFAULT_VOICE_LANGUAGE), ...chosen].filter((id) => chosen.has(id)).map((id) => ({ id, known: knows(id) }));
+  return ranked.reduce((best, next) => (next.known > best.known ? next : best)).id;
 }
 
-export function speakerOf(voice: Pick<VoiceModeSettings, "speakers">, modelId: string): string | undefined {
-  return voice.speakers?.[modelId] ?? VOICE_MODELS.find((m) => m.id === modelId)?.defaultVoice;
+export function hearsAtLast(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">, lang: VoiceLanguage): string {
+  const own = listensWith(voice, lang);
+  return modelKnows(own, lang) ? own : hearsFirst(voice);
+}
+
+export function voiceMode(voice: VoiceChoices): VoiceMode {
+  if (voice.mode !== undefined) return voice.mode;
+  const all = (pick: (l: VoiceLanguage) => string): boolean => addedLanguages(voice).every((l) => (voice.tts.languages[l] ?? voice.tts.default) === pick(l));
+  return voice.stt === DEFAULT_STT && (all(recommendedVoice) || all(onceRecommendedVoice)) ? "easy" : "manual";
+}
+
+export function speakerIn(model: Pick<VoiceModel, "id" | "languages" | "voices" | "defaultVoice">, voice: Pick<VoiceChoices, "speakers" | "tts">): string | undefined {
+  const chosen = voice.speakers?.[model.id];
+  if (chosen !== undefined) return chosen;
+  const spoken = addedLanguages(voice).filter((l) => model.languages.includes(l));
+  const usual = model.voices?.find((v) => v.id === model.defaultVoice);
+  if (usual !== undefined && spoken.includes(usual.lang)) return usual.id;
+  const added = spoken.filter((l) => l !== DEFAULT_VOICE_LANGUAGE);
+  const own = (added.length > 0 ? added : [DEFAULT_VOICE_LANGUAGE]).flatMap((l) => model.voices?.find((v) => v.lang === l) ?? []);
+  return own[0]?.id ?? model.defaultVoice;
+}
+
+export function speakerOf(voice: Pick<VoiceChoices, "speakers" | "tts">, modelId: string): string | undefined {
+  const model = VOICE_MODELS.find((m) => m.id === modelId);
+  return model === undefined ? voice.speakers?.[modelId] : speakerIn(model, voice);
 }

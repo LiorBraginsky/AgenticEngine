@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { UsageRow } from "@agentic/contracts";
 import { sampleView } from "./fixtures.test-util.js";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { monthText, mountLimitsPanel } from "./limits-panel.js";
 import type { EngineSettings } from "./types.js";
 
@@ -29,12 +30,8 @@ function page(answer: () => Response) {
   const panel = mountLimitsPanel(host, { now: () => NOW, api: { baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000, fetchFn }, edit: (change) => { change(draft); panel.show(draft); } });
   panel.show(draft);
   const text = (at: string): string[] => [...host!.querySelectorAll(at)].map((n) => n.textContent ?? "");
-  const pick = (name: string, value: string): void => {
-    const s = host!.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
-    s.value = value;
-    s.dispatchEvent(new window.Event("change") as unknown as Event);
-  };
-  const valueOf = (name: string): string | undefined => host!.querySelector<HTMLSelectElement>(`select[name="${name}"]`)?.value;
+  const pick = (name: string, label: string): void => listOn(host!, name).pick(label);
+  const valueOf = (name: string): string | null | undefined => listOn(host!, name).trigger.querySelector(".dd-value")?.textContent;
   return { panel, draft, asked, text, pick, valueOf };
 }
 
@@ -56,28 +53,28 @@ test("when Engine cannot count, the page says so instead of showing zero", async
 
 test("the microphone goes off after two minutes until the person picks another time", () => {
   const p = page(() => Response.json({ since: 1, rows: [] }));
-  expect([p.valueOf("microphone-silence"), ...p.text('[name="microphone-silence"] option')]).toStrictEqual(["2", "1 minute", "2 minutes", "5 minutes", "10 minutes", "Never"]);
-  p.pick("microphone-silence", "never");
+  expect([p.valueOf("microphone-silence"), ...listOn(host!, "microphone-silence").labels()]).toStrictEqual(["2 minutes", "1 minute", "2 minutes", "5 minutes", "10 minutes", "Never"]);
+  p.pick("microphone-silence", "Never");
   expect(p.draft.voice.silenceMinutes).toBe("never");
-  p.pick("microphone-silence", "5");
-  expect([p.draft.voice.silenceMinutes, p.valueOf("microphone-silence")]).toStrictEqual([5, "5"]);
+  p.pick("microphone-silence", "5 minutes");
+  expect([p.draft.voice.silenceMinutes, p.valueOf("microphone-silence")]).toStrictEqual([5, "5 minutes"]);
 });
 
 test("a limit for the month and one for each kind: the page shows how much of each is used, and No limit takes it off", async () => {
   const p = page(() => Response.json({ since: 1, rows: SPENT }));
   await p.panel.refresh();
   const bars = (): (string | undefined)[] => [...host!.querySelectorAll<HTMLElement>(".lm-bar")].map((b) => (b.hidden ? "hidden" : `${b.querySelector<HTMLElement>(".lm-fill")!.style.width}${b.dataset["full"] === "true" ? " full" : ""}`));
-  expect([p.valueOf("limit-total"), p.valueOf("limit-task"), ...bars()]).toStrictEqual(["", "", "hidden", "0%", "0%", "0%"]);
-  p.pick("limit-total", "20");
-  p.pick("limit-task", "10");
-  p.pick("limit-conversation", "2");
-  p.pick("limit-conversation", "");
+  expect([p.valueOf("limit-total"), p.valueOf("limit-task"), ...bars()]).toStrictEqual(["No limit", "No limit", "hidden", "0%", "0%", "0%"]);
+  p.pick("limit-total", "$20");
+  p.pick("limit-task", "$10");
+  p.pick("limit-conversation", "$2");
+  p.pick("limit-conversation", "No limit");
   expect(JSON.parse(JSON.stringify(p.draft.limits))).toStrictEqual({ usd: { total: 20, task: 10 } });
   expect([...p.text(".lm-total"), ...p.text(".lm-spent")]).toStrictEqual(["About $2.68 of $20", "About $1.84 of $10", "About $0.79, no limit of its own", "About $0.05, no limit of its own"]);
   expect(bars().map((b) => (b?.endsWith("%") ? `${Number.parseFloat(b).toFixed(1)}%` : b))).toStrictEqual(["13.4%", "18.4%", "0.0%", "0.0%"]);
   p.draft.limits = { usd: { task: 1.5 } };
   p.panel.show(p.draft);
-  expect([p.valueOf("limit-task"), ...p.text(".lm-spent").slice(0, 1), bars()[1]]).toStrictEqual(["1.5", "About $1.84 of $1.50", "100% full"]);
+  expect([p.valueOf("limit-task"), ...p.text(".lm-spent").slice(0, 1), bars()[1]]).toStrictEqual(["$1.50", "About $1.84 of $1.50", "100% full"]);
 });
 
 test("work that waits is said beside its limit; the person lets it go on this month, or picks what happens", async () => {

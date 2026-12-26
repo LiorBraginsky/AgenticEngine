@@ -1,4 +1,6 @@
-import { applyTheme, button, dsRoot, group, keycaps, popup, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { applyTheme, button, dsRoot, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { dimLine } from "./dim-line/dim-line.js";
+import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: "gear" },
@@ -10,6 +12,38 @@ const SECTIONS = [
   { id: "advanced", label: "Advanced", icon: "sliders" },
   { id: "about", label: "About", icon: "info" },
 ] as const;
+
+const LANGUAGE_CODES = ["ar", "bg", "cs", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "hu", "it", "ja", "ko", "nl", "pl", "pt", "ro", "sv", "th", "tr", "uk", "vi", "zh"];
+const nameIn = (lang: string, code: string): string => new Intl.DisplayNames([lang], { type: "language" }).of(code) ?? code;
+const LANGUAGES: readonly DropdownOption[] = LANGUAGE_CODES
+  .map((code) => ({ value: code, label: nameIn("en", code), ...(code === "en" ? {} : { aside: nameIn(code, code), lang: code }) }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
+function dropdownRow(sub: string, opts: Omit<DropdownOptions, "onChange">): HTMLElement {
+  return row({ label: opts.label, sub, control: dropdown({ ...opts, onChange: () => undefined }).el });
+}
+
+function dropdowns(): HTMLElement {
+  return group({ title: "Dropdowns" }, [
+    dropdownRow("Short list", { label: "Permission", value: "ask", groups: [{ options: [{ value: "default", label: "Default" }, { value: "auto", label: "Always allow" }, { value: "ask", label: "Ask first" }, { value: "off", label: "Off" }] }] }),
+    dropdownRow("Long list with search", { label: "Reply language", value: "en", groups: [{ options: [{ value: "auto", label: "Same as I speak" }] }, { options: LANGUAGES }] }),
+    dropdownRow("Second text, groups and an action", {
+      label: "Memory model",
+      value: "haiku",
+      groups: [
+        { options: [{ value: "same", label: "Same as talking", note: "Claude Sonnet 5.6" }] },
+        { name: "My models", options: [
+          { value: "haiku", label: "Claude Haiku 5.5", note: "Fast and cheap" },
+          { value: "local", label: "Local (Ollama)", note: "On this Mac, free", aside: "8.1 GB" },
+          { value: "off", label: "Claude Opus 5.6", note: "No key yet", disabled: true },
+        ] },
+      ],
+      action: { label: "Add or remove models…", onSelect: () => undefined },
+    }),
+    dropdownRow("Small, with icons", { label: "Input", size: "small", value: "voice", groups: [{ options: [{ value: "voice", label: "Voice", lead: "mic" }, { value: "typing", label: "Typing", lead: "keyboard" }] }] }),
+    dropdownRow("Disabled", { label: "Server", disabled: true, value: "none", groups: [{ options: [{ value: "none", label: "No servers" }] }] }),
+  ]);
+}
 
 function h(tag: string, className: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
   const e = document.createElement(tag);
@@ -43,7 +77,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
       row({ label: "Talk (voice only)", lead: "mic", control: keycaps(["⌥", "⇧", "Space"]) }),
     ]),
     group({ title: "Model", action: button("Add model", { kind: "plain", icon: "plus" }) }, [
-      row({ label: "Model", sub: "Used for every conversation", control: popup({ options: [{ value: "haiku", label: "Claude Haiku 5.5" }, { value: "local", label: "Local (Ollama)" }], value: "haiku" }) }),
+      row({ label: "Model", sub: "Used for every conversation", control: dropdown({ label: "Model", groups: [{ options: [{ value: "haiku", label: "Claude Haiku 5.5" }, { value: "local", label: "Local (Ollama)" }] }], value: "haiku", onChange: () => undefined }).el }),
       row({ label: "API key", control: textField({ value: "", type: "password", placeholder: "sk-ant-…" }) }),
       row({ label: "Status", control: status("Connected", "ok") }),
     ]),
@@ -59,6 +93,15 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
     h("div", "", { display: "flex", gap: "8px", flexWrap: "wrap" }),
   );
   glass.lastElementChild?.append(status("Listening", "ok"), status("Slow network", "warn"), status("Mic blocked", "bad"), status("Muted", "off"));
+  const passedOver = dimLine("Answer", () => undefined);
+  passedOver.set("I told you not to go there alone. They had been waiting for us since morning.");
+  glass.append(passedOver.el);
 
-  stage.append(win, glass);
+  const compact = dsRoot("window");
+  Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
+  compact.dataset["window"] = "windows";
+  compact.append(dropdowns());
+
+  stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
+  stage.lastElementChild?.append(compact, glass);
 }

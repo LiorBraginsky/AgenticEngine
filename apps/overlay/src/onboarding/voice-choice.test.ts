@@ -5,6 +5,8 @@ import { fetchChosen, parseVoiceChoice, withLanguages, type VoiceChoice } from "
 
 const EN = recommendedVoice("en");
 const UK = recommendedVoice("uk");
+const HAND = "kokoro-en";
+const byHand: VoiceChoices = { stt: DEFAULT_STT, mode: "manual", tts: { default: HAND, languages: { en: HAND } } };
 const base: VoiceChoices = { stt: DEFAULT_STT, tts: { default: EN, languages: { en: EN } } };
 
 async function fetched(voice: VoiceChoices, choice: VoiceChoice, current = (): boolean => true, answers: boolean[] = []): Promise<string[]> {
@@ -24,15 +26,23 @@ test("an added language gets its recommended voice, a stored voice is never repl
   expect(withLanguages(base, { add: [], remove: ["uk"] })).toEqual(base);
 });
 
+test("a changed language never switches the mode of a file that has none saved", () => {
+  const old: VoiceChoices = { stt: DEFAULT_STT, tts: { default: "macos-say", languages: { en: HAND } } };
+  expect(withLanguages(old, { add: ["uk"], remove: [] })).toEqual({ ...old, mode: "easy", tts: { default: "macos-say", languages: { en: HAND, uk: UK } } });
+  const picked: VoiceChoices = { ...old, tts: { default: "macos-say", languages: { en: HAND, uk: UK } } };
+  expect(withLanguages(picked, { add: [], remove: ["uk"] })).toEqual({ ...old, mode: "manual" });
+});
+
 test("parseVoiceChoice keeps known languages and refuses what is no choice", () => {
   expect(parseVoiceChoice({ add: ["xx", "uk", 7], remove: ["uk", "de"] })).toEqual({ add: ["uk"], remove: ["de"] });
   for (const bad of [null, "uk", {}, { add: ["uk"] }, { add: "uk", remove: [] }]) expect(parseVoiceChoice(bad)).toBeUndefined();
 });
 
 test("a removed language's voice is stopped before the needed parts are asked for", async () => {
-  const needed = [DEFAULT_STT, EN, ...VOICE_HELPER_IDS].map((id) => `get ${id}`);
-  expect(await fetched(base, { add: [], remove: ["uk"] })).toEqual([`stop ${UK}`, ...needed]);
-  expect(await fetched(base, { add: [], remove: [] })).toEqual(needed);
+  const needed = [DEFAULT_STT, HAND, ...VOICE_HELPER_IDS].map((id) => `get ${id}`);
+  expect(await fetched(byHand, { add: [], remove: ["uk"] })).toEqual([`stop ${UK}`, ...needed]);
+  expect(await fetched(byHand, { add: [], remove: [] })).toEqual(needed);
+  expect(await fetched(base, { add: [], remove: ["uk"] })).not.toContain(`stop ${UK}`);
 });
 
 test("a voice another language still speaks with is not stopped", async () => {
@@ -44,7 +54,7 @@ test("a voice another language still speaks with is not stopped", async () => {
 });
 
 test("a stop that got no answer is tried again; with a cloud voice the fallback's voice is kept", async () => {
-  const calls = await fetched(base, { add: [], remove: ["uk"] }, () => true, [false, true]);
+  const calls = await fetched(byHand, { add: [], remove: ["uk"] }, () => true, [false, true]);
   expect(calls.filter((c) => c.startsWith("stop"))).toEqual([`stop ${UK}`, `stop ${UK}`]);
   const shared = recommendedVoice("ru");
   const cloud: VoiceChoices = { ...base, mode: "cloud", cloud: { services: ["x"], speak: { service: "x", voice: "v", name: "V" } }, tts: { default: EN, languages: { de: shared } } };

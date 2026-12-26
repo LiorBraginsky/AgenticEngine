@@ -158,3 +158,16 @@ test("a task's row changes its words in place, so selected text in the conversat
   expect(scroller.querySelector(".feed-task button")?.getAttribute("aria-label")).toBe("Open task: Notes");
   expect(scroller.querySelectorAll(".feed-task .feed-time")).toHaveLength(1);
 });
+
+test("a redraw keeps the focus on Open task, not on Open file beside it", async () => {
+  const feed = createConversationFeed({ loadPage: fakeConversation(history(2, NOW)).loadPage });
+  scroller = document.createElement("div");
+  document.body.appendChild(scroller);
+  const row: FeedMarker = { ...mark("Compare apps", NOW), startedAt: NOW, task: { status: "done", line: "Ready", open: () => {}, file: { name: "notes.md", opens: true, open: () => Promise.resolve(true) } } };
+  view = attachFeedView({ scroller, feed, markers: source([row]), now: () => NOW, locale: "en-GB" });
+  await view.refresh();
+  scroller.querySelector<HTMLElement>(".feed-task-open")!.focus();
+  view.render("keep");
+  expect(scroller.querySelector(".feed-task-file")).not.toBeNull();
+  expect(document.activeElement?.textContent).toBe("Open task");
+});

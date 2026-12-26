@@ -26,8 +26,8 @@ run locally, but are slower and less natural.
 
 ## Decision
 
-1. **Open voice session.** One action (hotkey, click on the presence, or an armed proactive
-   trigger) opens a conversation that stays open: the user talks, the Engine answers aloud, either
+1. **Open voice session.** One action (hotkey, click on the presence, an armed proactive
+   trigger, or "Tell me" on a finished task's card, only while voice is on in Settings) opens a conversation that stays open: the user talks, the Engine answers aloud, either
    side can continue, and the user can interrupt at any time. It ends on "bye", a click, or
    silence timeout. No hold-to-talk per turn.
 2. **Hybrid architecture.** A realtime voice front (role `voice`) handles listening, turn-taking,
@@ -80,7 +80,7 @@ Proposed decisions:
 2. **One default model per stage, others downloadable in settings** (the owner, 2026-12-09: "one
    good model", with a model picker like SuperWhisper):
    - voice detection: Silero VAD; end of turn: Smart Turn v3 at 0.9, waiting 0.8-1.2 s of silence
-     when it is unsure, and joining a turn the user continues within 2.5 s;
+     when it is unsure, and joining a turn the user continues within 2 s;
    - speech-to-text: Parakeet TDT 0.6B v3 fine-tuned for Ukrainian (CC-BY-4.0), which also handles
      English and English words inside Ukrainian. Whisper large-v3-turbo is the optional download
      for Russian speakers (better Russian, about 0.6 s slower);
@@ -97,7 +97,7 @@ Proposed decisions:
    Amended 2026-12-25 (the owner): the default listening model is Whisper large-v3-turbo, for every
    language, and it is the recommended one whatever languages are added. A saved choice stays. Both
    Parakeet models stay in the list to pick. This replaces the listening model of the amendment above.
-   Amended 2026-12-25 (the owner): Easy is a ready local set; Manual picks the listening model and voice per language (one with its own listening model is heard twice, first by the automatic one); Cloud listens and speaks through services with the user's own key. In Cloud, turn detection stays local. Audio leaves only when a service is chosen to listen, when a phrase ends, without live captions; a phrase over 30 s leaves in parts while the user still speaks, and one continued after a pause is sent again. Everything Engine says aloud leaves only when one is chosen to speak. A spoken answer to a permission request or card counts the same whether a service or this Mac heard it.
+   Amended 2026-12-25 (the owner): Easy is a ready local set; Manual picks the listening model and voice per language (one with its own listening model is heard twice, first by the chosen model that knows most of the added languages); a language not in the table is spoken by the voice of the conversation if it knows it, else by the macOS voice; Cloud listens and speaks through services with the user's own key. In Cloud, turn detection stays local. Audio leaves only when a service is chosen to listen, when a phrase ends, without live captions; a phrase over 30 s leaves in parts while the user still speaks, and one continued after a pause is sent again. Everything Engine says aloud leaves only when one is chosen to speak. A spoken answer to a permission request or card counts the same whether a service or this Mac heard it. Easy speaks with one multilingual voice, Pokka, in every language it knows, added or not, and with the macOS voice in the rest. It is also the recommended voice in Manual. A saved Easy setup moves to it, a saved Manual choice stays. This replaces the voice per language of decision 3 and the English default voice above.
    Nothing falls back to the cloud; a cloud voice that fails before its first sound is replaced by the local one, with the reason. The realtime tier of decision 3 stays unbuilt.
 4. **One assistant character in every language**: same register, same address form, same
    behaviour; the reply language is fixed per session while the input language is never locked

@@ -10,7 +10,7 @@ import { loadControl, loadFor } from "./load-control.js";
 import { inUse, tile } from "./menu.js";
 import { labelOf } from "./models-text.js";
 import { services } from "./services.js";
-import { speakerRows } from "./speaker.js";
+import { speakerRows } from "./speaker-rows.js";
 import { helperIds } from "./stage.js";
 
 const state = (text: string): HTMLElement => h("span", { className: "v-state", text });

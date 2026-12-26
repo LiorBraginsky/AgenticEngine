@@ -2,9 +2,7 @@ type Usage = { input: number; output: number; cached?: number; ticks?: number };
 
 export type FakeXaiReply =
   | { text: string; usage?: Usage | "none" }
-  | { toolCalls: Array<{ name: string; args: unknown }>; usage?: Usage }
-  | { status: number; body?: unknown }
-  | { failed: { code: string; message: string } };
+  | { toolCalls: Array<{ name: string; args: unknown }>; usage?: Usage };
 
 export interface FakeXaiRequest {
   url: string;
@@ -25,10 +23,9 @@ const wireUsage = (u: Usage): Record<string, unknown> => ({
   ...(u.ticks !== undefined ? { cost_in_usd_ticks: u.ticks } : {}),
 });
 
-function stream(reply: Exclude<FakeXaiReply, { status: number }>, n: number): string {
+function stream(reply: FakeXaiReply, n: number): string {
   const response = { id: `resp_${n}`, object: "response", created_at: 1, model: "fake", output: [], incomplete_details: null };
   const start = sse("response.created", { response: { ...response, status: "in_progress" } });
-  if ("failed" in reply) return start + sse("response.failed", { sequence_number: 1, response: { ...response, status: "failed", error: reply.failed } });
   const items =
     "toolCalls" in reply
       ? reply.toolCalls.map((c, i) => {
@@ -62,7 +59,6 @@ export function fakeXaiFetch(replies: FakeXaiReply[], models: FakeXaiModels = ()
     }
     requests.push({ url, headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     const reply = replies[Math.min(requests.length, replies.length) - 1]!;
-    if ("status" in reply) return Response.json(reply.body ?? { code: "fake", error: "fake error" }, { status: reply.status });
     return new Response(stream(reply, requests.length), { headers: { "content-type": "text/event-stream" } });
   };
   return { fetch: fetchImpl as typeof globalThis.fetch, requests, listAsked: () => listAsked };

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { fakeXaiFetch, type FakeXaiModels, type FakeXaiReply } from "../../../../../test-setup/model-fakes/fake-xai-fetch.js";
 import { _resetMemo } from "../../secrets/index.js";
 import { complete } from "../complete.js";
@@ -20,6 +20,7 @@ function client(replies: FakeXaiReply[], over: Partial<XaiClientOptions> = {}, m
 }
 
 beforeEach(() => _resetMemo());
+afterEach(() => setSystemTime());
 
 describe("request on the wire", () => {
   test("the given address, a bearer key, tools, max tokens and low reasoning, and nothing is stored", async () => {
@@ -61,33 +62,43 @@ describe("request on the wire", () => {
 });
 
 describe("a model we did not pick", () => {
-  const listed = (...reasoning_effort: string[]): FakeXaiModels => () =>
-    Response.json({ data: [null, { id: "grok-9", aliases: ["grok-next"], capabilities: { reasoning_effort } }, { id: "grok-plain" }] });
+  let n = 0;
+  const names = () => ({ id: `grok-id-${++n}`, alias: `grok-alias-${n}` });
+  const listed = (id: string, alias: string, efforts: readonly string[]): FakeXaiModels => () =>
+    Response.json({ data: [null, { id, aliases: [alias], capabilities: { reasoning_effort: efforts } }, { id: `${id}-plain` }] });
 
   test.each([
-    ["offers low", "grok-9", listed("low", "high"), { effort: "low" }],
-    ["offers low under its other name", "grok-next", listed("low"), { effort: "low" }],
-    ["offers only high", "grok-9", listed("high"), undefined],
-    ["says nothing about effort", "grok-plain", listed("low"), undefined],
-    ["is not in the list", "grok-gone", listed("low"), undefined],
-  ] as const)("its entry %s", async (_name, model, models, reasoning) => {
-    const { c, requests, listAsked } = client([{ text: "a" }, { text: "b" }], { model }, models);
-    expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "a" });
-    expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "b" });
-    expect(requests.map((r) => r.body["reasoning"])).toStrictEqual([reasoning, reasoning]);
-    expect(listAsked()).toBe(1);
+    ["offers low", "", ["low", "high"], { effort: "low" }],
+    ["offers low under its other name", "alias", ["low"], { effort: "low" }],
+    ["offers only high", "", ["high"], undefined],
+    ["says nothing about effort", "-plain", ["low"], undefined],
+    ["is not in the list", "-gone", ["low"], undefined],
+  ] as const)("its entry %s: the list is asked once, also when every step makes its own client", async (_name, which, efforts, reasoning) => {
+    const { id, alias } = names();
+    const model = which === "alias" ? alias : `${id}${which}`;
+    const one = client([{ text: "a" }], { model }, listed(id, alias, efforts));
+    const two = client([{ text: "b" }], { model }, listed(id, alias, efforts));
+    expect(await complete(one.c, REQ)).toMatchObject({ ok: true, text: "a" });
+    expect(await complete(two.c, REQ)).toMatchObject({ ok: true, text: "b" });
+    expect([...one.requests, ...two.requests].map((r) => r.body["reasoning"])).toStrictEqual([reasoning, reasoning]);
+    expect([one.listAsked(), two.listAsked()]).toStrictEqual([1, 0]);
   });
 
   test.each([
     ["refused", () => Response.json({ error: "no" }, { status: 403 })],
     ["broken", () => new Response("<html>")],
     ["unreachable", () => Promise.reject(new TypeError("no network"))],
-  ] as const)("a list that is %s costs the answer nothing, and is asked for again next time", async (_name, models) => {
-    const { c, requests, listAsked } = client([{ text: "hi" }], { model: "grok-9" }, models);
+  ] as const)("a list that is %s costs the answer nothing, and is asked for again only after a while", async (_name, models) => {
+    const { c, requests, listAsked } = client([{ text: "hi" }], { model: names().id }, models);
+    const start = Date.now();
+    setSystemTime(start);
     await complete(c, REQ);
     expect(await complete(c, REQ)).toMatchObject({ ok: true, text: "hi" });
-    expect(requests.map((r) => "reasoning" in r.body)).toEqual([false, false]);
+    expect(listAsked()).toBe(1);
+    setSystemTime(start + 6 * 60_000);
+    await complete(c, REQ);
     expect(listAsked()).toBe(2);
+    expect(requests.map((r) => "reasoning" in r.body)).toStrictEqual([false, false, false]);
   });
 });
 

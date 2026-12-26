@@ -38,9 +38,11 @@ const SAID: ReadonlyArray<readonly [RegExp, ModelErrorKind]> = [
   [/used all available credits|monthly spending limit|doesn't have any credits/i, "no_credit"],
   // https://github.com/cline/cline/issues/3120
   [/maximum prompt length/i, "too_long"],
+  // https://github.com/ukgovernmentbeis/inspect_ai/issues/2267
+  [/violates usage guidelines/i, "bad_request"],
 ];
 
-const Said = z.object({ message: z.string() });
+const Said = z.object({ message: z.string(), statusCode: z.number().optional().catch(undefined) });
 
 export function classifyXaiError(err: unknown): { kind: ModelErrorKind; detail: string } {
   const said = Said.safeParse(unwrapRetry(err));
@@ -48,7 +50,7 @@ export function classifyXaiError(err: unknown): { kind: ModelErrorKind; detail: 
   if (known) return { kind: known, detail: STATUS_DETAIL[known] };
   const limit = limitError(err, LIMITS);
   if (limit) return limit;
-  const status = errorStatus(err);
+  const status = errorStatus(err) ?? said.data?.statusCode;
   const kind = kindForStatus(status);
   if (kind) return { kind, detail: STATUS_DETAIL[kind] };
   if (status === 404 || status === 422) return { kind: "bad_request", detail: STATUS_DETAIL.bad_request };
@@ -112,6 +114,18 @@ const Efforts = z.object({
   capabilities: z.object({ reasoning_effort: z.array(z.string()) }),
 });
 
+const EFFORT_RETRY_MS = 5 * 60_000;
+const lowOffered = new Map<string, { offered: boolean | undefined; askedAt: number }>();
+
+async function takesLow(model: string, key: string, fetchFn: typeof globalThis.fetch, stop: AbortSignal | undefined): Promise<boolean> {
+  if (THINKS_LITTLE.has(model)) return true;
+  const known = lowOffered.get(model);
+  if (known && (known.offered !== undefined || Date.now() - known.askedAt < EFFORT_RETRY_MS)) return known.offered ?? false;
+  const offered = await offersLow(model, key, fetchFn, stop);
+  if (!stop?.aborted) lowOffered.set(model, { offered, askedAt: Date.now() });
+  return offered ?? false;
+}
+
 async function offersLow(model: string, key: string, fetchFn: typeof globalThis.fetch, stop: AbortSignal | undefined): Promise<boolean | undefined> {
   const timeout = AbortSignal.timeout(EFFORT_TIMEOUT_MS);
   try {
@@ -130,7 +144,6 @@ async function offersLow(model: string, key: string, fetchFn: typeof globalThis.
 
 export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createXai> } | null = null;
-  let low: boolean | undefined = THINKS_LITTLE.has(opts.model) ? true : undefined;
 
   function resolveKey(): { ok: true; key: string } | { ok: false; detail: string } {
     if (opts.apiKey !== undefined) {
@@ -143,7 +156,7 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
   const effortIfOffered = (key: string): LanguageModelMiddleware => ({
     specificationVersion: "v4",
     async transformParams({ params }) {
-      low ??= await offersLow(opts.model, key, opts.fetch ?? globalThis.fetch, params.abortSignal);
+      const low = await takesLow(opts.model, key, opts.fetch ?? globalThis.fetch, params.abortSignal);
       return low ? params : { ...params, reasoning: "provider-default" };
     },
   });

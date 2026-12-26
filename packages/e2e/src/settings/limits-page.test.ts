@@ -63,8 +63,10 @@ test("the card about a reached limit opens the Limits page, where the limit is c
     const { limits, voice } = saved(e);
     return (limits?.usd.total === 20 && limits.usd.task === 10 && voice.silenceMinutes === 5) || undefined;
   });
+  await e.shot(s, "limits");
   await s.setViewportSize({ width: 640, height: 480 });
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+  expect((await s.getByText("About $1.84 of $10").boundingBox())!.height).toBeLessThan(24);
   await e.shot(s, "limits-small");
 }, T);
 

@@ -38,7 +38,7 @@
 .ds-press[role="checkbox"][aria-checked="true"] > .ds-press-mark::before { content: "✓"; }
 .ds-press[role="checkbox"][aria-disabled="true"] > .ds-press-mark { opacity: 0.5; }
 
-:root button.ds-press[role="radio"][aria-checked="true"] { background-color: var(--ds-press-on, var(--ds-accent-soft)); }
+:root button.ds-press[role="radio"][aria-checked="true"] { background-color: var(--ds-press-on); }
 :root button.ds-press[aria-selected="true"] { background-color: var(--ds-sel); }
 :root button.ds-press:not([role="option"], :disabled):hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
 :root button.ds-press:not(:disabled, [aria-disabled="true"]):active { filter: brightness(0.94); }

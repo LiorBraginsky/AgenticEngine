@@ -73,7 +73,7 @@ const SearchUsage = z.object({ server_side_tool_usage_details: z.object({ web_se
 // https://docs.grok.com/developers/tools/web-search and https://docs.grok.com/developers/tools/citations
 const SEARCH: VendorSearch = {
   tools: { web_search: xai.tools.webSearch() },
-  providerOptions: { xai: { ...REQUEST_OPTIONS, include: ["no_inline_citations"] } },
+  providerOptions: { xai: { ...REQUEST_OPTIONS, include: ["no_inline_citations"], maxTurns: 5 } },
   report({ usage }) {
     const counted = SearchUsage.safeParse(usage);
     return { searches: counted.success ? counted.data.server_side_tool_usage_details.web_search_calls : null, usd: null };

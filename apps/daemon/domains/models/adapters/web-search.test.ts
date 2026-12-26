@@ -154,6 +154,7 @@ const VENDORS: Record<string, Vendor> = {
     wire(body) {
       expect(body["tools"]).toEqual([{ type: "web_search" }]);
       expect(body["include"]).toContain("no_inline_citations");
+      expect(body["max_turns"]).toBe(5);
       expect(body["store"]).toBe(false);
       expect(body["reasoning"]).toEqual({ effort: "low" });
     },

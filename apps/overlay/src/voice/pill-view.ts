@@ -131,7 +131,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
     }
     status.hidden = !showStatus;
     status.textContent = showStatus ? pillLabel(state, detail) : "";
-    if (onlySkipped && !STATUS_STATES.has(state)) status.setAttribute("aria-hidden", "true");
+    if (onlySkipped) status.setAttribute("aria-hidden", "true");
     else status.removeAttribute("aria-hidden");
     skipped.el.hidden = phrase === undefined;
     if (phrase !== undefined) skipped.set(phrase.text);
@@ -146,6 +146,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
     setState(next, d) {
       state = next;
       detail = d;
+      if (STATUS_STATES.has(next)) onlySkipped = false;
       captions = reduceCaptions(captions, { type: "state", state: next });
       if (next !== "hearing" && next !== "speaking" && next !== "listening") {
         heights = [...FLAT_WAVE];

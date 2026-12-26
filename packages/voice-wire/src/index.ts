@@ -84,7 +84,7 @@ export const TurnRetracted = z.object({ type: z.literal("turn_retracted"), turn_
 export const TurnSkipped = z.object({
   type: z.literal("turn_skipped"),
   turn_id: z.string().min(1).check(maxUnits(100)),
-  text: z.string().check(maxUnits(4_000)),
+  text: z.string().min(1).check(maxUnits(4_000)),
 });
 export const BargeIn = z.object({ type: z.literal("barge_in") });
 export const SpeakStarted = z.object({ type: z.literal("speak_started"), turn_id: z.string(), lang: SpokenLang });

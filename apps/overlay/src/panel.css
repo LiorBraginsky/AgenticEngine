@@ -119,8 +119,6 @@ body {
   flex-direction: column;
   justify-content: flex-end;
   height: 40px;
-  padding-bottom: 2px;
-  margin-bottom: -2px;
   overflow: hidden;
   flex: none;
   font-size: 13.5px;
@@ -128,7 +126,9 @@ body {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
 }
-#voice-pill[data-style="compact"] .vp-text { height: 20px; padding-top: 2px; margin-top: -2px; -webkit-mask-image: none; mask-image: none; }
+#voice-pill[data-style="compact"] .vp-text { height: 20px; -webkit-mask-image: none; mask-image: none; }
+#voice-pill .vp-text:has(> .ds-dim:not([hidden])) { padding-bottom: 2px; margin-bottom: -2px; }
+#voice-pill[data-style="compact"] .vp-text:has(> .ds-dim:not([hidden])) { padding-top: 2px; margin-top: -2px; }
 #voice-pill .vp-text > * { flex: none; }
 #voice-pill .vp-text > .ds-dim { height: 20px; }
 #voice-pill .vp-line,

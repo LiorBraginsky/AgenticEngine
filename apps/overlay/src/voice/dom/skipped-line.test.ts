@@ -63,6 +63,7 @@ test("a screen reader hears nothing about a skipped phrase, and hears the talk a
   t.v.setState("error", "voice_disabled");
   expect(read()).toEqual(["Voice is off: turn it on in Settings"]);
   t.v.setState("listening");
+  expect(read()).toEqual(["Listening…"]);
   t.v.caption(skip("t2", "Since morning."));
   t.v.caption({ type: "user", text: "Since morning." });
   expect(read()).toEqual(["Since morning."]);

@@ -103,6 +103,7 @@ describe("skipped phrase", () => {
     expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_000) }))?.type).toBe("turn_skipped");
     expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_001) }))).toBeUndefined();
     expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "", text: "x" }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "" }))).toBeUndefined();
     expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "" }))).toBeUndefined();
     expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "x".repeat(101) }))).toBeUndefined();
   });

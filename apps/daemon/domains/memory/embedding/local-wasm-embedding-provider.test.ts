@@ -157,7 +157,7 @@ function downloading(answer: () => Promise<Response>) {
 }
 
 test("a search does not wait for the model to download", async () => {
-  let fail = (_: Error): void => {};
+  let fail: (err: Error) => void = () => {};
   const d = downloading(() => new Promise((_, reject) => { fail = reject; }));
   try {
     const p = new LocalWasmEmbeddingProvider({ dataDir: d.dataDir });

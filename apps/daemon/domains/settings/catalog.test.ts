@@ -89,8 +89,8 @@ test("every model we suggest from a service with a price list of its own has a p
           yield { type: "done", stopReason: "end", usage };
         },
       };
-      const answers = withCostRecording(client, "brain", (r) => (r.estUsd === null ? unpriced.push(model) : undefined)).stream({ system: "", messages: [], maxTokens: 1 });
-      for await (const _ of answers);
+      const priced = withCostRecording(client, "brain", (r) => (r.estUsd === null ? unpriced.push(model) : undefined));
+      await Array.fromAsync(priced.stream({ system: "", messages: [], maxTokens: 1 }));
     }
   }
   expect(unpriced).toStrictEqual([]);

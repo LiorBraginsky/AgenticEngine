@@ -66,7 +66,7 @@ describe("request body on the wire", () => {
   test("every model gets the least thinking it accepts, and room for the thinking it can't turn off", async () => {
     const off = { thinking: { type: "disabled" }, effort: undefined, maxTokens: 1024 };
     const always = { thinking: undefined, effort: { effort: "low" }, maxTokens: 1024 + ALWAYS_THINKING_HEADROOM_TOKENS };
-    const cases: Array<[string, unknown]> = [
+    const cases: Array<[string, { thinking: unknown; effort: unknown; maxTokens: unknown }]> = [
       ["claude-sonnet-4-6", off],
       ["claude-haiku-4-5", off],
       ["claude-haiku-5-5", off],

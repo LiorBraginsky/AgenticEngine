@@ -1,11 +1,12 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { forgetResolved, resolveSecret, type ResolveOpts } from "../../secrets/index.js";
-import type { ModelClient, ModelErrorKind } from "../types.js";
+import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { APICallError } from "ai";
 import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
 export const GEMINI_THINKING_HEADROOM_TOKENS = 2048;
@@ -50,6 +51,28 @@ export function classifyGoogleError(err: unknown): { kind: ModelErrorKind; detai
   if (status === undefined && isConnectionFailure(err)) return { kind: "unavailable", detail: "provider not reachable" };
   return { kind: "unavailable", detail: STATUS_DETAIL.unavailable };
 }
+
+const Listed = z.object({
+  name: z.string(),
+  displayName: z.string().max(300).optional().catch(undefined),
+  inputTokenLimit: z.number().positive().optional().catch(undefined),
+  supportedGenerationMethods: z.array(z.string()).optional().catch(undefined),
+});
+const OTHER_WORK = /(?:^|-)(?:image|nano-banana|omni|tts|transcribe|audio|live|decision|embedding|robotics|computer-use)(?:-|$)/;
+
+// The reply marks neither tools nor models that draw or speak: https://ai.google.dev/api/models
+export const GOOGLE_MODELS: VendorModelList = {
+  secret: "GOOGLE_API_KEY",
+  url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+  headers: (key) => ({ "x-goog-api-key": key }),
+  read(body) {
+    return readItems((body as { models?: unknown } | null)?.models, Listed)?.flatMap((m) => {
+      const id = m.name.replace(/^models\//, "");
+      if (!id.startsWith("gemini-") || OTHER_WORK.test(id) || m.supportedGenerationMethods?.includes("generateContent") !== true) return [];
+      return [{ id, name: m.displayName ?? id, ...(m.inputTokenLimit !== undefined ? { contextTokens: m.inputTokenLimit } : {}) }];
+    });
+  },
+};
 
 export function createGoogleModelClient(opts: GoogleClientOptions): ModelClient {
   let cached: { key: string; provider: ReturnType<typeof createGoogleGenerativeAI> } | null = null;

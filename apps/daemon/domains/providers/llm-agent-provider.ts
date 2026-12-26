@@ -16,7 +16,7 @@ import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
-import { renderThisTurn, REPLY_LANGUAGE_SECTION } from "./this-turn.js";
+import { renderReplyLanguage, renderThisTurn } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
 import { markedOrdinals, renderMemorySection, splitRemembered, takeMemoryMarks } from "./memory-block.js";
 import {
@@ -29,11 +29,12 @@ import {
 } from "../memory/index.js";
 import { Unsaid, WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { TurnRecord } from "./turn-record.js";
-import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
-import { complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
+import { actionInputText, buildMemoryToolsParam, MEMORY_ACTION_TOOLS, searchDebugFields, serializeToolResult } from "./memory-action-tools.js";
+import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
 import { answerNow, ConnectorTurn, ConnectorTurnBudget, goOnAfter, refusal, withSpokenOutcome, type ConnectorToolPort } from "../connectors/index.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
+import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
 export function formatShowTextEnvelopes(
@@ -142,18 +143,6 @@ async function dispatchSearch(input: unknown, port: MemoryActionPort, ctx: Memor
     );
     return { ok: true, action: "search", results: [] };
   }
-}
-
-function actionInputText(name: string, input: unknown): string {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
-  return typeof src === "string" ? src : "";
-}
-
-function searchDebugFields(input: unknown): { scope: string; query: string } {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
-  return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
 }
 
 const ENGINE_MEMORY_TOOLS = new Set(["memory_remember", "memory_forget"]);
@@ -303,7 +292,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const outside = outsideText.turnStarted(hooks?.threadId, conversation.length > 0);
       outsideTurn = outside;
       const afterUnknown = lastReply(conversation)?.usedUnknownTools === true;
-      const memorySection = renderMemorySection(facts);
+      const lastingCount = Math.min(state?.lastingCount ?? 0, facts.length);
+      const memorySection = renderMemorySection(facts.slice(lastingCount), lastingCount);
       const actionSection = renderActionSection(conversation, state?.memoryActionSlice?.ordinalMap);
       const basePrompt = composeSystemPrompt(useMemory, includeSearch, factsAtStart);
       let engineSection = "";
@@ -315,7 +305,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
-      const systemPromptText = [basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock), inbound.trigger === "user" || goesOn ? REPLY_LANGUAGE_SECTION : "", engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn), actionSection, memorySection].filter((x) => x.length > 0).join("\n\n");
+      const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
+      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
+      const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount))]);
+      const replyLanguage = inbound.trigger === "user" || goesOn ? renderReplyLanguage(await hooks?.language?.()) : "";
+      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const words = inbound.trigger === "user" ? { said: afterUnknown ? "" : inbound.text ?? "" } : goesOn ? "card" : "none";
@@ -425,6 +419,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             {
               system: systemPromptText,
               cacheSystem: true,
+              fixedSystemChars: fixedSystemText.length,
+              lastingSystemChars: lastingSystemText.length,
+              cacheMessages: true,
               messages: convo,
               ...(useTools ? { tools: toolsParam } : {}),
               ...(useTools && !requestTools ? { toolChoice: "none" as const } : {}),
@@ -446,6 +443,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             }
             if (toCorrect) {
               replyText = MEMORY_CORRECTION_TEXT;
+              break;
+            }
+            if (res.detail === CHOOSE_MODEL_AGAIN) {
+              replyText = CHOOSE_MODEL_AGAIN;
               break;
             }
             if (didWork()) {
@@ -508,12 +509,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           for (const [i, tu] of res.toolCalls.entries()) {
             const connectorResult = connectorCalls[i];
             if (connectorResult) {
-              results.push({ callId: tu.id, name: tu.name, content: await connectorResult });
+              results.push({ callId: tu.id, name: tu.name, content: await unlessAborted(connectorResult, phraseWentOn.signal) });
               sawOutsideText("window");
               continue;
             }
             if (enginePort?.handles(tu.name) && engineTools.some((t) => t.name === tu.name)) {
-              const r = await enginePort.call(tu.name, tu.input, engineTurn);
+              const r = await unlessAborted(enginePort.call(tu.name, tu.input, engineTurn), phraseWentOn.signal);
               if (r.untrusted) sawOutsideText();
               results.push({ callId: tu.id, name: tu.name, content: r.content, ...(r.summary === undefined ? {} : { summary: r.summary }) });
               continue;

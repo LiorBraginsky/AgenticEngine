@@ -166,6 +166,8 @@ export function bubbleText(
   if (last === undefined || !words) return "";
   if (state === "idle") return "";
   if (state === "listening") return last.kind === "user" && last.live ? last.text : "";
+  if (state === "hearing") return last.kind === "user" ? last.text : "";
+  if (state === "thinking") return last.kind === "engine" ? "" : last.text;
   return last.text;
 }
 

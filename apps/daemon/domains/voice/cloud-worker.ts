@@ -85,6 +85,10 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.local.turn(pcm);
   }
 
+  voices(pcm: Int16Array): Promise<Float32Array[]> {
+    return this.local.voices(pcm);
+  }
+
   async stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard> {
     const hearing = this.cloud.hearing();
     if (!hearing) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskRefusal, TaskReply, type TaskAnswer, type TaskMode, type TaskRow } from "@agentic/contracts";
@@ -8,7 +8,8 @@ import { answerRoute } from "./answer-route.js";
 import { cardOf } from "./card.js";
 import { REFUSALS, type Action } from "./decide.js";
 import { act } from "./decide-fixtures.js";
-import { DENIED, Gate, INTERRUPTED, type Prepare, type Prepared } from "./gate.js";
+import { fileTools } from "./file-tools.js";
+import { DENIED, Gate, INTERRUPTED, NOT_ALLOWED_YET, ONLY_WHOLE, type Prepare, type Prepared } from "./gate.js";
 import { allGrants } from "./grants.js";
 import { placeOf, type Place } from "./places.js";
 import { TaskStore } from "./store.js";
@@ -64,6 +65,52 @@ const finish = (n: number): unknown => db.query("UPDATE task_steps SET status = 
 const states = (n: number) => ({ task: store.task(task)?.status, step: store.step(task, n)?.status, answer: store.step(task, n)?.answer, attempts: store.step(task, n)?.attempts });
 const allow = (path: string, internet = false): unknown =>
   db.query("INSERT INTO grants (id, path, ino, internet, created_at) VALUES (?, ?, ?, ?, 0)").run(path, path, place(path).folders[0]!.ino, internet ? 1 : 0);
+
+describe("why a change cannot be made", () => {
+  const change = (path: string, more: object): string => {
+    const tool = fileTools({ store, home }).find((t) => t.def.name === "write_file")!;
+    const n = queue("write_file", JSON.stringify({ path, ...more }));
+    expect(gate.start(task, n, tool.prepare, NOW).do).toBe("refused");
+    return readStepText(store.step(task, n)!.output)!.text;
+  };
+  const calls = [{ find: "secret", content: "" }, { find: "a", content: "" }, { find: "nothing like it", content: "" }, { delete: true }];
+  const reasons = (folder: string): string[] => ["file.txt", "missing.txt"].flatMap((name) => calls.filter((c) => !("delete" in c) || name === "missing.txt").map((c) => change(at(folder, name), c)));
+
+  test.each(["auto", "manual"] as const)("in %s says nothing of a file in a place the person did not allow, and says it for an allowed one", (now) => {
+    mode = now;
+    for (const folder of [".ssh", "private", "demo"]) {
+      mkdirSync(at(folder), { recursive: true });
+      writeFileSync(at(folder, "file.txt"), "a secret and a secret");
+    }
+    writeFileSync(at(".engine-data", "file.txt"), "a secret and a secret");
+    expect(new Set(reasons(".ssh"))).toStrictEqual(new Set([REFUSALS.closed]));
+    expect(new Set(reasons(".engine-data"))).toStrictEqual(new Set([REFUSALS.engine]));
+    expect(new Set(reasons("private"))).toStrictEqual(new Set([NOT_ALLOWED_YET]));
+    allow(at("demo"));
+    expect(change(at("demo", "file.txt"), calls[0]!)).toContain("more than once");
+    expect(change(at("demo", "file.txt"), calls[2]!)).toContain("not in the file");
+    expect(change(at("demo", "missing.txt"), { delete: true })).toBe("There is no such file.");
+  });
+
+  test.each(["auto", "manual"] as const)("in %s a file allowed by itself is not called a folder that is closed or not allowed", (now) => {
+    mode = now;
+    for (const path of [at("demo", "file.txt"), at("file.txt")]) {
+      writeFileSync(path, "a secret and a secret");
+      const n = queue();
+      expect(start(n, () => write(path))).toBe("waiting");
+      expect(press("once")).toStrictEqual({ ok: true });
+      expect(start(n, () => write(path))).toBe("run");
+      finish(n);
+      expect(new Set(calls.filter((c) => !("delete" in c)).map((c) => change(path, c)))).toStrictEqual(new Set([ONLY_WHOLE]));
+    }
+    expect(change(at("other.txt"), calls[0]!)).not.toBe(ONLY_WHOLE);
+  });
+
+  test("a wrong call is named before the file is looked at", () => {
+    const tooLong = { content: "x".repeat(20_000), append: true };
+    expect(new Set(["file.txt", "missing.txt"].map((name) => change(at(".ssh", name), tooLong))).size).toBe(1);
+  });
+});
 
 describe("starting a step", () => {
   test("an allowed step starts and counts an attempt; a second start of it, or of another beside it, does nothing", () => {

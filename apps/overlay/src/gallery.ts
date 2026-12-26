@@ -103,6 +103,8 @@ if (params.get("view") === "ds") {
     muted: [{ type: "user", text: "What's on my plate this afternoon?" }],
   };
   for (const ev of script[state] ?? []) pill.caption(ev);
+  const skipped = params.get("skipped");
+  if (skipped !== null) pill.caption({ type: "skipped", turnId: "t1", text: skipped });
   if (state === "hearing" || state === "speaking") {
     for (let i = 0; i < WAVE_BARS; i++) pill.setLevel(0.5 + 0.45 * Math.sin(i * 1.7) * Math.cos(i * 0.6), i * 1000);
   }

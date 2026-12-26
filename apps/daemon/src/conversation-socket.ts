@@ -130,6 +130,7 @@ export function createSocketHandlers(deps: SocketDeps) {
               session_id: "",
               messages: priorMessages,
               rememberedCount: begin.injectedFactIds.length,
+              lastingCount: begin.lastingCount ?? 0,
               ...(memoryActionSlice ? { memoryActionSlice } : {}),
             }
           : undefined;
@@ -163,7 +164,7 @@ export function createSocketHandlers(deps: SocketDeps) {
           },
           ...(tapId && voiceHub.enabled ? { onReplyText: (ev: ReplyTextEvent) => replyTap.publish(tapId, ev) } : {}),
           ...(turnThreadId !== undefined && inbound.type === "session_start" ? { threadId: turnThreadId } : {}),
-          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId), spokenFrom: () => voiceHub.spokenFrom(tapId) } : {}),
+          ...(tapId ? { clientSessionId: tapId, ...(voiceHub.enabled ? { turnKept: () => voiceHub.turnKept(tapId) } : {}), input: () => voiceHub.inputOf(tapId), spokenFrom: () => voiceHub.spokenFrom(tapId), language: () => voiceHub.languageOf(tapId) } : {}),
         });
       } catch (err) {
         if (goesOn !== undefined) voiceHub.wentOn(goesOn);

@@ -197,10 +197,10 @@ test("a turn that asked to close ends with closed_by_request; the goodbye is sti
   expect(await endReasonAfter(CALL("a1", "agent", {}))).toBe("completed");
 });
 
-test("the window stays when the turn also started something or read outside text, in either order", async () => {
+test("the window stays when the turn also started something, in either order; outside text in the turn does not keep it open", async () => {
   expect(await endReasonAfter(CALL("c1", "close", {}), CALL("a1", "agent", {}))).toBe("completed");
   expect(await endReasonAfter(CALL("a1", "agent", {}), CALL("c1", "close", {}))).toBe("completed");
-  expect(await endReasonAfter(CALL("c1", "close", {}), CALL("w1", "web", {}))).toBe("completed");
+  expect(await endReasonAfter(CALL("c1", "close", {}), CALL("w1", "web", {}))).toBe("closed_by_request");
 });
 
 test("the engine tool learns the person's words, and whether they alone led to this turn", async () => {

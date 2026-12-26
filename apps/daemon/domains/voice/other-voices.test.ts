@@ -270,35 +270,33 @@ describe("a phrase in another voice stands aside", () => {
     const t = await knowsMe(await room());
     await t.says(ME);
     await t.says(TV, 1.1);
-    expect(t.texts()).toEqual(["me", "me"]);
+    expect(t.texts()).toEqual(["me"]);
     expect(t.skipped().map((m) => m.text)).toEqual(["tv"]);
-    const ids = t.turns().map((m) => m.turn_id);
-    expect(new Set(ids).size).toBe(2);
-    expect(t.out.filter((m) => m.type === "turn_retracted")).toEqual([{ type: "turn_retracted", turn_id: ids[0]! }]);
+    expect(t.out.some((m) => m.type === "turn_retracted")).toBe(false);
     expect(t.state()).toBe("thinking");
     await t.says(ME, 1.1);
-    expect(t.out.filter((m) => m.type === "turn_retracted").map((m) => m.turn_id)).toEqual(ids);
-    expect(t.texts()).toEqual(["me", "me", "me"]);
+    expect(t.out.filter((m) => m.type === "turn_retracted")).toEqual([{ type: "turn_retracted", turn_id: t.turns()[0]!.turn_id }]);
+    expect(t.texts()).toEqual(["me", "me"]);
     await t.reply();
     expect(t.out.some((m) => m.type === "speak_text")).toBe(true);
   });
 
-  test("several of them right after the user: two seconds after the user's own last word their words stay as they are", async () => {
+  test("several of them right after the user: the user's words stay as they are", async () => {
     const t = await knowsMe(await room());
     await t.says(ME);
     await t.says(TV, 1.05);
     await t.says(TV, 1.05);
-    expect(t.texts()).toEqual(["me", "me", "me"]);
     await t.says(TV, 1.05);
-    expect(t.texts()).toEqual(["me", "me", "me"]);
+    expect(t.texts()).toEqual(["me"]);
+    expect(t.out.some((m) => m.type === "turn_retracted" || m.type === "barge_in")).toBe(false);
     expect(t.skipped()).toHaveLength(3);
   });
 
-  test("half a minute of it right after the user: the parts already recognized are told apart too", async () => {
+  test("half a minute of it right after the user: it is skipped whole", async () => {
     const t = await knowsMe(await room());
     await t.says(ME);
     await t.says(TV, 34);
-    expect(t.texts()).toEqual(["me", "me"]);
+    expect(t.texts()).toEqual(["me"]);
     expect(t.skipped().map((m) => m.text)).toEqual(["tv tv"]);
   });
 
@@ -585,7 +583,9 @@ describe("the user's turn comes first", () => {
     heardMe();
     await t.wait(1);
     await t.wait(VOICE_WAIT_MS);
-    expect(t.texts()).toEqual(["me"]);
+    const [first, whole, ...more] = t.turns();
+    expect([whole!.text, more]).toEqual(["me", []]);
+    expect(t.out.filter((m) => m.type === "turn_retracted")).toEqual([{ type: "turn_retracted", turn_id: first!.turn_id }]);
     expect(t.out.some((m) => m.type === "barge_in")).toBe(false);
   });
 });

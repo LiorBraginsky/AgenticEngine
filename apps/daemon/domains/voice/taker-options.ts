@@ -15,6 +15,7 @@ export interface TurnTakerEvents extends Partial<ShortWordsEvents> {
   onRetract(turnId: string): void;
   onTurnKept?(turnId: string): void;
   onBargeIn(): void;
+  onDuck?(on: boolean): void;
   onError(code: string, message: string): void;
   onTurnError?(code: string, message: string): void;
   onPartial?(text: string, draft: number): void;

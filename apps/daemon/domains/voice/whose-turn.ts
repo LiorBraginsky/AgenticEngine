@@ -1,5 +1,6 @@
 import type { KnownVoice, Whose } from "./known-voice.js";
 import { background } from "@agentic/kernel";
+import type { Interruption } from "./interruption.js";
 import { voiceOfPhrase } from "./phrase-voice.js";
 import type { TurnRecord } from "./turn-records.js";
 
@@ -12,10 +13,15 @@ export interface GoesOn {
   alone?: Int16Array;
 }
 
-export type OnWhose = (rec: TurnRecord, whose: Whose, apartFrom: GoesOn | undefined) => void;
+export interface Before {
+  goesOn?: GoesOn | undefined;
+  interrupts?: Interruption | undefined;
+}
+
+export type OnWhose = (rec: TurnRecord, whose: Whose, before: Before) => void;
 
 export class WhoseTurn {
-  private waiting: { rec: TurnRecord; from: GoesOn | undefined; timer?: ReturnType<typeof setTimeout> } | undefined;
+  private waiting: { rec: TurnRecord; before: Before; timer?: ReturnType<typeof setTimeout> } | undefined;
 
   constructor(
     private readonly known: Pick<KnownVoice, "state" | "whose"> | undefined,
@@ -26,14 +32,18 @@ export class WhoseTurn {
     return this.waiting?.rec;
   }
 
+  get interrupts(): boolean {
+    return this.waiting?.before.interrupts !== undefined;
+  }
+
   get knows(): boolean {
     return this.known?.state === "ready";
   }
 
-  ended(rec: TurnRecord, from: GoesOn | undefined): void {
+  ended(rec: TurnRecord, before: Before): void {
     const voice = voiceOfPhrase(rec.voices ?? []);
-    if (!this.knows || voice.prints) return this.tell(rec, from);
-    const waiting: NonNullable<typeof this.waiting> = { rec, from };
+    if (!this.knows || voice.prints) return this.tell(rec, before);
+    const waiting: NonNullable<typeof this.waiting> = { rec, before };
     this.waiting = waiting;
     const decide = (): void => {
       if (this.waiting === waiting) this.decide();
@@ -47,7 +57,7 @@ export class WhoseTurn {
 
   decide(): void {
     const waiting = this.stop();
-    if (waiting) this.tell(waiting.rec, waiting.from);
+    if (waiting) this.tell(waiting.rec, waiting.before);
   }
 
   private stop(): typeof this.waiting {
@@ -57,10 +67,11 @@ export class WhoseTurn {
     return waiting;
   }
 
-  private tell(rec: TurnRecord, from: GoesOn | undefined): void {
+  private tell(rec: TurnRecord, before: Before): void {
     const voices = rec.voices ?? [];
     const whose = (pieces: typeof voices): Whose => this.known?.whose(voiceOfPhrase(pieces).prints ?? []) ?? "unsure";
-    if (from && whose(voices.slice(from.voices)) === "other") return this.onWhose(rec, "other", from);
-    this.onWhose(rec, whose(voices), undefined);
+    const { goesOn } = before;
+    if (goesOn && whose(voices.slice(goesOn.voices)) === "other") return this.onWhose(rec, "other", before);
+    this.onWhose(rec, whose(voices), { interrupts: before.interrupts });
   }
 }

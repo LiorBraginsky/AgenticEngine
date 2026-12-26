@@ -10,6 +10,7 @@ interface PressOptions {
 
 interface BoxLook {
   kind?: "normal" | "primary" | "danger";
+  size?: "regular" | "small";
 }
 
 interface PlainLook {
@@ -29,17 +30,19 @@ export type ButtonOptions = PressOptions & ButtonLook & { icon?: IconName };
 
 const TONES = { accent: "", quiet: "ds-btn-quiet", danger: "ds-btn-bad" } as const;
 
+const boxSize = ({ size }: BoxLook): string[] => (size === "small" ? ["ds-btn-compact"] : []);
+
 function classesOf(look: ButtonLook): string[] {
   switch (look.kind) {
     case undefined:
     case "normal":
-      return [];
+      return boxSize(look);
     case "plain":
       return ["ds-btn-plain", look.tight === true ? "ds-btn-tight" : ""];
     case "link":
       return ["ds-btn-link", look.size === "small" ? "ds-btn-small" : "", TONES[look.tone ?? "accent"]];
     default:
-      return [`ds-btn-${look.kind}`];
+      return [`ds-btn-${look.kind}`, ...boxSize(look)];
   }
 }
 
@@ -56,9 +59,9 @@ export function button(label: string, opts: ButtonOptions = {}): HTMLButtonEleme
   return press(classesOf(opts), [opts.icon ? icon(opts.icon, 13) : null, label], opts);
 }
 
-export function iconButton(name: IconName, label: string, opts: PressOptions = {}): HTMLButtonElement {
+export function iconButton(name: IconName, label: string, { size = "regular", ...opts }: PressOptions & { size?: "regular" | "small" } = {}): HTMLButtonElement {
   if (label.trim() === "") throw new Error(`the ${name} icon button needs a label`);
-  const b = press(["ds-btn-icon"], [icon(name, 14)], opts);
+  const b = press(["ds-btn-icon", size === "small" ? "ds-btn-compact" : ""], [icon(name, size === "small" ? 12 : 14)], opts);
   b.setAttribute("aria-label", label);
   return b;
 }

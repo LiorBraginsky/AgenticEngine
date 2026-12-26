@@ -6,6 +6,7 @@ import { Aside } from "./aside.js";
 import type { Whose } from "./known-voice.js";
 import { voiceOfPhrase, voiceOfPiece, type PhraseVoice } from "./phrase-voice.js";
 import type { TakerState, TurnTakerEvents, TurnTakerOptions, TurnWorker } from "./taker-options.js";
+import { silenceThatEnds } from "./phrase-end.js";
 import { WhoseTurn, type GoesOn } from "./whose-turn.js";
 import { MIC_SAMPLE_RATE, SPEECH_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
 import { identifyLang, joinText } from "./text.js";
@@ -19,6 +20,7 @@ import { VoiceWorkerError } from "./worker-host.js";
 export const VAD_FRAME = 512;
 
 export type { TakerState, TurnWorker } from "./taker-options.js";
+export { isMixedScript } from "./phrase-end.js";
 
 type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined; voice: PhraseVoice };
 
@@ -299,32 +301,11 @@ export class TurnTaker {
     const gen = this.gen;
     if (stt) this.live.wholePhrase(end, stt, this.parts);
     this.track(
-      this.worker.turn(audio).then(
-        (prob) => {
+      silenceThatEnds(this.worker.turn(audio), stt).then(
+        (silence) => {
           if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-          if (prob >= TURN.TURN_DONE && !spec.stt) this.endTurn();
-          else if (prob >= TURN.TURN_DONE && spec.stt) {
-            this.track(spec.stt.then(
-              (r) => {
-                if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-                if (isMixedScript(r.text)) {
-                  this.endSilence = TURN.UNSURE_SILENCE_S;
-                  if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
-                } else {
-                  this.endTurn();
-                }
-                this.emitState();
-              },
-              () => {
-                if (gen !== this.gen || this.disposed || this.spec !== spec || !this.paused) return;
-                this.endTurn();
-                this.emitState();
-              },
-            ));
-          } else {
-            this.endSilence = prob >= TURN.UNSURE_PROB ? TURN.UNSURE_SILENCE_S : TURN.DOUBT_SILENCE_S;
-            if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
-          }
+          this.endSilence = silence;
+          if (sec(this.lastFrameEnd - this.lastVoiceEnd) >= this.endSilence) this.endTurn();
           this.emitState();
         },
         () => undefined,
@@ -553,7 +534,3 @@ export class TurnTaker {
 
 const FATAL = new Set(["worker_crashed", "worker_stopped", "worker_unavailable"]);
 const isFatal = (err: unknown): err is VoiceWorkerError => err instanceof VoiceWorkerError && FATAL.has(err.code);
-
-export function isMixedScript(text: string): boolean {
-  return /\p{Script=Latin}{2,}/u.test(text) && /\p{Script=Cyrillic}{2,}/u.test(text);
-}

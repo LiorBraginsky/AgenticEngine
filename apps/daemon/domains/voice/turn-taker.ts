@@ -167,8 +167,8 @@ export class TurnTaker {
     this.emitState();
   }
 
-  openTurn(id: string): void {
-    const rec = { ...withoutSpeech(id, this.now()), forced: false };
+  openTurn(id: string, startedAt = this.now()): void {
+    const rec = { ...withoutSpeech(id, this.now()), startedAt, forced: false };
     this.turns.set(id, rec);
     if (!this.inSpeech && !this.isBusy()) this.current = rec;
   }
@@ -177,12 +177,18 @@ export class TurnTaker {
     return this.aside.take(turnId) !== undefined;
   }
 
-  openAside(turnId: string): boolean {
-    const answering = this.isPending() || this.current?.replying || this.now() < Math.min(this.replyUntil, this.speakingUntil);
-    const free = !this.inSpeech && !answering;
+  whoSpeaks(): { startedAt: number; voice: PhraseVoice } | undefined {
+    if (!this.inSpeech) return undefined;
+    return { startedAt: this.phraseStartedAt, voice: voiceOfPhrase([...this.voices, this.spec?.voice ?? this.prints.upTo(this.lastVoiceEnd)]) };
+  }
+
+  openAside(turnId: string, aheadOf = Infinity): boolean {
+    const comesFirst = [this.whose.undecided, this.current].some((turn) => this.waitsForReply(turn) && turn.startedAt < aheadOf);
+    const answering = comesFirst || this.current?.replying || this.now() < Math.min(this.replyUntil, this.speakingUntil);
+    const free = !(this.inSpeech && this.phraseStartedAt < aheadOf) && !answering;
     if (free) {
       if (this.isSpeaking()) this.interrupt(undefined);
-      this.openTurn(turnId);
+      this.openTurn(turnId, 0);
     }
     this.emitState();
     return free;
@@ -410,7 +416,7 @@ export class TurnTaker {
     const cut = this.recent.quietEnd(this.partFrom, end);
     if (this.whose.knows) this.closeCarry();
     const audio = this.withCarry(this.audio.slice(this.partFrom, cut));
-    this.partsStartedAt ??= Math.min(this.carry?.startedAt ?? Infinity, this.speechStartWall);
+    this.partsStartedAt = this.phraseStartedAt;
     this.carry = undefined;
     const part = this.worker.stt(audio, this.prior()).then((r) => r.text.trim());
     part.catch(() => undefined);
@@ -435,7 +441,7 @@ export class TurnTaker {
     const rec: TurnRecord = {
       ...withoutSpeech(this.newId(), this.now()),
       audio,
-      startedAt: this.partsStartedAt ?? Math.min(this.carry?.startedAt ?? Infinity, this.speechStartWall),
+      startedAt: this.phraseStartedAt,
       emitted: false,
       forced,
       accepts,
@@ -540,9 +546,16 @@ export class TurnTaker {
     return this.now() < this.speakingUntil || (this.current?.replying ?? false);
   }
 
+  private get phraseStartedAt(): number {
+    return this.partsStartedAt ?? Math.min(this.carry?.startedAt ?? Infinity, this.speechStartWall);
+  }
+
+  private waitsForReply(turn: TurnRecord | undefined): turn is TurnRecord {
+    return !!turn && !turn.done && this.now() - turn.endedAt < TURN.REPLY_WAIT_MS;
+  }
+
   private isPending(): boolean {
-    const cur = this.whose.undecided ?? this.current;
-    return !!cur && !cur.done && this.now() - cur.endedAt < TURN.REPLY_WAIT_MS;
+    return this.waitsForReply(this.whose.undecided ?? this.current);
   }
 
   private isBusy(): boolean {

@@ -941,6 +941,75 @@ describe("Answer", () => {
   });
 });
 
+describe("Answer while somebody goes on speaking", () => {
+  const talksOn = async (t: Room, who: number, phrases: number) => {
+    for (let i = 0; i < phrases; i++) {
+      await t.mic(who, 1.6);
+      await t.mic(0, 0.224);
+    }
+  };
+  const ids = (t: Room) => t.turns().map((m) => m.turn_id);
+
+  test("a television that never pauses does not hold it: the turn opens at the press, before any later phrase", async () => {
+    const t = await knowsMe(await room());
+    await talksOn(t, TV, 3);
+    await t.mic(TV, 1.2);
+    const pressed = t.skipped().at(-1)!.turn_id;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    expect(ids(t)).toEqual([pressed]);
+    await talksOn(t, TV, 12);
+    expect(ids(t)[0]).toBe(pressed);
+    expect(ids(t).filter((id) => id === pressed)).toHaveLength(1);
+  });
+
+  test("pressed while the user waits for an answer: it is next after that turn, however long the television talks", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.says(ME);
+    const mine = ids(t)[0]!;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    await t.flush();
+    expect(ids(t)).toEqual([mine]);
+    await t.wait(2_000);
+    await talksOn(t, TV, 12);
+    expect(ids(t).slice(0, 2)).toEqual([mine, pressed]);
+  });
+
+  test("the user is the one who speaks, also when they went on after a pause: their turn comes first", async () => {
+    for (const before of [0, 1.5]) {
+      const t = await knowsMe(await room());
+      await t.says(TV);
+      const pressed = t.skipped()[0]!.turn_id;
+      if (before > 0) await t.says(ME, before);
+      await t.mic(ME, 1.2);
+      const already = t.turns().length;
+      t.send({ type: "answer_skipped", turn_id: pressed });
+      await t.flush();
+      expect(t.turns()).toHaveLength(already);
+      await t.mic(0, 0.4);
+      expect(t.texts().at(-1)).toBe("me");
+      await t.reply();
+      expect(ids(t).at(-1)).toBe(pressed);
+    }
+  });
+
+  test("voice stops while the speaker is being told: nothing opens", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.mic(TV, 1.2);
+    const came = Promise.withResolvers<Float32Array[]>();
+    t.worker.prints = () => came.promise;
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    t.send({ type: "voice_stop" });
+    came.resolve([new Float32Array([0, 1])]);
+    await t.flush();
+    expect(t.turns()).toEqual([]);
+  });
+});
+
 describe("a wrong sample", () => {
   test("two phrases in a row that the model says are for Engine drop it: the third is answered at once", async () => {
     const t = await knowsMe(await room());

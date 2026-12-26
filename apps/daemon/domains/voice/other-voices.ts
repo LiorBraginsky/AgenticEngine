@@ -11,7 +11,8 @@ const PHRASES_FOR_A_SAMPLE = 2;
 const ENGINE_SAID_CHARS = 600;
 
 export interface OtherVoicesDeps {
-  taker(): Pick<TurnTaker, "takeAside" | "openAside" | "skip" | "state"> | undefined;
+  taker(): Pick<TurnTaker, "takeAside" | "openAside" | "skip" | "state" | "whoSpeaks"> | undefined;
+  now(): number;
   toEngine(): boolean;
   model(): ModelClient | undefined;
   questionWaiting(): boolean;
@@ -24,9 +25,9 @@ interface Lesson {
   voice: PhraseVoice;
 }
 
-interface Held {
+interface Pressed {
   turn: SpokenTurn;
-  pressed: boolean;
+  aheadOf: number;
 }
 
 export class OtherVoices {
@@ -36,7 +37,8 @@ export class OtherVoices {
   private lessons: Lesson[] = [];
   private said = { turnId: "", text: "" };
   private lastSkipped: SpokenTurn | undefined;
-  private held: Held[] = [];
+  private pressed: Pressed[] = [];
+  private standsBy: SpokenTurn | undefined;
 
   constructor(private readonly deps: OtherVoicesDeps) {}
 
@@ -67,14 +69,22 @@ export class OtherVoices {
     const taker = this.deps.taker();
     if (!taker?.takeAside(turn.turnId)) return;
     if (next === "skip") taker.skip(turn);
-    else this.open({ turn, pressed: false });
+    else this.accept(turn);
   }
 
-  engineIsFree(): void {
-    for (let next = this.held.shift(); next; next = this.held.shift()) {
-      if (next.pressed || !this.deps.questionWaiting()) return this.open(next);
-      this.deps.taker()?.skip(next.turn);
+  goOn(engineIsFree: boolean): void {
+    const taker = this.deps.taker();
+    const next = this.pressed.shift();
+    if (next) {
+      if (taker?.openAside(next.turn.turnId, next.aheadOf)) this.deps.answer(next.turn);
+      else this.pressed.unshift(next);
+      return;
     }
+    const accepted = this.standsBy;
+    if (!engineIsFree || !accepted) return;
+    this.standsBy = undefined;
+    if (this.deps.questionWaiting()) taker?.skip(accepted);
+    else this.accept(accepted);
   }
 
   skipped(turn: SpokenTurn): void {
@@ -85,12 +95,18 @@ export class OtherVoices {
     this.lastSkipped = undefined;
   }
 
-  answerSkipped(turnId: string): void {
+  async answerSkipped(turnId: string): Promise<void> {
     const turn = this.lastSkipped;
     if (turn?.turnId !== turnId) return;
     this.lastSkipped = undefined;
+    const pressedAt = this.deps.now();
+    const taker = this.deps.taker();
+    const speech = taker?.whoSpeaks();
+    const somebodyElse = speech && this.known.whose(await speech.voice.heard) !== "own";
+    if (!taker || taker !== this.deps.taker()) return;
     this.known.forget();
-    this.open({ turn, pressed: true });
+    this.pressed.push({ turn, aheadOf: somebodyElse ? speech.startedAt : pressedAt });
+    this.goOn(false);
   }
 
   async learn(): Promise<void> {
@@ -117,11 +133,12 @@ export class OtherVoices {
     this.lastSkipped = undefined;
   }
 
-  private open(phrase: Held): void {
-    if (this.deps.taker()?.openAside(phrase.turn.turnId)) return this.deps.answer(phrase.turn);
-    const pushedOut = phrase.pressed ? undefined : this.held.find((h) => !h.pressed);
-    this.held = [...this.held.filter((h) => h !== pushedOut), phrase];
-    if (pushedOut) this.deps.taker()?.skip(pushedOut.turn);
+  private accept(turn: SpokenTurn): void {
+    const taker = this.deps.taker();
+    if (this.pressed.length === 0 && taker?.openAside(turn.turnId)) return this.deps.answer(turn);
+    const pushedOut = this.standsBy;
+    this.standsBy = turn;
+    if (pushedOut) taker?.skip(pushedOut);
   }
 
   private async dropMuteLessons(): Promise<void> {

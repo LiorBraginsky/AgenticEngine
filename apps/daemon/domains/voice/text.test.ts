@@ -137,6 +137,13 @@ describe("the brain's \"used memory\" mark is never spoken", () => {
     expect(speakableSentences("You like green tea ⟦1⟧.")).toEqual(["You like green tea."]);
   });
 
+  test("SentenceStream: a mark with a look-alike bracket hides no words after it, wherever the stream cuts it", () => {
+    for (const reply of ["You like tea. ⟦1⟩, and also coffee.", "You like tea. ⟦1⟩**Next** step is water.", "You like tea ⟦⟦1⟧⟧. Water ⟦2] too."]) {
+      const s = new SentenceStream();
+      expect([...[...reply].flatMap((c) => s.push(c)), ...s.endRound()].join(" ")).toBe(speakableSentences(reply).join(" "));
+    }
+  });
+
   test("SentenceStream: the mark arriving in pieces adds nothing to speech", () => {
     const s = new SentenceStream();
     const out = [...s.push("You like green tea."), ...s.push(" ⟦"), ...s.push("1"), ...s.push("⟧"), ...s.endRound()];
@@ -239,6 +246,12 @@ describe("identifyLang", () => {
 
     test("the cases above still hold", () => {
       for (const [text, conversation, lang] of withoutStats) expect([text, identifyLang(text, [conversation])]).toEqual([text, lang]);
+    });
+
+    test("a text without letters goes on in the language of the conversation, whichever it is", () => {
+      for (const lang of ["uk", "de", "ko", "ar"] as const) {
+        expect(identifyLang("1, 2, 3, 4, 5, 6, 7, 8, 9, 10.", [lang, "en"])).toBe(lang);
+      }
     });
 
     test("a text that is plainly one language is that language, whatever the conversation is in", () => {

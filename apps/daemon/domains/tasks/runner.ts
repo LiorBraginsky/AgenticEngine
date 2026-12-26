@@ -1,9 +1,9 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
-import { complete, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
+import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import { planState, waitingForPlan } from "./plan-consent.js";
-import { buildPrompt, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, resultLimit } from "./prompt.js";
+import { buildPrompt, resultLimit } from "./prompt.js";
 import { couldNot, RunLog, type NewTask, type StepGate } from "./run-log.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { DONE_BEFORE_CRASH, type StepText } from "./texts.js";
@@ -284,7 +284,7 @@ export class TaskRunner {
     const prompt = buildPrompt({ steps, modelRef, budgetChars, fixedChars: system.length + JSON.stringify(tools).length });
     if (prompt === undefined) return this.fail(taskId, "context");
 
-    const answer = await complete(client, { system, cacheSystem: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
+    const answer = await complete(client, { system, cacheSystem: true, cacheMessages: true, messages: prompt.messages, tools, maxTokens: MAX_ANSWER_TOKENS }, signal);
     if (signal.aborted) return false;
     if (!answer.ok) return this.afterFailure(task, client, answer.kind, budgetChars, prompt.chars);
     this.pauses.delete(taskId);

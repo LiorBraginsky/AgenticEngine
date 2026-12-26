@@ -39,7 +39,7 @@ const TOOL_TO_FORGET = 'you have a tool to forget a remembered fact, and none to
 
 export const MEMORY_SELF_CONCEPT =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
-  `The numbered facts in the "${MEMORY_SECTION_HEADING}" section at the end of these instructions are your own recollections of this user, from PAST conversations and from earlier in this one; ` +
+  `The numbered facts in the "${MEMORY_SECTION_HEADING}" section of your instructions are your own recollections of this user, from PAST conversations and from earlier in this one; ` +
   'the messages in the conversation are THIS current conversation. ' +
   'Attribute a fact to past conversations only when it is in that remembered section — ' +
   'never describe same-conversation context as something you "remembered." ' +
@@ -75,7 +75,7 @@ export { REMEMBERED_LABEL } from "../memory/index.js";
 
 export const MEMORY_SELF_CONCEPT_WITH_ACTIONS =
   'You are one persistent agent with memory across conversations with this user — not a stateless model. ' +
-  `The numbered facts in the "${MEMORY_SECTION_HEADING}" section at the end of these instructions are your own recollections of this user, from PAST conversations and from what you saved earlier in this one; ` +
+  `The numbered facts in the "${MEMORY_SECTION_HEADING}" section of your instructions are your own recollections of this user, from PAST conversations and from what you saved earlier in this one; ` +
   'the messages in the conversation are THIS current conversation. ' +
   'Each remembered fact is numbered (e.g. "3. …"); that number is how you refer to a fact when you act on a memory tool or mark the facts your reply used, never in the text of your reply to the user. ' +
   'Attribute a fact to past conversations only when it is in that remembered section — ' +

@@ -303,6 +303,11 @@ export class ConnectorTurn {
     return this.entries.has(name);
   }
 
+  onlyReads(name: string): boolean {
+    const tool = this.entries.get(name)?.tool;
+    return tool !== undefined && tool.readOnly && !tool.destructive && tool.policy === "auto";
+  }
+
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
     const e = this.entries.get(name);
     return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };
@@ -423,10 +428,11 @@ export async function resolveSpokenApproval(
   threadId: string | undefined,
   text: string,
   deadlineMs: number = CONNECTOR_TURN_BUDGET_MS,
+  spokenFrom?: number,
 ): Promise<SpokenApprovalOutcome | undefined> {
   if (threadId === undefined) return undefined;
   const answer = classifyAnswer(text);
-  const approval = gate.pending.takeSpoken(threadId, answer !== "unclear");
+  const approval = gate.pending.takeSpoken(threadId, answer !== "unclear", spokenFrom);
   if (!approval) return undefined;
   const what = { connector: approval.connectorName, tool: approval.toolName };
   if (answer === "no") {

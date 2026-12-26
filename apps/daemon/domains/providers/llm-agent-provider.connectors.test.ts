@@ -275,6 +275,32 @@ test("a failed turn drops the approval it asked for; a successful one makes it a
   expect(a?.cardShownAt).toBeDefined();
 });
 
+test("a 'yes' said after words that rest on outside text does not approve an older card, and the card still waits", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const run = spyOn(gate, "run");
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client } = scriptedModel([[TEXT("Good."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const said = { role: "assistant" as const, content: "The report is ready. Shall I go on?", usedUnknownTools: true as const };
+  await provider.advance({ phase: "done", session_id: "", messages: [said] }, { ...START, text: "Yes" }, { threadId: "th" });
+  expect(run).not.toHaveBeenCalled();
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
+test("a button's question that reads like a yes does not approve a card, and neither does a yes said after it", async () => {
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), run: async () => ({ ok: true, result: { content: [] } }) };
+  const run = spyOn(gate, "run");
+  const approval = gate.pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  gate.pending.markShown(approval.id);
+  const { client } = scriptedModel([[TEXT("It is done."), DONE("end")], [TEXT("Good."), DONE("end")]]);
+  const provider = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort().port, approvals: gate } });
+  const told = await provider.advance(undefined, { ...START, trigger: "external", text: "“Confirm”?" }, { threadId: "th" });
+  await provider.advance(told.nextState, { ...START, text: "Yes" }, { threadId: "th" });
+  expect(run).not.toHaveBeenCalled();
+  expect(gate.pending.forThread("th").map((a) => a.id)).toStrictEqual([approval.id]);
+});
+
 test("a spoken 'yes' to a shown approval card, then the user goes on: nothing runs and the card still waits", async () => {
   let runs = 0;
   const gate: ApprovalGatePort = {
@@ -303,4 +329,44 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(left[0]!.cardShownAt).toBeDefined();
   await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
   expect(runs).toBe(1);
+});
+
+test("before the phrase is kept, only a connector tool marked as reading and allowed to run by itself starts; unmarked, destructive and asking ones wait", async () => {
+  const tool = (name: string, more: Partial<ConnectorToolSet["tools"][number]>): ConnectorToolSet["tools"][number] => ({ name, inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto", ...more });
+  const sets: ConnectorToolSet[] = [
+    { connectorId: "wx", connectorName: "Weather", tools: [tool("get", {}), tool("unmarked", { readOnly: false }), tool("wipe", { destructive: true }), tool("asks", { policy: "ask" })] },
+  ];
+  for (const [name, starts] of [["get", true], ["unmarked", false], ["wipe", false], ["asks", false]] as const) {
+    const { port, calls } = fakePort(sets);
+    const pending = new PendingApprovals();
+    const created = spyOn(pending, "create");
+    const { client } = scriptedModel([[CALL("t", `wx__${name}`, {}), DONE("tool_use")], [TEXT("Ok."), DONE("end")]]);
+    let decide: (kept: boolean) => void = () => undefined;
+    const window = new Promise<boolean>((r) => (decide = r));
+    const connectors: ConnectorToolPort = { ...port, approvals: { pending, run: async () => ({ ok: true, result: { content: [] } }) } };
+    const done = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: connectors }).advance(undefined, START, { threadId: "th", turnKept: () => window });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect([name, calls]).toStrictEqual([name, starts ? ["get"] : []]);
+    expect(created).not.toHaveBeenCalled();
+    decide(true);
+    await done;
+    expect([name, calls.length + created.mock.calls.length]).toStrictEqual([name, 1]);
+  }
+});
+
+test("the person goes on while a connector that only reads is still at work: the turn ends without waiting for it", async () => {
+  const sets: ConnectorToolSet[] = [
+    { connectorId: "wx", connectorName: "Weather", tools: [{ name: "get", inputSchema: { type: "object" }, readOnly: true, modelVisible: true, policy: "auto" }] },
+  ];
+  const { port } = fakePort(sets);
+  let started = (): void => undefined;
+  const atWork = new Promise<void>((r) => (started = r));
+  const slow: ConnectorToolPort = { ...port, callTool: () => (started(), new Promise(() => undefined)) };
+  const { client } = scriptedModel([[CALL("t", "wx__get", {}), DONE("tool_use")]]);
+  let decide: (kept: boolean) => void = () => undefined;
+  const window = new Promise<boolean>((r) => (decide = r));
+  const done = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: slow }).advance(undefined, START, { threadId: "th", turnKept: () => window });
+  await atWork;
+  decide(false);
+  expect((await done).outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
 });

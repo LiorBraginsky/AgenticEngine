@@ -143,6 +143,7 @@ test("the orb of the preview draws only while the page is on screen, and stands 
   await s.locator("#settings-main").evaluate((n) => { n.scrollTop = 0; });
   await moving();
   await s.emulateMedia({ reducedMotion: "reduce" });
+  await waitFor("the orb to stop under reduced motion", async () => (await still()) === 0 || undefined);
   expect(await still()).toBe(0);
   expect([await s.locator("#voice-pill .presence-orb").isVisible(), await css(s.locator("#voice-pill .presence-orb"), "animation-name")]).toEqual([true, "none"]);
 }, T);

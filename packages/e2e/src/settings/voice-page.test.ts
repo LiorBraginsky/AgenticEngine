@@ -30,8 +30,9 @@ async function openVoice(e: Engine): Promise<Page> {
 
 const saved = async (e: Engine): Promise<SettingsView["settings"]["voice"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice;
 const control = (s: Page, name: string) => s.locator(`[name="${name}"]`);
+const speaker = (s: Page) => s.locator('[data-language="en"] [name^="menu speaker"]');
 const STRAY = `[...document.querySelectorAll("#settings-main .st-page[data-tab=voice] :is(input, select, button), #settings-main .st-page[data-tab=voice-models] :is(input, select, button)")].map((n) => n.closest("[data-setting]")?.dataset.setting ?? n.outerHTML.slice(0, 120))`;
-const CUT = `[...document.querySelectorAll(".v-tile")].filter((t) => [...t.querySelectorAll(".v-tile-state button")].some((b) => b.getBoundingClientRect().right > t.getBoundingClientRect().right - 8)).length`;
+const CUT = `[...document.querySelectorAll(".v-tile")].filter((t) => [...t.querySelectorAll(".dd-card-state button")].some((b) => b.getBoundingClientRect().right > t.getBoundingClientRect().right - 8)).length`;
 const WIDER = `(() => { const m = document.getElementById("settings-main"); return m.scrollWidth - m.clientWidth; })()`;
 
 test("Easy to Manual: a language added by its own name is saved by the engine and can be undone", async () => {
@@ -79,7 +80,7 @@ test("Cloud with services: a voice is chosen from the list, the page says where 
   await s.getByText("The text of answers goes to Northwind Voice.").waitFor();
   const known: string[] = SETTINGS.map((x) => x.id);
   expect(((await s.evaluate(STRAY)) as string[]).filter((id) => !known.includes(id))).toEqual([]);
-  await control(s, "pick northwind v2").click();
+  await s.locator('[data-pick="northwind v2"]').click();
   await waitFor("the voice saved", async () => (await saved(e)).cloud?.speak?.name === "Bruno" || undefined);
   expect((await saved(e)).cloud).toEqual({ services: ["northwind"], speak: { service: "northwind", voice: "v2", name: "Bruno" } });
   await control(s, "service own").click();
@@ -98,4 +99,70 @@ test("the smallest window holds every mode without a sideways scroll", async () 
     expect({ mode, wider: await s.evaluate(WIDER), cut: await s.evaluate(CUT) }).toEqual({ mode, wider: 0, cut: 0 });
     expect(await s.locator('#settings-main .st-page[data-tab="voice"] [data-setting]').evaluateAll((all) => all.at(-1)?.getAttribute("data-setting"))).toBe("voice-models");
   }
+}, T);
+
+const IN_WINDOW = `(() => {
+  const panel = document.querySelector(".dd-panel[data-open]");
+  const p = panel.getBoundingClientRect();
+  const at = panel.querySelector("[data-active]")?.getBoundingClientRect();
+  return {
+    inside: p.left >= 8 && p.top >= 8 && p.right <= innerWidth - 8 && p.bottom <= innerHeight - 8,
+    wider: [panel, ...panel.querySelectorAll(".dd-list, .dd-label, .dd-note")].filter((n) => n.scrollWidth > n.clientWidth).length,
+    active: at === undefined || (at.top >= p.top && at.bottom <= p.bottom),
+    rows: panel.querySelector(".dd-list").clientHeight >= 50,
+  };
+})()`;
+
+test("in the smallest window every list of the page stays inside it and cuts no text", async () => {
+  const e = (engine = await startFull());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const s = await openVoice(e);
+  await s.setViewportSize({ width: 640, height: 480 });
+  const look = async (name: string, on = control(s, name)): Promise<void> => {
+    await on.click();
+    await s.locator(".dd-panel[data-open] [data-pick]").first().waitFor();
+    const seen: unknown = await s.evaluate(IN_WINDOW);
+    expect([name, seen]).toEqual([name, { inside: true, wider: 0, active: true, rows: true }]);
+    await s.keyboard.press("Escape");
+    await s.locator(".dd-panel[data-open]").waitFor({ state: "detached" });
+  };
+  await s.locator(".v-setup label", { hasText: "Manual" }).click();
+  await control(s, "add-language").waitFor();
+  for (const name of ["menu listen en", "menu speak en", "add-language"]) await look(name);
+  await look("the voices of English", speaker(s));
+  await s.locator(".v-setup label", { hasText: "Cloud" }).click();
+  await control(s, "service northwind").click();
+  await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  for (const name of ["menu cloud-hear", "menu cloud-speak"]) await look(name);
+}, T);
+
+test("news while a list is open moves nothing in it: the place, the words and the caret stay, and Listen answers the keyboard", async () => {
+  const e = (engine = await startFull());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const s = await openVoice(e);
+  await s.locator(".v-setup label", { hasText: "Manual" }).click();
+  await speaker(s).click();
+  await s.keyboard.press("End");
+  await s.keyboard.press("ArrowRight");
+  const place = (): Promise<unknown> => s.evaluate(`(() => { const l = document.querySelector(".dd-panel[data-open] .dd-list"); return [l.scrollTop > 0, l.scrollTop, l.querySelector("[data-active]")?.dataset.pick]; })()`);
+  const before = await place();
+  await s.keyboard.press("Enter");
+  await s.locator(".dd-side[data-on] button", { hasText: "No sample yet" }).waitFor();
+  expect(await place()).toEqual(before);
+  expect((await saved(e)).speakers).toBeUndefined();
+  await s.keyboard.press("Escape");
+
+  await s.locator(".v-setup label", { hasText: "Cloud" }).click();
+  await control(s, "service northwind").click();
+  await waitFor("the service saved", async () => (await saved(e)).cloud?.services.includes("northwind") || undefined);
+  await control(s, "menu cloud-speak").click();
+  await s.locator('[data-pick="northwind v3"]').waitFor();
+  await s.keyboard.type("abcd");
+  await s.keyboard.press("ArrowLeft");
+  await s.keyboard.press("ArrowLeft");
+  await e.context.route((u) => u.pathname === "/settings/voice-services", (route) => (route.request().method() === "GET" ? route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { services: CLOUD_SERVICES.slice(0, 2) } }) : route.fallback()));
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await s.locator('[data-service="own"]').waitFor({ state: "detached" });
+  await s.keyboard.type("X");
+  expect(await s.evaluate("[document.activeElement.value, document.activeElement.closest('.dd-panel').matches(':popover-open')]")).toEqual(["abXcd", true]);
 }, T);

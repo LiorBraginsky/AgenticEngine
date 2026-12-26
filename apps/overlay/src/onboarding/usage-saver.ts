@@ -4,6 +4,7 @@ import { noteEvent } from "../lifecycle/note-event.js";
 import { loadSettings, requestVoiceDownload, stopVoiceModel, type createSerial, type SettingsApiDeps } from "../settings/api.js";
 import { fetchChosen } from "./voice-choice.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./usage.js";
+import { answerShortcutChecks } from "./shortcut-check.js";
 import { background } from "../lifecycle/background.js";
 
 const warnNotSaved = (): void => {
@@ -42,5 +43,6 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
       () => { if (generation === latest) warnNotSaved(); },
     );
   }), "onboarding/usage-saver");
+  answerShortcutChecks(() => stored.then(() => invoke("apply_hotkeys")));
   return () => stored;
 }

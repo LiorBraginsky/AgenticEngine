@@ -1,6 +1,10 @@
-import type { CardEvent, Outbox, ProactiveStatus } from "@agentic/contracts";
+import { z } from "zod";
+import { ProactiveAction, type CardEvent, type Outbox, type ProactiveStatus } from "@agentic/contracts";
 import { parseReply } from "@agentic/daemon-client";
 import { clientOf, reached, refusalBody, timeoutOf, type SettingsApiDeps } from "../settings/api.js";
+
+export const CardAction = z.union([ProactiveAction, z.object({ kind: z.literal("tell_task"), title: z.string().min(1).max(200) })]);
+export type CardAction = z.infer<typeof CardAction>;
 
 export { OutboxItem, ProactiveAction, ProactiveStatus } from "@agentic/contracts";
 export type { CardEvent, Outbox } from "@agentic/contracts";

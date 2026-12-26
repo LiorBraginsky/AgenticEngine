@@ -116,6 +116,11 @@ test("tools are declared only when Claude Code is installed", () => {
   expect(setup({ available: false }).tool.tools()).toEqual([]);
 });
 
+test("only asking how Claude Code is doing counts as reading; handing it a task does not", () => {
+  const { tool } = setup();
+  expect(tool.tools().map((t) => t.name).filter((n) => tool.onlyReads(n))).toStrictEqual(["claude_code_status"]);
+});
+
 test("a task starts at once; the report is summarized by the same model in the user's language and said politely", async () => {
   const { tool, tasks, said } = setup({ lang: "uk" });
   const m = model("Готово: тести знову зелені.");
@@ -189,11 +194,15 @@ test("the report waits while Engine is busy or a permission question waits, then
   let question = true;
   const { tool, tasks, said, asked } = setup({ busyFor: 3, question: () => question });
   await tool.call("claude_code", { task: "t" }, turn(model("Done.").client));
+  expect(tool.reporting).toBe(false);
   tasks[0]!.done({ ok: true, text: "x" });
+  expect(tool.reporting).toBe(true);
   await until(() => (asked.questions >= 5 ? true : undefined), "retries while the question waits");
   expect(said).toEqual([]);
+  expect(tool.reporting).toBe(true);
   question = false;
   await until(() => said[0], "said once quiet");
+  expect(tool.reporting).toBe(false);
   expect(said.length).toBe(1);
 });
 

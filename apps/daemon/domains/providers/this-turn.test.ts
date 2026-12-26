@@ -3,7 +3,7 @@ import type { ModelClient, ModelRequest } from "../models/index.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { AdvanceHooks } from "./provider.js";
 
-async function systemFor(model: string, hooks: AdvanceHooks, trigger: "user" | "cron" = "user"): Promise<string> {
+async function systemFor(model: string, hooks: AdvanceHooks, trigger: "user" | "cron" | "external" = "user"): Promise<string> {
   const requests: ModelRequest[] = [];
   const client: ModelClient = {
     ref: { provider: "any-vendor", model },
@@ -38,4 +38,13 @@ test("nothing is claimed about the user's input when it is unknown or the user d
     expect(system).not.toContain("SPOKE");
     expect(system).not.toContain("TYPED");
   }
+});
+
+test("a question asked by a button is not the user's own words, and the model knows whether the answer is spoken", async () => {
+  const spoken = await systemFor("m", { input: async () => "voice" }, "external");
+  expect(spoken).toContain("The user PRESSED a button");
+  expect(spoken).toContain("the language they use in this conversation");
+  expect(spoken).toContain("Your reply is spoken to them.");
+  expect(spoken).not.toContain("SPOKE");
+  expect(await systemFor("m", { input: async () => "text" }, "external")).not.toContain("is spoken to them");
 });

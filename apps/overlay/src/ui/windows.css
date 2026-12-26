@@ -8,8 +8,7 @@
   backdrop-filter: none;
 }
 
-:root[data-tinted~="windows"] :is(.us-tip, .st-toast, .ob-menu),
-:root[data-tinted~="palette"] .pl-actions {
+:root[data-tinted~="windows"] :is(.us-tip, .st-toast, .ob-menu) {
   background: linear-gradient(var(--ds-group), var(--ds-group)), var(--ds-win);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -28,7 +27,7 @@
 :root[data-panels~="windows"] .mem-shell,
 :root[data-panels~="windows"] .ob-body,
 :root[data-panels~="palette"] .pl-body {
-  border-radius: 8px;
+  border-radius: var(--ds-radius-item);
   background: var(--ds-sheet);
   box-shadow: var(--ds-sheet-shadow);
 }
@@ -40,7 +39,7 @@
 :root[data-panels~="windows"] .ob-top { margin: 0; }
 :root[data-panels~="windows"] .ob-body { box-sizing: border-box; margin-inline: 0; padding: 20px; }
 :root[data-panels~="windows"] .ob-body:has(.ob-band) { padding-top: 0; }
-:root[data-panels~="windows"] .ob-body .ob-band { margin-inline: -20px; padding-inline: 20px; border-radius: 8px 8px 0 0; }
+:root[data-panels~="windows"] .ob-body .ob-band { margin-inline: -20px; padding-inline: 20px; border-radius: var(--ds-radius-item) var(--ds-radius-item) 0 0; }
 :root[data-panels~="windows"] .ob-look-stage { margin-top: -12px; }
 :root[data-panels~="windows"] .ob-nav { padding-left: 6px; }
 :root[data-panels~="palette"] .pl-search { border-bottom-color: transparent; }
@@ -57,7 +56,7 @@
 :root[data-tinted~="windows"] .mem-shell { height: 100%; }
 
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-list { padding: 4px; }
-:root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-item { position: relative; height: 36px; padding: 0 12px; border-radius: 5px; background: none; }
+:root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-item { position: relative; height: 36px; padding: 0 12px; border-radius: var(--ds-radius-key); background: none; }
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-item .pl-icon { color: var(--ds-text); }
 :root:is([data-tinted~="palette"], [data-panels~="palette"]) .pl-list::before {
   content: "";
@@ -66,7 +65,7 @@
   left: 4px;
   right: 4px;
   height: 36px;
-  border-radius: 5px;
+  border-radius: var(--ds-radius-key);
   background: var(--ds-tile, var(--ds-sel));
   box-shadow: var(--ds-tile-shadow, none);
   transition: top 0.16s var(--ds-ease);

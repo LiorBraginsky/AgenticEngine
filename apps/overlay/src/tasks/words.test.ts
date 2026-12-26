@@ -75,14 +75,17 @@ describe("card words", () => {
     expect(words(ask).title).toBe("Let this task work in Documents?");
     expect(words(ask).notes).toEqual(["It can read, change and delete anything there and run commands. Engine keeps no copy."]);
     expect(words(ask, ["deny"], "manual").notes).toContain("In Manual, each change and command still asks.");
+    expect(words(ask, ["deny", "always", "task"]).notes).toContain("“Always allow” lets every later task do the same in Documents, without asking.");
+    expect(words(ask, ["deny", "always", "task"], "manual").notes).toContain("“Always allow” lets every later task do the same in Documents.");
+    expect(words(FILE_ASK, ["deny", "always", "once"], "manual").notes).toEqual(["“Always allow” lets tasks read, change and delete anything in Documents and run commands there."]);
     expect(labels(ask, ["deny", "always", "task"])).toEqual(["Deny", "Always allow", "Allow for this task"]);
   });
 
   test("the internet for a folder", () => {
     const ask: TaskAsk = { kind: "internet", folder: "/Users/dana/demo", lasting: true };
     expect(words(ask).title).toBe("Let commands in demo use the internet?");
-    expect(words(ask).notes).toEqual(["They could send this folder’s contents anywhere.", "Engine remembers this for the folder."]);
-    expect(words({ ...ask, lasting: false }).notes).toEqual(["They could send this folder’s contents anywhere."]);
+    expect(words(ask).notes).toEqual(["They could send out this folder and anything else this task can read.", "Engine remembers this for the folder."]);
+    expect(words({ ...ask, lasting: false }).notes).toEqual(["They could send out this folder and anything else this task can read."]);
     expect(labels(ask, ["deny", "always"])).toEqual(["Deny", "Allow"]);
     expect(labels(ask, ["deny", "task"])).toEqual(["Deny", "Allow"]);
   });
@@ -92,7 +95,7 @@ describe("card words", () => {
     const w = words(ask, ["deny", "always", "once"]);
     expect(w.title).toBe("Delete page in Notion?");
     expect(w.code).toEqual({ text: "{\"page\":\"Old ideas\"}", truncated: true });
-    expect(w.notes).toEqual(["“Always allow” lets tasks use this tool without asking."]);
+    expect(w.notes).toEqual(["“Always allow” lets Engine use this tool without asking, in tasks and in conversations."]);
     expect(words(ask).notes).toEqual([]);
   });
 
@@ -127,7 +130,7 @@ describe("card words", () => {
     expect(words({ ...ask, argv: ["sh", "-c", "bun test\n\n\tcurl 'x\\y'"] }).code?.text).toBe("sh -c $'bun test\\n\\n\\tcurl \\'x\\\\y\\''");
     expect(words({ ...ask, argv: ["rm", "fo\u200Do\uFE0F"] }).code?.text).toBe("rm 'fo\uFFFDo\uFFFD'");
     expect(w.lines).toEqual(["Runs in /Users/dana/demo/app"]);
-    expect(w.notes).toEqual(["It can use the internet and could send this folder’s contents anywhere."]);
+    expect(w.notes).toEqual(["It can use the internet and could send out this folder and anything else this task can read."]);
   });
 
   test("a command that goes on after its step says so", () => {

@@ -1,6 +1,7 @@
 export const APPROVAL_TTL_MS = 10 * 60_000;
 export const MAX_PENDING_TOTAL = 32;
 export const SPOKEN_WINDOW_MS = 2 * 60_000;
+export const CARD_NOTICE_MS = 500;
 
 export interface PendingApproval {
   id: string;
@@ -68,11 +69,21 @@ export class PendingApprovals {
     if (a && this.fresh(a)) a.cardShownAt = this.now();
   }
 
-  takeSpoken(threadId: string, answered: boolean): PendingApproval | undefined {
+  isAnswer(text: string): boolean {
+    return classifyAnswer(text) !== "unclear";
+  }
+
+  waitsForWords(threadId: string, spokenFrom: number): boolean {
+    const shown = this.forThread(threadId).flatMap((a) => a.cardShownAt ?? []);
+    return shown.length === 1 && spokenFrom >= shown[0]! + CARD_NOTICE_MS && this.now() - shown[0]! < SPOKEN_WINDOW_MS;
+  }
+
+  takeSpoken(threadId: string, answered: boolean, spokenFrom?: number): PendingApproval | undefined {
     const pending = this.forThread(threadId);
     const eligible = pending.flatMap((a) => (a.cardShownAt !== undefined ? [{ id: a.id, shownAt: a.cardShownAt }] : []));
+    const early = spokenFrom !== undefined && eligible.some((a) => spokenFrom < a.shownAt + CARD_NOTICE_MS);
     for (const a of pending) delete a.cardShownAt;
-    if (!answered || eligible.length !== 1) return undefined;
+    if (early || !answered || eligible.length !== 1) return undefined;
     const { id, shownAt } = eligible[0]!;
     if (this.now() - shownAt >= SPOKEN_WINDOW_MS) return undefined;
     return this.take(id);

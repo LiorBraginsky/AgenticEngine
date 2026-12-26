@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { listOn } from "../ui/dropdown/dropdown.test-util.js";
 import { filterModels, modelFacts, modelList, modelPrice, NO_FILTER, type ListModel } from "./model-list.js";
 
 const MODELS: ListModel[] = [
@@ -47,10 +48,9 @@ test("a long list has search and filters, suggested first; a pick hidden by a fi
   expect(groups()).toEqual(["Suggested", "All models · 11"]);
   expect(rows()[0]).toBe("m/2");
   at('.ml-row[data-model="m/7"]').click();
-  const maker = at('select[name="model-maker"]') as HTMLSelectElement;
-  expect([...maker.options].map((o) => o.textContent)).toEqual(["All makers", "Many (9)", "Few (3)"]);
-  maker.value = "Few";
-  maker.dispatchEvent(new window.Event("change") as unknown as Event);
+  const maker = listOn(host!, "model-maker");
+  expect(maker.labels()).toEqual(["All makers", "Many (9)", "Few (3)"]);
+  maker.pick("Few (3)");
   expect(rows()).toEqual(["m/2", "m/1", "m/0"]);
   expect(list.value()).toBe("m/7");
   expect(at('[data-note="hidden-pick"]').hidden).toBe(false);

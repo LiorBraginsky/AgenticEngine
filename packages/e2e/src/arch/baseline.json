@@ -167,7 +167,7 @@
       "orchestration/docs/adr/0017-embedding-provider-plane-and-egress-posture.md": 48,
       "orchestration/docs/adr/0018-portable-engine-core.md": 76,
       "orchestration/docs/adr/0019-model-roles-and-provider-layer.md": 87,
-      "orchestration/docs/adr/0020-realtime-voice-conversation.md": 121,
+      "orchestration/docs/adr/0020-realtime-voice-conversation.md": 128,
       "orchestration/docs/adr/0021-widgets-are-mcp-apps.md": 71,
       "orchestration/docs/adr/0022-proactivity-permission-ladder.md": 73,
       "orchestration/docs/adr/0023-presence-layer.md": 53,

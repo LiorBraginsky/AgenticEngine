@@ -1,3 +1,4 @@
+import { WORK_INTERRUPTED_TEXT } from "./unsaid.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -337,6 +338,82 @@ test("a spoken 'yes' to a shown approval card, then the user goes on: nothing ru
   expect(left[0]!.cardShownAt).toBeDefined();
   await provider.advance(undefined, { ...START, text: "Yes" }, { threadId: "th", turnKept: async () => true });
   expect(runs).toBe(1);
+});
+
+type Answered = NonNullable<ReturnType<ApprovalGatePort["takeAnswered"]>>;
+function atWork(rounds: ModelEvent[][], answered?: Answered["kind"]) {
+  const tool = { name: "press", inputSchema: { type: "object" }, readOnly: false, modelVisible: true, policy: "ask" as const };
+  const sets: ConnectorToolSet[] = [{ connectorId: "mac", connectorName: "Control this Mac", wholeWork: { ask: "Let Engine control this Mac?", note: "" }, tools: [tool] }];
+  const work = new Work();
+  work.allow("th", "mac", undefined);
+  const approval = new PendingApprovals().create({ threadId: "th", connectorId: "mac", connectorName: "Control this Mac", toolName: "press_final", arguments: {} });
+  const done: Answered | undefined = answered && { kind: answered, approval, note: "{}" };
+  const gate: ApprovalGatePort = { pending: new PendingApprovals(), work, takeAnswered: () => done, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "Pressed." }] } }) };
+  const { client, requests } = scriptedModel(rounds);
+  const said: string[] = [];
+  const answer = createLlmAgentProvider({ id: "llm", model: client, connectorToolPort: { ...fakePort(sets).port, approvals: gate } })
+    .advance(undefined, answered ? { type: "session_start", trigger: "external", client_session_id: "c" } : START, { threadId: "th", onReplyText: (ev) => said.push(ev.type === "delta" ? ev.text : ev.type) })
+    .finally(() => work.end());
+  return { said, requests, answer };
+}
+const PRESS = (id: string): ModelEvent => CALL(id, "mac__press", {});
+
+test("while Engine works in the user's apps only the words before the first step and the result are said, not the ones between steps", async () => {
+  const { said, requests, answer } = atWork([
+    [TEXT("I will do it."), PRESS("1"), DONE("tool_use")],
+    [TEXT("Now I press "), TEXT("the next one."), PRESS("2"), DONE("tool_use")],
+    [TEXT("It is "), TEXT("done."), DONE("end")],
+  ]);
+  const r = await answer;
+  expect(said).toEqual(["I will do it.", "round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is done.");
+  expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("call the next tool without a word");
+});
+
+test("when nothing is said after the last step, the model is asked once more for the result, without tools", async () => {
+  const { said, requests, answer } = atWork([[TEXT("Now I press Send."), PRESS("1"), DONE("tool_use")], [DONE("end")], [TEXT("It is sent."), DONE("end")]]);
+  const r = await answer;
+  expect(said).toEqual(["Now I press Send.", "round_end", "It is sent.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is sent.");
+  expect(requests.map((q) => q.toolChoice)).toStrictEqual([undefined, undefined, "none"]);
+});
+
+test("the result said together with the last step is not lost when nothing comes after it", async () => {
+  const { said, answer } = atWork([
+    [PRESS("1"), DONE("tool_use")],
+    [TEXT("It is done."), PRESS("2"), DONE("tool_use")],
+    [DONE("end")],
+  ]);
+  const r = await answer;
+  expect(said).toEqual(["round_end", "round_end", "It is done.", "round_end", "done"]);
+  expect(r.ok && r.finalText).toBe("It is done.");
+});
+
+const OUT: ModelEvent = { type: "error", kind: "unavailable", detail: "late" };
+
+for (const [when, rounds] of [
+  ["in the middle of the work", [[PRESS("1"), DONE("tool_use")], [TEXT("The order is placed."), PRESS("2"), DONE("tool_use")], [OUT]]],
+  ["when the result is asked for once more", [[PRESS("1"), DONE("tool_use")], [DONE("end")], [OUT]]],
+] satisfies [string, ModelEvent[][]][]) {
+  test(`a model that fails ${when} does not lose what was done: the person is told aloud and the turn is kept`, async () => {
+    const { said, answer } = atWork(rounds);
+    const r = await answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(said.slice(-3)).toStrictEqual([WORK_INTERRUPTED_TEXT, "round_end", "done"]);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press");
+  });
+}
+
+for (const kind of ["ran", "failed"] as const) {
+  test(`a model that fails right after an allowed press that ${kind} does not lose that it was allowed`, async () => {
+    const r = await atWork([[OUT]], kind).answer;
+    expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+    expect(JSON.stringify(r.nextState?.messages)).toContain("press_final");
+  });
+}
+
+test("a model that fails before the first step is a plain failure", async () => {
+  expect((await atWork([[OUT]]).answer).ok).toBe(false);
 });
 
 test("a task the user asks to hear about while a card waits is answered on its own, not as an answer to the card", async () => {

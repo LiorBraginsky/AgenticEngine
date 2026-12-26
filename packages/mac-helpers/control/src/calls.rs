@@ -1,0 +1,113 @@
+use serde::Deserialize;
+
+pub const TOOLS: &str = include_str!("../tools.json");
+const MAX_TYPED: usize = 4000;
+const MAX_PAGES: u32 = 5;
+
+pub struct Answered {
+    pub result: Result<String, Failed>,
+    pub on: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Failed {
+    pub code: &'static str,
+    pub why: String,
+}
+
+impl Failed {
+    pub fn new(code: &'static str, why: impl Into<String>) -> Self {
+        Failed { code, why: why.into() }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub app: String,
+    pub name: String,
+    pub element: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Up,
+    Down,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "name", content = "arguments", rename_all = "snake_case")]
+pub enum Call {
+    ListWindows(Nothing),
+    ReadWindow(Nothing),
+    SwitchTo { app: String, window: Option<String> },
+    CloseWindow { app: String, window: Option<String> },
+    OpenApp { app: String },
+    Press(Target),
+    PressFinal(Target),
+    PressEnter(Target),
+    PressEnterFinal { app: String, name: String, element: String, text: String },
+    TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool },
+    Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq)]
+pub struct Nothing {}
+
+impl Call {
+    pub fn parse(params: &serde_json::Value) -> Result<Call, String> {
+        let name = params.get("name").cloned().unwrap_or_default();
+        let arguments = params.get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| serde_json::json!({}));
+        let call: Call = serde_json::from_value(serde_json::json!({ "name": name, "arguments": arguments })).map_err(|e| format!("These arguments do not fit the tool: {e}"))?;
+        match &call {
+            Call::TypeText { text, .. } if text.is_empty() || text.chars().count() > MAX_TYPED => Err(format!("The text must have 1 to {MAX_TYPED} characters.")),
+            Call::Scroll { pages: Some(pages), .. } if !(1..=MAX_PAGES).contains(pages) => Err(format!("pages must be 1 to {MAX_PAGES}.")),
+            Call::OpenApp { app } if app.trim().is_empty() || app.starts_with('-') || app.contains(['/', '\0']) => Err("Give only the app's name.".into()),
+            _ => Ok(call),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn every_listed_tool_can_be_called_with_what_its_schema_requires() {
+        let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
+        for tool in &tools {
+            let schema = &tool["inputSchema"];
+            let required = schema["required"].as_array().cloned().unwrap_or_default();
+            let sample = |key: &str| if key == "direction" { json!("down") } else { json!("x") };
+            let arguments: serde_json::Map<String, serde_json::Value> = required.iter().filter_map(|k| k.as_str()).map(|k| (k.to_string(), sample(k))).collect();
+            Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
+        }
+        assert_eq!(tools.len(), 11);
+    }
+
+    #[test]
+    fn only_looking_is_marked_as_harmless() {
+        let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
+        let harmless: Vec<&str> = tools.iter().filter(|t| t["annotations"]["readOnlyHint"] == true).filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(harmless, ["list_windows", "read_window"]);
+        let asks: Vec<&str> = tools.iter().filter(|t| t["annotations"]["destructiveHint"] == true).filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(asks, ["press_final", "press_enter_final"]);
+    }
+
+    #[test]
+    fn refuses_what_does_not_fit() {
+        for params in [
+            json!({ "name": "run_command", "arguments": { "command": "ls" } }),
+            json!({ "name": "press", "arguments": { "element": "1-2" } }),
+            json!({ "name": "open_app", "arguments": { "app": "-e" } }),
+            json!({ "name": "open_app", "arguments": { "app": "/tmp/x.app" } }),
+            json!({ "name": "type_text", "arguments": { "app": "a", "name": "b", "element": "1-2", "text": "" } }),
+            json!({ "name": "scroll", "arguments": { "app": "a", "name": "b", "element": "1-2", "direction": "down", "pages": 900 } }),
+        ] {
+            assert!(Call::parse(&params).is_err(), "{params}");
+        }
+    }
+}

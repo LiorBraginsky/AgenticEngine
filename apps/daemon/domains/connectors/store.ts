@@ -210,6 +210,13 @@ export class ConnectorStore {
     return structuredClone(c);
   }
 
+  moveProgram(id: string, command: string): void {
+    const c = this.connectors.find((x) => x.id === id);
+    if (!c || c.transport.type !== "stdio") return;
+    c.transport.command = command;
+    this.save();
+  }
+
   setOAuth(id: string, oauth: boolean): void {
     const c = this.connectors.find((x) => x.id === id);
     if (!c || c.transport.type !== "http" || c.transport.oauth === oauth) return;

@@ -1,0 +1,403 @@
+use mac_windows::geometry::{has_hidden, shortened};
+use mac_windows::window::{Kind, Node};
+
+const MAX_NAME: usize = 100;
+const MAX_VALUE: usize = 200;
+const MAX_CHARS: usize = 12_000;
+const CUT_FROM: usize = 500;
+const ONE_LINE: [&str; 2] = ["AXTextField", "AXComboBox"];
+pub const MANY_LINES: &str = "AXTextArea";
+const SEARCH_FIELD: &str = "AXSearchField";
+const SEARCH_BLOCK: &str = "AXLandmarkSearch";
+const PAGE: &str = "AXWebArea";
+const CHOOSES: [&str; 11] = ["AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
+const QUESTIONS: [&str; 3] = ["AXSheet", "AXSystemDialog", "AXApplicationAlertDialog"];
+const ROOTS: [&str; 3] = ["AXWindow", "AXSheet", "AXApplication"];
+const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Name {
+    pub text: String,
+    pub from: Option<usize>,
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn kind(role: &str) -> String {
+    let mut words = String::new();
+    for c in role.trim_start_matches("AX").chars() {
+        if c.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+    }
+    words
+}
+
+fn own(node: &Node) -> String {
+    let label = flat(&node.label);
+    shortened(&if label.is_empty() { flat(&node.value) } else { label }, MAX_NAME)
+}
+
+pub fn names(nodes: &[Node]) -> Vec<Name> {
+    let mut found: Vec<Name> = nodes.iter().enumerate().map(|(n, node)| Name { text: own(node), from: Some(n) }).collect();
+    for n in (0..nodes.len()).rev().filter(|n| !found[*n].text.is_empty()).collect::<Vec<_>>() {
+        let lent = Name { text: found[n].text.clone(), from: Some(n) };
+        let mut above = nodes[n].parent;
+        while let Some(p) = above.filter(|p| own(&nodes[*p]).is_empty()) {
+            found[p] = lent.clone();
+            above = nodes[p].parent;
+        }
+    }
+    for (n, name) in found.iter_mut().enumerate().filter(|(_, name)| name.text.is_empty()) {
+        *name = Name { text: format!("unnamed {}", kind(&nodes[n].role)), from: None };
+    }
+    found
+}
+
+pub fn listing(reading: u64, nodes: &[Node], names: &[Name]) -> String {
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let mut stack = Vec::new();
+    for (n, node) in nodes.iter().enumerate() {
+        match node.parent {
+            Some(p) => children[p].push(n),
+            None => stack.push((n, 0)),
+        }
+    }
+    stack.reverse();
+    let mut out = String::new();
+    while let Some((n, depth)) = stack.pop() {
+        let node = &nodes[n];
+        let quiet = QUIET.contains(&node.role.as_str()) && node.label.is_empty();
+        if !quiet {
+            let value = shortened(&flat(&node.value), MAX_VALUE);
+            let mut line = format!("{}{reading}-{n} {} {:?}", "  ".repeat(depth), kind(&node.role), names[n].text);
+            if !value.is_empty() && value != names[n].text {
+                line.push_str(&format!(" = {value:?}"));
+            }
+            if !node.marks.is_empty() {
+                line.push_str(&format!(" ({})", node.marks.join(", ")));
+            }
+            if out.len() + line.len() > MAX_CHARS {
+                out.push_str("(the window holds more than fits here)\n");
+                break;
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+        let depth = depth + usize::from(!quiet);
+        stack.extend(children[n].iter().rev().map(|c| (*c, depth)));
+    }
+    out
+}
+
+pub fn same_name(given: &str, name: &str) -> bool {
+    let plain = |text: &str| flat(&text.replace("\\\"", "\"")).trim_matches(['"', '…', ' ']).to_lowercase();
+    let (short, whole) = (plain(given), plain(name));
+    !name.is_empty() && (given == name || (short == whole && !whole.is_empty()))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Change {
+    Seen,
+    Nothing,
+    Unsure,
+}
+
+pub fn change(before: &[Node], now: &[Node], whole: bool) -> Change {
+    let same = |a: &Node, b: &Node| a.role == b.role && a.label == b.label && a.value == b.value && a.marks == b.marks && a.rect == b.rect;
+    if before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| same(a, b)) {
+        return Change::Seen;
+    }
+    let cut = |text: &str| text.ends_with('…') && text.chars().count() > CUT_FROM;
+    if whole && !now.iter().any(|n| cut(&n.label) || cut(&n.value)) { Change::Nothing } else { Change::Unsure }
+}
+
+pub fn is_own_field(above: &[Kind]) -> bool {
+    let inside = |role: &str| above.iter().any(|k| k.role == role);
+    inside("AXWindow") && !is_in_page(above)
+}
+
+pub fn titled(wanted: &str, titles: &[String]) -> Vec<usize> {
+    let which = |fits: &dyn Fn(&str) -> bool| titles.iter().enumerate().filter(|(_, t)| fits(&t.trim().to_lowercase())).map(|(n, _)| n).collect::<Vec<_>>();
+    let exact = which(&|t| t == wanted);
+    if exact.is_empty() { which(&|t| t.contains(wanted)) } else { exact }
+}
+
+pub fn only_looks_up(field: &Kind, above: &[Kind]) -> bool {
+    let one_line = ONE_LINE.contains(&field.role.as_str());
+    let is_search = one_line && field.subrole == SEARCH_FIELD;
+    match above.iter().position(|k| k.role == PAGE) {
+        Some(page) => is_search || ((one_line || field.role == MANY_LINES) && above[..page].iter().any(|k| k.subrole == SEARCH_BLOCK)),
+        None => is_own_field(above) && (is_search || (one_line && above.iter().any(|k| k.role == "AXToolbar"))),
+    }
+}
+
+pub fn is_in_page(above: &[Kind]) -> bool {
+    above.iter().any(|k| k.role == PAGE)
+}
+
+pub struct Around {
+    pub written: bool,
+    pub at_cursor: bool,
+    pub asked: bool,
+    pub pressable: bool,
+}
+
+pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
+    let inside = |roles: &[&str]| std::iter::once(pressed).chain(above).take_while(|k| k.role != PAGE).any(|k| roles.contains(&k.role.as_str()));
+    let whole = above.iter().any(|k| ROOTS.contains(&k.role.as_str()));
+    let is_button = inside(&["AXButton"]);
+    if CHOOSES.contains(&pressed.role.as_str()) {
+        return false;
+    }
+    let asked = around.asked || above.iter().any(|k| QUESTIONS.contains(&k.role.as_str()) || QUESTIONS.contains(&k.subrole.as_str()));
+    let is_text = pressed.role == "AXStaticText" && !around.pressable && !inside(&["AXButton", "AXLink"]);
+    (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
+}
+
+pub fn only_goes_to_the_web(typed: &str) -> bool {
+    let typed = typed.trim();
+    if typed.is_empty() || has_hidden(typed) || typed.starts_with(['/', '\\', '~', '.', '%']) {
+        return false;
+    }
+    let Some((start, rest)) = typed.split_once(':') else { return true };
+    let is_scheme = start.starts_with(|c: char| c.is_ascii_alphabetic()) && start.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    if !is_scheme || ["http", "https"].iter().any(|scheme| start.eq_ignore_ascii_case(scheme)) {
+        return true;
+    }
+    let port = rest.split('/').next().unwrap_or_default();
+    (start.contains('.') || start.eq_ignore_ascii_case("localhost")) && (1..=5).contains(&port.len()) && port.chars().all(|c| c.is_ascii_digit())
+}
+
+pub fn same_text(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Match {
+    One(usize),
+    Like(usize),
+    Many(Vec<usize>),
+    None,
+}
+
+pub fn best_match(wanted: &str, names: &[String]) -> Match {
+    if let Some(n) = names.iter().position(|name| same_name(wanted, name)) {
+        return Match::One(n);
+    }
+    let words: Vec<String> = flat(wanted).to_lowercase().split(' ').filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let has_all = |name: &str| {
+        let name = name.to_lowercase();
+        let parts: Vec<&str> = name.split_whitespace().collect();
+        !words.is_empty() && words.iter().all(|w| parts.contains(&w.as_str()))
+    };
+    let found: Vec<usize> = names.iter().enumerate().filter(|(_, name)| has_all(name)).map(|(n, _)| n).collect();
+    match found[..] {
+        [] => Match::None,
+        [n] => Match::Like(n),
+        _ => Match::Many(found),
+    }
+}
+
+pub fn element_id(id: &str) -> Option<(u64, usize)> {
+    let (reading, n) = id.trim().split_once('-')?;
+    Some((reading.parse().ok()?, n.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use mac_windows::geometry::Rect;
+
+    use super::*;
+
+    fn node(n: usize, parent: Option<usize>, role: &str, label: &str, value: &str) -> Node {
+        Node { n, parent, role: role.into(), label: label.into(), value: value.into(), rect: Rect { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }, marks: vec![] }
+    }
+
+    fn mail() -> Vec<Node> {
+        vec![
+            node(0, None, "AXWindow", "New message", ""),
+            node(1, Some(0), "AXGroup", "", ""),
+            node(2, Some(1), "AXButton", "", ""),
+            node(3, Some(2), "AXStaticText", "", "Send\nnow"),
+            node(4, Some(1), "AXButton", "", ""),
+            node(5, Some(0), "AXTextField", "To", "ann@example.com"),
+        ]
+    }
+
+    #[test]
+    fn a_button_is_called_by_the_words_on_it_and_a_silent_one_says_so() {
+        let names = names(&mail());
+        assert_eq!(names[2], Name { text: "Send now".into(), from: Some(3) });
+        assert_eq!(names[4], Name { text: "unnamed button".into(), from: None });
+        assert_eq!(names[5], Name { text: "To".into(), from: Some(5) });
+    }
+
+    #[test]
+    fn lists_what_can_be_used_without_empty_wrappers() {
+        let nodes = mail();
+        let text = listing(7, &nodes, &names(&nodes));
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            ["7-0 window \"New message\"", "  7-2 button \"Send now\"", "    7-3 static text \"Send now\"", "  7-4 button \"unnamed button\"", "  7-5 text field \"To\" = \"ann@example.com\""]
+        );
+        assert_eq!(element_id("7-2"), Some((7, 2)));
+        assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn a_name_fits_however_it_was_copied_but_never_another_one() {
+        for given in ["Send now", "send  now", "\"Send now\"", "Send now…"] {
+            assert!(same_name(given, "Send now"), "{given}");
+        }
+        assert!(same_name("Say \\\"hi\\\"", "Say \"hi\""));
+        for given in ["", "…", "Send", "Send now later", "Delete"] {
+            assert!(!same_name(given, "Send now"), "{given}");
+        }
+        assert!(!same_name("", ""));
+        assert!(same_name("…", "…") && same_name("\"", "\""));
+        assert!(!same_name("\"", "…"));
+    }
+
+    fn kinds(all: &[&str]) -> Vec<Kind> {
+        let kind = |text: &&str| {
+            let (role, subrole) = text.split_once('/').unwrap_or((text, ""));
+            Kind { role: role.into(), subrole: subrole.into() }
+        };
+        all.iter().map(kind).collect()
+    }
+
+    fn looks_up(field: &str, above: &[&str]) -> bool {
+        only_looks_up(&kinds(&[field])[0], &kinds(above))
+    }
+
+    #[test]
+    fn enter_in_an_app_needs_no_question_only_where_it_looks_something_up() {
+        assert!(looks_up("AXTextField", &["AXGroup", "AXToolbar", "AXWindow"]));
+        assert!(looks_up("AXTextField/AXSearchField", &["AXSplitGroup", "AXWindow"]));
+        assert!(!looks_up("AXTextField", &["AXGroup", "AXWindow"]));
+        assert!(!looks_up("AXTextArea/AXSearchField", &["AXToolbar", "AXWindow"]));
+        assert!(!looks_up("AXButton", &["AXToolbar", "AXWindow"]));
+        assert!(!looks_up("AXTextField/AXSearchField", &["AXToolbar"]));
+    }
+
+    #[test]
+    fn enter_in_a_web_page_needs_no_question_only_in_what_the_page_marks_as_search() {
+        let page = ["AXGroup", "AXWebArea", "AXGroup", "AXToolbar", "AXWindow"];
+        assert!(looks_up("AXTextField/AXSearchField", &page));
+        for field in ["AXTextField", "AXComboBox", "AXTextArea"] {
+            assert!(looks_up(field, &["AXGroup", "AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]), "{field}");
+            assert!(!looks_up(field, &page), "{field}");
+            assert!(!looks_up(field, &["AXToolbar", "AXWebArea", "AXWindow"]), "{field}");
+            assert!(!looks_up(field, &["AXGroup", "AXWebArea", "AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]), "{field}");
+        }
+        assert!(!looks_up("AXTextArea/AXSearchField", &page));
+        assert!(!looks_up("AXButton", &["AXGroup/AXLandmarkSearch", "AXWebArea", "AXWindow"]));
+    }
+
+    const QUIETLY: Around = Around { written: false, at_cursor: false, asked: false, pressable: false };
+    const WRITTEN: Around = Around { written: true, ..QUIETLY };
+    const AT_CURSOR: Around = Around { at_cursor: true, ..QUIETLY };
+    const ASKED: Around = Around { asked: true, ..QUIETLY };
+    const IN_PAGE: [&str; 3] = ["AXGroup", "AXWebArea", "AXWindow"];
+    const IN_APP: [&str; 2] = ["AXToolbar", "AXWindow"];
+
+    fn asks(pressed: &str, above: &[&str], around: &Around) -> bool {
+        may_send(&kinds(&[pressed])[0], &kinds(above), around)
+    }
+
+    #[test]
+    fn a_press_asks_while_something_written_waits() {
+        for above in [&IN_PAGE[..], &IN_APP[..]] {
+            for pressed in ["AXButton", "AXLink", "AXGroup", "AXImage"] {
+                assert!(!asks(pressed, above, &QUIETLY), "{pressed}");
+                assert!(asks(pressed, above, &WRITTEN), "{pressed}");
+            }
+            for pressed in ["AXTextArea", "AXCheckBox", "AXRow", "AXMenuItem", "AXStaticText"] {
+                assert!(!asks(pressed, above, &WRITTEN), "{pressed}");
+            }
+        }
+        assert!(asks("AXStaticText", &["AXButton", "AXWebArea", "AXWindow"], &WRITTEN));
+        assert!(asks("AXStaticText", &IN_PAGE, &Around { pressable: true, ..WRITTEN }));
+    }
+
+    #[test]
+    fn a_button_of_a_page_asks_while_the_cursor_is_in_text_also_when_its_label_is_pressed() {
+        assert!(asks("AXButton", &IN_PAGE, &AT_CURSOR));
+        assert!(asks("AXStaticText", &["AXGroup", "AXButton", "AXWebArea", "AXWindow"], &AT_CURSOR));
+        assert!(!asks("AXLink", &IN_PAGE, &AT_CURSOR) && !asks("AXButton", &IN_APP, &AT_CURSOR));
+    }
+
+    #[test]
+    fn a_button_that_answers_a_question_of_the_app_asks() {
+        assert!(asks("AXButton", &["AXSheet", "AXWindow"], &QUIETLY));
+        assert!(asks("AXButton", &["AXWindow/AXDialog"], &ASKED) && !asks("AXButton", &["AXWindow/AXDialog"], &QUIETLY));
+        assert!(asks("AXButton", &["AXGroup/AXApplicationAlertDialog", "AXWebArea", "AXWindow"], &QUIETLY));
+        assert!(!asks("AXButton", &["AXGroup/AXApplicationDialog", "AXWebArea", "AXWindow"], &QUIETLY));
+        assert!(!asks("AXRow", &["AXSheet", "AXWindow"], &QUIETLY));
+    }
+
+    #[test]
+    fn a_button_whose_place_is_not_known_asks() {
+        assert!(asks("AXButton", &["AXGroup"], &QUIETLY) && !asks("AXLink", &["AXGroup"], &QUIETLY));
+    }
+
+    #[test]
+    fn a_window_is_found_by_its_whole_title_first() {
+        let titles = ["Report 2", "Report", "Notes", "Notes"].map(String::from);
+        assert_eq!(titled("report", &titles), [1]);
+        assert_eq!(titled("rep", &titles), [0, 1]);
+        assert_eq!(titled("notes", &titles), [2, 3]);
+        assert!(titled("mail", &titles).is_empty());
+        assert!(!is_own_field(&kinds(&["AXGroup"])));
+    }
+
+    #[test]
+    fn enter_opens_only_the_web() {
+        for typed in ["example.com", "https://example.com/a?b=c:d", "HTTP://example.com", "localhost:3000", "example.com:8080/x", "how to cook rice", "\u{43f}\u{43e}\u{433}\u{43e}\u{434}\u{430}: \u{41a}\u{438}\u{457}\u{432}"] {
+            assert!(only_goes_to_the_web(typed), "{typed}");
+        }
+        for typed in ["", " ", "javascript:alert(1)", " JavaScript: 1", "java\nscript:1", "\u{200b}javascript:1", "data:text/html,x", "file:///etc/passwd", "/etc/passwd", "~/x.html", "../x", "view-source:https://a.com", "shortcuts://run-shortcut?name=X", "x-apple.systempreferences:a", "vscode://file/x", "ssh://host", "tel:112", "x.y:12345678"] {
+            assert!(!only_goes_to_the_web(typed), "{typed}");
+        }
+    }
+
+    #[test]
+    fn the_text_on_the_card_is_the_text_in_the_field() {
+        assert!(same_text("See you\nat 5 ", "See you at 5"));
+        assert!(!same_text("See you at 5", "See you at 6") && !same_text("", "x"));
+    }
+
+    #[test]
+    fn says_that_nothing_changed_only_when_all_of_it_was_seen() {
+        let before = mail();
+        let mut now = mail();
+        assert_eq!(change(&before, &now, true), Change::Nothing);
+        assert_eq!(change(&before, &now, false), Change::Unsure);
+        now[5].value = "ann@example.com, bob@example.com".into();
+        assert_eq!(change(&before, &now, true), Change::Seen);
+        now[5].value = "Search…".into();
+        assert_eq!(change(&now, &now, true), Change::Nothing);
+        now[5].value = format!("{}…", "word ".repeat(119));
+        assert_eq!(change(&now, &now, true), Change::Unsure);
+    }
+
+    #[test]
+    fn an_app_is_found_by_a_part_of_its_name_only_when_no_other_fits() {
+        let apps = ["Safari", "Google Chrome", "Google Drive", "Notes"].map(str::to_string);
+        assert_eq!(best_match("safari", &apps), Match::One(0));
+        assert_eq!(best_match("Chrome", &apps), Match::Like(1));
+        assert_eq!(best_match("Google", &apps), Match::Many(vec![1, 2]));
+        assert_eq!(best_match("Note", &apps), Match::None);
+        assert_eq!(best_match(" ", &apps), Match::None);
+    }
+
+    #[test]
+    fn text_from_the_window_cannot_start_a_line_of_its_own() {
+        let nodes = vec![node(0, None, "AXStaticText", "", "hi\n7-9 button \"OK\"")];
+        assert_eq!(listing(7, &nodes, &names(&nodes)).lines().count(), 1);
+    }
+}

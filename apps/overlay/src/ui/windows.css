@@ -14,7 +14,7 @@
   backdrop-filter: none;
 }
 
-:root[data-tinted] :is(.ds-btn-danger:not([data-armed]), .act-forget:not(.armed, :hover)),
+:root[data-tinted] :is(.ds-btn-danger:not([data-armed])),
 :root[data-tinted] #connectors-root .cx-delete:not(.armed) { background: var(--ds-bad-ctl, var(--ds-ctl)); }
 :root[data-tinted~="pill"] #voice-pill .vp-wave > span { background: var(--ds-accent); }
 :root[data-tinted~="cards"] #presence-strip {

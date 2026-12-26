@@ -328,8 +328,7 @@
     "apps/daemon/domains/settings/schema.ts {key,label,why}"
   ],
   "R18": {
-    "apps/overlay/memory.html element": 1,
-    "apps/overlay/memory.html part of ui": 4,
+    "apps/overlay/memory.html part of ui": 3,
     "apps/overlay/settings.html part of ui": 3,
     "apps/overlay/src/appearance/color-field.ts element": 2,
     "apps/overlay/src/appearance/color-field.ts inline look": 1,
@@ -348,7 +347,6 @@
     "apps/overlay/src/gallery.ts hidden size": 1,
     "apps/overlay/src/gallery.ts inline look": 2,
     "apps/overlay/src/main.ts element": 1,
-    "apps/overlay/src/memory/actions.ts element": 5,
     "apps/overlay/src/memory/memory-view.css colour": 2,
     "apps/overlay/src/memory/memory-view.css control": 1,
     "apps/overlay/src/memory/sections.ts element": 1,
@@ -412,8 +410,7 @@
     "apps/overlay/src/tasks/panel-list.ts element": 3,
     "apps/overlay/src/tasks/parts.css control": 3,
     "apps/overlay/src/tasks/parts.css text size": 1,
-    "apps/overlay/src/tasks/task-window.ts element": 2,
-    "apps/overlay/src/tasks/window.ts element": 2,
+    "apps/overlay/src/tasks/task-window.ts element": 1,
     "apps/overlay/src/ui/ds-gallery.ts colour": 4,
     "apps/overlay/src/ui/ds-gallery.ts inline look": 5,
     "apps/overlay/src/ui/index.ts door": 2,

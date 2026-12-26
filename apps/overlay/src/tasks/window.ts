@@ -1,6 +1,6 @@
 import type { TaskMode, TaskRow, TasksReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
-import { button, el, icon } from "../ui/ds.js";
+import { button, el, iconButton } from "../ui/index.js";
 import type { TasksApi } from "./api.js";
 import { SETTLE_MS, type TaskCardView } from "./card.js";
 import { cardKey, createCardDesk } from "./card-desk.js";
@@ -91,17 +91,8 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
     const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset : undefined;
     const at = focused?.["task"] ?? focused?.["group"] ?? focused?.["do"];
     const scrolled = root.querySelector(".tk-body")?.scrollTop ?? 0;
-    const hideButton = el("button", "tk-close", [icon("x", 12)]);
-    hideButton.type = "button";
-    hideButton.setAttribute("aria-label", "Hide Tasks");
-    hideButton.dataset["do"] = "hide";
-    hideButton.addEventListener("click", hide);
-    const back = screen.kind === "card" ? el("button", "tk-back", [icon("back", 12), "Tasks"]) : undefined;
-    if (back) {
-      back.type = "button";
-      back.dataset["do"] = "back";
-      back.addEventListener("click", toList);
-    }
+    const hideButton = iconButton("x", "Hide Tasks", { size: "small", className: "tk-close", onClick: hide, attrs: { "data-do": "hide" } });
+    const back = screen.kind === "card" ? button("Tasks", { kind: "plain", tight: true, icon: "back", className: "tk-back", onClick: toList, attrs: { "data-do": "back" } }) : null;
     const top = el("header", "tk-top", [
       back ?? el("h1", "tk-heading", ["Tasks"]),
       reply?.mode === "bypass" ? el("span", "tk-tag", ["Bypass"]) : null,

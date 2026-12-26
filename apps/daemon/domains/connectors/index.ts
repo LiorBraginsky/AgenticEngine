@@ -2,7 +2,6 @@ export { answerNow, goOnAfter, withSpokenOutcome } from "./answers.js";
 export type { YesOrNo } from "./answers.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
-export { CatalogEntry, macControlEntry } from "./catalog.js";
 export {
   CONNECTOR_CALLS_MAX_PER_TURN,
   CONNECTOR_TURN_BUDGET_MS,

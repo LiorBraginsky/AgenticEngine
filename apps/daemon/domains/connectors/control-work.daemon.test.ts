@@ -3,11 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import { CatalogEntry, ConnectorManager, ConnectorStore, createMemoryConnectorSecrets, macControlEntry } from "../domains/connectors/index.js";
-import type { ModelClient, ModelEvent } from "../domains/models/index.js";
+import type { ModelClient, ModelEvent } from "../models/index.js";
+import { CatalogEntry, macControlEntry } from "./catalog.js";
+import { ConnectorManager } from "./manager.js";
+import { createMemoryConnectorSecrets } from "./secrets.js";
+import { ConnectorStore } from "./store.js";
 
 const ORIGIN = "tauri://localhost";
-const FAKE_WORKER = resolve(import.meta.dir, "../../../packages/voice-worker/voice_worker.py");
+const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
 const DONE = (stop: "end" | "tool_use"): ModelEvent => ({ type: "done", stopReason: stop, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } });
 const rounds: ModelEvent[][] = [
   [{ type: "tool_call", call: { id: "o1", name: "turn_on_connector", input: { connector: "mac-control" } } }, DONE("tool_use")],
@@ -22,7 +25,7 @@ const brainModel: ModelClient = {
   },
 };
 
-let server: ReturnType<typeof import("./index.js").startDaemon>;
+let server: ReturnType<typeof import("../../src/index.js").startDaemon>;
 let token: string;
 let dataDir: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -55,7 +58,7 @@ for await (const line of console) {
     savedEnv[k] = process.env[k];
     process.env[k] = v;
   }
-  const { startDaemon } = await import("./index.js");
+  const { startDaemon } = await import("../../src/index.js");
   const store = new ConnectorStore({ dataDir, secrets: createMemoryConnectorSecrets() });
   const manager = new ConnectorManager({ store, port: () => server.port!, catalog: macControlEntry(program).map((e) => CatalogEntry.parse(e)) });
   server = startDaemon(0, undefined, undefined, null, { brainModel, connectors: { store, manager } });

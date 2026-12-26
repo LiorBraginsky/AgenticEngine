@@ -1,4 +1,4 @@
-import { button, type DropdownOption } from "../ui/index.js";
+import { button, textField, type DropdownOption } from "../ui/index.js";
 import { choice, field, h, row, section, select, setting, textInput, yesNo } from "./dom.js";
 import { TOOLS_WARNING } from "./provider-setup.js";
 import { forgetTools, renameServer, setTools, toolsLocked } from "./my-models.js";
@@ -116,8 +116,7 @@ function renameEndpoint(d: EngineSettings, from: string, to: string): string {
 
 export function endpointsSection(draft: EngineSettings, cb: Callbacks, opened = new Set<string>()): HTMLElement {
   const rows = Object.entries(draft.endpoints).map(([name, ep]) => {
-    const nameInput = h("input", { attrs: { name: `endpoint-name-${name}`, type: "text" } });
-    nameInput.value = name;
+    const nameInput = textField({ name: `endpoint-name-${name}`, value: name });
     nameInput.addEventListener("change", () => cb.edit((d) => {
       const to = renameEndpoint(d, name, nameInput.value.trim());
       if (opened.delete(name)) opened.add(to);
@@ -137,8 +136,7 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks, opened = 
     if (tools.disabled) tools.title = "Pick a model on this server first.";
     const toolsRow = field("Tools", tools, "The model in use on this server can use tools.");
     const warning = ep.tools === true ? h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING }) : null;
-    const remove = h("button", { className: "secondary", text: "Remove", attrs: { type: "button", "aria-label": `Remove ${name}` } });
-    remove.addEventListener("click", () => cb.edit((d) => { delete d.endpoints[name]; forgetTools(d, name); }));
+    const remove = button("Remove", { className: "secondary", onClick: () => cb.edit((d) => { delete d.endpoints[name]; forgetTools(d, name); }), attrs: { "aria-label": `Remove ${name}` } });
     const details = h("div", { className: "endpoint-details" }, [
       field("Name", h("span", { className: "row" }, [nameInput, remove])), field("Base URL", url), field("Server type", profile), toolsRow, warning,
     ]);
@@ -156,15 +154,17 @@ export function endpointsSection(draft: EngineSettings, cb: Callbacks, opened = 
     show(opened.has(name));
     return h("div", { className: "endpoint", attrs: { "data-endpoint": name } }, [field(name, edit, ep.baseUrl), details]);
   });
-  const add = h("button", { className: "plain", text: "Add a server", attrs: { type: "button", name: "add-endpoint", "data-action": "add-endpoint" } });
-  add.addEventListener("click", () =>
-    cb.edit((d) => {
+  const add = button("Add a server", {
+    kind: "plain",
+    tight: true,
+    onClick: () => cb.edit((d) => {
       let n = 1;
       while (`endpoint-${n}` in d.endpoints) n++;
       opened.add(`endpoint-${n}`);
       d.endpoints[`endpoint-${n}`] = { baseUrl: "http://127.0.0.1:1234/v1", profile: "generic" };
     }),
-  );
+    attrs: { name: "add-endpoint", "data-action": "add-endpoint" },
+  });
   return setting("servers", section("endpoints", nameOf("servers"), [
     h("p", { className: "hint", text: "A server on this Mac (http://127.0.0.1) needs no key and costs nothing. Any other server needs https:// and a key." }),
     ...rows,

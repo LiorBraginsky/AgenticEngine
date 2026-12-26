@@ -1,4 +1,5 @@
 import { h, select } from "./dom.js";
+import { setupFields, type SetupFields } from "./setup-fields.js";
 
 export interface ListModel {
   id: string;
@@ -79,6 +80,7 @@ export interface ManyModels {
 }
 
 export interface ModelListOptions {
+  fields?: SetupFields;
   many?: ManyModels;
   models: readonly ListModel[];
   suggested?: readonly string[];
@@ -175,14 +177,13 @@ export function modelList(o: ModelListOptions): ModelList {
     draw();
     box.scrollTop = 0;
   };
-  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, set);
+  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, o.fields ?? setupFields(false), set);
   draw();
   return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked, refresh: mark };
 }
 
-function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilter>) => void): Node[] {
-  const search = h("input", { attrs: { type: "search", name: "model-search", placeholder: `Search ${models.length} models`, "aria-label": "Search models", autocomplete: "off", spellcheck: "false" } });
-  search.addEventListener("input", () => set({ text: search.value }));
+function filterBar(models: readonly ListModel[], fields: SetupFields, set: (change: Partial<ModelFilter>) => void): Node[] {
+  const search = fields.input({ value: "", type: "search", name: "model-search", placeholder: `Search ${models.length} models`, label: "Search models", attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (text) => set({ text }) });
   const chip = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement => {
     const b = h("button", { className: "ml-chip", text, title, attrs: { type: "button", "aria-pressed": "false", "data-filter": key } });
     b.addEventListener("click", () => {

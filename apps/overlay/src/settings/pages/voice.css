@@ -24,9 +24,6 @@
 .v-state { color: var(--ds-text-2); font-size: var(--ds-text-caption); line-height: 1.35; font-variant-numeric: tabular-nums; }
 .v-state.error { color: var(--ds-bad); }
 .v-load-row .v-state { font-size: var(--ds-text-ctl); }
-main .v-link { height: 18px; min-height: 0; padding: 0; background: none; color: var(--ds-accent); font: 400 var(--ds-text-caption)/1.35 var(--ds-font); box-shadow: none; }
-main .v-link:hover { text-decoration: underline; }
-main button.v-danger { color: var(--ds-bad); }
 .v-progress { display: inline-flex; align-items: center; gap: 4px 10px; }
 .v-progress progress { appearance: none; -webkit-appearance: none; width: 72px; height: 4px; border: 0; border-radius: var(--ds-radius-pill); overflow: hidden; background: var(--ds-sel); }
 .v-progress progress::-webkit-progress-bar { background: var(--ds-sel); }
@@ -46,8 +43,6 @@ main button.v-danger { color: var(--ds-bad); }
 .v-cap { display: none; }
 .v-cell-name { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
 .v-cell-end { padding-top: 6px; }
-main .v-remove { width: 28px; height: 28px; padding: 0; background: none; color: var(--ds-text-2); }
-main .v-remove:hover { background: var(--ds-sel); color: var(--ds-text); }
 
 .v-lead { display: inline-flex; flex: none; align-items: center; width: 30px; color: var(--ds-text); }
 .field > .v-tile { flex: 0 1 300px; }
@@ -60,7 +55,7 @@ main .v-remove:hover { background: var(--ds-sel); color: var(--ds-text); }
 .v-service { border-top: 1px solid var(--ds-line); }
 .v-service-head { display: flex; align-items: center; min-height: 58px; padding: 9px 0; }
 .v-service-head > .v-row-text { flex: 1; padding-right: 16px; }
-.v-service-head > button + button { margin-left: 8px; }
+.v-service-head > .ds-btn + .ds-btn { margin-left: 8px; }
 .v-connect { display: flex; flex-direction: column; gap: 10px; padding: 0 0 16px 30px; }
 .v-form-field { display: flex; flex-direction: column; gap: 5px; max-width: 420px; }
 .v-form-note { color: var(--ds-text); font-size: var(--ds-text-caption); }

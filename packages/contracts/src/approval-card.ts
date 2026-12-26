@@ -1,3 +1,5 @@
+import { visibleName, visibleText } from "./visible-text.js";
+
 export const ENGINE_CONNECTOR_ID = "engine";
 
 export const APPROVAL_TOOL_NAME = "approval";
@@ -50,6 +52,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
   pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sel); color: var(--text);
         white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; max-height: 140px; overflow: auto; }
+  .note { margin: 10px 0 0; color: var(--text-2); font-size: 12px; }
   .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ctl); color: var(--text);
            box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: default; }
@@ -65,7 +68,8 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   <div class="src"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg><span id="connector"></span></div>
   <h1 id="heading">Allow this action?</h1>
   <div class="kv"><span class="k">Action</span><span class="v" id="tool"></span></div>
-  <pre id="args"></pre>
+  <pre id="args" tabindex="0"></pre>
+  <p class="note">“Always allow” lets Engine use this tool without asking, here and in tasks.</p>
   <div class="btns" id="btns"><button id="deny" type="button" disabled>Deny</button><button id="always" type="button" disabled title="Don't ask again for this action. Change it in Settings → Connectors.">Always allow</button><button id="allow" type="button" disabled>Allow once</button></div>
   <div id="status" role="status"></div>
 <script>
@@ -113,7 +117,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("connector").textContent = str(args.connector_name, 100);
     el("tool").textContent = str(args.tool_name, 128);
     el("heading").textContent = question(str(args.tool_name, 128));
-    el("args").textContent = str(args.arguments_summary, 600);
+    el("args").textContent = str(args.arguments_summary, Infinity);
     el("allow").disabled = false;
     el("always").disabled = false;
     el("deny").disabled = false;
@@ -177,20 +181,32 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 </body></html>
 `;
 
-export const ARGS_SUMMARY_MAX_CHARS = 600;
-const ARG_VALUE_MAX_CHARS = 160;
+export const ARGS_SUMMARY_MAX_CHARS = 100_000;
+const SHORT_LINES = 7;
+const SHORT_CHARS = 300;
 
-function cut(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
+const counted = (n: number, what: string): string => `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
 
 export function summarizeArguments(args: Record<string, unknown>): string {
-  const lines: string[] = [];
-  for (const [k, v] of Object.entries(args)) {
-    const value = typeof v === "string" ? v : (JSON.stringify(v) ?? String(v));
-    lines.push(`${cut(k, 60)}: ${cut(value.replace(/\s+/g, " "), ARG_VALUE_MAX_CHARS)}`);
-  }
-  return lines.length === 0 ? "(no arguments)" : cut(lines.join("\n"), ARGS_SUMMARY_MAX_CHARS);
+  const all = Object.entries(args).map(([name, v]) => ({ name: visibleName(name), value: visibleText(typeof v === "string" ? v : (JSON.stringify(v) ?? String(v))) }));
+  if (all.length === 0) return "(no arguments)";
+  const chars = all.reduce((n, a) => n + a.name.length + a.value.length, 0);
+  const each = chars <= ARGS_SUMMARY_MAX_CHARS ? Infinity : Math.floor(ARGS_SUMMARY_MAX_CHARS / (2 * all.length));
+  let missing = 0;
+  const cut = (text: string): string => {
+    const left = text.length - each;
+    if (left <= 0) return text;
+    missing += left;
+    return `${text.slice(0, each)}… (${counted(left, "more character")} not shown)`;
+  };
+  const shown = all.map((a) => ({ name: cut(a.name), value: cut(a.value) }));
+  const body = shown.map((a) => `${a.name}: ${a.value.replace(/\n/g, "\n  ")}`).join("\n");
+  if (body.length <= SHORT_CHARS && body.split("\n").length <= SHORT_LINES) return body;
+  const head = [
+    ...(missing > 0 ? [`Too long to show in full: ${counted(missing, "character")} not shown.`] : []),
+    `${counted(all.length, "argument")}, ${counted(chars, "character")}: ${shown.map((a) => a.name).join(", ")}`,
+  ];
+  return `${head.join("\n")}\n\n${body}`;
 }
 
 export interface ApprovalCardInput {
@@ -210,8 +226,8 @@ export function approvalCardArgs(a: ApprovalCardInput) {
       csp: { connect_domains: [], resource_domains: [] },
       tool_input: {
         approval_id: a.id,
-        connector_name: a.connectorName,
-        tool_name: a.toolName,
+        connector_name: visibleName(a.connectorName),
+        tool_name: visibleName(a.toolName),
         arguments_summary: summarizeArguments(a.arguments),
       },
       tool_result: { content: [{ type: "text", text: "Waiting for your approval." }] },

@@ -22,6 +22,11 @@ describe("splitRemembered", () => {
     expect(splitRemembered([user("[remembered] 1. step one")], 1, false).facts).toEqual(["1. step one"]);
   });
 
+  test("the month a fact was saved stands right after it", () => {
+    const { facts } = splitRemembered([{ ...user("[remembered] 1. flies to Berlin tomorrow"), saved: "2026-01" }], 1, true);
+    expect(renderMemorySection(facts).split("\n").at(-1)).toBe("1. flies to Berlin tomorrow [saved 2026-01]");
+  });
+
   test("only the injected count is lifted: a labelled message the user typed stays conversation", () => {
     const typed = user("[remembered] typed by the user");
     const fact = user("[remembered] 1. likes tea");
@@ -101,7 +106,18 @@ describe("the model's \"used memory\" mark", () => {
   test("a long run of spaces costs no time", () => {
     const started = performance.now();
     withoutMemoryMarks(`a${" ".repeat(200_000)}b`);
+    withoutMemoryMarks(`a${"⟦".repeat(200_000)}b`);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test("a mark closed with a look-alike bracket is taken out and still counts", () => {
+    for (const mark of ["⟦1⟩", "⟦1⟫", "⟦1〛", "⟦1]", "⟦1)", "⟦1}", "⟦1>", "〚1〛", "⟦⟦1⟧⟧", "⟦1⟧⟧", "⟦1⟧⟦2⟩"]) {
+      expect({ mark, ...takeMemoryMarks(`You like green tea. ${mark}`, 3) }).toEqual({ mark, text: "You like green tea.", used: true });
+      expect(withoutMemoryMarks(`Tea ${mark} it is.`)).toBe("Tea it is.");
+    }
+    for (const text of ["See [1], (2) and ⟨a, b⟩.", "The vector ⟨1, 2⟩ is long.", "⟨1⟩ and ⟨2⟩ are states", "an empty ⟨⟩ tuple", "⟦⟦x⟧⟧", "⟦1 > 0⟧ is true"]) {
+      expect(takeMemoryMarks(text, 3)).toEqual({ text, used: false });
+    }
   });
 
   test("a reply that is only a mark has no text, so it is not a use (the empty-reply fallback gets no line)", () => {

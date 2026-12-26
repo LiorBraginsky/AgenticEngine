@@ -22,6 +22,7 @@ import * as speech from "./speech.js";
 import * as speechAdapters from "./adapters/speech/index.js";
 import * as toolSupport from "./tool-support.js";
 import * as types from "./types.js";
+import * as vendorModels from "./vendor-models.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const DOOR = relative(ROOT, join(import.meta.dir, "index.ts"));
@@ -32,9 +33,11 @@ describe("models door", () => {
       "BrainToolDetector",
       "CHATGPT_HOST_ID_ACCOUNT",
       "CHATGPT_OAUTH_ACCOUNT",
+      "CHOOSE_MODEL_AGAIN",
       "DEFAULT_ROLE_MODELS",
       "ENDPOINT_PROFILES",
       "LOCAL_BUDGET_CHARS",
+      "MODEL_CHOICE_UNREAD",
       "MODEL_FILE_SUFFIX",
       "MODEL_SERVER_PORT",
       "MODEL_SERVER_URL",
@@ -46,6 +49,7 @@ describe("models door", () => {
       "SpeechError",
       "SpeechServices",
       "UNKNOWN_USAGE",
+      "askForList",
       "chatgptLockPath",
       "chunkedKeychainItem",
       "complete",
@@ -61,6 +65,7 @@ describe("models door", () => {
       "endpointToolsVar",
       "faultOf",
       "keychainItem",
+      "listVendorModels",
       "modelServerArgv",
       "observeModelClient",
       "openaiJwks",
@@ -71,12 +76,14 @@ describe("models door", () => {
       "roleTarget",
       "searchWeb",
       "signIn",
+      "subscriptionSignedIn",
+      "usableModels",
       "withCostRecording",
     ]);
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types, vendorModels];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

@@ -46,3 +46,9 @@ export function tauriShim(label: string): string {
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event, id) => callbacks.delete(id) };
 })();`;
 }
+
+export const UNPAINTED_ORB = `(() => {
+  for (const gl of [WebGLRenderingContext, WebGL2RenderingContext]) {
+    for (const draw of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) if (draw in gl.prototype) gl.prototype[draw] = () => {};
+  }
+})();`;

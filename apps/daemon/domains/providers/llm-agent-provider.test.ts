@@ -136,6 +136,21 @@ test("remembered facts go to the system prompt as a numbered section, not as use
   if (r.ok) expect(r.nextState.messages[0]).toEqual({ role: "user", content: "[remembered] likes tea" });
 });
 
+test("lasting facts stand right after the fixed instructions, and the rest of the list goes on at the end with the next numbers", async () => {
+  const { client, requests } = scriptedModel([[{ type: "text", delta: "Tea." }, DONE("end")]], false);
+  const remembered = ["likes tea", "lives in Kyiv", "bought a boat"].map((f) => ({ role: "user" as const, content: `[remembered] ${f}` }));
+  await createLlmAgentProvider({ id: "llm", model: client }).advance(
+    { phase: "done", session_id: "", messages: remembered, rememberedCount: 3, lastingCount: 2 },
+    { ...START, text: "what do I like?" },
+  );
+  const { system, fixedSystemChars, lastingSystemChars } = requests[0]!;
+  const lasting = system.slice(fixedSystemChars, lastingSystemChars);
+  expect(lasting).toStartWith("\n\n## What you remember about this user\n");
+  expect(lasting).toEndWith("\n1. likes tea\n2. lives in Kyiv");
+  expect(system.slice(lastingSystemChars)).toEndWith("\n3. bought a boat");
+  expect(system.match(/⟦2⟧/g)).toHaveLength(1);
+});
+
 test("no remembered facts leaves the system prompt without a section", async () => {
   const { client, requests } = scriptedModel([[{ type: "text", delta: "Hi." }, DONE("end")]], false);
   const provider = createLlmAgentProvider({ id: "llm", model: client });

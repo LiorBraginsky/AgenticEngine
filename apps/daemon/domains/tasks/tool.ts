@@ -1,5 +1,5 @@
 import type { ModelToolDef } from "../models/index.js";
-import type { Prepared } from "./gate.js";
+import type { Prepared, Refused } from "./gate.js";
 import type { TaskStep } from "./store.js";
 import type { StepText } from "./texts.js";
 
@@ -11,12 +11,12 @@ export interface ToolRun extends Prepared {
 export interface TaskTool {
   def: ModelToolDef;
   afterCrash: "repeat" | "check" | "leave";
-  prepare: (step: TaskStep) => Prepared | { refused: string };
+  prepare: (step: TaskStep) => Prepared | Refused;
   run: (step: TaskStep, run: ToolRun) => Promise<StepText>;
   finished?: (step: TaskStep) => boolean;
 }
 
-export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T | undefined } }, step: TaskStep): T | undefined {
+export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T | undefined } }, step: Pick<TaskStep, "input">): T | undefined {
   try {
     return schema.safeParse(JSON.parse(step.input ?? "null")).data;
   } catch {

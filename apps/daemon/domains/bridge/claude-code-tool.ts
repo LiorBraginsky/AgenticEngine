@@ -127,6 +127,7 @@ export class ClaudeCodeTool implements EngineToolPort {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly calls = new Set<AbortController>();
   private stopped = false;
+  private reports = 0;
   private readonly log: (line: string) => void;
 
   constructor(private readonly opts: ClaudeCodeToolOptions) {
@@ -144,10 +145,18 @@ export class ClaudeCodeTool implements EngineToolPort {
     return name === CLAUDE_CODE_TOOL || name === CLAUDE_CODE_STATUS_TOOL;
   }
 
+  onlyReads(name: string): boolean {
+    return name === CLAUDE_CODE_STATUS_TOOL;
+  }
+
   async call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     if (name === CLAUDE_CODE_STATUS_TOOL) return this.status();
     if (name !== CLAUDE_CODE_TOOL) return fail("unknown tool");
     return Promise.resolve(this.start(input, turn));
+  }
+
+  get reporting(): boolean {
+    return this.reports > 0;
   }
 
   stop(): void {
@@ -250,8 +259,8 @@ export class ClaudeCodeTool implements EngineToolPort {
     const log = this.logs.get(projectId) ?? { name: r.project };
     log.lastReport = r;
     this.logs.set(projectId, log);
+    this.reports++;
     const said = (await this.summarize(r, model, lang)) ?? fallbackSpeech(r);
-    if (this.stopped) return;
     this.sayWhenQuiet(said, Date.now() + (this.opts.politeWindowMs ?? POLITE_WINDOW_MS));
   }
 
@@ -282,21 +291,8 @@ export class ClaudeCodeTool implements EngineToolPort {
   }
 
   private sayWhenQuiet(text: string, deadline: number): void {
-    if (this.stopped) return;
-    if (!this.opts.voice.canSpeak) {
-      this.log("[claude-code] report kept for later: voice is off");
-      return;
-    }
-    if (!this.opts.questionWaiting()) {
-      const res = this.opts.voice.announce(text, { polite: true });
-      if (res.spoken) return;
-      if (res.reason !== ANNOUNCE_BUSY) {
-        this.log(`[claude-code] report not said: ${res.reason}`);
-        return;
-      }
-    }
-    if (Date.now() >= deadline) {
-      this.log("[claude-code] report kept for later: Engine was busy");
+    if (this.settled(text, deadline)) {
+      this.reports--;
       return;
     }
     const t = setTimeout(() => {
@@ -304,6 +300,27 @@ export class ClaudeCodeTool implements EngineToolPort {
       this.sayWhenQuiet(text, deadline);
     }, this.opts.retryMs ?? RETRY_MS);
     this.timers.add(t);
+  }
+
+  private settled(text: string, deadline: number): boolean {
+    if (this.stopped) return true;
+    if (!this.opts.voice.canSpeak) {
+      this.log("[claude-code] report kept for later: voice is off");
+      return true;
+    }
+    if (!this.opts.questionWaiting()) {
+      const res = this.opts.voice.announce(text, { polite: true });
+      if (res.spoken) return true;
+      if (res.reason !== ANNOUNCE_BUSY) {
+        this.log(`[claude-code] report not said: ${res.reason}`);
+        return true;
+      }
+    }
+    if (Date.now() >= deadline) {
+      this.log("[claude-code] report kept for later: Engine was busy");
+      return true;
+    }
+    return false;
   }
 }
 

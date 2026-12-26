@@ -169,7 +169,7 @@ test.each([
   const wordy = connector("wordy", "Wordy", Array.from({ length: tools }, (_, i) => `tool_${i}`), "x".repeat(1_000));
   const { requests, ask } = engine([wordy], { refuses: (req) => (sizeOf(req) > room ? "too_long" : undefined) });
   const old = "o".repeat(talk);
-  const before: Pick<ProviderResult, "nextState"> = { nextState: { phase: "done", session_id: "", messages: [{ role: "user", content: old }] } };
+  const before: Pick<ProviderResult, "nextState"> = { nextState: { phase: "done", session_id: "", messages: [{ role: "user", content: old }, { role: "assistant", content: "ok" }] } };
   expect((await ask("w".repeat(words), before)).ok).toBe(true);
   expect(requests).toHaveLength(2);
   expect(requests[1]!.messages[0]).toEqual({ role: "user", content: old });

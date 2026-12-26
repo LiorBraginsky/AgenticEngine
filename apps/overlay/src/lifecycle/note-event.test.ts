@@ -34,3 +34,12 @@ test("notingCapture notes whether the microphone opened and passes the outcome o
   await expect(denied.start(() => {})).rejects.toThrow("NotAllowedError");
   expect(notes).toEqual(["mic-opened", "mic-unavailable"]);
 });
+
+test("notingCapture passes the news of another microphone on", async () => {
+  let other: (() => void) | undefined;
+  let told = 0;
+  const cap = notingCapture<Capture>({ start: (_onFrame, onOtherMic) => { other = onOtherMic; return Promise.resolve(); }, stop: () => {} }, () => {});
+  await cap.start(() => {}, () => { told += 1; });
+  other?.();
+  expect(told).toBe(1);
+});

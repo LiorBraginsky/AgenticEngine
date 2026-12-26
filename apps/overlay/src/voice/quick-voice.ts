@@ -88,7 +88,7 @@ export function pillLabel(state: VoiceIndicatorState, detail?: string): string {
     return detail !== undefined && detail !== "" ? detail : "Voice error";
   }
   if (state === "loading") {
-    return detail !== undefined && detail !== "" && detail !== "connecting" ? `Loading ${detail}…` : "Starting…";
+    return detail !== undefined && detail !== "" && detail !== "connecting" ? "Getting my voice ready…" : "Starting…";
   }
   return LABELS[state];
 }

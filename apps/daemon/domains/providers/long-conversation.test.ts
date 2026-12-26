@@ -47,7 +47,8 @@ test("a message too long for the model ends its own turn with that reason, and t
 
     const next = await provider.advance(failed.nextState, start("hi"));
     expect(next.ok).toBe(true);
-    expect(saidIn(requestOfTurn(answered, "hi"))).toEqual([...chat(1, 10).map((m) => m.content), leftOut(80_000), "hi"]);
+    const joined = `${leftOut(80_000)}\n\nhi`;
+    expect(saidIn(requestOfTurn(answered, joined))).toEqual([...chat(1, 10).map((m) => m.content), joined]);
     expect(next.nextState.messages).toHaveLength(5);
     expect(next.nextState.messages[2]!.content).toBe(paste);
 
@@ -78,7 +79,9 @@ test("a conversation larger than the budget is cut before it is sent, and sooner
   expect(saidIn(remote.requests[0]!).join("").length).toBeLessThan(REMOTE_BUDGET_CHARS + 200);
   const local = modelWithRoomFor(Infinity, true);
   await local.provider.advance(state(chat(25, 1_000)), start("hi"));
-  expect(saidIn(local.requests[0]!)).toHaveLength(26);
+  const said = saidIn(local.requests[0]!);
+  expect(said).toHaveLength(25);
+  expect(said[0]).toStartWith(OLDER_HIDDEN);
 });
 
 test("what the model remembers and what it did are still told in full when the conversation is cut", async () => {

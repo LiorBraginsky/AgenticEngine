@@ -201,22 +201,22 @@ export async function f7Rituals(run: Run, ctx: FlowCtx): Promise<void> {
 export async function f8Proactive(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo, settings: { proactivity: { speakFirst: "once" } } }, async (h) => {
     oneMonitor(h.engine);
-    const offer = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "reminder", id: "verify-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." });
+    const offer = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "ritual", id: "verify-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." });
     ctx.check("a trigger offers a card (POST /proactive/offer 202)", offer.status === 202, offer.status);
     const widget = await h.engine.open("widget", "widget.html");
     await h.engine.open("main", "index.html");
     const card = widget.locator(".proactive-card");
     await card.waitFor();
     await ctx.shot(widget, "1-card");
-    ctx.check("the card shows the reminder", (await card.locator(".proactive-text").innerText()).includes("call the bank"));
-    await card.getByRole("button", { name: "Never for this" }).click();
+    ctx.check("the card shows the text", (await card.locator(".proactive-text").innerText()).includes("call the bank"));
+    await card.getByRole("button", { name: "Never speak for this" }).click();
     await until("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
-    const silenced = await until("Never for this saved", () => {
+    const silenced = await until("Never speak for this saved", () => {
       const p = settingsOf(h.engine).proactivity as { silenced?: unknown[] } | undefined;
       return p?.silenced?.length === 1 ? p.silenced : undefined;
     });
-    ctx.check("Never for this is saved in settings", JSON.stringify(silenced).includes("reminder:verify-1"), silenced);
-    const again = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "reminder", id: "verify-1", label: "Call the bank" }, text: "Again." });
+    ctx.check("Never speak for this is saved in settings", JSON.stringify(silenced).includes("ritual:verify-1"), silenced);
+    const again = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "ritual", id: "verify-1", label: "Call the bank" }, text: "Again." });
     const status = await engineApi<unknown>(h.engine, "GET", "/proactive");
     ctx.json("proactive-after-never.json", { offerAgain: again, list: status.body });
   });

@@ -1,4 +1,4 @@
-import { button } from "../ui/ds.js";
+import { button } from "../ui/index.js";
 import { OPEN_SETTINGS } from "../widgets/status.js";
 
 export function errorNote(text: string, openSettings?: () => void): HTMLElement {

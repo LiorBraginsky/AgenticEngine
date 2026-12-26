@@ -1,4 +1,4 @@
-import { contextBudget, type ModelMessage, type ModelRef } from "../models/index.js";
+import { contextBudget, type ModelRef } from "../models/index.js";
 import type { SessionMessage } from "./provider.js";
 
 const SMALLER = [2, 4, 4];
@@ -8,14 +8,16 @@ const REFUSED_FADES = 1.02;
 export const OLDER_HIDDEN = "[Older messages of this conversation are not shown here.]";
 export const leftOut = (chars: number): string => `[A message of ${chars} characters is not shown here: it is too long for this model.]`;
 
+type Shown = Pick<SessionMessage, "role" | "content">;
+
 interface Sent {
-  messages: ModelMessage[];
+  messages: Shown[];
   chars: number;
   whole: boolean;
 }
 
 function newestWithin(conversation: readonly SessionMessage[], budget: number): Sent {
-  const messages: ModelMessage[] = [];
+  const messages: Shown[] = [];
   let chars = 0;
   let whole = true;
   for (const m of conversation.toReversed()) {
@@ -73,7 +75,7 @@ export class HistoryCut {
     this.sent = newestWithin(conversation, budget);
   }
 
-  get messages(): readonly ModelMessage[] {
+  get messages(): readonly Shown[] {
     return this.sent.messages;
   }
 

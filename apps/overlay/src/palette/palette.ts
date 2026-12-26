@@ -3,7 +3,7 @@ import { createConversationFeed, type ConversationFeed } from "../conversation/f
 import { attachFeedView } from "../conversation/feed-view.js";
 import type { ActionLineDeps } from "../conversation/action-line.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
-import { freeText, icon, type IconName } from "../ui/ds.js";
+import { actionList, freeText, icon, type IconName } from "../ui/index.js";
 import { errorNote } from "./error-note.js";
 import type { MemoryTarget, PaletteMemory } from "./memory-view.js";
 import type { TasksPanel } from "../tasks/panel.js";
@@ -62,7 +62,7 @@ const ICONS: Record<CommandId | ActionId, IconName> = {
   run: "send",
 };
 
-function lead(id: CommandId | ActionId): HTMLElement {
+function lead(id: CommandId): HTMLElement {
   const box = el("span", "pl-icon");
   box.appendChild(icon(ICONS[id]));
   return box;
@@ -98,7 +98,7 @@ export interface Palette {
   asking(): boolean;
   hasConversation(): boolean;
   refresh(): void;
-  tasksChanged(): void;
+  tasksChanged(told?: boolean): void;
 }
 
 export const ASK_NOTE = "Type a question and press ↵.";
@@ -107,8 +107,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const feed = deps.feed ?? createConversationFeed({ loadPage: () => Promise.resolve({ kind: "ok", data: { messages: [], next_before: null } }) });
   let view: PaletteView = "root";
   let selected = 0;
-  let actionsOpen = false;
-  let actionSel = 0;
   let thinking = false;
   let error: HTMLElement | undefined;
   let noteText: string | undefined;
@@ -183,16 +181,20 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
   const primary = el("button", "pl-foot-btn pl-primary");
   const actionsBtn = el("button", "pl-foot-btn pl-actions-btn");
   actionsBtn.append(document.createTextNode("Actions"), shortcutEl("⌘K", "pl-foot-keys"));
-  footRight.append(primary, actionsBtn);
+  const actions = actionList({
+    id: "pl-actions",
+    label: "Actions",
+    anchor: actionsBtn,
+    returnTo: input,
+    rows: () => currentActions().map(({ id, title, shortcut, run }) => ({ id, label: title, lead: ICONS[id], run, ...(shortcut === undefined ? {} : { keys: shortcutEl(shortcut) }) })),
+    onMove: syncAria,
+    onRan: () => render(),
+  });
+  footRight.append(primary, actions.el);
   footer.append(statusSlot, footRight);
   if (tasks) footer.insertBefore(tasks.footer, footRight);
 
-  const actions = el("div", "pl-actions");
-  actions.id = "pl-actions";
-  actions.setAttribute("role", "listbox");
-  actions.setAttribute("aria-label", "Actions");
-
-  root.append(search, body, footer, actions);
+  root.append(search, body, footer);
   host.appendChild(root);
 
   const commands = (): Command[] =>
@@ -222,7 +224,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (!tasks) return;
     setView("tasks");
     tasks.open(taskId, {
-      moved: () => { input.value = ""; closeActions(); render(); input.focus(); },
+      moved: () => { input.value = ""; actions.close(); render(); input.focus(); },
       focusLost: () => input.focus(),
       say: announce,
       chose: syncAria,
@@ -256,7 +258,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     error = undefined;
     view = "chat";
     if (opts.keepInput !== true) input.value = "";
-    closeActions();
+    actions.close();
     render("bottom");
     announce(text);
     input.focus();
@@ -282,7 +284,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     view = v;
     input.value = "";
     selected = 0;
-    closeActions();
+    actions.close();
     render(opening ? "bottom" : "keep");
     if (opening) syncFeed();
   }
@@ -320,13 +322,10 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     return undefined;
   }
 
-  function openActions(): void {
-    actionsOpen = true;
-    actionSel = 0;
+  function toggleActions(): void {
+    if (actions.isOpen()) actions.close();
+    else actions.open();
     render();
-  }
-  function closeActions(): void {
-    actionsOpen = false;
   }
 
   function renderList(): void {
@@ -381,26 +380,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     primary.append(document.createTextNode(label), shortcutEl("↵", "pl-foot-keys"));
   }
 
-  function renderActions(): void {
-    actions.hidden = !actionsOpen;
-    actions.replaceChildren();
-    if (!actionsOpen) { syncAria(); return; }
-    const acts = currentActions();
-    if (actionSel >= acts.length) actionSel = acts.length - 1;
-    acts.forEach((a, i) => {
-      const row = el("div", "pl-action");
-      row.dataset.id = a.id;
-      row.id = `pl-act-${a.id}`;
-      row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", String(i === actionSel));
-      row.append(lead(a.id), el("span", "pl-action-title", a.title));
-      if (a.shortcut !== undefined) row.appendChild(shortcutEl(a.shortcut));
-      row.addEventListener("click", () => { closeActions(); a.run(); render(); });
-      actions.appendChild(row);
-    });
-    syncAria();
-  }
-
   function render(scroll: "bottom" | "keep" = "keep"): void {
     root.dataset.view = view;
     const inTask = tasks?.inThread() === true;
@@ -427,13 +406,13 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (view === "root") renderList();
     else if (view === "chat") feedView.render(scroll);
     renderFooter();
-    renderActions();
+    actions.refresh();
     syncAria();
   }
 
   function syncAria(): void {
-    const popup = actionsOpen ? actions : view === "root" ? list : undefined;
-    const taskRow = !actionsOpen && view === "tasks" && tasks?.inThread() === false ? tasks.chosen() : undefined;
+    const popup = actions.isOpen() ? actions.list : view === "root" ? list : undefined;
+    const taskRow = !actions.isOpen() && view === "tasks" && tasks?.inThread() === false ? tasks.chosen() : undefined;
     input.setAttribute("aria-expanded", String(popup !== undefined));
     if (popup === undefined) {
       input.removeAttribute("aria-controls");
@@ -452,7 +431,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     if (view === "root") renderList();
     if (view === "tasks") tasks?.filter(input.value);
     renderFooter();
-    if (actionsOpen) renderActions();
+    actions.refresh();
   });
   backChip.addEventListener("click", () => { if (view === "tasks") backInTasks(); else setView("root"); input.focus(); });
   primary.addEventListener("click", () => {
@@ -460,22 +439,17 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     handleKey({ key: "Enter" });
     input.focus();
   });
-  actionsBtn.addEventListener("click", () => { if (actionsOpen) { closeActions(); render(); } else openActions(); input.focus(); });
+  actionsBtn.addEventListener("click", () => { toggleActions(); input.focus(); });
 
   function handleKey(e: KeyLike): boolean {
     if (view === "memory") return false;
     const mod = e.metaKey === true || e.ctrlKey === true;
     if (mod && e.key.toLowerCase() === "k") {
-      if (actionsOpen) { closeActions(); render(); } else openActions();
+      toggleActions();
       return true;
     }
-    if (actionsOpen) {
-      const acts = currentActions();
-      if (e.key === "ArrowDown") { actionSel = Math.min(acts.length - 1, actionSel + 1); renderActions(); return true; }
-      if (e.key === "ArrowUp") { actionSel = Math.max(0, actionSel - 1); renderActions(); return true; }
-      if (e.key === "Enter") { const a = acts[actionSel]; closeActions(); a?.run(); render(); return true; }
-      if (e.key === "Escape") { closeActions(); render(); return true; }
-    }
+    if (actions.key(e.key)) return true;
+    if (e.key === "Escape" && actions.isOpen()) { toggleActions(); return true; }
     if (mod && e.key === ",") { deps.onCommand("settings"); return true; }
     if (view !== "tasks" && mod && e.shiftKey === true && e.key.toLowerCase() === "c") {
       const last = lastAnswer();
@@ -549,7 +523,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       noteText = undefined;
       if (!keepDraft || !writingToTask()) view = "chat";
       if (!keepDraft) input.value = "";
-      closeActions();
+      actions.close();
       render("bottom");
       syncFeed();
     },
@@ -569,7 +543,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
       announce(message);
       if (writingToTask()) tasks?.tell(message);
       else view = "chat";
-      closeActions();
+      actions.close();
       render("bottom");
       syncFeed();
     },
@@ -594,6 +568,6 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     },
     hasConversation: () => feed.messages().length > 0,
     refresh: () => render(),
-    tasksChanged: () => feedView.refreshMarkers(),
+    tasksChanged: (told) => (told === true ? syncFeed() : feedView.refreshMarkers()),
   };
 }

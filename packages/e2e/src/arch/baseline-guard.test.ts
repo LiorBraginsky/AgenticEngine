@@ -10,7 +10,7 @@ function fixture(): Baseline {
     R1: ["a.ts -> b/x.ts", "c.ts -> b/y.ts"],
     R2: [],
     R3: ["o/p.ts -> d/q.ts"],
-    R4: { fs: ["s/one.ts"], os: [], child_process: [], sqlite: [], process: ["s/one.ts", "s/two.ts"], bun: [], network: [], worker: [] },
+    R4: { fs: ["s/one.ts"], os: [], child_process: [], sqlite: [], process: ["s/one.ts", "s/two.ts"], bun: [], network: [], worker: [], ffi: [] },
     R5: { "big.ts": 700 },
     R6: { outside: ["notes.md"], lines: { "README.md": 40 } },
     R7: { rootTsconfig: 10, overlayTsconfig: 5, tests: 20 },

@@ -61,30 +61,31 @@ export class PeriodLineVectors {
           WHERE e.model_id = ?`,
       )
       .all(modelId) as (PeriodLine & { recordId: string; vector: Uint8Array; dims: number })[];
-    const outside = new Map<string, boolean>();
-    const mayHoldOutsideText = (recordId: string): boolean => {
-      const known = outside.get(recordId) ?? this.usedTools(recordId);
-      outside.set(recordId, known);
+    const own = new Map<string, boolean>();
+    const inOwnWords = (recordId: string): boolean => {
+      const known = own.get(recordId) ?? this.inOwnWords(recordId);
+      own.set(recordId, known);
       return known;
     };
     return rows
       .map(({ recordId, text, day, vector, dims }) => {
-        const own = decodeVector(vector, dims);
-        return { recordId, text, day, nearness: Math.max(...meanings.map((m) => cosine(m, own))) };
+        const meant = decodeVector(vector, dims);
+        return { recordId, text, day, nearness: Math.max(...meanings.map((m) => cosine(m, meant))) };
       })
-      .filter((l) => l.nearness >= least && !mayHoldOutsideText(l.recordId))
+      .filter((l) => l.nearness >= least && inOwnWords(l.recordId))
       .sort((a, b) => b.nearness - a.nearness || b.day.localeCompare(a.day))
       .map(({ text, day }) => ({ text, day }));
   }
 
-  private usedTools(recordId: string): boolean {
+  inOwnWords(recordId: string): boolean {
     return this.db
       .query(
         `SELECT 1 FROM period_records r
-           JOIN action_records a ON a.created_at >= r.from_ms AND a.created_at < r.to_ms + ? AND a.kind IN ('connector','tool')
-           JOIN messages m ON m.id = a.message_id AND m.created_at >= r.from_ms AND m.created_at < r.to_ms
-          WHERE r.id = ? LIMIT 1`,
+          WHERE r.id = ? AND (r.own_words = 1 OR NOT EXISTS (
+            SELECT 1 FROM action_records a
+              JOIN messages m ON m.id = a.message_id AND m.created_at >= r.from_ms AND m.created_at < r.to_ms
+             WHERE a.created_at >= r.from_ms AND a.created_at < r.to_ms + ? AND a.kind IN ('connector','tool')))`,
       )
-      .get(ACTIONS_LAG_MS, recordId) !== null;
+      .get(recordId, ACTIONS_LAG_MS) !== null;
   }
 }

@@ -1,4 +1,5 @@
 import type { Database } from "@agentic/kernel";
+import { FROM_OUTSIDE, repliesWithTools } from "./action-records.js";
 import { FORMAT } from "./erased-text.js";
 import { PERIOD_LINE_VECTORS_DDL, PeriodLineVectors } from "./period-line-vectors.js";
 import { REDACTION_MARKER } from "./schema.js";
@@ -12,7 +13,8 @@ CREATE TABLE IF NOT EXISTS period_records (
   to_ms    INTEGER NOT NULL,
   tz       TEXT NOT NULL,
   model    TEXT NOT NULL,
-  made_at  INTEGER NOT NULL
+  made_at  INTEGER NOT NULL,
+  own_words INTEGER NOT NULL DEFAULT 0       -- 1: made without the text of replies that used a tool or connector
 );
 CREATE INDEX IF NOT EXISTS idx_period_records_kind ON period_records(kind, from_ms);
 
@@ -25,6 +27,11 @@ CREATE TABLE IF NOT EXISTS period_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_period_lines_day ON period_lines(day);
 ${PERIOD_LINE_VECTORS_DDL}`;
+
+function ensureOwnWordsColumn(db: Database): void {
+  const cols = db.query("PRAGMA table_info(period_records)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "own_words")) db.exec("ALTER TABLE period_records ADD COLUMN own_words INTEGER NOT NULL DEFAULT 0;");
+}
 
 export type PeriodKind = "day" | "week" | "month";
 
@@ -40,6 +47,7 @@ export interface PeriodRecordInput {
   toMs: number;
   tz: string;
   model: string;
+  ownWords?: boolean;
   lines: readonly PeriodLine[];
 }
 
@@ -55,6 +63,7 @@ export interface FoundPeriodLine extends PeriodLine {
 }
 
 export interface DayMessage {
+  id: string;
   at: number;
   role: "user" | "assistant";
   text: string;
@@ -82,6 +91,7 @@ export class PeriodRecords {
         const { user_version: format } = db.query("PRAGMA user_version").get() as { user_version: number };
         if (format > FORMAT) return false;
         db.exec(PERIOD_RECORDS_DDL);
+        ensureOwnWordsColumn(db);
         return true;
       })();
       if (ready) return new PeriodRecords(db);
@@ -96,8 +106,8 @@ export class PeriodRecords {
     const id = crypto.randomUUID();
     this.db.transaction(() => {
       this.db
-        .query("INSERT INTO period_records (id, kind, label, from_ms, to_ms, tz, model, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(id, record.kind, record.label, record.fromMs, record.toMs, record.tz, record.model, now);
+        .query("INSERT INTO period_records (id, kind, label, from_ms, to_ms, tz, model, made_at, own_words) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, record.kind, record.label, record.fromMs, record.toMs, record.tz, record.model, now, record.ownWords ? 1 : 0);
       const insertLine = this.db.query("INSERT INTO period_lines (record_id, n, text, day) VALUES (?, ?, ?, ?)");
       record.lines.forEach((line, i) => insertLine.run(id, i + 1, line.text, line.day));
       for (const old of replaces) {
@@ -156,10 +166,26 @@ export class PeriodRecords {
     return row.at ?? undefined;
   }
 
+  messagesWithoutOutsideText(fromMs: number, toMs: number): DayMessage[] {
+    const messages = this.messagesBetween(fromMs, toMs);
+    const before = this.lastReplyBefore(fromMs);
+    const replies = [...(before === undefined ? [] : [before]), ...messages.filter((m) => m.role === "assistant").map((m) => m.id)];
+    const withTools = repliesWithTools(this.db, replies);
+    const outside = new Set(replies.filter((id, i) => withTools.has(id) || (i > 0 && withTools.has(replies[i - 1]!))));
+    return messages.map((m) => (outside.has(m.id) ? { ...m, text: FROM_OUTSIDE } : m));
+  }
+
+  private lastReplyBefore(ms: number): string | undefined {
+    const row = this.db
+      .query(`SELECT m.id AS id FROM messages m WHERE m.role = 'assistant' AND m.created_at < ? AND ${LIVE_MESSAGE} ORDER BY m.created_at DESC, m.turn_index DESC, m.rowid DESC LIMIT 1`)
+      .get(ms, REDACTION_MARKER) as { id: string } | null;
+    return row?.id;
+  }
+
   messagesBetween(fromMs: number, toMs: number): DayMessage[] {
     return this.db
       .query(
-        `SELECT m.created_at AS at, m.role AS role,
+        `SELECT m.id AS id, m.created_at AS at, m.role AS role,
                 COALESCE(
                   (SELECT x.replacement_content FROM mutations x
                     WHERE x.target_message_id = m.id AND x.kind = 'correction'

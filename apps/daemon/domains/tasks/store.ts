@@ -118,7 +118,7 @@ export class TaskStore {
       .query(
         `SELECT title, status AS state, ended_at AS endedAt FROM tasks
          WHERE status IN ('done','failed','stopped') AND ended_at >= ? AND ended_at < ?
-           AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_id = tasks.id AND n = 1 AND answer = 'deny')
+           AND NOT EXISTS (SELECT 1 FROM task_steps WHERE task_id = tasks.id AND n = 1 AND (answer = 'deny' OR status IN ('queued','waiting')))
          ORDER BY ended_at, id`,
       )
       .all(fromMs, toMs) as EndedTask[];

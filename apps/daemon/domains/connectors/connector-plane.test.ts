@@ -19,7 +19,7 @@ import {
 } from "./connector-plane.js";
 import { resolveSpokenApproval, SPOKEN_BLOCK_END, SPOKEN_BLOCK_START, withSpokenOutcome } from "./answers.js";
 import type { Policy } from "./types.js";
-import { PendingApprovals, SPOKEN_WINDOW_MS } from "./approvals.js";
+import { CARD_NOTICE_MS, PendingApprovals, SPOKEN_WINDOW_MS } from "./approvals.js";
 import { APPROVAL_CARD_HTML, APPROVAL_CARD_TITLE } from "./approval-card.js";
 import { ShowAppArgs } from "@agentic/protocol";
 
@@ -563,4 +563,39 @@ test("spoken: an approved run that hangs or throws ends as one failed outcome, w
   const threw = await resolveSpokenApproval(g.gate, "t1", "yes");
   expect(threw?.kind).toBe("failed");
   expect(threw!.note).toContain("gate broke");
+});
+
+test("words whose speech began before the card was shown never answer it, however late they arrive, and leave it to its buttons", async () => {
+  for (const early of ["okay", "no", "wait, show me first"]) {
+    const g = gatedPort();
+    await askAndShow(g.port, "t1");
+    const now = Date.now();
+    expect(await resolveSpokenApproval(g.gate, "t1", early, 1_000, now - 300)).toBeUndefined();
+    expect(await resolveSpokenApproval(g.gate, "t1", "okay", 1_000, now + 10_000)).toBeUndefined();
+    expect(g.runs).toHaveLength(0);
+    expect(g.gate.pending.forThread("t1")).toHaveLength(1);
+  }
+});
+
+test("a yes counts only from the moment a person could have noticed the card", async () => {
+  let t = 1_000_000;
+  const f = fakePort(SETS);
+  const runs: string[] = [];
+  const gate: ApprovalGatePort = {
+    pending: new PendingApprovals(() => t),
+    run: async (a) => {
+      runs.push(a.toolName);
+      return { ok: true, result: { content: [] } };
+    },
+  };
+  const port: ConnectorToolPort = { ...f.port, approvals: gate };
+  await askAndShow(port, "t1");
+  const shownAt = t;
+  t += 5_000;
+  expect(await resolveSpokenApproval(gate, "t1", "okay", 1_000, shownAt + CARD_NOTICE_MS - 1)).toBeUndefined();
+  expect(runs).toEqual([]);
+  await askAndShow(port, "t2");
+  t += 5_000;
+  expect((await resolveSpokenApproval(gate, "t2", "okay", 1_000, t - 5_000 + CARD_NOTICE_MS))?.kind).toBe("ran");
+  expect(runs).toEqual(["delete_repo"]);
 });

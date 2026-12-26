@@ -1179,6 +1179,24 @@ describe("VoiceSession: speak-first text is voiced in its own language", () => {
     expect(t.out.filter((m) => m.type === "speak_started").map((m) => (m as { lang: string }).lang)).toEqual(["en", "uk"]);
   });
 
+  test.each([["the app stopped the playback", "playback_stopped"], ["the conversation was closed", "voice_stop"]])("a line cut while it still plays is reported: %s", async (_, type) => {
+    const t = setup();
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
+    await t.flush();
+    let cuts = 0;
+    const heard: (number | undefined)[] = [];
+    t.session.announce("Bear is cheaper.", { polite: true, onHeard: (at) => heard.push(at), onCut: () => { cuts += 1; } });
+    await t.flush();
+    t.worker.chunk(24000 * 3);
+    t.worker.finishTts();
+    await t.flush();
+    expect(heard).toEqual([expect.any(Number)]);
+    expect(cuts).toBe(0);
+    t.session.handleText(JSON.stringify({ type }));
+    t.session.handleText(JSON.stringify({ type }));
+    expect(cuts).toBe(1);
+  });
+
   test("a Claude Code line arriving during a speak-first line cuts it and is read in the conversation's voice", async () => {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, replyLang: "uk" });
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "uk" }));

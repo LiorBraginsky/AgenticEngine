@@ -72,8 +72,9 @@ const approvalApp = (more: Pick<Parameters<typeof approvalCardArgs>[0], "kind" |
   })).app;
 const APPROVAL_APP = approvalApp();
 const CONTROL_CARDS: Record<string, AppPayload> = {
-  "approval-work": approvalApp({ kind: "work", card: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it sends, pays or deletes." } }),
+  "approval-work": approvalApp({ kind: "work", card: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it pays or deletes, and before it first sends in a chat." } }),
   "approval-turn-on": approvalApp({ kind: "turn_on", card: { ask: "Turn on Control this Mac?", note: "Engine will be able to open apps, press and type for you. Turn it off any time in Settings → Connectors." } }),
+  "approval-send": approvalApp({ kind: "send", card: { ask: "Send to “Ann”?", note: "Until this conversation ends, Engine can then send in this chat without asking." } }),
   "approval-final": approvalApp({ kind: "final", card: { ask: "Press something that cannot be taken back?", note: "" } }),
 };
 

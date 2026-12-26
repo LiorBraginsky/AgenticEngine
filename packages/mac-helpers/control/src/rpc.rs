@@ -19,12 +19,13 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on, look } = Call::parse(&params).map_or_else(|why| Answered { result: Err(Failed::new("bad_arguments", why)), on: None, look: None }, act);
+            let Answered { result, on, look, lines } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
             };
             let engine = match look {
+                Some(look) if code.is_none() => json!({ "code": code, "on": on, "look": look, "lines": lines }),
                 Some(look) => json!({ "code": code, "on": on, "look": look, "then": CHECKED }),
                 None => json!({ "code": code, "on": on }),
             };
@@ -39,12 +40,13 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
 mod tests {
     use super::*;
     use crate::calls::Look;
+    use crate::place::Line;
 
     fn ask(request: Value) -> Option<Value> {
         answer(&request.to_string(), &mut |call| match call {
-            Call::ListWindows(_) => Answered { result: Ok("Notes".into()), on: None, look: None },
-            Call::Press(_) => Answered { result: Ok("Pressed.".into()), on: Some("AXButton in page".into()), look: None },
-            _ => Answered { result: Err(Failed::new("not_found", "no")), on: None, look: None },
+            Call::ListWindows(_) => Answered::only(Ok("Notes".into())),
+            Call::Press(_) => Answered { on: Some("AXButton in page".into()), ..Answered::only(Ok("Pressed.".into())) },
+            _ => Answered::only(Err(Failed::new("not_found", "no"))),
         })
     }
 
@@ -74,8 +76,18 @@ mod tests {
     fn a_second_look_is_asked_for_in_the_words_the_daemon_knows() {
         let look = Look { app: "Safari".into(), window: "Shop".into(), page: "https://shop.example/basket".into(), role: "AXButton".into(), name: "Buy now".into(), around: vec!["Total: 40 EUR".into()] };
         let press = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "press", "arguments": { "app": "Safari", "name": "Buy now", "element": "1-2" } } });
-        let asked = answer(&press.to_string(), &mut |_| Answered { result: Err(Failed::new("second_look", "Nothing was pressed.")), on: Some("AXButton in page".into()), look: Some(look.clone()) }).expect("an answer");
+        let asked = answer(&press.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), look: Some(look.clone()), ..Answered::only(Err(Failed::new("second_look", "Nothing was pressed."))) }).expect("an answer");
         let known: Value = serde_json::from_str(include_str!("../fixtures/second-look.json")).expect("json");
         assert_eq!(asked["result"], known);
+    }
+
+    #[test]
+    fn a_look_before_a_card_is_told_in_the_words_the_daemon_knows() {
+        let look = Look { app: "Chats".into(), window: "Chats".into(), page: "https://chat.example/".into(), role: "AXButton".into(), name: "Send".into(), around: vec!["Type a message".into()] };
+        let lines = vec![Line { id: "00000000000000a0".into(), text: "Chats".into() }, Line { id: "00000000000000a1".into(), text: "Ann".into() }];
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "look_final", "arguments": { "app": "Chats", "name": "Send", "element": "1-4" } } });
+        let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), look: Some(look.clone()), lines: lines.clone(), ..Answered::only(Ok("Looked.".into())) }).expect("an answer");
+        let known: Value = serde_json::from_str(include_str!("../fixtures/look-final.json")).expect("json");
+        assert_eq!(told["result"], known);
     }
 }

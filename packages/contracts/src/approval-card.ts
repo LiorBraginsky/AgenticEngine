@@ -127,7 +127,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     el("note").hidden = !str(args.note, 300);
     el("action").hidden = whole;
     el("args").hidden = whole;
-    el("always").hidden = whole || kind === "final";
+    el("always").hidden = whole || kind === "final" || kind === "send";
     if (kind) el("allow").textContent = kind === "turn_on" ? "Turn on" : "Allow";
     if (kind === "turn_on") el("deny").textContent = "Not now";
     el("allow").disabled = false;

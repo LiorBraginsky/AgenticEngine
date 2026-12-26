@@ -1,0 +1,35 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "Looked."
+    }
+  ],
+  "isError": false,
+  "_meta": {
+    "engine": {
+      "code": null,
+      "on": "AXButton in page",
+      "look": {
+        "app": "Chats",
+        "window": "Chats",
+        "page": "https://chat.example/",
+        "role": "AXButton",
+        "name": "Send",
+        "around": [
+          "Type a message"
+        ]
+      },
+      "lines": [
+        {
+          "id": "00000000000000a0",
+          "text": "Chats"
+        },
+        {
+          "id": "00000000000000a1",
+          "text": "Ann"
+        }
+      ]
+    }
+  }
+}

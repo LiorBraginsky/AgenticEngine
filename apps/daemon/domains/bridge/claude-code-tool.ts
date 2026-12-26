@@ -145,6 +145,10 @@ export class ClaudeCodeTool implements EngineToolPort {
     return name === CLAUDE_CODE_TOOL || name === CLAUDE_CODE_STATUS_TOOL;
   }
 
+  onlyReads(name: string): boolean {
+    return name === CLAUDE_CODE_STATUS_TOOL;
+  }
+
   async call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     if (name === CLAUDE_CODE_STATUS_TOOL) return this.status();
     if (name !== CLAUDE_CODE_TOOL) return fail("unknown tool");

@@ -377,6 +377,99 @@ class SttLanguageTest(unittest.TestCase):
         self.assertEqual(self.stt(("Привет как дела", "ru")), ("Привет как дела", "ru"))
 
 
+class CaptionGivesWayTest(unittest.TestCase):
+    """The final hearing of a phrase never queues behind the live words on screen."""
+
+    def setUp(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        self.vw = vw
+        real = vw.to_float
+        vw.to_float = lambda raw: raw
+        self.addCleanup(setattr, vw, "to_float", real)
+
+    def hear(self, asks: list[tuple[str, bool]]) -> tuple[list[Any], list[str]]:
+        """Asks one after another: the first is at work on the model, the others are in its queue, in order."""
+        vw = self.vw
+        queued = threading.Semaphore(0)
+        at_work = threading.Event()
+        asked = threading.Event()
+        started: list[str] = []
+
+        class Ear:
+            def transcribe(self, audio: Any, prior: str, awaited: Any = None) -> tuple[str, str]:
+                started.append(audio.decode())
+                at_work.set()
+                asked.wait(DEADLINE_S)
+                vw.give_way(awaited)
+                return audio.decode(), "uk"
+
+        m = vw.RealModels()
+        m.stt_model = vw.Locked(Ear())
+        pool = m.stt_model.pool
+        self.addCleanup(pool.shutdown)
+        submit = pool.submit
+
+        def into_queue(*args: Any) -> Any:
+            job = submit(*args)
+            queued.release()
+            return job
+
+        pool.submit = into_queue
+        lines: list[Any] = []
+
+        class Sink:
+            def send(self, obj: Any) -> None:
+                lines.append(obj)
+
+        async def talk() -> None:
+            w = vw.Worker(m, Sink())
+            for i, (name, caption) in enumerate(asks):
+                ask = {"op": "stt", "pcm": base64.b64encode(name.encode()).decode(), "prior": "uk"}
+                w.dispatch(name, "stt", {**ask, **({"caption": True} if caption else {})})
+                await asyncio.to_thread(queued.acquire, timeout=DEADLINE_S)
+                if i == 0:
+                    await asyncio.to_thread(at_work.wait, DEADLINE_S)
+            asked.set()
+            await asyncio.gather(*w.tasks)
+
+        asyncio.run(talk())
+        return lines, started
+
+    def test_a_running_caption_stops_and_a_waiting_one_never_starts(self) -> None:
+        lines, started = self.hear([("cap1", True), ("cap2", True), ("said", False)])
+        self.assertEqual({m["id"]: m.get("text", "gave way") for m in lines}, {"cap1": "gave way", "cap2": "gave way", "said": "said"})
+        self.assertEqual(started, ["cap1", "said"])
+
+    def test_a_caption_with_no_phrase_waiting_is_heard(self) -> None:
+        self.assertEqual(self.hear([("cap1", True)])[0], [{"id": "cap1", "text": "cap1", "lang": "uk"}])
+
+    def test_a_phrase_never_gives_way(self) -> None:
+        lines, _ = self.hear([("one1", False), ("two2", False)])
+        self.assertEqual(sorted(m["text"] for m in lines), ["one1", "two2"])
+
+    def test_the_encoder_stops_between_two_blocks_and_is_whole_again(self) -> None:
+        vw = self.vw
+        ran: list[int] = []
+
+        def block(n: int) -> Any:
+            return lambda x: (ran.append(n), (x, None, None))[1]
+
+        class Encoder:
+            blocks = [block(n) for n in range(4)]
+
+        ear = object.__new__(vw.WhisperMLX)
+        ear.mx = mock.Mock()
+        ear.model = mock.Mock(encoder=Encoder())
+        whole = ear.model.encoder.blocks
+        with self.assertRaises(vw.GaveWay), ear.giving_way(lambda: len(ran) == 2):
+            for b in ear.model.encoder.blocks:
+                b("x")
+        self.assertEqual(ran, [0, 1])
+        self.assertIs(ear.model.encoder.blocks, whole)
+
+
 class FixedVersionTest(unittest.TestCase):
     def test_a_model_fixed_to_one_version_loads_exactly_the_files_that_were_downloaded(self) -> None:
         import voice_worker as vw

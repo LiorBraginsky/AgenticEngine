@@ -336,11 +336,11 @@ export class ProcessVoiceWorker implements VoiceWorker {
 
   async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
-    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang }): Promise<Heard> => {
+    const hear = async (body: { prior: string; model?: string; lang?: SpokenLang; caption?: true }): Promise<Heard> => {
       const r = await this.simple("stt", { pcm: audio, ...body });
       return { text: r.text ?? "", lang: r.lang ?? "" };
     };
-    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}) });
+    const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}), ...(opts.caption ? { caption: true } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);

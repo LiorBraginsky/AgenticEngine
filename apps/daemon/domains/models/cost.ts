@@ -43,6 +43,11 @@ function priceAt(key: string, at: number): ModelPrice | undefined {
   return change && at >= change.fromUtc ? change.price : PRICE_TABLE[key];
 }
 
+export function priceOf(provider: string, model: string, at: number = Date.now()): { inPrice: number; outPrice: number } | undefined {
+  const price = priceAt(`${provider}:${model}`, at);
+  return price && { inPrice: price.input, outPrice: price.output };
+}
+
 const PLAN_BILLED: ReadonlySet<string> = new Set(["chatgpt"]);
 
 export type { ModelBilling } from "@agentic/contracts";

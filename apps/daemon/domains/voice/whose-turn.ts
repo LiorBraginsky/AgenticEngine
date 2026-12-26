@@ -7,7 +7,6 @@ export const VOICE_WAIT_MS = 100;
 
 export interface GoesOn {
   turn: TurnRecord;
-  startedAt: number;
   parts: number;
   voices: number;
   alone?: Int16Array;
@@ -51,7 +50,7 @@ export class WhoseTurn {
     if (waiting) this.tell(waiting.rec, waiting.from);
   }
 
-  stop(): typeof this.waiting {
+  private stop(): typeof this.waiting {
     const waiting = this.waiting;
     this.waiting = undefined;
     clearTimeout(waiting?.timer);

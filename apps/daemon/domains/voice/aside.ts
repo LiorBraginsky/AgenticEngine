@@ -26,14 +26,15 @@ export class Aside {
     const phrase = this.phrases.get(turn.turnId);
     if (!phrase) return false;
     phrase.turn = turn;
-    if (phrase.late) this.skip(turn.turnId);
+    if (phrase.late && this.take(turn.turnId)) this.skip(turn);
     return !phrase.late;
   }
 
   newerEnded(): void {
     for (const [id, phrase] of [...this.phrases]) {
       phrase.late = true;
-      if (phrase.turn) this.skip(id);
+      const turn = phrase.turn && this.take(id);
+      if (turn) this.skip(turn);
     }
   }
 
@@ -43,9 +44,8 @@ export class Aside {
     return turn;
   }
 
-  skip(turnId: string): void {
-    const turn = this.take(turnId);
-    if (!turn || turn.startedAt < this.lastSkipped) return;
+  skip(turn: SpokenTurn): void {
+    if (turn.startedAt < this.lastSkipped) return;
     this.lastSkipped = turn.startedAt;
     this.held = turn;
     this.show();
@@ -56,10 +56,5 @@ export class Aside {
     if (!turn || this.hearing()) return;
     this.held = undefined;
     this.onSkipped(turn);
-  }
-
-  clear(): void {
-    this.phrases.clear();
-    this.held = undefined;
   }
 }

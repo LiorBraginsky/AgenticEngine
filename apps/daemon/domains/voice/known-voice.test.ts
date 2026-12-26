@@ -81,15 +81,22 @@ test("two phrases of another voice in a row said to Engine drop the sample and a
   expect([known.state, known.whose(TV)]).toEqual(["empty", "unsure"]);
 });
 
-test("the user's own phrase between them keeps the sample, skipped or doubtful phrases change nothing", () => {
+test("the user's own phrase between them keeps the sample, doubtful phrases change nothing", () => {
   const known = readyFor(USER, USER_AGAIN);
   known.judged(TV, "engine");
   known.judged(USER);
   known.judged(TV, "engine");
   expect(known.state).toBe("ready");
-  known.judged(TV, "others");
   known.judged(TV, "unsure");
   known.judged([], "engine");
+  expect(known.state).toBe("ready");
+  known.judged(TV, "engine");
+  expect(known.state).toBe("empty");
+});
+
+test("a phrase of another voice said to others between them keeps the sample: they are not in a row", () => {
+  const known = readyFor(USER, USER_AGAIN);
+  for (const verdict of ["engine", "others", "engine"] as const) known.judged(TV, verdict);
   expect(known.state).toBe("ready");
   known.judged(TV, "engine");
   expect(known.state).toBe("empty");

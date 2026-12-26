@@ -90,7 +90,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-async function room(extra: Pick<VoiceSessionDeps, "bridge" | "trace"> = {}, withBrain = true, prepare: (worker: RoomWorker) => void = () => undefined) {
+async function room(extra: Pick<VoiceSessionDeps, "bridge" | "card" | "trace"> = {}, withBrain = true, prepare: (worker: RoomWorker) => void = () => undefined) {
   const worker = new RoomWorker();
   prepare(worker);
   const out: ServerMessage[] = [];
@@ -149,6 +149,14 @@ async function room(extra: Pick<VoiceSessionDeps, "bridge" | "trace"> = {}, with
     worker.finish();
     await flush();
   };
+  const slowly = (who: string) => {
+    const words = Promise.withResolvers<undefined>();
+    const hear = worker.hear;
+    worker.sendsAudioAway = true;
+    worker.hear = (pcm) => (speakers(pcm) === who ? words.promise.then(() => hear(pcm)) : hear(pcm));
+    session.turnTaker!.settled = () => session.turnTaker!.vadSettled();
+    return () => words.resolve(undefined);
+  };
   const wait = async (ms: number) => {
     jest.advanceTimersByTime(ms);
     await flush();
@@ -156,7 +164,7 @@ async function room(extra: Pick<VoiceSessionDeps, "bridge" | "trace"> = {}, with
   send({ type: "voice_start", reply_lang: "en" });
   await flush();
   return {
-    worker, out, requests, signals, waiting, session, send, flush, mic, says, turns, skipped, reply, wait,
+    worker, out, requests, signals, waiting, session, send, flush, mic, says, turns, skipped, reply, wait, slowly,
     verdict: (f: (words: string) => Answer) => (answers = f),
     state: () => out.findLast((m) => m.type === "voice_state")?.state,
     texts: () => turns().map((t) => t.text),
@@ -568,6 +576,195 @@ describe("a phrase in another voice stands aside", () => {
   });
 });
 
+describe("the user's turn comes first", () => {
+  const answersAloud = async (t: Room, turnId: string, seconds: number) => {
+    t.send({ type: "speak", turn_id: turnId, text: "Fine." });
+    await t.flush();
+    t.worker.speaks(seconds);
+    t.worker.finish();
+    await t.flush();
+  };
+
+  test("another voice accepted while the user waits for an answer is answered after that answer was heard to its end", async () => {
+    const t = await knowsMe(await room());
+    t.verdict(() => "never");
+    await t.says(ME);
+    await t.says(TV, 1.05);
+    const mine = t.turns().at(-1)!.turn_id;
+    t.out.length = 0;
+    t.waiting[0]!("engine");
+    await t.flush();
+    expect([t.turns(), t.skipped()]).toEqual([[], []]);
+    await answersAloud(t, mine, 2);
+    expect(t.state()).toBe("speaking");
+    expect(t.turns()).toEqual([]);
+    await t.wait(2_100);
+    expect(t.texts()).toEqual(["tv"]);
+    expect(t.out.some((m) => m.type === "barge_in")).toBe(false);
+    expect(t.state()).toBe("thinking");
+    await t.reply();
+    expect(t.out.filter((m) => m.type === "speak_done")).toHaveLength(2);
+  });
+
+  test("of several accepted ones the newest waits, the one before it is shown as skipped", async () => {
+    const t = await knowsMe(await room());
+    t.verdict(() => "unsure");
+    await t.says(ME);
+    await t.says(TV, 1.05);
+    expect(t.skipped()).toEqual([]);
+    await t.says(TV, 1.05);
+    expect(t.skipped()).toHaveLength(1);
+    expect(new Set(t.texts())).toEqual(new Set(["me"]));
+    const current = t.turns().at(-1)!.turn_id;
+    t.out.length = 0;
+    await t.reply(current);
+    expect(t.texts()).toEqual(["tv"]);
+    expect(t.skipped()).toEqual([]);
+  });
+
+  test("another voice accepted while the user speaks waits for the user's turn and its answer", async () => {
+    const t = await knowsMe(await room());
+    t.verdict(() => "never");
+    await t.says(TV);
+    await t.mic(ME, 1.2);
+    t.waiting[0]!("engine");
+    await t.flush();
+    expect(t.turns()).toEqual([]);
+    await t.mic(0, 0.4);
+    expect(t.texts()).toEqual(["me"]);
+    await t.reply();
+    expect(t.texts()).toEqual(["me", "tv"]);
+  });
+
+  test("a yes or no that Engine began to wait for: the phrase that stood by is skipped", async () => {
+    let waiting = false;
+    const { bridge, consumed } = consent({ questionWaiting: () => waiting });
+    const t = await knowsMe(await room({ bridge }));
+    t.verdict(() => "never");
+    await t.says(TV);
+    await t.mic(ME, 1.2);
+    t.waiting[0]!("engine");
+    await t.mic(0, 0.4);
+    consumed.length = 0;
+    waiting = true;
+    t.session.turnTaker!.endReply(t.turns()[0]!.turn_id);
+    expect([t.texts(), consumed]).toEqual([["me"], []]);
+    expect(t.skipped()).toHaveLength(1);
+  });
+
+  test("Answer pressed while the user waits is not lost, not pushed out, and does not cut the user's answer", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.says(ME);
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    expect(t.texts()).toEqual(["me"]);
+    await answersAloud(t, t.turns()[0]!.turn_id, 1);
+    expect(t.texts()).toEqual(["me"]);
+    await t.wait(1_100);
+    expect(t.turns().map((m) => m.turn_id)).toEqual([t.turns()[0]!.turn_id, pressed]);
+    expect(t.out.some((m) => m.type === "barge_in")).toBe(false);
+  });
+
+  test("Answer pressed while an answer has gone on for a minute, or while its last words sound, does not cut it", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    await t.says(ME);
+    t.send({ type: "speak", turn_id: t.turns()[0]!.turn_id, text: "Fine." });
+    await t.flush();
+    t.worker.speaks(5);
+    await t.wait(61_000);
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    expect(t.texts()).toEqual(["me"]);
+    t.worker.finish();
+    await t.flush();
+    expect(t.texts()).toEqual(["me", "tv"]);
+
+    const tail = await knowsMe(await room());
+    await tail.says(TV);
+    await tail.says(ME);
+    await answersAloud(tail, tail.turns()[0]!.turn_id, 2);
+    tail.send({ type: "answer_skipped", turn_id: tail.skipped()[0]!.turn_id });
+    expect(tail.texts()).toEqual(["me"]);
+    await tail.wait(2_100);
+    expect(tail.texts()).toEqual(["me", "tv"]);
+    expect(tail.out.some((m) => m.type === "barge_in")).toBe(false);
+  });
+
+  test("a pressed Answer keeps its place when another voice is accepted after it", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    const pressed = t.skipped()[0]!.turn_id;
+    t.verdict(() => "never");
+    await t.says(ME);
+    await t.says(TV, 1.05);
+    t.send({ type: "answer_skipped", turn_id: pressed });
+    t.waiting[0]!("engine");
+    await t.flush();
+    const mine = t.turns().at(-1)!.turn_id;
+    t.out.length = 0;
+    await t.reply(mine);
+    expect(t.turns().map((m) => m.turn_id)).toEqual([pressed]);
+    await t.reply();
+    expect(t.texts()).toEqual(["tv", "tv"]);
+    expect(t.skipped()).toEqual([]);
+  });
+
+  test("Answer pressed while the user speaks is answered after the user", async () => {
+    const t = await knowsMe(await room());
+    await t.says(TV);
+    await t.mic(ME, 1.2);
+    t.send({ type: "answer_skipped", turn_id: t.skipped()[0]!.turn_id });
+    expect(t.turns()).toEqual([]);
+    await t.mic(0, 0.4);
+    await t.reply();
+    expect(t.texts()).toEqual(["me", "tv"]);
+  });
+
+  test("the user's words arrive while the model thinks about another voice: that phrase is skipped, not answered", async () => {
+    const t = await knowsMe(await room());
+    const mineAreHeard = t.slowly("me");
+    t.verdict(() => "never");
+    await t.says(ME);
+    await t.says(TV, 1.05);
+    expect([t.requests.length, t.turns()]).toEqual([1, []]);
+    mineAreHeard();
+    await t.wait(1);
+    expect(t.signals[0]!.aborted).toBe(true);
+    expect(t.skipped()).toHaveLength(1);
+    await t.reply();
+    await t.wait(ASK_MS);
+    expect(t.texts()).toEqual(["me"]);
+  });
+
+  test("words of another voice that come after the user's newer phrase are shown as skipped without a question", async () => {
+    const t = await knowsMe(await room());
+    const tvIsHeard = t.slowly("tv");
+    await t.says(TV);
+    await t.says(ME);
+    tvIsHeard();
+    await t.wait(1);
+    expect(t.requests).toEqual([]);
+    expect(t.skipped()).toHaveLength(1);
+    expect(t.texts()).toEqual(["me"]);
+  });
+
+  test("the voice and the words of the first half are both late: the user's halves are still one phrase", async () => {
+    const t = await knowsMe(await room());
+    const heardMe = t.slowly("me");
+    t.worker.prints = () => new Promise(() => undefined);
+    await t.says(ME);
+    await t.mic(ME, 1.2);
+    await t.mic(0, 0.4);
+    heardMe();
+    await t.wait(1);
+    await t.wait(VOICE_WAIT_MS);
+    expect(t.texts()).toEqual(["me"]);
+    expect(t.out.some((m) => m.type === "barge_in")).toBe(false);
+  });
+});
+
 describe("permissions", () => {
   test("while Engine waits for a yes or no, another voice is skipped without a question; the user's answer is taken", async () => {
     let waiting = false;
@@ -593,6 +790,18 @@ describe("permissions", () => {
     t.waiting[0]!("engine");
     await t.flush();
     expect([t.turns(), consumed]).toEqual([[], []]);
+    expect(t.skipped()).toHaveLength(1);
+  });
+
+  test("a short yes to a card, still being recognized when another voice begins, is not lost", async () => {
+    const t = await knowsMe(await room({ card: { waiting: () => true, isAnswer: (text) => text === "me" } }));
+    const yesIsHeard = t.slowly("me");
+    await t.mic(9_700, 0.2);
+    await t.mic(0, 0.5);
+    await t.says(TV, 1.1);
+    yesIsHeard();
+    await t.wait(1);
+    expect(t.texts()).toEqual(["me"]);
     expect(t.skipped()).toHaveLength(1);
   });
 
@@ -661,6 +870,16 @@ describe("Answer", () => {
     expect(t.turns()).toEqual([]);
   });
 
+  test("a phrase skipped while the microphone is off is neither shown nor answered later", async () => {
+    const t = await knowsMe(await room());
+    t.verdict(() => "never");
+    await t.says(TV);
+    t.send({ type: "mute", muted: true });
+    t.waiting[0]!("others");
+    await t.flush();
+    expect(t.skipped()).toEqual([]);
+  });
+
   test("a window that never answers changes nothing: the talk goes on", async () => {
     const t = await knowsMe(await room());
     for (let i = 0; i < 4; i++) await t.says(TV);
@@ -699,6 +918,17 @@ describe("a wrong sample", () => {
     expect(t.skipped()).toHaveLength(1);
   });
 
+  test("words for somebody else between two phrases for Engine keep it: they are not in a row", async () => {
+    const t = await knowsMe(await room());
+    for (const answer of ["engine", "others", "engine", "others"] as const) {
+      t.verdict(() => answer);
+      await t.says(TV);
+      if (answer === "engine") await t.reply();
+      await t.wait(5_000);
+    }
+    expect(t.skipped()).toHaveLength(2);
+  });
+
   test("a phrase the user took back and went on with teaches as one phrase", async () => {
     const t = await room();
     await t.says(ME);
@@ -712,11 +942,57 @@ describe("a wrong sample", () => {
 });
 
 describe("Claude Code as the target", () => {
-  test("a skipped phrase is not forwarded; Answer forwards it", async () => {
+  test("nobody is asked about another voice: it goes on to Claude Code as before", async () => {
     const { bridge, forwarded } = consent();
     const t = await knowsMe(await room({ bridge }));
     t.send({ type: "voice_target", target: "claude_code" });
     await t.says(TV);
+    expect(forwarded).toEqual(["tv"]);
+    expect([t.requests, t.skipped()]).toEqual([[], []]);
+  });
+
+  test("the user's words to Claude Code are never sent to the brain model, also after the target is Engine again", async () => {
+    const { bridge } = consent();
+    const t = await room({ bridge });
+    t.send({ type: "voice_target", target: "claude_code" });
+    for (let i = 0; i < 2; i++) await t.says(ME);
+    t.send({ type: "voice_target", target: "engine" });
+    await t.wait(5_000);
+    await t.says(ME);
+    await t.reply();
+    await t.wait(5_000);
+    expect(t.requests).toEqual([]);
+  });
+
+  test("the voice is not learned while Claude Code is the target", async () => {
+    const { bridge } = consent();
+    const t = await room({ bridge });
+    await t.says(ME);
+    await t.reply();
+    await t.wait(5_000);
+    await t.says(ME);
+    t.session.turnTaker!.endReply(t.turns()[1]!.turn_id);
+    t.send({ type: "voice_target", target: "claude_code" });
+    t.session.announce("The build is done.");
+    await t.flush();
+    t.worker.finish();
+    await t.flush();
+    expect(t.requests).toEqual([]);
+    t.send({ type: "voice_target", target: "engine" });
+    t.session.announce("The tests are green.");
+    await t.flush();
+    t.worker.finish();
+    await t.flush();
+    expect(t.requests).toHaveLength(2);
+    await t.says(TV);
+    expect(asked(t.requests[2]!)).toEqual({ engine_said: "Fine.", heard: "tv" });
+  });
+
+  test("a phrase skipped before the target changed: Answer forwards it", async () => {
+    const { bridge, forwarded } = consent();
+    const t = await knowsMe(await room({ bridge }));
+    await t.says(TV);
+    t.send({ type: "voice_target", target: "claude_code" });
     expect(forwarded).toEqual([]);
     const { turn_id } = t.skipped()[0]!;
     t.send({ type: "answer_skipped", turn_id });

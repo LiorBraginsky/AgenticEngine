@@ -11,7 +11,8 @@ const PHRASES_FOR_A_SAMPLE = 2;
 const ENGINE_SAID_CHARS = 600;
 
 export interface OtherVoicesDeps {
-  taker(): Pick<TurnTaker, "accept" | "skip" | "openTurn" | "state"> | undefined;
+  taker(): Pick<TurnTaker, "takeAside" | "openAside" | "skip" | "state"> | undefined;
+  toEngine(): boolean;
   model(): ModelClient | undefined;
   questionWaiting(): boolean;
   answer(turn: SpokenTurn): void;
@@ -23,14 +24,19 @@ interface Lesson {
   voice: PhraseVoice;
 }
 
+interface Held {
+  turn: SpokenTurn;
+  pressed: boolean;
+}
+
 export class OtherVoices {
   readonly known = new KnownVoice();
-  private readonly closed = new AbortController();
   private asking: AbortController | undefined;
   private learning: AbortController | undefined;
   private lessons: Lesson[] = [];
   private said = { turnId: "", text: "" };
   private lastSkipped: SpokenTurn | undefined;
+  private held: Held[] = [];
 
   constructor(private readonly deps: OtherVoicesDeps) {}
 
@@ -42,7 +48,7 @@ export class OtherVoices {
   answered(turn: SpokenTurn, voice: PhraseVoice, teaches: boolean): void {
     this.stopAsking();
     if (this.known.state === "ready") this.known.judged(voice.prints ?? []);
-    else if (teaches) this.lessons = [...this.lessons, { turnId: turn.turnId, phrase: this.phraseOf(turn), voice }].slice(-MAX_LESSONS);
+    else if (teaches && this.deps.toEngine()) this.lessons = [...this.lessons, { turnId: turn.turnId, phrase: this.phraseOf(turn), voice }].slice(-MAX_LESSONS);
   }
 
   takenBack(turnId: string): void {
@@ -52,15 +58,23 @@ export class OtherVoices {
   async heard(turn: SpokenTurn, voice: PhraseVoice): Promise<void> {
     this.stopAsking();
     let next = judgeTurn({ whose: "other", questionWaiting: this.deps.questionWaiting() });
-    if (next === "ask") {
+    if (next === "ask" && this.deps.toEngine()) {
       const asking = (this.asking = new AbortController());
       const verdict = await this.ask(this.phraseOf(turn), asking);
-      if (this.closed.signal.aborted) return;
-      if (!asking.signal.aborted) this.known.judged(voice.prints ?? [], verdict);
-      next = judgeTurn({ whose: "other", questionWaiting: this.deps.questionWaiting(), verdict });
+      this.known.judged(voice.prints ?? [], verdict);
+      next = asking.signal.aborted ? "skip" : judgeTurn({ whose: "other", questionWaiting: this.deps.questionWaiting(), verdict });
     }
-    if (next === "skip") this.deps.taker()?.skip(turn.turnId);
-    else if (this.deps.taker()?.accept(turn.turnId)) this.deps.answer(turn);
+    const taker = this.deps.taker();
+    if (!taker?.takeAside(turn.turnId)) return;
+    if (next === "skip") taker.skip(turn);
+    else this.open({ turn, pressed: false });
+  }
+
+  engineIsFree(): void {
+    for (let next = this.held.shift(); next; next = this.held.shift()) {
+      if (next.pressed || !this.deps.questionWaiting()) return this.open(next);
+      this.deps.taker()?.skip(next.turn);
+    }
   }
 
   skipped(turn: SpokenTurn): void {
@@ -76,9 +90,7 @@ export class OtherVoices {
     if (turn?.turnId !== turnId) return;
     this.lastSkipped = undefined;
     this.known.forget();
-    this.lessons = [];
-    this.deps.taker()?.openTurn(turnId);
-    this.deps.answer(turn);
+    this.open({ turn, pressed: true });
   }
 
   async learn(): Promise<void> {
@@ -88,7 +100,7 @@ export class OtherVoices {
       await this.dropMuteLessons();
       for (let lesson = this.nextLesson(learning); lesson; lesson = this.nextLesson(learning)) {
         const verdict = await this.ask(lesson.phrase, learning);
-        if (this.closed.signal.aborted || learning.signal.aborted) return;
+        if (learning.signal.aborted) return;
         if (!this.lessons.includes(lesson)) continue;
         this.takenBack(lesson.turnId);
         this.known.judged(lesson.voice.prints ?? [], verdict);
@@ -99,10 +111,17 @@ export class OtherVoices {
   }
 
   close(): void {
-    this.closed.abort();
+    this.stopAsking();
     this.lessons = [];
     this.known.forget();
     this.lastSkipped = undefined;
+  }
+
+  private open(phrase: Held): void {
+    if (this.deps.taker()?.openAside(phrase.turn.turnId)) return this.deps.answer(phrase.turn);
+    const pushedOut = phrase.pressed ? undefined : this.held.find((h) => !h.pressed);
+    this.held = [...this.held.filter((h) => h !== pushedOut), phrase];
+    if (pushedOut) this.deps.taker()?.skip(pushedOut.turn);
   }
 
   private async dropMuteLessons(): Promise<void> {
@@ -115,12 +134,12 @@ export class OtherVoices {
     const state = this.deps.taker()?.state;
     const free = state === "listening" || state === "speaking";
     const enough = this.known.state === "heard" || this.lessons.length >= PHRASES_FOR_A_SAMPLE;
-    return !learning.signal.aborted && free && enough && this.known.state !== "ready" ? this.lessons[0] : undefined;
+    return !learning.signal.aborted && free && enough && this.deps.toEngine() && this.known.state !== "ready" ? this.lessons[0] : undefined;
   }
 
   private async ask(phrase: HeardPhrase, stop: AbortController): Promise<Verdict> {
-    const model = this.closed.signal.aborted ? undefined : this.deps.model();
-    return model ? saidToEngine(model, phrase, AbortSignal.any([this.closed.signal, stop.signal])) : "unsure";
+    const model = this.deps.model();
+    return model ? saidToEngine(model, phrase, stop.signal) : "unsure";
   }
 
   private phraseOf(turn: SpokenTurn): HeardPhrase {

@@ -278,6 +278,7 @@ export class VoiceSession {
     const others = (this.others = new OtherVoices({
       taker: () => this.taker,
       model: () => this.deps.brain?.(),
+      toEngine: () => this.bridge.target === "engine",
       questionWaiting: () => this.deps.bridge?.questionWaiting?.() ?? false,
       answer: (turn) => {
         this.endTurnId = undefined;
@@ -575,9 +576,12 @@ export class VoiceSession {
   }
 
   private onTakerState(s: TakerState): void {
-    if (this.phase !== "active" || this.muted) return;
-    this.sendState(s);
-    if (s === "listening" && this.others?.known.state === "ready") this.silence.look();
+    if (this.phase !== "active") return;
+    if (!this.muted) {
+      this.sendState(s);
+      if (s === "listening" && this.others?.known.state === "ready") this.silence.look();
+    }
+    if (s === "listening") this.others?.engineIsFree();
   }
 
   private sendState(state: VoiceState, detail?: string): void {

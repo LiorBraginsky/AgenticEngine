@@ -66,7 +66,7 @@ export class KnownVoice {
 
   private afterReady(sample: Extract<Sample, { at: "ready" }>, prints: readonly VoicePrint[], verdict: Verdict | undefined): Sample {
     const whose = this.whose(prints);
-    if (whose === "own") return { ...sample, strangers: 0 };
+    if (whose === "own" || (whose === "other" && verdict === "others")) return { ...sample, strangers: 0 };
     if (whose !== "other" || verdict !== "engine") return sample;
     const strangers = sample.strangers + 1;
     return strangers >= STRANGERS_TO_FORGET ? { at: "empty" } : { ...sample, strangers };

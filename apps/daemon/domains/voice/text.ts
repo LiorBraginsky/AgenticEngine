@@ -46,7 +46,7 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
   zh: /[\p{Script=Han}]/u,
 };
 
-const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
+export const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export const hasLetters = (text: string): boolean => letters(text).length > 0;

@@ -45,6 +45,11 @@ export type ProviderResult =
 
 export type TurnInput = "voice" | "text";
 
+export interface ReplyLanguage {
+  conversation: string;
+  offer: string | undefined;
+}
+
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
   onReplyText?: (ev: ReplyTextEvent) => void;
@@ -53,6 +58,7 @@ export interface AdvanceHooks {
   turnKept?: () => Promise<boolean>;
   input?: () => Promise<TurnInput>;
   spokenFrom?: () => number | undefined;
+  language?: () => Promise<ReplyLanguage | undefined>;
 }
 
 export interface AgentProvider {

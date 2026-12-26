@@ -8,6 +8,7 @@ import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
+import type { TurnLanguage } from "./conversation-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -27,6 +28,7 @@ export interface VoiceHubOptions {
   absent?: AbsentModels;
   cloud?: CloudVoice;
   lastWords?: () => string | undefined;
+  lastReplies?: () => readonly string[];
 }
 
 export interface VoiceSocket {
@@ -189,6 +191,15 @@ export class VoiceHub {
     return this.spoken(clientSessionId) ? "voice" : "text";
   }
 
+  async languageOf(clientSessionId: string): Promise<TurnLanguage | undefined> {
+    if ((await this.inputOf(clientSessionId)) !== "voice") return undefined;
+    for (const s of this.sessions.values()) {
+      const language = s.languageOf(clientSessionId);
+      if (language) return language;
+    }
+    return undefined;
+  }
+
   spoken(clientSessionId: string): boolean {
     return this.spokenLinks.has(clientSessionId);
   }
@@ -255,6 +266,7 @@ export class VoiceHub {
       onLeft: (startedAt) => {
         this.leftWords = { startedAt, until: Date.now() + LEFT_WORDS_MS };
       },
+      ...(this.opts.lastReplies ? { lastReplies: this.opts.lastReplies } : {}),
       expectedLang: () => this.expectedLang(),
       onHeardLang: (lang) => (this.heardLang = lang),
     });

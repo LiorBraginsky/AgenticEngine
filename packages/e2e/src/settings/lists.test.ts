@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { SettingsView } from "@agentic/contracts";
+import { recommendedVoice, type SettingsView } from "@agentic/contracts";
 import type { Page } from "playwright-core";
 import { PAGE_IDS, tabOf, type PageId } from "../../../../apps/overlay/src/settings/page-list.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
@@ -75,6 +75,6 @@ test("no Settings page opens a list of the system, and the old ones are all here
     const names = await s.locator("#settings-main .dd-trigger:visible").evaluateAll((all) => all.map((n) => n.getAttribute("name") ?? ""));
     if (names.length > 0) found[id] = names;
   }
-  expect(found).toEqual({ voice: ["replyLanguage"], models: ["my-memory-model"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
+  expect(found).toEqual({ voice: [`menu speaker easy ${recommendedVoice("en")}`, "replyLanguage"], models: ["my-memory-model"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
   expect(await s.locator("#settings-main select").count()).toBe(0);
 }, T);

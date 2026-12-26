@@ -6,8 +6,7 @@ import { closePages, openVoice, picks, type VoicePageUnderTest } from "./voice-p
 afterEach(closePages);
 
 const rows = (p: VoicePageUnderTest) => [...p.main().querySelectorAll<HTMLElement>("[data-language]")].map((r) => r.dataset["language"]);
-const offers = (p: VoicePageUnderTest) => [...p.main().querySelectorAll<HTMLElement>("[data-add]")].map((r) => r.dataset["add"]);
-const tile = (p: VoicePageUnderTest, key: string) => p.main().querySelector(`[data-tile="${key}"] .v-item-title`)?.textContent;
+const tile = (p: VoicePageUnderTest, key: string) => p.main().querySelector(`[data-tile="${key}"] .dd-value`)?.textContent;
 const recommended = (p: VoicePageUnderTest) => [...p.main().querySelectorAll<HTMLElement>("[data-pick]")].filter((x) => x.textContent?.includes("Recommended")).map((x) => x.dataset["pick"]);
 
 test("English stands alone and cannot be removed until the user adds a language", async () => {
@@ -15,27 +14,27 @@ test("English stands alone and cannot be removed until the user adds a language"
   expect(rows(p)).toEqual(["en"]);
   expect(p.main().querySelector("[data-remove-voice]")).toBeNull();
   await p.click("add-language");
-  expect(document.activeElement).toBe(p.named("find-language"));
-  expect([...offers(p)].sort()).toEqual(VOICE_LANGUAGES.filter((l) => l !== "en").sort());
-  expect(offers(p)[0]).toBe("ar");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Find a language");
+  expect([...picks(p)].sort()).toEqual(VOICE_LANGUAGES.filter((l) => l !== "en").sort());
+  expect(picks(p)[0]).toBe("ar");
 });
 
 test("a language is found by its English or its own name, added with its voice, and its voice downloads", async () => {
   const p = await openVoice({ voice: { mode: "manual" } });
   await p.click("add-language");
-  await p.type("find-language", "klingon");
-  expect(p.main().querySelector(".v-find")?.textContent).toContain("No language with this name. Engine speaks 40 languages.");
-  await p.type("find-language", "espanol");
-  expect(offers(p)).toEqual(["es"]);
-  await p.type("find-language", "Україн");
-  expect(offers(p)).toEqual(["uk"]);
-  expect(document.activeElement).toBe(p.named("find-language"));
-  p.named("find-language").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await p.find("klingon");
+  expect(p.openList()?.textContent).toContain("No language with this name. Engine speaks 40 languages.");
+  await p.find("espanol");
+  expect(picks(p)).toEqual(["es"]);
+  await p.find("Україн");
+  expect(picks(p)).toEqual(["uk"]);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Find a language");
+  await p.key("Enter");
   await p.c.flush();
   expect(p.voice().tts).toEqual({ default: "macos-say", languages: { en: "pokka", uk: "pokka" } });
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
   expect(rows(p)).toEqual(["en", "uk"]);
-  expect(p.has("find-language")).toBe(false);
+  expect(p.openList()).toBeNull();
 });
 
 test("removing a language takes its voice and its listening model, and nothing else", async () => {
@@ -112,7 +111,7 @@ test("an added language is heard by a chosen model that knows it, never by one t
   const p = await openVoice({ voice: { mode: "manual", stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "pokka", de: "pokka" } } } });
   await p.choose("listen en", "whisper-large-v3-turbo");
   expect(p.voice()).toMatchObject({ stt: "parakeet-tdt-0.6b-v3", listen: { en: "whisper-large-v3-turbo" } });
-  const add = async (name: string): Promise<void> => { await p.click("add-language"); await p.type("find-language", name); p.main().querySelector<HTMLElement>("[data-add]")!.click(); await p.c.flush(); };
+  const add = async (name: string): Promise<void> => { await p.click("add-language"); await p.find(name); p.pickRow(picks(p)[0]!).click(); await p.c.flush(); };
   await add("Japanese");
   expect(p.voice()).toMatchObject({ stt: "whisper-large-v3-turbo", listen: { de: "parakeet-tdt-0.6b-v3" } });
   p.main().querySelector<HTMLElement>('[data-remove-voice="de"]')!.click();
@@ -139,14 +138,40 @@ test("a menu closes on Escape and on a press outside, and its last item opens Al
   const p = await openVoice({ voice: { mode: "manual" } });
   await p.click("menu speak en");
   document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  expect(p.main().querySelector("[data-popover]")).toBeNull();
+  expect(p.openList()).toBeNull();
   expect(document.activeElement).toBe(p.named("menu speak en"));
   await p.click("menu speak en");
   const button = p.named("menu speak en");
   p.main().querySelector(".v-stage")!.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
-  expect(p.main().querySelector("[data-popover]")).toBeNull();
+  expect(p.openList()).toBeNull();
   expect(p.named("menu speak en")).toBe(button);
   await p.click("menu speak en");
   await p.click("pick all-models");
   expect(p.opened()).toBe(1);
+});
+
+test("the note of a model follows its download while the list is open, and the keyboard stays where it was", async () => {
+  const p = await openVoice({ voice: { mode: "manual" }, states: { "zonos3-mini": { state: "downloading", bytes: 1e6 } } });
+  await p.click("menu speak en");
+  const list = p.openList();
+  const note = () => p.pickRow("zonos3-mini").querySelector(".dd-note")?.textContent;
+  await p.key("End");
+  expect([note(), p.atKeyboard()]).toEqual(["Downloading", "All voice models…"]);
+  p.set({ "zonos3-mini": { state: "installed", bytes: 1e6 } });
+  await p.tick();
+  expect([note(), p.atKeyboard(), p.openList()]).toEqual(["Downloaded", "All voice models…", list]);
+});
+
+test("only one list is open at a time, and removing its language closes it", async () => {
+  const p = await openVoice({ voice: { mode: "manual", tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } } } });
+  await p.click("menu listen uk");
+  await p.click("menu speak uk");
+  expect(p.host.querySelectorAll(".dd-panel[data-open]")).toHaveLength(1);
+  p.main().querySelector<HTMLElement>('[data-remove-voice="uk"]')!.click();
+  await p.c.flush();
+  expect(p.openList()).toBeNull();
+  await p.click("add-language");
+  expect([picks(p).length, document.activeElement?.getAttribute("aria-label")]).toEqual([VOICE_LANGUAGES.length - 1, "Find a language"]);
+  await p.key("Escape");
+  expect(document.activeElement).toBe(p.named("add-language"));
 });

@@ -127,6 +127,7 @@
       "test-setup/fixtures/fake-claude.ts",
       "test-setup/keychain-guard.ts"
     ],
+    "ffi": [],
     "network": [
       "packages/e2e/src/safety-net/refusing-proxy.ts"
     ],

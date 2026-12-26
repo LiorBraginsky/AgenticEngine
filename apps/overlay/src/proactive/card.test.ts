@@ -57,7 +57,7 @@ test("Why? reveals the reason and tells the daemon; × dismisses and closes", as
   expect(t.closed()).toBe(1);
 });
 
-test("Mute today and Never for this close the card once the daemon saved them", async () => {
+test("Don't speak today and Never speak for this close the card once the daemon saved them", async () => {
   for (const key of ["mute_today", "never"] as const) {
     const t = harness();
     renderProactiveCard(t.host, item(), t.h);
@@ -122,4 +122,15 @@ test("a card about a task opens that task", async () => {
   btn(t.host, "action")?.click();
   await until(() => t.closed() === 1, "closed");
   expect([t.actions, t.events]).toEqual([[action], ["opened"]]);
+});
+
+test("the speech buttons say they only stop speaking, and are there only where they change something", () => {
+  const links = (over: Partial<OutboxItem>): (string | null)[] => {
+    const t = harness();
+    renderProactiveCard(t.host, item(over), t.h);
+    return [...t.host.querySelectorAll(".proactive-link")].map((b) => b.textContent);
+  };
+  expect(links({})).toEqual(["Why?", "Don't speak today", "Never speak for this"]);
+  expect(links({ trigger: { kind: "reminder", label: "Call the bank" } })).toEqual(["Why?", "Don't speak today"]);
+  expect(links({ canSay: false })).toEqual(["Why?"]);
 });

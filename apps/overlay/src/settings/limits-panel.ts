@@ -102,7 +102,7 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
   const rows = SPEND_GROUPS.map((g) => setting(`limit-${g}`, el("div", "lm-row", [
     el("div", "lm-name", [GROUPS[g][0], el("small", undefined, [GROUPS[g][1]])]),
     el("div", "lm-count", [parts[g].bar, parts[g].spent, parts[g].held]),
-    parts[g].pick.el,
+    el("div", "lm-pick", [parts[g].pick.el]),
   ])));
   const actions = segments<LimitAction>(nameOf("limit-reached"), ACTIONS, (reached) => edit((d) => { d.limits = { ...d.limits, usd: d.limits?.usd ?? {}, reached }; }), "limit-reached");
   const silences = [{ options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })) }];

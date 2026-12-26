@@ -23,6 +23,8 @@ const memory: HttpSurfaceBinding<"memory"> = {
     "memory.edit": () => Response.json({ route: "memory.edit" }),
     "memory.conversation": () => Response.json({ route: "memory.conversation" }),
     "memory.facts": () => Response.json({ route: "memory.facts" }),
+    "memory.now": () => Response.json({ route: "memory.now" }),
+    "memory.now-remove": () => Response.json({ route: "memory.now-remove" }),
   },
   fallback: () => new Response("Not Found", { status: 404 }),
 };

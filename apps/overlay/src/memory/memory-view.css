@@ -3,6 +3,7 @@
 
 .mem-root .mem-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--ds-space-5); scrollbar-width: thin; }
 .mem-root .mem-body[hidden] { display: none; }
+.mem-root .mem-now-groups { display: flex; flex-direction: column; gap: var(--ds-space-4); }
 
 .mem-root .mem-section {
   width: 100%;
@@ -35,13 +36,13 @@
   border-radius: var(--ds-radius-window);
   background: var(--ds-group);
   box-shadow: 0 0 0 0.5px var(--ds-line);
-  font: 400 14px/1.4 var(--ds-font);
+  font: 400 var(--ds-text-reading)/1.4 var(--ds-font);
 }
 .mem-root .mem-feed .turn-engine {
   position: relative;
   max-width: 600px;
   padding-left: 30px;
-  font: 400 14px/1.55 var(--ds-font);
+  font: 400 var(--ds-text-reading)/1.55 var(--ds-font);
   color: var(--ds-text);
 }
 .mem-root .mem-feed .turn-engine::before {
@@ -61,7 +62,7 @@
 .mem-root .fact-row { padding: 10px 12px; }
 .mem-root .fact-row + .fact-row { border-top: 0.5px solid var(--ds-line); }
 .mem-root .fact-row.fact-opened { background: var(--ds-sel); border-radius: var(--ds-radius-ctl); outline: none; }
-.mem-root .fact-text { font: 400 14px/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
+.mem-root .fact-text { font: 400 var(--ds-text-reading)/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
 .mem-root .human-badge {
   margin-left: 6px; padding: 1px 6px; border-radius: var(--ds-radius-ctl);
   background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
@@ -72,7 +73,7 @@
 
 .mem-root .act-btn {
   display: inline-flex; align-items: center;
-  min-height: 22px; padding: 2px 9px; margin: 0;
+  min-height: var(--ds-ctl-h-small); padding: 2px 9px; margin: 0;
   border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text);
   box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);

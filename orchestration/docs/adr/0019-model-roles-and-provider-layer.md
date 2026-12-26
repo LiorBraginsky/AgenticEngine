@@ -33,7 +33,7 @@ vendors as prices and quality move every few months.
    | `brain` | reasoning, tool use, drafting | strong model (Claude Sonnet class) |
    | `fast` | routing, short replies, classification | cheap model (Haiku class or similar) |
    | `memory` | fact distillation, period records, commitment extraction | the `brain` model unless the person chose another; no built-in default |
-   | `embeddings` | retrieval vectors | local WASM `multilingual-e5-small` ([[0017-embedding-provider-plane-and-egress-posture]]) |
+   | `embeddings` | retrieval vectors | local WASM `bekko-embedding-v1-a8m` ([[0017-embedding-provider-plane-and-egress-posture]]) |
 
 2. **One model-client interface** with streaming text, tool calls, and structured output.
    Adapters: Anthropic, OpenAI, Google, and **OpenAI-compatible** (covers local servers such as

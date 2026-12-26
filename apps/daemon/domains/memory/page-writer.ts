@@ -2,7 +2,7 @@ import { complete, type ModelClient } from "../models/index.js";
 import type { ConversationPage, ConversationPages, PageMessage } from "./conversation-page.js";
 import type { SummariesSetting } from "./day-records.js";
 import { localDate, localTime } from "./local-day.js";
-import { applyChanges, firstThatFit, numberedPage, PAGE_SYSTEM_PROMPT, type PageLine, type PageSource, parseChanges } from "./page-lines.js";
+import { applyChanges, firstThatFit, numberedPage, PAGE_LANGUAGE_REMINDER, PAGE_SYSTEM_PROMPT, type PageLine, type PageSource, parseChanges } from "./page-lines.js";
 import type { MemoryScanner } from "./scanner/memory-scanner.js";
 
 export const PAGE_MESSAGES_MAX = 100;
@@ -96,14 +96,14 @@ export class PageWriter {
 
   private async ask(page: readonly PageLine[], rows: readonly string[], shown: readonly PageMessage[], timeZone: string, signal: AbortSignal | undefined): Promise<Asked> {
     const model = this.opts.model();
-    const content = `PAGE:\n${numberedPage(page)}\n\nMESSAGES:\n${rows.join("\n")}`;
+    const content = `PAGE:\n${numberedPage(page)}\n\nMESSAGES:\n${rows.join("\n")}\n\n${PAGE_LANGUAGE_REMINDER}`;
     const answer = await complete(model, { system: PAGE_SYSTEM_PROMPT, messages: [{ role: "user", content }], maxTokens: ANSWER_MAX_TOKENS }, signal);
     if (!answer.ok) return { failed: answer.kind, countsAsTry: answer.kind === "bad_request" || answer.kind === "too_long" };
-    const read = answer.stopReason === "end" ? parseChanges(answer.text) : undefined;
+    const read = answer.stopReason === "end" ? parseChanges(answer.text, page.length) : undefined;
     if (read === undefined) return { failed: "no usable answer", countsAsTry: true };
     const sources = new Map<number, PageSource>(shown.map((m, i) => [i + 1, { messageId: m.id, day: localDate(m.at, timeZone), person: m.role === "user" }]));
     const { lines, taken, lost } = applyChanges(page, read, { sources, scanner: this.opts.scanner });
-    if (read.changes.length > 0 && taken === 0) return { failed: "no change could be taken", countsAsTry: true };
+    if (taken === 0 && lost > 0) return { failed: "no change could be taken", countsAsTry: true };
     if (page.length >= WHOLE_PAGE && lines.length === 0) return { failed: "the answer empties the page", countsAsTry: true };
     if (lost > 0) console.error(`[memory] the conversation page left out changes from ${lost} messages`);
     return { lines, model: `${model.ref.provider}:${model.ref.model}` };

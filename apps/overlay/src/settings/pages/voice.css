@@ -34,6 +34,8 @@ main button.v-danger { color: var(--ds-bad); }
 .v-load-row .v-progress { flex-direction: column; align-items: flex-end; }
 .v-load-row .v-progress progress { width: 150px; }
 
+.v-only-voice { display: flex; flex: none; align-items: center; gap: 12px; }
+
 .v-table { display: flex; flex-direction: column; }
 .v-table-row {
   display: grid; grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1fr) 28px; align-items: start; gap: 0 14px;

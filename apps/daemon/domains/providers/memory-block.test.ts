@@ -22,6 +22,11 @@ describe("splitRemembered", () => {
     expect(splitRemembered([user("[remembered] 1. step one")], 1, false).facts).toEqual(["1. step one"]);
   });
 
+  test("the month a fact was saved stands right after it", () => {
+    const { facts } = splitRemembered([{ ...user("[remembered] 1. flies to Berlin tomorrow"), saved: "2026-01" }], 1, true);
+    expect(renderMemorySection(facts).split("\n").at(-1)).toBe("1. flies to Berlin tomorrow [saved 2026-01]");
+  });
+
   test("only the injected count is lifted: a labelled message the user typed stays conversation", () => {
     const typed = user("[remembered] typed by the user");
     const fact = user("[remembered] 1. likes tea");

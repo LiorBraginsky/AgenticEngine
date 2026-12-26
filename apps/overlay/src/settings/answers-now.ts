@@ -2,7 +2,7 @@ import { h } from "./dom.js";
 import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
 import type { SettingsApiDeps } from "./api.js";
 import { connectedBy, serviceMark, serviceOf, type Service } from "./model-service.js";
-import { BRAIN_VAR, keyOf, modelName, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, keyOf, modelName, modelUnchosen, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
 import { parseRef } from "./refs.js";
 import type { SettingsView } from "./types.js";
 
@@ -49,7 +49,7 @@ export function answersNow(view: SettingsView, local?: LocalProblem): AnswersNow
   if (test !== undefined) return test;
   const forced = view.status.overriddenByEnv.includes(BRAIN_VAR) ? view.status.running.brain.ref : null;
   const ref = forced ?? talkingRef(view);
-  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", line: "Connect a service first.", fix: "connect" };
+  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", line: modelUnchosen(view) ? (switchNote(view) ?? "") : "Connect a service first.", fix: "connect" };
   const about = { title: myModels(view).find((m) => m.ref === ref)?.name ?? modelName(view, ref), service: serviceOf(view, ref) };
   const why = forced !== null ? { line: switchNote(view) ?? "" } : whyNot(view, ref, local);
   return why !== undefined ? { ok: false, ...about, ...why } : { ok: true, ...about, line: `Answers you now. ${connectedBy(view, ref)}.` };

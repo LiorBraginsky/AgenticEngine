@@ -7,6 +7,7 @@ import { judgeTurn } from "./turn-judge.js";
 import type { TurnTaker } from "./turn-taker.js";
 
 const MAX_LESSONS = 3;
+const PHRASES_FOR_A_SAMPLE = 2;
 const ENGINE_SAID_CHARS = 600;
 
 export interface OtherVoicesDeps {
@@ -38,10 +39,10 @@ export class OtherVoices {
     this.said = { turnId, text: (before + sentence).slice(-ENGINE_SAID_CHARS) };
   }
 
-  answered(turn: SpokenTurn, voice: PhraseVoice): void {
+  answered(turn: SpokenTurn, voice: PhraseVoice, teaches: boolean): void {
     this.stopAsking();
     if (this.known.state === "ready") this.known.judged(voice.prints ?? []);
-    else this.lessons = [...this.lessons, { turnId: turn.turnId, phrase: this.phraseOf(turn), voice }].slice(-MAX_LESSONS);
+    else if (teaches) this.lessons = [...this.lessons, { turnId: turn.turnId, phrase: this.phraseOf(turn), voice }].slice(-MAX_LESSONS);
   }
 
   takenBack(turnId: string): void {
@@ -82,14 +83,18 @@ export class OtherVoices {
 
   async learn(): Promise<void> {
     if (this.learning) return;
-    for (let lesson = this.nextLesson(); lesson; lesson = this.nextLesson()) {
-      const learning = (this.learning = new AbortController());
-      const verdict = await this.verdictOn(lesson, learning);
+    const learning = (this.learning = new AbortController());
+    try {
+      await this.dropMuteLessons();
+      for (let lesson = this.nextLesson(learning); lesson; lesson = this.nextLesson(learning)) {
+        const verdict = await this.ask(lesson.phrase, learning);
+        if (this.closed.signal.aborted || learning.signal.aborted) return;
+        if (!this.lessons.includes(lesson)) continue;
+        this.takenBack(lesson.turnId);
+        this.known.judged(lesson.voice.prints ?? [], verdict);
+      }
+    } finally {
       this.learning = undefined;
-      if (this.closed.signal.aborted || learning.signal.aborted) return;
-      if (!this.lessons.includes(lesson)) continue;
-      this.takenBack(lesson.turnId);
-      if (verdict) this.known.judged(lesson.voice.prints ?? [], verdict);
     }
   }
 
@@ -100,14 +105,17 @@ export class OtherVoices {
     this.lastSkipped = undefined;
   }
 
-  private nextLesson(): Lesson | undefined {
-    const state = this.deps.taker()?.state;
-    return state === "listening" || state === "speaking" ? this.lessons[0] : undefined;
+  private async dropMuteLessons(): Promise<void> {
+    for (const lesson of [...this.lessons]) {
+      if (!this.known.canTeach(await lesson.voice.heard)) this.takenBack(lesson.turnId);
+    }
   }
 
-  private async verdictOn(lesson: Lesson, stop: AbortController): Promise<Verdict | undefined> {
-    const prints = await lesson.voice.heard;
-    return this.known.canTeach(prints) ? this.ask(lesson.phrase, stop) : undefined;
+  private nextLesson(learning: AbortController): Lesson | undefined {
+    const state = this.deps.taker()?.state;
+    const free = state === "listening" || state === "speaking";
+    const enough = this.known.state === "heard" || this.lessons.length >= PHRASES_FOR_A_SAMPLE;
+    return !learning.signal.aborted && free && enough && this.known.state !== "ready" ? this.lessons[0] : undefined;
   }
 
   private async ask(phrase: HeardPhrase, stop: AbortController): Promise<Verdict> {

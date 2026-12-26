@@ -298,8 +298,7 @@ export class VoiceSession {
         ...shortWords(this.deps.card, this.deps.trace, () => this.bridge.target === "engine" && !this.deps.bridge?.questionWaiting?.()),
         onUserTurn: (turn, voice) => {
           this.endTurnId = undefined;
-          others.answered(turn, voice);
-          answerTurn(turn, path, "may-consent");
+          others.answered(turn, voice, answerTurn(turn, path, "may-consent") === "said");
         },
         onOtherVoice: (turn, voice) => background(others.heard(turn, voice), "voice"),
         onSkipped: (turn) => {

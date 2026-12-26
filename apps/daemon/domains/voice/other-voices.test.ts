@@ -357,7 +357,11 @@ describe("the owner of the voice waits for nothing", () => {
     const t = await room();
     t.verdict(() => "never");
     await t.says(ME);
-    t.send({ type: "speak", turn_id: t.turns()[0]!.turn_id, text: "Fine." });
+    await t.reply();
+    await t.wait(5_000);
+    expect(t.requests).toEqual([]);
+    await t.says(ME);
+    t.send({ type: "speak", turn_id: t.turns()[1]!.turn_id, text: "Fine." });
     await t.wait(5_000);
     expect(t.requests).toEqual([]);
     t.worker.finish();
@@ -365,19 +369,23 @@ describe("the owner of the voice waits for nothing", () => {
     expect(t.requests).toHaveLength(1);
     expect(t.signals[0]!.aborted).toBe(false);
     await t.says(ME);
-    expect(t.texts()).toEqual(["me", "me"]);
+    expect(t.texts()).toEqual(["me", "me", "me"]);
     expect(t.signals[0]!.aborted).toBe(true);
-    t.verdict(() => "engine");
+    t.verdict((words) => (words.includes("tv") ? "others" : "engine"));
     await t.reply();
     await t.wait(5_000);
     await t.says(TV);
-    expect(t.texts()).toEqual(["me", "me", "tv"]);
+    expect(t.texts()).toEqual(["me", "me", "me"]);
+    expect(t.skipped()).toHaveLength(1);
     expect(t.requests).toHaveLength(4);
   });
 
   test("no question about a phrase too short to tell a voice, and none while the user is speaking", async () => {
     const t = await room();
     await t.says(ME, 0.8);
+    await t.reply();
+    await t.wait(5_000);
+    await t.says(ME);
     await t.reply();
     await t.wait(5_000);
     expect(t.requests).toEqual([]);
@@ -393,6 +401,25 @@ describe("the owner of the voice waits for nothing", () => {
     await t.mic(0, 0.4);
     await t.reply();
     await t.wait(5_000);
+    expect(t.requests).toHaveLength(2);
+  });
+
+  test("words that answered Engine's yes or no are not sent to the model", async () => {
+    let waiting = true;
+    const { bridge } = consent({ questionWaiting: () => waiting, consumeAnswer: () => waiting });
+    const t = await room({ bridge });
+    for (let i = 0; i < 2; i++) {
+      await t.says(ME);
+      await t.wait(5_000);
+    }
+    expect(t.turns()).toEqual([]);
+    waiting = false;
+    await t.says(ME);
+    await t.reply();
+    await t.wait(5_000);
+    expect(t.requests).toEqual([]);
+    await t.says(ME);
+    await t.reply();
     expect(t.requests).toHaveLength(2);
   });
 });
@@ -678,7 +705,7 @@ describe("a wrong sample", () => {
     await t.says(ME);
     await t.reply();
     await t.wait(5_000);
-    expect(t.requests).toHaveLength(1);
+    expect(t.requests).toEqual([]);
     await t.says(TV);
     expect(t.texts().at(-1)).toBe("tv");
   });

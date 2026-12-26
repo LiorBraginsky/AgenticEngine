@@ -29,7 +29,7 @@ export interface SpokenTurnPath {
 
 export type Consent = "may-consent" | "no-consent";
 
-export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, consent: Consent): void {
+export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, consent: Consent): "answered-question" | "said" {
   const { deps, bridge } = path;
   const { turnId, text, lang, startedAt } = turn;
   path.silence.talked();
@@ -40,8 +40,15 @@ export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, consent: Cons
   deps.trace?.record({ kind: "heard", stt: path.hearsWith(lang), lang });
   const answer = consent === "may-consent" && (deps.bridge?.consumeAnswer?.(text, startedAt) ?? false);
   if (answer || bridge.target !== "engine") path.taker()?.window.keep(turnId);
-  if (answer) return path.taker()?.endReply(turnId);
-  if (bridge.target !== "engine") return path.forward(turnId, text);
+  if (answer) {
+    path.taker()?.endReply(turnId);
+    return "answered-question";
+  }
+  if (bridge.target !== "engine") {
+    path.forward(turnId, text);
+    return "said";
+  }
   path.awaitReply(turnId);
   deps.send({ type: "user_turn", turn_id: turnId, text, lang });
+  return "said";
 }

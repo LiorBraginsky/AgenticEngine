@@ -91,8 +91,8 @@ async function talk() {
   for (let i = 1; i <= 2; i++) {
     says(5_000);
     await app(await until("user_turn", i), threadId);
-    await waitFor(async () => asked[i - 1]);
   }
+  await waitFor(async () => asked[1]);
   return {
     dataDir, daemon, token, manager, heard, asked, answered, threadId, send, until, says, app,
     television: () => {

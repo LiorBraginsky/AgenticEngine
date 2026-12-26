@@ -142,8 +142,8 @@ test("a fact is injected but the model did not mark the reply as using memory â†
 test("a reply the model marked as using memory reaches the user as the plain reply: no mark, no memory line", async () => {
   for (const threadId of [crypto.randomUUID(), sourceThreadId]) {
     const content = findShowTextContent(await runTurn("What do you know?", threadId));
-    const { messages } = JSON.parse(modelRequests.at(-1)!) as { messages: Array<{ role: string }> };
-    expect(JSON.stringify(messages.filter((m) => m.role === "system"))).toMatch(/\d+\. Paris is the capital of France\./);
+    const { system, messages } = JSON.parse(modelRequests.at(-1)!) as { system: unknown; messages: Array<{ role: string }> };
+    expect(JSON.stringify([system, messages.filter((m) => m.role === "system")])).toMatch(/\d+\. Paris is the capital of France\./);
     expect(content).toBe(REPLY);
   }
   const db = new Database(join(dataDir, "memory.sqlite"));

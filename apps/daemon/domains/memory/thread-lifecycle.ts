@@ -4,6 +4,7 @@ import { isUuidShaped } from "./store.js";
 import { currentConversationId } from "./current-conversation.js";
 import type { WriteGate } from "./write-gate.js";
 import type { SessionMessage } from "./memory-provider.js";
+import { FactsBlocks } from "./facts-block.js";
 import type { MemoryProvider } from "./memory-provider.js";
 import { memDebug } from "./debug-log.js";
 import { saidFromOutsideText } from "./engine-says.js";
@@ -58,11 +59,12 @@ export class ThreadLifecycle {
     private readonly memoryProvider?: MemoryProvider,
     private readonly whenIdle?: () => Promise<void>,
     whenIdleTimeoutMs?: number,
+    private readonly blocks = new FactsBlocks(),
   ) {
     this.whenIdleTimeoutMs = whenIdleTimeoutMs ?? WHEN_IDLE_TIMEOUT_MS_DEFAULT;
   }
 
-  async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  async beginTurn(inbound: SessionStart): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[]; lastingCount?: number }> {
     if (!inbound.thread_id) {
       const current = currentConversationId(this.store);
       if (current) return this.continueThread(current, inbound.text);
@@ -93,17 +95,17 @@ export class ThreadLifecycle {
       }
     }
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, newThreadId, inbound.text)
-      : { messages: [], injectedFactIds: [] };
-    return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds };
+      ? await this.memoryProvider.retrieve(this.store, newThreadId, inbound.text, this.blocks)
+      : { messages: [], injectedFactIds: [], lastingCount: 0 };
+    return { threadId: newThreadId, priorMessages: slice.messages, injectedFactIds: slice.injectedFactIds, ...(slice.lastingCount !== undefined ? { lastingCount: slice.lastingCount } : {}) };
   }
 
-  private async continueThread(threadId: string, said: string | undefined): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[] }> {
+  private async continueThread(threadId: string, said: string | undefined): Promise<{ threadId: string; priorMessages: SessionMessage[]; injectedFactIds: string[]; lastingCount?: number }> {
     const slice = this.memoryProvider
-      ? await this.memoryProvider.retrieve(this.store, threadId, said)
-      : { messages: [], injectedFactIds: [] };
+      ? await this.memoryProvider.retrieve(this.store, threadId, said, this.blocks)
+      : { messages: [], injectedFactIds: [], lastingCount: 0 };
     const tail = this.readTail(threadId);
-    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds };
+    return { threadId, priorMessages: [...slice.messages, ...tail], injectedFactIds: slice.injectedFactIds, ...(slice.lastingCount !== undefined ? { lastingCount: slice.lastingCount } : {}) };
   }
 
   bindSession(sessionId: string, threadId: string, hydratedCount: number, input?: MessageInput): void {

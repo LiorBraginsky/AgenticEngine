@@ -1,30 +1,13 @@
 import { memDebug } from "./debug-log.js";
+import { cutFact, FactsBlocks, type LiveFact } from "./facts-block.js";
 import { savedMonths } from "./fact-dates.js";
 import { HybridRanker } from "./embedding/hybrid-ranker.js";
 import { REMEMBERED_LABEL, type RetrievedSlice } from "./memory-provider.js";
 import type { MemoryStore } from "./store.js";
 
-export const FACTS_CHARS_MAX = 2_500;
-const FITTING_SHARE = 1000;
-const NEWEST_SHARE = 300;
-const LONG_FACT_CHARS = 900;
-const LINE_EXTRA = 6;
+export const FOUND_CHARS_MAX = 600;
 const QUERY_END_CHARS = 200;
 const RANKING_WAIT_MS = 1_000;
-
-interface LiveFact {
-  id: string;
-  fact: string;
-}
-
-const costOf = (f: LiveFact): number => f.fact.length + LINE_EXTRA;
-const sizeOf = (facts: readonly LiveFact[]): number => facts.reduce((sum, f) => sum + costOf(f), 0);
-
-export function cutFact(fact: string): string {
-  if (fact.length <= LONG_FACT_CHARS) return fact;
-  const start = fact.slice(0, LONG_FACT_CHARS).replace(/[\uD800-\uDBFF]$/, "");
-  return `${start}… [cut here: ${fact.length - start.length} more characters are saved in Memory]`;
-}
 
 const CUT_MARK = /…?\s*\[cut here:[^\]]*\]/;
 
@@ -41,14 +24,6 @@ function liveFacts(store: MemoryStore): LiveFact[] {
     (store.rawDb().query("SELECT DISTINCT target_message_id AS id FROM mutations WHERE kind = 'tombstone'").all() as { id: string }[]).map((r) => r.id),
   );
   return store.readInjectableFacts(Number.MAX_SAFE_INTEGER).filter((f) => !erased.has(f.provenance));
-}
-
-function newestFirst(store: MemoryStore): { id: string; asked: number }[] {
-  return store.rawDb().query(
-    `SELECT id, authored_by = 'human' OR distiller_version = 'agent'
-              OR id IN (SELECT link FROM action_records WHERE kind = 'remembered' AND outcome = 'done' AND link IS NOT NULL) AS asked
-       FROM distilled_facts ORDER BY derived_at DESC, rowid DESC`,
-  ).all() as { id: string; asked: number }[];
 }
 
 function bothEnds(text: string): string {
@@ -82,46 +57,36 @@ function twoToOne(first: readonly string[], second: readonly string[]): string[]
   return [...new Set(Array.from({ length: steps }, (_, i) => [...first.slice(2 * i, 2 * i + 2), ...second.slice(i, i + 1)]).flat())];
 }
 
-async function chosenFacts(store: MemoryStore, threadId: string, said: string): Promise<LiveFact[]> {
-  const before = liveFacts(store);
-  if (sizeOf(before) <= FACTS_CHARS_MAX) return before;
-
+async function fittingIds(store: MemoryStore, threadId: string, said: string, k: number): Promise<string[]> {
   const until = Date.now() + RANKING_WAIT_MS;
-  const bySaid = await rankedIds(store, bothEnds(said), before.length, until);
+  const bySaid = await rankedIds(store, bothEnds(said), k, until);
   await new Promise((done) => setTimeout(done, 0));
-  const byExchange = await rankedIds(store, lastExchange(store, threadId), before.length, until);
-
-  const live = liveFacts(store);
-  const byId = new Map(live.map((f) => [f.id, { ...f, fact: cutFact(f.fact) }]));
-  const recent = newestFirst(store);
-  const asked = new Set(recent.filter((r) => r.asked).map((r) => r.id));
-  const fitting = twoToOne(bySaid, byExchange);
-  const standing = [...new Set([...fitting, ...live.map((f) => f.id)])].filter((id) => asked.has(id));
-
-  const taken = new Set<string>();
-  let left = FACTS_CHARS_MAX;
-  const take = (ids: readonly string[], share: number): void => {
-    let used = 0;
-    for (const id of ids) {
-      const fact = byId.get(id);
-      if (fact === undefined || taken.has(id) || costOf(fact) > Math.min(left, share - used)) continue;
-      taken.add(id);
-      used += costOf(fact);
-      left -= costOf(fact);
-    }
-  };
-  take(recent.filter((r) => r.asked).slice(0, 1).map((r) => r.id), left);
-  take(fitting, FITTING_SHARE);
-  take(recent.map((r) => r.id), NEWEST_SHARE);
-  take(standing, left);
-  take([...fitting, ...recent.map((r) => r.id)], left);
-  return live.flatMap((f) => (taken.has(f.id) ? [byId.get(f.id)!] : []));
+  return twoToOne(bySaid, await rankedIds(store, lastExchange(store, threadId), k, until));
 }
 
-export async function factsForTurn(store: MemoryStore, forThreadId: string, said = ""): Promise<RetrievedSlice> {
-  const facts = await chosenFacts(store, forThreadId, said);
+function found(fitting: readonly string[], live: readonly LiveFact[], shown: ReadonlySet<string>): LiveFact[] {
+  const byId = new Map(live.filter((f) => !shown.has(f.id)).map((f) => [f.id, { ...f, fact: cutFact(f.fact) }]));
+  const picked: LiveFact[] = [];
+  let used = 0;
+  for (const id of fitting) {
+    const fact = byId.get(id);
+    if (fact === undefined || (picked.length > 0 && used + fact.fact.length > FOUND_CHARS_MAX)) continue;
+    picked.push(fact);
+    used += fact.fact.length;
+  }
+  return picked;
+}
+
+export async function factsForTurn(store: MemoryStore, forThreadId: string, said = "", blocks = new FactsBlocks()): Promise<RetrievedSlice> {
+  const before = liveFacts(store);
+  const fitting = blocks.holdsAll(before) ? [] : await fittingIds(store, forThreadId, said, before.length);
+  const live = liveFacts(store);
+  const { block, late } = blocks.forTurn(store, forThreadId, live);
+  const facts = [...block, ...late];
+  facts.push(...found(fitting, live, new Set(facts.map((f) => f.id))));
   memDebug("retrieve", {
     forThreadId,
+    lasting: block.length,
     injected: facts.map((f, i) => ({ id: f.id, factLen: f.fact.length, order: i })),
   });
   const months = savedMonths(store);
@@ -131,5 +96,6 @@ export async function factsForTurn(store: MemoryStore, forThreadId: string, said
       return { role: "user" as const, content: `${REMEMBERED_LABEL}${f.fact}`, ...(saved !== undefined ? { saved } : {}) };
     }),
     injectedFactIds: facts.map((f) => f.id),
+    lastingCount: block.length,
   };
 }

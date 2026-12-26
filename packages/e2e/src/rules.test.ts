@@ -73,6 +73,11 @@ const EDITS: readonly [string, (page: Page) => Promise<void>, string][] = [
     for (let i = 0; i < 3; i++) await p.keyboard.press("ArrowRight");
     await p.keyboard.type("!");
   }, `Hi,!\n${WORDS}\nBye`],
+  ["after Backspace where the lines meet", async (p) => {
+    await p.keyboard.press("Home");
+    for (let i = 0; i < 6; i++) await p.keyboard.press("ArrowRight");
+    await p.keyboard.press("Backspace");
+  }, PASTED],
   ["cut and pasted back", async (p) => { for (const key of ["A", "X", "V"]) await p.keyboard.press(`ControlOrMeta+${key}`); }, PASTED],
   ["deleted and brought back by undo", async (p) => { for (const key of ["ControlOrMeta+A", "Delete", "ControlOrMeta+Z"]) await p.keyboard.press(key); }, PASTED],
 ];
@@ -92,6 +97,44 @@ for (const [how, edit, sent] of EDITS) {
     expect(e.readData("rules.md")).toBeUndefined();
   }, T);
 }
+
+test("text of several lines in the palette's field: undo goes step by step, a copy has line breaks, a drop lands where it is let go", async () => {
+  const { main } = await start({ rule: "Prices in comparisons." });
+  await openPalette(main);
+  const input = main.locator("#query-input");
+  const shown = async (): Promise<string> => (await input.inputValue()).replaceAll("\u2028", "");
+  await input.focus();
+  await main.keyboard.type("typed ");
+  await paste(main, "One\nTwo");
+  await main.keyboard.type("z");
+  expect(await shown()).toBe("typed One Twoz");
+  await main.keyboard.press("ControlOrMeta+Z");
+  expect(await shown()).toBe("typed One Two");
+  await main.keyboard.press("ControlOrMeta+Z");
+  expect(await shown()).toBe("typed ");
+
+  await paste(main, "One\nTwo");
+  await main.keyboard.press("ControlOrMeta+A");
+  await main.keyboard.press("ControlOrMeta+X");
+  expect(await input.inputValue()).toBe("");
+  expect(await main.evaluate(() => (navigator as unknown as { clipboard: { readText(): Promise<string> } }).clipboard.readText())).toBe("typed One\nTwo");
+
+  await input.fill("draft");
+  await input.press("ControlOrMeta+A");
+  await main.evaluate(() => {
+    const { document } = globalThis as unknown as { document: { createElement(tag: string): { id: string; value: string; style: { cssText: string }; select(): void }; body: { append(el: unknown): void } } };
+    const source = document.createElement("textarea");
+    source.id = "drag-source";
+    source.value = "One\nTwo";
+    source.style.cssText = "position:fixed;left:0;bottom:0;width:120px;height:60px;z-index:99999";
+    document.body.append(source);
+    source.select();
+  });
+  const box = (await input.boundingBox())!;
+  await main.locator("#drag-source").dragTo(input, { sourcePosition: { x: 10, y: 10 }, targetPosition: { x: box.width - 5, y: box.height / 2 } });
+  expect(await shown()).toBe("draftOne Two");
+  expect(await input.inputValue()).toContain("\u2028");
+}, T);
 
 test("with the palette closed the card stands under the answer; closing the answer leaves Undo, and the window goes with the last of them", async () => {
   const { e, widget, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });

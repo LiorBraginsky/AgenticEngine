@@ -1,15 +1,45 @@
-const BREAK = " \u2028";
+const BREAK = "\u2028 \u2028";
+const ENDS_LINE = /[\n\v\f\r\u0085\u2028\u2029]/u;
 
-export const withLineBreaks = (shown: string): string => shown.replace(/ ?\u2028/gu, "\n");
+export const withLineBreaks = (shown: string): string => shown.replace(/\u2028 ?\u2028| ?\u2028 ?/gu, "\n");
+
+const asShown = (text: string): string => withLineBreaks(text).replace(/ ?(?:\r\n|[\n\v\f\r\u0085\u2029])/gu, BREAK);
+
+function insertAsOneStep(input: HTMLInputElement, text: string): void {
+  const { selectionStart: from, selectionEnd: to } = input;
+  input.setSelectionRange(0, 0);
+  input.setSelectionRange(from, to);
+  document.execCommand("insertText", false, text);
+  const after = input.selectionEnd;
+  input.setSelectionRange(0, 0);
+  input.setSelectionRange(after, after);
+}
 
 export function keepPastedLines(input: HTMLInputElement): void {
-  const insert = (e: Event, from: DataTransfer | null): void => {
-    const text = (from?.getData("text/plain") ?? "").trim().replace(/ ?(?:\r\n?|[\n\u2028\u2029])/gu, BREAK);
-    if (!text.includes(BREAK)) return;
-    e.preventDefault();
-    input.focus();
-    document.execCommand("insertText", false, text);
+  let dropped: string | undefined;
+  const linesIn = (from: DataTransfer | null): string | undefined => {
+    const text = from?.getData("text/plain") ?? "";
+    return ENDS_LINE.test(text.trim()) ? asShown(text) : undefined;
   };
-  input.addEventListener("paste", (e) => insert(e, e.clipboardData));
-  input.addEventListener("drop", (e) => insert(e, e.dataTransfer));
+  const selected = (): string => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+  const copy = (e: ClipboardEvent): boolean => {
+    if (!selected().includes("\u2028")) return false;
+    e.preventDefault();
+    e.clipboardData?.setData("text/plain", withLineBreaks(selected()));
+    return true;
+  };
+  input.addEventListener("paste", (e) => {
+    const text = linesIn(e.clipboardData);
+    if (text === undefined) return;
+    e.preventDefault();
+    insertAsOneStep(input, text);
+  });
+  input.addEventListener("drop", (e) => { dropped = linesIn(e.dataTransfer); });
+  input.addEventListener("input", (e) => {
+    const text = dropped;
+    dropped = undefined;
+    if (text !== undefined && e instanceof InputEvent && e.inputType === "insertFromDrop") insertAsOneStep(input, text);
+  });
+  input.addEventListener("copy", copy);
+  input.addEventListener("cut", (e) => { if (copy(e)) document.execCommand("delete"); });
 }

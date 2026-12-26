@@ -41,7 +41,7 @@ function news(over: Partial<NewsDeps> = {}): TaskNews {
       lastSaidAt: () => saidAt,
     },
     model: () => client,
-    rules: () => "",
+    staysHere: () => false, rules: () => "",
     failure: (task) => (task.reason === null ? undefined : `failed: ${task.reason}`),
     stateLine: (task, titleChars) => `“${task.title.slice(0, titleChars)}” is ${task.status}.`,
     ended: (task, words) => cards.push({ title: task.title, words }),

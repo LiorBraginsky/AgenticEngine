@@ -155,6 +155,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   };
   const view = { store, home, mode, cost, model, move, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
+  const staysHere = (task: Task): boolean => move.asks(task, deps.model(null));
   const teller = new TaskNews({
     store,
     says: deps.says,
@@ -162,9 +163,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     model: (about) => {
       const client = deps.model(null);
       if (client !== undefined && deps.overLimit?.(client) === true) return undefined;
-      if (about.some((task) => move.asks(task, client))) return undefined;
+      if (about.some(staysHere)) return undefined;
       return planState(client, deps.planConsent()) === "free" ? client : undefined;
     },
+    staysHere,
     rules: () => renderRules(deps.rules),
     failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
     stateLine: (task, titleChars) => `${stateLine(task, titleChars)}.`,

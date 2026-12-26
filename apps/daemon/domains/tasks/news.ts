@@ -28,6 +28,7 @@ export interface NewsDeps {
   says: EngineSaysPort;
   slot: LocalSlot;
   model: (about: readonly Task[]) => ModelClient | undefined;
+  staysHere: (task: Task) => boolean;
   rules: () => string;
   failure: (task: Task) => string | undefined;
   stateLine: (task: Task, titleChars: number) => string;
@@ -122,7 +123,7 @@ export class TaskNews {
     const shown = batch.slice(0, LINES_MAX);
     const more = batch.length - shown.length;
     const titleChars = Math.floor(maxChars / (shown.length + 1)) - STATE_CHARS;
-    const main = batch.length === 1 && maxChars === WORDS_MAX ? lineOf(withoutHeadings(batch[0]!.result)) : null;
+    const main = batch.length === 1 && maxChars === WORDS_MAX && !this.d.staysHere(batch[0]!) ? lineOf(withoutHeadings(batch[0]!.result)) : null;
     return [...shown.map((t) => this.d.stateLine(t, titleChars)), ...(main === null ? [] : [main]), ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
   }
 

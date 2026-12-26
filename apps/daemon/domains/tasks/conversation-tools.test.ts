@@ -673,9 +673,9 @@ test("when the month's limit holds tasks, a finished one is told of without aski
 });
 
 test.each([
-  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready. Bear is cheaper."],
+  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready."],
   ["another service outside", "other:m@service", 1, "Bear came out cheaper."],
-])("what a task by %s found goes to an AI outside for words only if it was outside before", async (_what, ref, calls, words) => {
+])("what a task by %s found is asked about outside, and said in the conversation, only if it was outside before", async (_what, ref, calls, words) => {
   answer = () => "Bear came out cheaper.";
   endBefore(ref);
   tasks.start();

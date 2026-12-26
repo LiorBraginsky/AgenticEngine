@@ -53,8 +53,6 @@ function waitsFor(ask: TaskAsk): Record<string, unknown> {
       return { permission: "to go on with an AI outside this Mac, which then gets what the task read", ai: ask.to };
     case "plan":
       return { permission: "to use this plan in the background", plan: ask.plan };
-    case "move":
-      return { permission: "to go on with an AI outside this Mac, which would get what the task has read", ai: ask.to };
   }
 }
 

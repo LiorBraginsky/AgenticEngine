@@ -44,12 +44,10 @@
 #installed-models-root .em-row > .row { grid-area: 1 / 4 / 3 / auto; }
 #installed-models-root .em-row > .row:has(progress) { grid-area: 3 / 1 / auto / 5; }
 .em-row progress { flex: 1; min-width: 120px; accent-color: var(--ds-accent); }
-.em-badge { padding: 1px 6px; border-radius: var(--ds-radius-pill); background: color-mix(in srgb, var(--ds-accent) 14%, transparent); color: var(--ds-accent); font-size: var(--ds-text-caption); }
 .em-panel > .link { align-self: flex-start; height: var(--ds-ctl-h); padding: 0; }
 .em-browse { display: flex; flex-direction: column; gap: var(--ds-space-2); }
 .em-browse input[type="search"] { flex: 1; min-width: 160px; }
 .em-results { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }
 .st-shell .ml-list { background: none; border-radius: 0; box-shadow: none; }
 .st-shell .ml-list p.ml-group { padding: 14px 0 8px; }
-.st-shell .ml-filters button.ml-chip { display: inline-flex; align-items: center; white-space: nowrap; height: 28px; padding: 0 12px; border-radius: var(--ds-radius-pill); }
 .st-shell .ml-filters .st-list { --dd-ctl-h: var(--dd-row-h); }

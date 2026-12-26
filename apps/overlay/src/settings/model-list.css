@@ -5,10 +5,5 @@
 .ml-list p.ml-group { margin: 0; padding: 9px 12px 6px; font: 600 var(--ds-text-small)/1.2 var(--ds-font); color: var(--ds-text-2); }
 .ml-list p.ml-none { margin: 0; padding: 28px 16px; text-align: center; color: var(--ds-text-2); }
 .ml-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ml-filters button.ml-chip {
-  height: 24px; margin: 0; padding: 0 10px; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-ctl); color: var(--ds-text);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line); font: 400 var(--ds-text-small)/1 var(--ds-font);
-}
-.ml-filters button.ml-chip[aria-pressed="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
 .ml-chip + .st-list { margin-left: auto; }
 #quick-setup-root .ml-pick { padding: 7px 0; }

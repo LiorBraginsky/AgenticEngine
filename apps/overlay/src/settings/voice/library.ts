@@ -1,5 +1,5 @@
 import type { VoiceModel } from "../types.js";
-import { segments } from "../../ui/ds.js";
+import { badge, segments } from "../../ui/index.js";
 import { formatSize } from "../../onboarding/language.js";
 import { block, h, setting } from "../dom.js";
 import { diskLine, modelsProblem } from "./disk.js";
@@ -16,9 +16,9 @@ const SUBS: Readonly<Record<VoiceModel["stage"], string>> = {
 function modelRow(s: Screen, m: VoiceModel): HTMLElement {
   const use = (): string => (s.models.view()?.inUse.includes(m.id) !== true ? "" : isReady(loadFor(s, { ids: [m.id] })) ? "In use" : "Chosen, not downloaded");
   const used = s.island(use, () => {
-    const badge = h("span", { className: "badge", text: use() });
-    badge.hidden = use() === "";
-    return badge;
+    const word = badge(use(), { className: "badge" });
+    word.hidden = use() === "";
+    return word;
   });
   const text = [languagesText(m.languages), `Licence ${m.license}`, ...(m.note === undefined ? [] : [m.note])].map((t) => t.replace(/\.$/, "")).join(". ");
   return h("li", { className: "v-model", attrs: { "data-model": m.id } }, [

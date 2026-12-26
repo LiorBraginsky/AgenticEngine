@@ -1,5 +1,6 @@
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { mountCatalogBrowser } from "./catalog-browser.js";
+import { badge } from "../ui/index.js";
 import { h } from "./dom.js";
 import { setupFields, type SetupFields } from "./setup-fields.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
@@ -99,7 +100,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     }
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-state": st?.state ?? "missing" } }, [
       h("span", { className: "em-name", text: m.name }),
-      m.recommended ? h("span", { className: "em-badge", text: "Recommended" }) : null,
+      m.recommended ? badge("Recommended", { tone: "accent", className: "em-badge" }) : null,
       h("span", { className: "hint", text: `${m.note} ${facts}.` }),
       h("div", { className: "row" }, status),
     ]);

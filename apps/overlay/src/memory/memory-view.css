@@ -48,11 +48,7 @@
 .mem-root .fact-row + .fact-row { border-top: 0.5px solid var(--ds-line); }
 .mem-root .fact-row.fact-opened { background: var(--ds-sel); border-radius: var(--ds-radius-ctl); outline: none; }
 .mem-root .fact-text { font: 400 var(--ds-text-reading)/1.45 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
-.mem-root .human-badge {
-  margin-left: 6px; padding: 1px 6px; border-radius: var(--ds-radius-ctl);
-  background: color-mix(in srgb, var(--ds-accent) 14%, transparent);
-  color: var(--ds-accent); font: 600 var(--ds-text-caption)/1.4 var(--ds-font);
-}
+.mem-root .human-badge { margin-left: 6px; }
 .mem-root .fact-meta { margin-top: 2px; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-3); }
 .mem-root .fact-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 

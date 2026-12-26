@@ -91,3 +91,19 @@ describe("caption messages (additive)", () => {
     expect(Old.safeParse(JSON.parse(frame)).success).toBe(false);
   });
 });
+
+describe("skipped phrase", () => {
+  test("the daemon names the phrase it left unanswered, and the window can ask to answer it", () => {
+    const skipped = { type: "turn_skipped", turn_id: "t1", text: "Do not go there alone." };
+    expect(parseServerMessage(JSON.stringify(skipped))).toEqual(skipped as never);
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "t1" }))).toEqual({ type: "answer_skipped", turn_id: "t1" });
+  });
+
+  test("a phrase longer than a caption and a turn without an id are refused", () => {
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_000) }))?.type).toBe("turn_skipped");
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "t1", text: "x".repeat(4_001) }))).toBeUndefined();
+    expect(parseServerMessage(JSON.stringify({ type: "turn_skipped", turn_id: "", text: "x" }))).toBeUndefined();
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "" }))).toBeUndefined();
+    expect(parseClientMessage(JSON.stringify({ type: "answer_skipped", turn_id: "x".repeat(101) }))).toBeUndefined();
+  });
+});

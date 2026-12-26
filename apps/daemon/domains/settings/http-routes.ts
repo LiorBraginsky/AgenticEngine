@@ -255,7 +255,9 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
-  return { ...body, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
+  const limits = (body as Record<string, unknown>)["limits"];
+  const told = limits === null || typeof limits !== "object" ? {} : { limits: { ...limits, told: current.limits?.told } };
+  return { ...body, ...told, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {

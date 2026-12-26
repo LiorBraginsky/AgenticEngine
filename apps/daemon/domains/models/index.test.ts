@@ -50,6 +50,7 @@ describe("models door", () => {
       "SpeechServices",
       "UNKNOWN_USAGE",
       "askForList",
+      "billingOf",
       "chatgptLockPath",
       "chunkedKeychainItem",
       "complete",

@@ -22,7 +22,7 @@ function setup(over: { local?: boolean } = {}) {
   const db = store.rawDb();
   const pages = ConversationPages.open(db, () => {})!;
   const thread = store.createThread();
-  const world = { on: true, since: START, now: START, down: false, hold: undefined as Promise<void> | undefined };
+  const world = { on: true, waits: false, since: START, now: START, down: false, hold: undefined as Promise<void> | undefined };
   const asked: string[] = [];
   const signals: (AbortSignal | undefined)[] = [];
   const model: ModelClient = {
@@ -44,7 +44,7 @@ function setup(over: { local?: boolean } = {}) {
     for (let i = 0; i < count; i++, turn++) insert.run(crypto.randomUUID(), "s", thread, turn % 2 === 0 ? "user" : "assistant", `m${turn}`.padEnd(chars, "."), turn, START);
   };
   const keeper = new PageKeeper({
-    pages, scanner: new RuleBasedScanner(), setting: () => ({ on: world.on, since: world.on ? world.since : null }), model: () => model, now: () => world.now, timeZone: () => "UTC",
+    pages, scanner: new RuleBasedScanner(), setting: () => ({ on: world.on, since: world.on ? world.since : null }), model: () => model, now: () => world.now, timeZone: () => "UTC", waits: () => world.waits,
   });
   const lifecycle = new ThreadLifecycle(store, new WriteGate(store, new RuleBasedScanner()), undefined, undefined, undefined, undefined, (id) => keeper.forTurn(id));
   const next = () => lifecycle.beginTurn({ type: "session_start", trigger: "user", thread_id: thread });
@@ -247,4 +247,17 @@ test("the cut keeps the latest messages whatever their size, and never begins wi
   expect(coverUpTo(longFirst(12, 20_000))).toBe(1);
   expect(coverUpTo([...talk(2, 10), ...longFirst(12, 30_000).map((m) => ({ ...m, turn: m.turn + 2 }))])).toBe(3);
   expect(coverUpTo(talk(80, 10).map((m, i) => ({ ...m, role: i === 0 ? "user" : "assistant" })))).toBe(29);
+});
+
+test("while the month's limit holds memory no page is written; the next reply after that catches up", async () => {
+  const w = setup();
+  w.say(100);
+  w.world.waits = true;
+  await w.keeper.quiet(w.thread);
+  await w.keeper.replied(w.thread);
+  expect([w.asked.length, (await w.seen())[0]]).toStrictEqual([0, "m0"]);
+  w.world.waits = false;
+  await w.keeper.replied(w.thread);
+  expect(w.asked).toHaveLength(1);
+  expect((await w.seen())[0]).toBe(`m${w.pages.read(w.thread)!.throughTurn + 1}`);
 });

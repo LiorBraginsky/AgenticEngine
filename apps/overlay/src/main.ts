@@ -39,7 +39,7 @@ import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
 import { openMainWay, parseMainWay } from "./onboarding/usage.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
-import { createSerial } from "./settings/api.js";
+import { createSerial, goOnThisMonth } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -578,7 +578,7 @@ proactive = createProactiveHost({
   forgetContent: () => { lastRenderKind = undefined; },
   arrived: tasksSide.arrived,
   seen: tasksSide.seen,
-  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual, tell: createTell({ voiceOn: () => engineVoiceOn(settingsApi), voice: () => voiceRef.current, openVoice: () => quick?.open(), busy: () => inFlight, openPalette: openPaletteForCard, submit: (text) => background(submitText(text, undefined, false, "external"), "main") }) }),
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), goOn: (over) => settingsWrite(() => goOnThisMonth(settingsApi, over)), openLimits: () => invoke("open_window", { label: "settings", section: "limits" }).then(() => true, () => false), openTask: tasksSide.open, startRitual, tell: createTell({ voiceOn: () => engineVoiceOn(settingsApi), voice: () => voiceRef.current, openVoice: () => quick?.open(), busy: () => inFlight, openPalette: openPaletteForCard, submit: (text) => background(submitText(text, undefined, false, "external"), "main") }) }),
 });
 proactive.start();
 

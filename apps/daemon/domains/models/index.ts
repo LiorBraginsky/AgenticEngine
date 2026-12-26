@@ -23,7 +23,7 @@ export {
 } from "./config.js";
 export type { EndpointConfig } from "./config.js";
 export { contextBudget, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS } from "./context-budget.js";
-export { withCostRecording } from "./cost.js";
+export { billingOf, withCostRecording } from "./cost.js";
 export { type ModelActivity, type ModelCaller, ModelLedger } from "./ledger.js";
 export { observeModelClient } from "./observe.js";
 export { createRoleBaseClient, createRoleModelClient, roleCredential } from "./role-client.js";

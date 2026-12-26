@@ -1,6 +1,6 @@
 import { button, el, freeText } from "../ui/ds.js";
 import { closeButton } from "../widgets/card-chrome.js";
-import type { CardEvent, CardAction, CardEventResult, OutboxItem } from "./api.js";
+import type { CardEvent, CardAction, CardEventResult, OutboxItem, ProactiveAction } from "./api.js";
 import { background } from "../lifecycle/background.js";
 
 export interface CardHandlers {
@@ -10,7 +10,7 @@ export interface CardHandlers {
   onLayoutChange?(): void;
 }
 
-const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task" };
+const KIND_LABEL: Record<OutboxItem["trigger"]["kind"], string> = { ritual: "Ritual", reminder: "Reminder", handoff: "Ready for you", task: "Task", limit: "Limit" };
 
 export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: CardHandlers): void {
   const { note, links, why, actions } = cardParts(item, h);
@@ -30,6 +30,8 @@ export function renderProactiveCard(host: HTMLElement, item: OutboxItem, h: Card
   card.append(actions, links, why, note);
   host.replaceChildren(card);
 }
+
+const ACTION_LABEL: Record<ProactiveAction["kind"], string> = { start_ritual: "Start", open_task: "Open task", open_limits: "Open Limits", go_on_this_month: "Go on this month", open_commitments: "Open" };
 
 export interface CardParts {
   say: (text: string) => void;
@@ -65,10 +67,9 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
     sayBtn.dataset["proactive"] = "say";
     actions.append(sayBtn);
   }
-  if (item.action) {
-    const a = item.action;
-    const act = button(a.kind === "start_ritual" ? "Start" : a.kind === "open_task" ? "Open task" : "Open", {
-      kind: "primary",
+  const doButton = (label: string, a: ProactiveAction, key: string, failure: string, kind: "primary" | "normal" = "primary"): void => {
+    const act = button(label, {
+      kind,
       onClick: () => {
         act.disabled = true;
         background(h.action(a).then((ok) => {
@@ -78,13 +79,19 @@ export function cardParts(item: OutboxItem, h: CardHandlers, never = "Never spea
           }
           else {
             act.disabled = false;
-            say(a.kind === "start_ritual" ? "Couldn't start it." : "Couldn't open it.");
+            say(failure);
           }
         }), "proactive/card");
       },
     });
-    act.dataset["proactive"] = "action";
+    act.dataset["proactive"] = key;
     actions.append(act);
+  };
+  if (item.action?.kind === "open_limits" && item.action.ask) {
+    doButton("Open Limits", { kind: "open_limits" }, "open", "Couldn't open it.", "normal");
+    doButton("Go on this month", { kind: "go_on_this_month", ...item.action.ask }, "action", "Couldn't save that. Try Settings → Limits.");
+  } else if (item.action) {
+    doButton(ACTION_LABEL[item.action.kind], item.action, "action", item.action.kind === "start_ritual" ? "Couldn't start it." : "Couldn't open it.");
   }
   actions.hidden = actions.childElementCount === 0;
 

@@ -19,6 +19,7 @@ import * as modelServer from "./model-server.js";
 import * as observe from "./observe.js";
 import * as roleClient from "./role-client.js";
 import * as speech from "./speech.js";
+import * as chatAdapters from "./adapters/chat/index.js";
 import * as speechAdapters from "./adapters/speech/index.js";
 import * as toolSupport from "./tool-support.js";
 import * as types from "./types.js";
@@ -33,6 +34,7 @@ describe("models door", () => {
       "BrainToolDetector",
       "CHATGPT_HOST_ID_ACCOUNT",
       "CHATGPT_OAUTH_ACCOUNT",
+      "CHAT_CONNECTIONS",
       "CHOOSE_MODEL_AGAIN",
       "DEFAULT_ROLE_MODELS",
       "ENDPOINT_PROFILES",
@@ -84,7 +86,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, speechAdapters, toolSupport, types, vendorModels];
+    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, chatAdapters, speechAdapters, toolSupport, types, vendorModels];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

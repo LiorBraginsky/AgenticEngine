@@ -1,7 +1,7 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
 import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
-import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
-import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
+import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
+import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
@@ -262,16 +262,15 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {
   const cmd = "bun run --cwd apps/daemon keychain-set";
-  const row = (name: ApiKeyName, label: string, provider: string) => ({ name, label, provider, setCommand: `${cmd} ${provider}` });
-  const keys = [
-    row("ANTHROPIC_API_KEY", "Anthropic", "anthropic"),
-    row("OPENAI_API_KEY", "OpenAI", "openai"),
-    row("GOOGLE_API_KEY", "Google", "google"),
-  ];
+  const row = (name: ApiKeyName, label: string) => {
+    const provider = providerForSecretName(name);
+    return { name, label, provider, setCommand: `${cmd} ${provider}` };
+  };
+  const keys = CHAT_CONNECTIONS.flatMap(({ access }) => (access.kind === "key" ? [row(access.secret, access.label)] : []));
   for (const [name, ep] of Object.entries(s.endpoints)) {
     const u = parseBaseUrl(ep.baseUrl);
     if (u.ok && u.value.loopback) continue;
-    keys.push(row(compatSecretName(name), name, `compat:${name}`));
+    keys.push(row(compatSecretName(name), name));
   }
   return keys;
 }

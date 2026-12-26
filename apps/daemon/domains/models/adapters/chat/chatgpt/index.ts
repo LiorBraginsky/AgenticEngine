@@ -5,6 +5,7 @@ import { decodeRecord } from "../../../chatgpt-auth/record.js";
 import { sharedChatGPTTokenSource } from "../../../chatgpt-auth/shared-source.js";
 import type { RoleCredential } from "../../../role-client.js";
 import { createChatGPTModelClient } from "../../chatgpt.js";
+import { OPENAI_MARK } from "../openai/index.js";
 
 const NOT_SIGNED_IN_HINT = "not signed in to ChatGPT. Fix: bun run --cwd apps/daemon chatgpt-sign-in";
 const UNREADABLE_HINT =
@@ -23,6 +24,14 @@ function chatgptSignedIn(resolverOpts?: ResolveOpts): RoleCredential {
 export const chatgptChat: ChatConnection = {
   id: "chatgpt",
   access: { kind: "sign-in", check: chatgptSignedIn },
+  rows: [
+    {
+      label: "Sign in with ChatGPT (your plan)",
+      logo: OPENAI_MARK,
+      suggestedModels: ["gpt-6.2-sol"],
+      comingSoon: true,
+    },
+  ],
   create: ({ ref }, transport) =>
     createChatGPTModelClient({
       model: ref.model,

@@ -1,0 +1,46 @@
+import { el } from "../dom/el.js";
+
+export interface FieldOptions {
+  value: string;
+  name?: string;
+  placeholder?: string;
+  type?: "text" | "password" | "search" | "url" | "time";
+  onInput?: (value: string) => void;
+  label?: string;
+  disabled?: boolean;
+  attrs?: Readonly<Record<string, string>>;
+}
+
+export interface RadioOptions {
+  name: string;
+  value: string;
+  onPick?: () => void;
+  attrs?: Readonly<Record<string, string>>;
+}
+
+function setAll(input: HTMLInputElement, attrs: Readonly<Record<string, string>> = {}): void {
+  for (const [name, value] of Object.entries(attrs)) input.setAttribute(name, value);
+}
+
+export function textField(opts: FieldOptions): HTMLInputElement {
+  const i = el("input", "ds-field");
+  i.type = opts.type ?? "text";
+  i.value = opts.value;
+  i.disabled = opts.disabled ?? false;
+  if (opts.name !== undefined) i.name = opts.name;
+  if (opts.placeholder !== undefined) i.placeholder = opts.placeholder;
+  if (opts.label !== undefined) i.setAttribute("aria-label", opts.label);
+  setAll(i, opts.attrs);
+  i.addEventListener("input", () => opts.onInput?.(i.value));
+  return i;
+}
+
+export function radio({ name, value, onPick, attrs }: RadioOptions): HTMLInputElement {
+  const i = el("input", "ds-radio");
+  i.type = "radio";
+  i.name = name;
+  i.value = value;
+  setAll(i, attrs);
+  if (onPick) i.addEventListener("change", onPick);
+  return i;
+}

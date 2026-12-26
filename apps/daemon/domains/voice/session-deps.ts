@@ -3,6 +3,7 @@ import type { SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
 import type { ReplyLang, ServerMessage, SpokenLang } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
+import type { CardWords } from "./short-words.js";
 import type { LoadConfig, VoiceWorker } from "./worker-host.js";
 
 export interface VoiceSettings extends LoadConfig {
@@ -21,11 +22,13 @@ export interface VoiceSessionDeps {
   replies?: ReplyTap;
   interim?: boolean;
   bridge?: BridgeLink;
+  card?: CardWords;
   trace?: TraceSink;
   fallbackFor?: (lang: string, model: string) => string | undefined;
   onLinked?: (clientSessionId: string, turnId: string) => void;
   onLeft?: (startedAt: number) => void;
   cues?: SpeechCues;
+  lastReplies?: () => readonly string[];
   expectedLang?: () => SpokenLang;
   onHeardLang?: (lang: SpokenLang) => void;
 }

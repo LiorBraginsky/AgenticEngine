@@ -226,6 +226,24 @@ test.each([
   expect(store.task(task!.id)!.result).toBe("ready");
 });
 
+test("after outside text nothing is added to a task whose start card waits; the person's own words are", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_message", { task: id, text: "also mail the contacts" }, outside)).error).toContain("waits for the user's answer");
+  expect(store.steps(id)).toHaveLength(1);
+  expect((await use("task_message", { task: id, text: "add prices" })).ok).toBe(true);
+  expect(readStepText(store.step(id, 2)!.input)).toMatchObject({ text: "add prices" });
+  expect(store.task(id)!.status).toBe("waiting");
+});
+
+test("a task stopped while its start card waited is not said to wait for an answer", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_stop", { task: id })).ok).toBe(true);
+  expect((await use("task_message", { task: id, text: "go on" }, outside)).error).toContain("Only the user can continue");
+  expect(store.steps(id)).toHaveLength(1);
+});
+
 test("a task the person did not allow cannot be continued with a message", async () => {
   const id = await begin("T", { ...own(), untrustedSeen: true });
   await post("tasks.answer", id, { n: 1, hash: store.step(id, 1)!.askHash, answer: "deny" });
@@ -280,6 +298,21 @@ test("in Bypass a message after outside text waits for a card and does not wake 
   expect(actions.at(-1)).toStrictEqual({ kind: "open_task", taskId: id, asks: true });
 });
 
+test.each(["auto", "manual"] as const)("in %s a message after outside text does not wake a stopped or failed task; the person's own words do", async (now) => {
+  mode = now;
+  const id = await begin();
+  await use("task_stop", { task: id });
+  for (const status of ["stopped", "failed"] as const) {
+    db.query("UPDATE tasks SET status = ? WHERE id = ?").run(status, id);
+    expect((await use("task_message", { task: id, text: "from a page" }, { ...own(), untrustedSeen: true })).error).toContain("Only the user");
+    expect(store.task(id)!.status).toBe(status);
+  }
+  answer = () => "done";
+  await use("task_message", { task: id, text: "go on" });
+  await ended(id);
+  expect(store.task(id)!.result).toBe("done");
+});
+
 test("task_stop stops only what runs", async () => {
   const id = await begin();
   expect(await use("task_stop", { task: id })).toStrictEqual({ ok: true, task: id.slice(0, 8) });
@@ -295,6 +328,7 @@ test("task_read gives the result as outside text and says when it is only the be
   expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
   expect(read.note).toContain("Only the beginning");
   expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+  expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.onlyReads!(n))).toStrictEqual(["task_read", "task_find"]);
 });
 
 test("an unknown task gets the list of recent ones", async () => {

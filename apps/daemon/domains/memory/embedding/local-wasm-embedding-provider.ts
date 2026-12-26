@@ -1,21 +1,22 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ort from "onnxruntime-web";
 import { hostEnv } from "@agentic/kernel";
 import type { EmbeddingProvider } from "./embedding-provider.js";
-import { XlmRobertaTokenizer } from "./tokenizer.js";
+import { TextTokenizer } from "./tokenizer.js";
 
-const MODEL_ID = "Xenova/multilingual-e5-small";
-const MODEL_DIR_SLUG = "multilingual-e5-small";
+const MODEL_ID = "hotchpotch/bekko-embedding-v1-a8m";
+const MODEL_DIR_SLUG = "bekko-embedding-v1-a8m";
+const EARLIER_MODEL_DIR_SLUG = "multilingual-e5-small";
 const DIMS = 384;
-const HF_REVISION = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
-const HF_BASE = `https://huggingface.co/Xenova/multilingual-e5-small/resolve/${HF_REVISION}`;
-const FILES = { tokenizer: "tokenizer.json", model: "onnx/model_quantized.onnx" };
+const HF_REVISION = "c721113d59a1d91b447450324f51c4b3332c924a";
+const HF_BASE = `https://huggingface.co/${MODEL_ID}/resolve/${HF_REVISION}`;
+const FILES = { tokenizer: "tokenizer.json", model: "onnx/model.onnx" };
 export const FILE_SHA256: Record<string, string> = {
-  [FILES.tokenizer]: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
-  [FILES.model]: "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+  [FILES.tokenizer]: "8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392",
+  [FILES.model]: "96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7",
 };
 
 export function assertPinnedSha256(file: string, bytes: Uint8Array): void {
@@ -23,7 +24,6 @@ export function assertPinnedSha256(file: string, bytes: Uint8Array): void {
   const got = createHash("sha256").update(bytes).digest("hex");
   if (want === undefined || got !== want) throw new Error(`download integrity check failed for ${file}`);
 }
-const DOC_PREFIX = "passage: ";
 
 let ortConfigured = false;
 function configureOrtOnce(): void {
@@ -54,14 +54,16 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   readonly dims = DIMS;
 
   private readonly modelDir: string;
+  private readonly earlierModelDir: string;
   private session: ort.InferenceSession | null = null;
-  private tokenizer: XlmRobertaTokenizer | null = null;
+  private tokenizer: TextTokenizer | null = null;
   private ready = false;
   private loading: Promise<void> | null = null;
   private loggedUnavailable = false;
 
   constructor(opts: { dataDir: string }) {
     this.modelDir = join(opts.dataDir, "models", MODEL_DIR_SLUG);
+    this.earlierModelDir = join(opts.dataDir, "models", EARLIER_MODEL_DIR_SLUG);
     configureOrtOnce();
   }
 
@@ -86,6 +88,7 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
       }
       await this.loadFromDisk(tokenizerPath, modelPath);
       this.ready = true;
+      rmSync(this.earlierModelDir, { recursive: true, force: true });
     } catch (err) {
       console.error(
         `[embedding] local-wasm model unavailable (${err instanceof Error ? err.message : String(err)}); degrading to lexical-only`,
@@ -95,7 +98,7 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   }
 
   private async loadFromDisk(tokenizerPath: string, modelPath: string): Promise<void> {
-    this.tokenizer = await XlmRobertaTokenizer.fromFile(tokenizerPath);
+    this.tokenizer = await TextTokenizer.fromFile(tokenizerPath);
     this.session = await ort.InferenceSession.create(modelPath, { executionProviders: ["wasm"] });
   }
 
@@ -147,7 +150,10 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
         return null;
       }
       const vectors: Float32Array[] = [];
-      for (const text of texts) vectors.push(await this.embedOne(text));
+      for (const text of texts) {
+        if (vectors.length > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+        vectors.push(await this.embedOne(text));
+      }
       return vectors;
     } catch (err) {
       console.error(
@@ -160,17 +166,15 @@ export class LocalWasmEmbeddingProvider implements EmbeddingProvider {
   private async embedOne(text: string): Promise<Float32Array> {
     const session = this.session!;
     const tokenizer = this.tokenizer!;
-    const { inputIds, attentionMask } = tokenizer.encode(DOC_PREFIX + text);
+    const { inputIds, attentionMask } = tokenizer.encode(text);
     const seqLen = inputIds.length;
 
     const inputIdsTensor = new ort.Tensor("int64", BigInt64Array.from(inputIds.map((x) => BigInt(x))), [1, seqLen]);
     const attentionMaskTensor = new ort.Tensor("int64", BigInt64Array.from(attentionMask.map((x) => BigInt(x))), [1, seqLen]);
-    const tokenTypeIdsTensor = new ort.Tensor("int64", new BigInt64Array(seqLen).fill(0n), [1, seqLen]);
 
     const results = await session.run({
       input_ids: inputIdsTensor,
       attention_mask: attentionMaskTensor,
-      token_type_ids: tokenTypeIdsTensor,
     });
     const lastHidden = results["last_hidden_state"]!;
     const [, sl, hidden] = lastHidden.dims as [number, number, number];

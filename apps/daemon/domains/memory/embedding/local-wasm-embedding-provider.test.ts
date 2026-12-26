@@ -3,18 +3,18 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ort from "onnxruntime-web";
-import { XlmRobertaTokenizer } from "./tokenizer.js";
+import { TextTokenizer } from "./tokenizer.js";
 import { LocalWasmEmbeddingProvider, resolveOrtWasmDir } from "./local-wasm-embedding-provider.js";
 
 test("doWarmup early-exits when already ready — a second warmup builds no second InferenceSession", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "warmup-guard-"));
-  const modelDir = join(dataDir, "models", "multilingual-e5-small");
+  const modelDir = join(dataDir, "models", "bekko-embedding-v1-a8m");
   mkdirSync(join(modelDir, "onnx"), { recursive: true });
   writeFileSync(join(modelDir, "tokenizer.json"), "{}");
-  writeFileSync(join(modelDir, "onnx", "model_quantized.onnx"), "stub");
+  writeFileSync(join(modelDir, "onnx", "model.onnx"), "stub");
 
   const createSpy = spyOn(ort.InferenceSession, "create").mockImplementation(async () => ({} as unknown as ort.InferenceSession));
-  const tokSpy = spyOn(XlmRobertaTokenizer, "fromFile").mockImplementation(async () => ({} as unknown as XlmRobertaTokenizer));
+  const tokSpy = spyOn(TextTokenizer, "fromFile").mockImplementation(async () => ({} as unknown as TextTokenizer));
   try {
     const p = new LocalWasmEmbeddingProvider({ dataDir });
     await p.warmup();
@@ -51,7 +51,7 @@ test("resolveOrtWasmDir: an unresolvable package is null, not a throw (compiled 
 
 test("download integrity: wrong bytes or an unknown file are refused", async () => {
   const { assertPinnedSha256, FILE_SHA256 } = await import("./local-wasm-embedding-provider.js");
-  expect(Object.keys(FILE_SHA256).sort()).toEqual(["onnx/model_quantized.onnx", "tokenizer.json"]);
+  expect(Object.keys(FILE_SHA256).sort()).toEqual(["onnx/model.onnx", "tokenizer.json"]);
   expect(() => assertPinnedSha256("tokenizer.json", new TextEncoder().encode("{}"))).toThrow(/integrity/);
   expect(() => assertPinnedSha256("other.bin", new Uint8Array())).toThrow(/integrity/);
 });
@@ -62,17 +62,76 @@ test("a downloaded model file whose bytes are not the pinned ones is neither kep
   process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = "1";
   const download = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("tampered")) as unknown as typeof fetch);
   const session = spyOn(ort.InferenceSession, "create").mockImplementation(async () => ({}) as unknown as ort.InferenceSession);
-  const tokenizer = spyOn(XlmRobertaTokenizer, "fromFile").mockImplementation(async () => ({}) as unknown as XlmRobertaTokenizer);
+  const tokenizer = spyOn(TextTokenizer, "fromFile").mockImplementation(async () => ({}) as unknown as TextTokenizer);
   const log = spyOn(console, "error").mockImplementation(() => {});
   try {
     await new LocalWasmEmbeddingProvider({ dataDir }).warmup();
     expect(download).toHaveBeenCalled();
     expect(session).not.toHaveBeenCalled();
-    expect(existsSync(join(dataDir, "models", "multilingual-e5-small", "tokenizer.json"))).toBe(false);
+    expect(existsSync(join(dataDir, "models", "bekko-embedding-v1-a8m", "tokenizer.json"))).toBe(false);
   } finally {
     for (const spy of [download, session, tokenizer, log]) spy.mockRestore();
     if (saved === undefined) delete process.env["AGENTIC_EMBED_AUTODOWNLOAD"];
     else process.env["AGENTIC_EMBED_AUTODOWNLOAD"] = saved;
     rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+function readyModel(run: (ids: BigInt64Array) => Promise<Float32Array>) {
+  const dataDir = mkdtempSync(join(tmpdir(), "ready-model-"));
+  const modelDir = join(dataDir, "models", "bekko-embedding-v1-a8m");
+  mkdirSync(join(modelDir, "onnx"), { recursive: true });
+  writeFileSync(join(modelDir, "tokenizer.json"), "{}");
+  writeFileSync(join(modelDir, "onnx", "model.onnx"), "stub");
+  const session = {
+    run: async (feeds: Record<string, ort.Tensor>) => {
+      expect(Object.keys(feeds).sort()).toEqual(["attention_mask", "input_ids"]);
+      const data = await run(feeds["input_ids"]!.data as BigInt64Array);
+      return { last_hidden_state: { dims: [1, data.length / 2, 2], data } };
+    },
+  };
+  const spies = [
+    spyOn(ort.InferenceSession, "create").mockImplementation(async () => session as unknown as ort.InferenceSession),
+    spyOn(TextTokenizer, "fromFile").mockImplementation(async () => ({ encode: (t: string) => ({ inputIds: [...t].map((c) => c.charCodeAt(0)), attentionMask: [...t].map(() => 1) }) }) as unknown as TextTokenizer),
+  ];
+  return { dataDir, close: () => { for (const s of spies) s.mockRestore(); rmSync(dataDir, { recursive: true, force: true }); } };
+}
+
+test("the text goes to the model as it is, without the prefix the earlier model needed", async () => {
+  const seen: string[] = [];
+  const m = readyModel(async (ids) => { seen.push(String.fromCharCode(...[...ids].map(Number))); return new Float32Array(ids.length * 2).fill(1); });
+  try {
+    await new LocalWasmEmbeddingProvider({ dataDir: m.dataDir }).embed(["Likes tea"]);
+    expect(seen).toEqual(["Likes tea"]);
+  } finally { m.close(); }
+});
+
+test("while many texts are turned into vectors, other work gets its turn between them", async () => {
+  const order: string[] = [];
+  const m = readyModel(async (ids) => { order.push(`text ${ids.length}`); return new Float32Array(ids.length * 2).fill(1); });
+  try {
+    const p = new LocalWasmEmbeddingProvider({ dataDir: m.dataDir });
+    await p.warmup();
+    const done = p.embed(["a", "bb", "ccc"]);
+    setImmediate(() => order.push("other work"));
+    await done;
+    expect(order.indexOf("other work")).toBeGreaterThan(-1);
+    expect(order.indexOf("other work")).toBeLessThan(order.indexOf("text 3"));
+  } finally { m.close(); }
+});
+
+test("the earlier model leaves the disk only once the new one works", async () => {
+  const m = readyModel(async () => new Float32Array(2));
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  const earlier = join(m.dataDir, "models", "multilingual-e5-small");
+  try {
+    mkdirSync(earlier);
+    const create = spyOn(ort.InferenceSession, "create").mockRejectedValueOnce(new Error("broken file"));
+    const p = new LocalWasmEmbeddingProvider({ dataDir: m.dataDir });
+    await p.warmup();
+    expect(create).toHaveBeenCalled();
+    expect(existsSync(earlier)).toBe(true);
+    await p.warmup();
+    expect(existsSync(earlier)).toBe(false);
+  } finally { log.mockRestore(); m.close(); }
 });

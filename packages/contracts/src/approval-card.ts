@@ -16,6 +16,14 @@ export const CARD_COLORS = {
   "--color-background-secondary": "--sel",
   "--color-background-tertiary": "--ctl",
 } as const;
+export const CARD_SIZES = {
+  "--font-sans": "--font",
+  "--font-mono": "--mono",
+  "--font-heading-sm-size": "--size-head",
+  "--font-text-md-size": "--size",
+  "--font-text-sm-size": "--size-small",
+  "--border-radius-sm": "--radius",
+} as const;
 const APPS_PROTOCOL_VERSION = "2026-01-26";
 
 export const APPROVAL_CARD_HTML = `<!doctype html>
@@ -42,25 +50,25 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   @supports (color: -apple-system-control-accent) { :root { --sys-accent: -apple-system-control-accent; } }
   html, body { background: transparent; }
   body { margin: 0; padding: 2px 0 4px; color: var(--text);
-         font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+         font: 400 var(--size, 13px)/1.35 var(--font, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif);
          -webkit-font-smoothing: antialiased; }
-  .src { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; font-size: 12px; overflow-wrap: anywhere; }
+  .src { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 500; font-size: var(--size-small, 12px); overflow-wrap: anywhere; }
   .src svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  h1 { margin: 8px 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
-  .kv { display: flex; gap: 12px; font-size: 12.5px; line-height: 1.4; }
+  h1 { margin: 8px 0; font-size: var(--size-head, 15px); font-weight: 600; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+  .kv { display: flex; gap: 12px; font-size: var(--size-small, 12px); line-height: 1.4; }
   .kv .k { flex: none; width: 56px; color: var(--text-2); }
-  .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
-  pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sel); color: var(--text);
-        white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; max-height: 140px; overflow: auto; }
-  .note { margin: 10px 0 0; color: var(--text-2); font-size: 12px; }
-  .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-  button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ctl); color: var(--text);
-           box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: default; }
+  .kv .v { min-width: 0; color: var(--text); overflow-wrap: anywhere; font: var(--size-small, 12px)/1.4 var(--mono, ui-monospace, "SF Mono", Menlo, monospace); }
+  pre { margin: 6px 0 0; padding: 8px 10px; border-radius: var(--radius, 6px); background: var(--sel); color: var(--text);
+        white-space: pre-wrap; overflow-wrap: anywhere; font: var(--size-small, 12px)/1.4 var(--mono, ui-monospace, "SF Mono", Menlo, monospace); max-height: 140px; overflow: auto; }
+  .note { margin: 10px 0 0; color: var(--text-2); font-size: var(--size-small, 12px); }
+  .btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  button { min-height: 24px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: var(--radius, 6px); background: var(--ctl); color: var(--text);
+           box-shadow: inset 0 0 0 .5px var(--ctl-line), 0 1px 1px rgba(0,0,0,.06); font-family: inherit; font-size: var(--size, 13px); font-weight: 500; line-height: 1; cursor: default; }
   button#allow { background: var(--sys-accent, var(--accent)); color: var(--accent-fg); box-shadow: none; }
   button:focus { outline: none; }
   button:focus-visible { outline: 2px solid var(--sys-accent, var(--accent)); outline-offset: 1px; }
   button:disabled { opacity: .45; }
-  #status { margin-top: 10px; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
+  #status { margin-top: 10px; color: var(--text-2); font-size: var(--size-small, 12px); overflow-wrap: anywhere; }
   #status:empty { display: none; }
   #status.err { color: var(--bad); }
 </style></head>
@@ -76,7 +84,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
 (function () {
   "use strict";
   var nextId = 1, waiting = {}, approvalId = null, busy = false;
-  var COLORS = ${JSON.stringify(CARD_COLORS)};
+  var LOOK = ${JSON.stringify({ ...CARD_COLORS, ...CARD_SIZES })};
   var el = function (id) { return document.getElementById(id); };
   function post(msg) { window.parent.postMessage(msg, "*"); }
   function request(method, params) {
@@ -86,7 +94,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
   }
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function resize() {
-    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: Math.ceil(document.documentElement.getBoundingClientRect().height) || document.documentElement.scrollHeight });
   }
   function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
   // "create_page" -> "Create page?": a readable question; the exact name stays under Action.
@@ -99,9 +107,9 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
     if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
     var given = ctx && ctx.styles && ctx.styles.variables;
     if (!given || typeof given !== "object") return;
-    for (var name in COLORS) {
-      if (typeof given[name] === "string") document.documentElement.style.setProperty(COLORS[name], given[name].slice(0, 100));
-      else document.documentElement.style.removeProperty(COLORS[name]);
+    for (var name in LOOK) {
+      if (typeof given[name] === "string" && given[name].length <= 200) document.documentElement.style.setProperty(LOOK[name], given[name]);
+      else document.documentElement.style.removeProperty(LOOK[name]);
     }
   }
   function setStatus(text, isError) {
@@ -166,7 +174,7 @@ export const APPROVAL_CARD_HTML = `<!doctype html>
       return;
     }
     if (m.method === "ui/notifications/tool-input") render(m.params && m.params.arguments);
-    else if (m.method === "ui/notifications/host-context-changed") setTheme(m.params);
+    else if (m.method === "ui/notifications/host-context-changed") { setTheme(m.params); resize(); }
     else if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} });
   });
   request("ui/initialize", {

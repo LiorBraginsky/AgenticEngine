@@ -11,7 +11,7 @@
 .hotkey-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .hotkey-name { margin-top: 10px; font-weight: 600; }
 .hotkey-cell > .row { flex-wrap: wrap; justify-content: center; column-gap: 4px; }
-.hotkey-cell .hint.error { color: var(--error); }
+.hotkey-cell .hint.error { color: var(--ds-bad); }
 .hotkey-cell .hint.error:empty { display: none; }
 main button.hotkey { height: auto; min-height: 54px; max-width: 100%; padding: 4px; border-radius: 12px; background: transparent; color: var(--ds-text); white-space: normal; line-height: 1.3; }
 main button.hotkey .ds-keys { flex-wrap: wrap; justify-content: center; gap: 5px; }

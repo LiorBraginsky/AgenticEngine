@@ -77,6 +77,7 @@ const asking = (run: TaskTool["run"] = says("content")): TaskTool => tool("read"
 function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: boolean; model?: TaskRunnerOptions["model"] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "runner-"));
   const db = openDb(join(dir, "memory.sqlite"));
+  db.exec("PRAGMA synchronous = OFF");
   const store = TaskStore.open(db)!;
   const requests: ModelRequest[] = [];
   const naps: number[] = [];
@@ -206,9 +207,12 @@ test("after a round that failed, Continue gives the same calls a full new round"
 const polling = (length: number): ModelEvent[][] => Array.from({ length }, (_, i) => (i % 2 === 0 ? call("check") : call("run_command", { command: "sleep 5" })));
 const pollingTools = (output = "in_progress") => () => [tool("check", says(output)), tool("run_command", says("waited"))];
 
-test("a task that sleeps between the same checks is not a round, until two hundred calls bring nothing new", async () => {
+test("a task that sleeps between the same checks is not a round", async () => {
   const patient = setup([...polling(150), text("the report")], { tools: pollingTools() });
   expect(await patient.settled(patient.start())).toMatchObject({ status: "done", result: "the report" });
+});
+
+test("a task that sleeps between the same checks ends after two hundred calls that bring nothing new", async () => {
   const endless = setup(polling(260), { tools: pollingTools() });
   expect(await endless.settled(endless.start())).toMatchObject({ status: "failed", reason: "model" });
   expect(endless.requests).toHaveLength(201);

@@ -168,8 +168,18 @@ export class PeriodRecords {
 
   messagesWithoutOutsideText(fromMs: number, toMs: number): DayMessage[] {
     const messages = this.messagesBetween(fromMs, toMs);
-    const outside = repliesWithTools(this.db, messages.filter((m) => m.role === "assistant").map((m) => m.id));
+    const before = this.lastReplyBefore(fromMs);
+    const replies = [...(before === undefined ? [] : [before]), ...messages.filter((m) => m.role === "assistant").map((m) => m.id)];
+    const withTools = repliesWithTools(this.db, replies);
+    const outside = new Set(replies.filter((id, i) => withTools.has(id) || (i > 0 && withTools.has(replies[i - 1]!))));
     return messages.map((m) => (outside.has(m.id) ? { ...m, text: FROM_OUTSIDE } : m));
+  }
+
+  private lastReplyBefore(ms: number): string | undefined {
+    const row = this.db
+      .query(`SELECT m.id AS id FROM messages m WHERE m.role = 'assistant' AND m.created_at < ? AND ${LIVE_MESSAGE} ORDER BY m.created_at DESC, m.turn_index DESC, m.rowid DESC LIMIT 1`)
+      .get(ms, REDACTION_MARKER) as { id: string } | null;
+    return row?.id;
   }
 
   messagesBetween(fromMs: number, toMs: number): DayMessage[] {

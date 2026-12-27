@@ -12,6 +12,7 @@
 .sv-row > .field-text { flex-basis: 200px; }
 .sv-row .key-state.denied { color: var(--ds-bad); }
 .sv-row > .sv-wide { width: 100%; }
+.sv-kept { margin-left: 4px; }
 .disk-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: 48px; padding-top: 8px; border-top: 1px solid var(--ds-line); }
 .disk-line > p { font-size: var(--ds-text-caption); color: var(--ds-text-2); }
 .key-fix { display: flex; gap: 8px; align-items: center; width: 100%; }

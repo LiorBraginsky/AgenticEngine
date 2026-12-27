@@ -127,6 +127,15 @@ export interface EngineModelsView {
   usedBytes?: number;
 }
 
+export const DataCondition = z.object({
+  company: z.string().min(1),
+  setting: z.string().min(1),
+  keptDays: z.number().int().positive(),
+  changeIn: z.string().min(1),
+  changeAt: z.url({ protocol: /^https$/ }),
+});
+export type DataCondition = z.infer<typeof DataCondition>;
+
 export interface ProviderEntry {
   vendor: string;
   label: string;
@@ -139,6 +148,7 @@ export interface ProviderEntry {
   suggestedModels: string[];
   modelNames?: Record<string, string>;
   comingSoon?: boolean;
+  dataCondition?: DataCondition;
 }
 
 export interface LocalServerEntry {
@@ -223,8 +233,11 @@ export interface RemoteModelEntry {
   created?: number;
 }
 
+export const DataRetention = z.enum(["kept", "not_kept"]);
+export type DataRetention = z.infer<typeof DataRetention>;
+
 export type RemoteModelsReply =
-  | { reachable: true; models: RemoteModelEntry[] }
+  | { reachable: true; models: RemoteModelEntry[]; retention?: DataRetention }
   | { reachable: false; reason: string };
 
 export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "not_downloaded", "unavailable", "failed"] as const;

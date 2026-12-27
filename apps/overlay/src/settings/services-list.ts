@@ -1,4 +1,5 @@
 import { button, textField } from "../ui/index.js";
+import { dataConditionOf, dataNotice, type DataNotice } from "./data-notice.js";
 import { h, section, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { serviceMark, serviceRows, type ServiceRow } from "./model-service.js";
@@ -9,6 +10,9 @@ const TERMINAL = "Keys are stored in the macOS Keychain, never in files. Run the
 const SAFE = "It goes straight to the macOS Keychain, never to a file, and is used at once.";
 
 export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks): HTMLElement {
+  const notices: (() => void)[] = [];
+  cb.retention?.onAnswer(() => notices.forEach((show) => show()));
+
   const redraw = (focus: string): void => {
     const next = servicesSection(view, ui, cb);
     box.replaceWith(next);
@@ -72,16 +76,31 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
     ];
   }
 
+  function noticeOf(key: KeyStatus): DataNotice | undefined {
+    const watch = cb.retention;
+    const condition = dataConditionOf(view, key.provider);
+    const typing = view.keyEntry === true ? ui.keyEntry?.name === key.name : key.state !== "present";
+    if (watch === undefined || condition === undefined || (key.state === "missing" && !typing)) return undefined;
+    const notice = dataNotice(condition, watch.api);
+    const show = (): void => notice.show(watch.retentionOf(key.provider), typing);
+    show();
+    notices.push(show);
+    return notice;
+  }
+
   function rowOf(s: ServiceRow): HTMLElement {
+    const notice = s.key === undefined ? undefined : noticeOf(s.key);
+    notice?.line.classList.add("sv-wide");
     const control = s.key === undefined ? button("Manage", { attrs: { "aria-label": `Manage ${s.name}`, "data-manage": s.managed ?? "servers", ...(s.choice !== undefined ? { "data-open": s.choice } : {}) } }) : view.keyEntry === true ? keyButton(s.key, s.name) : null;
     return h("div", { className: "field sv-row", attrs: s.key === undefined ? { "data-service": s.name } : { "data-service": s.name, "data-key": s.key.name } }, [
       h("span", { className: "ml-logo" }, [serviceMark(s, 20)]),
       h("span", { className: "field-text" }, [
-        h("span", { className: "field-label", text: s.name }),
+        h("span", { className: "field-label", text: notice === undefined ? s.name : `${s.name} ` }, [notice?.badge ?? null]),
         h("span", { className: `hint key-state ${s.key?.state ?? "present"}`, text: s.note }),
       ]),
       control,
       ...(s.key !== undefined ? below(s.key, s.name) : []),
+      notice?.line ?? null,
     ]);
   }
 

@@ -681,8 +681,8 @@ const withRemote = (): SettingsView => {
   return v;
 };
 
-function remoteEngine(list: unknown) {
-  const e = fakeEngine({ view: withRemote() });
+function remoteEngine(list: unknown, view = withRemote()) {
+  const e = fakeEngine({ view });
   const base = e.api.fetchFn;
   const api = {
     ...e.api,
@@ -698,10 +698,10 @@ function remoteEngine(list: unknown) {
 
 const remoteList = { reachable: true, models: [{ id: "other/free-one", name: "Free one", free: true }, { id: "lab/small", name: "Small", free: false }, { id: "lab/big", name: "Big", free: false }] };
 
-async function keyFor(e: ReturnType<typeof remoteEngine>) {
+async function keyFor(e: ReturnType<typeof remoteEngine>, choice = "compat:router") {
   mount(e.api);
   await flush();
-  setup!.open("compat:router");
+  setup!.open(choice);
   await flush();
   host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "sk-test";
   await click('[data-action="save-key"]');
@@ -779,6 +779,84 @@ test("remote server: a model that could not be saved stays picked in the list, w
   expect(host.querySelector('[data-note="failed"]')?.textContent).toBe("models.brain: bad");
   expect(host.querySelector<HTMLElement>('.ml-row[aria-checked="true"]')?.dataset["model"]).toBe("other/free-one");
   expect(setup.canSubmit()).toBe(true);
+});
+
+const withOwnList = (): SettingsView => {
+  const v = sampleView();
+  v.catalog.providers = [...v.catalog.providers, { vendor: "xai", label: "xAI (Grok)", name: "Grok", connection: "api-key", keyProvider: "model:xai", suggestedModels: ["grok-4.7", "grok-4.3"], modelNames: { "grok-4.7": "Grok 4.7", "grok-4.3": "Grok 4.3" } }];
+  return v;
+};
+
+test("a connection with a list of its own: after the key any of its models can be chosen, and no switch asks about tools", async () => {
+  const e = remoteEngine({ reachable: true, models: [{ id: "grok-9", name: "grok-9", free: false, inPrice: 3, outPrice: 9 }, { id: "grok-4.7", name: "Grok 4.7", free: false, inPrice: 2, outPrice: 6 }] }, withOwnList());
+  await keyFor(e, "model:xai");
+  expect(e.reqs.filter((r) => r.path.startsWith("/settings/remote-models") || r.path === "/settings/key").map((r) => [r.path, r.body])).toStrictEqual([
+    ["/settings/key", { provider: "model:xai", value: "sk-test" }],
+    ["/settings/remote-models?provider=xai", undefined],
+  ]);
+  expect(rows()).toEqual(["grok-4.7", "grok-9"]);
+  expect(host.textContent).toContain("Prices are per 1M tokens, as Grok lists them.");
+  await pickRow("grok-9");
+  expect(host.querySelector('[name="remote-tools"]')!.closest<HTMLElement>(".field")!.hidden).toBe(true);
+  await click('[data-action="use-remote"]');
+  await flush();
+  const s = e.current().settings;
+  expect(s.models).toEqual({ brain: "xai:grok-9", fast: "xai:grok-9", memory: null });
+  expect(s.endpoints).toEqual(sampleView().settings.endpoints);
+  expect(currentChoice(s, e.current().catalog.providers)).toBe("model:xai");
+  expect(host.querySelector('[data-note="done"]')?.textContent).toBe("✓ Engine thinks with Grok.");
+});
+
+test("a connection with a list of its own: when the list can't be had, the first suggestion is used", async () => {
+  const e = remoteEngine({ reachable: false, reason: "unreachable" }, withOwnList());
+  await keyFor(e, "model:xai");
+  expect(e.reqs.some((r) => r.path === "/settings/remote-models?provider=xai")).toBe(true);
+  expect(e.current().settings.models.brain).toBe("xai:grok-4.7");
+});
+
+const withDataCondition = (): SettingsView => {
+  const v = withOwnList();
+  v.catalog.providers.unshift({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", suggestedModels: ["g"] });
+  v.catalog.providers.at(-1)!.dataCondition = { company: "xAI", setting: "Zero Data Retention", keptDays: 30, changeIn: "xAI Console", changeAt: "https://console.example/team" };
+  return v;
+};
+
+test.each([["Settings", false], ["first run", true]])("where a key is typed in %s, a service with a data condition says so under the field, and no other does", async (_where, embedded) => {
+  const e = fakeEngine({ view: withDataCondition() });
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded });
+  setup.refresh();
+  await flush();
+  const notice = (): HTMLElement | null => host.querySelector('[data-note="data"]');
+  setup.open("google");
+  expect([host.dataset["screen"], notice() === null]).toEqual(["key", true]);
+  setup.open("model:xai");
+  expect(notice()?.textContent).toBe("xAI asks you not to send personal data unless Zero Data Retention is on. Engine checks this once the key is saved. About this setting");
+  expect(host.querySelector('input[name="setup-key"]')!.compareDocumentPosition(notice()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  notice()!.querySelector("button")!.click();
+  await flush();
+  expect(e.reqs.at(-1)).toMatchObject({ path: "/connectors/open-link", body: { url: "https://console.example/team" } });
+});
+
+test("a new key is told at once, before a model is picked; a refused one is not", async () => {
+  const changed: string[] = [];
+  const save = async (api: SettingsApiDeps): Promise<void> => {
+    host = document.createElement("section");
+    document.body.appendChild(host);
+    setup = mountProviderSetup(host, { api, onKeyChanged: (provider) => changed.push(provider) });
+    await flush();
+    setup.open("model:xai");
+    host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+    await click('[data-action="save-key"]');
+    await flush();
+  };
+  await save(fakeEngine({ view: withDataCondition(), key: () => json(422, { detail: "no" }) }).api);
+  expect([host.querySelector('.error')?.textContent, changed]).toEqual(["no", []]);
+  setup!.destroy();
+  host.remove();
+  await save(remoteEngine(remoteList, withDataCondition()).api);
+  expect([host.dataset["screen"], changed]).toEqual(["remote", ["model:xai"]]);
 });
 
 test("a provider whose key was never given is not in use, though the settings start out naming it", async () => {

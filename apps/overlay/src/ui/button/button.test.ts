@@ -17,6 +17,11 @@ test("a link has a size and a tone, and says nothing about the usual ones", () =
   expect(button("Delete", { kind: "link", size: "small", tone: "danger" }).className).toBe("ds-btn ds-btn-link ds-btn-small ds-btn-bad");
 });
 
+test("a link can stand in a sentence", () => {
+  expect(button("About this", { kind: "link", inText: true }).className).toBe("ds-btn ds-btn-link ds-btn-in-text");
+  expect(button("About this", { kind: "link", inText: false }).className).toBe("ds-btn ds-btn-link");
+});
+
 test("a button takes a class of its feature, a name, names for screen readers and data", () => {
   const b = button("Remove", { className: "secondary", attrs: { name: "drop", "aria-label": "Remove <b>one</b>", "data-action": "remove" } });
   expect(b.className).toBe("ds-btn secondary");

@@ -1,10 +1,11 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { addServer, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { modelUnchosen, setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
+import { typedNotice } from "./data-notice.js";
 import { h, heading } from "./dom.js";
 import { setupFields, type SetupButton } from "./setup-fields.js";
 import { icon } from "../ui/index.js";
@@ -28,6 +29,7 @@ export interface ProviderSetupDeps {
   embedded?: boolean;
   onScreen?: () => void;
   onView?: (view: SettingsView) => void;
+  onKeyChanged?: (provider: string) => void;
 }
 
 export interface SetupOption {
@@ -277,6 +279,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?", replace: true });
       }
       r = await storeKey(deps.api, vendor, value);
+      if (r.kind !== "not-stored") deps.onKeyChanged?.(vendor);
     } finally {
       idle(mine);
     }
@@ -288,19 +291,19 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   }
 
   async function useVendor(vendor: string): Promise<void> {
-    const server = view !== null ? serverOf(vendor, view) : undefined;
-    if (server === undefined && deps.embedded !== true) return apply(vendor);
+    const list = view !== null ? listOf(vendor, view) : undefined;
+    if (list === undefined && deps.embedded !== true) return apply(vendor);
     const mine = ++run;
     let models: RemoteModel[] | null = null;
-    if (server !== undefined) {
+    if (list !== undefined) {
       go({ kind: "working", text: "Getting the list of models…" });
-      models = await fetchRemoteModels(deps.api, { endpoint: server.name });
+      models = await fetchRemoteModels(deps.api, list);
       if (mine !== run) return;
     }
     if (models !== null && models.length > 0) return go({ kind: "remote", vendor, models, whole: true });
     const short = suggestedModels(view, vendor);
     if (deps.embedded !== true || short.length === 0) return apply(vendor);
-    go({ kind: "remote", vendor, models: short, whole: server === undefined });
+    go({ kind: "remote", vendor, models: short, whole: list === undefined });
   }
 
   const modelOf = (vendor: string): string | undefined => (usedChoice(view) === vendor ? modelInUse(view, vendor) : undefined);
@@ -310,7 +313,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     for (const m of s.models) names.set(m.id, m.name);
     const server = view !== null ? serverOf(vendor, view) : undefined;
     const now = modelOf(vendor);
-    const tools = s.tools ?? (server !== undefined && s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true);
+    const tools = server === undefined ? undefined : (s.tools ?? (s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true));
     const picker = remoteModelPicker({
       fields,
       models: s.models,
@@ -318,7 +321,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       selected: s.selected ?? now,
       inUse: now,
       tools,
-      hint: !s.whole ? "The full list of models didn't load, so here are the suggested ones." : server !== undefined ? `Prices are per 1M tokens, as ${labelOf(vendor)} lists them.` : "You can change it any time in Settings.",
+      hint: !s.whole ? "The full list of models didn't load, so here are the suggested ones." : view !== null && listOf(vendor, view) !== undefined ? `Prices are per 1M tokens, as ${labelOf(vendor)} lists them.` : "You can change it any time in Settings.",
       ...(deps.onRender ? { onResize: deps.onRender } : {}),
     });
     const use = (): void => {
@@ -456,6 +459,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: keyHint(vendor) }),
       fields.key(input),
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
+      view === null ? null : typedNotice(view, vendor, deps.api),
       row([mainButton(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key"), back]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }

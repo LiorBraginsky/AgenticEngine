@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { background } from "../../lifecycle/background.js";
 import { mountAnswersNow, type Fix } from "../answers-now.js";
+import { watchRetention } from "../data-retention.js";
 import { mountDiskLine } from "../disk-line.js";
 import { setting } from "../dom.js";
 import { mountInstalledModels } from "../installed-models.js";
@@ -21,7 +22,10 @@ function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
 }
 
 export const models: SettingsPage = {
-  cards: (view, _draft, ui, cb) => [servicesSection(view, ui, cb)],
+  cards(view, _draft, ui, cb) {
+    cb.retention?.seen(view);
+    return [servicesSection(view, ui, cb)];
+  },
   mount(host, ctx) {
     const { api } = ctx;
     const nowRoot = setting("answers-now", panelRoot("answers-now-root", "The model that answers you now", "an-band"));
@@ -36,7 +40,12 @@ export const models: SettingsPage = {
 
     const reveal = revealer(ctx);
     const load = (): void => background(ctx.controller().load(), "settings");
-    const setup = mountProviderSetup(setupRoot, { api, onDone: () => { load(); refreshMine(); } });
+    const retention = watchRetention(api);
+    const setup = mountProviderSetup(setupRoot, {
+      api,
+      onDone: () => { load(); refreshMine(); },
+      onKeyChanged: (provider) => { retention.keyChanged(provider); load(); },
+    });
     const connect = (choice?: string): void => {
       ctx.open("models");
       setupRoot.hidden = false;
@@ -88,6 +97,8 @@ export const models: SettingsPage = {
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
     return {
+      controls: { retention },
+      onOpen: retention.opened,
       onLoaded: (draft) => setup.sync(draft),
       onSaved(settings) {
         setup.sync(settings);

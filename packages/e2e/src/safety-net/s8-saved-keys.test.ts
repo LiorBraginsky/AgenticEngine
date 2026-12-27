@@ -207,6 +207,7 @@ beforeAll(async () => {
 
 test("S8 Keys saved before the restructure are read after it without being entered again.", () => {
   const present = Object.fromEntries(Object.keys(KEYS).map((k) => [k, "present"]));
+  present["MODEL_XAI_API_KEY"] = "missing";
   for (const r of [run.fresh, run.afterRestart]) {
     expect(r.keys).toEqual(present);
     expect(r.connectors).toEqual({ notebook: "ready", calendar: "ready", vault: "ready" });

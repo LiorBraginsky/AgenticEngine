@@ -2,6 +2,7 @@ import { loadSettings, MAX_WRITES, saveSettings, storeKey, type SettingsApiDeps 
 import { whenNotRecording } from "../hotkeys/recorder.js";
 import { render, updateToast } from "./render.js";
 import { controlOf, hasOpenList } from "../ui/index.js";
+import type { RetentionWatch } from "./data-retention.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
@@ -32,6 +33,7 @@ export interface SettingsControllerDeps {
   timers?: Timers;
   proactive?: ProactiveSettingsApi;
   voice?: VoicePages;
+  retention?: RetentionWatch;
 }
 
 export interface SettingsController {
@@ -121,6 +123,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       background(doStoreKey(name, provider, value), "settings/controller");
     },
     ...(deps.voice ? { voice: deps.voice } : {}),
+    ...(deps.retention ? { retention: deps.retention } : {}),
     ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
@@ -257,6 +260,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     ui.keyNotes[name] = "Saving…";
     paint();
     const r = await storeKey(deps.api, provider, value);
+    if (r.kind !== "not-stored") deps.retention?.keyChanged(provider);
     if (r.kind === "ok") {
       if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
       ui.keyNotes[name] = "Saved to the Keychain.";

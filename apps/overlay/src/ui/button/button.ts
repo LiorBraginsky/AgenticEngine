@@ -22,6 +22,7 @@ interface LinkLook {
   kind: "link";
   size?: "regular" | "small";
   tone?: "accent" | "quiet" | "danger";
+  inText?: boolean;
 }
 
 type ButtonLook = BoxLook | PlainLook | LinkLook;
@@ -40,7 +41,7 @@ function classesOf(look: ButtonLook): string[] {
     case "plain":
       return ["ds-btn-plain", look.tight === true ? "ds-btn-tight" : ""];
     case "link":
-      return ["ds-btn-link", look.size === "small" ? "ds-btn-small" : "", TONES[look.tone ?? "accent"]];
+      return ["ds-btn-link", look.inText === true ? "ds-btn-in-text" : "", look.size === "small" ? "ds-btn-small" : "", TONES[look.tone ?? "accent"]];
     default:
       return [`ds-btn-${look.kind}`, ...boxSize(look)];
   }

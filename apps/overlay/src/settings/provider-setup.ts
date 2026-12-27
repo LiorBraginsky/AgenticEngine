@@ -5,6 +5,7 @@ import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, U
 import { modelUnchosen, setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
+import { typedNotice } from "./data-notice.js";
 import { h, heading } from "./dom.js";
 import { setupFields, type SetupButton } from "./setup-fields.js";
 import { icon } from "../ui/index.js";
@@ -28,6 +29,7 @@ export interface ProviderSetupDeps {
   embedded?: boolean;
   onScreen?: () => void;
   onView?: (view: SettingsView) => void;
+  onKeyChanged?: (provider: string) => void;
 }
 
 export interface SetupOption {
@@ -277,6 +279,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?", replace: true });
       }
       r = await storeKey(deps.api, vendor, value);
+      if (r.kind !== "not-stored") deps.onKeyChanged?.(vendor);
     } finally {
       idle(mine);
     }
@@ -456,6 +459,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: keyHint(vendor) }),
       fields.key(input),
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
+      view === null ? null : typedNotice(view, vendor, deps.api),
       row([mainButton(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key"), back]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }

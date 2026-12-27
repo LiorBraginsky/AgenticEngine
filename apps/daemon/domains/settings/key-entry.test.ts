@@ -97,7 +97,7 @@ test("a key for Grok lands in the Keychain under its own account, and its row sa
   const view = (await res.json()) as SettingsView;
   expect(view.status.keys).toContainEqual(expect.objectContaining({ name: account, provider: "model:xai", label: "Grok" }));
   expect(view.catalog.providers.filter((p) => p.dataCondition !== undefined)).toEqual([
-    expect.objectContaining({ vendor: "xai", name: "Grok", keyProvider: "model:xai", connection: "api-key", dataCondition: { changeAt: "https://console.x.ai/team/default/settings/team" } }),
+    expect.objectContaining({ vendor: "xai", name: "Grok", keyProvider: "model:xai", connection: "api-key", dataCondition: { company: "xAI", setting: "Zero Data Retention", keptDays: 30, changeIn: "xAI Console", changeAt: "https://console.x.ai/team/default/settings/team" } }),
   ]);
 });
 

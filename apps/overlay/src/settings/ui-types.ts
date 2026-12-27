@@ -1,4 +1,5 @@
 import type { ProactiveStatus } from "../proactive/api.js";
+import type { RetentionWatch } from "./data-retention.js";
 import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
@@ -26,6 +27,7 @@ export interface Callbacks {
   storeKey(name: string, provider: string, value: string): void;
   proactive?: ProactiveSettingsCallbacks;
   voice?: VoicePages;
+  retention?: RetentionWatch;
 }
 
 export interface ProactiveSettingsApi {

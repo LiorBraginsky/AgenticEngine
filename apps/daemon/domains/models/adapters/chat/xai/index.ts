@@ -14,7 +14,7 @@ export const xaiChat: ChatConnection = {
       suggestedModels: ["grok-4.7", "grok-4.3"],
       modelNames: { "grok-4.7": "Grok 4.7", "grok-4.3": "Grok 4.3" },
       // https://docs.grok.com/developers/faq/security
-      dataCondition: { changeAt: "https://console.x.ai/team/default/settings/team" },
+      dataCondition: { company: "xAI", setting: "Zero Data Retention", keptDays: 30, changeIn: "xAI Console", changeAt: "https://console.x.ai/team/default/settings/team" },
     },
   ],
   create: ({ ref }, transport) => createXaiModelClient({ ...transport, model: ref.model }),

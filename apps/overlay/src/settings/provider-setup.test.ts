@@ -814,6 +814,51 @@ test("a connection with a list of its own: when the list can't be had, the first
   expect(e.current().settings.models.brain).toBe("xai:grok-4.7");
 });
 
+const withDataCondition = (): SettingsView => {
+  const v = withOwnList();
+  v.catalog.providers.unshift({ vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key", keyProvider: "google", suggestedModels: ["g"] });
+  v.catalog.providers.at(-1)!.dataCondition = { company: "xAI", setting: "Zero Data Retention", keptDays: 30, changeIn: "xAI Console", changeAt: "https://console.example/team" };
+  return v;
+};
+
+test.each([["Settings", false], ["first run", true]])("where a key is typed in %s, a service with a data condition says so under the field, and no other does", async (_where, embedded) => {
+  const e = fakeEngine({ view: withDataCondition() });
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded });
+  setup.refresh();
+  await flush();
+  const notice = (): HTMLElement | null => host.querySelector('[data-note="data"]');
+  setup.open("google");
+  expect([host.dataset["screen"], notice() === null]).toEqual(["key", true]);
+  setup.open("model:xai");
+  expect(notice()?.textContent).toBe("xAI asks you not to send personal data unless Zero Data Retention is on. Engine checks this once the key is saved. About this setting");
+  expect(host.querySelector('input[name="setup-key"]')!.compareDocumentPosition(notice()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  notice()!.querySelector("button")!.click();
+  await flush();
+  expect(e.reqs.at(-1)).toMatchObject({ path: "/connectors/open-link", body: { url: "https://console.example/team" } });
+});
+
+test("a new key is told at once, before a model is picked; a refused one is not", async () => {
+  const changed: string[] = [];
+  const save = async (api: SettingsApiDeps): Promise<void> => {
+    host = document.createElement("section");
+    document.body.appendChild(host);
+    setup = mountProviderSetup(host, { api, onKeyChanged: (provider) => changed.push(provider) });
+    await flush();
+    setup.open("model:xai");
+    host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+    await click('[data-action="save-key"]');
+    await flush();
+  };
+  await save(fakeEngine({ view: withDataCondition(), key: () => json(422, { detail: "no" }) }).api);
+  expect([host.querySelector('.error')?.textContent, changed]).toEqual(["no", []]);
+  setup!.destroy();
+  host.remove();
+  await save(remoteEngine(remoteList, withDataCondition()).api);
+  expect([host.dataset["screen"], changed]).toEqual(["remote", ["model:xai"]]);
+});
+
 test("a provider whose key was never given is not in use, though the settings start out naming it", async () => {
   const v = sampleView();
   v.settings.models = { brain: null, fast: null, memory: null };

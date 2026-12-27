@@ -51,10 +51,18 @@ export function dataNotice(condition: DataCondition, api: SettingsApiDeps): Data
   };
 }
 
-export function typedNotice(view: SettingsView, keyProvider: string, api: SettingsApiDeps): HTMLElement | null {
-  const condition = dataConditionOf(view, keyProvider);
+function lineFor(view: SettingsView | null, keyProvider: string, api: SettingsApiDeps, retention: DataRetention | undefined, typing: boolean): HTMLElement | null {
+  const condition = view === null ? undefined : dataConditionOf(view, keyProvider);
   if (condition === undefined) return null;
   const notice = dataNotice(condition, api);
-  notice.show(undefined, true);
+  notice.show(retention, typing);
   return notice.line;
+}
+
+export function typedNotice(view: SettingsView | null, keyProvider: string, api: SettingsApiDeps): HTMLElement | null {
+  return lineFor(view, keyProvider, api, undefined, true);
+}
+
+export function savedNotice(view: SettingsView | null, keyProvider: string, retention: DataRetention | undefined, api: SettingsApiDeps): HTMLElement | null {
+  return lineFor(view, keyProvider, api, retention, false);
 }

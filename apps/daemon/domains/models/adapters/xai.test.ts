@@ -176,7 +176,8 @@ describe("web search", () => {
     ["too many requests", 429, "Too many requests", "rate_limit"],
     ["a query that is too long", 400, "This model's maximum prompt length is 131072 but the request contains 136973 tokens.", "too_long"],
     ["its own fault", 500, "Oops", "unavailable"],
-    ["a model that has no search", 400, "This model does not take this tool", "no_search"],
+    ["a request it does not take", 400, "This model does not take this tool", "bad_request"],
+    ["a query it will not answer", 403, "Content violates usage guidelines.", "bad_request"],
   ] as const)("refused because of %s says so", async (_name, status, error, reason) => {
     let asked = 0;
     const refuse = (async () => {

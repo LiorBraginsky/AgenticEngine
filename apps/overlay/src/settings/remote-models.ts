@@ -25,6 +25,11 @@ function entry(m: unknown): RemoteModel | undefined {
   };
 }
 
+export interface ServiceModels {
+  models: RemoteModel[];
+  retention: DataRetention | undefined;
+}
+
 type ListSource = { endpoint: string } | { provider: string };
 
 async function askForList(api: SettingsApiDeps, from: ListSource): Promise<{ models: unknown[]; retention?: unknown } | null> {
@@ -35,12 +40,17 @@ async function askForList(api: SettingsApiDeps, from: ListSource): Promise<{ mod
   return { models: body.models, retention: body.retention };
 }
 
+export async function fetchServiceModels(api: SettingsApiDeps, from: ListSource): Promise<ServiceModels | null> {
+  const list = await askForList(api, from);
+  return list && { models: list.models.flatMap((m) => entry(m) ?? []), retention: DataRetention.safeParse(list.retention).data };
+}
+
 export async function fetchRemoteModels(api: SettingsApiDeps, from: ListSource): Promise<RemoteModel[] | null> {
-  return (await askForList(api, from))?.models.flatMap((m) => entry(m) ?? []) ?? null;
+  return (await fetchServiceModels(api, from))?.models ?? null;
 }
 
 export async function fetchRetention(api: SettingsApiDeps, provider: string): Promise<DataRetention | undefined> {
-  return DataRetention.safeParse((await askForList(api, { provider }))?.retention).data;
+  return (await fetchServiceModels(api, { provider }))?.retention;
 }
 
 export interface RemotePickerOptions {

@@ -187,6 +187,20 @@ test("an answer that comes while a key is typed leaves the field alone", async (
   expect([row("Google").querySelector("input") === field, field.value, document.activeElement === field, left]).toEqual([true, "half", true, 0]);
 });
 
+test("a redraw leaves the keyboard on the link", async () => {
+  const { asks, controller } = await settings(viewWith("present"));
+  await asks[0]!.answer(list({ retention: "kept" }));
+  line().querySelector("button")!.focus();
+  await controller.load();
+  expect(document.activeElement).toBe(line().querySelector("button"));
+});
+
+test("the badge is a word of its own beside the name", async () => {
+  const { asks } = await settings(viewWith("present"));
+  await asks[0]!.answer(list({ retention: "kept" }));
+  expect(row().querySelector(".field-label")!.textContent).toBe("Acme AI Kept 30 days");
+});
+
 test("the link is opened by the engine, in the browser", async () => {
   const { asks, opened } = await settings(viewWith("present"));
   await asks[0]!.answer(list({ retention: "kept" }));

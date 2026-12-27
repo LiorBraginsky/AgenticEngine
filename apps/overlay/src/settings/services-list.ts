@@ -95,7 +95,7 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
     return h("div", { className: "field sv-row", attrs: s.key === undefined ? { "data-service": s.name } : { "data-service": s.name, "data-key": s.key.name } }, [
       h("span", { className: "ml-logo" }, [serviceMark(s, 20)]),
       h("span", { className: "field-text" }, [
-        h("span", { className: "field-label", text: s.name }, [notice?.badge ?? null]),
+        h("span", { className: "field-label", text: notice === undefined ? s.name : `${s.name} ` }, [notice?.badge ?? null]),
         h("span", { className: `hint key-state ${s.key?.state ?? "present"}`, text: s.note }),
       ]),
       control,

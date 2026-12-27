@@ -34,7 +34,7 @@ export interface DataNotice {
 export function dataNotice(condition: DataCondition, api: SettingsApiDeps): DataNotice {
   const mark = badge("", { className: "sv-kept" });
   const words = h("span");
-  const link = button("", { kind: "link", inText: true, onClick: () => background(openLink(api, condition.changeAt), "settings/data-notice") });
+  const link = button("", { kind: "link", inText: true, attrs: { name: `data-setting ${condition.company}` }, onClick: () => background(openLink(api, condition.changeAt), "settings/data-notice") });
   const line = h("p", { className: "hint", attrs: { "data-note": "data" } }, [words]);
   return {
     badge: mark,

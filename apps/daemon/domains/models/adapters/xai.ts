@@ -136,7 +136,7 @@ async function offersLow(model: string, key: string, fetchFn: typeof globalThis.
     }
     const body: unknown = JSON.parse((await readCapped(res, EFFORT_MAX_BYTES)) ?? "null");
     const listed = readItems((body as { data?: unknown } | null)?.data, Efforts);
-    return listed?.some((m) => (m.id === model || m.aliases.includes(model)) && m.capabilities.reasoning_effort.includes("low"));
+    return listed?.find((m) => m.id === model || m.aliases.includes(model))?.capabilities.reasoning_effort.includes("low");
   } catch {
     return undefined;
   }

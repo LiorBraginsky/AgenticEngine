@@ -102,6 +102,16 @@ describe("a model we did not pick", () => {
   });
 });
 
+test("a turn that was stopped while the list was asked does not count as an answer", async () => {
+  const model = "grok-stopped";
+  const stop = new AbortController();
+  const one = client([{ text: "a" }], { model }, () => { stop.abort(); throw new DOMException("stopped", "AbortError"); });
+  await complete(one.c, REQ, stop.signal);
+  const two = client([{ text: "b" }], { model }, () => Response.json({ data: [{ id: model, capabilities: { reasoning_effort: ["low"] } }] }));
+  await complete(two.c, REQ);
+  expect(two.requests[0]!.body["reasoning"]).toMatchObject({ effort: "low" });
+});
+
 test("the answer arrives piece by piece", async () => {
   const { c } = client([{ text: "one two three" }]);
   const events: ModelEvent[] = [];

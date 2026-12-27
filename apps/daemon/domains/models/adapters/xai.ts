@@ -1,4 +1,4 @@
-import { createXai } from "@ai-sdk/xai";
+import { createXai, xai } from "@ai-sdk/xai";
 import { readCapped } from "@agentic/kernel";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
+import type { VendorSearch } from "./web-search.js";
 
 export interface XaiClientOptions {
   model: string;
@@ -23,7 +24,7 @@ export interface XaiClientOptions {
 export const XAI_BASE_URL = "https://api.grok.com/v1";
 export const XAI_SECRET = modelSecretName("xai");
 
-const CACHE_KEY = crypto.randomUUID();
+const REQUEST_OPTIONS = { store: false, promptCacheKey: crypto.randomUUID() };
 
 const LIMITS: LimitRules = {
   tooLong: { codes: ["context_length_exceeded"] },
@@ -66,6 +67,18 @@ function chargedByXai(rawUsage: unknown): number | null {
   const usage = Charged.safeParse(rawUsage);
   return usage.success ? usage.data.cost_in_usd_ticks / TICKS_PER_USD : null;
 }
+
+const SearchUsage = z.object({ server_side_tool_usage_details: z.object({ web_search_calls: z.number().int().nonnegative() }) });
+
+// https://docs.grok.com/developers/tools/web-search and https://docs.grok.com/developers/tools/citations
+const SEARCH: VendorSearch = {
+  tools: { web_search: xai.tools.webSearch() },
+  providerOptions: { xai: { ...REQUEST_OPTIONS, include: ["no_inline_citations"], maxTurns: 5 } },
+  report({ usage }) {
+    const counted = SearchUsage.safeParse(usage);
+    return { searches: counted.success ? counted.data.server_side_tool_usage_details.web_search_calls : null, usd: null };
+  },
+};
 
 const price = z.number().positive();
 const Priced = z.object({
@@ -165,9 +178,10 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
     ref: { provider: "xai", model: opts.model },
     capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
-    providerOptions: { xai: { store: false, promptCacheKey: CACHE_KEY } },
+    providerOptions: { xai: REQUEST_OPTIONS },
     classifyError: classifyXaiError,
     chargedUsd: chargedByXai,
+    search: SEARCH,
     onKeyRefused: () => forgetResolved(XAI_SECRET, opts.resolverOpts),
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),

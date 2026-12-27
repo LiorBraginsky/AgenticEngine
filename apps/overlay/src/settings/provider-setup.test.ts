@@ -858,6 +858,12 @@ test.each([
   expect([host.dataset["screen"], host.querySelector('[data-note="data"]')?.textContent]).toEqual(["remote", line]);
 });
 
+test("in Settings the model screen leaves the state to the list of services, which follows a changed key", async () => {
+  const e = remoteEngine({ reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }], retention: "not_kept" }, withDataCondition());
+  await keyFor(e, "model:xai");
+  expect([host.dataset["screen"], host.querySelector('[data-note="data"]')]).toEqual(["remote", null]);
+});
+
 test("a new key is told at once, before a model is picked; a refused one is not", async () => {
   const changed: string[] = [];
   const save = async (api: SettingsApiDeps): Promise<void> => {

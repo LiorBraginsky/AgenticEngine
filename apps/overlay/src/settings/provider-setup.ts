@@ -330,7 +330,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     };
     return present([
       ...picker.nodes,
-      savedNotice(view, vendor, s.retention, deps.api),
+      deps.embedded === true ? savedNotice(view, vendor, s.retention, deps.api) : null,
       failure(s.error),
       row([mainButton("Use this model", use, "use-remote"), backButton()]),
       deps.embedded === true ? button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "link", { "data-action": "replace-key" }) : null,

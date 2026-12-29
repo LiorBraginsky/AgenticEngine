@@ -8,8 +8,8 @@ import {
   type VoiceState,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
-import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, SentenceStream, speakableSentences } from "./text.js";
-import { ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
+import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, openingLang, SentenceStream, speakableSentences } from "./text.js";
+import { addPieces, ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
@@ -203,8 +203,7 @@ export class VoiceSession {
     }
     if (!opts.exclusive && current && current.turnId.startsWith(BRIDGE_SPEECH_PREFIX) && !current.cancelled && current.langFromText === undefined) {
       if (current.queue.length >= MAX_QUEUED_ANNOUNCE_SENTENCES) return { spoken: false, reason: "Engine is still speaking; too much queued" };
-      current.queue.push(...sentences);
-      current.said.push(...sentences);
+      addPieces(current, sentences);
       current.wake?.();
       return { spoken: true };
     }
@@ -402,8 +401,10 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.language.known, ...this.added])), unsubscribe: () => undefined, dead: false };
-    this.link = link;
+    const known = () => [...this.language.known, ...this.added];
+    const unclear = (opening: string, next: string) => this.replyLang === "auto" && awaitsLang(opening, next, known());
+    const early = (opening: string) => this.replyLang !== "auto" || (!unclear(opening, "") && identifyLang(opening, known()) === this.language.current);
+    const link: ReplyLink = this.link = { turnId, clientSessionId, splitter: new SentenceStream(unclear, early), unsubscribe: () => undefined, dead: false };
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
 
@@ -426,7 +427,7 @@ export class VoiceSession {
       this.unlink();
       return;
     }
-    this.enqueue(job, sentences);
+    this.enqueue(job, sentences, link.splitter.tail);
   }
 
   private unlink(): void {
@@ -448,7 +449,8 @@ export class VoiceSession {
         return;
       }
     }
-    this.enqueue(job, notYetSaid(job.said, speakableSentences(text)));
+    const { unsaid, tail } = notYetSpoken(job.said, text);
+    this.enqueue(job, unsaid, tail);
     job.ended = true;
     job.wake?.();
   }
@@ -469,10 +471,9 @@ export class VoiceSession {
     return job;
   }
 
-  private enqueue(job: SpeechJob, sentences: string[]): void {
+  private enqueue(job: SpeechJob, sentences: string[], tail?: string): void {
     if (job.cancelled || job.ended || sentences.length === 0) return;
-    job.queue.push(...sentences);
-    job.said.push(...sentences);
+    addPieces(job, sentences, tail);
     job.wake?.();
   }
 
@@ -561,7 +562,7 @@ export class VoiceSession {
     if (fixed) return fixed;
     const reply = (job.langs ??= this.language.reply(job.turnId, this.added));
     const [user, known] = [reply.lead, [...this.language.known, ...this.added]];
-    const lang = (previous ? undefined : openingLang(sentence, [...job.queue, this.link?.turnId === job.turnId ? this.link.splitter.ahead : ""], known)) ?? identifyLang(sentence, [hasLetters(sentence) ? user : previous, user, previous, ...known]);
+    const lang = (job.tails.has(sentence) ? previous : undefined) ?? (previous ? undefined : openingLang(sentence, [...job.queue, this.link?.turnId === job.turnId ? this.link.splitter.ahead : ""], known)) ?? identifyLang(sentence, [hasLetters(sentence) ? user : previous, user, previous, ...known]);
     reply.add(sentence, lang);
     return lang;
   }

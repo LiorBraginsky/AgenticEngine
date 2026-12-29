@@ -8,10 +8,17 @@ const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
 
 const PRESSED = "The user PRESSED a button in the app to ask the latest message; they did not write it. Answer in the language they use in this conversation.";
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false): string {
+const SAY_SOMETHING_FIRST =
+  "When you call a tool to answer them, they hear only silence until it is done. So the reply with the first call has two parts: " +
+  "first one spoken sentence of two to five words, in the language of your reply, that you are on it, then the call itself; never the sentence without the call. " +
+  "Say only that you begin, never a result. With every later call write nothing. " +
+  "This holds for a search of your memory too. Remembering, forgetting and ending the conversation are the exception: call those with no words before.";
+
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
   if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);
   else if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
+  if (input === "voice" && tools && !ref.local) lines.push(SAY_SOMETHING_FIRST);
   return `# Right now\n${lines.join("\n")}`;
 }
 

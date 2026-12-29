@@ -141,7 +141,7 @@ describe("SentenceStream (speak while the reply streams)", () => {
     for (const raw of ["Open [the docs of the project, all", "Then run `bun run check now, then", "Press the <Enter key of the keyboard, then"]) {
       expect(new SentenceStream().push(raw)).toEqual([]);
     }
-    expect(new SentenceStream(() => true).push("Tomorrow in Lviv it will be sunny, about")).toEqual([]);
+    expect(new SentenceStream(undefined, () => false).push("Tomorrow in Lviv it will be sunny, about")).toEqual([]);
   });
 
   test("the final text adds only what the started sentence still lacks", () => {
@@ -149,11 +149,36 @@ describe("SentenceStream (speak while the reply streams)", () => {
     expect(notYetSaid([opening], [`${opening} about twenty degrees.`, "Bye."])).toEqual(["about twenty degrees.", "Bye."]);
   });
 
+  test("what was said is not said again when the final text differs in marks, or when the sentence was cut into pieces for its length", () => {
+    const said = ["Tomorrow in Lviv it will be sunny,", "about twenty degrees."];
+    for (const final of ["Tomorrow in Lviv, it will be sunny, about twenty degrees.", "Tomorrow in Lviv it will be sunny — about twenty degrees.", "tomorrow in “Lviv” it will be sunny, about twenty degrees."]) {
+      expect(notYetSaid(said, [final])).toEqual([]);
+      expect(notYetSaid(said.slice(0, 1), [final])).toEqual(["about twenty degrees."]);
+    }
+    const list = `Here is the full list of what you asked me about: ${Array.from({ length: 60 }, (_, i) => `thing number ${i}`).join(", ")}. Done.`;
+    const s = new SentenceStream();
+    const spoken = [...s.push(list), ...s.endRound()];
+    expect(spoken.length).toBeGreaterThan(3);
+    expect(notYetSaid(spoken, speakableSentences(list))).toEqual([]);
+    expect(notYetSaid(spoken.slice(0, 2), speakableSentences(list)).join(" ")).toBe(spoken.slice(2).join(" "));
+  });
+
+  test("a short word said in another round does not eat the beginning of a longer one", () => {
+    expect(notYetSaid(["Tomorrow in Lviv it will be sunny,", "No."], ["Tomorrow in Lviv it will be sunny, nobody doubts it."])).toEqual(["nobody doubts it."]);
+  });
+
+  test("a time or a number is not cut at a full-width mark", () => {
+    const s = new SentenceStream();
+    expect(s.push("明天下午的项目会议将在上海办公室三楼的大会议室里举行时间是10：")).toEqual([]);
+    expect(s.push("30，请")).toEqual(["明天下午的项目会议将在上海办公室三楼的大会议室里举行时间是10：30，"]);
+  });
+
   test("a dropped round does not cut the next one", () => {
     const s = new SentenceStream();
-    s.push("I will remember that you like tea, and");
+    expect(s.push("I will remember that you like tea, and")).toEqual(["I will remember that you like tea,"]);
     s.dropRound();
-    expect([...s.push("Noted."), ...s.endRound()]).toEqual(["Noted."]);
+    expect(s.push("Tomorrow in Lviv it will be sunny, about")).toEqual(["Tomorrow in Lviv it will be sunny,"]);
+    expect(s.endRound()).toEqual(["about"]);
   });
 
   test("only a round of memory writes alone is a memory-write round", () => {

@@ -786,24 +786,67 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
+  async function openedInUkrainian(tap: ReplyTap) {
+    const t = await openedInRussian(tap, ["en", "uk"], { text: "Привіт, що в мене сьогодні за плани?", lang: "uk" });
+    const say = async (...texts: string[]) => {
+      for (const text of texts) {
+        tap.publish("o1", { type: "delta", text });
+        await tick();
+      }
+    };
+    const finish = async (text: string) => {
+      tap.publish("o1", { type: "round_end", toolUse: false });
+      tap.publish("o1", { type: "done" });
+      t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text }));
+      for (let i = 0; i < 4; i++) {
+        t.worker.finishTts();
+        await tick();
+      }
+      expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+    };
+    return { ...t, say, finish };
+  }
+
   test("a long first sentence is heard from its first part while the rest is written; both parts have one voice and nothing is said twice", async () => {
-    const tap = new ReplyTap();
-    const t = await openedInRussian(tap);
-    const opening = "Завтра у Львові буде сонячно й тепло,";
-    tap.publish("o1", { type: "delta", text: `${opening} ` });
-    await tick();
+    const t = await openedInUkrainian(new ReplyTap());
+    const [opening, rest] = ["Завтра у Львові буде сонячно й тепло,", "open air concert, Visual Studio Code meetup."];
+    await t.say(`${opening} `);
     expect(t.worker.ttsTexts).toEqual([opening]);
-    tap.publish("o1", { type: "delta", text: "open air concert, Visual Studio Code meetup." });
-    tap.publish("o1", { type: "round_end", toolUse: false });
-    tap.publish("o1", { type: "done" });
-    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: `${opening} open air concert, Visual Studio Code meetup.` }));
-    t.worker.finishTts();
-    await tick();
-    t.worker.finishTts();
-    await tick();
-    expect(t.worker.ttsTexts).toEqual([opening, "open air concert, Visual Studio Code meetup."]);
+    await t.say(rest);
+    await t.finish(`${opening} ${rest}`);
+    expect(t.worker.ttsTexts).toEqual([opening, rest]);
     expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
-    expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+  });
+
+  test("the rest of a started sentence that only the final text brings keeps its voice", async () => {
+    const t = await openedInUkrainian(new ReplyTap());
+    await t.say("Завтра у Львові буде сонячно й тепло, o");
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Завтра у Львові буде сонячно й тепло, open air concert." }));
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Завтра у Львові буде сонячно й тепло,", "open air concert."]);
+    expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+  });
+
+  test("a sentence that opens with foreign names waits, and is read in the language of the conversation", async () => {
+    const t = await openedInUkrainian(new ReplyTap());
+    const text = "Visual Studio Code, Docker Desktop, GitHub Copilot — це програми, які ти відкривав сьогодні.";
+    await t.say(...text.split(/(?<= )/));
+    expect(t.worker.ttsTexts).toEqual([]);
+    await t.finish(text);
+    expect(t.worker.ttsTexts).toEqual([text]);
+    expect(t.worker.ttsLangs).toEqual(["uk"]);
+  });
+
+  test("a sentence started in a dropped round does not lend its voice to the next one", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInUkrainian(tap);
+    await t.say("Добре, я запамʼятаю, що ти любиш зелений чай, і ");
+    expect(t.worker.ttsTexts).toHaveLength(1);
+    tap.publish("o1", { type: "round_end", toolUse: true, tools: ["memory_remember"] });
+    await t.say("The meeting is moved to Friday at noon.");
+    await t.finish("The meeting is moved to Friday at noon.");
+    expect(t.worker.ttsLangs).toEqual(["uk", "en"]);
   });
 
   test("a speed chosen in the middle of a reply is heard from its next sentence, without another load", async () => {
@@ -821,11 +864,11 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     t.worker.finishTts();
   });
 
-  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {
+  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"], heard: { text: string; lang: SpokenLang } = { text: "Джень добрый.", lang: "ru" }) {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added }, tap);
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
     await t.flush();
-    t.worker.heard = { text: "Джень добрый.", lang: "ru" };
+    t.worker.heard = heard;
     t.mic(9000, 16);
     t.mic(0, 10);
     await t.flush();

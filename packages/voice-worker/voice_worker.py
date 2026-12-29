@@ -1223,7 +1223,7 @@ class RealModels:
         own = model is not None and model != self.stt_id
         engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
-        text, lang = engine.call(self._hear, engine.model, to_float(raw), prior, lang, awaited)
+        text, lang = engine.call(self._hear, engine.model, to_float(raw), prior, lang if lang in self.added else "", awaited)
         if not text:
             return "", prior if prior in LANGS else "en"
         return text, lang if lang in LANGS else ""

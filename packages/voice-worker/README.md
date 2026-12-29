@@ -34,7 +34,7 @@ Wait for `{"ev":"ready","fake":false}`, then type a line and press Enter:
 
 ```
 {"op":"ping","id":"1"}
-{"op":"load","id":"2","stt":"parakeet-tdt-0.6b-v3-uk","tts":{"uk":"holos-uk","en":"kokoro-en","ru":"qwen3-tts-ru"}}
+{"op":"load","id":"2","stt":"parakeet-tdt-0.6b-v3-uk","tts":{"uk":"holos-uk","en":"kokoro-en","ru":"qwen3-tts-ru"},"added":["uk","en","ru"]}
 ```
 
 Close stdin (Ctrl-D) to exit.
@@ -45,7 +45,7 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 
 | Request | Reply |
 | --- | --- |
-| `load {stt, tts:{uk,en,ru}, speakers?:{model:voice}, prints?}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. `prints` is true when the voice print model is on disk; a failure to load it is logged and changes nothing else. |
+| `load {stt, tts:{uk,en,ru}, added?:[lang], speakers?:{model:voice}, prints?}` | `loading`/`loaded` events per model, then `{id, ok}`. Silero and Smart Turn always load. Whisper hears only the `added` languages; without them, only English. A TTS voice that fails falls back to `say` with a `warning` event. `speakers` picks a ready voice of a model that has them (`kokoro-en`, `qwen3-tts-ru`, `pokka`); it never reloads the model. `prints` is true when the voice print model is on disk; a failure to load it is logged and changes nothing else. |
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |

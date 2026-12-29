@@ -1474,6 +1474,28 @@ class TtsFallbackRetryTest(unittest.TestCase):
             vw.STT_MODELS.clear()
             vw.STT_MODELS.update(saved)
 
+    def test_a_load_tells_the_ear_its_languages_and_a_caption_cannot_name_another(self) -> None:
+        vw = self.vw
+        asked: list[tuple[tuple[str, ...], str]] = []
+
+        class Ear:
+            added: tuple[str, ...] = ()
+
+            def transcribe(self, audio: Any, prior: str, lang: str = "") -> tuple[str, str]:
+                asked.append((self.added, lang))
+                return "words", "uk"
+
+        m = vw.RealModels()
+        m.vad_model, m.turn_model, m.stt_id, m.stt_model = object(), object(), "s", vw.Locked(Ear())
+        with mock.patch.object(vw, "to_float", lambda raw: raw):
+            asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}, added=("en", "uk")), object()))
+            m.stt(b"", "uk")
+            m.stt(b"", "pl", lang="uk")
+            m.stt(b"", "pl", lang="pl")
+            asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}, added=("en", "uk", "pl")), object()))
+            m.stt(b"", "pl", lang="pl")
+        self.assertEqual(asked, [(("en", "uk"), ""), (("en", "uk"), "uk"), (("en", "uk"), ""), (("en", "uk", "pl"), "pl")])
+
     def test_failed_voice_is_retried_next_load(self) -> None:
         vw = self.vw
         tries: list[str] = []

@@ -786,8 +786,8 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
-  async function openedInUkrainian(tap: ReplyTap) {
-    const t = await openedInRussian(tap, ["en", "uk"], { text: "Привіт, що в мене сьогодні за плани?", lang: "uk" });
+  async function openedInUkrainian(tap: ReplyTap, added: SpokenLang[] = ["en", "uk"]) {
+    const t = await openedInRussian(tap, added, { text: "Привіт, що в мене сьогодні за плани?", lang: "uk" });
     const say = async (...texts: string[]) => {
       for (const text of texts) {
         tap.publish("o1", { type: "delta", text });
@@ -836,6 +836,14 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     await t.finish(text);
     expect(t.worker.ttsTexts).toEqual([text]);
     expect(t.worker.ttsLangs).toEqual(["uk"]);
+  });
+
+  test("a sentence whose first part fits two languages waits, and is read in the one it is written in", async () => {
+    const t = await openedInUkrainian(new ReplyTap(), ["en", "uk", "ru"]);
+    const text = "Хорошо, завтра утром в городе тепло, но вечером мы ждём дождь.";
+    await t.say(...text.split(/(?<= )/));
+    await t.finish(text);
+    expect(new Set(t.worker.ttsLangs)).toEqual(new Set(["ru"]));
   });
 
   test("a sentence started in a dropped round does not lend its voice to the next one", async () => {

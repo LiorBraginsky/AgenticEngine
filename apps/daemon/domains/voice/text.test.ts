@@ -165,6 +165,8 @@ describe("SentenceStream (speak while the reply streams)", () => {
 
   test("a short word said in another round does not eat the beginning of a longer one", () => {
     expect(notYetSaid(["Tomorrow in Lviv it will be sunny,", "No."], ["Tomorrow in Lviv it will be sunny, nobody doubts it."])).toEqual(["nobody doubts it."]);
+    const other = "I looked at the whole week for the carpenter.";
+    expect(notYetSaid(["I looked at the whole week for the car,"], [other])).toEqual([other]);
   });
 
   test("a time or a number is not cut at a full-width mark", () => {

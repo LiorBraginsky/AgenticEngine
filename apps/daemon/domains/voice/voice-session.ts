@@ -8,7 +8,7 @@ import {
   type VoiceState,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
-import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSaid, openingLang, SentenceStream, speakableSentences } from "./text.js";
+import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, openingLang, SentenceStream, speakableSentences } from "./text.js";
 import { addPieces, ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
 import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
@@ -401,8 +401,10 @@ export class VoiceSession {
     const replies = this.deps.replies;
     if (!replies || this.phase !== "active" || this.taker?.window.fate(turnId) === "retracted") return;
     this.unlink();
-    const link: ReplyLink = { turnId, clientSessionId, splitter: new SentenceStream((opening, next) => this.replyLang === "auto" && awaitsLang(opening, next, [...this.language.known, ...this.added]), (opening) => this.replyLang !== "auto" || identifyLang(opening, [...this.language.known, ...this.added]) === this.language.current), unsubscribe: () => undefined, dead: false };
-    this.link = link;
+    const known = () => [...this.language.known, ...this.added];
+    const unclear = (opening: string, next: string) => this.replyLang === "auto" && awaitsLang(opening, next, known());
+    const early = (opening: string) => this.replyLang !== "auto" || (!unclear(opening, "") && identifyLang(opening, known()) === this.language.current);
+    const link: ReplyLink = this.link = { turnId, clientSessionId, splitter: new SentenceStream(unclear, early), unsubscribe: () => undefined, dead: false };
     link.unsubscribe = replies.subscribe(clientSessionId, (ev) => this.onReplyText(link, ev));
   }
 
@@ -447,9 +449,8 @@ export class VoiceSession {
         return;
       }
     }
-    const all = speakableSentences(text);
-    const unsaid = notYetSaid(job.said, all);
-    this.enqueue(job, unsaid, unsaid.find((s) => !all.includes(s)));
+    const { unsaid, tail } = notYetSpoken(job.said, text);
+    this.enqueue(job, unsaid, tail);
     job.ended = true;
     job.wake?.();
   }

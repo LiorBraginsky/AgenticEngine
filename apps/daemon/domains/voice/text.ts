@@ -207,6 +207,14 @@ export function notYetSaid(said: readonly string[], sentences: readonly string[]
   return out;
 }
 
+export function notYetSpoken(said: readonly string[], reply: string): { unsaid: string[]; tail: string | undefined } {
+  const all = speakableSentences(reply);
+  const unsaid = notYetSaid(said, all);
+  return { unsaid, tail: unsaid.find((s) => !all.includes(s)) };
+}
+
+const WRITTEN_WITHOUT_SPACES = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u;
+
 function afterSpoken(sentences: readonly string[], key: string | undefined): string[] | undefined {
   if (!key || !spokenKey(sentences.join(" ")).startsWith(key)) return undefined;
   let missing = key.length;
@@ -219,7 +227,7 @@ function afterSpoken(sentences: readonly string[], key: string | undefined): str
     }
     if (missing > 0) continue;
     const rest = sentence.slice(at);
-    if (key.length < MIN_OPENING_CHARS && /^[\p{L}\p{N}]/u.test(rest)) return undefined;
+    if (/^[\p{L}\p{N}]/u.test(rest) && (key.length < MIN_OPENING_CHARS || !WRITTEN_WITHOUT_SPACES.test(rest))) return undefined;
     const unsaid = rest.replace(/^[\p{M}\p{Pe}\p{Pf}\p{Po}]*\s*(?:[—–]\s+)?/u, "");
     return [...(spokenKey(unsaid) === "" ? [] : [unsaid]), ...sentences.slice(i + 1)];
   }

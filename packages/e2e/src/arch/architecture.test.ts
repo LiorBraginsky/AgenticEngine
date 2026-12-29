@@ -22,7 +22,6 @@ import { collectDesign, designParts, isDesignScanned, r18Design } from "./design
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
-  COVERAGE_SLACK,
   baselineKeys,
   compare,
   problems,
@@ -35,6 +34,7 @@ import {
   r6Caps,
   r6Documents,
   r7Coverage,
+  r7Warnings,
   r8ComputedImport,
   r9TestImport,
   r10Layout,
@@ -188,12 +188,13 @@ describe("architecture", () => {
     if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
   });
 
-  test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
+  test("R7 coverage counts stay at or above the baseline", () => {
     const c = graph.coverage;
     const b = baseline.R7;
     console.log(
       `R7 coverage counter: root tsconfig ${c.rootTsconfig} (baseline ${b.rootTsconfig}), overlay tsconfig ${c.overlayTsconfig} (baseline ${b.overlayTsconfig}), tests ${c.tests} (baseline ${b.tests})`,
     );
+    for (const warning of r7Warnings(c, b)) console.warn(warning);
     const found = r7Coverage(c, b).map((v) => v.message);
     if (found.length > 0) throw new Error(found.join("\n"));
   });

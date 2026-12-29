@@ -187,11 +187,35 @@ export function notYetSaid(said: readonly string[], sentences: readonly string[]
   const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const left = new Map<string, number>();
   for (const k of said.map(key)) left.set(k, (left.get(k) ?? 0) + 1);
-  return sentences.filter((s) => {
+  const take = (s: string): boolean => {
     const n = left.get(key(s)) ?? 0;
     if (n > 0) left.set(key(s), n - 1);
-    return n === 0;
+    return n > 0;
+  };
+  return sentences.flatMap((s) => {
+    if (take(s)) return [];
+    const opening = said.find((o) => endsMidSentence(o) && s.startsWith(o) && take(o));
+    if (opening === undefined) return [s];
+    const rest = s.slice(opening.length).trim();
+    return rest === "" || take(rest) ? [] : [rest];
   });
+}
+
+const MIN_OPENING_CHARS = 24;
+const CLAUSE_END = /[,;:—](?=\s)|[،؛，、；：]/gu;
+const PLAIN_START = /^\s*[^\n<>[\]`~|⟦]*/u;
+
+export const endsMidSentence = (piece: string): boolean => /[,;:—،؛，、；：]$/u.test(piece);
+
+function unalterableOpening(raw: string): string | undefined {
+  const plain = PLAIN_START.exec(raw)?.[0].length ?? 0;
+  const [sentence = ""] = splitSentences(speakableText(raw));
+  for (const { index } of raw.matchAll(CLAUSE_END)) {
+    if (index >= plain) return undefined;
+    const opening = speakableText(raw.slice(0, index + 1));
+    if (opening.length >= MIN_OPENING_CHARS && endsMidSentence(opening)) return sentence.startsWith(opening) ? opening : undefined;
+  }
+  return undefined;
 }
 
 function speechPieces(sentence: string): string[] {
@@ -211,6 +235,7 @@ export class SentenceStream {
   private round = "";
   private emittedInRound = 0;
   private opened = false;
+  private opening = "";
 
   constructor(private readonly unclear: (opening: string, next: string) => boolean = () => false) {}
 
@@ -223,6 +248,12 @@ export class SentenceStream {
     this.round += delta;
     const sents = splitSentences(speakableText(this.round));
     const finished = sents.length - 1;
+    if (finished === 0 && this.emittedInRound === 0 && this.opening === "") {
+      const opening = unalterableOpening(this.round);
+      if (opening === undefined || this.unclear(opening, "")) return [];
+      this.opened = true;
+      return [(this.opening = opening)];
+    }
     if (!this.opened && finished === 1 && this.unclear(sents[0]!, this.ahead)) return [];
     return this.take(sents, finished);
   }
@@ -238,12 +269,17 @@ export class SentenceStream {
   dropRound(): void {
     this.round = "";
     this.emittedInRound = 0;
+    this.opening = "";
   }
 
   private take(sents: string[], finished: number): string[] {
     const out: string[] = [];
     this.opened ||= finished > 0;
-    while (this.emittedInRound < finished) out.push(...speechPieces(sents[this.emittedInRound++]!));
+    while (this.emittedInRound < finished) {
+      const sentence = sents[this.emittedInRound++]!;
+      out.push(...speechPieces(sentence.startsWith(this.opening) ? sentence.slice(this.opening.length).trim() : sentence));
+      this.opening = "";
+    }
     return out;
   }
 }

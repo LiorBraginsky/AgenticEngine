@@ -786,6 +786,26 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
+  test("a long first sentence is heard from its first part while the rest is written; both parts have one voice and nothing is said twice", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInRussian(tap);
+    const opening = "Завтра у Львові буде сонячно й тепло,";
+    tap.publish("o1", { type: "delta", text: `${opening} ` });
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([opening]);
+    tap.publish("o1", { type: "delta", text: "open air concert, Visual Studio Code meetup." });
+    tap.publish("o1", { type: "round_end", toolUse: false });
+    tap.publish("o1", { type: "done" });
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: `${opening} open air concert, Visual Studio Code meetup.` }));
+    t.worker.finishTts();
+    await tick();
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual([opening, "open air concert, Visual Studio Code meetup."]);
+    expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+    expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+  });
+
   test("a speed chosen in the middle of a reply is heard from its next sentence, without another load", async () => {
     const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, speed: "slow" };
     const t = setup(undefined, settings);

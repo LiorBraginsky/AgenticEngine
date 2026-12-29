@@ -13,6 +13,7 @@ import {
   speakableText,
   MAX_SPOKEN_PIECE_CHARS,
   memoryWriteRound,
+  notYetSaid,
 } from "./text.js";
 
 describe("speakable text", () => {
@@ -104,6 +105,53 @@ describe("SentenceStream (speak while the reply streams)", () => {
   test("a dropped round leaves its unfinished sentence unsaid and the next round starts afresh", () => {
     const s = new SentenceStream();
     expect(s.push("I'll remember that.")).toEqual([]);
+    s.dropRound();
+    expect([...s.push("Noted."), ...s.endRound()]).toEqual(["Noted."]);
+  });
+
+  test("a long sentence starts at its first comma that is far enough in, and every word is said once", () => {
+    for (const [full, opening] of [
+      ["Tomorrow in Lviv it will be sunny, about twenty degrees, with a light wind. Take a hat.", "Tomorrow in Lviv it will be sunny,"],
+      ["Так, завтра у Львові буде сонячно, близько двадцяти градусів. Гарного дня!", "Так, завтра у Львові буде сонячно,"],
+      ["**Three things** wait for you today:\n1. Milk.\n2. Eggs.", "Three things wait for you today:"],
+      ["The trip costs 3,000 dollars at 10:30, if you book it now.", "The trip costs 3,000 dollars at 10:30,"],
+    ] as const) {
+      for (const step of [1, 3]) {
+        const s = new SentenceStream();
+        const said: string[] = [];
+        for (let i = 0; i < full.length; i += step) said.push(...s.push(full.slice(i, i + step)));
+        said.push(...s.endRound());
+        expect(said[0]).toBe(opening);
+        expect(said.join(" ")).toBe(speakableSentences(full).join(" "));
+        expect(notYetSaid(said, speakableSentences(full))).toEqual([]);
+      }
+    }
+  });
+
+  test("a long sentence starts before the rest of it is written", () => {
+    const s = new SentenceStream();
+    expect(s.push("Tomorrow in Lviv it will be sunny,")).toEqual([]);
+    expect(s.push(" about")).toEqual(["Tomorrow in Lviv it will be sunny,"]);
+    expect(s.push(" twenty degrees, with")).toEqual([]);
+    expect(s.endRound()).toEqual(["about twenty degrees, with"]);
+    expect(s.push("After the tool the answer starts early too, as")).toEqual(["After the tool the answer starts early too,"]);
+  });
+
+  test("a sentence does not start early where later text could still change it, or where its language is not clear yet", () => {
+    for (const raw of ["Open [the docs of the project, all", "Then run `bun run check now, then", "Press the <Enter key of the keyboard, then"]) {
+      expect(new SentenceStream().push(raw)).toEqual([]);
+    }
+    expect(new SentenceStream(() => true).push("Tomorrow in Lviv it will be sunny, about")).toEqual([]);
+  });
+
+  test("the final text adds only what the started sentence still lacks", () => {
+    const opening = "Tomorrow in Lviv it will be sunny,";
+    expect(notYetSaid([opening], [`${opening} about twenty degrees.`, "Bye."])).toEqual(["about twenty degrees.", "Bye."]);
+  });
+
+  test("a dropped round does not cut the next one", () => {
+    const s = new SentenceStream();
+    s.push("I will remember that you like tea, and");
     s.dropRound();
     expect([...s.push("Noted."), ...s.endRound()]).toEqual(["Noted."]);
   });

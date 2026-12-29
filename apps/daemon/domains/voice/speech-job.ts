@@ -16,6 +16,7 @@ export type SpeechJob = {
   exclusive?: boolean;
   langFromText?: string;
   langs?: ReplyLanguages;
+  spokeLast?: string;
 };
 
 export function newJob(turnId: string, more: Partial<SpeechJob> = {}): SpeechJob {

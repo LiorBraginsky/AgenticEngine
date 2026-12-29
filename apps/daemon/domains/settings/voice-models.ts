@@ -82,10 +82,18 @@ function sharedBlobOf(cacheRoot: string, link: string): string | undefined {
   }
 }
 
+function linksInCache(cacheRoot: string): string[] {
+  return readdirSync(cacheRoot, { withFileTypes: true }).flatMap((repo) => {
+    const blobs = join(cacheRoot, repo.name, "blobs");
+    if (!repo.isDirectory() || repo.name === HUB_STORE || lstatSync(blobs, { throwIfNoEntry: false }) === undefined) return [];
+    return readdirSync(blobs).map((f) => join(blobs, f));
+  });
+}
+
 function dropUnusedBlob(cacheRoot: string, blob: string): void {
   try {
-    const users = readFileSync(`${blob}.refs`, "utf8").split("\n").filter((l) => l !== "");
-    if (users.some((link) => sharedBlobOf(cacheRoot, join(cacheRoot, link)) === blob)) return;
+    const listed = readFileSync(`${blob}.refs`, "utf8").split(/\r?\n/).filter((l) => l !== "").map((l) => join(cacheRoot, l));
+    if ([...listed, ...linksInCache(cacheRoot)].some((link) => sharedBlobOf(cacheRoot, link) === blob)) return;
     rmSync(blob, { force: true });
     rmSync(`${blob}.refs`, { force: true });
   } catch {

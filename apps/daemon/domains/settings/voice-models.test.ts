@@ -468,6 +468,17 @@ test("deleting a model keeps shared weights when nothing says who uses them, and
   expect(existsSync(outside)).toBe(true);
 });
 
+test.each(["models--someone--else", "datasets--someone--else"])("deleting a model keeps weights that %s links to, though the store's own list has lost it", (folder) => {
+  const kokoro = "mlx-community/Kokoro-82M-bf16";
+  const blob = sharedWeights([kokoro]);
+  const link = join(dir, folder, "blobs", "etag");
+  mkdirSync(dirname(link), { recursive: true });
+  symlinkSync(join("..", "..", "blobs", "ab", "ab".repeat(32)), link);
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+  expect(existsSync(link)).toBe(true);
+});
+
 test("deleting a model keeps shared weights while it cannot be told whether another model links to them", () => {
   const kokoro = "mlx-community/Kokoro-82M-bf16";
   const blob = sharedWeights([kokoro]);

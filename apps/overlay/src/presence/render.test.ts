@@ -50,6 +50,18 @@ test("label is set as text, never parsed as HTML", () => {
   expect(host.querySelector(".presence-label b")).toBeNull();
 });
 
+test("setLevel exposes a clamped --p-level and a has-level flag", () => {
+  const host = makeHost();
+  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  h.setLevel(0.5);
+  expect(h.el.style.getPropertyValue("--p-level")).toBe("0.500");
+  expect(h.el.classList.contains("has-level")).toBe(true);
+  h.setLevel(3);
+  expect(h.el.style.getPropertyValue("--p-level")).toBe("1.000");
+  h.setLevel(0);
+  expect(h.el.classList.contains("has-level")).toBe(false);
+});
+
 test("the small presence is words only, with no orb of any kind", () => {
   const host = makeHost();
   const h = mountPresence(host, { mode: "orb", character: "ember" });

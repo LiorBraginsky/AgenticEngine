@@ -25,6 +25,7 @@ import type { StatusVariant } from "./widgets/status.js";
 import { clampWidgetHeight } from "./lifecycle/measure-height.js";
 import {
   initialPresence,
+  isVoiceEvent,
   presenceStripVisible,
   presenceView,
   reducePresence,
@@ -300,7 +301,7 @@ background(listen(EV_CONVERSATION_RESET, () => {
 
 background(listen<unknown>(EV_PRESENCE, (event) => {
   const parsed = parsePresenceEvent(event.payload);
-  if (parsed !== undefined) presenceEvent(parsed);
+  if (parsed !== undefined && !(currentMode === "loader" && isVoiceEvent(parsed))) presenceEvent(parsed);
 }), "widget");
 
 const pushLevel = createLevelDriver((v) => presence.setLevel(v), rafClock);

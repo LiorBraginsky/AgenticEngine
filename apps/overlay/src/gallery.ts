@@ -1,5 +1,5 @@
 import { mountPresence } from "./presence/render.js";
-import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
+import { BUSY_AFTER_MS, initialPresence, presenceStripVisible, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
@@ -191,7 +191,7 @@ if (params.get("view") === "ds") {
     const view = presenceView(m, now);
     presence.update(view);
     strip.classList.toggle("as-card", asCard);
-    strip.hidden = !(asCard || view.state !== "idle") || (pref.mode === "voice-only" && view.label === "");
+    strip.hidden = !presenceStripVisible(view, asCard);
   };
   const convo: Turn[] = [
     { role: "user", text: "What's on my plate this afternoon?" },

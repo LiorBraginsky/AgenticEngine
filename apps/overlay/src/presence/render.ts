@@ -201,12 +201,14 @@ export function mountPresence(
   const setLevel = (level: number): void => {
     if (destroyed) return;
     const v = Math.min(1, Math.max(0, level));
+    el.style.setProperty("--p-level", v.toFixed(3));
     lastLevel = v;
     if (v > 0 && clock() >= nextLevelRetry) {
       nextLevelRetry = clock() + RETRY_CHECK_MS;
       retryGl();
     }
     orbGl?.setLevel(v);
+    el.classList.toggle("has-level", v > 0);
   };
 
   setPref(pref);

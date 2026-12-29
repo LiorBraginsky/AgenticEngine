@@ -404,7 +404,7 @@ export function startDaemon(
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
     if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
-    for (const id of noLongerChosenModels(next, prev)) voiceModels.stop(id);
+    voiceModels.choicesChanged(noLongerChosenModels(next, prev), voiceModelsNeeded(next));
     const turnedOn = next.voice.enabled && !prev.voice.enabled;
     const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {

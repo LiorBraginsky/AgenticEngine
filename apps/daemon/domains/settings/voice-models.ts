@@ -76,27 +76,36 @@ function sharedBlobOf(cacheRoot: string, link: string): string | undefined {
     const target = resolve(link, "..", readlinkSync(link));
     const name = basename(target);
     return SHARED_BLOB.test(name) && target === resolve(cacheRoot, HUB_STORE, name.slice(0, 2), name) ? target : undefined;
-  } catch {
-    return undefined;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
   }
 }
 
 function dropUnusedBlob(cacheRoot: string, blob: string): void {
-  let users: string[];
   try {
-    users = readFileSync(`${blob}.refs`, "utf8").split("\n").filter((l) => l !== "");
+    const users = readFileSync(`${blob}.refs`, "utf8").split("\n").filter((l) => l !== "");
+    if (users.some((link) => sharedBlobOf(cacheRoot, join(cacheRoot, link)) === blob)) return;
+    rmSync(blob, { force: true });
+    rmSync(`${blob}.refs`, { force: true });
   } catch {
     return;
   }
-  if (users.some((link) => sharedBlobOf(cacheRoot, join(cacheRoot, link)) === blob)) return;
-  rmSync(blob, { force: true });
-  rmSync(`${blob}.refs`, { force: true });
+}
+
+function hasHubStore(cacheRoot: string): boolean {
+  try {
+    const store = join(cacheRoot, HUB_STORE);
+    return lstatSync(store).isDirectory() && readFileSync(join(store, ".huggingface-shared-blobs"), "utf8") === "1\n";
+  } catch {
+    return false;
+  }
 }
 
 function removeRepo(cacheRoot: string, repo: string): void {
   const dir = repoDir(cacheRoot, repo);
   const blobs = join(dir, "blobs");
-  const shared = existsSync(join(cacheRoot, HUB_STORE, ".huggingface-shared-blobs")) && existsSync(blobs)
+  const shared = hasHubStore(cacheRoot) && existsSync(blobs)
     ? readdirSync(blobs).flatMap((f) => sharedBlobOf(cacheRoot, join(blobs, f)) ?? [])
     : [];
   rmSync(dir, { recursive: true, force: true });
@@ -226,6 +235,7 @@ export class VoiceModelLibrary {
   private closed = false;
   private readonly failures = new Map<string, string>();
   private idle: Promise<void> = Promise.resolve();
+  private readonly cutShort = new Set<string>();
   private librariesWanted = false;
   private readyVoices: ReadonlySet<string> | undefined;
   private librariesChecked: { voices: string; at: number } | undefined;
@@ -266,6 +276,7 @@ export class VoiceModelLibrary {
 
   request(id: string): boolean {
     if (this.closed || !this.deps.downloader || !this.knows(id)) return false;
+    this.cutShort.delete(id);
     if (this.sources.get(id) === null) return true;
     if (id !== VOICE_LIBRARIES.id) {
       const s = this.state(id).state;
@@ -352,6 +363,15 @@ export class VoiceModelLibrary {
     return true;
   }
 
+  choicesChanged(dropped: readonly string[], needed: readonly string[]): void {
+    for (const id of dropped) {
+      if (!this.fetching(id) && !this.queue.includes(id)) continue;
+      this.stop(id);
+      this.cutShort.add(id);
+    }
+    for (const id of needed) if (this.cutShort.has(id)) this.request(id);
+  }
+
   private nothingOnDisk(): boolean {
     const models = VOICE_MODELS.filter((m) => m.source).map((m) => m.id);
     return this.absent(models).length === models.length;
@@ -365,6 +385,7 @@ export class VoiceModelLibrary {
     if (this.active === id) this.removeOnceStopped = true;
     removeRepo(hfCacheRoot(this.deps.env), source.repo);
     this.failures.delete(id);
+    this.cutShort.delete(id);
     this.deps.log?.(`[voice-models] ${id} removed`);
     return { ok: true };
   }

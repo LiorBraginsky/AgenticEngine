@@ -468,6 +468,29 @@ test("deleting a model keeps shared weights when nothing says who uses them, and
   expect(existsSync(outside)).toBe(true);
 });
 
+test("deleting a model keeps shared weights while it cannot be told whether another model links to them", () => {
+  const kokoro = "mlx-community/Kokoro-82M-bf16";
+  const blob = sharedWeights([kokoro]);
+  writeFileSync(join(dir, "models--no--folder"), "");
+  writeFileSync(`${blob}.refs`, "models--no--folder/blobs/etag\n");
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+});
+
+test("a download cut short by another choice goes on once the model is needed again; one that was not running is not started", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.calls.length === 1);
+  lib.choicesChanged(["kokoro-en", "holos-uk"], []);
+  expect(lib.state("kokoro-en").state).toBe("missing");
+  lib.choicesChanged([], ["kokoro-en", "holos-uk"]);
+  await until(() => d.calls.length === 2);
+  expect(lib.state("kokoro-en").state).toBe("downloading");
+  expect(lib.state("holos-uk").state).toBe("missing");
+  await lib.close();
+});
+
 const LIBRARIES = "voice-libraries";
 
 function fakeLibraries(ready = false) {

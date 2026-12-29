@@ -55,4 +55,17 @@ test("only chosen models download: another choice stops the download of the one 
   expect(voiceModels.state("kokoro-en").state).toBe("missing");
   expect(["queued", "downloading"]).toContain(voiceModels.state("zonos3-mini").state);
   await until("the first download to end", () => !running.includes("mlx-community/Kokoro-82M-bf16"));
+
+  const easy = structuredClone(settings.get());
+  easy.voice.mode = "easy";
+  settings.save(easy);
+  voiceModels.request("whisper-large-v3-turbo");
+  settings.save({ ...easy, voice: { ...easy.voice, mode: "manual" } });
+  const ears = structuredClone(settings.get());
+  ears.voice.stt = "parakeet-tdt-0.6b-v3";
+  ears.voice.listen = {};
+  settings.save(ears);
+  expect(voiceModels.state("whisper-large-v3-turbo").state).toBe("missing");
+  settings.save({ ...ears, voice: { ...ears.voice, mode: "easy" } });
+  expect(["queued", "downloading"]).toContain(voiceModels.state("whisper-large-v3-turbo").state);
 });

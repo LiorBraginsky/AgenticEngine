@@ -86,6 +86,10 @@ export class PrepWorker {
         if (!r.ok) console.error(`[rituals] prep failed: ${r.kind}`);
         return { ok: false };
       }
+      if (r.stopReason === "max_tokens") {
+        console.error("[rituals] prep failed: the draft was cut off");
+        return { ok: false };
+      }
       return { ok: true, text: r.text.trim() };
     } catch (err) {
       console.error("[rituals] prep threw:", err instanceof Error ? err.name : "non-Error thrown");

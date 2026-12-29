@@ -68,6 +68,7 @@ describe("memory door", () => {
       "PageKeeper",
       "REMEMBERED_LABEL",
       "RuleBasedScanner",
+      "SEARCH_FAILED",
       "SmartDistillerProvider",
       "SwappableMemoryProvider",
       "ThreadLifecycle",

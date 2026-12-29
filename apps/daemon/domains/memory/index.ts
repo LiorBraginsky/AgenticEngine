@@ -22,7 +22,7 @@ export { PageForgetter } from "./page-forgetter.js";
 export { Hatch } from "./hatch.js";
 export { memoryRoutes } from "./http-routes.js";
 export { IdleConsolidator, memoryIdleMsFromEnv } from "./idle-consolidation.js";
-export { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort } from "./memory-action-port.js";
+export { MEMORY_ACTIONS_MAX_PER_TURN, MEMORY_SEARCH_MAX_PER_TURN, MemoryActionPort, SEARCH_FAILED } from "./memory-action-port.js";
 export type { MemoryActionResult, MemoryActionTurnContext, MemorySearchRanker } from "./memory-action-port.js";
 export { REMEMBERED_LABEL } from "./memory-provider.js";
 export type { FactOp, MemoryProvider, RememberedFact, SessionMessage, TurnAction, TurnActionLabel, TurnActionOutcome } from "./memory-provider.js";

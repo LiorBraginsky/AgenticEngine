@@ -621,6 +621,27 @@ describe("prep", () => {
     }]);
   });
 
+  test("a draft the model did not finish is never offered as ready", async () => {
+    const s = memStore();
+    const cut: ModelClient = {
+      ref: { provider: "fake", model: "m" },
+      capabilities: { tools: false, streaming: true, promptCaching: false },
+      async *stream(): AsyncIterable<ModelEvent> {
+        yield { type: "text", delta: "Hi Dana, about Friday, I wanted to" };
+        yield { type: "done", stopReason: "max_tokens", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+      },
+    };
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = new PrepWorker({ store: s, model: () => cut, permission: () => "armed", proactivity: () => recorder().port });
+      s.addCommitment({ text: "write to Dana", dueAt: null, runId: null, prepare: true }, 1);
+      await w.kick();
+      expect(s.openCommitments(10)[0]).toMatchObject({ prepStatus: "failed", prepResult: null });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   test("permission never: nothing runs; a model error marks the job failed, not retried", async () => {
     const off = setup("never");
     off.s.addCommitment({ text: "x", dueAt: null, runId: null, prepare: true }, 1);

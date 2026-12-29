@@ -31,6 +31,7 @@ import {
   type MemoryActionPort,
   type MemoryActionResult,
   type MemoryActionTurnContext,
+  SEARCH_FAILED,
 } from "../memory/index.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
@@ -151,7 +152,7 @@ async function dispatchSearch(input: unknown, port: MemoryActionPort, ctx: Memor
       "[llm-agent-provider] memory tool threw (should not happen):",
       err instanceof Error ? err.message : err,
     );
-    return { ok: true, action: "search", results: [] };
+    return SEARCH_FAILED;
   }
 }
 

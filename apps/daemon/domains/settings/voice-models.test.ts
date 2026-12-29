@@ -482,9 +482,9 @@ test("a download cut short by another choice goes on once the model is needed ag
   const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
   lib.request("kokoro-en");
   await until(() => d.calls.length === 1);
-  lib.choicesChanged(["kokoro-en", "holos-uk"], []);
+  expect(lib.choicesChanged(["kokoro-en", "holos-uk"], [])).toEqual([]);
   expect(lib.state("kokoro-en").state).toBe("missing");
-  lib.choicesChanged([], ["kokoro-en", "holos-uk"]);
+  expect(lib.choicesChanged([], ["kokoro-en", "holos-uk"])).toEqual(["kokoro-en"]);
   await until(() => d.calls.length === 2);
   expect(lib.state("kokoro-en").state).toBe("downloading");
   expect(lib.state("holos-uk").state).toBe("missing");

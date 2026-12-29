@@ -363,13 +363,15 @@ export class VoiceModelLibrary {
     return true;
   }
 
-  choicesChanged(dropped: readonly string[], needed: readonly string[]): void {
+  choicesChanged(dropped: readonly string[], needed: readonly string[]): string[] {
     for (const id of dropped) {
       if (!this.fetching(id) && !this.queue.includes(id)) continue;
       this.stop(id);
       this.cutShort.add(id);
     }
-    for (const id of needed) if (this.cutShort.has(id)) this.request(id);
+    const again = needed.filter((id) => this.cutShort.has(id));
+    for (const id of again) this.request(id);
+    return again;
   }
 
   private nothingOnDisk(): boolean {

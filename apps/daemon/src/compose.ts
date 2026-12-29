@@ -6,7 +6,7 @@ import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, Consolida
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -404,6 +404,7 @@ export function startDaemon(
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
     if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
+    for (const id of noLongerChosenModels(next, prev)) voiceModels.stop(id);
     const turnedOn = next.voice.enabled && !prev.voice.enabled;
     const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {

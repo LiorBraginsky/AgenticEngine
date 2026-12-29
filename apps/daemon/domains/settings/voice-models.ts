@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
@@ -15,6 +15,14 @@ export function newlyChosenModels(next: EngineSettings, prev: EngineSettings): s
   const before = new Set([...voiceModelsInUse(prev), ...(modeOnly ? voiceModelsInUse({ ...prev, voice: { ...prev.voice, mode: next.voice.mode } }) : [])]);
   const added = voiceModelsInUse(next).filter((id) => !before.has(id));
   return added.length > 0 ? [...added, ...VOICE_HELPERS.map((h) => h.id)] : [];
+}
+
+export function noLongerChosenModels(next: EngineSettings, prev: EngineSettings): string[] {
+  const choices = ({ voice }: EngineSettings): string => JSON.stringify({ ...voice, mode: undefined });
+  if (choices(next) === choices(prev)) return [];
+  const inNextMode = { ...prev, voice: { ...prev.voice, mode: next.voice.mode } };
+  const now = new Set(voiceModelsInUse(next));
+  return [...new Set([...voiceModelsInUse(prev), ...voiceModelsInUse(inNextMode)])].filter((id) => !now.has(id));
 }
 
 export function voiceModelsNeeded(s: EngineSettings): string[] {
@@ -57,6 +65,42 @@ export function hfCacheRoot(env: Record<string, string | undefined>, home = home
 
 export function repoDir(cacheRoot: string, repo: string): string {
   return join(cacheRoot, `models--${repo.split("/").join("--")}`);
+}
+
+const HUB_STORE = "blobs";
+const SHARED_BLOB = /^[0-9a-f]{64}$/;
+
+function sharedBlobOf(cacheRoot: string, link: string): string | undefined {
+  try {
+    if (!lstatSync(link).isSymbolicLink()) return undefined;
+    const target = resolve(link, "..", readlinkSync(link));
+    const name = basename(target);
+    return SHARED_BLOB.test(name) && target === resolve(cacheRoot, HUB_STORE, name.slice(0, 2), name) ? target : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dropUnusedBlob(cacheRoot: string, blob: string): void {
+  let users: string[];
+  try {
+    users = readFileSync(`${blob}.refs`, "utf8").split("\n").filter((l) => l !== "");
+  } catch {
+    return;
+  }
+  if (users.some((link) => sharedBlobOf(cacheRoot, join(cacheRoot, link)) === blob)) return;
+  rmSync(blob, { force: true });
+  rmSync(`${blob}.refs`, { force: true });
+}
+
+function removeRepo(cacheRoot: string, repo: string): void {
+  const dir = repoDir(cacheRoot, repo);
+  const blobs = join(dir, "blobs");
+  const shared = existsSync(join(cacheRoot, HUB_STORE, ".huggingface-shared-blobs")) && existsSync(blobs)
+    ? readdirSync(blobs).flatMap((f) => sharedBlobOf(cacheRoot, join(blobs, f)) ?? [])
+    : [];
+  rmSync(dir, { recursive: true, force: true });
+  for (const blob of new Set(shared)) dropUnusedBlob(cacheRoot, blob);
 }
 
 function listFiles(dir: string, prefix = "", depth = 0, out: string[] = []): string[] {
@@ -319,7 +363,7 @@ export class VoiceModelLibrary {
     if (source === null || [...VOICE_HELPERS, VOICE_PRINTS].some((h) => h.id === id)) return { ok: false, error: "not_removable" };
     if (this.fetching(id) || this.queue.includes(id)) return { ok: false, error: "busy" };
     if (this.active === id) this.removeOnceStopped = true;
-    rmSync(repoDir(hfCacheRoot(this.deps.env), source.repo), { recursive: true, force: true });
+    removeRepo(hfCacheRoot(this.deps.env), source.repo);
     this.failures.delete(id);
     this.deps.log?.(`[voice-models] ${id} removed`);
     return { ok: true };
@@ -355,21 +399,22 @@ export class VoiceModelLibrary {
   }
 
   private async fetchModel(downloader: VoiceModelDownloader, source: HfSource, signal: AbortSignal): Promise<void> {
-    const dir = repoDir(hfCacheRoot(this.deps.env), source.repo);
+    const cache = hfCacheRoot(this.deps.env);
+    const dir = repoDir(cache, source.repo);
     const unfinished = join(dir, UNFINISHED);
-    if (hasOtherVersion(dir, source)) rmSync(dir, { recursive: true, force: true });
+    if (hasOtherVersion(dir, source)) removeRepo(cache, source.repo);
     mkdirSync(dir, { recursive: true });
     writeFileSync(unfinished, "");
     try {
       await downloader.download(source, signal);
     } catch (e) {
       dropPartFiles(dir);
-      if (this.removeOnceStopped) rmSync(dir, { recursive: true, force: true });
+      if (this.removeOnceStopped) removeRepo(cache, source.repo);
       throw e;
     }
     dropPartFiles(dir);
     rmSync(unfinished, { force: true });
-    if (!isInstalled(hfCacheRoot(this.deps.env), source).installed) {
+    if (!isInstalled(cache, source).installed) {
       throw new Error("download finished but some model files are missing");
     }
   }

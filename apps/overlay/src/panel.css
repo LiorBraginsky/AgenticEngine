@@ -64,10 +64,7 @@ body {
 }
 #voice-pill[hidden] { display: none; }
 #voice-pill .vp-top { display: flex; align-items: center; gap: var(--ds-space-3); height: 32px; flex: none; }
-#voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; }
-#voice-pill .vp-presence .presence { --p-size: 32px; }
-#voice-pill .vp-presence .presence-label { display: none; }
-#voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
+#voice-pill .vp-presence { display: none; }
 
 #voice-pill .vp-wave { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
 #voice-pill .vp-wave > span {

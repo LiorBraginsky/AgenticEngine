@@ -1,7 +1,6 @@
 import type { PresenceView } from "./state.js";
 import type { PresencePref } from "./prefs.js";
-import { mountGlOrb, type GlOrbHandle } from "./gl-orb.js";
-import { mountAvatar, type MountAvatar } from "./avatar/index.js";
+import { mountAvatar, type AvatarHandle, type MountAvatar } from "./avatar/index.js";
 import type { OrbPose } from "./avatar/pose.js";
 
 export interface PresenceDeps {
@@ -9,25 +8,22 @@ export interface PresenceDeps {
   readonly gentle?: boolean;
 }
 
-const AVATAR_SIZES: ReadonlySet<string> = new Set(["lg", "xl"]);
-
-function darkTheme(): boolean {
+function themeNow(): "dark" | "light" {
   const pinned = document.documentElement.getAttribute("data-theme");
-  if (pinned === "dark") return true;
-  if (pinned === "light") return false;
+  if (pinned === "dark" || pinned === "light") return pinned;
   try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {
-    return true;
+    return "dark";
   }
 }
 
 function buildOrb(): HTMLElement {
   const orb = document.createElement("div");
   orb.className = "presence-orb";
-  const core = document.createElement("div");
-  core.className = "presence-orb-core";
-  orb.appendChild(core);
+  const still = document.createElement("div");
+  still.className = "presence-orb-still";
+  orb.appendChild(still);
   return orb;
 }
 
@@ -39,20 +35,17 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-function upgradeOrb(
-  orb: HTMLElement,
-  initial: PresenceView["state"],
-  onDrawn: () => void,
-  onStop: () => void,
-  avatar: MountAvatar | null,
-  gentle: boolean,
-): GlOrbHandle | null {
-  const attempt = (mount: (canvas: HTMLCanvasElement, deps: Parameters<typeof mountGlOrb>[1]) => GlOrbHandle | null): GlOrbHandle | null => {
-    const canvas = document.createElement("canvas");
-    canvas.className = "presence-orb-gl";
-    orb.appendChild(canvas);
-    const gl = mount(canvas, {
+function drawOrb(orb: HTMLElement, initial: PresenceView["state"], mount: MountAvatar, gentle: boolean, onDrawn: () => void, onStop: () => void): AvatarHandle | null {
+  const canvas = document.createElement("canvas");
+  canvas.className = "presence-orb-gl";
+  orb.appendChild(canvas);
+  let avatar: AvatarHandle | null;
+  try {
+    avatar = mount(canvas, {
       initial,
+      theme: themeNow(),
+      gentle,
+      reducedMotion: prefersReducedMotion(),
       onFirstDraw: () => {
         orb.classList.add("has-gl");
         onDrawn();
@@ -63,30 +56,11 @@ function upgradeOrb(
         onStop();
       },
     });
-    if (gl === null) canvas.remove();
-    return gl;
-  };
-  if (avatar !== null) {
-    const drawn = attempt((canvas, deps) => {
-      const theme = (): "dark" | "light" => (darkTheme() ? "dark" : "light");
-      try {
-        const h = avatar(canvas, { ...deps, theme: theme(), gentle });
-        if (h === null) return null;
-        return {
-          setState: (state) => { h.setTheme(theme()); h.setState(state); },
-          setLevel: (level) => h.setLevel(level),
-          wake: () => h.wake(),
-          pose: () => h.pose(),
-          paint: (from) => h.paint(from),
-          destroy: () => h.destroy(),
-        };
-      } catch {
-        return null;
-      }
-    });
-    if (drawn !== null) return drawn;
+  } catch {
+    avatar = null;
   }
-  return attempt(mountGlOrb);
+  if (avatar === null) canvas.remove();
+  return avatar;
 }
 
 const GL_RETRY_MIN_MS = 1_000;
@@ -113,7 +87,7 @@ export function mountPresence(
   initialState: PresenceView["state"] = "idle",
   deps: PresenceDeps = {},
 ): PresenceHandle {
-  const avatar = AVATAR_SIZES.has(size) ? (deps.mountAvatar ?? mountAvatar) : null;
+  const drawn = size !== "sm";
   const el = document.createElement("div");
   el.className = `presence presence-${size}`;
   const visual = document.createElement("div");
@@ -126,7 +100,7 @@ export function mountPresence(
   el.appendChild(label);
   host.appendChild(el);
 
-  let orbGl: GlOrbHandle | null = null;
+  let orbGl: AvatarHandle | null = null;
   let lastState: PresenceView["state"] = initialState;
   let lastLevel = 0;
   let destroyed = false;
@@ -148,11 +122,13 @@ export function mountPresence(
     backOff();
   };
   const tryGl = (orb: HTMLElement): void => {
-    if (noGl || prefersReducedMotion()) return;
+    if (noGl) return;
     let drawnAt: number | undefined;
-    orbGl = upgradeOrb(
+    orbGl = drawOrb(
       orb,
       lastState,
+      deps.mountAvatar ?? mountAvatar,
+      deps.gentle ?? false,
       () => { drawnAt = clock(); },
       () => {
         orbGl = null;
@@ -164,8 +140,6 @@ export function mountPresence(
           fail();
         }
       },
-      avatar,
-      deps.gentle ?? false,
     );
     if (orbGl === null) fail();
     else orbGl.setLevel(lastLevel);
@@ -182,7 +156,6 @@ export function mountPresence(
     if (destroyed || noGl || orbGl !== null || el.dataset.mode !== "orb") return;
     if (!el.isConnected || document.hidden || el.closest("[hidden]") !== null) return;
     if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return;
-    if (prefersReducedMotion()) return;
     const wait = retryAt - clock();
     if (wait > 0) {
       if (retryTimer === undefined) {
@@ -208,7 +181,7 @@ export function mountPresence(
     retryWait = GL_RETRY_MIN_MS;
     glFails = 0;
     noGl = false;
-    if (p.mode === "orb") mountOrb();
+    if (p.mode === "orb" && drawn) mountOrb();
     else visual.replaceChildren();
   };
 
@@ -216,12 +189,9 @@ export function mountPresence(
     if (destroyed) return;
     el.dataset.state = view.state;
     lastState = view.state;
-    if (orbGl !== null && prefersReducedMotion()) {
-      orbGl.destroy();
-      orbGl = null;
-      mountOrb();
-    }
+    orbGl?.setReducedMotion(prefersReducedMotion());
     retryGl();
+    orbGl?.setTheme(themeNow());
     orbGl?.setState(view.state);
     if (orbGl !== null && el.closest("[hidden]") === null && el.checkVisibility?.() !== false) orbGl.wake();
     label.textContent = view.label;
@@ -243,12 +213,7 @@ export function mountPresence(
 
   setPref(pref);
   update({ state: initialState, label: "", elapsedMs: 0 });
-  const onMotionPref = (): void => {
-    if (destroyed || !el.isConnected || el.dataset.mode !== "orb") return;
-    orbGl?.destroy();
-    orbGl = null;
-    mountOrb();
-  };
+  const onMotionPref = (): void => orbGl?.setReducedMotion(prefersReducedMotion());
   let motionQuery: MediaQueryList | undefined;
   try {
     motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -277,7 +242,7 @@ export function mountPresence(
   };
   const paint = (from?: OrbPose): void => {
     wake();
-    orbGl?.paint?.(from);
+    orbGl?.paint(from);
   };
-  return { el, update, setPref, setLevel, wake, pose: () => orbGl?.pose?.(), paint, destroy };
+  return { el, update, setPref, setLevel, wake, pose: () => orbGl?.pose(), paint, destroy };
 }

@@ -1,5 +1,30 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mountPresence, type PresenceHandle } from "./render.js";
+import type { MountAvatar } from "./avatar/index.js";
+
+const mountAvatar: MountAvatar = (canvas, opts = {}) => {
+  if (canvas.getContext("webgl") === null) return null;
+  let drawn = false;
+  let pending = 0;
+  const ask = (): void => {
+    if (pending !== 0) return;
+    pending = window.requestAnimationFrame(() => {
+      pending = 0;
+      if (canvas.clientWidth === 0 || drawn) return;
+      drawn = true;
+      opts.onFirstDraw?.();
+    });
+  };
+  const destroy = (): void => window.cancelAnimationFrame(pending);
+  canvas.addEventListener("webglcontextlost", () => { destroy(); opts.onStop?.(); });
+  if (opts.reducedMotion !== undefined) canvas.dataset["reduced"] = String(opts.reducedMotion);
+  ask();
+  return {
+    setState: ask, setLevel: () => {}, setMood: () => {}, setTheme: () => {},
+    setReducedMotion: (on) => { canvas.dataset["reduced"] = String(on); },
+    wake: ask, pose: () => ({ at: 0, values: [] }), paint: ask, destroy,
+  };
+};
 
 class FakeGl {
   VERTEX_SHADER = 1; FRAGMENT_SHADER = 2; COMPILE_STATUS = 3; LINK_STATUS = 4;
@@ -52,16 +77,16 @@ const live: PresenceHandle[] = [];
 const mount = () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const h = mountPresence(host, ORB);
+  const h = mountPresence(host, ORB, "lg", "idle", { mountAvatar });
   live.push(h);
   const gpu = () => host.querySelector(".presence-orb canvas.presence-orb-gl");
   return { host, h, gpu };
 };
 
-test("with WebGL the orb is drawn on the GPU over the CSS orb", () => {
+test("with WebGL the orb is drawn on the GPU over the still orb", () => {
   const t = mount();
   expect(t.gpu()).not.toBeNull();
-  expect(t.host.querySelector(".presence-orb-core")).not.toBeNull();
+  expect(t.host.querySelector(".presence-orb-still")).not.toBeNull();
   t.h.destroy();
 });
 
@@ -75,7 +100,7 @@ test("the same look again keeps the GPU orb (no flash, no new context)", () => {
   t.h.destroy();
 });
 
-test("after the GPU drops the context the CSS orb shows, then the GPU orb returns on a later update", () => {
+test("after the GPU drops the context the still orb shows, then the GPU orb returns on a later update", () => {
   let now = 10_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
@@ -139,7 +164,7 @@ test("a settings echo of the same orb keeps the back-off (no fresh context per e
   }
 });
 
-test("destroy on a presence that stays on screen shows the CSS orb, not a dead canvas", () => {
+test("destroy on a presence that stays on screen shows the still orb, not a dead canvas", () => {
   const t = mount();
   t.h.destroy();
   expect(t.host.querySelector("canvas")).toBeNull();
@@ -186,7 +211,7 @@ test("a lost GPU orb inside a hidden strip waits until the strip is shown to ret
   }
 });
 
-test("a retry keeps the CSS orb element, so its animation doesn't restart", () => {
+test("a retry keeps the still orb element, so its animation doesn't restart", () => {
   let now = 400_000;
   const clock = spyOn(Date, "now").mockImplementation(() => now);
   try {
@@ -282,17 +307,16 @@ test("an orb lost before its first frame backs off and counts toward the limit: 
   }
 });
 
-test("Reduce motion turned on off screen: one rebuild to the CSS orb, not one per update", () => {
+test("Reduce motion turned on off screen calms the same orb, with no rebuild", () => {
   const t = mount();
+  const canvas = t.gpu();
   const mm = spyOn(window, "matchMedia").mockImplementation(
     (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
   );
   try {
     t.h.update({ state: "thinking", label: "", elapsedMs: 0 });
-    const orb = t.host.querySelector(".presence-orb");
-    expect(t.gpu()).toBeNull();
-    t.h.update({ state: "thinking", label: "Still working", elapsedMs: 1000 });
-    expect(t.host.querySelector(".presence-orb")).toBe(orb);
+    expect(t.gpu()).toBe(canvas);
+    expect((canvas as HTMLElement).dataset["reduced"]).toBe("true");
     t.h.destroy();
   } finally {
     mm.mockRestore();

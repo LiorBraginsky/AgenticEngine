@@ -12,6 +12,7 @@ import {
   r6Caps,
   r6Documents,
   r7Coverage,
+  r7Warnings,
   r8ComputedImport,
   r9TestImport,
   r10Layout,
@@ -433,12 +434,26 @@ describe("R7 coverage counter", () => {
     expect(r7Coverage({ rootTsconfig: 9, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("R7 coverage counter");
   });
 
-  test("each counter more than 25 above its baseline is a violation on its own, up to 25 above is not", () => {
-    expect(r7Coverage({ rootTsconfig: 35, overlayTsconfig: 45, tests: 55 }, base)).toEqual([]);
-    expect(keys(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base))).toEqual(["rootTsconfig above"]);
-    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 46, tests: 30 }, base))).toEqual(["overlayTsconfig above"]);
-    expect(keys(r7Coverage({ rootTsconfig: 10, overlayTsconfig: 20, tests: 56 }, base))).toEqual(["tests above"]);
-    expect(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 }, base)[0]?.message).toContain("raise the R7 baseline to 36");
+  test("growth of any size is no violation", () => {
+    expect(r7Coverage({ rootTsconfig: 36, overlayTsconfig: 46, tests: 5000 }, base)).toEqual([]);
+  });
+
+  test("each counter more than 25 above its baseline warns on its own, up to 25 above does not", () => {
+    expect(r7Warnings({ rootTsconfig: 35, overlayTsconfig: 45, tests: 55 }, base)).toEqual([]);
+    const only = (coverage: typeof base) => {
+      const warnings = r7Warnings(coverage, base);
+      expect(warnings).toHaveLength(1);
+      return warnings[0];
+    };
+    expect(only({ rootTsconfig: 36, overlayTsconfig: 20, tests: 30 })).toContain("root tsconfig include matches 36 files");
+    expect(only({ rootTsconfig: 10, overlayTsconfig: 46, tests: 30 })).toContain("overlay tsconfig include matches 46 files");
+    expect(only({ rootTsconfig: 10, overlayTsconfig: 20, tests: 56 })).toContain("raise the R7 baseline to 56");
+  });
+
+  test("a counter below its baseline is a violation while another one only warns", () => {
+    const mixed = { rootTsconfig: 9, overlayTsconfig: 46, tests: 30 };
+    expect(keys(r7Coverage(mixed, base))).toEqual(["rootTsconfig"]);
+    expect(r7Warnings(mixed, base)).toHaveLength(1);
   });
 });
 

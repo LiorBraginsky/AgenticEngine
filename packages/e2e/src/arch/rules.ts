@@ -299,15 +299,18 @@ export function r7Coverage(coverage: Coverage, baseline: Coverage): Violation[] 
         key,
         message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, below the baseline ${baseline[key]}; make the check cover the missing files again.`,
       });
-    } else if (coverage[key] > baseline[key] + COVERAGE_SLACK) {
-      out.push({
-        rule: "R7",
-        key: `${key} above`,
-        message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, more than ${COVERAGE_SLACK} above the baseline ${baseline[key]}; raise the R7 baseline to ${coverage[key]}.`,
-      });
     }
   }
   return out;
+}
+
+export function r7Warnings(coverage: Coverage, baseline: Coverage): string[] {
+  return (Object.keys(COVERAGE_LABELS) as (keyof Coverage)[])
+    .filter((key) => coverage[key] > baseline[key] + COVERAGE_SLACK)
+    .map(
+      (key) =>
+        `warning: R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, more than ${COVERAGE_SLACK} above the baseline ${baseline[key]}; this fails nothing, raise the R7 baseline to ${coverage[key]} when you next change it.`,
+    );
 }
 
 export function r8ComputedImport(graph: Graph): Violation[] {

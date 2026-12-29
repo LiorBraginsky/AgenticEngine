@@ -24,19 +24,9 @@
   font: 400 var(--ds-text-reading)/1.4 var(--ds-font);
 }
 .mem-root .mem-feed .turn-engine {
-  position: relative;
   max-width: 600px;
-  padding-left: 30px;
   font: 400 var(--ds-text-reading)/1.55 var(--ds-font);
   color: var(--ds-text);
-}
-.mem-root .mem-feed .turn-engine::before {
-  content: "";
-  position: absolute; left: 0; top: 1px;
-  width: 18px; height: 18px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--ds-state-idle) 45%, rgba(0, 0, 0, 0.35) 100%);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
 }
 
 .mem-root .fact-list {

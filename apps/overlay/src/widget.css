@@ -87,14 +87,6 @@ html, body {
   align-items: center;
   gap: var(--ds-space-2);
 }
-.card-orb {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--ds-state-idle) 45%, var(--ds-text-3) 100%);
-  box-shadow: 0 0 0 0.5px var(--ds-line);
-}
 .card-name { font: 600 var(--ds-text-body)/1 var(--ds-font); color: var(--ds-text); }
 
 .cp-question {
@@ -258,7 +250,7 @@ html, body {
   align-items: center;
   height: 40px;
   margin-bottom: 8px;
-  padding: 0 14px 0 8px;
+  padding: 0 14px;
   width: max-content;
   max-width: 100%;
   box-sizing: border-box;
@@ -270,10 +262,9 @@ html, body {
 #presence-strip[hidden] { display: none; }
 #presence-strip.as-card {
   height: 56px;
-  padding: 0 18px 0 12px;
+  padding: 0 18px;
   margin-bottom: 0;
 }
-#presence-strip.as-card .presence { --p-size: 34px; gap: 12px; }
 #presence-strip.as-card .presence-label { font-size: var(--ui-text-md); color: var(--ui-fg); }
 
 .conversation {
@@ -533,7 +524,6 @@ html, body {
   .ob-look-wave i, .ob-look-dots i, .ob-bar-still { animation: none; }
 }
 
-#presence-strip:has(.presence:not(.has-label)) { padding: 0 6px; }
 
 .proactive-card { display: flex; flex-direction: column; gap: 8px; }
 .proactive-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

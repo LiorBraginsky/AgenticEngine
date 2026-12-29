@@ -78,7 +78,6 @@ export function presenceView(model: PresenceModel, now: number): PresenceView {
   return { state: model.state, label: labels[model.state], elapsedMs };
 }
 
-export function presenceStripVisible(view: PresenceView, voiceOnly: boolean, waiting: boolean): boolean {
-  const active = waiting || view.state !== "idle";
-  return active && !(voiceOnly && view.label === "");
+export function presenceStripVisible(view: PresenceView, waiting: boolean): boolean {
+  return waiting && view.label !== "";
 }

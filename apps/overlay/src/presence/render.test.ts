@@ -9,7 +9,7 @@ function makeHost(): HTMLElement {
 
 test("orb mode renders an orb and exposes state as a data attribute", () => {
   const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  const h = mountPresence(host, { mode: "orb", character: "ember" }, "lg");
   expect(host.querySelector(".presence-orb")).not.toBeNull();
   expect(h.el.dataset.state).toBe("idle");
   h.update({ state: "working", label: "Still working · 0:12", elapsedMs: 12_000 });
@@ -20,7 +20,7 @@ test("orb mode renders an orb and exposes state as a data attribute", () => {
 
 test("no character is drawn any more: only the orb or nothing (characters removed 2026-12-11)", () => {
   const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "bit" });
+  const h = mountPresence(host, { mode: "orb", character: "bit" }, "lg");
   expect(host.querySelector("svg")).toBeNull();
   expect(host.querySelector(".presence-orb")).not.toBeNull();
   expect(h.el.dataset.character).toBeUndefined();
@@ -36,7 +36,7 @@ test("voice-only shows no visual, but the status label still speaks", () => {
 
 test("switching modes keeps a single presence element and swaps the visual", () => {
   const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  const h = mountPresence(host, { mode: "orb", character: "ember" }, "lg");
   h.setPref({ mode: "voice-only", character: "ember" });
   h.setPref({ mode: "orb", character: "ember" });
   expect(host.querySelectorAll(".presence").length).toBe(1);
@@ -50,23 +50,20 @@ test("label is set as text, never parsed as HTML", () => {
   expect(host.querySelector(".presence-label b")).toBeNull();
 });
 
-test("setLevel exposes a clamped --p-level and a has-level flag for CSS", () => {
+test("the small presence is words only, with no orb of any kind", () => {
   const host = makeHost();
   const h = mountPresence(host, { mode: "orb", character: "ember" });
-  h.setLevel(0.5);
-  expect(h.el.style.getPropertyValue("--p-level")).toBe("0.500");
-  expect(h.el.classList.contains("has-level")).toBe(true);
-  h.setLevel(3);
-  expect(h.el.style.getPropertyValue("--p-level")).toBe("1.000");
-  h.setLevel(0);
-  expect(h.el.classList.contains("has-level")).toBe(false);
+  h.update({ state: "thinking", label: "Thinking…", elapsedMs: 0 });
+  expect(host.querySelector(".presence-visual")!.childElementCount).toBe(0);
+  expect(host.querySelector(".presence-label")!.textContent).toBe("Thinking…");
 });
 
-test("orb mode without WebGL keeps the CSS orb as the fallback (no canvas left behind)", () => {
+test("orb mode without WebGL keeps the still picture of the orb (no canvas left behind)", () => {
   const host = makeHost();
-  const h = mountPresence(host, { mode: "orb", character: "ember" });
+  const h = mountPresence(host, { mode: "orb", character: "ember" }, "lg");
   const orb = host.querySelector(".presence-orb")!;
   expect(orb.classList.contains("has-gl")).toBe(false);
+  expect(orb.querySelector(".presence-orb-still")).not.toBeNull();
   expect(host.querySelector("canvas")).toBeNull();
   h.update({ state: "listening", label: "Listening…", elapsedMs: 0 });
   h.setLevel(0.5);

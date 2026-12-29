@@ -362,7 +362,7 @@ export function createPalette(host: HTMLElement, deps: PaletteDeps): Palette {
     const out: Node[] = [];
     if (thinking) {
       const row = el("div", "pl-thinking");
-      row.append(el("span", "pl-think-orb"), el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
+      row.append(el("span", "pl-thinking-label", statusLabel.textContent ?? ""));
       out.push(row);
     }
     if (noteText !== undefined) out.push(el("div", "pl-note", noteText));

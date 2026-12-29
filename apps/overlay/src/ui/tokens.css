@@ -46,9 +46,6 @@
   --ds-fast:          140ms;
   --ds-med:           240ms;
 
-  --ds-state-thinking:  #b9a7ff;
-  --ds-state-idle:      #d9d7d3;
-
   --ds-accent: var(--ds-accent-base);
 }
 :where([data-window]) { --ds-accent: var(--ds-accent-base); }
@@ -156,12 +153,6 @@
   --ui-ease:             cubic-bezier(0.2, 0.8, 0.2, 1);
   --ui-med:              260ms;
 
-  --state-idle:          200, 204, 220;
-  --state-listening:     90, 200, 250;
-  --state-thinking:      159, 132, 255;
-  --state-working:       159, 132, 255;
-  --state-speaking:      52, 211, 153;
-  --state-attention:     96, 165, 250;
 }
 
 @media (prefers-reduced-motion: reduce) {

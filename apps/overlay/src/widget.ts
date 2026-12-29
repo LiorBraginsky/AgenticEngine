@@ -133,7 +133,7 @@ function renderPresence(): void {
   const loaderMode = currentMode === "loader";
   strip.classList.toggle("as-card", loaderMode);
   const wasHidden = strip.hidden;
-  strip.hidden = !presenceStripVisible(view, presencePref.mode === "voice-only", loaderMode);
+  strip.hidden = !presenceStripVisible(view, loaderMode);
   presence.update(view);
   if (wasHidden && !strip.hidden) presence.wake();
 }

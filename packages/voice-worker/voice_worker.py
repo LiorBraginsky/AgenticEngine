@@ -104,8 +104,6 @@ QWEN_LANGS = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian",
     "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
 }
-UNADDED_LANG_MIN_PROB = 0.5
-UNADDED_LANG_LEAD = 3.0
 PRINT_WINDOW = IN_RATE * 3 // 2
 PRINT_STEP = PRINT_WINDOW // 2
 PRINT_MIN = IN_RATE
@@ -240,15 +238,10 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
 
 
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
-    """The language of one utterance. The prior (the conversation's language) nudges a close call x6,
-    because Ukrainian with Russian words was often heard as Russian, and short Russian phrases as
-    English (the owner's runs, 2026-12-09). A language the user did not add is still heard, but only
-    when the model is sure, or far surer than of any added one: with this many languages a short
-    phrase has many near misses."""
-    likely = {*added, prior} & set(LANGS) or {"en"}
-    p = {c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0) for c in LANGS}
-    enough = min(UNADDED_LANG_MIN_PROB, UNADDED_LANG_LEAD * max(p[c] for c in likely))
-    return max((c for c in LANGS if c in likely or p[c] > 0 and probs.get(c, 0.0) >= enough), key=lambda c: p[c])
+    """The language of one utterance, always one the user added: an accent or a mixed phrase can sound
+    like a neighbouring language to the model even when it is sure. The prior (the conversation's
+    language) nudges a close call x6."""
+    return max([c for c in LANGS if c in added] or ["en"], key=lambda c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0))
 
 
 def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
@@ -591,8 +584,8 @@ class Parakeet:
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
-    Nothing is locked: each utterance is heard in whatever language it is in. Only a live caption
-    names its language, so that the words on screen do not switch it inside one phrase."""
+    Each utterance is heard in one of the added languages, whichever it sounds most like. Only a live
+    caption names its language, so that the words on screen do not switch it inside one phrase."""
 
     added: tuple[str, ...] = ()
 

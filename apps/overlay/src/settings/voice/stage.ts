@@ -20,7 +20,7 @@ export function readyToTalk(s: Screen): boolean {
 
 function spoken(s: Screen): string {
   const mode = voiceMode(s.voice);
-  if (mode === "easy" || (mode === "cloud" && s.voice.cloud?.hear !== undefined)) return ANY;
+  if (mode === "cloud" && s.voice.cloud?.hear !== undefined) return ANY;
   const languages = tableLanguages(s.voice).filter((l) => modelOf(s, hearsAtLast(s.voice, l))?.languages.includes(l) !== false);
   return languages.length === 0 ? "" : `Speak ${listed(languages.map(languageName), "or")}.${languages.length > 1 ? " Switch whenever you like." : ""}`;
 }

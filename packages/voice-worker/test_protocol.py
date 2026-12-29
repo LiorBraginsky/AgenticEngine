@@ -1083,7 +1083,7 @@ class SayVoicesTest(unittest.TestCase):
 
 
 class PickLanguageTest(unittest.TestCase):
-    def test_added_languages_compete_and_another_one_wins_only_when_sure(self) -> None:
+    def test_only_added_languages_are_heard_and_the_conversation_wins_a_close_call(self) -> None:
         sys.path.insert(0, str(HERE))
         from voice_worker import pick_language as pick
 
@@ -1091,10 +1091,12 @@ class PickLanguageTest(unittest.TestCase):
         self.assertEqual(pick(near, "", ("en", "uk")), "uk")
         self.assertEqual(pick(near, "", ("en", "uk", "ru")), "ru")
         self.assertEqual(pick(near, "uk", ("en", "uk", "ru")), "uk")
-        self.assertEqual(pick({"ja": 0.9, "en": 0.05}, "en", ("en",)), "ja")
-        self.assertEqual(pick({"ja": 0.4, "en": 0.05}, "en", ("en",)), "en")
+        self.assertEqual(pick({"ru": 0.99, "uk": 0.005, "en": 0.001}, "uk", ("en", "uk")), "uk")
+        self.assertEqual(pick({"pl": 0.6, "uk": 0.2}, "", ("en", "uk")), "uk")
+        self.assertEqual(pick({"ru": 0.99, "uk": 0.005}, "uk", ("en", "uk", "ru")), "ru")
+        self.assertEqual(pick({"ru": 0.9, "en": 0.05}, "ru", ("en", "uk")), "en")
         self.assertEqual(pick({}, "", ("en",)), "en")
-        self.assertEqual(pick({"uk": 0.45, "ru": 0.35, "en": 0.01}, "", ("en",)), "uk")
+        self.assertEqual(pick({"uk": 0.9}, "", ()), "en")
 
 
 class MacSayTest(unittest.TestCase):

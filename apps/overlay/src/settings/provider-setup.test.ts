@@ -839,6 +839,31 @@ test.each([["Settings", false], ["first run", true]])("where a key is typed in %
   expect(e.reqs.at(-1)).toMatchObject({ path: "/connectors/open-link", body: { url: "https://console.example/team" } });
 });
 
+test.each([
+  ["it keeps requests", { reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }], retention: "kept" }, "xAI keeps your requests for 30 days. Zero Data Retention is off, so leave personal data out. Turn it on in xAI Console"],
+  ["it keeps none", { reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }], retention: "not_kept" }, "Zero Data Retention is on: xAI doesn't save what you send."],
+  ["the list does not say", { reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }] }, "xAI asks you not to send personal data unless Zero Data Retention is on. About this setting"],
+  ["the list can't be reached", { reachable: false, reason: "unreachable" }, "xAI asks you not to send personal data unless Zero Data Retention is on. About this setting"],
+])("first run: once the key is saved, the model screen says what the service does with requests when %s", async (_name, reply, line) => {
+  const e = remoteEngine(reply, withDataCondition());
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded: true });
+  setup.refresh();
+  await flush();
+  setup.open("model:xai");
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+  setup.submit();
+  await flush();
+  expect([host.dataset["screen"], host.querySelector('[data-note="data"]')?.textContent]).toEqual(["remote", line]);
+});
+
+test("in Settings the model screen leaves the state to the list of services, which follows a changed key", async () => {
+  const e = remoteEngine({ reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }], retention: "not_kept" }, withDataCondition());
+  await keyFor(e, "model:xai");
+  expect([host.dataset["screen"], host.querySelector('[data-note="data"]')]).toEqual(["remote", null]);
+});
+
 test("a new key is told at once, before a model is picked; a refused one is not", async () => {
   const changed: string[] = [];
   const save = async (api: SettingsApiDeps): Promise<void> => {

@@ -224,8 +224,8 @@ describe.each(Object.keys(VENDORS))("web search with %s", (name) => {
     expect(rows()).toMatchObject([{ state: "done", searches: 0 }]);
   });
 
-  test("a provider that refuses the search says no_search, other failures keep their reason", async () => {
-    for (const [status, reason] of [[400, "no_search"], [429, "rate_limit"], [500, "unavailable"]] as const) {
+  test("a refused search does not say that the model has none, and every failure keeps its reason", async () => {
+    for (const [status, reason] of [[400, "bad_request"], [429, "rate_limit"], [500, "unavailable"]] as const) {
       const client = vendor.client(fakeOpenAIFetch([{ status }]).fetch);
       expect(await searchWeb(client, QUERY)).toMatchObject({ ok: false, reason });
     }

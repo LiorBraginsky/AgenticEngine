@@ -35,6 +35,7 @@ describe("settings door", () => {
       "handleSettingsHttp",
       "localServerLabel",
       "newlyChosenModels",
+      "noLongerChosenModels",
       "parseSettings",
       "readJson",
       "relayerSettings",

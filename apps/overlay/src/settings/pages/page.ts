@@ -12,7 +12,7 @@ export interface PageContext {
 }
 
 export interface PageHooks {
-  controls?: Pick<SettingsControllerDeps, "mac" | "proactive" | "retention" | "voice">;
+  controls?: Pick<SettingsControllerDeps, "mac" | "oneKey" | "proactive" | "retention" | "voice">;
   onDraft?(draft: EngineSettings): void;
   onSaved?(settings: EngineSettings): void;
   onLoaded?(draft: EngineSettings): void;

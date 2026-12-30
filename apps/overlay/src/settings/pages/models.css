@@ -15,6 +15,12 @@
 .sv-row .key-state.denied { color: var(--ds-bad); }
 .sv-row > .sv-wide { width: 100%; }
 .sv-kept { margin-left: 4px; }
+.ok-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px var(--ds-space-4); }
+.ok-line > .hint { flex: 1 1 200px; max-width: 60ch; }
+.ok-line + .ok-line { margin-top: 10px; }
+.ok-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ok-under { margin-left: 16px; }
+.ok-consent { display: flex; flex-direction: column; gap: 6px; max-width: 72ch; padding: 12px 0; }
 .key-fix { display: flex; gap: 8px; align-items: center; width: 100%; }
 .key-entry { display: flex; gap: 8px; align-items: center; width: 100%; }
 .key-entry input { flex: 1; }

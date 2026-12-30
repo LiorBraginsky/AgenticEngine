@@ -1,6 +1,7 @@
 import type { ProactiveStatus } from "../proactive/api.js";
 import type { RetentionWatch } from "./data-retention.js";
 import type { MacRow } from "./mac-row.js";
+import type { OneKey } from "./one-key-row.js";
 import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
@@ -30,6 +31,7 @@ export interface Callbacks {
   voice?: VoicePages;
   retention?: RetentionWatch;
   mac?: MacRow;
+  oneKey?: OneKey;
 }
 
 export interface ProactiveSettingsApi {

@@ -66,7 +66,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 if TYPE_CHECKING:
     import numpy as np
@@ -104,6 +104,8 @@ QWEN_LANGS = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian",
     "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
 }
+FOREIGN_P = 0.9
+FOREIGN_GAIN = 0.05
 PRINT_WINDOW = IN_RATE * 3 // 2
 PRINT_STEP = PRINT_WINDOW // 2
 PRINT_MIN = IN_RATE
@@ -244,6 +246,19 @@ def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -
     return max([c for c in LANGS if c in added] or ["en"], key=lambda c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0))
 
 
+def foreign_language(probs: dict[str, float], added: tuple[str, ...], offered: tuple[str, ...], logprob: float, hear_in: Callable[[str], float]) -> str:
+    """The language a phrase is really in when the user has not added it, else "". `logprob` is the average
+    one of the words it was heard as; `hear_in` hears it again in the language given and returns the same.
+
+    An accent or a mixed phrase can sound like a neighbouring language with p of 0.99, so the words must
+    also come out better in it. The two limits were set on Whisper turbo on a CPU, on 144 phrases of
+    synthetic speech and FLEURS: they find 29 of 32 Russian ones and none of 112 in Ukrainian or mixed."""
+    top = max(probs, key=lambda c: probs[c], default="")
+    if top not in LANGS or top in added or top in offered or probs[top] < FOREIGN_P or logprob >= -FOREIGN_GAIN:
+        return ""
+    return top if hear_in(top) - logprob > FOREIGN_GAIN else ""
+
+
 def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
     """Base64 PCM16 LE -> bytes. Size is checked before decoding so a huge line costs nothing."""
     if not isinstance(value, str):
@@ -301,6 +316,12 @@ def print_windows(samples: int) -> list[slice]:
     return [slice(at, at + PRINT_WINDOW) for at in (*range(0, last, PRINT_STEP), last)]
 
 
+class Heard(NamedTuple):
+    text: str
+    lang: str
+    foreign: str = ""
+
+
 class FakeModels:
     """Deterministic stand-ins with the real models' shapes, for the daemon's tests and CI."""
 
@@ -337,12 +358,12 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         if model is not None:
             if model not in self.loaded:
                 raise BadRequest(f"{model} is not loaded")
-            return f"{model} heard {len(raw) // 2} samples", prior
-        return f"fake transcript {len(raw) // 2} samples", lang or "en"
+            return Heard(f"{model} heard {len(raw) // 2} samples", prior)
+        return Heard(f"fake transcript {len(raw) // 2} samples", lang or "en")
 
     def voices(self, raw: bytes) -> list[list[float]]:
         """Two people: one speaks in samples that add up to zero or more, the other below zero."""
@@ -570,22 +591,23 @@ class Parakeet:
         self.model = ParakeetForTDT.from_pretrained(source, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         if audio.size < 1600:
-            return "", ""
+            return Heard("", "")
         inputs = self.proc(audio, sampling_rate=IN_RATE, return_tensors="pt").to("mps", self.torch.float16)
         with self.torch.no_grad():
             out = self.model.generate(**inputs)
         seq = getattr(out, "sequences", out)
         text = self.proc.batch_decode(seq, skip_special_tokens=True)[0].strip()
-        return text, ""
+        return Heard(text, "")
 
 
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
     Each utterance is heard in one of the added languages, whichever it sounds most like. Only a live
-    caption names its language, so that the words on screen do not switch it inside one phrase."""
+    caption names its language, so that the words on screen do not switch it inside one phrase. With
+    `offered` a phrase in a language that is not added is noticed too, unless it is one of these."""
 
     added: tuple[str, ...] = ()
 
@@ -598,19 +620,31 @@ class WhisperMLX:
         self.model = ModelHolder.get_model(repo, mx.float16)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
         from mlx_whisper.decoding import DecodingOptions, decode, detect_language
 
         if audio.size < 1600:
-            return "", ""
+            return Heard("", "")
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
         with self.giving_way(awaited):
             feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
         lang = lang or pick_language(probs[0], prior, self.added)
-        out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
-        return out.text.strip(), lang
+
+        def hear(lang: str) -> Any:
+            return decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
+
+        def hear_again(lang: str) -> float:
+            t0 = time.monotonic()
+            again = hear(lang).avg_logprob
+            log.info("heard a phrase in a second language in %d ms", (time.monotonic() - t0) * 1000)
+            return again
+
+        out = hear(lang)
+        text = out.text.strip()
+        foreign = foreign_language(probs[0], self.added, offered, out.avg_logprob, hear_again) if text and offered is not None else ""
+        return Heard(text, lang, foreign)
 
     @contextmanager
     def giving_way(self, awaited: Awaited | None) -> Iterator[None]:
@@ -1219,14 +1253,14 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         own = model is not None and model != self.stt_id
         engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
-        text, lang = engine.call(self._hear, engine.model, to_float(raw), prior, lang if lang in self.added else "", awaited)
-        if not text:
-            return "", prior if prior in LANGS else "en"
-        return text, lang if lang in LANGS else ""
+        heard = engine.call(self._hear, engine.model, to_float(raw), prior, lang if lang in self.added else "", awaited, None if lang else offered)
+        if not heard.text:
+            return Heard("", prior if prior in LANGS else "en")
+        return heard if heard.lang in LANGS else heard._replace(lang="")
 
     def voices(self, raw: bytes) -> list[list[float]]:
         prints = self.prints
@@ -1240,9 +1274,9 @@ class RealModels:
         return self.prints_pool.submit(run).result()
 
     @staticmethod
-    def _hear(model: Any, audio: np.ndarray, prior: str, lang: str, awaited: Awaited | None) -> tuple[str, str]:
+    def _hear(model: Any, audio: np.ndarray, prior: str, lang: str, awaited: Awaited | None, offered: tuple[str, ...] | None) -> Heard:
         give_way(awaited)
-        return model.transcribe(audio, prior, **({"lang": lang} if lang else {}), **({"awaited": awaited} if awaited else {}))
+        return Heard(*model.transcribe(audio, prior, **({"lang": lang} if lang else {}), **({"awaited": awaited} if awaited else {}), **({} if offered is None else {"offered": offered})))
 
     def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
         langs = CATALOG.get(self.tts_ids.get(voice_of or "", ""), ModelSpec("tts", None)).langs
@@ -1412,7 +1446,10 @@ class Worker:
             caption = msg.get("caption", False)
             if not isinstance(caption, bool):
                 raise BadRequest("caption must be true or false")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang, caption))
+            offered = msg.get("offered", [])
+            if not isinstance(offered, list) or any(o not in LANGS for o in offered):
+                raise BadRequest(f"offered must be a list of languages (each one of {list(LANGS)})")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang, caption, tuple(offered)))
         elif op == "voices":
             self.spawn(rid, op, self.run_voices(rid, decode_pcm(msg.get("pcm"))))
         elif op == "tts":
@@ -1446,18 +1483,18 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str, caption: bool = False) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str, caption: bool = False, offered: tuple[str, ...] = ()) -> None:
         t0 = time.monotonic()
         if caption:
-            text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, lambda: self.phrases > 0)
+            heard = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, lambda: self.phrases > 0)
         else:
             self.phrases += 1
             try:
-                text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked)
+                heard = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, None, offered)
             finally:
                 self.phrases -= 1
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
-        self.out.send({"id": rid, "text": text, "lang": lang})
+        self.out.send({"id": rid, "text": heard.text, "lang": heard.lang, **({"foreign": heard.foreign} if heard.foreign else {})})
 
     async def run_voices(self, rid: str | int, raw: bytes) -> None:
         t0 = time.monotonic()

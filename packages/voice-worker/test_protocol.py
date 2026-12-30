@@ -183,6 +183,14 @@ class FakeWorkerProtocol(unittest.TestCase):
         self.w.send({**ask, "lang": "xx"})
         self.assertIn("lang must be", self.w.next()["error"])
 
+    def test_stt_takes_the_languages_already_offered(self) -> None:
+        ask = {"op": "stt", "id": "s", "pcm": pcm(quiet(1234)), "prior": "uk"}
+        self.w.send({**ask, "offered": ["ru", "pl"]})
+        self.assertEqual(self.w.next(), {"id": "s", "text": "fake transcript 1234 samples", "lang": "en"})
+        for wrong in ("ru", ["xx"], [["ru"]]):
+            self.w.send({**ask, "offered": wrong})
+            self.assertIn("offered must be", self.w.next()["error"])
+
     def test_stt_with_a_named_model_needs_that_model_loaded(self) -> None:
         ask = {"op": "stt", "pcm": pcm(quiet(1234)), "prior": "uk", "model": "whisper-large-v3-turbo"}
         self.w.send({**ask, "id": "early"})
@@ -391,7 +399,8 @@ class SttLanguageTest(unittest.TestCase):
         m = vw.RealModels()
         m.stt_model = vw.Locked.build(_Stt)
         self.addCleanup(m.stt_model.pool.shutdown)
-        return m.stt(b"\0\0", "uk")
+        heard = m.stt(b"\0\0", "uk")
+        return heard.text, heard.lang
 
     def test_a_model_without_language_id_names_none(self) -> None:
         self.assertEqual(self.stt(("Привет как дела", "")), ("Привет как дела", ""))
@@ -421,7 +430,7 @@ class CaptionGivesWayTest(unittest.TestCase):
         started: list[str] = []
 
         class Ear:
-            def transcribe(self, audio: Any, prior: str, awaited: Any = None) -> tuple[str, str]:
+            def transcribe(self, audio: Any, prior: str, awaited: Any = None, offered: Any = None) -> tuple[str, str]:
                 started.append(audio.decode())
                 at_work.set()
                 asked.wait(DEADLINE_S)
@@ -1099,6 +1108,95 @@ class PickLanguageTest(unittest.TestCase):
         self.assertEqual(pick({"uk": 0.9}, "", ()), "en")
 
 
+class ForeignLanguageTest(unittest.TestCase):
+    """A whole phrase in a language that is not added. Mixed speech and an accent are not one."""
+
+    RUSSIAN = {"ru": 0.98, "uk": 0.01, "en": 0.001}
+
+    def setUp(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import voice_worker as vw
+
+        self.vw = vw
+
+    def told(self, probs: dict[str, float], logprob: float, again: float, added: tuple[str, ...] = ("uk", "en"), offered: tuple[str, ...] = ()) -> tuple[str, list[str]]:
+        heard_in: list[str] = []
+        foreign = self.vw.foreign_language(probs, added, offered, logprob, lambda lang: (heard_in.append(lang), again)[1])
+        return foreign, heard_in
+
+    def test_the_model_must_be_sure_and_the_words_must_come_out_better(self) -> None:
+        self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1), ("ru", ["ru"]))
+        self.assertEqual(self.told({"pl": 0.9, "uk": 0.1}, -0.4, -0.1), ("pl", ["pl"]))
+        self.assertEqual(self.told(self.RUSSIAN, -0.12, -0.08), ("", ["ru"]))
+        self.assertEqual(self.told(self.RUSSIAN, -0.2, -0.5), ("", ["ru"]))
+        self.assertEqual(self.told({"ru": 0.89, "uk": 0.1}, -0.4, -0.1), ("", []))
+
+    def test_a_language_that_cannot_be_offered_is_not_heard_a_second_time(self) -> None:
+        self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1, added=("uk", "ru")), ("", []))
+        self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1, offered=("pl", "ru")), ("", []))
+        self.assertEqual(self.told({"cy": 0.99}, -0.4, -0.1), ("", []))
+        self.assertEqual(self.told({}, -0.4, -0.1), ("", []))
+
+    def test_words_heard_so_well_that_no_language_can_win_are_not_heard_a_second_time(self) -> None:
+        self.assertEqual(self.told(self.RUSSIAN, -0.05, 0.0), ("", []))
+        self.assertEqual(self.told(self.RUSSIAN, -0.06, 0.0), ("ru", ["ru"]))
+
+    def hear(self, asks: list[dict[str, Any]], logprobs: dict[str, float], text: str = "Привіт як справи") -> tuple[list[Any], list[str], int, list[str]]:
+        """Whisper itself with its library stood in for, driven by the daemon's own lines."""
+        vw = self.vw
+        decoded: list[str] = []
+        decoding = types.SimpleNamespace(
+            DecodingOptions=lambda **kw: kw["language"],
+            detect_language=lambda model, feats: (None, [self.RUSSIAN]),
+            decode=lambda model, feats, lang: (decoded.append(lang), [types.SimpleNamespace(text=f" {text}", avg_logprob=logprobs[lang])])[1],
+        )
+        ear = object.__new__(vw.WhisperMLX)
+        ear.mx = mock.MagicMock()
+        ear.model = mock.MagicMock()
+        m = vw.RealModels()
+        m.stt_id, m.stt_model, m.added = "w", vw.Locked(ear), ("en", "uk")
+        self.addCleanup(m.stt_model.pool.shutdown)
+        lines: list[Any] = []
+
+        async def talk() -> None:
+            w = vw.Worker(m, types.SimpleNamespace(send=lines.append))
+            for i, ask in enumerate(asks):
+                w.dispatch(str(i), "stt", {"op": "stt", "pcm": pcm(quiet(1600)), "prior": "uk", **ask})
+                await asyncio.gather(*w.tasks)
+
+        modules = {"mlx_whisper": mock.MagicMock(), "mlx_whisper.audio": mock.MagicMock(), "mlx_whisper.decoding": decoding}
+        with (
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(vw, "to_float", lambda raw: types.SimpleNamespace(size=len(raw) // 2)),
+            self.assertLogs("voice-worker", "INFO") as logs,
+        ):
+            asyncio.run(talk())
+        return lines, decoded, ear.model.encoder.call_count, logs.output
+
+    def test_the_reply_names_the_language_and_keeps_the_words_of_the_added_one(self) -> None:
+        lines, decoded, encoded, logs = self.hear([{}], {"uk": -0.4, "ru": -0.1})
+        self.assertEqual(lines, [{"id": "0", "text": "Привіт як справи", "lang": "uk", "foreign": "ru"}])
+        self.assertEqual((decoded, encoded), (["uk", "ru"], 1))
+        self.assertTrue(any("second language" in line for line in logs))
+        self.assertFalse(any("ru" in line.split() or "Привіт" in line for line in logs))
+
+    def test_a_phrase_that_comes_out_worse_in_it_names_nothing(self) -> None:
+        lines, decoded, _, _ = self.hear([{}], {"uk": -0.1, "ru": -0.4})
+        self.assertEqual(lines, [{"id": "0", "text": "Привіт як справи", "lang": "uk"}])
+        self.assertEqual(decoded, ["uk", "ru"])
+
+    def test_a_caption_a_named_language_and_one_already_offered_are_heard_once(self) -> None:
+        lines, decoded, _, _ = self.hear(
+            [{"caption": True}, {"lang": "uk"}, {"lang": "ru"}, {"offered": ["ru"]}, {"offered": ["pl"]}], {"uk": -0.4, "ru": -0.1}
+        )
+        self.assertEqual([m.get("foreign") for m in lines], [None, None, None, None, "ru"])
+        self.assertEqual(decoded, ["uk", "uk", "uk", "uk", "uk", "ru"])
+
+    def test_a_sound_without_words_is_heard_once(self) -> None:
+        lines, decoded, _, _ = self.hear([{}], {"uk": -0.4, "ru": -0.1}, text="")
+        self.assertEqual((lines, decoded), ([{"id": "0", "text": "", "lang": "uk"}], ["uk"]))
+
+
 class MacSayTest(unittest.TestCase):
     """The `say` program is always a stand-in here: no sound, no real speech."""
 
@@ -1448,14 +1546,14 @@ class TtsFallbackRetryTest(unittest.TestCase):
             both = vw.LoadConfig(stt="s", tts={}, listen=("whisper-large-v3-turbo",))
             self.assertFalse(asyncio.run(m.load(both, Events())))
             self.assertEqual([name[:4] for name in threads], ["ears"])
-            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
-            self.assertEqual(m.stt(b"", "uk", "whisper-large-v3-turbo"), ("second", "uk"))
-            self.assertEqual(m.stt(b"", "uk", "s"), ("first", "uk"))
+            self.assertEqual(m.stt(b"", "uk"), vw.Heard("first", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "whisper-large-v3-turbo"), vw.Heard("second", "uk"))
+            self.assertEqual(m.stt(b"", "uk", "s"), vw.Heard("first", "uk"))
             second = m.more_ears["whisper-large-v3-turbo"]
             swapped = vw.LoadConfig(stt="whisper-large-v3-turbo", tts={}, listen=("s",))
             seen.clear()
             self.assertFalse(asyncio.run(m.load(swapped, Events())))
-            self.assertEqual((m.stt_model, m.stt(b"", "uk", "s"), seen), (second, ("first", "uk"), []))
+            self.assertEqual((m.stt_model, m.stt(b"", "uk", "s"), seen), (second, vw.Heard("first", "uk"), []))
             self.assertFalse(asyncio.run(m.load(both, Events())))
             self.assertEqual(seen, [])
             self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt="s", tts={}), Events())))
@@ -1466,7 +1564,7 @@ class TtsFallbackRetryTest(unittest.TestCase):
             seen.clear()
             self.assertTrue(asyncio.run(m.load(both, Events())))
             self.assertIn("warning", seen)
-            self.assertEqual(m.stt(b"", "uk"), ("first", "uk"))
+            self.assertEqual(m.stt(b"", "uk"), vw.Heard("first", "uk"))
             self.assertFalse(asyncio.run(m.load(vw.LoadConfig(stt=None, tts={}), Events())))
             self.assertIsNone(m.stt_model)
         finally:

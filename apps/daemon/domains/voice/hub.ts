@@ -8,7 +8,7 @@ import type { TraceSink } from "@agentic/kernel";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
 import type { CardWords } from "./short-words.js";
-import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import { loadConfigOf, type BridgeLink, type VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
 import { SILENT, speechModels } from "./speech-models.js";
 import type { SpeechState } from "@agentic/contracts";
@@ -424,7 +424,7 @@ export class VoiceHub {
     const s = this.voiceSettings();
     const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
     const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
-    return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
+    return { speakFirst, ...(this.vadOwner?.keepingSpeakers(this.plan) ?? this.plan) };
   }
 
   async prewarm(): Promise<void> {
@@ -441,6 +441,26 @@ export class VoiceHub {
     } finally {
       if (worker && !this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
     }
+  }
+
+  get plan(): LoadConfig {
+    return loadConfigOf(this.voiceSettings());
+  }
+
+  async languagesChanged(): Promise<void> {
+    for (const s of this.sessions.values()) s.languagesChanged();
+    if (!this.enabled || !this.worker || this.worker.exited) return;
+    try {
+      await this.worker.ensureLoaded(this.loadConfig());
+    } catch (err) {
+      console.error("[voice] the changed languages did not load:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async fetchingTold(model: string, filesReady: Promise<void>): Promise<void> {
+    this.toldFallbacks.add(model);
+    await filesReady;
+    if (this.opts.absent?.([model]).length) this.toldFallbacks.delete(model);
   }
 
   warmAfter(filesReady: Promise<void>): void {

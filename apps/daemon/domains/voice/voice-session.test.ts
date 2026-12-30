@@ -2795,3 +2795,107 @@ describe("VoiceSession: silence ends the talk", () => {
     expect(ended(t)).toBe(true);
   });
 });
+
+describe("VoiceHub: the added languages change", () => {
+  async function talk(absent: (ids: readonly string[]) => readonly string[] = () => []) {
+    const worker = new FakeWorker();
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, tts: { ...DEFAULT_VOICE_SETTINGS.tts, en: "pokka" }, added: ["en"] };
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, settings: () => settings, absent });
+    const sent: ServerMessage[] = [];
+    const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+    const until = async (ok: () => boolean) => {
+      const deadline = Date.now() + 2000;
+      while (!ok() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
+      expect(ok()).toBe(true);
+    };
+    hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
+    const turns = () => sent.filter((m) => m.type === "user_turn");
+    const hear = async (text: string, lang: string) => {
+      const before = turns().length;
+      worker.heard = { text, lang };
+      hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+      hub.message(ws, new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+      await until(() => turns().length > before);
+    };
+    const answer = async (text: string) => {
+      const [spoken, done] = [worker.ttsTexts.length, sent.filter((m) => m.type === "speak_done").length];
+      hub.message(ws, JSON.stringify({ type: "speak", turn_id: (turns().at(-1) as { turn_id: string }).turn_id, text }));
+      await until(() => worker.ttsTexts.length > spoken);
+      worker.chunk(240);
+      worker.finishTts();
+      await until(() => sent.filter((m) => m.type === "speak_done").length > done);
+    };
+    const cards = () => sent.filter((m) => m.type === "voice_fallback");
+    const change = (added: SpokenLang[], tts: VoiceSettings["tts"] = settings.tts) => Object.assign(settings, { added, tts });
+    return { worker, hub, sent, hear, answer, cards, change, stop: () => (hub.close(ws), hub.stop()) };
+  }
+
+  test("the open talk hears the new language at once and speaks it with its own voice, no longer with the English one", async () => {
+    const t = await talk();
+    try {
+      await t.hear("Jaka jutro będzie pogoda w Krakowie?", "pl");
+      await t.answer("Jutro w Krakowie będzie słonecznie i ciepło.");
+      t.change(["en", "pl"], { ...t.worker.loads[0]!.tts, pl: "pokka" });
+      await t.hub.languagesChanged();
+      expect(t.worker.loads.map((l) => l.added)).toEqual([["en"], ["en", "pl"]]);
+      await t.hear("A pojutrze, czy będzie padał deszcz?", "pl");
+      await t.answer("Pojutrze w Krakowie będzie padał deszcz.");
+      expect([t.worker.ttsLangs, t.worker.ttsVoices]).toEqual([["pl", "pl"], ["en", "pl"]]);
+    } finally {
+      t.stop();
+    }
+  });
+
+  test("a load that fails is logged, and the talk goes on", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = await talk();
+    try {
+      t.worker.ensureLoaded = () => Promise.reject(new VoiceWorkerError("model_missing", "whisper-large-v3-turbo is not downloaded"));
+      t.change(["en", "pl"]);
+      await t.hub.languagesChanged();
+      expect(error.mock.calls.flat()).toContain("whisper-large-v3-turbo is not downloaded");
+      await t.hear("hello again", "en");
+      await t.answer("Hello there.");
+      expect(t.sent.filter((m) => m.type === "voice_error" || (m.type === "voice_state" && m.state === "error"))).toEqual([]);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+
+  test("without a worker nothing is loaded", async () => {
+    let built = 0;
+    const hub = new VoiceHub({ createWorker: () => (built++, new FakeWorker()) });
+    await hub.languagesChanged();
+    hub.stop();
+    expect(built).toBe(0);
+  });
+
+  test.each([["arrives", false, 0], ["fails", true, 1]] as const)("a download Engine has just told about shows no card while it runs; when it %s: %p", async (_, stillAbsent, shown) => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    let missing = true;
+    const t = await talk((ids) => (missing ? ids.filter((id) => id === "pokka") : []));
+    const { promise, resolve } = Promise.withResolvers<void>();
+    try {
+      t.change(["en", "pl"], { ...t.worker.loads[0]!.tts, pl: "pokka" });
+      const told = t.hub.fetchingTold("pokka", promise);
+      t.worker.emit({ ev: "warning", message: "pokka is not downloaded; using macos-say for pl", model: "pokka", lang: "pl", fallback: "macos-say" });
+      await t.hub.languagesChanged();
+      const say = async () => {
+        await t.hear("Jaka jutro będzie pogoda w Krakowie?", "pl");
+        await t.answer("Jutro w Krakowie będzie słonecznie i ciepło.");
+      };
+      await say();
+      expect(t.cards()).toHaveLength(0);
+      missing = stillAbsent;
+      resolve();
+      await told;
+      await say();
+      expect(t.cards()).toHaveLength(shown);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+});

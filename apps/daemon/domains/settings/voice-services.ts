@@ -1,4 +1,4 @@
-import { VOICE_LANGUAGES, type VoiceSampleReply, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, type VoiceLanguage, type VoiceSampleReply, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { CloudHearing, CloudSpeaking, SpeechAdapter, SpeechServices } from "../models/index.js";
 import { providerForSecretName, type ApiKeyName } from "../secrets/index.js";
 import type { KeyState } from "./http-routes.js";
@@ -49,12 +49,17 @@ export class VoiceConnections implements VoiceServices {
 
   hearing(): CloudHearing | undefined {
     const { services = [], hear } = this.cloud();
-    return this.isOn() && hear && services.includes(hear.service) ? this.deps.speech.hearing(hear.service, hear, this.at()) : undefined;
+    return this.isOn() && hear && services.includes(hear.service) ? this.deps.speech.hearing(hear.service, { ...hear, languages: this.expected() }, this.at()) : undefined;
   }
 
   speaking(): CloudSpeaking | undefined {
     const { services = [], speak } = this.cloud();
     return this.isOn() && speak && services.includes(speak.service) ? this.deps.speech.speaking(speak.service, speak, this.at()) : undefined;
+  }
+
+  private expected(): VoiceLanguage[] {
+    const added = addedLanguages(this.deps.settings().voice);
+    return added.some((l) => l !== DEFAULT_VOICE_LANGUAGE) ? added : [];
   }
 
   private isOn(): boolean {

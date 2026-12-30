@@ -26,7 +26,7 @@ async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: 
   }
   if (res.ok) return res;
   await res.body?.cancel().catch(() => undefined);
-  throw new SpeechError(faultOfStatus(res.status));
+  throw new SpeechError(faultOfStatus(res.status), res.status);
 }
 
 export function within(call: SpeechCall, ms: number): AbortSignal {

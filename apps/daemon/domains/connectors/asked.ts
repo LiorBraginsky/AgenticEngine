@@ -1,0 +1,98 @@
+import { visibleName } from "@agentic/contracts";
+import type { NewApproval, SendPlace } from "./approvals.js";
+import type { ConnectorTool } from "./manager.js";
+
+export interface UserWords {
+  now: string;
+  before: string[];
+  engine: string;
+}
+
+export interface Written {
+  app: string;
+  field: string;
+  text: string;
+  in_place_of_all_before?: true;
+}
+
+export interface Sent {
+  to: string;
+  wrote: Written[];
+}
+
+export interface AboutToSend extends Sent {
+  app: string;
+  window: string;
+  page: string;
+  press: string;
+  sent_already: Sent[];
+}
+
+export interface AskedFor {
+  work(said: UserWords, what: string): Promise<boolean>;
+  sending(said: UserWords, what: AboutToSend): Promise<boolean>;
+}
+
+export type CardFor = { card: "final" } | { card: "send"; place: SendPlace | undefined };
+export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined } | CardFor;
+
+export function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place"> {
+  if (judged.card === "final") return { kind: "final", card: { ask: `${tool.title ?? tool.name}?`, note: "" } };
+  const { place } = judged;
+  if (!place) return { kind: "send", card: { ask: typeof input["text"] === "string" ? "Send this text?" : `Press “${visibleName(String(input["name"])).slice(0, 60)}”?`, note: "" } };
+  return { kind: "send", place, card: { ask: `Send to “${visibleName(place.line).slice(0, 60)}”?`, note: "" } };
+}
+
+export class Wanted {
+  private readonly answers = new Map<string, Promise<boolean>>();
+  private stopped = false;
+
+  constructor(private readonly askedFor: AskedFor | undefined, private readonly said: UserWords | undefined) {}
+
+  work(connectorId: string, what: string): Promise<boolean> {
+    const { askedFor, said, stopped } = this;
+    if (stopped || !askedFor || !said) return Promise.resolve(false);
+    const known = this.answers.get(connectorId);
+    if (known) return known;
+    const answer = askedFor.work(said, what).then((yes) => {
+      console.log(`[connectors] ${connectorId} ${yes ? "was" : "was not"} asked for by the user`);
+      return yes;
+    }, () => false);
+    this.answers.set(connectorId, answer);
+    return answer;
+  }
+
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+const DRAFT_KEPT_MS = 30 * 60_000;
+
+export class Texts {
+  private readonly drafts = new Map<string, { written: Written; at: number }[]>();
+  private readonly sent = new Map<string, Sent[]>();
+
+  constructor(private readonly now: () => number) {}
+
+  wrote(key: string, written: Written): void {
+    this.drafts.set(key, [...this.fresh(key), { written, at: this.now() }]);
+  }
+
+  wereSent(key: string, to: string): void {
+    this.sent.set(key, [...(this.sent.get(key) ?? []), { to, wrote: this.soFar(key).wrote }]);
+    this.drafts.delete(key);
+  }
+
+  soFar(key: string): { wrote: Written[]; sent_already: Sent[] } {
+    return { wrote: this.fresh(key).map(({ written }) => written), sent_already: this.sent.get(key) ?? [] };
+  }
+
+  newRequest(threadId: string): void {
+    for (const key of this.sent.keys()) if (key.startsWith(JSON.stringify([threadId]).slice(0, -1))) this.sent.delete(key);
+  }
+
+  private fresh(key: string): { written: Written; at: number }[] {
+    return (this.drafts.get(key) ?? []).filter(({ at }) => this.now() - at < DRAFT_KEPT_MS);
+  }
+}

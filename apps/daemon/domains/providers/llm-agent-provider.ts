@@ -11,6 +11,7 @@ import type {
   ProviderSessionState,
   SessionMessage,
 } from "./provider.js";
+import { SaidByUser } from "./asked-for.js";
 import { inTurns, takeUnanswered } from "./in-turns.js";
 import { renderActionSection } from "./action-record.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
@@ -206,6 +207,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
   const connectorPort = model.capabilities.tools ? opts.connectorToolPort : undefined;
   const enginePort = model.capabilities.tools ? opts.engineToolPort : undefined;
   const outsideText = opts.outsideText ?? new OutsideText();
+  const said = new SaidByUser();
   const automaticFacts = opts.automaticFacts ?? ((): AutomaticFacts => "on");
 
   return {
@@ -322,6 +324,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             goesOn: settled !== undefined,
             asked: goesOn || (inbound.trigger === "user" && userMessage.content !== ""),
+            said: said.words(hooks?.threadId, goesOn ? undefined : { text: inbound.trigger === "user" ? userMessage.content : "" }, conversation, afterUnknown),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })
@@ -330,11 +333,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const engineTools = enginePort?.tools() ?? [];
       const useTools = useMemory || connectorTools.length > 0 || engineTools.length > 0;
       const toolsParam = [...(useMemory ? buildMemoryToolsParam(includeSearch, factsAtStart !== "off") : []), ...connectorTools, ...engineTools];
-      const roundBackstop =
-        MEMORY_ACTIONS_MAX_PER_TURN +
-        MEMORY_SEARCH_MAX_PER_TURN +
-        (connectorTurn && connectorTools.length > 0 ? connectorTurn.maxCalls : 0) +
-        (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
+      const roundBackstop = (): number =>
+        MEMORY_ACTIONS_MAX_PER_TURN + MEMORY_SEARCH_MAX_PER_TURN + (connectorTurn && connectorTools.length > 0 ? connectorTurn.maxCalls : 0) + (engineTools.length > 0 ? ENGINE_CALLS_MAX_PER_TURN : 0);
       const engineTurn: EngineToolTurn = {
         model,
         untrustedSeen: settled !== undefined,
@@ -493,7 +493,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             background(done, "brain");
             held = { foreseen, shown, done };
             rounds++;
-            if (rounds >= roundBackstop) requestTools = false;
+            if (rounds >= roundBackstop()) requestTools = false;
             continue;
           }
 
@@ -547,7 +547,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           record.noteResults(results);
 
           rounds++;
-          if (rounds >= roundBackstop || connectorTurn?.overtaken) requestTools = false;
+          if (rounds >= roundBackstop() || connectorTurn?.overtaken) requestTools = false;
         }
       } catch (err: unknown) {
         if (phraseWentOn.signal.aborted) {

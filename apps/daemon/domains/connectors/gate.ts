@@ -1,9 +1,11 @@
 import { basename } from "node:path";
+import { z } from "zod";
 import { LookedAtFinal, SecondLookAsked, type PressLook } from "@agentic/contracts";
 import { PendingApprovals, type PendingApproval, type SendPlace } from "./approvals.js";
+import { Texts, type AskedFor, type Judged, type UserWords, type Written } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
-import { howItWent, resultText, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer, type Judged } from "./connector-plane.js";
+import { howItWent, resultText, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
@@ -12,6 +14,13 @@ const ANSWER_KEPT_MS = 60_000;
 const LOOK_FINAL = "look_final";
 const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
+
+const Writes = z.object({ app: z.string().default(""), name: z.string().default(""), text: z.string().min(1), replace: z.boolean().default(false) });
+const writtenIn = (call: ApprovedCall): Written | undefined => {
+  const { app, name, text, replace } = Writes.safeParse(call.arguments).data ?? {};
+  return text === undefined ? undefined : { app: app ?? "", field: name ?? "", text, ...(replace ? { in_place_of_all_before: true as const } : {}) };
+};
+const keyOf = (call: ApprovedCall): string => JSON.stringify([call.threadId ?? null, call.connectorId]);
 
 export interface ConnectorGateOpts {
   store: ConnectorStore;
@@ -31,11 +40,14 @@ export class ConnectorGate implements ApprovalGatePort {
   switches: () => EngineSwitch[] = () => [];
   canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
   whatItDoes: ((look: PressLook, lines: readonly string[]) => Promise<{ does: "safe" | "final" } | { does: "sends"; line?: string }>) | undefined;
+  askedFor: AskedFor | undefined;
+  private readonly texts: Texts;
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
   constructor(private readonly o: ConnectorGateOpts) {
     this.pending = new PendingApprovals(o.now);
     this.work = new Work(o.now);
+    this.texts = new Texts(o.now);
     this.work.onStop = () => this.pending.dropSends();
     this.followMovedPrograms();
   }
@@ -51,15 +63,17 @@ export class ConnectorGate implements ApprovalGatePort {
 
   async run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
-    const { ended } = this.work;
     const done = await this.act(call, deadlineMs);
+    const refused = done.ok ? resultText(done.result).isError : done.error !== "call_failed";
+    const written = refused ? undefined : writtenIn(call);
+    if (written) this.texts.wrote(keyOf(call), written);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
-    if (this.work.ended === ended && call.kind === "send" && call.place && call.threadId !== undefined && done.ok && !resultText(done.result).isError) this.work.allowSending(call.threadId, call.connectorId, call.connectorInstance, call.place);
+    if ((call.kind === "send" || call.sends) && !refused) this.texts.wereSent(keyOf(call), call.place?.line ?? "");
     return done;
   }
 
-  async judge(call: ApprovedCall, deadlineMs: number): Promise<Judged> {
-    const { whatItDoes, work } = this;
+  async judge(call: ApprovedCall, deadlineMs: number, said?: UserWords): Promise<Judged> {
+    const { whatItDoes, work, askedFor } = this;
     if (!whatItDoes || !this.isWholeWork(call.connectorId)) return { card: "final" };
     return work.during(call.threadId, call.connectorId, async () => {
       const startedAt = this.o.now();
@@ -69,10 +83,19 @@ export class ConnectorGate implements ApprovalGatePort {
       const told = await whatItDoes(at.look, at.lines.map(({ text }) => text));
       const named = told.does === "sends" ? at.lines.find(({ text }) => text === told.line) : undefined;
       const place: SendPlace | undefined = named && { id: named.id, line: named.text };
-      const known = place !== undefined && work.coversSending(call.threadId, call.connectorId, call.connectorInstance, place);
-      console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${known ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      if (known) return { place };
-      return told.does === "final" ? { card: "final" } : { card: "send", place };
+      const covered = work.covers(call.threadId, call.connectorId, call.connectorInstance);
+      const { wrote, sent_already } = this.texts.soFar(keyOf(call));
+      const own = writtenIn(call);
+      if (own) wrote.push(own);
+      const texts = JSON.stringify(wrote.map(({ text }) => text));
+      const again = wrote.length > 0 && sent_already.some((sent) => sent.to === (place?.line ?? "") && JSON.stringify(sent.wrote.map(({ text }) => text)) === texts);
+      const { app, window, page, name } = at.look;
+      const asks = async (): Promise<boolean> => !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, to: place?.line ?? "", wrote, sent_already })) === true;
+      const cleared = covered && told.does !== "final" && ((told.does === "safe" && wrote.length === 0) || (await asks()));
+      console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${cleared ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
+      if (told.does === "final") return { card: "final" };
+      if (!cleared) return { card: "send", place };
+      return told.does === "safe" ? { does: "safe" } : { does: "sends", place };
     });
   }
 
@@ -98,6 +121,10 @@ export class ConnectorGate implements ApprovalGatePort {
   private isWholeWork(connectorId: string): boolean {
     const record = this.o.store.get(connectorId);
     return record !== undefined && entryOf(record, this.o.catalog)?.whole_work !== undefined;
+  }
+
+  newRequest(threadId: string): void {
+    this.texts.newRequest(threadId);
   }
 
   offers(): ConnectorOffer[] {

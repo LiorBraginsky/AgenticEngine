@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as askedFor from "./asked-for.js";
 import * as brainProvider from "./brain-provider.js";
 import * as door from "./index.js";
 import * as engineTools from "./engine-tools.js";
@@ -28,6 +29,7 @@ describe("providers door", () => {
       "REMEMBERED_LABEL",
       "RuleTool",
       "SESSION_END_CLOSED_BY_REQUEST",
+      "askedFor",
       "buildInjector",
       "buildOrdinalMap",
       "canBeTakenBack",
@@ -45,6 +47,7 @@ describe("providers door", () => {
 
   test("every export is the source module's own value", () => {
     const sources = [
+      askedFor,
       brainProvider,
       engineTools,
       injector,

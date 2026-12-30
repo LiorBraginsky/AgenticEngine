@@ -1,5 +1,3 @@
-import type { SendPlace } from "./approvals.js";
-
 export const WORK_IDLE_MS = 5 * 60_000;
 export const WORK_CALLS_MAX = 25;
 export const WORK_BUDGET_MS = 180_000;
@@ -19,7 +17,6 @@ export class Work {
   onStop: (() => void) | undefined;
   onEnd: ((connectorIds: string[]) => void) | undefined;
   private readonly grants = new Map<string, Grant>();
-  private readonly chats = new Set<string>();
   private readonly acting = new Map<string, number>();
   private stops = 0;
   private said = 0;
@@ -31,14 +28,6 @@ export class Work {
   allow(threadId: string, connectorId: string, instance: string | undefined): void {
     this.grants.set(keyOf(threadId, connectorId), { connectorId, instance, usedAt: this.now() });
     this.tell();
-  }
-
-  allowSending(threadId: string, connectorId: string, instance: string | undefined, { id, line }: SendPlace): void {
-    this.chats.add(JSON.stringify([threadId, connectorId, instance, id, line]));
-  }
-
-  coversSending(threadId: string | undefined, connectorId: string, instance: string | undefined, { id, line }: SendPlace): boolean {
-    return this.covers(threadId, connectorId, instance) && this.chats.has(JSON.stringify([threadId, connectorId, instance, id, line]));
   }
 
   covers(threadId: string | undefined, connectorId: string, instance: string | undefined): boolean {
@@ -68,10 +57,6 @@ export class Work {
     return this.acting.size > 0 || [...this.grants.values()].some((g) => this.now() - g.usedAt < WORK_IDLE_MS);
   }
 
-  get canEnd(): boolean {
-    return this.active || this.chats.size > 0;
-  }
-
   get turn(): number {
     return this.said;
   }
@@ -90,7 +75,6 @@ export class Work {
     this.onStop?.();
     const used = new Set([...this.acting.keys(), ...[...this.grants.values()].map((g) => g.connectorId)]);
     this.grants.clear();
-    this.chats.clear();
     if (used.size > 0) this.onEnd?.([...used]);
     this.tell();
   }

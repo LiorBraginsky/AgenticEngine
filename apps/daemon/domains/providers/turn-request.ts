@@ -20,7 +20,8 @@ export class TurnRequest {
   rounds = 0;
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
-  wordless: ModelAnswer | undefined;
+  private askedAgain = false;
+  private wordless: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
     this.history = budget.open(parts.conversation, this.restChars());
@@ -61,11 +62,17 @@ export class TurnRequest {
     this.parts.offered.accepted();
   }
 
-  askAgain(res: ModelAnswer): boolean {
-    if (this.wordless || !isWordless(res)) return false;
+  askAgain(res: ModelAnswer, approvedRan: boolean): boolean {
+    this.wordless = undefined;
+    if (this.askedAgain || !isWordless(res)) return false;
+    this.askedAgain = true;
     this.wordless = res;
-    this.steps.push(...stepsToAskAgain(res, this.steps));
+    this.steps.push(...stepsToAskAgain(res, approvedRan || this.steps.some((m) => m.role === "tool")));
     return true;
+  }
+
+  insteadOfFailedSecondAsk(heardPart: boolean): ModelAnswer | undefined {
+    return this.wordless && heardPart ? { ...this.wordless, text: "" } : this.wordless;
   }
 
   private turnChars(): number {

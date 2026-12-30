@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ModelClient, ModelEvent, ModelMessage } from "../models/index.js";
+import { PendingApprovals, type ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createLlmAgentProvider, EMPTY_REPLY_FALLBACK_TEXT } from "./llm-agent-provider.js";
 
@@ -83,4 +84,40 @@ test("the second ask keeps user and assistant in turns, and after a tool it asks
   const afterWork = await turn(callTool, say(), say("The window is open."));
   expect(afterWork.roles[2]).toEqual(["user", "assistant", "tool", "assistant", "user"]);
   expect(afterWork.asked[2]!.at(-1)).toMatchObject({ content: expect.stringContaining("do not repeat a call") });
+});
+
+test("a second ask that fails after the person heard a part does not add the zero to it", async () => {
+  const t = await turn(say("0"), [{ type: "text", delta: "Opening the" }, ...down]);
+  expect(t.spoken).toBe("Opening the");
+  expect(t.text).toBe(EMPTY_REPLY_FALLBACK_TEXT);
+});
+
+test("an error later in the turn, after the second ask worked, is reported and not covered by the first reply", async () => {
+  await expect(turn(say("0"), callTool, down)).rejects.toThrow("the turn failed");
+});
+
+test("after a spoken yes to an approval the second ask does not invite the same call again", async () => {
+  const pending = new PendingApprovals();
+  const card = pending.create({ threadId: "th", connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  pending.markShown(card.id);
+  const connectorToolPort: ConnectorToolPort = {
+    hasEnabledConnectors: () => false,
+    listTools: async () => [],
+    callTool: async () => ({ content: [] }),
+    readResource: async () => ({ contents: [] }),
+    approvals: { pending, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "sent" }] } }) },
+  };
+  const script = [say(), say("Sent.")];
+  let last: ModelMessage | undefined;
+  const model: ModelClient = {
+    ref: { provider: "fake", model: "m" },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
+    async *stream(req) {
+      last = req.messages.at(-1);
+      yield* script.shift()!;
+    },
+  };
+  await createLlmAgentProvider({ id: "llm", model, connectorToolPort }).advance(undefined, { type: "session_start", trigger: "user", text: "yes", client_session_id: "c" }, { threadId: "th" });
+  expect(script).toHaveLength(0);
+  expect(last).toMatchObject({ content: expect.stringContaining("do not repeat a call") });
 });

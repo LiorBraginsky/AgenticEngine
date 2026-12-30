@@ -437,10 +437,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             tapText?.({ type: "done" });
             return takenBack();
           }
-          if (!res.ok && request.wordless) {
-            res = request.wordless;
-            words?.goBackTo(res.text);
-          }
+          const first = res.ok ? undefined : request.insteadOfFailedSecondAsk(streamed);
+          if (first) words?.goBackTo(first.text);
+          res = first ?? res;
           if (!res.ok && !streamed && (res.kind === "too_long" || res.kind === "bad_request") && request.sendLess(res.kind)) continue;
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
@@ -461,7 +460,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           request.accepted();
-          if (request.askAgain(res)) continue;
+          if (request.askAgain(res, spoken !== undefined && spoken.kind !== "declined")) continue;
           words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);

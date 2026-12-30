@@ -12,10 +12,10 @@ const TOOLS_RAN = `(${NOT_HEARD} The tools you called have run, so do not repeat
 
 export const isWordless = (res: ModelAnswer): boolean => res.stopReason === "end" && res.toolCalls.length === 0 && saysNothing(res.text);
 
-export function stepsToAskAgain(res: ModelAnswer, before: readonly ModelMessage[]): ModelMessage[] {
+export function stepsToAskAgain(res: ModelAnswer, workDone: boolean): ModelMessage[] {
   return [
     { role: "assistant", content: res.text.trim() === "" ? "(no words)" : res.text },
-    { role: "user", content: before.some((m) => m.role === "tool") ? TOOLS_RAN : NOTHING_DONE },
+    { role: "user", content: workDone ? TOOLS_RAN : NOTHING_DONE },
   ];
 }
 

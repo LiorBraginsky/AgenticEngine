@@ -53,6 +53,17 @@ export interface ReplyLanguage {
   offer: string | undefined;
 }
 
+export interface SpeechModel {
+  name: string;
+  via?: string;
+}
+
+export interface SpeechModels {
+  hears: SpeechModel | undefined;
+  hearsAgain: { lang: string; model: SpeechModel }[];
+  speaks: { langs: string[]; model: SpeechModel | undefined; insteadOf?: SpeechModel }[];
+}
+
 export interface AdvanceHooks {
   emitEarly?: (envelope: Envelope) => void;
   onReplyText?: (ev: ReplyTextEvent) => void;
@@ -61,6 +72,7 @@ export interface AdvanceHooks {
   turnKept?: () => Promise<boolean>;
   input?: () => Promise<TurnInput>;
   spokenFrom?: () => number | undefined;
+  speechModels?: () => SpeechModels | "off" | "failed";
   language?: () => Promise<ReplyLanguage | undefined>;
 }
 

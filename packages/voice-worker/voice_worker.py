@@ -1142,7 +1142,7 @@ class RealModels:
                 self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", ear_id, type(e).__name__, exc_info=DEBUG)
-                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages")
+                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages", model=ear_id)
                 degraded = True
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:

@@ -40,6 +40,8 @@ export interface LoadConfig {
   speakFirst?: readonly SpokenLang[];
 }
 
+export type RunningModels = Pick<LoadConfig, "listen" | "tts"> & { stt?: string };
+
 export type WorkerEvent =
   | { ev: "ready" }
   | { ev: "loading"; model: string }
@@ -64,6 +66,7 @@ export interface VoiceWorker {
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
+  running?(): RunningModels | "failed" | undefined;
   hearsWith?(): string | undefined;
   speaksWith?(lang?: SpokenLang): string | undefined;
   retryCloud?(): void;
@@ -126,6 +129,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly now: () => number;
   private readonly absent: AbsentModels | undefined;
   private ears: { listen: ListenModels; added: readonly SpokenLang[] } = { listen: {}, added: [] };
+  private inUse: { stt?: string; ears: readonly string[]; tts: LoadConfig["tts"] } | "failed" | undefined;
+  private readonly deafEars = new Set<string>();
   private readonly stoodIn = new Set<string>();
   private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
   private readonly spokenBy = new Map<string, string>();
@@ -181,6 +186,12 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return true;
   }
 
+  running(): RunningModels | "failed" | undefined {
+    if (this.dead || this.inUse === undefined || this.inUse === "failed") return this.dead ? undefined : this.inUse;
+    const { ears, ...rest } = this.inUse;
+    return { ...rest, listen: Object.fromEntries(Object.entries(this.ears.listen).filter(([, model]) => ears.includes(model) && !this.deafEars.has(model))) };
+  }
+
   get exited(): boolean {
     return this.dead;
   }
@@ -228,6 +239,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, prints, ...(ears.length > 0 ? { listen: ears } : {}) } };
     const promise = this.load(this.plan, first).then(
       (degraded) => {
+        this.inUse = { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), ears, tts: cfg.tts };
         if (!degraded) {
           this.loadedKey = key;
           this.degraded = undefined;
@@ -236,6 +248,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
         if (this.loading?.key === key) this.loading = undefined;
       },
       (err: unknown) => {
+        this.inUse ??= "failed";
         if (this.loading?.key === key) this.loading = undefined;
         throw err;
       },
@@ -506,6 +519,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
         this.repair = undefined;
         this.sentBeforeReady = [];
       }
+      if (ev.data.ev === "loaded") this.deafEars.delete(ev.data.model);
+      if (ev.data.ev === "warning" && ev.data.model !== undefined && ev.data.lang === undefined) this.deafEars.add(ev.data.model);
       if (ev.data.ev === "fatal") {
         console.error("[voice-worker] fatal:", ev.data.message);
         this.failAll(new VoiceWorkerError("worker_crashed", `voice worker fatal: ${ev.data.message}`));

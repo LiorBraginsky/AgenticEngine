@@ -1,5 +1,5 @@
 import type { ModelRef } from "../models/index.js";
-import type { ReplyLanguage, TurnInput } from "./provider.js";
+import type { ReplyLanguage, SpeechModel, SpeechModels, TurnInput } from "./provider.js";
 
 const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
   voice: "The user SPOKE their latest message aloud. You read a transcript, so a word may be misheard, and your reply is spoken back to them.",
@@ -14,8 +14,29 @@ const SAY_SOMETHING_FIRST =
   "Say only that you begin, never a result. With every later call write nothing. " +
   "This holds for a search of your memory too. Remembering, forgetting and ending the conversation are the exception: call those with no words before.";
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false): string {
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+
+const named = ({ name, via }: SpeechModel): string => `${JSON.stringify(name)} (${via === undefined ? "on this computer" : `through ${JSON.stringify(via)}`})`;
+
+function renderSpeechModels(speech: SpeechModels | "off" | "failed"): string {
+  if (speech === "off") return "Voice is off in the app, so no model listens to the user or speaks to them now.";
+  if (speech === "failed") return "Voice could not start in the app, so no model listens to the user or speaks to them now.";
+  const again = speech.hearsAgain.map(({ lang, model }) => ` Phrases in ${languageNames.of(lang)} are heard a second time by ${named(model)}.`).join("");
+  const voices = speech.speaks.map(({ langs, model, insteadOf }) => {
+    const by = `${langs.map((l) => languageNames.of(l)).join(", ")}: ${model ? named(model) : "no voice, silent"}`;
+    return insteadOf === undefined ? by : `${by}, because ${named(insteadOf)} does not work now`;
+  });
+  return [
+    "Other models hear the user and say your replies aloud when they use voice:",
+    `- Listening: ${speech.hears ? named(speech.hears) : "no model, it is not downloaded yet"}.${again}`,
+    `- Speaking: ${voices.join("; ")}.`,
+    "If the user asks which model listens or speaks, say these. This list is newer than anything said earlier in the conversation.",
+  ].join("\n");
+}
+
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false, speech?: SpeechModels | "off" | "failed"): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
+  if (speech !== undefined) lines.push(renderSpeechModels(speech));
   if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);
   else if (input !== undefined) lines.push(`${HOW_THE_USER_TALKS[input]} They can switch between speaking and typing at any time.`);
   if (input === "voice" && tools && !ref.local) lines.push(SAY_SOMETHING_FIRST);
@@ -28,8 +49,6 @@ export const REPLY_LANGUAGE_SECTION =
   "Write the whole reply in that language, even when every earlier message, every reply of yours and every remembered fact is in another one. " +
   "Use another language only when the user asks for it or a standing rule of theirs says so.\n" +
   "Example: the conversation so far is in language A, the latest message is in language B: reply in language B.";
-
-const languageNames = new Intl.DisplayNames("en", { type: "language" });
 
 export function renderReplyLanguage(held: ReplyLanguage | undefined): string {
   if (held === undefined) return REPLY_LANGUAGE_SECTION;

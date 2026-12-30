@@ -136,12 +136,14 @@ export function createRuleNotes(deps: RuleNotesDeps): RuleNotes {
     get empty() { return element.childElementCount === 0; },
     add(notices) {
       const waiting = new Set(notices.map((n) => n.id));
-      for (const [id, leave] of [...withdraw]) if (!waiting.has(id)) leave();
+      const gone = [...withdraw].filter(([id]) => !waiting.has(id));
       const here = new Set([...element.children].map((c) => (c as HTMLElement).dataset["key"]));
       const fresh = notices.filter((n) => !here.has(n.id));
-      if (fresh.length === 0) return;
-      element.append(...fresh.map(note));
-      changed();
+      if (fresh.length > 0) {
+        element.append(...fresh.map(note));
+        changed();
+      }
+      for (const [, leave] of gone) leave();
     },
     async addCard(key, build) {
       const card = await build(() => {

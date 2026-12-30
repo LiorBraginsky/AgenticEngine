@@ -199,3 +199,11 @@ test("a change answered elsewhere leaves; a rule note, an answer on its way and 
   t.notes.add([]);
   expect(t.text()).toContain("Polish added");
 });
+
+test("a new change takes the place of an old one without the window counting as empty in between", () => {
+  const t = setup();
+  t.notes.add([change()]);
+  t.notes.add([change()]);
+  expect(t.notes.element.childElementCount).toBe(1);
+  expect(t.emptied()).toBe(0);
+});

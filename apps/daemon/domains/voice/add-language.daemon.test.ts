@@ -220,7 +220,7 @@ function onDisk(cache: string, { repo, required, include }: { repo: string; requ
   mkdirSync(join(dir, "refs"), { recursive: true });
   writeFileSync(join(dir, "refs", "main"), SHA);
   for (const file of required ?? include ?? []) {
-    const path = join(dir, "snapshots", SHA, file.replace("*", "safetensors"));
+    const path = join(dir, "snapshots", SHA, file.replaceAll("*", "safetensors"));
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "x");
   }

@@ -52,6 +52,7 @@ export type TurnInput = "voice" | "text";
 export interface ReplyLanguage {
   conversation: string;
   offer: string | undefined;
+  add?: string;
 }
 
 export interface AdvanceHooks {

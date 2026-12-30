@@ -63,5 +63,9 @@ export function renderReplyLanguage(held: ReplyLanguage | undefined): string {
     const other = languageNames.of(held.offer);
     lines.push(`The user's last two phrases were in ${other}. Answer in ${now}, then make the last sentence of this reply a question, in ${now}: would they like to go on in ${other}? Leave the question out if they have just asked for a language.`);
   }
+  if (held.add !== undefined) {
+    const other = languageNames.of(held.add);
+    lines.push(`The user's last three phrases were in ${other}. They have not added it, so you hear it badly and the transcript can be wrong. First answer them in ${now}, then make the last sentence of this reply a question, in ${now}: would they like to add ${other}, so that you hear it well? A window with the button Add opens with your question. Only that button adds it, so call no tool for it, and never say that it is added.`);
+  }
   return lines.join("\n");
 }

@@ -252,9 +252,16 @@ def foreign_language(probs: dict[str, float], added: tuple[str, ...], offered: t
 
     An accent or a mixed phrase can sound like a neighbouring language with p of 0.99, so the words must
     also come out better in it. The two limits were set on Whisper turbo on a CPU, on 144 phrases of
-    synthetic speech and FLEURS: they find 29 of 32 Russian ones and none of 112 in Ukrainian or mixed."""
+    synthetic speech and FLEURS: they find 29 of 32 Russian ones and none of 112 in Ukrainian or mixed.
+
+    A language in `offered` is one the user was already asked about. It is not asked about again, so its
+    name is enough and the phrase is not heard a second time."""
     top = max(probs, key=lambda c: probs[c], default="")
-    if top not in LANGS or top in added or top in offered or probs[top] < FOREIGN_P or logprob >= -FOREIGN_GAIN:
+    if top not in LANGS or top in added or probs[top] < FOREIGN_P:
+        return ""
+    if top in offered:
+        return top
+    if logprob >= -FOREIGN_GAIN:
         return ""
     return top if hear_in(top) - logprob > FOREIGN_GAIN else ""
 
@@ -607,7 +614,7 @@ class WhisperMLX:
 
     Each utterance is heard in one of the added languages, whichever it sounds most like. Only a live
     caption names its language, so that the words on screen do not switch it inside one phrase. With
-    `offered` a phrase in a language that is not added is noticed too, unless it is one of these."""
+    `offered` a phrase in a language that is not added is noticed too; one of these is only named, without hearing it again."""
 
     added: tuple[str, ...] = ()
 

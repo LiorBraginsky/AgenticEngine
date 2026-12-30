@@ -8,6 +8,12 @@ export interface LanguageChange extends Omit<SettingChange, "id" | "kind"> {
   apply(): boolean;
 }
 
+export interface LanguageWindow {
+  ask(lang: SpokenLang): LanguageAsked;
+  waits(lang: SpokenLang): boolean;
+  close(lang: SpokenLang): void;
+}
+
 export interface LanguageSettings {
   voice(): VoiceChoices;
   save(voice: VoiceChoices): boolean;

@@ -1131,9 +1131,12 @@ class ForeignLanguageTest(unittest.TestCase):
         self.assertEqual(self.told(self.RUSSIAN, -0.2, -0.5), ("", ["ru"]))
         self.assertEqual(self.told({"ru": 0.89, "uk": 0.1}, -0.4, -0.1), ("", []))
 
+    def test_a_language_already_asked_about_is_named_without_hearing_it_again(self) -> None:
+        self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1, offered=("pl", "ru")), ("ru", []))
+        self.assertEqual(self.told({"ru": 0.89, "uk": 0.1}, -0.4, -0.1, offered=("ru",)), ("", []))
+
     def test_a_language_that_cannot_be_offered_is_not_heard_a_second_time(self) -> None:
         self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1, added=("uk", "ru")), ("", []))
-        self.assertEqual(self.told(self.RUSSIAN, -0.4, -0.1, offered=("pl", "ru")), ("", []))
         self.assertEqual(self.told({"cy": 0.99}, -0.4, -0.1), ("", []))
         self.assertEqual(self.told({}, -0.4, -0.1), ("", []))
 
@@ -1189,7 +1192,7 @@ class ForeignLanguageTest(unittest.TestCase):
         lines, decoded, _, _ = self.hear(
             [{"caption": True}, {"lang": "uk"}, {"lang": "ru"}, {"offered": ["ru"]}, {"offered": ["pl"]}], {"uk": -0.4, "ru": -0.1}
         )
-        self.assertEqual([m.get("foreign") for m in lines], [None, None, None, None, "ru"])
+        self.assertEqual([m.get("foreign") for m in lines], [None, None, None, "ru", "ru"])
         self.assertEqual(decoded, ["uk", "uk", "uk", "uk", "uk", "ru"])
 
     def test_a_sound_without_words_is_heard_once(self) -> None:

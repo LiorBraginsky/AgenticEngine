@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { SpokenLang } from "@agentic/voice-wire";
 import { VOICE_HELPERS, VOICE_MODELS, VOICE_PRINTS, type SpeechSpeed } from "@agentic/contracts";
 import { base64ToPcm, pcmToBase64, WorkerEventLine, WorkerReplyLine, type WorkerReply } from "./worker-protocol.js";
-import { hearAgain, type Heard, type ListenModels } from "./listening.js";
+import { foreignByText, hearAgain, type Heard, type ListenModels, type ListenOptions } from "./listening.js";
 import { spawnWorker } from "./worker-process.js";
 import { background, hostEnv, which } from "@agentic/kernel";
 
@@ -61,7 +61,7 @@ export interface VoiceWorker {
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
   voices(pcm: Int16Array): Promise<Float32Array[]>;
-  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
+  stt(pcm: Int16Array, prior: string, opts?: ListenOptions): Promise<Heard>;
   warm?(lang: SpokenLang): void;
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
@@ -321,17 +321,18 @@ export class ProcessVoiceWorker implements VoiceWorker {
     }
   }
 
-  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
+  async stt(pcm: Int16Array, prior: string, opts: ListenOptions = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
+    const offered = !opts.caption && opts.offered?.length ? { offered: opts.offered } : {};
     const hear = async (body: { prior: string; model?: string; lang?: SpokenLang; caption?: true }): Promise<Heard> => {
-      const r = await this.simple("stt", { pcm: audio, ...body });
-      return { text: r.text ?? "", lang: r.lang ?? "" };
+      const r = await this.simple("stt", { pcm: audio, ...body, ...offered });
+      return { text: r.text ?? "", lang: r.lang ?? "", ...(r.foreign ? { foreign: r.foreign } : {}) };
     };
     const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}), ...(opts.caption ? { caption: true } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);
-    return hearAgain(first, {
+    const heard = await hearAgain(first, {
       listen,
       known: last.success ? [last.data, ...added] : added,
       hear: (model, lang) => hear({ prior: lang, model }).catch((err: unknown) => {
@@ -340,6 +341,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
         return first;
       }),
     });
+    return foreignByText(heard, added);
   }
 
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {

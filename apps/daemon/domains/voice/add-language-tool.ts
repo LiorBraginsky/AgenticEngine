@@ -3,7 +3,7 @@ import type { SpokenLang } from "@agentic/voice-wire";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import { mayHoldPastedText, type EngineToolPort, type EngineToolResult, type EngineToolTurn } from "../providers/index.js";
-import type { LanguageAsked } from "./add-language.js";
+import type { LanguageAsked, LanguageWindow } from "./add-language.js";
 import { languagesNamed } from "./language-names.js";
 
 export const ADD_LANGUAGE_TOOL = "add_language";
@@ -28,7 +28,7 @@ const AddLanguageInput = z.object({ language: z.enum(VOICE_LANGUAGES) }).strict(
 
 export interface LanguageAdder {
   readonly enabled: boolean;
-  ask(lang: SpokenLang): LanguageAsked;
+  readonly window: Pick<LanguageWindow, "ask" | "waits">;
 }
 
 export class AddLanguageTool implements EngineToolPort {
@@ -55,8 +55,10 @@ export class AddLanguageTool implements EngineToolPort {
     const asked = AddLanguageInput.safeParse(input);
     if (!asked.success) return refused(`Send only \`language\`, one of these codes: ${VOICE_LANGUAGES.join(", ")}. Engine does not speak other languages.`);
     const { language } = asked.data;
+    const { window } = this.voice;
+    if (window.waits(language)) return told("asked");
     const doubt = whoAsked(language, turn);
-    return doubt === undefined ? told(this.voice.ask(language)) : refused(`No window was opened: ${doubt} Ask the user to name the language they want to add, in a short message of their own.`);
+    return doubt === undefined ? told(window.ask(language)) : refused(`No window was opened: ${doubt} Ask the user to name the language they want to add, in a short message of their own.`);
   }
 }
 

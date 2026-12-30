@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, jest } from "bun:test";
 import type { ServerMessage } from "@agentic/voice-wire";
 import type { ModelClient, ModelRequest } from "../models/index.js";
+import type { Heard } from "./listening.js";
 import type { VoiceSessionDeps } from "./session-deps.js";
 import { loadLangStats } from "./text.js";
 import { VAD_FRAME } from "./turn-taker.js";
@@ -26,7 +27,7 @@ export class RoomWorker implements VoiceWorker {
   pid = 1;
   sendsAudioAway = false;
   prints: (pcm: Int16Array) => Promise<Float32Array[]> = (pcm) => Promise.resolve(RoomWorker.printsOf(pcm));
-  hear: (pcm: Int16Array) => Promise<{ text: string; lang: string }> = (pcm) => Promise.resolve({ text: speakers(pcm), lang: "en" });
+  hear: (pcm: Int16Array) => Promise<Heard> = (pcm) => Promise.resolve({ text: speakers(pcm), lang: "en" });
   asked: number[] = [];
   private rest = new Int16Array(0);
   private speaking: { onChunk: (pcm: Int16Array) => void; finish: () => void }[] = [];
@@ -85,7 +86,7 @@ export function useRooms(): void {
   });
 }
 
-export async function room(extra: Pick<VoiceSessionDeps, "bridge" | "card" | "trace"> = {}, withBrain = true, prepare: (worker: RoomWorker) => void = () => undefined) {
+export async function room(extra: Partial<Pick<VoiceSessionDeps, "bridge" | "card" | "trace" | "replies" | "settings" | "languageWindow">> = {}, withBrain = true, prepare: (worker: RoomWorker) => void = () => undefined) {
   const worker = new RoomWorker();
   prepare(worker);
   const out: ServerMessage[] = [];

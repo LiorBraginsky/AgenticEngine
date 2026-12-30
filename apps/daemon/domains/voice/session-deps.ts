@@ -2,6 +2,7 @@ import type { SilenceMinutes, SpeechSpeed } from "@agentic/contracts";
 import type { TraceSink } from "@agentic/kernel";
 import type { ModelClient } from "../models/index.js";
 import type { ReplyLang, ServerMessage, SpokenLang } from "@agentic/voice-wire";
+import type { LanguageWindow } from "./add-language.js";
 import type { ReplyTap } from "./reply-tap.js";
 import type { CardWords } from "./short-words.js";
 import type { LoadConfig, VoiceWorker } from "./worker-host.js";
@@ -44,6 +45,7 @@ export interface VoiceSessionDeps {
   lastReplies?: () => readonly string[];
   expectedLang?: () => SpokenLang;
   onHeardLang?: (lang: SpokenLang) => void;
+  languageWindow?: LanguageWindow;
 }
 
 export interface BridgeLink {

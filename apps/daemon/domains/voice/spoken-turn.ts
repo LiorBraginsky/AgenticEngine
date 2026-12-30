@@ -1,7 +1,8 @@
-import type { SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang } from "@agentic/voice-wire";
 import type { BridgeTalk } from "./bridge-talk.js";
 import type { TurnGate } from "./continuation.js";
 import type { ConversationLanguage } from "./conversation-language.js";
+import type { Heard } from "./listening.js";
 import type { VoiceSessionDeps } from "./session-deps.js";
 import type { SilenceTimer } from "./silence.js";
 import type { TurnTaker } from "./turn-taker.js";
@@ -10,7 +11,13 @@ export interface SpokenTurn {
   turnId: string;
   text: string;
   lang: SpokenLang;
+  foreign?: SpokenLang;
   startedAt: number;
+}
+
+export function spokenTurn({ id, startedAt }: { id: string; startedAt: number }, { text, lang, foreign }: Heard, langOf: (text: string) => SpokenLang): SpokenTurn {
+  const named = SpokenLang.safeParse(lang);
+  return { turnId: id, text, lang: named.success ? named.data : langOf(text), startedAt, ...(foreign ? { foreign } : {}) };
 }
 
 export interface SpokenTurnPath {

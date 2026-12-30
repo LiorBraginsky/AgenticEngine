@@ -30,6 +30,7 @@ export interface TurnTakerOptions {
   bargeIn?: boolean;
   newId?: () => string;
   prior?: () => string;
+  offered?: () => readonly SpokenLang[];
   langOf?: (text: string) => SpokenLang;
   interim?: boolean;
   known?: Pick<KnownVoice, "state" | "whose">;

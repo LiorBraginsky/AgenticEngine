@@ -13,7 +13,7 @@ const SAY_SOMETHING_FIRST =
   "When you call a tool to answer them, they hear only silence until it is done. So the reply with the first call has two parts: " +
   "first one spoken sentence of two to five words, in the language of your reply, that you are on it, then the call itself; never the sentence without the call. " +
   "Say only that you begin, never a result. With every later call write nothing. " +
-  "This holds for a search of your memory too. Remembering, forgetting and ending the conversation are the exception: call those with no words before.";
+  "This holds for a search of your memory too. Remembering, forgetting, adding a language and ending the conversation are the exception: call those with no words before.";
 
 const languageNames = new Intl.DisplayNames("en", { type: "language" });
 
@@ -62,6 +62,10 @@ export function renderReplyLanguage(held: ReplyLanguage | undefined): string {
   if (held.offer !== undefined) {
     const other = languageNames.of(held.offer);
     lines.push(`The user's last two phrases were in ${other}. Answer in ${now}, then make the last sentence of this reply a question, in ${now}: would they like to go on in ${other}? Leave the question out if they have just asked for a language.`);
+  }
+  if (held.add !== undefined) {
+    const other = languageNames.of(held.add);
+    lines.push(`The user's last three phrases were in ${other}. They have not added it, so you hear it badly and the transcript can be wrong. First answer them in ${now}, then make the last sentence of this reply a question, in ${now}: would they like to add ${other}, so that you hear it well? A window with the button Add opens with your question. Only that button adds it, so call no tool for it, and never say that it is added.`);
   }
   return lines.join("\n");
 }

@@ -20,6 +20,10 @@ export class SettingChanges {
     this.changes = this.changes.filter((c) => c.change.key !== key);
   }
 
+  waits(key: string): boolean {
+    return this.changes.some((c) => c.change.key === key);
+  }
+
   waiting(): SettingChange[] {
     return this.changes.map(({ id, change: { text, detail, accept, refuse, done } }) => ({ id, kind: "change", text, ...(detail === undefined ? {} : { detail }), accept, refuse, done }));
   }

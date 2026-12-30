@@ -47,6 +47,11 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
 };
 
 export const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
+const WHOLE_PHRASE_WORDS = 3;
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const segmenter = new Intl.Segmenter("en", { granularity: "word" });
+const unspacedWords = (text: string): number => [...segmenter.segment(text)].filter((s) => s.isWordLike === true).length;
+export const isWholePhrase = (text: string): boolean => (UNSPACED.test(text) ? unspacedWords(text) : wordsOf(text).length) >= WHOLE_PHRASE_WORDS;
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export const hasLetters = (text: string): boolean => letters(text).length > 0;
@@ -213,7 +218,7 @@ export function notYetSpoken(said: readonly string[], reply: string): { unsaid: 
   return { unsaid, tail: unsaid.find((s) => !all.includes(s)) };
 }
 
-const WRITTEN_WITHOUT_SPACES = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u;
+export const WRITTEN_WITHOUT_SPACES = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u;
 
 function afterSpoken(sentences: readonly string[], key: string | undefined): string[] | undefined {
   if (!key || !spokenKey(sentences.join(" ")).startsWith(key)) return undefined;
@@ -341,6 +346,7 @@ export function activityLabel(tools: readonly string[]): string {
   if (first === "claude_code") return "Handing it to Claude Code…";
   if (first === "claude_code_status") return "Checking on Claude Code…";
   if (first === "end_conversation") return "Wrapping up…";
+  if (first === "add_language") return "Asking to add a language…";
   const sep = first.indexOf("__");
   if (sep > 0) {
     const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);

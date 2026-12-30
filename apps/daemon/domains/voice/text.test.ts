@@ -1,3 +1,4 @@
+import { isWholePhrase } from "./text.js";
 import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { SpokenLang } from "@agentic/voice-wire";
@@ -261,6 +262,7 @@ describe("captions", () => {
     expect(activityLabel(["memory_search"])).toBe("Searching memory…");
     expect(activityLabel(["memory_remember", "memory_search"])).toBe("Remembering…");
     expect(activityLabel(["memory_forget"])).toBe("Forgetting…");
+    expect(activityLabel(["add_language"])).toBe("Asking to add a language…");
     expect(activityLabel(["google-calendar__list_events"])).toBe("Using Google calendar…");
     expect(activityLabel(["something"])).toBe("Working…");
     expect(activityLabel([])).toBe("Working…");
@@ -404,4 +406,9 @@ describe("identifyLang", () => {
       for (const text of ru) expect([text, identifyLang(text, ["ru"])]).toEqual([text, "ru"]);
     });
   });
+});
+
+test("a whole phrase has three words, also in writing without spaces between them", () => {
+  expect(["one two three", "明天天气怎么样", "明日の天気はどうですか", "พรุ่งนี้อากาศเป็นอย่างไร"].map(isWholePhrase)).toEqual([true, true, true, true]);
+  expect(["ok then", "так, добре", "你好", "はい", ""].map(isWholePhrase)).toEqual([false, false, false, false, false]);
 });

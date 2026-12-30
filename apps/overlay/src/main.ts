@@ -290,16 +290,13 @@ setInterval(() => {
 let inFlight = false;
 
 const hideScheduler = new HideScheduler();
-function hideTurnWindow(): void {
-  if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
-}
 const closeScheduler = createHeldClose({ held: () => palette.asking() });
 function closeAfterReply(): void {
   const myToken = sessionToken;
   closeScheduler.scheduleHide(CLOSE_AFTER_REPLY_MS, () => {
     if (myToken !== sessionToken || voiceRef.current?.active === true) return;
     hidePanel().catch(() => {});
-    hideTurnWindow();
+    if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
     lastRenderKind = undefined;
   });
 }
@@ -441,7 +438,7 @@ function submitText(
       } else {
         hidePanel().catch(() => {});
         if (lastRenderKind !== "cancelled") {
-          hideTurnWindow();
+          if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }

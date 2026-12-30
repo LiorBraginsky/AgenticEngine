@@ -101,6 +101,28 @@ test("Grok's voice says the same about kept data as its chat, and starts with a 
   expect(grok?.starter?.languages).not.toContain("uk");
 });
 
+test("Google's saved key alone makes it neither hear nor speak; only a connected and chosen service does", () => {
+  const settings = defaultSettings();
+  settings.voice.mode = "cloud";
+  const db = new Database(":memory:");
+  closers.push(() => db.close());
+  const google = new VoiceConnections({
+    speech: new SpeechServices({ adapters: SPEECH_ADAPTERS, ledger: new ModelLedger(db), resolveKey: () => "k-1" }),
+    settings: () => settings,
+    keyStatus: () => "present",
+  });
+  const uses = () => [google.hearing()?.label, google.speaking()?.label];
+  expect(listed(google, "google")).toMatchObject({ key: "present", keyProvider: "google", connected: false });
+  expect(uses()).toStrictEqual([undefined, undefined]);
+  const chosen = { hear: { service: "google" }, speak: { service: "google", voice: "Kore", name: "Kore" } };
+  settings.voice.cloud = { services: [], ...chosen };
+  expect(uses()).toStrictEqual([undefined, undefined]);
+  settings.voice.cloud = { services: ["google"], ...chosen };
+  expect(uses()).toStrictEqual(["Google", "Google"]);
+  settings.voice.mode = "easy";
+  expect(uses()).toStrictEqual([undefined, undefined]);
+});
+
 test("only the default language is no hint; a language added in Settings reaches the next phrase", async () => {
   const dir = mkdtempSync(join(tmpdir(), "voice-hints-"));
   closers.push(() => rmSync(dir, { recursive: true, force: true }));

@@ -2,7 +2,7 @@ import { button, textField } from "../ui/index.js";
 import { dataConditionOf, dataNotice, type DataNotice } from "./data-notice.js";
 import { h, section, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
-import { serviceMark, serviceRows, type ServiceRow } from "./model-service.js";
+import { modelRows, serviceMark, serviceRows, type ServiceRow } from "./model-service.js";
 import type { KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
@@ -108,6 +108,7 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
   const box = setting("services", section("services", nameOf("services"), [
     view.keyEntry === true ? null : h("p", { className: "hint", text: TERMINAL }),
     ...serviceRows(view).map(rowOf),
+    cb.mac?.draw(modelRows(view).some((m) => m.service.local === true)) ?? null,
   ], connect));
   return box;
 }

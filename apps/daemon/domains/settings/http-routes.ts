@@ -1,5 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
+import type { SpeechState, UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -30,6 +30,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   voiceModels?: VoiceModelLibrary;
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
+  speechModels?: () => SpeechState;
   voiceEnabled?: () => boolean;
   voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
   retryVoice?: (model: string) => boolean;
@@ -309,6 +310,7 @@ function view(deps: SettingsHttpDeps) {
         }),
       ),
       keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
+      ...(deps.speechModels ? { speech: deps.speechModels() } : {}),
       whoAnswers: deps.whoAnswers?.() ?? null,
       recentTurns: deps.recentTurns?.() ?? [],
     },

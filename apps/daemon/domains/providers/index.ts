@@ -13,8 +13,6 @@ export type {
   ProviderSessionState,
   ReplyTextEvent,
   SessionMessage,
-  SpeechModel,
-  SpeechModels,
 } from "./provider.js";
 export { OutsideText } from "./outside-text.js";
 export { RuleTool } from "./rule-tool.js";

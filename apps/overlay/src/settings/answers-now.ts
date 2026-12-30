@@ -1,5 +1,7 @@
 import { button } from "../ui/index.js";
+import type { SpeechState } from "@agentic/contracts";
 import { h } from "./dom.js";
+import { speechParts } from "./speech-now.js";
 import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
 import type { SettingsApiDeps } from "./api.js";
 import { connectedBy, serviceMark, serviceOf, type Service } from "./model-service.js";
@@ -75,21 +77,24 @@ export async function checkLocalModel(api: SettingsApiDeps, view: SettingsView):
   return problem === undefined ? undefined : { ref, ...problem };
 }
 
-export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string) => void): (now: AnswersNow) => void {
+export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string) => void): (now: AnswersNow, speech?: SpeechState) => void {
   const mark = h("div", { className: "an-mark", attrs: { "aria-hidden": "true" } });
   const said = h("div", { className: "an-text", attrs: { role: "status" } });
   const press = h("div", { className: "an-fix" });
-  el.append(mark, said, press);
+  const voice = h("div", { className: "an-voice" });
+  el.append(mark, said, press, voice);
   el.hidden = true;
   let shown = "";
-  return (now) => {
-    const next = JSON.stringify(now);
+  return (now, speech) => {
+    const parts = speechParts(speech);
+    const next = JSON.stringify([now, parts]);
     if (next === shown) return;
     shown = next;
     el.hidden = false;
     el.dataset["ok"] = String(now.ok);
     mark.replaceChildren(serviceMark(now.service ?? { name: now.title }, 64));
     said.replaceChildren(h("p", { className: "an-title", text: now.title }), h("p", { className: "an-line", text: now.line }));
+    voice.replaceChildren(...parts.map((p) => h("div", {}, [h("p", { className: "an-line", text: p.does }), h("p", { className: "an-model", text: p.name })])));
     const { fix } = now;
     if (fix === undefined) return press.replaceChildren();
     press.replaceChildren(button(FIX_TEXT[fix], { onClick: () => onFix(fix, now.key), attrs: { "data-fix": fix } }));

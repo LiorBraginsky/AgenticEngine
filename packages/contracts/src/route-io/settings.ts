@@ -174,6 +174,19 @@ export interface RunningRole {
   error: string | null;
 }
 
+export interface SpeechModel {
+  name: string;
+  via?: string;
+}
+
+export interface SpeechModels {
+  hears?: SpeechModel | undefined;
+  hearsAgain: { lang: string; model: SpeechModel }[];
+  speaks: { langs: string[]; model?: SpeechModel | undefined; insteadOf?: SpeechModel }[];
+}
+
+export type SpeechState = SpeechModels | "off" | "failed";
+
 export interface SettingsView {
   settings: EngineSettings;
   revision?: string;
@@ -184,6 +197,7 @@ export interface SettingsView {
     runningAgent: string;
     running: Record<Role, RunningRole>;
     keys: KeyStatus[];
+    speech?: SpeechState;
   };
   keyEntry?: boolean;
   catalog: {

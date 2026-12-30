@@ -1,5 +1,6 @@
 import type { ModelRef } from "../models/index.js";
-import type { ReplyLanguage, SpeechModel, SpeechModels, TurnInput } from "./provider.js";
+import type { SpeechModel, SpeechState } from "@agentic/contracts";
+import type { ReplyLanguage, TurnInput } from "./provider.js";
 
 const HOW_THE_USER_TALKS: Readonly<Record<TurnInput, string>> = {
   voice: "The user SPOKE their latest message aloud. You read a transcript, so a word may be misheard, and your reply is spoken back to them.",
@@ -18,7 +19,7 @@ const languageNames = new Intl.DisplayNames("en", { type: "language" });
 
 const named = ({ name, via }: SpeechModel): string => `${JSON.stringify(name)} (${via === undefined ? "on this computer" : `through ${JSON.stringify(via)}`})`;
 
-function renderSpeechModels(speech: SpeechModels | "off" | "failed"): string {
+function renderSpeechModels(speech: SpeechState): string {
   if (speech === "off") return "Voice is off in the app, so no model listens to the user or speaks to them now.";
   if (speech === "failed") return "Voice could not start in the app, so no model listens to the user or speaks to them now.";
   const again = speech.hearsAgain.map(({ lang, model }) => ` Phrases in ${languageNames.of(lang)} are heard a second time by ${named(model)}.`).join("");
@@ -34,7 +35,7 @@ function renderSpeechModels(speech: SpeechModels | "off" | "failed"): string {
   ].join("\n");
 }
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false, speech?: SpeechModels | "off" | "failed"): string {
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false, speech?: SpeechState): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
   if (speech !== undefined) lines.push(renderSpeechModels(speech));
   if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);

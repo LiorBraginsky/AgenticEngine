@@ -1,3 +1,4 @@
+import type { SpeechState } from "@agentic/contracts";
 import { button, controlOf, hasOpenList, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
@@ -14,7 +15,7 @@ export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   memory: HTMLElement;
-  onAnswer(now: AnswersNow): void;
+  onAnswer(now: AnswersNow, speech?: SpeechState): void;
 }
 
 export interface MyModelsPanel {
@@ -173,7 +174,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     if (view === undefined) return;
     const v = view;
     const now = answersNow(v, local);
-    deps.onAnswer(now);
+    deps.onAnswer(now, v.status.speech);
     deps.memory.hidden = adding !== undefined;
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);

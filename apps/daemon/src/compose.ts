@@ -282,6 +282,7 @@ export function startDaemon(
       const usage = ledger.usage(from);
       return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
     },
+    speechModels: () => voiceHub.speechModels(),
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
     retryVoice: (model: string) => {

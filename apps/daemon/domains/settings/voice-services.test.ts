@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addLanguage, checkReply, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
-import { ModelLedger, SPEECH_ADAPTERS, SpeechServices, type SpeechAdapter } from "../models/index.js";
+import { CHAT_CONNECTIONS, ModelLedger, SPEECH_ADAPTERS, SpeechServices, type SpeechAdapter } from "../models/index.js";
 import { speechSecretName } from "../secrets/index.js";
-import { handleSettingsHttp } from "./http-routes.js";
+import { handleSettingsHttp, type KeyState } from "./http-routes.js";
 import { defaultSettings, type EngineSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
 import { VoiceConnections } from "./voice-services.js";
@@ -17,10 +17,10 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-function connections(adapters: readonly SpeechAdapter[], settings: EngineSettings = defaultSettings()): VoiceConnections {
+function connections(adapters: readonly SpeechAdapter[], settings: EngineSettings = defaultSettings(), key: KeyState = "missing"): VoiceConnections {
   const db = new Database(":memory:");
   closers.push(() => db.close());
-  return new VoiceConnections({ speech: new SpeechServices({ adapters, ledger: new ModelLedger(db) }), settings: () => settings, keyStatus: () => "missing" });
+  return new VoiceConnections({ speech: new SpeechServices({ adapters, ledger: new ModelLedger(db) }), settings: () => settings, keyStatus: () => key });
 }
 
 function listed(voiceServices: VoiceConnections, id: string): VoiceServiceView | undefined {
@@ -73,6 +73,32 @@ test("a service that needs no key names no key provider", () => {
   expect(custom).toMatchObject({ key: "present", connected: true });
   expect(custom).not.toHaveProperty("keyProvider");
   expect(listed(connections([fake]), "fake")?.keyProvider).toBe("speech:fake");
+});
+
+test("a Grok key saved for chat makes nothing hear or speak by itself: only connecting and choosing does", () => {
+  const at = (voice: Partial<EngineSettings["voice"]>): VoiceConnections => {
+    const settings = defaultSettings();
+    return connections(SPEECH_ADAPTERS, { ...settings, voice: { ...settings.voice, enabled: true, ...voice } }, "present");
+  };
+  for (const untouched of [at({}), at({ mode: "cloud" }), at({ mode: "cloud", cloud: { services: [] } })]) {
+    expect(listed(untouched, "xai")).toMatchObject({ key: "present", connected: false, keyProvider: "model:xai" });
+    expect([untouched.hearing(), untouched.speaking()]).toStrictEqual([undefined, undefined]);
+  }
+  const connected = at({ mode: "cloud", cloud: { services: ["xai"] } });
+  expect(listed(connected, "xai")).toMatchObject({ connected: true });
+  expect([connected.hearing(), connected.speaking()]).toStrictEqual([undefined, undefined]);
+  const chosen = at({ mode: "cloud", cloud: { services: ["xai"], hear: { service: "xai" }, speak: { service: "xai", voice: "eve", name: "Eve" } } });
+  expect([chosen.hearing()?.label, chosen.speaking()?.label]).toEqual(["Grok", "Grok"]);
+});
+
+test("Grok's voice says the same about kept data as its chat, and starts with a voice that knows no Ukrainian", () => {
+  const kept = CHAT_CONNECTIONS.find((c) => c.id === "xai")?.rows[0]?.dataCondition;
+  if (!kept) throw new Error("the chat says nothing about kept data");
+  const grok = listed(connections(SPEECH_ADAPTERS), "xai");
+  expect(grok?.terms).toEqual({ text: `xAI keeps your requests and its replies for ${kept.keptDays} days, unless ${kept.setting} is on in ${kept.changeIn}.`, at: kept.changeAt });
+  expect(grok?.starter).toMatchObject({ id: "eve", name: "Eve" });
+  expect(grok?.starter?.languages).toContain("en");
+  expect(grok?.starter?.languages).not.toContain("uk");
 });
 
 test("only the default language is no hint; a language added in Settings reaches the next phrase", async () => {

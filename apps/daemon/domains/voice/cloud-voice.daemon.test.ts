@@ -122,6 +122,7 @@ test("the services are listed, and a key is stored only under a service's own na
     { id: "soniox", hears: true, speaks: true, listsVoices: true, key: "missing" },
     { id: "deepgram", hears: true, speaks: true, listsVoices: true, key: "missing" },
     { id: "openai", hears: true, speaks: false, key: "missing", connected: false },
+    { id: "xai", hears: true, speaks: true, listsVoices: true, key: "missing", connected: false },
     { id: "custom", hears: true, speaks: true, custom: true, key: "present", connected: true },
   ]);
   const typed = "fake".repeat(4);

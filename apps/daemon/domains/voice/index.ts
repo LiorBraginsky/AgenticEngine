@@ -1,5 +1,5 @@
 export { AddLanguageTool } from "./add-language-tool.js";
-export { addSpokenLanguage } from "./add-language.js";
+export { askToAddLanguage, languageChangeKey } from "./add-language.js";
 export { EndConversationTool } from "./end-conversation-tool.js";
 export type { CloudVoice } from "./cloud-worker.js";
 export { liveVoiceHubs, VoiceHub, voiceHubOptionsFromEnv } from "./hub.js";

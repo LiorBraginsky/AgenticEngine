@@ -341,7 +341,7 @@ export function activityLabel(tools: readonly string[]): string {
   if (first === "claude_code") return "Handing it to Claude Code…";
   if (first === "claude_code_status") return "Checking on Claude Code…";
   if (first === "end_conversation") return "Wrapping up…";
-  if (first === "add_language") return "Adding a language…";
+  if (first === "add_language") return "Asking to add a language…";
   const sep = first.indexOf("__");
   if (sep > 0) {
     const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);

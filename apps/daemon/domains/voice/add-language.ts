@@ -1,33 +1,68 @@
-import { addedLanguages, addLanguage, modelKnows, VOICE_MODELS, voiceMode, type VoiceChoices } from "@agentic/contracts";
+import { addedLanguages, addLanguage, hearsAtLast, modelKnows, VOICE_MODELS, voiceMode, type SettingChange, type VoiceChoices } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
-import type { LoadConfig } from "./worker-host.js";
 
-export type LanguageAdded =
-  | { kind: "already" }
-  | { kind: "added"; heard: "now" | "once here" | "not known"; fetching: { label: string; mb: number } | undefined }
-  | { kind: "failed" };
+export type LanguageAsked = "already" | "asked";
+
+export interface LanguageChange extends Omit<SettingChange, "id" | "kind"> {
+  key: string;
+  apply(): boolean;
+}
 
 export interface LanguageSettings {
   voice(): VoiceChoices;
   save(voice: VoiceChoices): boolean;
-  plan(): LoadConfig;
-  fetches(model: string): boolean;
+  cloudHears(): boolean;
+  absent(model: string): boolean;
+  fetch(model: string): void;
+  propose(change: LanguageChange): void;
 }
 
-export function addSpokenLanguage(lang: SpokenLang, settings: LanguageSettings): LanguageAdded {
-  const voice = settings.voice();
-  if (addedLanguages(voice).includes(lang)) return { kind: "already" };
+const names = new Intl.DisplayNames("en", { type: "language" });
+
+export const languageChangeKey = (lang: SpokenLang): string => `language:${lang}`;
+
+export function askToAddLanguage(lang: SpokenLang, settings: LanguageSettings): LanguageAsked {
+  if (addedLanguages(settings.voice()).includes(lang)) return "already";
+  const { hears, missing } = needsOf(lang, settings);
+  const [voice, ...more] = missing;
+  const mb = missing.reduce((sum, m) => sum + m.sizeMb, 0);
+  const detail = [
+    ...(hears ? [] : ["The listening model you chose does not know this language."]),
+    ...(voice === undefined ? [] : [more.length === 0 && voice.speaks ? `Its voice will download, ${mb} MB.` : `${mb} MB will download for it.`]),
+  ].join(" ");
+  const name = names.of(lang);
+  settings.propose({
+    key: languageChangeKey(lang),
+    text: `Add ${name} to your languages`,
+    ...(detail === "" ? {} : { detail }),
+    accept: "Add",
+    refuse: "Don't add",
+    done: `${name} added`,
+    apply: () => add(lang, settings),
+  });
+  return "asked";
+}
+
+function withLanguage(lang: SpokenLang, voice: VoiceChoices): VoiceChoices {
   voice.mode ??= voiceMode(voice);
   addLanguage(voice, lang);
-  if (!settings.save(voice)) return { kind: "failed" };
-  const { stt, listen, tts, cloudHears = false } = settings.plan();
-  const listener = listen?.[lang] ?? stt;
-  const hears = cloudHears || modelKnows(listener, lang);
-  const waits = !cloudHears && hears && settings.fetches(listener);
-  const speaks = VOICE_MODELS.find((m) => m.id === tts[lang]);
-  return {
-    kind: "added",
-    heard: !hears ? "not known" : waits ? "once here" : "now",
-    fetching: speaks && settings.fetches(speaks.id) ? { label: speaks.label, mb: speaks.sizeMb } : undefined,
-  };
+  return voice;
+}
+
+function needsOf(lang: SpokenLang, settings: LanguageSettings): { hears: boolean; missing: { id: string; sizeMb: number; speaks: boolean }[] } {
+  const next = withLanguage(lang, settings.voice());
+  const listener = hearsAtLast(next, lang);
+  const speaker = next.tts.languages[lang];
+  const hears = settings.cloudHears() || modelKnows(listener, lang);
+  const wanted = [speaker, ...(settings.cloudHears() || !hears ? [] : [listener])];
+  const missing = VOICE_MODELS.filter((m) => wanted.includes(m.id) && settings.absent(m.id));
+  return { hears, missing: missing.map(({ id, sizeMb }) => ({ id, sizeMb, speaks: id === speaker })) };
+}
+
+function add(lang: SpokenLang, settings: LanguageSettings): boolean {
+  if (addedLanguages(settings.voice()).includes(lang)) return true;
+  const { missing } = needsOf(lang, settings);
+  if (!settings.save(withLanguage(lang, settings.voice()))) return false;
+  for (const m of missing) settings.fetch(m.id);
+  return true;
 }

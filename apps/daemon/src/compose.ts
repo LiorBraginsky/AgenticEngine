@@ -8,7 +8,7 @@ import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, 
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { addSpokenLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
+import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
@@ -361,16 +361,17 @@ export function startDaemon(
   engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.addLanguage = new AddLanguageTool({
     get enabled() { return voiceHub.enabled; },
-    add: (lang) => addSpokenLanguage(lang, {
+    ask: (lang) => askToAddLanguage(lang, {
       voice: () => settingsStore.get().voice,
       save: (voice) => settingsStore.save({ ...settingsStore.get(), voice }).ok,
-      plan: () => voiceHub.plan,
-      fetches: (model) => {
-        if (voiceModels.absent([model]).length === 0 || !voiceModels.request(model)) return false;
+      cloudHears: () => voiceHub.plan.cloudHears === true,
+      absent: (model) => voiceModels.canDownload && voiceModels.absent([model]).length > 0,
+      fetch: (model) => {
+        if (!voiceModels.request(model)) return;
         voiceHub.warmAfter(voiceModels.settled());
         background(voiceHub.fetchingTold(model, voiceModels.settled()), "voice");
-        return true;
       },
+      propose: (change) => settingChanges.propose(change),
     }),
   });
   const speakFirst = new Proactivity({
@@ -432,7 +433,10 @@ export function startDaemon(
     if (resumed.length > 0 || (chosen.length > 0 && voiceModels.canDownload)) voiceHub.warmAfter(voiceModels.settled());
     const changed = relayerSettings(next, prev, baseEnv, env, settingsStore.modelsUnread());
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
-    if (addedLanguages(next.voice).join() !== addedLanguages(prev.voice).join()) background(voiceHub.languagesChanged(), "voice");
+    if (addedLanguages(next.voice).join() !== addedLanguages(prev.voice).join()) {
+      for (const lang of addedLanguages(next.voice)) settingChanges.withdraw(languageChangeKey(lang));
+      background(voiceHub.languagesChanged(), "voice");
+    }
     if (turnedOn) background(fetchVoicePrints(), "voice-models");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
       rebuildPending = true;

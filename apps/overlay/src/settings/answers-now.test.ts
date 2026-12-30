@@ -74,3 +74,10 @@ test("several models per language are all named, once each; a mix of cloud and M
   ]);
   expect(spoken({ hears: cloud, hearsAgain: [], speaks: [{ langs: ["en"], model: cloud }] })).toEqual([["Listens with Service", "scribe"], ["Speaks with Service", "scribe"]]);
 });
+
+test("two models whose names differ only in the brackets keep the brackets; one alone goes without", () => {
+  const [a, b] = [{ name: "Ears (many)" }, { name: "Ears (tuned)" }];
+  const speaks = [{ langs: ["en"], model: { name: "Mouth" } }];
+  expect(spoken({ hears: a, hearsAgain: [{ lang: "uk", model: b! }], speaks })[0]).toEqual(["Listens on this Mac", "Ears (many), Ears (tuned)"]);
+  expect(spoken({ hears: a, hearsAgain: [], speaks })[0]).toEqual(["Listens on this Mac", "Ears"]);
+});

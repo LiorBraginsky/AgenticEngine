@@ -154,3 +154,20 @@ test("a model of another app that is in My models needs no download", () => {
   row = createMacRow().draw(true);
   expect(says()).toEqual(["Free and private. No key needed", "Manage"]);
 });
+
+test("what an interrupted download left is called that, not a downloaded model", async () => {
+  await shown(oneModel(MISSING, 1.2e9));
+  expect(says()).toEqual(["An unfinished download takes 1.2 GB", "Manage"]);
+  mounted!.open();
+  expect(host.querySelector(".card-body > .hint")?.textContent).toBe("An unfinished download takes 1.2 GB. Download that model again to replace it.");
+});
+
+test("a recheck with no news leaves the block as it is, so nothing loses focus", async () => {
+  await shown(oneModel(INSTALLED));
+  mounted!.open();
+  const remove = host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!;
+  remove.focus();
+  mounted!.recheck();
+  await flush();
+  expect(document.activeElement).toBe(remove);
+});

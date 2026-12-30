@@ -5,11 +5,18 @@ export interface SpeechPart {
   name: string;
 }
 
-const nameOnly = ({ name }: SpeechModel): string => name.replace(/ \([^)]*\)$/, "");
+const shortName = (name: string): string => name.replace(/ \([^)]*\)$/, "");
+
+function naming(models: readonly SpeechModel[]): (m: SpeechModel) => string {
+  const full = [...new Set(models.map((m) => m.name))];
+  return ({ name }) => (full.some((other) => other !== name && shortName(other) === shortName(name)) ? name : shortName(name));
+}
+
 const placeOf = ({ via }: SpeechModel): string => (via === undefined ? "on this Mac" : `with ${via}`);
 
 function part(verb: string, found: readonly (SpeechModel | undefined)[]): SpeechPart {
   const models = found.filter((m) => m !== undefined);
+  const nameOnly = naming(models);
   const [place, ...more] = new Set(models.map(placeOf));
   if (place === undefined) return { does: verb, name: "No model right now" };
   if (more.length === 0) return { does: `${verb} ${place}`, name: [...new Set(models.map(nameOnly))].join(", ") };

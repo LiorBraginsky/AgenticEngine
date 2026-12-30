@@ -13,6 +13,7 @@ import { servicesSection } from "../services-list.js";
 import { panelRoot, type PageContext, type SettingsPage } from "./page.js";
 
 export const EV_SETTINGS_FOCUS = "settings://focus";
+const RECHECK_MS = 3000;
 
 function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
   const main = head.closest("main");
@@ -91,6 +92,13 @@ export const models: SettingsPage = {
       refreshMine();
       background(installed.refresh(), "settings");
     };
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const unwatch = (): void => clearInterval(watch);
+    const recheck = (): void => {
+      if (document.hidden) return;
+      background(mine.recheck(), "settings");
+      installed.recheck();
+    };
     refresh();
     const focus = (section: unknown): void => {
       if (section === "quick-setup") connect();
@@ -102,8 +110,16 @@ export const models: SettingsPage = {
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
     return {
       controls: { retention, mac },
-      onOpen: retention.opened,
-      onLeave: installed.close,
+      onOpen() {
+        retention.opened();
+        unwatch();
+        recheck();
+        watch = setInterval(recheck, RECHECK_MS);
+      },
+      onLeave() {
+        unwatch();
+        installed.close();
+      },
       onLoaded: (draft) => setup.sync(draft),
       onSaved(settings) {
         setup.sync(settings);

@@ -14,6 +14,7 @@ export interface InstalledModelsDeps {
 
 export interface InstalledModels {
   refresh(): Promise<void>;
+  recheck(): void;
   inUse(local: boolean): void;
   open(): void;
   close(): void;
@@ -24,7 +25,8 @@ function useOf({ states, usedBytes }: EngineModelsView): MacUse {
   const all = Object.values(states).filter((s) => s.state !== "missing");
   const installed = all.reduce((sum, s) => sum + (s.state === "installed" ? s.bytes : 0), 0);
   const bytes = usedBytes ?? installed;
-  return { bytes, downloading: all.some((s) => s.state === "queued" || s.state === "downloading"), kept: all.length > 0 || bytes > 0 };
+  const unfinished = all.length === 0 && bytes > 0;
+  return { bytes, unfinished, downloading: all.some((s) => s.state === "queued" || s.state === "downloading"), kept: all.length > 0 || bytes > 0 };
 }
 
 export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps): InstalledModels {
@@ -38,11 +40,10 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
   const more = button("", { kind: "link", className: "link", onClick: () => offer(!offering), attrs: { "data-action": "download-another" } });
 
   const sync = (): void => {
-    const { bytes, kept } = view === undefined ? { bytes: 0, kept: false } : useOf(view);
-    const canDownload = view?.canDownload === true;
+    const { bytes, kept, unfinished } = view === undefined ? { bytes: 0, kept: false, unfinished: false } : useOf(view);
     const nothing = !kept && others.childElementCount === 0;
     sum.textContent = [
-      bytes > 0 ? `They take ${sizeOf(bytes)}.` : "",
+      unfinished ? `An unfinished download takes ${sizeOf(bytes)}. Download that model again to replace it.` : bytes > 0 ? `They take ${sizeOf(bytes)}.` : "",
       (view?.inUse.length ?? 0) > 0 ? "The model in use can't be removed." : "",
       nothing ? "None found right now. If yours are in another app, open that app." : "",
     ].filter((t) => t !== "").join(" ");
@@ -99,6 +100,7 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
       panel.refresh();
       await listOthers();
     },
+    recheck: panel.refresh,
     inUse(now) {
       local = now;
       sync();

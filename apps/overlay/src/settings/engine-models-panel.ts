@@ -54,7 +54,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     view = next;
     deps.onView?.(next);
     const finished = before !== null && next.models.some((m) => before.states[m.id]?.state === "downloading" && next.states[m.id]?.state === "installed");
-    draw();
+    if (error !== null || JSON.stringify(before) !== JSON.stringify(next)) draw();
     if (finished) deps.onInstalled();
     cancel?.();
     cancel = busy(next) ? schedule(() => background(load(), "settings/engine-models-panel")) : null;
@@ -70,7 +70,10 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   const remove = (id: string): Promise<void> => act(removeEngineModel(deps.api, id));
 
   async function act(pending: Promise<EngineModelsResult>): Promise<void> {
-    error = null;
+    if (error !== null) {
+      error = null;
+      draw();
+    }
     const r = await pending;
     if (destroyed) return;
     if (r.kind === "ok") take(r.view);

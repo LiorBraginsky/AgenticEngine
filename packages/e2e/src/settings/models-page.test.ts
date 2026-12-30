@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { SettingsView } from "@agentic/contracts";
+import type { EngineModelsView, SettingsView } from "@agentic/contracts";
 import type { Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
@@ -187,4 +187,18 @@ test("a local model that thinks shows its block, and the band names the models t
   const [above, left, right] = await at();
   expect([left!.y > above!.y, left!.y === right!.y, right!.x > left!.x]).toEqual([true, true, true]);
   expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+}, T);
+
+test("what happens elsewhere shows while the page is open: a download that started, a voice model that changed", async () => {
+  const e = (engine = await startFull());
+  let ears = "Old ears";
+  await answeringWith(e, (view) => ({ ...view, status: { ...view.status, speech: { hears: { name: ears }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] } } }));
+  const s = await modelsPage(e);
+  await s.getByText("Old ears").waitFor();
+  const models = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body;
+  const [first] = models.models;
+  await e.context.route((u) => u.pathname === "/settings/engine-models", (route) => route.fulfill({ json: { ...models, canDownload: true, usedBytes: 0, states: { ...models.states, [first!.id]: { state: "downloading", bytes: first!.bytes, done: 1 } } } }));
+  ears = "New ears";
+  await s.getByText("New ears").waitFor();
+  await s.locator('[data-service="On this Mac"]').getByText("Downloading a model").waitFor();
 }, T);

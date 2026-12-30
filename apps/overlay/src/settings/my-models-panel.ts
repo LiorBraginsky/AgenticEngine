@@ -20,6 +20,7 @@ export interface MyModelsDeps {
 
 export interface MyModelsPanel {
   refresh(): Promise<void>;
+  recheck(): Promise<void>;
   empty(): boolean;
 }
 
@@ -194,15 +195,19 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     if (focus !== undefined) focusOn(focus);
   }
 
+  async function reload(onlyChanged: boolean): Promise<void> {
+    const mine = ++seq;
+    const r = await loadSettings(deps.api);
+    if (mine !== seq || busy || r.kind !== "ok") return;
+    const same = JSON.stringify(view) === JSON.stringify(r.view);
+    if (same && onlyChanged) return;
+    look(r.view);
+    if (!same || !hasOpenList(deps.memory)) draw();
+  }
+
   return {
-    async refresh() {
-      const mine = ++seq;
-      const r = await loadSettings(deps.api);
-      if (mine !== seq || busy || r.kind !== "ok") return;
-      const quiet = hasOpenList(deps.memory) && JSON.stringify(view) === JSON.stringify(r.view);
-      look(r.view);
-      if (!quiet) draw();
-    },
+    refresh: () => reload(false),
+    recheck: () => reload(true),
     empty: () => view !== undefined && modelRows(view).length === 0,
   };
 }

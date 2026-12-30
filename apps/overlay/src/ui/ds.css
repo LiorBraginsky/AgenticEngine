@@ -5,6 +5,8 @@
 @import "./field/field.css";
 @import "./press-row/press-row.css";
 @import "./chip/chip.css";
+@import "./shortcut-tile/shortcut-tile.css";
+@import "./palette-picture/palette-picture.css";
 @import "./badge/badge.css";
 @import "./notification/notification.css";
 @import "./dropdown/dropdown.css";

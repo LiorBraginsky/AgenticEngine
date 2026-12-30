@@ -11,3 +11,5 @@ export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
 export { chip, type ChipOptions } from "./chip/chip.js";
 export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";
 export { badge, type BadgeOptions } from "./badge/badge.js";
+export { shortcutTile, type ShortcutTile, type ShortcutTileOptions } from "./shortcut-tile/shortcut-tile.js";
+export { palettePicture } from "./palette-picture/palette-picture.js";

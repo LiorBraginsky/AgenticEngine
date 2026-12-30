@@ -7,9 +7,9 @@ import { ADD_LANGUAGE_TOOL, AddLanguageTool } from "./add-language-tool.js";
 
 const turn = (more: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, outsideBefore: false, said: "add Polish", used: new Set(), ...more });
 
-function setup(answer: LanguageAsked = "asked", enabled = true) {
+function setup(answer: LanguageAsked = "asked", enabled = true, waiting: SpokenLang[] = []) {
   const asked: SpokenLang[] = [];
-  const tool = new AddLanguageTool({ enabled, ask: (lang) => (asked.push(lang), answer) });
+  const tool = new AddLanguageTool({ enabled, window: { ask: (lang) => (asked.push(lang), answer), waits: (lang) => waiting.includes(lang) } });
   const call = async (input: unknown, t = turn()) => JSON.parse((await tool.call(ADD_LANGUAGE_TOOL, input, t)).content) as { ok: boolean; status?: string; note?: string; error?: string };
   return { tool, asked, call };
 }
@@ -68,6 +68,14 @@ describe("add_language tool", () => {
     expect((await call({ language: "pl" }, turn({ said: "I will talk with my wife in her language" }))).status).toBe("needs_approval");
     expect((await call({ language: "cs" }, turn({ said: "" }))).status).toBeUndefined();
     expect(asked).toEqual(["pl"]);
+  });
+
+  test("a spoken yes to Engine's own question adds nothing: the window that is already open is named, also after outside text", async () => {
+    const { asked, call } = setup("asked", true, ["ru"]);
+    const yes = turn({ said: "Так, додай", outsideBefore: true });
+    expect(await call({ language: "ru" }, yes)).toMatchObject({ ok: false, status: "needs_approval" });
+    expect((await call({ language: "pl" }, yes)).status).toBeUndefined();
+    expect(asked).toEqual([]);
   });
 
   test("with voice off there is no such tool", async () => {

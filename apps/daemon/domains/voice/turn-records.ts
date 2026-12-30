@@ -14,7 +14,7 @@ export type TurnRecord = {
   done: boolean;
   forced: boolean;
   accepts?: Accepts | undefined;
-  parts: Promise<string>[];
+  parts: Promise<Heard>[];
   stt?: Promise<Heard>;
   voices?: readonly PhraseVoice[];
   ms?: number;

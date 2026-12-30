@@ -13,6 +13,7 @@ import { voicesAhead } from "./leading-voice.js";
 import { SILENT, speechModels } from "./speech-models.js";
 import type { SpeechState } from "@agentic/contracts";
 import type { TurnLanguage } from "./conversation-language.js";
+import type { LanguageWindow } from "./add-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -35,6 +36,7 @@ export interface VoiceHubOptions {
   brain?: () => ModelClient | undefined;
   lastWords?: () => string | undefined;
   lastReplies?: () => readonly string[];
+  languageWindow?: LanguageWindow;
 }
 
 export interface VoiceSocket {
@@ -291,6 +293,7 @@ export class VoiceHub {
       ...(this.opts.lastReplies ? { lastReplies: this.opts.lastReplies } : {}),
       expectedLang: () => this.expectedLang(),
       onHeardLang: (lang) => (this.heardLang = lang),
+      ...(this.opts.languageWindow ? { languageWindow: this.opts.languageWindow } : {}),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);

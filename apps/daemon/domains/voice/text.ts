@@ -47,6 +47,11 @@ const ALPHABET: Record<SpokenLang, RegExp> = {
 };
 
 export const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((w) => letters(w).length > 0);
+const WHOLE_PHRASE_WORDS = 3;
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const segmenter = new Intl.Segmenter("en", { granularity: "word" });
+const unspacedWords = (text: string): number => [...segmenter.segment(text)].filter((s) => s.isWordLike === true).length;
+export const isWholePhrase = (text: string): boolean => (UNSPACED.test(text) ? unspacedWords(text) : wordsOf(text).length) >= WHOLE_PHRASE_WORDS;
 const letters = (text: string): string[] => text.normalize("NFC").toLowerCase().match(/\p{L}/gu) ?? [];
 
 export const hasLetters = (text: string): boolean => letters(text).length > 0;

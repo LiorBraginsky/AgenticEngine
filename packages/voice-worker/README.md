@@ -49,7 +49,7 @@ Every request has an `id`; audio is base64 PCM16 LE mono (16 kHz in, 24 kHz out)
 | `vad {pcm}` | `{id, probs}`: one probability per whole 512-sample frame; leftovers and Silero state carry over |
 | `vad_reset` | `{id, ok}` |
 | `turn {pcm}` | `{id, prob}` (Smart Turn v3 on the last 8 s at most) |
-| `stt {pcm, prior, lang?, caption?}` | `{id, text, lang}`; `lang` is given only for a live caption. With `caption` it stops with an error as soon as an `stt` without it waits, so a phrase never queues behind the words on screen |
+| `stt {pcm, prior, lang?, caption?, offered?:[lang]}` | `{id, text, lang, foreign?}`; `lang` is given only for a live caption. With `caption` it stops with an error as soon as an `stt` without it waits, so a phrase never queues behind the words on screen. `foreign` is the language the phrase is really in when the user has not added it; `text` and `lang` stay those of an added one. Only Whisper tells it, for a phrase asked without `lang` and `caption`, and never one of `offered`. To be sure it hears that phrase a second time; the log has how long that took |
 | `voices {pcm}` | `{id, voices}`: a voice print (a unit vector of 512 numbers) for every 1.5 s of the sound, each 0.75 s, and for its end. A sound of 1 to 1.5 s gives one; a shorter one, or no model, gives `[]`. The product of two prints says how alike the voices are |
 | `tts {text, lang, speed, voice_of?}` | `{id, pcm}` chunks of at most 0.5 s, then `{id, done}`. `speed` is `slow`, `normal` (also when it is left out) or `fast`; the pitch stays the same. `voice_of` names the language whose voice says the text, if that voice knows `lang` |
 | `cancel` (with the tts id) | that stream stops and answers `{id, done, cancelled}` |

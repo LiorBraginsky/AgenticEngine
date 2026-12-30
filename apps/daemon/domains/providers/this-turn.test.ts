@@ -85,6 +85,7 @@ test("the model is told which models listen and speak, on every turn, also a typ
 
 test("with voice off or no listening model on disk the model is told so, and with nothing known nothing is claimed", async () => {
   expect(await systemFor("m", { speechModels: () => "off" })).toContain("Voice is off in the app");
+  expect(await systemFor("m", { speechModels: () => "failed" })).toContain("Voice could not start in the app");
   expect(await systemFor("m", { speechModels: () => ({ hears: undefined, hearsAgain: [], speaks: [] }) })).toContain("- Listening: no model, it is not downloaded yet.");
-  expect(await systemFor("m", {})).not.toMatch(/Listening:|Voice is off/);
+  expect(await systemFor("m", {})).not.toMatch(/Listening:|Voice is off|could not start/);
 });

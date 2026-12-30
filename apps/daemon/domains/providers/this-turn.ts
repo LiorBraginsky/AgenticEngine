@@ -18,8 +18,9 @@ const languageNames = new Intl.DisplayNames("en", { type: "language" });
 
 const named = ({ name, via }: SpeechModel): string => `${JSON.stringify(name)} (${via === undefined ? "on this computer" : `through ${JSON.stringify(via)}`})`;
 
-function renderSpeechModels(speech: SpeechModels | "off"): string {
+function renderSpeechModels(speech: SpeechModels | "off" | "failed"): string {
   if (speech === "off") return "Voice is off in the app, so no model listens to the user or speaks to them now.";
+  if (speech === "failed") return "Voice could not start in the app, so no model listens to the user or speaks to them now.";
   const again = speech.hearsAgain.map(({ lang, model }) => ` Phrases in ${languageNames.of(lang)} are heard a second time by ${named(model)}.`).join("");
   const voices = speech.speaks.map(({ langs, model, insteadOf }) => {
     const by = `${langs.map((l) => languageNames.of(l)).join(", ")}: ${model ? named(model) : "no voice, silent"}`;
@@ -33,7 +34,7 @@ function renderSpeechModels(speech: SpeechModels | "off"): string {
   ].join("\n");
 }
 
-export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false, speech?: SpeechModels | "off"): string {
+export function renderThisTurn(ref: ModelRef, input: TurnInput | undefined, pressed = false, tools = false, speech?: SpeechModels | "off" | "failed"): string {
   const lines = [`You are answering through the model ${JSON.stringify(ref.model)}. If the user asks which model answers, say this one.`];
   if (speech !== undefined) lines.push(renderSpeechModels(speech));
   if (pressed) lines.push(`${PRESSED}${input === "voice" ? " Your reply is spoken to them." : ""}`);

@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import type { CloudVoice } from "./cloud-worker.js";
+import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import type { VoiceSettings } from "./session-deps.js";
 import { VoiceHub, type VoiceHubOptions } from "./hub.js";
+import { speechModels } from "./speech-models.js";
 import { ProcessVoiceWorker, type AbsentModels, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -99,6 +100,69 @@ test("a voice that fails is told with the one that stands in for it, or as silen
   expect(h.speechModels()).toMatchObject({ speaks: [{ langs: ["uk"], model: SYSTEM, insteadOf: HOLOS }, { langs: ["en"], model: undefined, insteadOf: POKKA }] });
   tell.forEach((l) => l({ ev: "loaded", model: "holos-uk" }));
   expect(h.speechModels()).toMatchObject({ speaks: [{ langs: ["uk"], model: HOLOS }, { langs: ["en"], insteadOf: POKKA }] });
+});
+
+test("a language moved to another model that is loaded already is named with that one", async () => {
+  let settings: VoiceSettings = { ...easy(), added: ["de", "pl"], tts: { de: "pokka", pl: "pokka" }, listen: { de: "parakeet-tdt-0.6b-v3", pl: "parakeet-tdt-0.6b-v3" } };
+  const h = hub(() => settings);
+  const again = (): unknown => {
+    const now = h.speechModels();
+    return typeof now === "string" ? now : now.hearsAgain.map((a) => a.lang);
+  };
+  await h.prewarm();
+  expect(again()).toEqual(["de", "pl"]);
+  settings = { ...settings, listen: { pl: "parakeet-tdt-0.6b-v3" } };
+  await h.prewarm();
+  expect(again()).toEqual(["pl"]);
+});
+
+function scripted(onLoad: string): ProcessVoiceWorker {
+  const code = `import sys,json
+for line in sys.stdin:
+    r=json.loads(line)
+    ${onLoad}
+    sys.stdout.flush()`;
+  return new ProcessVoiceWorker(["python3", "-c", code]);
+}
+
+test("a second listening model that could not load is not named as listening", async () => {
+  const h = new VoiceHub({
+    settings: manual,
+    createWorker: () => scripted(`print(json.dumps({"ev":"warning","message":"x failed to load","model":"parakeet-tdt-0.6b-v3-uk"})); print(json.dumps({"id":r["id"],"ok":True,"degraded":True}))`),
+  });
+  hubs.push(h);
+  await h.prewarm();
+  expect(h.speechModels()).toMatchObject({ hears: WHISPER, hearsAgain: [] });
+});
+
+test("voice whose first load failed is said as failed", async () => {
+  const h = new VoiceHub({ settings: easy, createWorker: () => scripted(`print(json.dumps({"id":r["id"],"error":"stt failed to load"}))`) });
+  hubs.push(h);
+  await h.prewarm();
+  expect(h.speechModels()).toBe("failed");
+});
+
+test("a cloud voice that is down is down for every language it speaks", async () => {
+  const cloud: CloudVoice = {
+    hearing: () => undefined,
+    speaking: () => ({ id: "speech:b", label: "Service B", model: "voice-2", speaks: () => true, speak: () => Promise.reject(new Error("down")) }),
+  };
+  const locals = new ProcessVoiceWorker(["python3", FAKE_WORKER, "--fake"]);
+  const h = new VoiceHub({ settings: manual, cloud, createWorker: () => locals });
+  hubs.push(h);
+  await h.prewarm();
+  const both = new CloudVoiceWorker(locals, cloud, manual);
+  const seen: WorkerEvent[] = [];
+  both.onEvent((ev) => seen.push(ev));
+  await both.tts("Hello.", "en", () => undefined).done;
+  const warning = seen.find((ev) => ev.ev === "warning");
+  expect(warning).toMatchObject({ model: "speech:b", lang: "en" });
+  const instead = (lang: string, model: string): string | undefined => (warning?.ev === "warning" && lang === warning.lang && model === warning.model ? (warning.fallback ?? undefined) : undefined);
+  const SERVICE = { name: "voice-2", via: "Service B" };
+  expect(speechModels({ chosen: manual(), running: undefined, hearing: undefined, speaking: cloud.speaking(), absent: () => [], fallbackFor: instead }).speaks).toEqual([
+    { langs: ["uk"], model: HOLOS, insteadOf: SERVICE },
+    { langs: ["en"], model: POKKA, insteadOf: SERVICE },
+  ]);
 });
 
 test("voice switched off is said as off", () => {

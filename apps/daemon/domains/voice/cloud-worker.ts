@@ -49,7 +49,7 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.cloud.hearing() !== undefined;
   }
 
-  running(): RunningModels | undefined {
+  running(): RunningModels | "failed" | undefined {
     return this.local.running?.();
   }
 

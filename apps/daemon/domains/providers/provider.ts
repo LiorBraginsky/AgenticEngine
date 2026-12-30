@@ -72,7 +72,7 @@ export interface AdvanceHooks {
   turnKept?: () => Promise<boolean>;
   input?: () => Promise<TurnInput>;
   spokenFrom?: () => number | undefined;
-  speechModels?: () => SpeechModels | "off";
+  speechModels?: () => SpeechModels | "off" | "failed";
   language?: () => Promise<ReplyLanguage | undefined>;
 }
 

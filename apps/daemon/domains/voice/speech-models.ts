@@ -1,5 +1,5 @@
 import { DEFAULT_VOICE_LANGUAGE, VOICE_MODELS } from "@agentic/contracts";
-import type { SpokenLang } from "@agentic/voice-wire";
+import { SpokenLang } from "@agentic/voice-wire";
 import type { CloudHearing, CloudSpeaking } from "../models/index.js";
 import type { SpeechModel, SpeechModels } from "../providers/index.js";
 import { SYSTEM_VOICE, type AbsentModels, type LoadConfig, type RunningModels } from "./worker-host.js";
@@ -31,14 +31,17 @@ function listens({ chosen, running, hearing, absent }: SpeechNow): Pick<SpeechMo
   };
 }
 
-function speaksIn(lang: SpokenLang, { chosen, running, speaking, absent, fallbackFor }: SpeechNow): Omit<SpeechModels["speaks"][number], "langs"> {
+function speaksIn(lang: SpokenLang, now: SpeechNow): Omit<SpeechModels["speaks"][number], "langs"> {
+  const { chosen, running, speaking, absent, fallbackFor } = now;
+  if (speaking?.speaks(lang)) {
+    const down = SpokenLang.options.some((l) => fallbackFor(l, speaking.id) !== undefined);
+    return down ? { model: speaksIn(lang, { ...now, speaking: undefined }).model, insteadOf: remote(speaking) } : { model: remote(speaking) };
+  }
   const wanted = running?.tts[lang] ?? chosen.tts[lang] ?? SYSTEM_VOICE;
   const here = running === undefined && absent([wanted]).length > 0 ? SYSTEM_VOICE : wanted;
-  const mine = speaking?.speaks(lang) ? speaking : undefined;
-  const chosenModel = mine ? remote(mine) : local(here);
-  const instead = fallbackFor(lang, mine?.id ?? here);
-  if (instead === undefined) return { model: chosenModel };
-  return { model: instead === SILENT ? undefined : local(instead), insteadOf: chosenModel };
+  const instead = fallbackFor(lang, here);
+  if (instead === undefined) return { model: local(here) };
+  return { model: instead === SILENT ? undefined : local(instead), insteadOf: local(here) };
 }
 
 export function speechModels(now: SpeechNow): SpeechModels {

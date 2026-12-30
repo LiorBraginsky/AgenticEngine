@@ -206,11 +206,13 @@ export class VoiceHub {
     return undefined;
   }
 
-  speechModels(): SpeechModels | "off" {
+  speechModels(): SpeechModels | "off" | "failed" {
     if (this.stopped || !this.enabled) return "off";
+    const running = this.worker?.running?.();
+    if (running === "failed") return "failed";
     return speechModels({
       chosen: this.voiceSettings(),
-      running: this.worker?.running?.(),
+      running,
       hearing: this.opts.cloud?.hearing(),
       speaking: this.opts.cloud?.speaking(),
       absent: this.opts.absent ?? (() => []),

@@ -37,7 +37,6 @@ import { EV_CANCEL, EV_OPEN_MODELS, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOA
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
-import { openMainWay, parseMainWay } from "./onboarding/usage.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
 import { createSerial, goOnThisMonth } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
@@ -190,7 +189,7 @@ const presenceSync = new PresenceSync({
   },
 });
 
-const usageStored = saveChosenUsage(settingsApi, settingsWrite);
+saveChosenUsage(settingsApi, settingsWrite);
 background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
@@ -591,9 +590,7 @@ async function openPaletteForCard(): Promise<boolean> {
   cornerOrb.show();
   return true;
 }
-background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
-  const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
-  if (way === undefined) return;
-  noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
+background(listen(EV_ONBOARDING_DONE, () => {
+  noteEvent(invoke, "onboarding-done");
+  background(openPaletteForCard(), "main");
 }), "main");

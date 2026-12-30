@@ -8,7 +8,6 @@ import type { VoiceModelsApi } from "./onboarding/voice-load.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
-import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
@@ -244,10 +243,9 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      const usage = parseUsage(params.get("usage"));
       renderOnboarding(
         content,
-        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
+        { presence: pref, voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
         { onDone: () => {} },
       );
       const steps = m === null ? 0 : Number(m[1]);

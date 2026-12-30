@@ -134,7 +134,7 @@ test("first run: the same rule under the field, with a link that looks like one"
   const state = await withKey(e, { saved: false, retention: "kept" });
   await e.open("main", "index.html");
   const widget = await e.open("widget", "widget.html");
-  for (let i = 0; i < 3; i += 1) await widget.locator(".ob-next").click();
+  for (let i = 0; i < 2; i += 1) await widget.locator(".ob-next").click();
   await widget.locator(`.ob-prov[data-choice="${KEY}"]`).click();
   await widget.locator(".ob-next").click();
   const line = widget.locator('.ob-flow [data-note="data"]');

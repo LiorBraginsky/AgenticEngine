@@ -212,11 +212,10 @@ fn open_log(data_dir: &Path) -> std::io::Result<File> {
     }
 }
 
-pub const EVENT_NAMES: [&str; 6] = [
+pub const EVENT_NAMES: [&str; 5] = [
     "mic-opened",
     "mic-unavailable",
-    "onboarding-done-talk",
-    "onboarding-done-type",
+    "onboarding-done",
     "onboarding-picks-not-saved",
     "background-failed",
 ];

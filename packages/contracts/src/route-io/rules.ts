@@ -3,11 +3,26 @@ import { z } from "zod";
 export const RULE_MAX_CHARS = 200;
 export const RULES_MAX = 50;
 
-export const RuleNotice = z.object({
+export const RuleNote = z.object({
   id: z.uuid(),
   kind: z.enum(["saved", "ask", "failed"]),
   text: z.string().min(1).max(RULE_MAX_CHARS),
 });
+
+export type RuleNote = z.infer<typeof RuleNote>;
+
+export const SettingChange = z.object({
+  id: z.uuid(),
+  kind: z.literal("change"),
+  text: z.string().min(1).max(200),
+  detail: z.string().min(1).max(300).optional(),
+  accept: z.string().min(1).max(40),
+  refuse: z.string().min(1).max(40),
+  done: z.string().min(1).max(80),
+});
+export type SettingChange = z.infer<typeof SettingChange>;
+
+export const RuleNotice = z.discriminatedUnion("kind", [RuleNote, SettingChange]);
 export type RuleNotice = z.infer<typeof RuleNotice>;
 
 export const RulesReply = z.object({

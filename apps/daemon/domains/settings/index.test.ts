@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as catalog from "./catalog.js";
+import * as changes from "./changes.js";
 import * as engineModels from "./engine-models.js";
 import * as envLayer from "./env-layer.js";
 import * as httpRoutes from "./http-routes.js";
@@ -23,6 +24,7 @@ describe("settings door", () => {
       "EngineModelLibrary",
       "MonthLimitsWatch",
       "RuleBook",
+      "SettingChanges",
       "SettingsStore",
       "VOICE_HELPERS",
       "VOICE_MODELS",
@@ -50,6 +52,7 @@ describe("settings door", () => {
   test("every export is the source module's own value", () => {
     const sources = [
       catalog,
+      changes,
       engineModels,
       envLayer,
       httpRoutes,

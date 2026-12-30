@@ -7,6 +7,7 @@ export type { FetchFn } from "./local-models.js";
 export { defaultSettings, parseSettings } from "./schema.js";
 export type { EngineSettings } from "./schema.js";
 export { RuleBook } from "./rules.js";
+export { SettingChanges } from "./changes.js";
 export type { RuleResult } from "./rules.js";
 export { MonthLimitsWatch } from "./month-limits.js";
 export type { ReachedLimits } from "./month-limits.js";

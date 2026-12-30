@@ -12,6 +12,7 @@ import { listProviderModels, listRemoteModels } from "./remote-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
+import type { SettingChanges } from "./changes.js";
 import { rulesRoutes } from "./rules-routes.js";
 import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
@@ -37,6 +38,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   usage?: (from: number) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
+  changes?: SettingChanges;
   remoteFetch?: FetchFn;
   localFetch?: FetchFn;
 }
@@ -71,7 +73,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       },
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
       "settings.turns": () => turnsRoute(deps),
-      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), readJson: (r) => readJson(r) }),
+      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson: (r) => readJson(r) }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {

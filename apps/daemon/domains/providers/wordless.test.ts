@@ -34,7 +34,7 @@ async function turn(...script: ModelEvent[][]) {
   return { text: result.finalText, kept: result.nextState.messages.map((m) => m.content), roles: asked.map((messages) => messages.map((m) => m.role)), asked, spoken: spoken.join(""), called };
 }
 
-for (const wordless of [say(), say("0"), say("⟦0⟧"), say(" ", "…")]) {
+for (const wordless of [say(), say("0"), say("⟦0⟧"), say("⟦", "0", "⟧"), say(" ", "0", "\n")]) {
   const shown = JSON.stringify(wordless.flatMap((ev) => (ev.type === "text" ? [ev.delta] : [])).join(""));
   test(`a reply with no words, ${shown}, is not spoken: the model is asked again and does the work`, async () => {
     const t = await turn(wordless, callTool, say("The window is open."));
@@ -45,10 +45,10 @@ for (const wordless of [say(), say("0"), say("⟦0⟧"), say(" ", "…")]) {
   });
 }
 
-test("a number that was the whole answer is given after one more ask", async () => {
-  const t = await turn(say("4"), say("4"));
-  expect(t.text).toBe("4");
-  expect(t.spoken).toBe("4");
+test("a zero that was the whole answer is given after one more ask", async () => {
+  const t = await turn(say("0"), say("0"));
+  expect(t.text).toBe("0");
+  expect(t.spoken).toBe("0");
   expect(t.asked).toHaveLength(2);
 });
 
@@ -58,15 +58,17 @@ test("a model that never finds words is asked again only once", async () => {
   expect(t.asked).toHaveLength(2);
 });
 
-test("an answer that begins with a number is spoken whole and costs no second ask", async () => {
-  const t = await turn(say("15", " ", "degrees", " now."));
-  expect(t.spoken).toBe("15 degrees now.");
-  expect(t.asked).toHaveLength(1);
-});
+for (const answer of [["4"], ["14", ":", "35"], ["0", ".5"], ["0", " degrees", " now."], ["👍"], ["Привіт."]]) {
+  test(`the answer ${JSON.stringify(answer.join(""))} is spoken whole and costs no second ask`, async () => {
+    const t = await turn(say(...answer));
+    expect(t.spoken).toBe(answer.join(""));
+    expect(t.asked).toHaveLength(1);
+  });
+}
 
 test("when the second ask fails, the turn ends with the first reply instead of being lost", async () => {
-  const number = await turn(say("4"), down);
-  expect([number.text, number.spoken]).toEqual(["4", "4"]);
+  const number = await turn(say("0"), down);
+  expect([number.text, number.spoken]).toEqual(["0", "0"]);
 
   const afterWork = await turn(callTool, say(), down);
   expect(afterWork.called).toHaveLength(1);

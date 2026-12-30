@@ -102,6 +102,14 @@ describe("a refused request says whether it was too long or the money ran out", 
   });
 });
 
+test("a refusal is logged as a word of ours: nothing the service wrote gets into the log", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  await kindOf(xai, () => Response.json({ code: "private-code", error: "Incorrect API key provided: private-part" }, { status: 400 }));
+  const lines = log.mock.calls.map((c) => c.join(" "));
+  expect(lines.filter((l) => l.startsWith("[model-refusal]"))).toEqual(["[model-refusal] xai HTTP 400 kind=auth said=incorrect_key"]);
+  expect(lines.join("\n")).not.toContain("private");
+});
+
 describe("the same refusal inside a stream that began with 200", () => {
   const sse = (body: string) => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
   const failed = (code: string) =>

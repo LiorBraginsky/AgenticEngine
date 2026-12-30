@@ -10,6 +10,7 @@ export const openaiChat: ChatConnection = {
   rows: [
     {
       label: "OpenAI (API key)",
+      account: { company: "OpenAI", place: "OpenAI Platform", keysAt: "https://platform.openai.com/api-keys" },
       logo: OPENAI_MARK,
       suggestedModels: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
       modelNames: { "gpt-6-luna": "GPT-6 Luna", "gpt-6.1-terra": "GPT-6.1 Terra", "gpt-6.2-sol": "GPT-6.2 Sol", "gpt-6.3-astra": "GPT-6.3 Astra" },

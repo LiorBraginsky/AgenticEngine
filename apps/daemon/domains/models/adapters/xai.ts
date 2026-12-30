@@ -7,6 +7,7 @@ import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import type { VendorSearch } from "./web-search.js";
@@ -98,6 +99,9 @@ const TAKES_NO_TOOLS = /multi-agent/;
 export const XAI_MODELS: VendorModelList = {
   url: `${XAI_BASE_URL}/models`,
   headers: (key) => ({ authorization: `Bearer ${key}` }),
+  refusal: listRefusal("xai", classifyXaiError),
+  // xAI names no format: https://benchmarks.redactsecret.dev/report/families/xai--api-key/
+  otherKeys: { "xai-token-": "Management Key" },
   read: (body) =>
     readItems((body as { data?: unknown } | null)?.data, Priced)
       ?.filter((m) => !m.image_price && !TAKES_NO_TOOLS.test(m.id))

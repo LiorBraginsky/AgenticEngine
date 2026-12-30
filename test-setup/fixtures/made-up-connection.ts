@@ -20,7 +20,7 @@ const madeUp: ChatConnection = {
       yield { type: "done", stopReason: "end", usage: { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 } };
     },
   }),
-  list: { url: `${server}/models`, headers: bearer, read: (body) => (body as string[]).map((id) => ({ id, name: id })) },
+  list: { url: `${server}/models`, headers: bearer, refusal: () => undefined, read: (body) => (body as string[]).map((id) => ({ id, name: id })) },
   prices: { "mu-1": { input: 3, output: 6, cacheRead: 0, cacheWrite: 0 } },
 };
 

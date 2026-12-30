@@ -1,5 +1,5 @@
 import { button, textField } from "../ui/index.js";
-import { dataConditionOf, dataNotice, type DataNotice } from "./data-notice.js";
+import { accountOf, dataConditionOf, dataNotice, type DataNotice } from "./data-notice.js";
 import { h, section, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { modelRows, serviceMark, serviceRows, type ServiceRow } from "./model-service.js";
@@ -78,11 +78,11 @@ export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks):
 
   function noticeOf(key: KeyStatus): DataNotice | undefined {
     const watch = cb.retention;
-    const condition = dataConditionOf(view, key.provider);
+    const about = { condition: dataConditionOf(view, key.provider), account: accountOf(view, key.provider) };
     const typing = view.keyEntry === true ? ui.keyEntry?.name === key.name : key.state !== "present";
-    if (watch === undefined || condition === undefined || (key.state === "missing" && !typing)) return undefined;
-    const notice = dataNotice(condition, watch.api);
-    const show = (): void => notice.show(watch.retentionOf(key.provider), typing);
+    if (watch === undefined || (about.condition === undefined && about.account === undefined) || (key.state === "missing" && !typing)) return undefined;
+    const notice = dataNotice(about, watch.api);
+    const show = (): void => notice.show(watch.stateOf(key.provider), typing);
     show();
     notices.push(show);
     return notice;

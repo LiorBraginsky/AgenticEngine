@@ -1,4 +1,4 @@
-import type { DataRetention, RemoteModelEntry } from "@agentic/contracts";
+import type { DataRetention, KeyProblem, RemoteModelEntry } from "@agentic/contracts";
 export type ModelRole = "brain" | "fast" | "memory";
 
 export interface ModelRef {
@@ -100,4 +100,6 @@ export interface VendorModelList {
   headers(key: string): Record<string, string>;
   read(body: unknown): VendorModel[] | undefined;
   retention?(headers: Headers): DataRetention | undefined;
+  refusal(status: number, body: string): KeyProblem | undefined;
+  otherKeys?: Readonly<Record<string, string>>;
 }

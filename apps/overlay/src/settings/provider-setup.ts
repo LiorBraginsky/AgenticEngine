@@ -1,11 +1,11 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchServiceModels, remoteModelPicker, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { modelUnchosen, setServer, useModels } from "./my-models.js";
-import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
+import { failure, modelInUse, nameInUse, notStored, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
-import { savedNotice, typedNotice } from "./data-notice.js";
+import { accountOf, refusedText, savedNotice, typedNotice } from "./data-notice.js";
 import { h, heading } from "./dom.js";
 import { setupFields, type SetupButton } from "./setup-fields.js";
 import { icon } from "../ui/index.js";
@@ -284,26 +284,26 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       idle(mine);
     }
     if (mine !== run) return;
-    if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail, replace: true });
-    if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?", replace: true });
+    if (r.kind !== "ok") return go({ kind: "key", vendor, error: notStored(r), replace: true });
     setView(r.view);
     await useVendor(vendor);
   }
 
   async function useVendor(vendor: string): Promise<void> {
     const list = view !== null ? listOf(vendor, view) : undefined;
-    if (list === undefined && deps.embedded !== true) return apply(vendor);
+    const check = view !== null ? checkOf(vendor, view) : undefined;
     const mine = ++run;
     let listed: ServiceModels | null = null;
-    if (list !== undefined) {
-      go({ kind: "working", text: "Getting the list of models…" });
-      listed = await fetchServiceModels(deps.api, list);
+    if (check !== undefined) {
+      go({ kind: "working", text: list === undefined ? "Checking the key…" : "Getting the list of models…" });
+      listed = await fetchServiceModels(deps.api, check);
       if (mine !== run) return;
     }
-    if (listed !== null && listed.models.length > 0) return go({ kind: "remote", vendor, ...listed, whole: true });
+    if (listed?.trouble?.kind === "key_refused") return go({ kind: "key", vendor, error: refusedText(accountOf(view, vendor)?.company ?? labelOf(vendor), listed.trouble, "here"), replace: true });
+    if (list !== undefined && listed !== null && listed.models.length > 0) return go({ kind: "remote", vendor, ...listed, whole: true });
     const short = suggestedModels(view, vendor);
     if (deps.embedded !== true || short.length === 0) return apply(vendor);
-    go({ kind: "remote", vendor, models: short, retention: listed?.retention, whole: list === undefined });
+    go({ kind: "remote", vendor, models: short, retention: listed?.retention, trouble: listed?.trouble, whole: list === undefined });
   }
 
   const modelOf = (vendor: string): string | undefined => (usedChoice(view) === vendor ? modelInUse(view, vendor) : undefined);
@@ -330,7 +330,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     };
     return present([
       ...picker.nodes,
-      deps.embedded === true ? savedNotice(view, vendor, s.retention, deps.api) : null,
+      deps.embedded === true ? savedNotice(view, vendor, s, deps.api) : null,
       failure(s.error),
       row([mainButton("Use this model", use, "use-remote"), backButton()]),
       deps.embedded === true ? button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "link", { "data-action": "replace-key" }) : null,

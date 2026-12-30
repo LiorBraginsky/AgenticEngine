@@ -5,6 +5,7 @@ import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
@@ -70,6 +71,8 @@ const DATED = /-\d{4}-\d{2}-\d{2}$/;
 export const OPENAI_MODELS: VendorModelList = {
   url: `${OPENAI_BASE_URL}/models`,
   headers: (key) => ({ authorization: `Bearer ${key}` }),
+  // It answers 401 to a good key too: https://platform.openai.com/docs/guides/error-codes
+  refusal: listRefusal("openai", classifyOpenAIError, (_status, body) => /invalid_api_key|incorrect api key/i.test(body)),
   read(body) {
     const listed = readItems((body as { data?: unknown } | null)?.data, Listed);
     const ids = new Set(listed?.map((m) => m.id));

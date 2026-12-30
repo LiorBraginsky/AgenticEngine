@@ -858,6 +858,71 @@ test.each([
   expect([host.dataset["screen"], host.querySelector('[data-note="data"]')?.textContent]).toEqual(["remote", line]);
 });
 
+test.each([["Settings", false], ["first run", true]])("%s: a key the service refuses leaves the person at the field, told why, and no model is chosen", async (_where, embedded) => {
+  const view = withDataCondition();
+  view.catalog.providers.at(-1)!.account = { company: "xAI", place: "xAI Console", keysAt: "https://console.example/keys" };
+  const reply: Record<string, unknown> = { reachable: false, reason: "key_refused" };
+  const e = remoteEngine(reply, view);
+  const brain = e.current().settings.models.brain;
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded });
+  setup.refresh();
+  await flush();
+  setup.open("model:xai");
+  const save = async (): Promise<unknown[]> => {
+    host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+    setup!.submit();
+    await flush();
+    await flush();
+    return [host.dataset["screen"], host.querySelector(".error")?.textContent, e.current().settings.models.brain];
+  };
+  expect(await save()).toEqual(["key", "xAI didn't accept this key. Create a new one, copy it whole and paste it here.", brain]);
+  reply["otherKey"] = "Management Key";
+  expect(await save()).toEqual(["key", "This is a Management Key, and Engine needs an API key. Create one under API keys and paste it here.", brain]);
+});
+
+test.each([["Settings", false], ["first run", true]])("%s: the key of a service whose list is not offered here is checked too; a good one goes on as before", async (_where, embedded) => {
+  const view = withDataCondition();
+  view.catalog.providers.find((p) => p.keyProvider === "google")!.account = { company: "Google", place: "Google AI Studio", keysAt: "https://console.example/keys" };
+  const reply: Record<string, unknown> = { reachable: false, reason: "key_refused" };
+  const e = remoteEngine(reply, view);
+  const brain = e.current().settings.models.brain;
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded });
+  setup.refresh();
+  await flush();
+  setup.open("google");
+  const save = async (): Promise<unknown> => {
+    host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+    setup!.submit();
+    await flush();
+    await flush();
+    return host.dataset["screen"];
+  };
+  expect([await save(), host.querySelector(".error")?.textContent, e.current().settings.models.brain]).toEqual(["key", "Google didn't accept this key. Create a new one, copy it whole and paste it here.", brain]);
+  expect(e.reqs.some((r) => r.path === "/settings/remote-models?provider=google")).toBe(true);
+  Object.assign(reply, { reachable: true, reason: undefined, models: [{ id: "g-2", name: "G two", free: false }] });
+  expect([await save(), host.textContent!.includes("G two")]).toEqual([embedded ? "remote" : "done", false]);
+});
+
+test("first run: a key with no credit goes on to the models, and the line says so", async () => {
+  const view = withDataCondition();
+  view.catalog.providers.at(-1)!.account = { company: "xAI", place: "xAI Console", keysAt: "https://console.example/keys", creditAt: "https://console.example/billing" };
+  const e = remoteEngine({ reachable: false, reason: "no_credit" }, view);
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded: true });
+  setup.refresh();
+  await flush();
+  setup.open("model:xai");
+  host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+  setup.submit();
+  await flush();
+  expect([host.dataset["screen"], host.querySelector('[data-note="data"]')?.textContent]).toEqual(["remote", "The key works, but your xAI account has no credit or reached its spending limit. Add credit in xAI Console"]);
+});
+
 test("in Settings the model screen leaves the state to the list of services, which follows a changed key", async () => {
   const e = remoteEngine({ reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false }], retention: "not_kept" }, withDataCondition());
   await keyFor(e, "model:xai");

@@ -23,7 +23,7 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-async function withKey(e: Engine, start: { saved: boolean; retention: DataRetention }) {
+async function withKey(e: Engine, start: { saved: boolean; retention: DataRetention; refusal?: { reason: string; otherKey?: string } }) {
   const state = { ...start, asked: 0, links: [] as unknown[] };
   const headers = { "access-control-allow-origin": "*" };
   await e.context.route((u) => u.pathname === "/settings" || u.pathname === "/settings/key", async (route: Route) => {
@@ -37,6 +37,7 @@ async function withKey(e: Engine, start: { saved: boolean; retention: DataRetent
   await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => {
     if (!route.request().url().endsWith("?provider=xai")) return route.fulfill({ json: { reachable: false, reason: "unreachable" }, headers });
     state.asked++;
+    if (state.refusal) return route.fulfill({ json: { reachable: false, ...state.refusal }, headers });
     return route.fulfill({ json: { reachable: true, models: [{ id: "grok-4.7", name: "Grok 4.7", free: false, inPrice: 2, outPrice: 6 }], retention: state.retention }, headers });
   });
   await e.context.route((u) => u.pathname === "/connectors/open-link", (route) => {
@@ -101,6 +102,31 @@ test("Connect a service: the same rule under the field, and the row above follow
   await setup.locator("input").press("Enter");
   await setup.locator("[data-action=use-remote]").waitFor();
   await says(row, KEPT);
+}, T);
+
+test("a key the service refuses: a badge and advice at once after saving, then no credit, then the usual line when all is well", async () => {
+  const e = (engine = await startFull());
+  const state = await withKey(e, { saved: false, retention: "kept", refusal: { reason: "key_refused" } });
+  const s = await modelsPage(e);
+  const row = s.locator('[data-service="Grok"]');
+  const [line, badge] = [row.locator('[data-note="data"]'), row.locator(".sv-kept")];
+  await row.getByRole("button", { name: "Connect: Grok" }).click();
+  await row.locator("input").fill("only a test");
+  await row.locator("input").press("Enter");
+  await says(line, "xAI didn't accept this key. Create a new one, copy it whole and paste it with Change key. Open xAI Console");
+  expect(await badge.innerText()).toBe("Key refused");
+  await line.getByRole("button", { name: "Open xAI Console" }).click();
+  await waitFor("the link", () => state.links.length > 0 || undefined);
+  expect(state.links).toEqual([{ url: "https://console.x.ai/team/default/api-keys" }]);
+  const back = (): Promise<unknown> => s.evaluate("window.dispatchEvent(new Event('focus'))");
+  state.refusal = { reason: "no_credit" };
+  await back();
+  await says(line, "The key works, but your xAI account has no credit or reached its spending limit. Add credit in xAI Console");
+  expect(await badge.innerText()).toBe("No credit");
+  delete state.refusal;
+  await back();
+  await says(line, KEPT);
+  expect(await badge.innerText()).toBe("Kept 30 days");
 }, T);
 
 test("first run: the same rule under the field, with a link that looks like one", async () => {

@@ -150,6 +150,14 @@ export const DataCondition = z.object({
 });
 export type DataCondition = z.infer<typeof DataCondition>;
 
+export const ServiceAccount = z.object({
+  company: z.string().min(1),
+  place: z.string().min(1),
+  keysAt: z.url({ protocol: /^https$/ }),
+  creditAt: z.url({ protocol: /^https$/ }).optional(),
+});
+export type ServiceAccount = z.infer<typeof ServiceAccount>;
+
 export interface ProviderEntry {
   vendor: string;
   label: string;
@@ -163,6 +171,7 @@ export interface ProviderEntry {
   modelNames?: Record<string, string>;
   comingSoon?: boolean;
   dataCondition?: DataCondition;
+  account?: ServiceAccount;
 }
 
 export interface LocalServerEntry {
@@ -250,9 +259,12 @@ export interface RemoteModelEntry {
 export const DataRetention = z.enum(["kept", "not_kept"]);
 export type DataRetention = z.infer<typeof DataRetention>;
 
+export const KeyProblem = z.enum(["key_refused", "no_credit"]);
+export type KeyProblem = z.infer<typeof KeyProblem>;
+
 export type RemoteModelsReply =
   | { reachable: true; models: RemoteModelEntry[]; retention?: DataRetention }
-  | { reachable: false; reason: string };
+  | { reachable: false; reason: string; otherKey?: string };
 
 export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "not_downloaded", "unavailable", "failed"] as const;
 export type VoiceServiceReason = (typeof VOICE_SERVICE_REASONS)[number];

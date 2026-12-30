@@ -1,4 +1,4 @@
-import { DataRetention, type RemoteModelEntry } from "@agentic/contracts";
+import { DataRetention, KeyProblem, type RemoteModelEntry } from "@agentic/contracts";
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
 import { h } from "./dom.js";
@@ -25,32 +25,47 @@ function entry(m: unknown): RemoteModel | undefined {
   };
 }
 
-export interface ServiceModels {
-  models: RemoteModel[];
+export interface KeyTrouble {
+  kind: KeyProblem;
+  otherKey?: string;
+}
+
+export interface ServiceState {
   retention: DataRetention | undefined;
+  trouble: KeyTrouble | undefined;
+}
+
+export const NOTHING_KNOWN: ServiceState = { retention: undefined, trouble: undefined };
+
+export interface ServiceModels extends ServiceState {
+  models: RemoteModel[];
 }
 
 type ListSource = { endpoint: string } | { provider: string };
 
-async function askForList(api: SettingsApiDeps, from: ListSource): Promise<{ models: unknown[]; retention?: unknown } | null> {
+async function askForList(api: SettingsApiDeps, from: ListSource): Promise<{ models: unknown[]; retention?: unknown; trouble?: KeyTrouble } | null> {
   const sent = await clientOf(api).send("settings.remote-models", { query: from }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
   if (sent.kind !== "response" || !sent.ok) return null;
-  const body = sent.value as { reachable?: unknown; models?: unknown; retention?: unknown } | undefined;
+  const body = sent.value as { reachable?: unknown; models?: unknown; retention?: unknown; reason?: unknown; otherKey?: unknown } | undefined;
+  const kind = body?.reachable === false ? KeyProblem.safeParse(body.reason).data : undefined;
+  if (kind !== undefined) return { models: [], trouble: { kind, ...(typeof body?.otherKey === "string" ? { otherKey: body.otherKey } : {}) } };
   if (body?.reachable !== true || !Array.isArray(body.models)) return null;
   return { models: body.models, retention: body.retention };
 }
 
 export async function fetchServiceModels(api: SettingsApiDeps, from: ListSource): Promise<ServiceModels | null> {
   const list = await askForList(api, from);
-  return list && { models: list.models.flatMap((m) => entry(m) ?? []), retention: DataRetention.safeParse(list.retention).data };
+  return list && { models: list.models.flatMap((m) => entry(m) ?? []), retention: DataRetention.safeParse(list.retention).data, trouble: list.trouble };
 }
 
 export async function fetchRemoteModels(api: SettingsApiDeps, from: ListSource): Promise<RemoteModel[] | null> {
-  return (await fetchServiceModels(api, from))?.models ?? null;
+  const list = await fetchServiceModels(api, from);
+  return list === null || list.trouble !== undefined ? null : list.models;
 }
 
-export async function fetchRetention(api: SettingsApiDeps, provider: string): Promise<DataRetention | undefined> {
-  return (await fetchServiceModels(api, { provider }))?.retention;
+export async function fetchServiceState(api: SettingsApiDeps, provider: string): Promise<ServiceState> {
+  const list = await fetchServiceModels(api, { provider });
+  return { retention: list?.retention, trouble: list?.trouble };
 }
 
 export interface RemotePickerOptions {

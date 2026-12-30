@@ -12,13 +12,21 @@ const KEPT = ["Kept 30 days", "Acme keeps your requests for 30 days. Zero Storag
 const NOT_KEPT = ["Not kept", "Zero Storage is on: Acme doesn't save what you send."];
 const UNKNOWN = [null, `${RULE} About this setting`];
 
+const KEYS_AT = "https://console.example/keys";
+const CREDIT_AT = "https://console.example/billing";
+const ACCOUNT = { company: "Acme", place: "Acme Console", keysAt: KEYS_AT, creditAt: CREDIT_AT };
+const REFUSED = ["Key refused", "Acme didn't accept this key. Create a new one, copy it whole and paste it with Change key. Open Acme Console"];
+const NO_CREDIT = ["No credit", "The key works, but your Acme account has no credit or reached its spending limit. Add credit in Acme Console"];
+
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 const list = (more: object = {}): Response => json({ reachable: true, models: [], ...more });
+
+const refused = (reason: string, more: object = {}): Response => json({ reachable: false, reason, ...more });
 
 function viewWith(state: KeyState, changeAt = CONSOLE): SettingsView {
   const view = sampleView();
   view.keyEntry = true;
-  view.catalog.providers.push({ vendor: "acme", label: "Acme AI", name: "Acme AI", connection: "api-key", keyProvider: "model:acme", suggestedModels: ["a-1"], dataCondition: { company: "Acme", setting: "Zero Storage", keptDays: 30, changeIn: "Acme Console", changeAt } });
+  view.catalog.providers.push({ vendor: "acme", label: "Acme AI", name: "Acme AI", connection: "api-key", keyProvider: "model:acme", suggestedModels: ["a-1"], dataCondition: { company: "Acme", setting: "Zero Storage", keptDays: 30, changeIn: "Acme Console", changeAt }, account: ACCOUNT });
   view.status.keys.push({ name: "MODEL_ACME_API_KEY", label: "Acme AI", provider: "model:acme", setCommand: "keychain-set model:acme", state });
   return view;
 }
@@ -61,7 +69,7 @@ async function settings(view: SettingsView, { open = true } = {}) {
 
 const row = (service = "Acme AI"): HTMLElement => root.querySelector<HTMLElement>(`[data-service="${service}"]`)!;
 const line = (): HTMLElement => root.querySelector<HTMLElement>('[data-note="data"]')!;
-const lines = (): number => root.querySelectorAll('[data-note="data"]').length;
+const lines = (): number => root.querySelectorAll('[data-note="data"]:not([hidden])').length;
 const shown = (): (string | null)[] => {
   const mark = row().querySelector<HTMLElement>(".ds-badge");
   return [mark === null || mark.hidden ? null : mark.textContent, row().querySelector('[data-note="data"]')?.textContent ?? null];
@@ -81,6 +89,9 @@ test.each([
   ["the list says nothing", () => list(), UNKNOWN],
   ["the list says something else", () => list({ retention: "no" }), UNKNOWN],
   ["the list can't be reached", () => json({ reachable: false, reason: "unreachable", retention: "not_kept" }), UNKNOWN],
+  ["the key is refused", () => refused("key_refused"), REFUSED],
+  ["there is no credit", () => refused("no_credit"), NO_CREDIT],
+  ["the key is of another kind", () => refused("key_refused", { otherKey: "Team Key" }), ["Key refused", "This is a Team Key, and Engine needs an API key. Create one under API keys and paste it with Change key. Open Acme Console"]],
   ["the engine refuses", () => json({ retention: "not_kept" }, 500), UNKNOWN],
   ["the engine is gone", () => new Error("offline"), UNKNOWN],
 ])("a saved key when %s", async (_what, reply, expected) => {
@@ -217,4 +228,41 @@ test("an address that is not https is not offered, and names are shown as text",
   view.catalog.providers.at(-1)!.dataCondition!.company = "<b>Acme</b>";
   await settings(view);
   expect([line().querySelectorAll("b").length, line().textContent]).toEqual([0, `<b>Acme</b>${UNKNOWN[1]!.slice(4)}`]);
+});
+
+test.each([
+  ["key_refused", KEYS_AT],
+  ["no_credit", CREDIT_AT],
+])("%s: the link leads to where it is put right", async (reason, url) => {
+  const { asks, opened } = await settings(viewWith("present"));
+  await asks[0]!.answer(refused(reason));
+  line().querySelector("button")!.click();
+  await flush();
+  expect(opened).toEqual([{ url }]);
+});
+
+test("a refused key stays marked until a good one is saved", async () => {
+  const { asks, retention } = await settings(viewWith("present"));
+  await asks[0]!.answer(refused("key_refused"));
+  retention.opened();
+  expect(shown()).toEqual(REFUSED);
+  await asks[1]!.answer(refused("key_refused"));
+  expect(shown()).toEqual(REFUSED);
+  await saveKey();
+  await asks[2]!.answer(list({ retention: "kept" }));
+  expect(shown()).toEqual(KEPT);
+});
+
+test("a service with no data condition shows nothing until its key is refused, and a page to add credit on is not made up", async () => {
+  const view = viewWith("present");
+  const acme = view.catalog.providers.at(-1)!;
+  delete acme.dataCondition;
+  acme.account = { company: "Acme", place: "Acme Console", keysAt: KEYS_AT };
+  const { asks, retention } = await settings(view);
+  const visible = (): boolean => !line().hidden;
+  await asks[0]!.answer(list());
+  expect([shown()[0], visible()]).toEqual([null, false]);
+  retention.opened();
+  await asks[1]!.answer(refused("no_credit"));
+  expect([shown(), visible()]).toEqual([["No credit", NO_CREDIT[1]!.replace("Add credit in", "Open")], true]);
 });

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, isConnectionFailure, kindForStatus, unwrapRetry } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 
@@ -64,6 +65,7 @@ const OTHER_WORK = /(?:^|-)(?:image|nano-banana|omni|tts|transcribe|audio|live|d
 export const GOOGLE_MODELS: VendorModelList = {
   url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
   headers: (key) => ({ "x-goog-api-key": key }),
+  refusal: listRefusal("google", classifyGoogleError, (status, body) => status !== 403 || /reported as leaked/i.test(body)),
   read(body) {
     return readItems((body as { models?: unknown } | null)?.models, Listed)?.flatMap((m) => {
       const id = m.name.replace(/^models\//, "");

@@ -5,6 +5,7 @@ import type { ModelClient, ModelErrorKind, VendorModelList } from "../types.js";
 import { STATUS_DETAIL, createAiSdkClient, errorStatus, kindForStatus } from "./ai-sdk-client.js";
 import { withHttpStatusLog } from "./http-status-log.js";
 import { limitError, type LimitRules } from "./limit-errors.js";
+import { listRefusal } from "./list-refusal.js";
 import { readItems } from "./read-list.js";
 import { withStallWatch, type StallWatchOptions } from "./stall-watch.js";
 import { flatPrice, type VendorSearch } from "./web-search.js";
@@ -79,6 +80,7 @@ const Listed = z.object({
 export const ANTHROPIC_MODELS: VendorModelList = {
   url: `${ANTHROPIC_BASE_URL}/models?limit=1000`,
   headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
+  refusal: listRefusal("anthropic", classifyAnthropicError),
   read(body) {
     return readItems((body as { data?: unknown } | null)?.data, Listed)
       ?.filter((m) => m.lifecycle === undefined || m.lifecycle === "active")

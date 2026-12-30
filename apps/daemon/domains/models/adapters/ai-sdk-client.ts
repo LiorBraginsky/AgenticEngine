@@ -1,5 +1,6 @@
 import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
 import { cachedRequest } from "./cached-request.js";
+import { logRefusal } from "./refusal-log.js";
 import { findStallError } from "./stall-watch.js";
 import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
 import { UNKNOWN_USAGE } from "../types.js";
@@ -135,6 +136,7 @@ function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; de
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
   const classified = vendor.classifyError(err);
+  logRefusal(vendor.ref.provider, unwrapRetry(err), classified.kind);
   if (classified.kind === "auth") vendor.onKeyRefused?.();
   return classified;
 }

@@ -34,13 +34,13 @@ hold text written to mislead the model.
    while they speak, so that the answer is not late.
 6. **What it read is outside text.** If a model that got a window read ahead wants to act, the window
    is taken away and the model is asked again, so a window cannot start an action.
-7. **Control is off until a button turns it on.** After that one yes covers one piece of work in the
-   conversation. It ends when the conversation closes, on Stop, or after five minutes without actions;
-   the program is stopped with it. A voice talk that closes does not end it. Background tasks cannot use control.
-8. **A spoken yes** is understood by the model in any language. Turning control on, and
-   anything that pays or deletes, needs the button every time. Sending asks once per chat in a
-   conversation, and a spoken yes is enough. Enter counts as sending, except in an address or search
-   field. If it is not clear, the button asks.
+7. **Control is off until a button turns it on.** After that, asked means allowed: what the person asks
+   for is done and sent without a card. A separate question to the model decides from the person's own
+   words, never from the words on the screen. Work ends when the conversation closes, on Stop, or after
+   five minutes without actions; the program is stopped with it. Background tasks cannot use control.
+8. **A card stays for the rest.** What pays or deletes needs the button every time, also when it was
+   asked for. What was not asked for needs a yes, and a spoken one is enough; it is understood in any
+   language. Right before a send the window is checked again: another chat or text stops it.
 9. **Closed apps.** Password apps are never read. Control is also closed to System Settings,
    terminals, code editors and automation apps. Engine's own windows are read when the person asks
    about them, but never pressed or typed in: its permission cards are there. The list is code, not a
@@ -62,6 +62,8 @@ hold text written to mislead the model.
 - **What stays open.** That second look is a model's judgement, and a page can write misleading words
   around a button. Links that lead to an address, and buttons in an app's ordinary window, do not get it.
 
+- **A misheard message can go out** and cannot be taken back. The owner chose this over a card before
+  each send: with a card for every step it is easier to do the work by hand.
 - Both programs use Engine's own Accessibility permission, so the person gives it once.
 
 ## Related

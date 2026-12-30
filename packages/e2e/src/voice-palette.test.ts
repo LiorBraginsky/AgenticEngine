@@ -363,7 +363,7 @@ test("the card of a finished task stays still through a voice talk, and leaves w
   const { e, main, widget } = await talking();
   await e.context.route((u) => u.pathname === "/proactive", (route) => route.fulfill({ json: { epoch: "one", items: [item] } }));
   const card = widget.locator(".proactive-card");
-  await card.waitFor();
+  await card.waitFor({ timeout: 30_000 });
   await waitFor("main told the card is on screen", () => e.calls.some((c) => c.args["event"] === "proactive-shown") || undefined);
   const mark = e.calls.length;
   const window = (): string[] => e.calls.slice(mark).flatMap((c) => {

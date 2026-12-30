@@ -65,7 +65,7 @@ const OTHER_WORK = /(?:^|-)(?:image|nano-banana|omni|tts|transcribe|audio|live|d
 export const GOOGLE_MODELS: VendorModelList = {
   url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
   headers: (key) => ({ "x-goog-api-key": key }),
-  refusal: listRefusal("google", classifyGoogleError),
+  refusal: listRefusal("google", classifyGoogleError, (status, body) => status !== 403 || /reported as leaked/i.test(body)),
   read(body) {
     return readItems((body as { models?: unknown } | null)?.models, Listed)?.flatMap((m) => {
       const id = m.name.replace(/^models\//, "");

@@ -1,7 +1,7 @@
 import { background } from "../lifecycle/background.js";
 import type { SettingsApiDeps } from "./api.js";
 import { accountOf, dataConditionOf } from "./data-notice.js";
-import { fetchServiceState, type ServiceState } from "./remote-models.js";
+import { fetchServiceState, NOTHING_KNOWN, type ServiceState } from "./remote-models.js";
 import type { SettingsView } from "./types.js";
 
 export interface RetentionWatch {
@@ -13,7 +13,6 @@ export interface RetentionWatch {
   onAnswer(listener: () => void): void;
 }
 
-const NOTHING: ServiceState = { retention: undefined, trouble: undefined };
 const same = (a: ServiceState, b: ServiceState): boolean => a.retention === b.retention && a.trouble?.kind === b.trouble?.kind && a.trouble?.otherKey === b.trouble?.otherKey;
 
 export function watchRetention(api: SettingsApiDeps): RetentionWatch {
@@ -23,7 +22,7 @@ export function watchRetention(api: SettingsApiDeps): RetentionWatch {
   let view: SettingsView | undefined;
   let tell = (): void => undefined;
 
-  const stateOf = (provider: string): ServiceState => known.get(provider) ?? NOTHING;
+  const stateOf = (provider: string): ServiceState => known.get(provider) ?? NOTHING_KNOWN;
 
   function learn(provider: string, now: ServiceState): void {
     if (same(stateOf(provider), now)) return;
@@ -42,7 +41,7 @@ export function watchRetention(api: SettingsApiDeps): RetentionWatch {
 
   function forget(provider: string): void {
     asked.delete(provider);
-    learn(provider, NOTHING);
+    learn(provider, NOTHING_KNOWN);
   }
 
   function askMissing(): void {

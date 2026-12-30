@@ -139,6 +139,9 @@ test.each([
   ["xai", 400, xaiError("invalid-argument", "something new"), "unreachable", "bad_request said=other"],
   ["openai", 401, { error: { code: "invalid_api_key", type: "invalid_request_error", message: "Incorrect API key provided" } }, "key_refused", "auth said=incorrect_key"],
   ["openai", 401, { error: { code: null, type: "invalid_request_error", message: "Missing scopes: api.model.read" } }, "unreachable", "auth said=no_permission"],
+  ["openai", 401, { error: { code: null, type: "invalid_request_error", message: "You must be a member of an organization to use the API" } }, "unreachable", "auth said=other"],
+  ["google", 403, { error: { code: 403, message: "Your API key was reported as leaked. Please use another API key.", status: "PERMISSION_DENIED" } }, "key_refused", "auth said=incorrect_key"],
+  ["google", 403, { error: { code: 403, message: "Permission denied", status: "PERMISSION_DENIED" } }, "unreachable", "auth said=no_permission"],
   ["openai", 429, { error: { code: "insufficient_quota", type: "insufficient_quota", message: "no" } }, "no_credit", "no_credit said=credit_or_quota"],
   ["anthropic", 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, "key_refused", "auth said=incorrect_key"],
   ["anthropic", 402, { type: "error", error: { type: "billing_error", message: "no" } }, "no_credit", "no_credit said=credit_or_quota"],
@@ -146,7 +149,7 @@ test.each([
   ["google", 503, "gone", "unreachable", "unavailable said=other"],
 ] as const)("%s refuses the list with %p %j: %s, and the log says %s", async (provider, status, body, reason, said) => {
   expect((await ask(provider, body, status)).reply).toStrictEqual({ reachable: false, reason });
-  expect(log.mock.calls.map((c: unknown[]) => String(c[0]))).toStrictEqual([`[model-refusal] ${provider} HTTP ${status} kind=${said}`]);
+  expect(log.mock.calls.map((c: unknown[]) => String(c[0]))).toStrictEqual([`[model-http] ${provider} HTTP ${status} kind=${said}`]);
 });
 
 test("a refused key of another kind is named, a refused account is not blamed on it", async () => {
@@ -155,4 +158,17 @@ test("a refused key of another kind is named, a refused account is not blamed on
   expect(await refuse(400, xaiError("invalid-argument", "Incorrect API key provided."))).toStrictEqual({ reachable: false, reason: "key_refused", otherKey: "Management Key" });
   forgetResolved(modelSecretName("xai"));
   expect(await refuse(403, xaiError("permission-denied", "doesn't have any credits"))).toStrictEqual({ reachable: false, reason: "no_credit" });
+});
+
+test("a refused key is read again next time, so one replaced outside Engine counts", async () => {
+  const sent: unknown[] = [];
+  const keys = ["old", "new"];
+  const resolverOpts = { keychainGet: () => ({ ok: true as const, value: keys.shift()! }) };
+  const fetch = async (_url: string, init?: RequestInit): Promise<Response> => {
+    sent.push(new Headers(init?.headers).get("authorization"));
+    return Response.json(xaiError("invalid-argument", "Incorrect API key provided."), { status: 400 });
+  };
+  await listVendorModels("xai", { fetch, resolverOpts });
+  await listVendorModels("xai", { fetch, resolverOpts });
+  expect(sent).toStrictEqual(["Bearer old", "Bearer new"]);
 });

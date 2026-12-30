@@ -4,7 +4,7 @@ import { background } from "../lifecycle/background.js";
 import { badge, button } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
 import { h } from "./dom.js";
-import type { KeyTrouble, ServiceState } from "./remote-models.js";
+import { NOTHING_KNOWN, type KeyTrouble, type ServiceState } from "./remote-models.js";
 import type { ProviderEntry, SettingsView } from "./types.js";
 
 const providerOf = (view: SettingsView | null, keyProvider: string): ProviderEntry | undefined => view?.catalog.providers.find((p) => p.keyProvider === keyProvider);
@@ -26,8 +26,6 @@ interface Said {
   text: string;
   link?: { text: string; at: string };
 }
-
-const NOTHING: ServiceState = { retention: undefined, trouble: undefined };
 
 export function refusedText(company: string, { otherKey }: Pick<KeyTrouble, "otherKey">, where: "here" | "with Change key"): string {
   return otherKey === undefined
@@ -105,7 +103,7 @@ function lineFor(view: SettingsView | null, keyProvider: string, api: SettingsAp
 }
 
 export function typedNotice(view: SettingsView | null, keyProvider: string, api: SettingsApiDeps): HTMLElement | null {
-  return lineFor(view, keyProvider, api, NOTHING, true);
+  return lineFor(view, keyProvider, api, NOTHING_KNOWN, true);
 }
 
 export function savedNotice(view: SettingsView | null, keyProvider: string, state: ServiceState, api: SettingsApiDeps): HTMLElement | null {

@@ -882,6 +882,31 @@ test.each([["Settings", false], ["first run", true]])("%s: a key the service ref
   expect(await save()).toEqual(["key", "This is a Management Key, and Engine needs an API key. Create one under API keys and paste it here.", brain]);
 });
 
+test.each([["Settings", false], ["first run", true]])("%s: the key of a service whose list is not offered here is checked too; a good one goes on as before", async (_where, embedded) => {
+  const view = withDataCondition();
+  view.catalog.providers.find((p) => p.keyProvider === "google")!.account = { company: "Google", place: "Google AI Studio", keysAt: "https://console.example/keys" };
+  const reply: Record<string, unknown> = { reachable: false, reason: "key_refused" };
+  const e = remoteEngine(reply, view);
+  const brain = e.current().settings.models.brain;
+  host = document.createElement("section");
+  document.body.appendChild(host);
+  setup = mountProviderSetup(host, { api: e.api, embedded });
+  setup.refresh();
+  await flush();
+  setup.open("google");
+  const save = async (): Promise<unknown> => {
+    host.querySelector<HTMLInputElement>('input[name="setup-key"]')!.value = "only a test";
+    setup!.submit();
+    await flush();
+    await flush();
+    return host.dataset["screen"];
+  };
+  expect([await save(), host.querySelector(".error")?.textContent, e.current().settings.models.brain]).toEqual(["key", "Google didn't accept this key. Create a new one, copy it whole and paste it here.", brain]);
+  expect(e.reqs.some((r) => r.path === "/settings/remote-models?provider=google")).toBe(true);
+  Object.assign(reply, { reachable: true, reason: undefined, models: [{ id: "g-2", name: "G two", free: false }] });
+  expect([await save(), host.textContent!.includes("G two")]).toEqual([embedded ? "remote" : "done", false]);
+});
+
 test("first run: a key with no credit goes on to the models, and the line says so", async () => {
   const view = withDataCondition();
   view.catalog.providers.at(-1)!.account = { company: "xAI", place: "xAI Console", keysAt: "https://console.example/keys", creditAt: "https://console.example/billing" };

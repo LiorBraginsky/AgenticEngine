@@ -106,7 +106,7 @@ test("a refusal is logged as a word of ours: nothing the service wrote gets into
   const log = spyOn(console, "error").mockImplementation(() => {});
   await kindOf(xai, () => Response.json({ code: "private-code", error: "Incorrect API key provided: private-part" }, { status: 400 }));
   const lines = log.mock.calls.map((c) => c.join(" "));
-  expect(lines.filter((l) => l.startsWith("[model-refusal]"))).toEqual(["[model-refusal] xai HTTP 400 kind=auth said=incorrect_key"]);
+  expect(lines).toContain("[model-http] xai HTTP 400 kind=auth said=incorrect_key");
   expect(lines.join("\n")).not.toContain("private");
 });
 

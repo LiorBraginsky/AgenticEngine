@@ -35,6 +35,8 @@ export interface ServiceState {
   trouble: KeyTrouble | undefined;
 }
 
+export const NOTHING_KNOWN: ServiceState = { retention: undefined, trouble: undefined };
+
 export interface ServiceModels extends ServiceState {
   models: RemoteModel[];
 }

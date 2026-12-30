@@ -136,7 +136,7 @@ function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; de
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
   const classified = vendor.classifyError(err);
-  logRefusal(vendor.ref.provider, err, classified.kind);
+  logRefusal(vendor.ref.provider, unwrapRetry(err), classified.kind);
   if (classified.kind === "auth") vendor.onKeyRefused?.();
   return classified;
 }

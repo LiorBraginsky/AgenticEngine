@@ -1,5 +1,5 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import { fetchServiceModels, remoteModelPicker, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { modelUnchosen, setServer, useModels } from "./my-models.js";
@@ -291,16 +291,16 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   async function useVendor(vendor: string): Promise<void> {
     const list = view !== null ? listOf(vendor, view) : undefined;
-    if (list === undefined && deps.embedded !== true) return apply(vendor);
+    const check = view !== null ? checkOf(vendor, view) : undefined;
     const mine = ++run;
     let listed: ServiceModels | null = null;
-    if (list !== undefined) {
-      go({ kind: "working", text: "Getting the list of models…" });
-      listed = await fetchServiceModels(deps.api, list);
+    if (check !== undefined) {
+      go({ kind: "working", text: list === undefined ? "Checking the key…" : "Getting the list of models…" });
+      listed = await fetchServiceModels(deps.api, check);
       if (mine !== run) return;
     }
     if (listed?.trouble?.kind === "key_refused") return go({ kind: "key", vendor, error: refusedText(accountOf(view, vendor)?.company ?? labelOf(vendor), listed.trouble, "here"), replace: true });
-    if (listed !== null && listed.models.length > 0) return go({ kind: "remote", vendor, ...listed, whole: true });
+    if (list !== undefined && listed !== null && listed.models.length > 0) return go({ kind: "remote", vendor, ...listed, whole: true });
     const short = suggestedModels(view, vendor);
     if (deps.embedded !== true || short.length === 0) return apply(vendor);
     go({ kind: "remote", vendor, models: short, retention: listed?.retention, trouble: listed?.trouble, whole: list === undefined });

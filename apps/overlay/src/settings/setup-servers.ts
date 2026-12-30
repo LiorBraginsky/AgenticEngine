@@ -14,6 +14,11 @@ export function listOf(choice: string, view: SettingsView): { endpoint: string }
   return provider !== undefined && choice.startsWith("model:") ? { provider: provider.vendor } : undefined;
 }
 
+export function checkOf(choice: string, view: SettingsView): ReturnType<typeof listOf> {
+  const provider = view.catalog.providers.find((p) => p.keyProvider === choice);
+  return listOf(choice, view) ?? (provider?.account !== undefined ? { provider: provider.vendor } : undefined);
+}
+
 export function addServer(next: EngineSettings, server: (Server & { tools?: boolean }) | undefined): boolean {
   if (server === undefined) return true;
   const has = next.endpoints[server.name];

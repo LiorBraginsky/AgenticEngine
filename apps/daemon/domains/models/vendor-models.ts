@@ -1,6 +1,6 @@
 import type { DataRetention, KeyProblem, RemoteModelEntry } from "@agentic/contracts";
 import { readCapped, type FetchFn } from "@agentic/kernel";
-import { resolveSecret, type ResolveOpts } from "../secrets/index.js";
+import { forgetResolved, resolveSecret, type ResolveOpts } from "../secrets/index.js";
 import { chatConnection } from "./adapters/chat/index.js";
 import { priceOf } from "./cost.js";
 
@@ -46,6 +46,7 @@ export async function listVendorModels(provider: string, opts: { fetch?: FetchFn
   const reply = await askForList(list.url, list.headers(secret.key), opts.fetch);
   if (!reply.ok) {
     const problem = reply.refused && list.refusal(reply.refused.status, reply.refused.body);
+    if (problem === "key_refused") forgetResolved(access.secret);
     const otherKey = problem === "key_refused" ? Object.entries(list.otherKeys ?? {}).find(([start]) => secret.key.startsWith(start))?.[1] : undefined;
     return { reachable: false, reason: problem ?? reply.reason, ...(otherKey !== undefined ? { otherKey } : {}) };
   }

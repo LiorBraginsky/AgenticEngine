@@ -2,6 +2,7 @@ import type { VoiceModel } from "../types.js";
 import { badge, segments } from "../../ui/index.js";
 import { formatSize } from "../../onboarding/language.js";
 import { block, h, setting } from "../dom.js";
+import { languagesOf } from "./choices.js";
 import { diskLine, modelsProblem } from "./disk.js";
 import type { Screen } from "./live.js";
 import { isReady } from "./load.js";
@@ -13,11 +14,24 @@ const SUBS: Readonly<Record<VoiceModel["stage"], string>> = {
   tts: "These speak to you. You choose one under Speaks with.",
 };
 
+interface Use {
+  text: string;
+  chosen: boolean;
+}
+
+function useOf(s: Screen, m: VoiceModel): Use | undefined {
+  if (s.models.view()?.inUse.includes(m.id) !== true) return undefined;
+  const languages = languagesOf(s.voice, m);
+  if (languages.length === 0 && m.stage === "tts" && m.isDefault) return { text: "Stands in", chosen: false };
+  if (!isReady(loadFor(s, { ids: [m.id] }))) return { text: "Chosen, not downloaded", chosen: false };
+  return { text: languages.length === 0 ? "In use" : `In use: ${languagesText(languages)}`, chosen: true };
+}
+
 function modelRow(s: Screen, m: VoiceModel): HTMLElement {
-  const use = (): string => (s.models.view()?.inUse.includes(m.id) !== true ? "" : isReady(loadFor(s, { ids: [m.id] })) ? "In use" : "Chosen, not downloaded");
-  const used = s.island(use, () => {
-    const word = badge(use(), { className: "badge" });
-    word.hidden = use() === "";
+  const used = s.island(() => JSON.stringify(useOf(s, m)) ?? "", () => {
+    const use = useOf(s, m);
+    const word = badge(use?.text ?? "", use?.chosen === true ? { tone: "accent", lead: "check" } : {});
+    word.hidden = use === undefined;
     return word;
   });
   const text = [languagesText(m.languages), `Licence ${m.license}`, ...(m.note === undefined ? [] : [m.note])].map((t) => t.replace(/\.$/, "")).join(". ");

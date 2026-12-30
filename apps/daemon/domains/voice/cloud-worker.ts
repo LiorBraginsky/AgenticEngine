@@ -2,7 +2,7 @@ import { faultOf, type CloudHearing, type CloudSpeaking, type SpeechFault } from
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
 import type { Heard } from "./listening.js";
-import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
+import { VoiceWorkerError, type LoadConfig, type RunningModels, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 export interface CloudVoice {
   hearing(): CloudHearing | undefined;
@@ -47,6 +47,10 @@ export class CloudVoiceWorker implements VoiceWorker {
 
   get sendsAudioAway(): boolean {
     return this.cloud.hearing() !== undefined;
+  }
+
+  running(): RunningModels | undefined {
+    return this.local.running?.();
   }
 
   hearsWith(): string | undefined {

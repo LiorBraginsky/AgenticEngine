@@ -55,12 +55,14 @@ export interface SpeechAdapter {
 export interface CloudHearing {
   id: string;
   label: string;
+  model?: string;
   hear(pcm: Int16Array, signal?: AbortSignal): Promise<HeardSpeech>;
 }
 
 export interface CloudSpeaking {
   id: string;
   label: string;
+  model?: string;
   speaks(lang: string): boolean;
   speak(text: string, lang: string, onPcm: OnPcm, signal?: AbortSignal, speed?: number): Promise<void>;
 }
@@ -103,6 +105,7 @@ export class SpeechServices {
     return {
       id: speechName(id),
       label: adapter.label,
+      model,
       hear: (pcm, signal) => this.paid(adapter, model, at, signal, (call) => adapter.hear?.(pcm, { model }, call) ?? failed()),
     };
   }
@@ -114,6 +117,7 @@ export class SpeechServices {
     return {
       id: speechName(id),
       label: adapter.label,
+      model,
       speaks: (lang) => adapter.speaks?.(lang, { model, voice: choice.voice }) ?? true,
       speak: (text, lang, onPcm, signal, speed = 1) =>
         this.paid(adapter, model, at, signal, (call) => adapter.speak?.(text, { model, voice: choice.voice, lang, speed }, onPcm, call) ?? failed()),

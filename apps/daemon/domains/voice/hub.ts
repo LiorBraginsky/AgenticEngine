@@ -10,6 +10,8 @@ import { identifyLang, loadLangStats } from "./text.js";
 import type { CardWords } from "./short-words.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
+import { SILENT, speechModels } from "./speech-models.js";
+import type { SpeechModels } from "../providers/index.js";
 import type { TurnLanguage } from "./conversation-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
@@ -204,6 +206,18 @@ export class VoiceHub {
     return undefined;
   }
 
+  speechModels(): SpeechModels | "off" {
+    if (this.stopped || !this.enabled) return "off";
+    return speechModels({
+      chosen: this.voiceSettings(),
+      running: this.worker?.running?.(),
+      hearing: this.opts.cloud?.hearing(),
+      speaking: this.opts.cloud?.speaking(),
+      absent: this.opts.absent ?? (() => []),
+      fallbackFor: (lang, model) => this.fallbackFor(lang, model),
+    });
+  }
+
   spoken(clientSessionId: string): boolean {
     return this.spokenLinks.has(clientSessionId);
   }
@@ -322,7 +336,7 @@ export class VoiceHub {
 
   fallbackFor(lang: string, model: string): string | undefined {
     const f = this.fallbacks.get(fallbackKey(lang, model));
-    return f ? (this.standIn(f) ?? "nothing (silent)") : undefined;
+    return f ? (this.standIn(f) ?? SILENT) : undefined;
   }
 
   private standIn({ lang, fallback }: VoiceFallbackView): string | null {

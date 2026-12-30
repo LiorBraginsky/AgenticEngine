@@ -62,3 +62,29 @@ test("only a remote model that can use tools and is spoken to is asked for a few
   expect(await systemFor("m", { input: async () => "voice" })).not.toContain(asked);
   expect(await systemFor("m", { input: async () => "voice" }, "user", port, true)).not.toContain(asked);
 });
+
+test("the model is told which models listen and speak, on every turn, also a typed one", async () => {
+  const speechModels = () => ({
+    hears: { name: "Ears" },
+    hearsAgain: [{ lang: "uk", model: { name: "Ukrainian ears" } }],
+    speaks: [
+      { langs: ["en", "pl"], model: { name: "tts-9", via: "Some service" } },
+      { langs: ["uk"], model: { name: "System voice" }, insteadOf: { name: "Nice voice" } },
+      { langs: ["de"], model: undefined, insteadOf: { name: "German voice" } },
+    ],
+  });
+  for (const input of ["voice", "text"] as const) {
+    const system = await systemFor("brain-1", { input: async () => input, speechModels });
+    expect(system).toContain('the model "brain-1"');
+    expect(system).toContain('- Listening: "Ears" (on this computer). Phrases in Ukrainian are heard a second time by "Ukrainian ears" (on this computer).');
+    expect(system).toContain('English, Polish: "tts-9" (through "Some service")');
+    expect(system).toContain('Ukrainian: "System voice" (on this computer), because "Nice voice" (on this computer) does not work now');
+    expect(system).toContain("German: no voice, silent, because");
+  }
+});
+
+test("with voice off or no listening model on disk the model is told so, and with nothing known nothing is claimed", async () => {
+  expect(await systemFor("m", { speechModels: () => "off" })).toContain("Voice is off in the app");
+  expect(await systemFor("m", { speechModels: () => ({ hears: undefined, hearsAgain: [], speaks: [] }) })).toContain("- Listening: no model, it is not downloaded yet.");
+  expect(await systemFor("m", {})).not.toMatch(/Listening:|Voice is off/);
+});

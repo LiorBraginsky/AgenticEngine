@@ -40,6 +40,8 @@ export interface LoadConfig {
   speakFirst?: readonly SpokenLang[];
 }
 
+export type RunningModels = Pick<LoadConfig, "listen" | "tts"> & { stt?: string };
+
 export type WorkerEvent =
   | { ev: "ready" }
   | { ev: "loading"; model: string }
@@ -64,6 +66,7 @@ export interface VoiceWorker {
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
+  running?(): RunningModels | undefined;
   hearsWith?(): string | undefined;
   speaksWith?(lang?: SpokenLang): string | undefined;
   retryCloud?(): void;
@@ -126,6 +129,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly now: () => number;
   private readonly absent: AbsentModels | undefined;
   private ears: { listen: ListenModels; added: readonly SpokenLang[] } = { listen: {}, added: [] };
+  private inUse: RunningModels | undefined;
   private readonly stoodIn = new Set<string>();
   private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
   private readonly spokenBy = new Map<string, string>();
@@ -181,6 +185,10 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return true;
   }
 
+  running(): RunningModels | undefined {
+    return this.dead ? undefined : this.inUse;
+  }
+
   get exited(): boolean {
     return this.dead;
   }
@@ -228,6 +236,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, prints, ...(ears.length > 0 ? { listen: ears } : {}) } };
     const promise = this.load(this.plan, first).then(
       (degraded) => {
+        this.inUse = { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), listen, tts: cfg.tts };
         if (!degraded) {
           this.loadedKey = key;
           this.degraded = undefined;

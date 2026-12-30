@@ -5,7 +5,7 @@ import type { EngineToolTurn } from "../providers/index.js";
 import type { LanguageAdded } from "./add-language.js";
 import { ADD_LANGUAGE_TOOL, AddLanguageTool } from "./add-language-tool.js";
 
-const ADDED: LanguageAdded = { kind: "added", heard: true, fetching: undefined };
+const ADDED: LanguageAdded = { kind: "added", heard: "now", fetching: undefined };
 
 const turn = (more: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, outsideBefore: false, said: "add Polish", used: new Set(), ...more });
 
@@ -27,12 +27,15 @@ describe("add_language tool", () => {
   });
 
   test("says what is downloading and who speaks meanwhile, and when the listening model does not know the language", async () => {
-    const fetching = await setup({ kind: "added", heard: true, fetching: { label: "Pokka", mb: 325 } }).call({ language: "pl" });
+    const fetching = await setup({ kind: "added", heard: "now", fetching: { label: "Pokka", mb: 325 } }).call({ language: "pl" });
     expect(fetching.note).toContain("Pokka (325 MB), its voice, is downloading");
     expect(fetching.note).toContain("the Mac's own voice");
-    const deaf = await setup({ kind: "added", heard: false, fetching: undefined }).call({ language: "ja" }, turn({ said: "add Japanese" }));
+    const deaf = await setup({ kind: "added", heard: "not known", fetching: undefined }).call({ language: "ja" }, turn({ said: "add Japanese" }));
     expect(deaf.note).toContain("Settings, Voice");
     expect(deaf.note).not.toContain("next phrase");
+    const later = await setup({ kind: "added", heard: "once here", fetching: undefined }).call({ language: "pl" });
+    expect(later.note).toContain("listening model is still downloading");
+    expect(later.note).not.toContain("next phrase");
   });
 
   test("a language already there, and settings that were not saved, are told truthfully", async () => {

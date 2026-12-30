@@ -66,14 +66,18 @@ function whoAsked(lang: SpokenLang, { untrustedSeen, outsideBefore, said = "" }:
   return undefined;
 }
 
+const HEARD = {
+  now: "Added. You hear it from the user's next phrase.",
+  "once here": "Added. The listening model is still downloading: you hear this language once it is here.",
+  "not known": "Added, but the listening model the user chose does not know this language and will not hear it well. They can choose another one in Settings, Voice.",
+};
+
 function told(done: LanguageAdded): EngineToolResult {
   if (done.kind === "already") return result({ ok: true, note: "This language was already added. Just say so, in a few words." });
   if (done.kind === "failed") return refused("The language could not be saved. Say that truthfully.");
   const { heard, fetching } = done;
   const notes = [
-    heard
-      ? "Added. You hear it from the user's next phrase."
-      : "Added, but the listening model the user chose does not know this language and will not hear it well. They can choose another one in Settings, Voice.",
+    HEARD[heard],
     ...(fetching ? [`${fetching.label} (${fetching.mb} MB), its voice, is downloading. Until it is here, the Mac's own voice speaks this language.`] : []),
     "Say this in the language of your reply, in a few words, and nothing else.",
   ];

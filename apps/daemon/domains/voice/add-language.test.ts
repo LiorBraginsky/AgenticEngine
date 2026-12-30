@@ -19,7 +19,7 @@ function settings(stored: VoiceChoices, more: Partial<LanguageSettings> & { clou
 describe("adding a language", () => {
   test("saves it with its voice; nothing is said to be downloading when nothing is", () => {
     const s = settings(EASY);
-    expect(addSpokenLanguage("pl", s)).toStrictEqual({ kind: "added", heard: true, fetching: undefined });
+    expect(addSpokenLanguage("pl", s)).toStrictEqual({ kind: "added", heard: "now", fetching: undefined });
     expect(s.saved).toMatchObject([{ stt: "whisper-large-v3-turbo", tts: { languages: { en: "pokka", pl: "pokka" } } }]);
   });
 
@@ -42,16 +42,22 @@ describe("adding a language", () => {
 
   test("a listening model that does not know the language is reported, unless a cloud service listens", () => {
     const parakeet: VoiceChoices = { ...EASY, mode: "manual", stt: "parakeet-tdt-0.6b-v3" };
-    expect(addSpokenLanguage("ja", settings(parakeet))).toMatchObject({ heard: false });
-    expect(addSpokenLanguage("pl", settings(parakeet))).toMatchObject({ heard: true });
-    expect(addSpokenLanguage("ja", settings(parakeet, { cloudHears: true }))).toMatchObject({ heard: true });
+    expect(addSpokenLanguage("ja", settings(parakeet))).toMatchObject({ heard: "not known" });
+    expect(addSpokenLanguage("pl", settings(parakeet))).toMatchObject({ heard: "now" });
+    expect(addSpokenLanguage("ja", settings(parakeet, { cloudHears: true }))).toMatchObject({ heard: "now" });
   });
 
   test("a voice that has to be downloaded is named with its size", () => {
     const asked: string[] = [];
     const s = settings(EASY, { fetches: (id) => (asked.push(id), id === "pokka") });
-    expect(addSpokenLanguage("pl", s)).toEqual({ kind: "added", heard: true, fetching: { label: expect.stringContaining("Pokka"), mb: expect.any(Number) } });
-    expect(asked).toEqual(["pokka"]);
+    expect(addSpokenLanguage("pl", s)).toEqual({ kind: "added", heard: "now", fetching: { label: expect.stringContaining("Pokka"), mb: expect.any(Number) } });
+    expect(asked).toEqual(["whisper-large-v3-turbo", "pokka"]);
+  });
+
+  test("a listening model that is not here yet is fetched, and hears the language once it is here", () => {
+    const fetches = (id: string) => id === "whisper-large-v3-turbo";
+    expect(addSpokenLanguage("pl", settings(EASY, { fetches }))).toStrictEqual({ kind: "added", heard: "once here", fetching: undefined });
+    expect(addSpokenLanguage("pl", settings(EASY, { fetches, cloudHears: true }))).toMatchObject({ heard: "now" });
   });
 
   test("settings that cannot be saved add nothing", () => {

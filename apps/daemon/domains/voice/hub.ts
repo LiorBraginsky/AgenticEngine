@@ -424,7 +424,7 @@ export class VoiceHub {
     const s = this.voiceSettings();
     const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
     const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
-    return { speakFirst, ...this.plan };
+    return { speakFirst, ...(this.vadOwner?.keepingSpeakers(this.plan) ?? this.plan) };
   }
 
   async prewarm(): Promise<void> {

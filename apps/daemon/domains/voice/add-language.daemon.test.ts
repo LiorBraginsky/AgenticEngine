@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { VOICE_HELPERS, VOICE_MODELS } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
@@ -97,39 +98,48 @@ async function setVoice(change: Record<string, unknown>): Promise<void> {
   expect(res.status).toBe(200);
 }
 
-interface Asked { op: string; added?: string[] }
+interface Asked { op: string; added?: string[]; speakers?: Record<string, string>; tts?: Record<string, string> }
 
-const asked = (): Asked[] => (existsSync(requestLog) ? readFileSync(requestLog, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as Asked) : []).filter((r) => r.op === "load" || r.op === "stt");
+const asked = (log = requestLog): Asked[] => (existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as Asked) : []).filter((r) => r.op === "load" || r.op === "stt");
 const saved = (): { mode?: string; tts: { languages: Record<string, string> } } => (JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as { voice: { mode?: string; tts: { languages: Record<string, string> } } }).voice;
 
-test("asked to add Polish, the open conversation hears it from the next phrase; other settings load nothing, and removing it acts at once too", async () => {
-  const voice = await open("/voice");
+async function talk(port = daemon.port, as = token) {
+  const voice = await open("/voice", port, as);
   const messages = (): ServerMessage[] => voice.frames.flatMap((f) => parseServerMessage(f) ?? []);
   const turns = () => messages().filter((m) => m.type === "user_turn");
-  const speak = async () => {
+  const phrase = async () => {
     const before = turns().length;
     for (const [amplitude, frames] of [[5000, 10], [0, 5]] as const) for (let i = 0; i < frames; i++) voice.ws.send(new Int16Array(1600).fill(amplitude));
     await waitFor("the phrase to be heard", () => turns().length > before);
     return turns().at(-1)!.turn_id;
   };
+  const askForPolish = async () => {
+    const session = await open("/", port, as);
+    const turnId = await phrase();
+    voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turnId, client_session_id: "spoken" }));
+    session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "Add Polish, please", client_session_id: "spoken" }));
+    await waitFor("the reply", () => session.frames.some((f) => f.includes(ADDED)));
+    voice.ws.send(JSON.stringify({ type: "speak", turn_id: turnId, text: ADDED }));
+    await waitFor("the reply to be spoken", () => messages().some((m) => m.type === "speak_done" && m.turn_id === turnId));
+    session.ws.close();
+    return turnId;
+  };
   voice.ws.send(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
   await waitFor("listening", () => messages().some((m) => m.type === "voice_state" && m.state === "listening"));
-  const { workerPid } = hub.stats();
-  const session = await open("/");
+  return { messages, phrase, askForPolish, close: () => voice.ws.close() };
+}
 
-  const turnId = await speak();
-  voice.ws.send(JSON.stringify({ type: "turn_link", turn_id: turnId, client_session_id: "spoken" }));
-  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "Add Polish, please", client_session_id: "spoken" }));
-  await waitFor("the reply", () => session.frames.some((f) => f.includes(ADDED)));
-  voice.ws.send(JSON.stringify({ type: "speak", turn_id: turnId, text: ADDED }));
-  await waitFor("the reply to be spoken", () => messages().some((m) => m.type === "speak_done" && m.turn_id === turnId));
+test("asked to add Polish, the open conversation hears it from the next phrase; other settings load nothing, and removing it acts at once too", async () => {
+  const { messages, phrase, askForPolish, close } = await talk();
+  const { workerPid } = hub.stats();
+  const turnId = await askForPolish();
 
   expect(requests[0]!.tools?.map((t) => t.name)).toContain("add_language");
   expect(JSON.stringify(requests[1]!.messages)).toContain("next phrase");
   expect(saved()).toMatchObject({ mode: "easy", tts: { languages: { en: "kokoro-en", pl: "pokka" } } });
   expect(messages()).toContainEqual({ type: "activity", turn_id: turnId, label: "Adding a language…" });
 
-  await speak();
+  await phrase();
   const inOrder = asked();
   const next = inOrder.findLastIndex((r) => r.op === "stt");
   expect(inOrder.slice(0, next).findLast((r) => r.op === "load")?.added).toEqual(["en", "pl"]);
@@ -137,49 +147,104 @@ test("asked to add Polish, the open conversation hears it from the next phrase; 
   expect(loads()).toEqual([["en"], ["en", "pl"]]);
 
   await setVoice({ speed: "fast", replyLanguage: "en", silenceMinutes: 5, speakers: { pokka: "en-gb-m" } });
-  await speak();
+  await phrase();
   expect(loads()).toHaveLength(2);
 
   await setVoice({ tts: { languages: { en: "kokoro-en" } } });
-  await speak();
+  await phrase();
   expect(loads()).toEqual([["en"], ["en", "pl"], ["en"]]);
 
   const states = messages().flatMap((m) => (m.type === "voice_state" ? [m.state] : []));
   expect(states.slice(states.indexOf("listening"))).not.toContain("loading");
   expect(messages().filter((m) => m.type === "voice_error" || m.type === "voice_end")).toEqual([]);
   expect(hub.stats().workerPid).toBe(workerPid);
-  voice.ws.close();
-  session.ws.close();
+  close();
 }, 30_000);
 
-test("a voice that is not on disk starts to download, and Engine is told so", async () => {
+test("the speaker stays the same to the end of the talk in which a language was added", async () => {
+  await setVoice({ tts: { languages: { en: "pokka" } }, speakers: {} });
+  const speakers = () => asked().findLast((r) => r.op === "load")?.speakers;
+  const first = await talk();
+  const before = speakers();
+  await setVoice({ tts: { languages: { en: "pokka", pl: "pokka" } } });
+  await first.phrase();
+  expect(asked().findLast((r) => r.op === "load")?.added).toEqual(["en", "pl"]);
+  expect(speakers()).toEqual(before!);
+  first.close();
+  await waitFor("the talk to end", () => hub.stats().sessions === 0);
+
+  const next = await talk();
+  expect(Object.keys(speakers()!)).toEqual(Object.keys(before!));
+  expect(speakers()).not.toEqual(before!);
+  next.close();
+}, 30_000);
+
+function onDisk(cache: string, { repo, required, include }: { repo: string; required?: readonly string[]; include?: readonly string[] }): void {
+  const dir = join(cache, `models--${repo.replaceAll("/", "--")}`);
+  mkdirSync(join(dir, "refs"), { recursive: true });
+  writeFileSync(join(dir, "refs", "main"), SHA);
+  for (const file of required ?? include ?? []) {
+    const path = join(dir, "snapshots", SHA, file.replace("*", "safetensors"));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "x");
+  }
+}
+
+test("a voice still downloading: Engine is told so, shows no card about it, and speaks with it once it is here", async () => {
   const dir = mkdtempSync(join(tmpdir(), "add-language-fetch-"));
-  const whisper = join(dir, "hub", "models--mlx-community--whisper-large-v3-turbo");
-  mkdirSync(join(whisper, "refs"), { recursive: true });
-  mkdirSync(join(whisper, "snapshots", SHA), { recursive: true });
-  writeFileSync(join(whisper, "refs", "main"), SHA);
-  for (const f of ["config.json", "weights.safetensors"]) writeFileSync(join(whisper, "snapshots", SHA, f), "x");
-  writeFileSync(join(dir, "settings.json"), readFileSync(join(dataDir, "settings.json")));
+  const cache = join(dir, "hub");
+  const log = join(dir, "worker-requests.jsonl");
+  const sourceOf = (id: string) => VOICE_MODELS.find((m) => m.id === id)!.source!;
+  for (const source of [sourceOf("whisper-large-v3-turbo"), ...VOICE_HELPERS.map((h) => h.source)]) onDisk(cache, source);
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ version: 1, voice: { enabled: true, stt: "whisper-large-v3-turbo", tts: { languages: { en: "pokka" } } } }));
   const fetched: string[] = [];
+  const arrives = Promise.withResolvers<void>();
   const voiceModels = new VoiceModelLibrary({
-    env: { HF_HUB_CACHE: join(dir, "hub") },
-    downloader: { download: (source, signal) => {
+    env: { HF_HUB_CACHE: cache },
+    downloader: { download: async (source) => {
       fetched.push(source.repo);
-      return new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+      await arrives.promise;
+      onDisk(cache, source);
     } },
   });
+  const spoken: ModelRequest[] = [];
+  process.env.AGENTIC_DATA_DIR = dir;
+  const { startDaemon } = await import("../../src/index.js");
+  const env = { ...process.env, EMBEDDING_PROVIDER: "none", AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["sh", "-c", HEAR_REQUESTS, log, FAKE_WORKER]) };
+  const other = startDaemon(0, undefined, undefined, null, { env, brainModel: brainThatAddsPolish(spoken), keyStatus: () => "missing", voiceModels });
+  try {
+    const { messages, askForPolish, close } = await talk(other.port, new TokenStore(dir).token());
+    expect(fetched).toEqual([]);
+    await askForPolish();
+    expect(JSON.stringify(spoken[1]!.messages)).toMatch(/Pokka[^.]*MB\), its voice, is downloading/);
+    expect(fetched).toEqual([sourceOf("pokka").repo]);
+    expect(messages().filter((m) => m.type === "voice_fallback")).toEqual([]);
+    const voices = () => Object.values(asked(log).findLast((r) => r.op === "load")?.tts ?? {});
+    expect(voices()).not.toContain("pokka");
+    arrives.resolve();
+    await waitFor("the voice to be loaded", () => voices().includes("pokka"));
+    close();
+  } finally {
+    arrives.resolve();
+    await other.stop(true);
+    process.env.AGENTIC_DATA_DIR = dataDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("with voice off the model is not offered to add a language", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "add-language-off-"));
   const typed: ModelRequest[] = [];
   process.env.AGENTIC_DATA_DIR = dir;
   const { startDaemon } = await import("../../src/index.js");
-  const env = { ...process.env, EMBEDDING_PROVIDER: "none", AGENTIC_VOICE: "1", AGENTIC_VOICE_PREWARM: "0", AGENTIC_VOICE_WORKER_CMD: JSON.stringify(["python3", FAKE_WORKER, "--fake"]) };
-  const other = startDaemon(0, undefined, undefined, null, { env, brainModel: brainThatAddsPolish(typed), keyStatus: () => "missing", voiceModels });
+  const other = startDaemon(0, undefined, undefined, null, { env: { ...process.env, EMBEDDING_PROVIDER: "none", AGENTIC_VOICE: "0" }, brainModel: brainThatAddsPolish(typed), keyStatus: () => "missing" });
   try {
-    expect(fetched).toEqual([]);
     const session = await open("/", other.port, new TokenStore(dir).token());
     session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "Add Polish, please", client_session_id: "typed" }));
     await waitFor("the reply", () => session.frames.some((f) => f.includes(ADDED)));
-    expect(JSON.stringify(typed[1]!.messages)).toMatch(/Pokka[^.]*MB\), its voice, is downloading/);
-    expect(fetched).toEqual(["bgub/pokka"]);
+    const offered = typed[0]!.tools?.map((t) => t.name) ?? [];
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered).not.toContain("add_language");
     session.ws.close();
   } finally {
     await other.stop(true);

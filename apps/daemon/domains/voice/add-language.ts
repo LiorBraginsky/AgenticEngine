@@ -4,7 +4,7 @@ import type { LoadConfig } from "./worker-host.js";
 
 export type LanguageAdded =
   | { kind: "already" }
-  | { kind: "added"; heard: boolean; fetching: { label: string; mb: number } | undefined }
+  | { kind: "added"; heard: "now" | "once here" | "not known"; fetching: { label: string; mb: number } | undefined }
   | { kind: "failed" };
 
 export interface LanguageSettings {
@@ -21,10 +21,13 @@ export function addSpokenLanguage(lang: SpokenLang, settings: LanguageSettings):
   addLanguage(voice, lang);
   if (!settings.save(voice)) return { kind: "failed" };
   const { stt, listen, tts, cloudHears = false } = settings.plan();
+  const listener = listen?.[lang] ?? stt;
+  const hears = cloudHears || modelKnows(listener, lang);
+  const waits = !cloudHears && hears && settings.fetches(listener);
   const speaks = VOICE_MODELS.find((m) => m.id === tts[lang]);
   return {
     kind: "added",
-    heard: cloudHears || modelKnows(listen?.[lang] ?? stt, lang),
+    heard: !hears ? "not known" : waits ? "once here" : "now",
     fetching: speaks && settings.fetches(speaks.id) ? { label: speaks.label, mb: speaks.sizeMb } : undefined,
   };
 }

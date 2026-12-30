@@ -17,7 +17,7 @@ const wholeWords = (text: string): string[] => wordsIn(plain(text).replace(/['â€
 let known: readonly Name[] | undefined;
 
 function names(): readonly Name[] {
-  return (known ??= VOICE_LANGUAGES.flatMap((locale) => {
+  return (known ??= [...VOICE_LANGUAGES, "zh-Hant"].flatMap((locale) => {
     const display = new Intl.DisplayNames(locale, { type: "language" });
     const all = VOICE_LANGUAGES.map((lang) => ({ lang, words: wholeWords(display.of(lang) ?? "") }));
     const saysLanguage = (word: string): boolean => all.filter((n) => n.words.includes(word)).length > all.length / 2;
@@ -29,6 +29,7 @@ function likeness(said: string, name: string): number {
   if (said === name) return 1;
   let shared = 0;
   while (shared < said.length && said[shared] === name[shared]) shared++;
+  if (said.endsWith(name)) shared = name.length;
   return shared < MIN_SHARED_START ? 0 : (2 * shared) / (said.length + name.length);
 }
 

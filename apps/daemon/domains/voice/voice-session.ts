@@ -11,7 +11,7 @@ import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, openingLang, SentenceStream, speakableSentences } from "./text.js";
 import { addPieces, ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
-import { loadConfigOf, type VoiceSessionDeps, type VoiceSettings } from "./session-deps.js";
+import { loadConfigOf, withSpeakersOf, type VoiceSessionDeps, type VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played } from "./played.js";
 import { shortWords } from "./short-words.js";
@@ -219,8 +219,8 @@ export class VoiceSession {
 
   get turnTaker(): TurnTaker | undefined { return this.taker; }
   private get added(): readonly SpokenLang[] { return this.cfg.added ?? []; }
-
-  languagesChanged(): void { this.cfg = loadConfigOf(this.deps.settings()); }
+  keepingSpeakers(next: LoadConfig): LoadConfig { return this.phase === "active" || this.phase === "loading" ? withSpeakersOf(this.cfg, next) : next; }
+  languagesChanged(): void { this.cfg = this.keepingSpeakers(loadConfigOf(this.deps.settings())); }
 
   private async start(replyLang: ReplyLang): Promise<void> {
     this.replyLang = replyLang !== "auto" ? replyLang : this.deps.settings().replyLang;

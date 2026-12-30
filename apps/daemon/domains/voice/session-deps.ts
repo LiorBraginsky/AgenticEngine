@@ -21,6 +21,9 @@ export const loadConfigOf = ({ stt, tts, added, listen, cloudHears, speakers }: 
   ...(speakers ? { speakers } : {}),
 });
 
+export const withSpeakersOf = (talk: LoadConfig, next: LoadConfig): LoadConfig =>
+  next.speakers ? { ...next, speakers: Object.fromEntries(Object.entries(next.speakers).map(([model, speaker]) => [model, talk.speakers?.[model] ?? speaker])) } : next;
+
 export interface VoiceSessionDeps {
   send(msg: ServerMessage): void;
   sendAudio(pcm: Uint8Array): void;

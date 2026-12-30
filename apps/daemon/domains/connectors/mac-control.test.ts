@@ -455,7 +455,7 @@ test("the press after a second look is not shown in Settings and only Engine its
   expect(calls()).toEqual([]);
 });
 
-const FIELD = { app: "Chats", field: "Message" };
+const IN_CHAT = { ...SEND, app: "Chats" };
 const TEXT = { app: "Chats", name: "Message", element: "1-5", text: "See you at 5" };
 const judged = (answer: () => { does: "safe" | "final" } | { does: "sends"; line?: string }): void => {
   manager.approvals.whatItDoes = async () => answer();
@@ -479,22 +479,20 @@ test("what the user asked for is done and sent without a card, also after outsid
   turn.sawOutsideText();
   await call("read_window", {});
   await call("type_text", { ...TEXT, replace: true });
-  expect(await call("press_final", SEND)).toContain("Pressed");
+  expect(await call("press_final", IN_CHAT)).toContain("Pressed");
   await call("press_enter_final", { ...TEXT, text: "Bring tea" });
   for (let i = 0; i < WORK_CALLS_MAX; i++) await call("press", NEXT);
   expect(turn.pendingApproval).toBeUndefined();
-  expect(calls().slice(0, 6)).toEqual(["read_window", "type_text", "look_final", "press_same_place", "look_final", "press_same_place"]);
+  expect(calls().slice(0, 5)).toEqual(["read_window", "type_text", "look_final", "look_final", "press_same_place"]);
   expect(calls().filter((c) => c !== "look_final")).toHaveLength(WORK_CALLS_MAX);
   expect(work).toHaveBeenCalledTimes(1);
-  const wrote = [{ ...FIELD, text: "See you at 5", in_place_of_all_before: true as const }];
-  const chat = { app: "Chats", window: "Chats", page: "https://chat.example/", press: "Send", to: "Ann" };
+  const wrote = [{ app: "Chats", field: "Message", text: "See you at 5", in_place_of_all_before: true as const }];
+  const chat = { app: "Chats", window: "Chats", page: "https://chat.example/", press: "Send", does: "sends", to: "Ann", field_holds: "I come at 5" } as const;
   expect(about).toStrictEqual([
     { ...chat, wrote, sent_already: [] },
-    { ...chat, wrote: [{ ...FIELD, text: "Bring tea" }], sent_already: [{ to: "Ann", wrote }] },
+    { ...chat, wrote: [{ app: "Chats", field: "Message", text: "Bring tea" }], sent_already: [{ to: "Ann", wrote }] },
   ]);
   const again = await asking("again");
-  await again.call("press_final", SEND);
-  expect(about.at(-1)).toStrictEqual({ ...chat, wrote: [], sent_already: [] });
   expect(await again.call("press_enter_final", TEXT)).toContain("Pressed");
   expect(await again.call("press_enter_final", TEXT)).toContain("say yes");
 });
@@ -559,10 +557,12 @@ test("what deletes or pays takes the button each time, also when the user asked 
 
 test("what the model calls final and the look calls safe goes without a card, unless a text that Engine wrote still waits", async () => {
   judged(() => ({ does: "safe" }));
-  const { turn, call } = await atWork();
-  expect(await call("press_final", { ...SEND, name: "Next" })).toContain("Pressed");
+  await atWork();
+  asks(true, false);
+  const { turn, call } = await asking("write a note");
+  expect(await call("press_final", { ...IN_CHAT, name: "Next" })).toContain("Pressed");
   await call("type_text", TEXT);
-  expect(await call("press_final", { ...SEND, name: "Next" })).toContain("say yes");
+  expect(await call("press_final", { ...IN_CHAT, name: "Next" })).toContain("say yes");
   expect((await turn.showApp())?.app.tool_input).toMatchObject({ kind: "send", ask: "Press “Next”?" });
   expect(await say(turn)).toMatchObject({ kind: "ran" });
   expect(calls()).toEqual(["look_final", "press_final", "type_text", "look_final", "press_final"]);

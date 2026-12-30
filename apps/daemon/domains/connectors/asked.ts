@@ -25,6 +25,8 @@ export interface AboutToSend extends Sent {
   window: string;
   page: string;
   press: string;
+  does: "safe" | "sends";
+  field_holds: string | null;
   sent_already: Sent[];
 }
 
@@ -34,7 +36,7 @@ export interface AskedFor {
 }
 
 export type CardFor = { card: "final" } | { card: "send"; place: SendPlace | undefined };
-export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined } | CardFor;
+export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined; seen: string } | CardFor;
 
 export function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place"> {
   if (judged.card === "final") return { kind: "final", card: { ask: `${tool.title ?? tool.name}?`, note: "" } };
@@ -67,6 +69,7 @@ export class Wanted {
   }
 }
 
+const same = (a: Written, b: Written): boolean => a.app === b.app && a.field === b.field && a.text === b.text;
 const DRAFT_KEPT_MS = 30 * 60_000;
 
 export class Texts {
@@ -76,16 +79,22 @@ export class Texts {
   constructor(private readonly now: () => number) {}
 
   wrote(key: string, written: Written): void {
-    this.drafts.set(key, [...this.fresh(key), { written, at: this.now() }]);
+    this.drafts.set(key, [...this.fresh(key).filter((d) => !same(d.written, written)), { written, at: this.now() }]);
   }
 
-  wereSent(key: string, to: string): void {
-    this.sent.set(key, [...(this.sent.get(key) ?? []), { to, wrote: this.soFar(key).wrote }]);
-    this.drafts.delete(key);
+  lookedUp(key: string, app: string, field: string): void {
+    this.drafts.set(key, this.fresh(key).filter(({ written }) => written.app !== app || written.field !== field));
   }
 
-  soFar(key: string): { wrote: Written[]; sent_already: Sent[] } {
-    return { wrote: this.fresh(key).map(({ written }) => written), sent_already: this.sent.get(key) ?? [] };
+  wereSent(key: string, app: string, to: string): void {
+    const { wrote, sent_already } = this.soFar(key, app);
+    this.sent.set(key, [...sent_already, { to, wrote }]);
+    this.drafts.set(key, this.fresh(key).filter(({ written }) => written.app !== app));
+  }
+
+  soFar(key: string, app: string, next?: Written): { wrote: Written[]; sent_already: Sent[] } {
+    const wrote = this.fresh(key).flatMap(({ written }) => (written.app === app && !(next && same(written, next)) ? [written] : []));
+    return { wrote: next ? [...wrote, next] : wrote, sent_already: this.sent.get(key) ?? [] };
   }
 
   newRequest(threadId: string): void {

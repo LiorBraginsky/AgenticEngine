@@ -9,7 +9,7 @@ import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } fro
 import { finalCard, type AskedFor, Wanted, type CardFor, type Judged, type UserWords } from "./asked.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
-import { STOP_WORK, TURN_ON_TOOL, turnOnTool, TurnOnInput } from "./work-tools.js";
+import { NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
@@ -31,7 +31,7 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place"> & { sends?: true };
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place"> & { seen?: string };
 
 export interface ConnectorOffer extends CardWords {
   id: string;
@@ -284,9 +284,6 @@ export interface ConnectorTurnOpts {
   said?: UserWords | undefined;
 }
 
-const NOT_ASKED = "Windows are read here only for what the user asked, not after outside text. Nothing was read. Ask the user to ask for it on its own.";
-const WAITS = "Another action waits for the user's button, so nothing else is done until they answer. Tell the user what waits.";
-const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
 
 const MAY_BE_DONE = " It may have been done all the same: look before you do it again.";
 
@@ -323,6 +320,8 @@ export class ConnectorTurn {
   private working: boolean;
   private inLine: Promise<unknown> = Promise.resolve();
   private works: boolean;
+  private begun: boolean;
+  private started = false;
   private readonly said: UserWords | undefined;
   private readonly wanted: Wanted;
 
@@ -357,7 +356,7 @@ export class ConnectorTurn {
     this.works = goesOn || sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
     this.working = goesOn && sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
     if (this.works) budget.extendTo(WORK_BUDGET_MS);
-    if (!goesOn && threadId !== undefined) gate?.newRequest?.(threadId);
+    this.begun = goesOn;
   }
 
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
@@ -425,22 +424,25 @@ export class ConnectorTurn {
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
     let lookAsked = false;
-    const covered = (): boolean => gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
-    if (e.wholeWork && !covered()) {
+    if (whole && !this.begun && this.threadId !== undefined) gate?.newRequest?.(this.threadId);
+    this.begun ||= whole;
+    if (e.wholeWork && !this.covers(e)) {
       const wanted = this.wanted.work(e.connectorId, e.wholeWork.ask);
       if (e.tool.readOnly ? !this.mayRead && (await wanted) : await wanted) {
         if (gate?.work.turn !== this.startedAt) return notRun(e, "overtaken", OVERTAKEN);
+        this.budget.extendTo(WORK_BUDGET_MS);
         if (e.tool.readOnly) lookAsked = true;
         else this.startWork(e);
       }
     }
-    const allowed = whole && !e.tool.destructive && covered();
+    const allowed = whole && !e.tool.destructive && this.covers(e);
     let cleared: Exclude<Judged, CardFor> | undefined;
     if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
-      const turn = gate?.work.turn;
+      const { turn, heard } = gate?.work ?? {};
       const judged = await this.judged(e, input);
       if (gate?.work.turn !== turn) return notRun(e, "overtaken", OVERTAKEN);
       if (judged.card) return this.askApproval(e, input, judged);
+      if (gate?.work.heard !== heard) return notRun(e, "speaking", SPEAKING);
       cleared = judged;
     }
     if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
@@ -460,7 +462,7 @@ export class ConnectorTurn {
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, ...(cleared?.does === "sends" ? { sends: true as const, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, ...(cleared?.does === "sends" ? { seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
@@ -490,9 +492,9 @@ export class ConnectorTurn {
   private async judged(e: Entry, input: unknown): Promise<Judged> {
     const gate = this.port.approvals;
     const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
-    if (e.wholeWork === undefined || !e.tool.destructive || !isPlainObject(input) || !gate?.judge || this.approval || (!this.mayRead && !gate.work.covers(this.threadId, e.connectorId, e.connectorInstance)) || ms <= 0) return { card: "final" };
+    if (e.wholeWork === undefined || !e.tool.destructive || !isPlainObject(input) || !gate?.judge || this.approval || (!this.mayRead && !this.covers(e)) || ms <= 0) return { card: "final" };
     try {
-      return await withTimeout(gate.judge({ threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input }, ms, this.said), ms, "look before a card");
+      return await withTimeout(gate.judge({ threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input }, ms, this.covers(e) ? this.said : undefined), ms, "look before a card");
     } catch (err: unknown) {
       console.error(`[connectors] ${e.connectorId}/${e.tool.name} was not looked at:`, shortReason(err));
       return { card: "final" };
@@ -506,10 +508,16 @@ export class ConnectorTurn {
     return this.ask({ connectorId, connectorName, connectorInstance, toolName: tool.name, arguments: input, ...kind });
   }
 
+  private covers(e: Entry): boolean {
+    const work = this.port.approvals?.work;
+    return work?.covers(this.threadId, e.connectorId, e.connectorInstance) === true && (this.started || work.allowedOnACard(this.threadId, e.connectorId, e.connectorInstance));
+  }
+
   private startWork(e: Entry): void {
-    if (this.threadId !== undefined) this.port.approvals?.work.allow(this.threadId, e.connectorId, e.connectorInstance);
+    const work = this.port.approvals?.work;
+    if (this.threadId !== undefined && !work?.covers(this.threadId, e.connectorId, e.connectorInstance)) work?.allow(this.threadId, e.connectorId, e.connectorInstance, true);
+    this.started = true;
     this.works = true;
-    this.budget.extendTo(WORK_BUDGET_MS);
   }
 
   private stopWork(): string {

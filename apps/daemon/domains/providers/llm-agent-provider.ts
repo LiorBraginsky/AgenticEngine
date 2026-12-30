@@ -324,7 +324,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
             reservedToolNames: Object.keys(MEMORY_ACTION_TOOLS),
             goesOn: settled !== undefined,
             asked: goesOn || (inbound.trigger === "user" && userMessage.content !== ""),
-            said: said.words(hooks?.threadId, goesOn ? undefined : { text: inbound.trigger === "user" ? userMessage.content : "" }, conversation, afterUnknown),
+            said: said.words(hooks?.threadId, goesOn ? undefined : { text: inbound.trigger === "user" ? userMessage.content : "" }, conversation, { afterUnknown, answered: settled !== undefined && settled.kind !== "declined" }),
             ...(connectorBudget ? { budget: connectorBudget } : {}),
             ...(hooks?.threadId !== undefined ? { threadId: hooks.threadId } : {}),
           })

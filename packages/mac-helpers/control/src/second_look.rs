@@ -5,9 +5,16 @@ use mac_windows::reading::look;
 
 use crate::calls::Look;
 use crate::listing::{around, names, needs_second_look};
-use crate::place::{chat_lines, Line, Window};
+use crate::place::{chat_lines, field_for, Line, Window};
 
 const MAX_WORDS: usize = 200;
+const MAX_HELD: usize = 8_000;
+
+pub struct Looked {
+    pub look: Look,
+    pub lines: Vec<Line>,
+    pub holds: Option<String>,
+}
 
 pub fn looks_final(element: &Element, line: &Lineage) -> bool {
     let in_page = || std::iter::once((element, &line.own)).chain(line.each().take_while(|(_, k)| k.role != "AXWebArea"));
@@ -15,13 +22,14 @@ pub fn looks_final(element: &Element, line: &Lineage) -> bool {
     needs_second_look(&line.own, &line.above, link.as_deref(), in_page().any(|(e, _)| e.may("AXPress")))
 }
 
-pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ignored: &[i32]) -> Option<(Look, Vec<Line>)> {
+pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ignored: &[i32]) -> Option<Looked> {
     let seen = look(ignored, to_hands).ok()?;
     let n = (0..seen.nodes.len()).find(|n| seen.nodes[*n].role != "paragraph" && seen.sight.element(*n).is_some_and(|e| e.is(element)))?;
     let page = line.page().and_then(Element::address).unwrap_or_default();
     let title = &seen.window.title;
     let addresses: Vec<String> = line.each().filter(|(_, k)| k.role == "AXWebArea").filter_map(|(e, _)| e.address()).collect();
     let lines = chat_lines(&seen.nodes, n, by_enter, &Window { app: &seen.window.app, title, addresses: &addresses });
+    let holds = field_for(&seen.nodes, n, by_enter).and_then(|f| seen.sight.element(f)).filter(|e| e.kind().role != "AXSecureTextField").and_then(|e| e.text("AXValue")).map(|text| shortened(&text, MAX_HELD));
     let look = Look {
         app: app.into(),
         window: shortened(&seen.window.title, MAX_WORDS),
@@ -30,7 +38,7 @@ pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ign
         name: names(&seen.nodes)[n].text.clone(),
         around: around(&seen.nodes, n),
     };
-    Some((look, lines))
+    Some(Looked { look, lines, holds })
 }
 
 pub fn clickable_between(element: &Element, rect: &Rect) -> bool {

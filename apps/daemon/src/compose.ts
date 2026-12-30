@@ -169,7 +169,10 @@ export function startDaemon(
   connectorManager.approvals.askedFor = askedFor(judge);
   connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
   const voiceMoment = (moment: VoiceMoment): void => {
-    if (moment === "began") return screen?.speechBegan();
+    if (moment === "began") {
+      connectorManager.approvals.work.speechBegan();
+      return screen?.speechBegan();
+    }
     if (moment === "said") return connectorManager.approvals.work.userSpoke();
     connectorManager.approvals.work.userSpoke();
     screen?.conversationOver();

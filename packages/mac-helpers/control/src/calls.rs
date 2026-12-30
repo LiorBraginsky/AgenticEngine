@@ -22,11 +22,12 @@ pub struct Answered {
     pub on: Option<String>,
     pub look: Option<Look>,
     pub lines: Vec<Line>,
+    pub holds: Option<String>,
 }
 
 impl Answered {
     pub fn only(result: Result<String, Failed>) -> Self {
-        Answered { result, on: None, look: None, lines: Vec::new() }
+        Answered { result, on: None, look: None, lines: Vec::new(), holds: None }
     }
 }
 

@@ -15,11 +15,16 @@ const LOOK_FINAL = "look_final";
 const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
 
-const Writes = z.object({ app: z.string().default(""), name: z.string().default(""), text: z.string().min(1), replace: z.boolean().default(false) });
+const LOOKS_UP = "press_enter";
+const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at: call read_window, and send again only if it is still the right place and text.";
+const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
+const whereIn = (call: ApprovedCall): z.infer<typeof Where> => Where.parse(call.arguments);
 const writtenIn = (call: ApprovedCall): Written | undefined => {
-  const { app, name, text, replace } = Writes.safeParse(call.arguments).data ?? {};
-  return text === undefined ? undefined : { app: app ?? "", field: name ?? "", text, ...(replace ? { in_place_of_all_before: true as const } : {}) };
+  const { app, name, text, replace } = whereIn(call);
+  return text === "" ? undefined : { app, field: name, text, ...(replace ? { in_place_of_all_before: true as const } : {}) };
 };
+type SeenPlace = LookedAtFinal["_meta"]["engine"];
+const printOf = ({ look, lines, holds }: SeenPlace, place: SendPlace | undefined): string => JSON.stringify(place ? [place.id, lines.some(({ id }) => id === place.id), holds] : [look, lines, holds]);
 const keyOf = (call: ApprovedCall): string => JSON.stringify([call.threadId ?? null, call.connectorId]);
 
 export interface ConnectorGateOpts {
@@ -63,12 +68,16 @@ export class ConnectorGate implements ApprovalGatePort {
 
   async run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
-    const done = await this.act(call, deadlineMs);
+    const until = this.o.now() + deadlineMs;
+    const moved = call.seen !== undefined && (await this.look(call, deadlineMs).then((at) => !at || printOf(at, call.place) !== call.seen));
+    const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.act(call, until - this.o.now());
     const refused = done.ok ? resultText(done.result).isError : done.error !== "call_failed";
     const written = refused ? undefined : writtenIn(call);
     if (written) this.texts.wrote(keyOf(call), written);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
-    if ((call.kind === "send" || call.sends) && !refused) this.texts.wereSent(keyOf(call), call.place?.line ?? "");
+    const { app, name } = whereIn(call);
+    if (call.toolName === LOOKS_UP && !refused) this.texts.lookedUp(keyOf(call), app, name);
+    if ((call.kind === "send" || call.kind === "final" || call.seen !== undefined) && !refused) this.texts.wereSent(keyOf(call), app, call.place?.line ?? "");
     return done;
   }
 
@@ -77,26 +86,28 @@ export class ConnectorGate implements ApprovalGatePort {
     if (!whatItDoes || !this.isWholeWork(call.connectorId)) return { card: "final" };
     return work.during(call.threadId, call.connectorId, async () => {
       const startedAt = this.o.now();
-      const seen = await this.o.connectors.callChecked(call.connectorId, LOOK_FINAL, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null });
-      const at = seen.ok ? LookedAtFinal.safeParse(seen.result).data?._meta.engine : undefined;
+      const at = await this.look(call, deadlineMs);
       if (!at) return { card: "final" };
       const told = await whatItDoes(at.look, at.lines.map(({ text }) => text));
       const named = told.does === "sends" ? at.lines.find(({ text }) => text === told.line) : undefined;
       const place: SendPlace | undefined = named && { id: named.id, line: named.text };
-      const covered = work.covers(call.threadId, call.connectorId, call.connectorInstance);
-      const { wrote, sent_already } = this.texts.soFar(keyOf(call));
-      const own = writtenIn(call);
-      if (own) wrote.push(own);
+      const { wrote, sent_already } = this.texts.soFar(keyOf(call), whereIn(call).app, writtenIn(call));
       const texts = JSON.stringify(wrote.map(({ text }) => text));
-      const again = wrote.length > 0 && sent_already.some((sent) => sent.to === (place?.line ?? "") && JSON.stringify(sent.wrote.map(({ text }) => text)) === texts);
+      const again = place !== undefined && wrote.length > 0 && sent_already.some((sent) => sent.to === place.line && JSON.stringify(sent.wrote.map(({ text }) => text)) === texts);
       const { app, window, page, name } = at.look;
-      const asks = async (): Promise<boolean> => !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, to: place?.line ?? "", wrote, sent_already })) === true;
-      const cleared = covered && told.does !== "final" && ((told.does === "safe" && wrote.length === 0) || (await asks()));
+      const asked = async (does: "safe" | "sends"): Promise<boolean> =>
+        !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, does, to: place?.line ?? "", field_holds: at.holds, wrote, sent_already })) === true;
+      const cleared = told.does !== "final" && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
       console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${cleared ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
       if (told.does === "final") return { card: "final" };
       if (!cleared) return { card: "send", place };
-      return told.does === "safe" ? { does: "safe" } : { does: "sends", place };
+      return told.does === "safe" ? { does: "safe" } : { does: "sends", place, seen: printOf(at, place) };
     });
+  }
+
+  private async look(call: ApprovedCall, deadlineMs: number): Promise<SeenPlace | undefined> {
+    const seen = await this.o.connectors.callChecked(call.connectorId, LOOK_FINAL, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null });
+    return seen.ok ? LookedAtFinal.safeParse(seen.result).data?._meta.engine : undefined;
   }
 
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {

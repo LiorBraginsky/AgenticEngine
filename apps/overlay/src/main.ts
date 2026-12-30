@@ -438,7 +438,7 @@ function submitText(
       } else {
         hidePanel().catch(() => {});
         if (lastRenderKind !== "cancelled") {
-          if (!onboardingOpen()) widgetWindow.hide().catch(() => {});
+          if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }

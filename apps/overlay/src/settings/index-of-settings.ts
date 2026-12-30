@@ -41,8 +41,7 @@ export const SETTINGS = [
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
   { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
   { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
-  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
-  { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
+  { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
 
   { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },

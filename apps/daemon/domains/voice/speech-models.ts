@@ -1,7 +1,6 @@
-import { DEFAULT_VOICE_LANGUAGE, VOICE_MODELS } from "@agentic/contracts";
+import { DEFAULT_VOICE_LANGUAGE, VOICE_MODELS, type SpeechModel, type SpeechModels } from "@agentic/contracts";
 import { SpokenLang } from "@agentic/voice-wire";
 import type { CloudHearing, CloudSpeaking } from "../models/index.js";
-import type { SpeechModel, SpeechModels } from "../providers/index.js";
 import { SYSTEM_VOICE, type AbsentModels, type LoadConfig, type RunningModels } from "./worker-host.js";
 
 export const SILENT = "nothing (silent)";

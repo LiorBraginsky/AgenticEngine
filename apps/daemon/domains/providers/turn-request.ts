@@ -3,6 +3,7 @@ import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
 import type { SessionMessage } from "./provider.js";
+import { isWordless, stepsToAskAgain, type ModelAnswer } from "./wordless.js";
 
 interface TurnParts {
   systemText: string;
@@ -19,6 +20,7 @@ export class TurnRequest {
   rounds = 0;
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
+  wordless: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
     this.history = budget.open(parts.conversation, this.restChars());
@@ -57,6 +59,13 @@ export class TurnRequest {
   accepted(): void {
     this.history.accepted(this.restChars());
     this.parts.offered.accepted();
+  }
+
+  askAgain(res: ModelAnswer): boolean {
+    if (this.wordless || !isWordless(res)) return false;
+    this.wordless = res;
+    this.steps.push(...stepsToAskAgain(res, this.steps));
+    return true;
   }
 
   private turnChars(): number {

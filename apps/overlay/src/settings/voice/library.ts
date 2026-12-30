@@ -1,3 +1,4 @@
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import type { VoiceModel } from "../types.js";
 import { badge, segments } from "../../ui/index.js";
 import { formatSize } from "../../onboarding/language.js";
@@ -19,10 +20,12 @@ interface Use {
   chosen: boolean;
 }
 
+const standsIn = (m: VoiceModel): boolean => m.stage === "tts" && m.isDefault && m.languages.length === VOICE_LANGUAGES.length;
+
 function useOf(s: Screen, m: VoiceModel): Use | undefined {
   if (s.models.view()?.inUse.includes(m.id) !== true) return undefined;
   const languages = languagesOf(s.voice, m);
-  if (languages.length === 0 && m.stage === "tts" && m.isDefault) return { text: "Stands in", chosen: false };
+  if (languages.length === 0 && standsIn(m)) return { text: "Stands in", chosen: false };
   if (!isReady(loadFor(s, { ids: [m.id] }))) return { text: "Chosen, not downloaded", chosen: false };
   return { text: languages.length === 0 ? "In use" : `In use: ${languagesText(languages)}`, chosen: true };
 }

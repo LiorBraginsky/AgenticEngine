@@ -45,6 +45,18 @@ test("a chosen model stands out and names its languages; the voice that only sta
   expect([mark(p, "kokoro-en"), mark(p, "pokka"), mark(p, "macos-say")]).toEqual([["In use: English", true], ["In use: Ukrainian", true], ["Stands in", false]]);
 });
 
+test("a choice the engine refused leaves the mark on the voice that still speaks", async () => {
+  const p = await open({
+    voice: { mode: "manual", stt: EAR, tts: { default: "macos-say", languages: { en: "pokka" } } },
+    states: { "kokoro-en": here(345), pokka: here(497) },
+    view: { inUse: [EAR, "pokka", "macos-say"] },
+    refuseSave: () => true,
+  });
+  await p.choose("speak en", "kokoro-en");
+  await p.pick("voice-library", "tts");
+  expect([mark(p, "pokka"), mark(p, "kokoro-en"), mark(p, "macos-say")]).toEqual([["In use", true], null, ["Stands in", false]]);
+});
+
 test("in Easy the marks follow the ready set, not the models chosen in Manual", async () => {
   const p = await open({
     voice: { mode: "easy", stt: "engine-parakeet", tts: { default: "macos-say", languages: { en: "kokoro-en" } } },

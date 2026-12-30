@@ -64,7 +64,7 @@ test("errors and mute show as the newest line, over the captions", () => {
   const t = mount();
   t.v.caption({ type: "user", text: "Hello" });
   t.v.setState("error", "voice_disabled");
-  expect(t.status()).toBe("Voice is off: turn it on in Settings");
+  expect(t.status()).toBe("Voice is off.");
   expect(t.lines()).toEqual(["1:Hello"]);
 });
 

@@ -194,7 +194,7 @@ function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
-function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "voiceHealth">) {
+function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "speechModels" | "voiceHealth">) {
   const health = deps.voiceHealth?.() ?? { fallbacks: [], loaded: [] };
   return {
     canDownload: lib.canDownload,
@@ -205,6 +205,7 @@ function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "s
     usedBytes: lib.usedBytes(),
     fallbacks: health.fallbacks,
     loadedVoices: health.loaded,
+    ...(deps.speechModels ? { speech: deps.speechModels() } : {}),
   };
 }
 
@@ -310,7 +311,6 @@ function view(deps: SettingsHttpDeps) {
         }),
       ),
       keys: keysFor(settings).map((k) => ({ ...k, state: deps.keyStatus(k.name) })),
-      ...(deps.speechModels ? { speech: deps.speechModels() } : {}),
       whoAnswers: deps.whoAnswers?.() ?? null,
       recentTurns: deps.recentTurns?.() ?? [],
     },

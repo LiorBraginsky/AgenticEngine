@@ -87,6 +87,19 @@ const VoiceFallbackView = z.object({
 });
 export type VoiceFallbackView = z.infer<typeof VoiceFallbackView>;
 
+export interface SpeechModel {
+  name: string;
+  via?: string;
+}
+
+export interface SpeechModels {
+  hears?: SpeechModel | undefined;
+  hearsAgain: { lang: string; model: SpeechModel }[];
+  speaks: { langs: string[]; model?: SpeechModel | undefined; insteadOf?: SpeechModel }[];
+}
+
+export type SpeechState = SpeechModels | "off" | "failed";
+
 export interface VoiceModelsView {
   canDownload: boolean;
   inUse: string[];
@@ -96,6 +109,7 @@ export interface VoiceModelsView {
   usedBytes?: number;
   fallbacks?: VoiceFallbackView[];
   loadedVoices?: string[];
+  speech?: SpeechState;
 }
 
 export interface EngineModelEntry {
@@ -174,19 +188,6 @@ export interface RunningRole {
   error: string | null;
 }
 
-export interface SpeechModel {
-  name: string;
-  via?: string;
-}
-
-export interface SpeechModels {
-  hears?: SpeechModel | undefined;
-  hearsAgain: { lang: string; model: SpeechModel }[];
-  speaks: { langs: string[]; model?: SpeechModel | undefined; insteadOf?: SpeechModel }[];
-}
-
-export type SpeechState = SpeechModels | "off" | "failed";
-
 export interface SettingsView {
   settings: EngineSettings;
   revision?: string;
@@ -197,7 +198,6 @@ export interface SettingsView {
     runningAgent: string;
     running: Record<Role, RunningRole>;
     keys: KeyStatus[];
-    speech?: SpeechState;
   };
   keyEntry?: boolean;
   catalog: {

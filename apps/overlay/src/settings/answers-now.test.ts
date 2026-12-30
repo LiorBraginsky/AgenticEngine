@@ -43,7 +43,7 @@ test("what Engine itself reports wins: an invalid model, a restart, the test age
 test("the band shows a button only when there is something to press, and passes on which key is missing", () => {
   const el = document.createElement("section");
   const pressed: unknown[] = [];
-  const show = mountAnswersNow(el, (fix, key) => pressed.push([fix, key]));
+  const { show } = mountAnswersNow(el, (fix, key) => pressed.push([fix, key]));
   expect(el.hidden).toBe(true);
   show(answersNow(chosen()));
   expect([el.hidden, el.querySelector("button")]).toEqual([false, null]);
@@ -54,7 +54,7 @@ test("the band shows a button only when there is something to press, and passes 
 
 const spoken = (speech?: SpeechState): string[][] => {
   const el = document.createElement("section");
-  mountAnswersNow(el, () => {})(answersNow(chosen()), speech);
+  mountAnswersNow(el, () => {}).hear(speech);
   return [...el.querySelectorAll(".an-voice > div")].map((d) => [...d.querySelectorAll("p")].map((p) => p.textContent));
 };
 

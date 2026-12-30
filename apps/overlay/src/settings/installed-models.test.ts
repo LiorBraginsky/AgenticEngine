@@ -171,3 +171,20 @@ test("a recheck with no news leaves the block as it is, so nothing loses focus",
   await flush();
   expect(document.activeElement).toBe(remove);
 });
+
+test("after a refused Remove the reason stays, and a recheck does not redraw the block under the person's hands", async () => {
+  const e = fakeEngine(oneModel(INSTALLED), {});
+  const { fetchFn } = e.api;
+  mounted?.destroy();
+  mount({ ...e.api, fetchFn: (url, init) => (url.endsWith("/remove") ? Promise.resolve(json(400, { detail: "In use." })) : fetchFn(url, init)) });
+  await mounted!.refresh();
+  await flush();
+  mounted!.open();
+  host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!.click();
+  await flush();
+  const remove = host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!;
+  remove.focus();
+  mounted!.recheck();
+  await flush();
+  expect([document.activeElement === remove, host.querySelector('[data-note="engine-models"]')?.textContent]).toEqual([true, "In use."]);
+});

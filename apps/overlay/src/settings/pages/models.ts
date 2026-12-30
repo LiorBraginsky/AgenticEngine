@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { loadVoiceModels } from "../api.js";
 import { background } from "../../lifecycle/background.js";
 import { mountAnswersNow, type Fix } from "../answers-now.js";
 import { watchRetention } from "../data-retention.js";
@@ -83,8 +84,8 @@ export const models: SettingsPage = {
       installed.open();
       reveal("mac-models", installedRoot);
     };
-    const showNow = mountAnswersNow(nowRoot, (fix, key) => fixes[fix](key));
-    const mine = mountMyModels(mineRoot, { api, memory: memoryRoot, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now, speech) => { showNow(now, speech); installed.inUse(now.service?.local === true); } });
+    const band = mountAnswersNow(nowRoot, (fix, key) => fixes[fix](key));
+    const mine = mountMyModels(mineRoot, { api, memory: memoryRoot, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now) => { band.show(now); installed.inUse(now.service?.local === true); } });
     const refreshMine = (): void => {
       background(mine.refresh().then(() => { if (mine.empty()) setupRoot.hidden = false; }), "settings");
     };
@@ -94,10 +95,12 @@ export const models: SettingsPage = {
     };
     let watch: ReturnType<typeof setInterval> | undefined;
     const unwatch = (): void => clearInterval(watch);
+    let voiceAsked = 0;
     const recheck = (): void => {
       if (document.hidden) return;
-      background(mine.recheck(), "settings");
       installed.recheck();
+      const asked = ++voiceAsked;
+      background(loadVoiceModels(api).then((r) => { if (asked === voiceAsked && r.kind === "ok") band.hear(r.view.speech); }), "settings");
     };
     refresh();
     const focus = (section: unknown): void => {

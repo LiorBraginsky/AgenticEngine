@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import type { EngineModelsView, SettingsView } from "@agentic/contracts";
+import type { EngineModelsView, SettingsView, SpeechState, VoiceModelsView } from "@agentic/contracts";
 import type { Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
@@ -33,6 +33,7 @@ test("the band on top follows one click on another model, and Manage on the row 
   const s = await modelsPage(e);
   const band = s.locator("#answers-now-root [role=status] p");
   expect(await band.allInnerTexts()).toEqual(["House model", "Answers you now. studio, with your API key."]);
+  await s.locator(".an-voice p").first().waitFor();
   const voice = await s.locator(".an-voice p").allInnerTexts();
   expect([voice[0], voice[2]]).toEqual(["Listens on this Mac", "Speaks on this Mac"]);
   const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
@@ -155,11 +156,17 @@ async function answeringWith(e: Engine, change: (view: SettingsView) => Settings
   });
 }
 
+async function speaking(e: Engine, speech: () => SpeechState): Promise<void> {
+  const { body } = await engineApi<VoiceModelsView>(e, "GET", "/settings/voice-models");
+  await e.context.route((u) => u.pathname === "/settings/voice-models", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { ...body, speech: speech() } }) : route.fallback()));
+}
+
 test("with nothing downloaded and a cloud model, the page offers no local model until Set up is pressed", async () => {
   const e = (engine = await Engine.start());
   const s = await modelsPage(e);
   expect(await s.locator("#installed-models-root").isVisible()).toBe(false);
   expect(await s.locator(".em-row[data-model]:visible").count()).toBe(0);
+  expect((await engineApi<VoiceModelsView>(e, "GET", "/settings/voice-models")).body.speech).toBe("off");
   expect(await s.locator(".an-voice p").count()).toBe(0);
   await s.getByRole("button", { name: "Set up: On this Mac" }).click();
   await s.locator('#quick-setup-root [data-action="recheck"]').waitFor();
@@ -173,11 +180,13 @@ test("a local model that thinks shows its block, and the band names the models t
     return {
       ...view,
       settings: { ...view.settings, models: { ...view.settings.models, brain: ref }, myModels: [{ ref, name: "House mini" }] },
-      status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], speech: { hears: { name: "House ears" }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] } },
+      status: { ...view.status, runningAgent: "llm", overriddenByEnv: [] },
     };
   });
+  await speaking(e, () => ({ hears: { name: "House ears" }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
   await s.locator("#installed-models-root").waitFor();
+  await s.locator(".an-voice p").first().waitFor();
   expect(await s.locator(".an-voice p").allInnerTexts()).toEqual(["Listens on this Mac", "House ears", "Speaks on this Mac", "House voice"]);
   const at = (): Promise<{ x: number; y: number }[]> => s.locator(".an-text, .an-voice > div").evaluateAll((all) => all.map((n) => { const { x, y } = n.getBoundingClientRect(); return { x, y }; }));
   await s.setViewportSize({ width: 960, height: 720 });
@@ -192,7 +201,7 @@ test("a local model that thinks shows its block, and the band names the models t
 test("what happens elsewhere shows while the page is open: a download that started, a voice model that changed", async () => {
   const e = (engine = await startFull());
   let ears = "Old ears";
-  await answeringWith(e, (view) => ({ ...view, status: { ...view.status, speech: { hears: { name: ears }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] } } }));
+  await speaking(e, () => ({ hears: { name: ears }, hearsAgain: [], speaks: [{ langs: ["en"], model: { name: "House voice" } }] }));
   const s = await modelsPage(e);
   await s.getByText("Old ears").waitFor();
   const models = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body;
@@ -201,4 +210,28 @@ test("what happens elsewhere shows while the page is open: a download that start
   ears = "New ears";
   await s.getByText("New ears").waitFor();
   await s.locator('[data-service="On this Mac"]').getByText("Downloading a model").waitFor();
+}, T);
+
+test("a page that opens on Models with no model shows Connect a service by itself", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await answeringWith(e, (view) => ({ ...view, settings: { ...view.settings, models: { brain: null, fast: null, memory: null }, myModels: [] } }));
+  await s.reload();
+  await s.locator("#quick-setup-root [data-choice]").first().waitFor();
+}, T);
+
+test("a local model whose app was closed answers again once the person opens it and comes back to the window", async () => {
+  const e = (engine = await startFull());
+  let open = false;
+  await e.context.route((u) => u.pathname === "/settings/local-models", (route) => route.fulfill({ json: open ? { reachable: true, models: ["house-mini"] } : { reachable: false, reason: "unreachable" } }));
+  await answeringWith(e, (view) => {
+    const ref = `openai-compat:house-mini@${view.catalog.localServers![0]!.name}`;
+    return { ...view, settings: { ...view.settings, models: { ...view.settings.models, brain: ref }, myModels: [{ ref, name: "House mini" }] }, status: { ...view.status, runningAgent: "llm", overriddenByEnv: [] } };
+  });
+  const s = await modelsPage(e);
+  const band = s.locator("#answers-now-root [role=status]");
+  await band.getByText("is not running").waitFor();
+  open = true;
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await band.getByText("Answers you now").waitFor();
 }, T);

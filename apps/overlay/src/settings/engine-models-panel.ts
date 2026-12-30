@@ -54,7 +54,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     view = next;
     deps.onView?.(next);
     const finished = before !== null && next.models.some((m) => before.states[m.id]?.state === "downloading" && next.states[m.id]?.state === "installed");
-    if (error !== null || JSON.stringify(before) !== JSON.stringify(next)) draw();
+    if (JSON.stringify(before) !== JSON.stringify(next)) draw();
     if (finished) deps.onInstalled();
     cancel?.();
     cancel = busy(next) ? schedule(() => background(load(), "settings/engine-models-panel")) : null;

@@ -1,4 +1,3 @@
-import type { SpeechState } from "@agentic/contracts";
 import { button, controlOf, hasOpenList, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
@@ -15,12 +14,11 @@ export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   memory: HTMLElement;
-  onAnswer(now: AnswersNow, speech?: SpeechState): void;
+  onAnswer(now: AnswersNow): void;
 }
 
 export interface MyModelsPanel {
   refresh(): Promise<void>;
-  recheck(): Promise<void>;
   empty(): boolean;
 }
 
@@ -175,7 +173,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     if (view === undefined) return;
     const v = view;
     const now = answersNow(v, local);
-    deps.onAnswer(now, v.status.speech);
+    deps.onAnswer(now);
     deps.memory.hidden = adding !== undefined;
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
@@ -195,19 +193,15 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     if (focus !== undefined) focusOn(focus);
   }
 
-  async function reload(onlyChanged: boolean): Promise<void> {
-    const mine = ++seq;
-    const r = await loadSettings(deps.api);
-    if (mine !== seq || busy || r.kind !== "ok") return;
-    const same = JSON.stringify(view) === JSON.stringify(r.view);
-    if (same && onlyChanged) return;
-    look(r.view);
-    if (!same || !hasOpenList(deps.memory)) draw();
-  }
-
   return {
-    refresh: () => reload(false),
-    recheck: () => reload(true),
+    async refresh() {
+      const mine = ++seq;
+      const r = await loadSettings(deps.api);
+      if (mine !== seq || busy || r.kind !== "ok") return;
+      const quiet = hasOpenList(deps.memory) && JSON.stringify(view) === JSON.stringify(r.view);
+      look(r.view);
+      if (!quiet) draw();
+    },
     empty: () => view !== undefined && modelRows(view).length === 0,
   };
 }

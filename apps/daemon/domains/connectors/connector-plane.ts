@@ -31,7 +31,7 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place"> & { seen?: string };
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place" | "sends"> & { seen?: string };
 
 export interface ConnectorOffer extends CardWords {
   id: string;
@@ -462,7 +462,7 @@ export class ConnectorTurn {
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, ...(cleared?.does === "sends" ? { seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, ...(cleared?.does === "sends" ? { sends: true, seen: cleared.seen, ...(cleared.place ? { place: cleared.place } : {}) } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);

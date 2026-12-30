@@ -16,7 +16,7 @@ const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
 
 const LOOKS_UP = "press_enter";
-const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at: call read_window, and send again only if it is still the right place and text.";
+const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at, or the user began to speak: call read_window, and send again only if it is still the right place and text.";
 const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
 const whereIn = (call: ApprovedCall): z.infer<typeof Where> => Where.parse(call.arguments);
 const writtenIn = (call: ApprovedCall): Written | undefined => {
@@ -47,6 +47,7 @@ export class ConnectorGate implements ApprovalGatePort {
   whatItDoes: ((look: PressLook, lines: readonly string[]) => Promise<{ does: "safe" | "final" } | { does: "sends"; line?: string }>) | undefined;
   askedFor: AskedFor | undefined;
   private readonly texts: Texts;
+  private readonly unsettled = new Set<string>();
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
   constructor(private readonly o: ConnectorGateOpts) {
@@ -69,7 +70,8 @@ export class ConnectorGate implements ApprovalGatePort {
   async run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
     const until = this.o.now() + deadlineMs;
-    const moved = call.seen !== undefined && (await this.look(call, deadlineMs).then((at) => !at || printOf(at, call.place) !== call.seen));
+    const moved = call.seen !== undefined && !(await this.isAsSeen(call, deadlineMs));
+    if (moved && !call.place) this.unsettled.add(keyOf(call));
     const done: ApprovedCallOutcome = moved ? { ok: true, result: { content: [{ type: "text", text: WINDOW_CHANGED }], isError: true, _meta: { engine: { code: "window_changed" } } } } : await this.act(call, until - this.o.now());
     const refused = done.ok ? resultText(done.result).isError : done.error !== "call_failed";
     const written = refused ? undefined : writtenIn(call);
@@ -77,7 +79,7 @@ export class ConnectorGate implements ApprovalGatePort {
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
     const { app, name } = whereIn(call);
     if (call.toolName === LOOKS_UP && !refused) this.texts.lookedUp(keyOf(call), app, name);
-    if ((call.kind === "send" || call.kind === "final" || call.seen !== undefined) && !refused) this.texts.wereSent(keyOf(call), app, call.place?.line ?? "");
+    if (call.sends && !refused) this.texts.wereSent(keyOf(call), app, call.place?.line ?? "");
     return done;
   }
 
@@ -97,12 +99,18 @@ export class ConnectorGate implements ApprovalGatePort {
       const { app, window, page, name } = at.look;
       const asked = async (does: "safe" | "sends"): Promise<boolean> =>
         !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, does, to: place?.line ?? "", field_holds: at.holds, wrote, sent_already })) === true;
-      const cleared = told.does !== "final" && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
+      const cleared = told.does !== "final" && (place !== undefined || !this.unsettled.has(keyOf(call))) && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
       console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${cleared ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      if (told.does === "final") return { card: "final" };
-      if (!cleared) return { card: "send", place };
+      if (told.does === "final") return { card: "final", looked: true };
+      if (!cleared) return { card: "send", does: told.does, place };
       return told.does === "safe" ? { does: "safe" } : { does: "sends", place, seen: printOf(at, place) };
     });
+  }
+
+  private async isAsSeen(call: ApprovedCall, deadlineMs: number): Promise<boolean> {
+    const { turn, heard } = this.work;
+    const at = await this.look(call, deadlineMs);
+    return at !== undefined && printOf(at, call.place) === call.seen && this.work.turn === turn && this.work.heard === heard;
   }
 
   private async look(call: ApprovedCall, deadlineMs: number): Promise<SeenPlace | undefined> {
@@ -136,6 +144,7 @@ export class ConnectorGate implements ApprovalGatePort {
 
   newRequest(threadId: string): void {
     this.texts.newRequest(threadId);
+    this.unsettled.clear();
   }
 
   offers(): ConnectorOffer[] {

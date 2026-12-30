@@ -29,7 +29,7 @@ pub fn look_at(element: &Element, line: &Lineage, app: &str, by_enter: bool, ign
     let title = &seen.window.title;
     let addresses: Vec<String> = line.each().filter(|(_, k)| k.role == "AXWebArea").filter_map(|(e, _)| e.address()).collect();
     let lines = chat_lines(&seen.nodes, n, by_enter, &Window { app: &seen.window.app, title, addresses: &addresses });
-    let holds = field_for(&seen.nodes, n, by_enter).and_then(|f| seen.sight.element(f)).filter(|e| e.kind().role != "AXSecureTextField").and_then(|e| e.text("AXValue")).map(|text| shortened(&text, MAX_HELD));
+    let holds = field_for(&seen.nodes, n, by_enter).filter(|f| seen.nodes[*f].role != "AXSecureTextField").and_then(|f| seen.sight.element(f)).and_then(|e| e.text("AXValue")).map(|text| shortened(&text, MAX_HELD)).filter(|text| !text.is_empty());
     let look = Look {
         app: app.into(),
         window: shortened(&seen.window.title, MAX_WORDS),

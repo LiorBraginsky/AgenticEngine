@@ -35,14 +35,15 @@ export interface AskedFor {
   sending(said: UserWords, what: AboutToSend): Promise<boolean>;
 }
 
-export type CardFor = { card: "final" } | { card: "send"; place: SendPlace | undefined };
+export type CardFor = { card: "final"; looked?: true } | { card: "send"; does: "safe" | "sends"; place: SendPlace | undefined };
 export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined; seen: string } | CardFor;
 
-export function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place"> {
-  if (judged.card === "final") return { kind: "final", card: { ask: `${tool.title ?? tool.name}?`, note: "" } };
+export function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place" | "sends"> {
+  if (judged.card === "final") return { kind: "final", sends: !judged.looked, card: { ask: `${tool.title ?? tool.name}?`, note: "" } };
   const { place } = judged;
-  if (!place) return { kind: "send", card: { ask: typeof input["text"] === "string" ? "Send this text?" : `Press “${visibleName(String(input["name"])).slice(0, 60)}”?`, note: "" } };
-  return { kind: "send", place, card: { ask: `Send to “${visibleName(place.line).slice(0, 60)}”?`, note: "" } };
+  const sends = judged.does === "sends";
+  if (!place) return { kind: "send", sends, card: { ask: typeof input["text"] === "string" ? "Send this text?" : `Press “${visibleName(String(input["name"])).slice(0, 60)}”?`, note: "" } };
+  return { kind: "send", sends, place, card: { ask: `Send to “${visibleName(place.line).slice(0, 60)}”?`, note: "" } };
 }
 
 export class Wanted {

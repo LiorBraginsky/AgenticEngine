@@ -21,10 +21,12 @@ let about: AboutToSend[];
 let window: { holds: string | null; around: string[]; lines: typeof LINES };
 let wanted: boolean;
 let onSending: () => void;
+let looks: number;
+let onLook: (n: number) => unknown;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "asked-"));
-  [done, about, wanted, onSending] = [[], [], true, () => undefined];
+  [done, about, wanted, onSending, looks, onLook] = [[], [], true, () => undefined, 0, () => undefined];
   window = { holds: TEXT.text, around: ["hello"], lines: LINES };
   const entry = CatalogEntry.parse(macControlEntry(join(dir, "mac-control"))[0]);
   const built = buildCatalogConnector(entry, {});
@@ -34,6 +36,7 @@ beforeEach(async () => {
   const id = store.list()[0]!.id;
   const callChecked = async (_: string, tool: string) => {
     if (tool !== "look_final") return done.push(tool), { ok: true as const, result: { content: [{ type: "text", text: "Pressed." }], isError: false } };
+    onLook(++looks);
     const look = { app: "Chats", window: "Chats", page: "", role: "AXButton", name: "Send", around: window.around };
     return { ok: true as const, result: { content: [], isError: false, _meta: { engine: { look, lines: window.lines, holds: window.holds } } } };
   };
@@ -76,11 +79,38 @@ test("a send is pressed only while the chat and the text are the ones that were 
   expect(await call("press_final", SEND)).toContain("window changed");
   expect(done).toEqual([]);
   onSending = () => undefined;
-  await call("press_final", SEND);
+  const next = await says("write here that I come at 5");
+  await next("press_final", SEND);
   window.lines = LINES;
   onSending = () => (window.around = ["a new message"]);
-  await call("press_final", SEND);
+  await next("press_final", SEND);
   expect(done).toEqual(["press_final", "press_same_place"]);
+});
+
+test("speech that begins while the window is looked at for the last time stops the send too", async () => {
+  const call = await says("write Ann that I come at 5");
+  onLook = (n) => n === 2 && gate.work.speechBegan();
+  expect(await call("press_final", SEND)).toContain("began to speak");
+  expect(done).toEqual([]);
+});
+
+test("in a chat without a name that keeps changing, the next try asks on a card instead of failing again", async () => {
+  window.lines = [];
+  const call = await says("write here that I come at 5");
+  onLook = (n) => (window.around = [`message ${n}`]);
+  expect(await call("press_final", SEND)).toContain("window changed");
+  expect(await call("press_final", SEND)).toContain("needs_approval");
+});
+
+test("a card for a press that sends nothing leaves the text waiting", async () => {
+  gate.whatItDoes = async () => ({ does: "safe" });
+  gate.askedFor!.sending = async (_, what) => (about.push(what), false);
+  const call = await says("write a note");
+  await call("type_text", TEXT);
+  expect(await call("press_final", SEND)).toContain("needs_approval");
+  await gate.run(gate.pending.take(gate.pending.forThread("t")[0]!.id)!, 20_000);
+  await (await says("go on"))("press_final", SEND);
+  expect(about.at(-1)).toMatchObject({ wrote: [{ text: TEXT.text }], sent_already: [] });
 });
 
 test("the text that goes out is shown to the check, also when Engine did not type it", async () => {
@@ -122,7 +152,7 @@ test("a permission that came without a card lasts for what the user asks, not fo
 
 test("what went out with the button counts as sent, and is not a text that waits any more", async () => {
   const call = await says("write Ann that I come at 5");
-  gate.whatItDoes = async () => ({ does: "final" });
+  gate.whatItDoes = async () => { throw new Error("no answer"); };
   await call("type_text", TEXT);
   expect(await call("press_final", SEND)).toContain("needs_approval");
   await gate.run(gate.pending.take(gate.pending.forThread("t")[0]!.id)!, 20_000);

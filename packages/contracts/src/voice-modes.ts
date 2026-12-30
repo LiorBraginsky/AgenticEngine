@@ -66,6 +66,22 @@ export function hearsAtLast(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">,
   return modelKnows(own, lang) ? own : hearsFirst(voice);
 }
 
+export function setListening(voice: VoiceChoices, chosen: (l: VoiceLanguage) => string): void {
+  const rows = addedLanguages(voice).map((l) => [l, chosen(l)] as const);
+  voice.stt = hearsFirst({ ...voice, listen: Object.fromEntries(rows) });
+  const listen = Object.fromEntries(rows.filter(([, model]) => model !== voice.stt));
+  if (Object.keys(listen).length === 0) delete voice.listen;
+  else voice.listen = listen;
+}
+
+export function addLanguage(voice: VoiceChoices, lang: VoiceLanguage): void {
+  const before = structuredClone(voice);
+  const used = [hearsFirst(before), ...addedLanguages(before).map((l) => listensWith(before, l))];
+  const ears = used.find((id) => modelKnows(id, lang)) ?? hearsFirst(before);
+  voice.tts.languages[lang] = recommendedVoice(lang);
+  setListening(voice, (l) => (l === lang ? ears : listensWith(before, l)));
+}
+
 export function voiceMode(voice: VoiceChoices): VoiceMode {
   if (voice.mode !== undefined) return voice.mode;
   const all = (pick: (l: VoiceLanguage) => string): boolean => addedLanguages(voice).every((l) => (voice.tts.languages[l] ?? voice.tts.default) === pick(l));

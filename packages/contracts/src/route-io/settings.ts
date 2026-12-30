@@ -87,6 +87,19 @@ const VoiceFallbackView = z.object({
 });
 export type VoiceFallbackView = z.infer<typeof VoiceFallbackView>;
 
+export interface SpeechModel {
+  name: string;
+  via?: string;
+}
+
+export interface SpeechModels {
+  hears?: SpeechModel | undefined;
+  hearsAgain: { lang: string; model: SpeechModel }[];
+  speaks: { langs: string[]; model?: SpeechModel | undefined; insteadOf?: SpeechModel }[];
+}
+
+export type SpeechState = SpeechModels | "off" | "failed";
+
 export interface VoiceModelsView {
   canDownload: boolean;
   inUse: string[];
@@ -96,6 +109,7 @@ export interface VoiceModelsView {
   usedBytes?: number;
   fallbacks?: VoiceFallbackView[];
   loadedVoices?: string[];
+  speech?: SpeechState;
 }
 
 export interface EngineModelEntry {

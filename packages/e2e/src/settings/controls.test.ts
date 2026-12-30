@@ -70,7 +70,9 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
 test("a button that is only words gets a line under the pointer, on every page alike", async () => {
   const e = (engine = await startFull());
   const s = await openPage(e, "models");
-  for (const name of ["Add a model", "Connect a service", "Browse all models", "All models"]) {
+  await s.getByRole("button", { name: "Manage: On this Mac" }).click();
+  await s.getByRole("button", { name: "Download another" }).click();
+  for (const name of ["Add a model", "Connect a service", "Hide the others", "Browse all models"]) {
     const at = s.getByRole("button", { name, exact: true });
     await away(s);
     expect({ name, line: (await lookOf(at)).line }).toEqual({ name, line: "none" });

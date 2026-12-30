@@ -11,7 +11,7 @@ import type { CardWords } from "./short-words.js";
 import type { BridgeLink, VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
 import { SILENT, speechModels } from "./speech-models.js";
-import type { SpeechModels } from "../providers/index.js";
+import type { SpeechState } from "@agentic/contracts";
 import type { TurnLanguage } from "./conversation-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
@@ -206,7 +206,7 @@ export class VoiceHub {
     return undefined;
   }
 
-  speechModels(): SpeechModels | "off" | "failed" {
+  speechModels(): SpeechState {
     if (this.stopped || !this.enabled) return "off";
     const running = this.worker?.running?.();
     if (running === "failed") return "failed";

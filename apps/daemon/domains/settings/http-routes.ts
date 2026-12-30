@@ -1,5 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
+import type { SpeechState, UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -30,6 +30,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   voiceModels?: VoiceModelLibrary;
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
+  speechModels?: () => SpeechState;
   voiceEnabled?: () => boolean;
   voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
   retryVoice?: (model: string) => boolean;
@@ -193,7 +194,7 @@ function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
-function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "voiceHealth">) {
+function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "speechModels" | "voiceHealth">) {
   const health = deps.voiceHealth?.() ?? { fallbacks: [], loaded: [] };
   return {
     canDownload: lib.canDownload,
@@ -204,6 +205,7 @@ function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "s
     usedBytes: lib.usedBytes(),
     fallbacks: health.fallbacks,
     loadedVoices: health.loaded,
+    ...(deps.speechModels ? { speech: deps.speechModels() } : {}),
   };
 }
 

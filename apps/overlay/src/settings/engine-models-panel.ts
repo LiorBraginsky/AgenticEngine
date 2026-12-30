@@ -13,13 +13,13 @@ export interface EngineModelsPanelDeps {
   onResize?: () => void;
   onView?: (view: EngineModelsView) => void;
   manage?: boolean;
-  intro?: string;
   schedule?: (run: () => void) => () => void;
 }
 
 export interface EngineModelsPanel {
   el: HTMLElement;
   refresh(): void;
+  offer(on: boolean): void;
   destroy(): void;
 }
 
@@ -34,6 +34,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   let cancel: (() => void) | null = null;
   let destroyed = false;
   let browsing = false;
+  let offering = deps.manage !== true;
   const fields = deps.fields ?? setupFields(false);
   const browser = mountCatalogBrowser({ api: deps.api, fields, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
   const browseButton = fields.button("Browse all models", {
@@ -53,7 +54,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     view = next;
     deps.onView?.(next);
     const finished = before !== null && next.models.some((m) => before.states[m.id]?.state === "downloading" && next.states[m.id]?.state === "installed");
-    draw();
+    if (JSON.stringify(before) !== JSON.stringify(next)) draw();
     if (finished) deps.onInstalled();
     cancel?.();
     cancel = busy(next) ? schedule(() => background(load(), "settings/engine-models-panel")) : null;
@@ -69,7 +70,10 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   const remove = (id: string): Promise<void> => act(removeEngineModel(deps.api, id));
 
   async function act(pending: Promise<EngineModelsResult>): Promise<void> {
-    error = null;
+    if (error !== null) {
+      error = null;
+      draw();
+    }
     const r = await pending;
     if (destroyed) return;
     if (r.kind === "ok") take(r.view);
@@ -113,13 +117,14 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       return;
     }
     const v = view;
+    const shown = v.models.filter((m) => offering || (v.states[m.id]?.state ?? "missing") !== "missing");
     browseButton.textContent = browsing ? "Hide the catalogue" : "Browse all models";
     el.replaceChildren(...[
-      h("p", { className: "hint", text: deps.intro ?? "Engine can also run a model itself. It downloads once and stays on this Mac." }),
-      ...v.models.map((m) => row(m, v.states[m.id])),
+      deps.manage === true ? null : h("p", { className: "hint", text: "Engine can also run a model itself. It downloads once and stays on this Mac." }),
+      ...shown.map((m) => row(m, v.states[m.id])),
       error !== null ? h("p", { className: "error", attrs: { "data-note": "engine-models" }, text: error }) : null,
-      browseButton,
-      browsing ? browser.el : null,
+      offering ? browseButton : null,
+      offering && browsing ? browser.el : null,
     ].filter((n): n is HTMLElement => n !== null));
     deps.onResize?.();
   }
@@ -127,6 +132,10 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   return {
     el,
     refresh: () => background(load(), "settings/engine-models-panel"),
+    offer(on): void {
+      offering = on;
+      draw();
+    },
     destroy(): void {
       destroyed = true;
       cancel?.();

@@ -89,3 +89,8 @@ test("with voice off or no listening model on disk the model is told so, and wit
   expect(await systemFor("m", { speechModels: () => ({ hears: undefined, hearsAgain: [], speaks: [] }) })).toContain("- Listening: no model, it is not downloaded yet.");
   expect(await systemFor("m", {})).not.toMatch(/Listening:|Voice is off|could not start/);
 });
+
+test("adding a language is one of the calls made with no words before", async () => {
+  const port: EngineToolPort = { tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }], handles: () => true, call: async () => ({ content: "{}" }) };
+  expect(await systemFor("m", { input: async () => "voice" }, "user", port)).toMatch(/adding a language[^.]*are the exception: call those with no words before/);
+});

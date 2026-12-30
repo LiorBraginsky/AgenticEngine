@@ -261,6 +261,7 @@ describe("captions", () => {
     expect(activityLabel(["memory_search"])).toBe("Searching memory…");
     expect(activityLabel(["memory_remember", "memory_search"])).toBe("Remembering…");
     expect(activityLabel(["memory_forget"])).toBe("Forgetting…");
+    expect(activityLabel(["add_language"])).toBe("Adding a language…");
     expect(activityLabel(["google-calendar__list_events"])).toBe("Using Google calendar…");
     expect(activityLabel(["something"])).toBe("Working…");
     expect(activityLabel([])).toBe("Working…");

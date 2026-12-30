@@ -12,6 +12,15 @@ export interface VoiceSettings extends LoadConfig {
   silenceMinutes?: SilenceMinutes | undefined;
 }
 
+export const loadConfigOf = ({ stt, tts, added, listen, cloudHears, speakers }: VoiceSettings): LoadConfig => ({
+  stt,
+  tts,
+  ...(added ? { added } : {}),
+  ...(listen ? { listen } : {}),
+  ...(cloudHears ? { cloudHears } : {}),
+  ...(speakers ? { speakers } : {}),
+});
+
 export interface VoiceSessionDeps {
   send(msg: ServerMessage): void;
   sendAudio(pcm: Uint8Array): void;

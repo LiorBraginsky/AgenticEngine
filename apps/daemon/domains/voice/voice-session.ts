@@ -11,7 +11,7 @@ import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, hasLetters, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, openingLang, SentenceStream, speakableSentences } from "./text.js";
 import { addPieces, ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
 import { TurnTaker, type TakerState } from "./turn-taker.js";
-import type { VoiceSessionDeps, VoiceSettings } from "./session-deps.js";
+import { loadConfigOf, type VoiceSessionDeps, type VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played } from "./played.js";
 import { shortWords } from "./short-words.js";
@@ -47,9 +47,8 @@ export class VoiceSession {
   private gen = 0;
   private muted = false;
   private replyLang: ReplyLang = "auto";
-  private ttsByLang: LoadConfig["tts"] | undefined;
+  private cfg: LoadConfig = { stt: DEFAULT_STT, tts: {} };
   private readonly language = new ConversationLanguage();
-  private added: readonly SpokenLang[] = [];
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
   private taker: TurnTaker | undefined;
@@ -219,6 +218,9 @@ export class VoiceSession {
   }
 
   get turnTaker(): TurnTaker | undefined { return this.taker; }
+  private get added(): readonly SpokenLang[] { return this.cfg.added ?? []; }
+
+  languagesChanged(): void { this.cfg = loadConfigOf(this.deps.settings()); }
 
   private async start(replyLang: ReplyLang): Promise<void> {
     this.replyLang = replyLang !== "auto" ? replyLang : this.deps.settings().replyLang;
@@ -243,10 +245,8 @@ export class VoiceSession {
       }
     });
     this.sendState("loading", settings.cloudHears ? undefined : settings.stt);
-    this.added = settings.added ?? [];
-    const cfg: LoadConfig = { stt: settings.stt, tts: settings.tts, added: this.added, ...(settings.listen ? { listen: settings.listen } : {}), ...(settings.cloudHears ? { cloudHears: true } : {}), ...(settings.speakers ? { speakers: settings.speakers } : {}) };
+    const cfg = this.cfg = loadConfigOf(settings);
     const expected = this.replyLang !== "auto" ? this.replyLang : this.deps.expectedLang?.();
-    this.ttsByLang = settings.tts;
     if (expected !== undefined) cfg.speakFirst = voicesAhead(expected, this.talk, worker);
     try {
       await Promise.all([worker.ensureLoaded(cfg), loadLangStats()]);
@@ -268,7 +268,7 @@ export class VoiceSession {
       warm: (lang) => {
         for (const ahead of voicesAhead(lang, this.talk, worker)) worker.warm?.(ahead);
       },
-      hearsWith: (lang) => worker.hearsWith?.() ?? cfg.listen?.[lang] ?? cfg.stt,
+      hearsWith: (lang) => worker.hearsWith?.() ?? this.cfg.listen?.[lang] ?? this.cfg.stt,
       awaitReply: (turnId) => (this.awaitsReply = turnId),
       forward: (turnId, text) => {
         this.deps.trace?.record({ kind: "routed", to: "claude-code" });
@@ -553,7 +553,7 @@ export class VoiceSession {
   }
 
   private get talk(): Talk {
-    return { tts: this.ttsByLang, added: this.added, recent: this.language.known };
+    return { tts: this.cfg.tts, added: this.added, recent: this.language.known };
   }
 
   private voiceLang(job: SpeechJob, sentence: string, previous: SpokenLang | undefined): SpokenLang {

@@ -213,7 +213,7 @@ export function notYetSpoken(said: readonly string[], reply: string): { unsaid: 
   return { unsaid, tail: unsaid.find((s) => !all.includes(s)) };
 }
 
-const WRITTEN_WITHOUT_SPACES = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u;
+export const WRITTEN_WITHOUT_SPACES = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]/u;
 
 function afterSpoken(sentences: readonly string[], key: string | undefined): string[] | undefined {
   if (!key || !spokenKey(sentences.join(" ")).startsWith(key)) return undefined;
@@ -341,6 +341,7 @@ export function activityLabel(tools: readonly string[]): string {
   if (first === "claude_code") return "Handing it to Claude Code…";
   if (first === "claude_code_status") return "Checking on Claude Code…";
   if (first === "end_conversation") return "Wrapping up…";
+  if (first === "add_language") return "Adding a language…";
   const sep = first.indexOf("__");
   if (sep > 0) {
     const app = first.slice(0, sep).replace(/[_-]+/g, " ").trim().slice(0, 40);

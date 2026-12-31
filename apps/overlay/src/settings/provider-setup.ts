@@ -96,6 +96,7 @@ export interface ProviderSetup {
   submit(): boolean;
   canSubmit(): boolean;
   busy(): boolean;
+  unchecked(): SetupChoice | null;
   modelName(): string;
   refresh(): void;
   see(view: SettingsView): void;
@@ -173,6 +174,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   let engineModels: EngineModelsPanel | null = null;
   let main: (() => void) | null = null;
   let inside: SetupChoice | null = null;
+  let unchecked: SetupChoice | null = null;
   const names = new Map<string, string>();
   const setView = (v: SettingsView): void => {
     view = v;
@@ -305,6 +307,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       listed = await fetchServiceModels(deps.api, check);
       if (mine !== run) return;
     }
+    unchecked = check !== undefined && listed === null ? vendor : null;
     if (listed?.trouble?.kind === "key_refused") return go({ kind: "key", vendor, error: refusedText(accountOf(view, vendor)?.company ?? labelOf(vendor), listed.trouble, "here") });
     if (keepsModel) return connected(vendor);
     const short = suggestedModels(view, vendor);
@@ -566,6 +569,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     },
     canSubmit: () => main !== null && !busy,
     busy: () => busy,
+    unchecked: () => unchecked,
     modelName: () => nameInUse(view, usedChoice(view), names),
     back() {
       if (busy || inside === null || screen.kind === "ways") return false;

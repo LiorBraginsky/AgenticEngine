@@ -103,6 +103,7 @@ test("Connect a service is a page: a service connected there is told to work, st
     stored = (route.request().postDataJSON() as { provider: string }).provider;
     return json(route);
   });
+  await e.context.route((u) => u.pathname === "/settings/remote-models", (route) => route.fulfill({ json: { reachable: true, models: [] } }));
   const s = await modelsPage(e);
   expect(await s.locator("[data-item]:visible").count()).toBe(1);
   await s.locator("[data-action=connect]").click();

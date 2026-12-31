@@ -57,6 +57,7 @@ async function openService(id: string, view: SettingsView, { managesMac = false 
 }
 
 const find = <T extends HTMLElement = HTMLElement>(selector: string): T | null => m.card().querySelector<T>(selector);
+const planBlock = (): HTMLElement | undefined => [...m.card().querySelectorAll<HTMLElement>("section")].find((s) => s.querySelector("h2")?.textContent === "Or use your plan");
 const text = (selector: string): string | null | undefined => find(selector)?.textContent;
 const field = (): HTMLInputElement => find<HTMLInputElement>('[name="setup-key"]')!;
 const press = async (selector: string): Promise<void> => {
@@ -155,7 +156,7 @@ test("a key still being stored when another service is opened moves nobody and t
   expect([waiting?.includes(TYPED), m.at(), find('[data-note="connected"]') === null, find('[data-note="key"]') === null, field().value]).toEqual([false, "service", true, true, ""]);
 });
 
-test("where keys can't be typed the page has the Terminal command instead, only for a key that is missing", async () => {
+test("where keys can't be typed the page has the Terminal command instead, and nothing to run for a key Engine can read", async () => {
   await openService(ACME, { ...viewWith(), keyEntry: false });
   expect([text("code"), find("input[type=password]") === null, find('[name="copy-command"]') === null]).toEqual(["keychain-set acme", true, false]);
   await press('[name="copy-command"]');
@@ -167,9 +168,65 @@ test("where keys can't be typed the page has the Terminal command instead, only 
 
 test("ChatGPT: the page takes a key, and says the subscription comes soon with nothing to press", async () => {
   await openService("openai", viewWith());
-  const plan = [...m.card().querySelectorAll<HTMLElement>("section")].find((s) => s.querySelector("h2")?.textContent === "Or use your plan")!;
+  const plan = planBlock()!;
   expect([plan.textContent, plan.querySelectorAll("button").length]).toEqual(["Or use your planSign in with ChatGPTNo key neededSoon", 0]);
   expect(field().type).toBe("password");
+});
+
+test.each(["denied", "unavailable"] as const)("where keys can't be typed, a key that is %s has its Terminal command on the page too", async (state) => {
+  const view: SettingsView = { ...viewWith({ hasKey: true }), keyEntry: false };
+  view.status.keys.find((k) => k.provider === ACME)!.state = state;
+  await openService(ACME, view);
+  expect([find("[data-key] .ds-status") === null, text("code")]).toEqual([false, "keychain-set acme"]);
+  await press('[name="copy-command"]');
+  expect(m.copied).toEqual(["keychain-set acme"]);
+});
+
+test("ChatGPT with an API key saved: the plan can still be chosen, and the page then says what answers", async () => {
+  const view = viewWith();
+  view.catalog.providers = [
+    ...view.catalog.providers.filter((p) => p.vendor !== "chatgpt" && p.vendor !== "openai"),
+    { vendor: "openai", label: "OpenAI", connection: "api-key", keyProvider: "openai", suggestedModels: ["o-1"], modelNames: { "o-1": "Model O" } },
+    { vendor: "chatgpt", label: "ChatGPT", connection: "sign-in", suggestedModels: ["p-1"], modelNames: { "p-1": "Model P" } },
+  ];
+  view.status.keys.find((k) => k.provider === "openai")!.state = "present";
+  const { engine } = await openService("openai", view);
+  expect([find("[data-key]") === null, planBlock()?.textContent]).toEqual([false, "Or use your planSign in with ChatGPTNo key neededSign in"]);
+  await press('[name="sign-in"]');
+  await press('[data-action="use-chatgpt"]');
+  expect(engine.get().models.brain).toBe("chatgpt:p-1");
+  expect([text('[data-note="connected"]'), planBlock()?.textContent]).toEqual(["✓ Connected. Model P answers you now.", "Or use your planSign in with ChatGPTNo key neededIn use"]);
+});
+
+test("the model in use has lost its key: before and after another service is connected, the page says nothing answers", async () => {
+  const view = viewWith();
+  view.settings.models.brain = "anthropic:claude-sonnet-4-6";
+  view.status.keys[0]!.state = "missing";
+  const { engine } = await openService(ACME, view);
+  expect(text('[data-note="changes"]')).toBe("claude-sonnet-4-6 is set to answer you, but it has no key, so nothing answers you now. Connecting does not switch the model. You can do that next.");
+  await save();
+  expect(engine.get().models.brain).toBe("anthropic:claude-sonnet-4-6");
+  expect(text('[data-note="connected"]')).toBe("✓ Connected. claude-sonnet-4-6 is still set to answer you, but it has no key. Nothing answers you until you switch the model.");
+});
+
+test("a first key saved while its service can't be reached is not told as working", async () => {
+  const { engine, answers } = await openService(ACME, viewWith({ hasModel: false }));
+  answers.list = { reachable: false, reason: "unreachable" };
+  await save();
+  expect(engine.get().models.brain).toBe("acme:one");
+  expect(text('[data-note="connected"]')).toBe("The key is saved, but Engine could not check it with Acme just now. Acme One is set to answer you.");
+});
+
+test.each([["one more key", false], ["a changed key", true]])("%s saved while its service can't be reached says it was not checked", async (_name, hasKey) => {
+  const { answers } = await openService(ACME, viewWith({ hasKey }));
+  answers.list = { reachable: false, reason: "unreachable" };
+  if (hasKey) await press('[data-action="change-key"]');
+  await save();
+  expect([m.at(), text('[data-note="connected"]')]).toEqual(["service", `The key is saved, but Engine could not check it with Acme just now.${hasKey ? "" : " claude-sonnet-4-6 stays the model that answers you."}`]);
+  answers.list = { reachable: true, models: [{ id: "one", name: "Acme One", free: false }] };
+  await press('[data-action="change-key"]');
+  await save();
+  expect(text('[data-note="connected"]')).toBe("✓ New key saved.");
 });
 
 test("your own server and this Mac say what the switch changes before the press", async () => {

@@ -11,6 +11,7 @@ import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { mountProviderSetup, optionFor, type ProviderSetup, type SetupWay } from "./provider-setup.js";
+import type { KeyTrouble } from "./remote-models.js";
 import { answersAfter, answersInstead, beforeKey, sentNow, termsOf } from "./service-offer.js";
 import type { KeyStatus, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
@@ -55,7 +56,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
   let isWaiting = false;
   let isSettingUpMac = false;
   let hasMacList = false;
-  let done: { id: string; text: string } | undefined;
+  let done: { id: string; text: string; isUnchecked: boolean } | undefined;
 
   function once(name: string, state: unknown, make: () => HTMLElement): HTMLElement {
     const key = JSON.stringify(state);
@@ -66,6 +67,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     return el;
   }
 
+  const troubleOf = (provider: string): KeyTrouble["kind"] | undefined => retention.stateOf(provider).trouble?.kind;
   const isRunning = (): boolean => setup.busy() || setup.screen() === "working";
   const keyFor = (v: SettingsView, id: string): KeyStatus | undefined => v.status.keys.find((k) => k.provider === id);
   const hasKey = (v: SettingsView, id: string): boolean => (keyFor(v, id)?.state ?? "missing") !== "missing";
@@ -93,16 +95,21 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
 
   function onDone(choice: string): void {
     onSaved();
-    if (view === undefined || at?.id !== choice || !hasKey(view, choice)) return;
-    const isChange = at.part === "service-key";
-    done = { id: choice, text: isChange ? "New key saved." : `Connected. ${answersAfter(view, choice)}`.trim() };
-    if (isChange) openPage("service", serviceItem(view, choice));
+    if (view === undefined || at === undefined) return;
+    const { id, part } = at;
+    const isHere = id === choice || optionFor(view, id)?.ways?.some((w) => w.choice === choice) === true;
+    if (!isHere || !hasKey(view, id)) return;
+    const isUnchecked = setup.unchecked() === choice;
+    const isChange = part === "service-key";
+    const saved = isUnchecked ? `The key is saved, but Engine could not check it with ${serviceAt(view, id).name} just now.` : isChange ? "New key saved." : "Connected.";
+    done = { id, isUnchecked, text: isChange ? saved : `${saved} ${answersAfter(view, choice, { isUnchecked, troubleOf })}`.trim() };
+    if (isChange) openPage("service", serviceItem(view, id));
     else draw();
     bodies.service.querySelector<HTMLElement>('[data-note="connected"]')?.focus();
   }
 
   const doneNote = (id: string): HTMLElement | null =>
-    done?.id !== id ? null : once("done", done, () => h("p", { className: "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" }, text: `✓ ${done?.text ?? ""}` }));
+    done?.id !== id ? null : once("done", done, () => h("p", { className: done?.isUnchecked === true ? "warn" : "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" }, text: `${done?.isUnchecked === true ? "" : "✓ "}${done?.text ?? ""}` }));
 
   const planBlock = (way: SetupWay, name: string): HTMLElement => once("plan", [way, name], () => {
     const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
@@ -112,27 +119,31 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
   });
 
   function before(v: SettingsView, id: string): HTMLElement {
-    const { lines, terms } = beforeKey(oneKey.known(v), id);
+    const { lines, terms } = beforeKey(oneKey.known(v), id, troubleOf);
     return once("before", [id, lines, terms], () => h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, [...lines.map((text) => h("p", { text })), ...terms.map((t) => termsNote(t, api))]));
+  }
+
+  function plan(v: SettingsView, id: string): HTMLElement | null {
+    const way = optionFor(v, id)?.ways?.find((w) => w.choice !== id);
+    return way === undefined ? null : planBlock(way, serviceAt(v, id).name);
   }
 
   const command = (v: SettingsView, key: KeyStatus): HTMLElement => once("command", key, () => {
     const copy = button("Copy", { onClick: () => cb?.copy(key.setCommand), attrs: { name: "copy-command", "aria-label": `Copy the command for ${key.label}` } });
-    return setting("services", h("section", { className: "card sp-form" }, [h("p", { className: "hint", text: TERMINAL }), h("div", { className: "key-fix" }, [h("code", { text: key.setCommand }), copy]), typedNotice(v, key.provider, api)]));
+    return setting("services", h("section", { className: "card sp-form" }, [h("p", { className: "hint", text: TERMINAL }), h("div", { className: "key-fix" }, [h("code", { text: key.setCommand }), copy]), key.state === "missing" ? typedNotice(v, key.provider, api) : null]));
   });
 
   function formParts(v: SettingsView, now: At): (HTMLElement | null)[] {
     const { id, part } = now;
     const screen = setup.screen();
     const key = keyFor(v, id);
-    const plan = optionFor(v, id)?.ways?.find((w) => w.choice !== id);
     const isFirst = part === "service" && (screen === "key" || screen === "choose");
     const says = answersInstead(v);
     return [
       SWITCHES.includes(screen) ? once("switches", says, () => h("p", { className: "hint", attrs: { "data-note": "changes" }, text: says })) : null,
       hasForm(v, now) || screen !== "choose" ? setting(id === LOCAL ? "mac-models" : "services", form) : key === undefined ? null : command(v, key),
       isFirst && (hasForm(v, now) || screen === "key") ? before(v, id) : null,
-      isFirst && plan !== undefined ? planBlock(plan, serviceAt(v, id).name) : null,
+      isFirst ? plan(v, id) : null,
       isFirst && !hasKey(v, id) ? oneKey.draw(v, id, cb?.voice?.browse) : null,
       hasMacList ? macModels : null,
     ];
@@ -171,13 +182,19 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     });
   }
 
+  function connectedParts(v: SettingsView, id: string): (HTMLElement | null)[] {
+    const key = keyFor(v, id);
+    const needsCommand = key !== undefined && key.state !== "present" && v.keyEntry !== true;
+    return [oneKey.draw(v, id, cb?.voice?.browse), keyBlock(v, id), needsCommand ? command(v, key) : null, plan(v, id)];
+  }
+
   function partsOfPage(v: SettingsView, now: At): (HTMLElement | null)[] {
     const { id, part } = now;
     const screen = setup.screen();
     const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
     if (id === LOCAL && !isSettingUpMac) return [macModels];
     if (part === "service-key" || isEditing) return formParts(v, now);
-    return [doneNote(id), ...(hasKey(v, id) ? [oneKey.draw(v, id, cb?.voice?.browse), keyBlock(v, id)] : formParts(v, now))];
+    return [doneNote(id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
   }
 
   const isUntouched = (): boolean => setup.screen() === "key" && form.querySelector('[data-note="key"]') === null && form.querySelector("input")?.value === "";

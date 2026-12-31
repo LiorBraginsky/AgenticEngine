@@ -1,14 +1,17 @@
 import { voiceMode, type SpeechModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
 import { CUSTOM_ENDPOINT } from "./custom-server.js";
 import { serviceAt, type Service } from "./model-service.js";
-import { BRAIN_VAR, isChosen, keyOf, modelName, myModels, providerOf, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
 import { applyOffer, consentFor, FIRST_CHOICE, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, thinkingNow, type Choice, type Consent, type Known, type Offer, type Part } from "./one-key.js";
+import type { TroubleOf } from "./answers-now.js";
 import { parseRef } from "./refs.js";
+import type { KeyTrouble } from "./remote-models.js";
 import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import { listed } from "./voice/choices.js";
 import { SETUPS } from "./voice/setup.js";
 
+const TROUBLES: Readonly<Record<KeyTrouble["kind"], string>> = { key_refused: "its key was refused", no_credit: "its account has no credit left" };
 const NOT_READ = "Engine can't read this key now.";
 
 const isVoice = (part: Part): boolean => part === "listens" || part === "speaks";
@@ -83,10 +86,24 @@ export function answersInstead(view: SettingsView): string {
 
 const isWithKey = (view: SettingsView, id: string, ref: string | null): boolean => ref !== null && keyOf(view, ref)?.provider === id;
 
-export function answersAfter(view: SettingsView, id: string): string {
+function whyMute(view: SettingsView, ref: string, troubleOf: TroubleOf): string | undefined {
+  const key = keyOf(view, ref);
+  if (key?.state === "missing") return "it has no key";
+  if (problemOf(view, ref) !== undefined) return "its service is not connected";
+  if (key === undefined) return undefined;
+  if (key.state !== "present") return "Engine can't read its key";
+  const trouble = troubleOf(key.provider);
+  return trouble === undefined ? undefined : TROUBLES[trouble];
+}
+
+export function answersAfter(view: SettingsView, id: string, { isUnchecked, troubleOf }: { isUnchecked: boolean; troubleOf: TroubleOf }): string {
   const now = thinkingNow(view);
   if (now === null || !isChosen(view)) return "";
-  return `${nameIn(view, now)} ${isWithKey(view, id, now) ? "answers you now" : "stays the model that answers you"}.`;
+  const name = nameIn(view, now);
+  const why = whyMute(view, now, troubleOf);
+  if (why !== undefined) return `${name} is still set to answer you, but ${why}. Nothing answers you until you switch the model.`;
+  if (keyOf(view, now)?.provider !== id && parseRef(now)?.vendor !== id) return `${name} stays the model that answers you.`;
+  return `${name} ${isUnchecked ? "is set to answer you" : "answers you now"}.`;
 }
 
 export interface Before {
@@ -94,10 +111,16 @@ export interface Before {
   terms: Consent["terms"];
 }
 
-export function beforeKey(k: Known, id: string): Before {
+export function beforeKey(k: Known, id: string, troubleOf: TroubleOf): Before {
   const { view } = k;
   const now = thinkingNow(view);
-  if (now !== null && isChosen(view) && !isWithKey(view, id, now)) return { lines: [`${nameIn(view, now)} stays the model that answers you. Connecting changes nothing else.`], terms: [] };
+  if (now !== null && isChosen(view) && !isWithKey(view, id, now)) {
+    const why = whyMute(view, now, troubleOf);
+    const line = why === undefined
+      ? `${nameIn(view, now)} stays the model that answers you. Connecting changes nothing else.`
+      : `${nameIn(view, now)} is set to answer you, but ${why}, so nothing answers you now. Connecting does not switch the model. You can do that next.`;
+    return { lines: [line], terms: [] };
+  }
   const free = { ...view.settings, agent: "llm" as const, models: { ...view.settings.models, brain: null } };
   const keys = view.status.keys.map((key) => (key.provider === id ? { ...key, state: "present" as const } : key));
   const ready = { ...k, view: { ...view, settings: free, status: { ...view.status, keys, running: { ...view.status.running, brain: { ref: null, error: "" } } } } };

@@ -270,6 +270,9 @@ export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "
 export type VoiceServiceReason = (typeof VOICE_SERVICE_REASONS)[number];
 const Reason = z.enum(VOICE_SERVICE_REASONS);
 
+const ServiceTerms = z.object({ text: z.string().min(1), at: z.url({ protocol: /^https$/ }) });
+export type ServiceTerms = z.infer<typeof ServiceTerms>;
+
 export const VoiceServiceView = z.object({
   id: z.string(),
   label: z.string(),
@@ -281,6 +284,9 @@ export const VoiceServiceView = z.object({
   custom: z.literal(true).optional(),
   key: z.enum(["present", "missing", "denied", "unavailable"]),
   connected: z.boolean(),
+  keyProvider: z.string().optional(),
+  starter: z.object({ id: z.string(), name: z.string(), languages: z.array(z.string()) }).optional(),
+  terms: ServiceTerms.optional(),
 });
 export type VoiceServiceView = z.infer<typeof VoiceServiceView>;
 

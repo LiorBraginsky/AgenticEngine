@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import { mayHoldPastedText, type EngineToolPort, type EngineToolResult, type EngineToolTurn } from "../providers/index.js";
 import type { LanguageAsked, LanguageWindow } from "./add-language.js";
-import { languagesNamed } from "./language-names.js";
+import { languagesNamed, languagesSurelyNamed } from "./language-names.js";
 
 export const ADD_LANGUAGE_TOOL = "add_language";
 
@@ -24,7 +24,12 @@ const TOOL: ModelToolDef = {
   },
 };
 
-const ASKED_IN_WORDS_MAX = 6;
+const REQUEST_WORDS_MAX = 6;
+const REQUEST_CHARS_MAX = 60;
+
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+const isShortRequest = (said: string): boolean =>
+  said.length <= REQUEST_CHARS_MAX && !mayHoldPastedText(said) && [...words.segment(said)].filter((w) => w.isWordLike).length <= REQUEST_WORDS_MAX;
 
 const languageNames = new Intl.DisplayNames("en", { type: "language" });
 
@@ -51,10 +56,10 @@ export class AddLanguageTool implements EngineToolPort {
     return name === ADD_LANGUAGE_TOOL;
   }
 
-  notDone(said: string): string | undefined {
-    if (!this.voice.enabled || said.trim().split(/\s+/u).length > ASKED_IN_WORDS_MAX) return undefined;
+  notDone(said: string, called: readonly string[]): string | undefined {
+    if (!this.voice.enabled || called.includes(ADD_LANGUAGE_TOOL) || !isShortRequest(said)) return undefined;
     const added = this.voice.added();
-    const names = [...languagesNamed(said)].filter((lang) => !added.includes(lang) && !this.voice.window.waits(lang)).map((lang) => languageNames.of(lang));
+    const names = [...languagesSurelyNamed(said, added)].filter((lang) => !added.includes(lang) && !this.voice.window.waits(lang)).map((lang) => languageNames.of(lang));
     if (names.length === 0) return undefined;
     return (
       `The user's latest message names a language that is not added: ${names.join(", ")}. No window to add it is open now, whatever your earlier replies say. ` +

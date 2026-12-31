@@ -137,10 +137,10 @@ describe("a message that needs a tool the model did not call", () => {
       },
     };
     const engineToolPort: EngineToolPort = {
-      tools: () => [{ name: "add_language", description: "d", inputSchema: { type: "object" } }],
-      handles: (name) => name === "add_language",
-      call: async () => ((open = true), { content: '{"ok":true}' }),
-      notDone: (said) => (said === "add Polish" && !open ? "NO WINDOW IS OPEN." : undefined),
+      tools: () => ["add_language", "look"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),
+      handles: () => true,
+      call: async (name) => ((open ||= name === "add_language"), { content: '{"ok":true}' }),
+      notDone: (said, called) => (said === "add Polish" && !called.includes("add_language") && !open ? "NO WINDOW IS OPEN." : undefined),
     };
     const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort }).advance(
       undefined,
@@ -169,5 +169,18 @@ describe("a message that needs a tool the model did not call", () => {
       const t = await claimed(say(CLAIM), second);
       expect([t.text, t.spoken, t.seen.length]).toEqual([CLAIM, CLAIM, 2]);
     }
+  });
+
+  test("a good first reply is kept when the second is empty or breaks off", async () => {
+    for (const second of [say(), say("0"), [{ type: "text", delta: "I op" } as ModelEvent, ...down]]) {
+      expect((await claimed(say(CLAIM), second)).text).toBe(CLAIM);
+    }
+    expect((await claimed(say(CLAIM), say())).spoken).toBe(CLAIM);
+  });
+
+  test("another tool that ran first does not excuse the claim", async () => {
+    const look: ModelEvent[] = [{ type: "tool_call", call: { id: "t0", name: "look", input: {} } }, { type: "done", stopReason: "tool_use", usage }];
+    const t = await claimed(look, say(CLAIM), callTool, say("The window waits for you."));
+    expect([t.open, t.spoken]).toEqual([true, "The window waits for you."]);
   });
 });

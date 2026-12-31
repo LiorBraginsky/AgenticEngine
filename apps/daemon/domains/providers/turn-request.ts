@@ -1,4 +1,4 @@
-import type { ModelMessage, ModelRequest, ModelToolDef } from "../models/index.js";
+import type { ModelMessage, ModelRequest, ModelResult, ModelToolDef } from "../models/index.js";
 import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
@@ -72,8 +72,14 @@ export class TurnRequest {
     return true;
   }
 
-  insteadOfFailedSecondAsk(heardPart: boolean): ModelAnswer | undefined {
-    return this.firstReply && heardPart ? { ...this.firstReply, text: "" } : this.firstReply;
+  firstReplyInsteadOf(second: ModelResult, heardPart: boolean): ModelAnswer | undefined {
+    const first = this.firstReply;
+    if (first === undefined || (second.ok && (isWordless(first) || !isWordless(second)))) return undefined;
+    return heardPart && isWordless(first) ? { ...first, text: "" } : first;
+  }
+
+  get called(): string[] {
+    return this.steps.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []).map((c) => c.name) : []));
   }
 
   private turnChars(): number {

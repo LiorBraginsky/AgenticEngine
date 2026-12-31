@@ -16,9 +16,11 @@ afterEach(async () => {
 }, CLEANUP_LIMIT_MS);
 afterAll(async () => { await closeBrowser(); });
 
-async function start() {
+async function start(claimsFirst = false) {
   model = new ScriptedModel((req) =>
-    lastUserText(req) === "Add Polish" && req.messages.at(-1)?.role !== "tool"
+    claimsFirst && lastUserText(req).startsWith("(A note from the app") && req.messages.at(-1)?.role !== "tool"
+      ? { toolCalls: [{ name: "add_language", arguments: { language: "pl" } }] }
+    : !claimsFirst && lastUserText(req) === "Add Polish" && req.messages.at(-1)?.role !== "tool"
       ? { toolCalls: [{ name: "add_language", arguments: { language: "pl" } }] }
       : { text: "Press Add in the window." });
   const e = (engine = await Engine.start({
@@ -83,4 +85,10 @@ test("a card waiting in the window comes to the palette with the next message, a
   await main.getByText("Polish added", { exact: true }).waitFor();
   await waitFor("the window to let the card go", async () => (await widget.locator(".rule-note").count()) === 0 || undefined);
   expect(languages().sort()).toEqual(["en", "pl"]);
+}, 60_000);
+
+test("a model that only says it opened the window is told that none is open, and then the window comes", async () => {
+  const { widget, askForPolish } = await start(true);
+  await askForPolish();
+  await widget.locator(".rule-note").getByText("Add Polish to your languages").waitFor();
 }, 60_000);

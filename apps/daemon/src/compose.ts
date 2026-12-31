@@ -184,6 +184,7 @@ export function startDaemon(
       enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
       Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
     returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
+    notDone: (said, called) => enginePlanes().map((p) => p.notDone?.(said, called)).find((note) => note !== undefined),
     onlyReads: (name) => enginePlanes().some((p) => p.onlyReads?.(name) === true),
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
@@ -378,6 +379,7 @@ export function startDaemon(
   engineTools.endConversation = new EndConversationTool(voiceHub);
   engineTools.addLanguage = new AddLanguageTool({
     get enabled() { return voiceHub.enabled; },
+    added: () => addedLanguages(settingsStore.get().voice),
     window: languageWindow,
   });
   const speakFirst = new Proactivity({

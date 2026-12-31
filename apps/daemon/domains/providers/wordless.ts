@@ -19,15 +19,23 @@ export function stepsToAskAgain(res: ModelAnswer, workDone: boolean): ModelMessa
   ];
 }
 
+export const stepsToCheckAction = (res: ModelAnswer, notDone: string): ModelMessage[] => [
+  { role: "assistant", content: res.text },
+  {
+    role: "user",
+    content: `(A note from the app, not from the user. The user has not seen or heard your last reply, and no call of a tool came with it. ${notDone} If they asked for something else, send your last reply again, word for word. Do not repeat a call that already ran. ${LANGUAGE})`,
+  },
+];
+
 export class FromFirstWord {
   private held = "";
   private begun = false;
 
-  constructor(private readonly say: (text: string) => void) {}
+  constructor(private readonly say: (text: string) => void, private readonly whole = false) {}
 
   add(delta: string): void {
     this.held += delta;
-    if (this.begun || !saysNothing(this.held)) this.flush();
+    if (this.begun || (!this.whole && !saysNothing(this.held))) this.flush();
   }
 
   goBackTo(text: string): void {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { answersNow } from "./answers-now.js";
 import { mergeEdits } from "./merge.js";
-import { allowTools, chooseMemoryModel, forgetTools, listModel, myModels, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
+import { allowTools, forgetTools, listModel, myModels, rememberWith, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
 import { sampleView } from "./fixtures.test-util.js";
 import { connectedBy, modelRows, serviceRows } from "./model-service.js";
 import { A, B, DEFAULT, LOCAL, OURS, ROUTER, fakeEngine, routerView } from "./my-models.test-util.js";
@@ -66,8 +66,18 @@ test("a model without a key or without its server is refused and nothing is save
   expect(modelRows(e.view).map((r) => r.problem)).toStrictEqual([undefined, "No key", "Not connected"]);
   expect(failed(await switchModel(e.api, A))).toContain("no key");
   expect(failed(await switchModel(e.api, gone))).toContain("not connected");
-  expect(failed(await chooseMemoryModel(e.api, A))).toContain("no key");
   expect(e.puts).toEqual([]);
+});
+
+test("memory gets no model without a key or without its server, and a missing local server comes with its model", () => {
+  const v = routerView({ models: { brain: null, fast: null, memory: LOCAL } }, "missing");
+  const s = structuredClone(v.settings);
+  for (const ref of [A, "openai-compat:x@gone"]) rememberWith(s, v, ref);
+  expect(s).toEqual(v.settings);
+  rememberWith(s, v, "openai-compat:g.gguf@engine");
+  expect([s.models.memory, s.endpoints["engine"]?.baseUrl]).toEqual(["openai-compat:g.gguf@engine", "http://127.0.0.1:47781/v1"]);
+  rememberWith(s, v, null);
+  expect(s.models.memory).toBeNull();
 });
 
 test("the model in use cannot be removed; another one leaves only the list", async () => {

@@ -34,8 +34,8 @@ test("Settings has the three task modes only while tasks are on, and a press on 
   });
   const page = await e.open("settings", "settings.html");
   await page.getByText("Engine connected").waitFor();
-  await page.getByRole("button", { name: "Tasks", exact: true }).click();
-  await page.getByText("Speak first", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Permissions", exact: true }).click();
+  await page.getByText("Prepare things in the background", { exact: true }).waitFor();
   expect(await page.getByRole("heading", { name: "How much Engine does alone" }).isVisible()).toBe(false);
 
   state.on = true;
@@ -51,6 +51,6 @@ test("Settings has the three task modes only while tasks are on, and a press on 
   expect(await page.getByRole("button", { name: /^Remove: / }).count()).toBe(1);
   await page.getByRole("radio", { name: "Auto" }).press("ArrowLeft");
   await waitFor("Manual saved", () => state.sent.length === 2 || undefined);
-  await page.getByRole("button", { name: "Voice", exact: true }).click();
+  await page.getByRole("button", { name: "Voice and language", exact: true }).click();
   expect(await page.getByRole("heading", { name: "How much Engine does alone" }).isVisible()).toBe(false);
 }, T);

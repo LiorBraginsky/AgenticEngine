@@ -1,12 +1,35 @@
 import { MEMORY_SWITCHES } from "../onboarding/memory-step.js";
-import { row, section, yesNo } from "./dom.js";
-import type { EngineSettings } from "./types.js";
+import { row, section, select, yesNo } from "./dom.js";
+import { nameOf } from "./index-of-settings.js";
+import { modelRows } from "./model-service.js";
+import { modelName, rememberWith } from "./my-models.js";
+import type { EngineSettings, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 
-export function memorySection(draft: EngineSettings, cb: Callbacks): HTMLElement | null {
-  const stored = draft.memory;
-  if (stored === undefined) return null;
-  return section("memory", "What Engine keeps", MEMORY_SWITCHES.map(({ key, label, hint }) => {
-    return row(`memory-${key}`, yesNo(`memory-${key}`, stored[key] === "on", (on) => cb.edit((d) => { if (d.memory !== undefined) d.memory[key] = on ? "on" : "off"; })), hint, label);
+function modelRow(view: SettingsView, cb: Callbacks): HTMLElement | null {
+  const models = modelRows(view);
+  if (models.length === 0) return null;
+  const now = view.settings.models.memory;
+  const extra = now === null || models.some((m) => m.ref === now) ? [] : [{ value: now, label: modelName(view, now) }];
+  const options = models.map((m) => ({
+    value: m.ref,
+    label: `${m.name} · ${m.service.name}`,
+    ...(m.problem === undefined ? {} : { note: m.problem, disabled: m.ref !== now }),
   }));
+  const pick = select({
+    label: nameOf("memory-model"),
+    name: "memory-model",
+    options: [{ value: "", label: "Same as talking" }, ...options, ...extra],
+    value: now ?? "",
+    onChange: (ref) => cb.edit((d) => rememberWith(d, view, ref === "" ? null : ref)),
+  });
+  return row("memory-model", pick, "Writes down what to remember, if you turned that on.");
+}
+
+export function memorySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement | null {
+  const stored = draft.memory;
+  const switches = stored === undefined ? [] : MEMORY_SWITCHES.map(({ key, label, hint }) =>
+    row(`memory-${key}`, yesNo(`memory-${key}`, stored[key] === "on", (on) => cb.edit((d) => { if (d.memory !== undefined) d.memory[key] = on ? "on" : "off"; })), hint, label));
+  const model = modelRow({ ...view, settings: draft }, cb);
+  return switches.length === 0 && model === null ? null : section("memory", "What Engine keeps", [...switches, model]);
 }

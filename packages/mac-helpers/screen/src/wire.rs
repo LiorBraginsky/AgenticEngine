@@ -22,7 +22,7 @@ pub struct Paint {
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Ask {
-    Look { id: u64, ahead: bool },
+    Look { id: u64, ahead: bool, engine: bool },
     Frame { id: u64, look: u64, blocks: Vec<Vec<usize>> },
     Clear { id: u64 },
     Glow { id: u64, glow: Level },
@@ -87,7 +87,8 @@ mod tests {
         assert_eq!(
             asks(),
             vec![
-                Ask::Look { id: 1, ahead: false },
+                Ask::Look { id: 1, ahead: false, engine: false },
+                Ask::Look { id: 6, ahead: false, engine: true },
                 Ask::Frame { id: 2, look: 1, blocks: vec![vec![3, 4], vec![7]] },
                 Ask::Clear { id: 3 },
                 Ask::Glow { id: 4, glow: Level::Bright },

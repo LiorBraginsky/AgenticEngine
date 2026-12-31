@@ -5,6 +5,11 @@ export const MAX_PENDING_TOTAL = 32;
 export const SPOKEN_WINDOW_MS = 2 * 60_000;
 export const CARD_NOTICE_MS = 500;
 
+export interface SendPlace {
+  id: string;
+  line: string;
+}
+
 export interface PendingApproval {
   id: string;
   threadId: string | undefined;
@@ -13,9 +18,16 @@ export interface PendingApproval {
   connectorInstance?: string | undefined;
   toolName: string;
   arguments: Record<string, unknown>;
+  kind?: ApprovalKind;
+  card?: { ask: string; note: string };
+  place?: SendPlace;
+  sends?: boolean;
   createdAt: number;
   cardShownAt?: number;
 }
+
+export type ApprovalKind = "work" | "turn_on" | "send" | "final";
+export const needsButton = (a: PendingApproval): boolean => a.kind === "turn_on" || a.kind === "final";
 
 export type NewApproval = Omit<PendingApproval, "id" | "createdAt" | "cardShownAt">;
 
@@ -66,6 +78,14 @@ export class PendingApprovals {
     this.items.delete(id);
   }
 
+  dropSends(): void {
+    for (const a of this.items.values()) if (a.kind === "final" || a.kind === "send") this.items.delete(a.id);
+  }
+
+  dropFinal(threadId: string): void {
+    for (const a of this.forThread(threadId)) if (a.kind === "final" || a.kind === "send") this.items.delete(a.id);
+  }
+
   markShown(id: string): void {
     const a = this.items.get(id);
     if (a && this.fresh(a)) a.cardShownAt = this.now();
@@ -76,7 +96,7 @@ export class PendingApprovals {
   }
 
   waitsForWords(threadId: string, spokenFrom: number): boolean {
-    const shown = this.forThread(threadId).flatMap((a) => a.cardShownAt ?? []);
+    const shown = this.forThread(threadId).filter((a) => !needsButton(a)).flatMap((a) => a.cardShownAt ?? []);
     return shown.length === 1 && spokenFrom >= shown[0]! + CARD_NOTICE_MS && this.now() - shown[0]! < SPOKEN_WINDOW_MS;
   }
 

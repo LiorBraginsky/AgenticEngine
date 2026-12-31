@@ -47,3 +47,21 @@ test("a long window is shortened inside its texts first, and says when something
   expect(tooMany.text.length).toBeLessThanOrEqual(MAX_LISTING_CHARS);
   expect(describeWindow(seen(rows(2, 3), true)).whole).toBe(false);
 });
+
+test("the field under a long chat is told also when the messages do not fit", () => {
+  const chat: Raw[] = [
+    { parent: null, role: "AXWindow" },
+    ...Array.from({ length: 900 }, (_, i) => ({ parent: 0, role: "AXStaticText", value: `message ${i} ${"x".repeat(30)}` })),
+    { parent: 0, role: "AXTextArea", label: "Write a message" },
+    { parent: 0, role: "AXButton", label: "Send" },
+  ];
+  const { text, whole } = describeWindow(seen(chat));
+  expect(text).toContain('s901 text area "Write a message"');
+  expect(text).toContain('s902 button "Send"');
+  expect(text).toContain("message 0 ");
+  expect(text).not.toContain("message 899 ");
+  expect(text.length).toBeLessThanOrEqual(MAX_LISTING_CHARS);
+  expect(whole).toBe(false);
+  const buttons = chat.map((node) => (node.role === "AXStaticText" ? { ...node, role: "AXButton" } : node));
+  expect(describeWindow(seen(buttons)).text).toContain('s902 button "Send"');
+});

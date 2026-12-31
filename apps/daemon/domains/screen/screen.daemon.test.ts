@@ -21,6 +21,10 @@ const rounds: ModelEvent[][] = [
   LOOK,
   [{ type: "text", delta: "Press {s3} Send." }, DONE("end")],
   [{ type: "text", delta: "I do not see it." }, DONE("end")],
+  [{ type: "tool_call", call: { id: "o1", name: "turn_on_connector", input: { connector: "see_screen" } } }, DONE("tool_use")],
+  [{ type: "text", delta: "Press Turn on." }, DONE("end")],
+  LOOK,
+  [{ type: "text", delta: "{s1} Your balance is 1,204." }, DONE("end")],
 ];
 const brainModel: ModelClient = {
   ref: { provider: "fake", model: "m" },
@@ -124,10 +128,12 @@ test("'what is on my screen?' by voice and then typed: the window is read, each 
   session.ws.close();
 });
 
+const http = (path: string, method: string, body?: unknown): Promise<Response> =>
+  fetch(`http://127.0.0.1:${server.port!}${path}`, { method, headers: { Origin: ORIGIN, Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const names = (r: ModelRequest): string[] => (r.tools ?? []).map((t) => t.name);
+
 test("'See the screen' turned off in Settings takes the tool away and stops the helper at once, without a restart", async () => {
-  const call = (method: string, body?: unknown) =>
-    fetch(`http://127.0.0.1:${server.port!}/settings`, { method, headers: { Origin: ORIGIN, Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const names = (r: ModelRequest) => (r.tools ?? []).map((t) => t.name);
+  const call = (method: string, body?: unknown) => http("/settings", method, body);
   expect(requests.some((r) => names(r).includes("screen_look"))).toBe(true);
   const asksBefore = heardBy(readFileSync(heard, "utf8")).asks.filter((a) => a.do === "look").length;
   const { settings } = (await (await call("GET")).json()) as { settings: object };
@@ -139,5 +145,21 @@ test("'See the screen' turned off in Settings takes the tool away and stops the 
   expect(names(asked)).not.toContain("screen_look");
   expect(JSON.stringify(asked.messages.at(-1))).not.toContain("$ 1,204");
   expect(heardBy(readFileSync(heard, "utf8")).asks.filter((a) => a.do === "look")).toHaveLength(asksBefore);
+  session.ws.close();
+});
+
+test("asked about the screen while it is off, Engine shows a card; its button turns seeing on and the question is answered", async () => {
+  const session = await open("/");
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "what is on my screen?", client_session_id: "again" }));
+  const id = await until(() => /"approval_id":"([^"]+)"/.exec(session.frames.join())?.[1], "the card");
+  expect(session.frames.join()).toContain("Turn on See the screen?");
+  await until(() => (session.frames.some((f) => f.includes("Press Turn on.")) ? true : undefined), "the words beside the card");
+  expect((await http("/connectors/apps/call", "POST", { connector_id: "engine", tool_name: "approve", arguments: { approval_id: id } })).status).toBe(200);
+  expect(((await (await http("/settings", "GET")).json()) as { settings: { seeScreen?: boolean } }).settings.seeScreen).toBe(true);
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "external", client_session_id: "again" }));
+  await until(() => (session.frames.some((f) => f.includes("Your balance is 1,204.")) ? true : undefined), "the answer after the button");
+  const after = requests.filter((r) => JSON.stringify(r.messages).includes("See the screen is on"));
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.flatMap(names)).not.toContain("turn_on_connector");
   session.ws.close();
 });

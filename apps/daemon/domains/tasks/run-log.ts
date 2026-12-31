@@ -23,7 +23,7 @@ export interface NewTask {
   folder?: string;
   modelRef?: string;
   urls: string[];
-  outsideText: boolean;
+  asksFirst: boolean;
 }
 
 export type StepGate = Pick<Gate, "start" | "startAgain">;
@@ -43,12 +43,12 @@ export class RunLog {
     return (this.db.query("SELECT id FROM tasks WHERE status = 'working' ORDER BY created_at, id").all() as { id: string }[]).map((r) => r.id);
   }
 
-  create({ threadId, title, brief, folder, modelRef, urls, outsideText }: NewTask, now: number): Task {
+  create({ threadId, title, brief, folder, modelRef, urls, asksFirst }: NewTask, now: number): Task {
     const text = folder === undefined ? brief : `${brief}\n\nFolder: ${folder}`;
     return this.db
       .transaction(() => {
-        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }) }, { text, urls }, now, outsideText ? "queued" : "done");
-        if (outsideText) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
+        const { id } = this.store.create({ threadId, title, ...(modelRef === undefined ? {} : { modelRef }) }, { text, urls }, now, asksFirst ? "queued" : "done");
+        if (asksFirst) this.gate.start(id, 1, afterOutsideText("task", brief, folder ?? null), now);
         return this.store.task(id)!;
       })
       .immediate();

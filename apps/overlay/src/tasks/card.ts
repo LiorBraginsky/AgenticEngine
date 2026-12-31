@@ -1,4 +1,4 @@
-import type { TaskAnswer, TaskCard, TaskMode, TaskModel, TaskRow } from "@agentic/contracts";
+import type { TaskAnswer, TaskCard, TaskMode, TaskRow } from "@agentic/contracts";
 import { button, el, freeText } from "../ui/ds.js";
 import { answerButtons, cardWords, lineText } from "./words.js";
 
@@ -23,7 +23,6 @@ export interface TaskCardOptions {
   onAnswer(answer: TaskAnswer): void;
 }
 
-const modelText = ({ name, service, local }: TaskModel): string => `${name}${local ? " on this Mac" : service === null ? "" : ` from ${service}`}`;
 const TRUNCATED = "Only the beginning is shown.";
 
 function exactText({ text, truncated }: { text: string; truncated: boolean }): Node[] {
@@ -31,7 +30,7 @@ function exactText({ text, truncated }: { text: string; truncated: boolean }): N
 }
 
 export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }: TaskCardOptions): TaskCardView {
-  const words = cardWords(card.ask, card.answers, mode);
+  const words = cardWords(card.ask, card.answers, mode, task.model);
   let shownAt = now();
   let sent = false;
 
@@ -72,7 +71,6 @@ export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }
   const root = el("section", "tk-ask", [
     ...(open ? [el("div", "tk-state", ["Needs your answer", open]), freeText(el("p", "tk-name tk-task-name", [lineText(task.title)]))] : []),
     title,
-    card.ask.kind === "start" && task.model ? el("p", "tk-line", [`With ${lineText(modelText(task.model))}`]) : null,
     ...words.lines.map((line) => el("p", "tk-line", [line])),
     ...(words.code ? exactText(words.code) : []),
     words.folded ? el("details", "tk-folded", [fold, ...exactText(words.folded)]) : null,

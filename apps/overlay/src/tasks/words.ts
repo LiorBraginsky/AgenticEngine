@@ -1,4 +1,4 @@
-import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskRow, TaskStepLine } from "@agentic/contracts";
+import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskModel, TaskRow, TaskStepLine } from "@agentic/contracts";
 
 const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const HIDDEN_IN_TEXT = /(?![\n\t\u200D\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
@@ -135,19 +135,25 @@ export interface CardWords {
   notes: string[];
 }
 
+const modelText = ({ name, service, local }: TaskModel): string => nameText(`${name}${local ? " on this Mac" : service === null ? "" : ` from ${service}`}`);
+
 const OTHERS_SEE = "Others may see files saved here.";
 
-export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
+export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode, model?: TaskModel): CardWords {
   const always = answers.includes("always");
   const unasked = mode === "manual" ? "" : ", without asking";
   switch (ask.kind) {
     case "start":
       return {
         title: ask.starts === "task" ? "Do this in the background?" : "Add this to the task?",
-        lines: ask.folder === null ? [] : [`In ${nameText(ask.folder)}`],
+        lines: [...(model === undefined ? [] : [`With ${modelText(model)}`]), ...(ask.folder === null ? [] : [`In ${nameText(ask.folder)}`])],
         code: { text: blockText(ask.text), truncated: false },
         forTask: ask.starts === "message",
-        notes: ["This came up after Engine read a web page or mail, so please check it."],
+        notes: [
+          ask.starts === "task" && model?.local === false
+            ? "Please check it. Engine asks when it has read a web page or mail, or when you did not name an AI outside this Mac."
+            : "This came up after Engine read a web page or mail, so please check it.",
+        ],
       };
     case "file": {
       const folder = parentOf(ask.path);

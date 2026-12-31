@@ -181,7 +181,9 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
   });
   const models = (): TaskModel[] => {
     const main = deps.model(null);
-    const refs = new Set([...deps.myModels().map((m) => m.ref), ...(main === undefined ? [] : [refKey(main.ref)])]);
+    const stored = deps.myModels().map((m) => m.ref);
+    const now = main === undefined ? [] : [refKey(main.ref)];
+    const refs = new Set(now.some((ref) => stored.includes(ref)) ? stored : [...now, ...stored]);
     return [...refs].map((ref) => shownModel(deps, ref));
   };
   const control = { store, runner, row, knowsModel: deps.knowsModel };
@@ -195,6 +197,10 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       now,
       modelOf: (task) => taskModel(view, task),
       named: { models, client: (ref) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport },
+      mainRef: () => {
+        const main = deps.model(null);
+        return main === undefined ? undefined : refKey(main.ref);
+      },
       modelProblem: () => {
         const model = deps.model(null);
         return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";

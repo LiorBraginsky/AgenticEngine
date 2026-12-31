@@ -5,7 +5,7 @@ import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../provid
 import { addressesIn } from "./addresses.js";
 import { visibleText } from "./card.js";
 import { comparable, type TaskLookUp } from "./look-up.js";
-import { aiText, namedModel, type NamedModelDeps } from "./named-model.js";
+import { aiText, namedModel, saysModel, type NamedModelDeps } from "./named-model.js";
 import type { TaskRunner } from "./runner.js";
 import type { Task, TaskStore } from "./store.js";
 
@@ -150,6 +150,7 @@ export interface ConversationToolsDeps {
   modelProblem: () => TaskFailure | undefined;
   modelOf: (task: Task) => TaskModel | undefined;
   named: NamedModelDeps;
+  mainRef: () => string | undefined;
 }
 
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
@@ -209,7 +210,7 @@ export class ConversationTools implements EngineToolPort {
 
   private async start(input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     const asked = StartInput.safeParse(input);
-    if (!asked.success) return fail(`Give a title of at most ${TITLE_CHARS_MAX} characters and a brief of at most ${TASK_MESSAGE_MAX_CHARS}.`);
+    if (!asked.success) return fail(`Give a title of at most ${TITLE_CHARS_MAX} characters, a brief of at most ${TASK_MESSAGE_MAX_CHARS} and a model name of at most ${MODEL_CHARS_MAX}.`);
     const named = asked.data.model ? await namedModel(this.deps.named, asked.data.model) : undefined;
     if (named?.ok === false) {
       const fits = named.fits.map((m) => ({ id: m.ref, model: aiText(m) }));
@@ -218,14 +219,17 @@ export class ConversationTools implements EngineToolPort {
     const problem = named === undefined ? this.deps.modelProblem() : undefined;
     if (problem !== undefined) return fail(`Background tasks cannot run now: ${FAILURE_WORDS[problem]}. Tell the user.`);
     const { title, brief, folder } = asked.data;
+    const leavesMac = turn.model.ref.local === true && named?.model.local === false && !saysModel(turn.said ?? "", named.model);
+    const asksFirst = afterOutsideText(turn) || leavesMac;
+    const modelRef = named?.model.ref ?? (asksFirst ? this.deps.mainRef() : undefined);
     const task = this.deps.runner.create({
       threadId: turn.threadId ?? "",
       title,
       brief,
       ...(folder ? { folder } : {}),
-      ...(named === undefined ? {} : { modelRef: named.model.ref }),
+      ...(modelRef === undefined ? {} : { modelRef }),
       urls: addressesIn(turn.said ?? ""),
-      outsideText: afterOutsideText(turn),
+      asksFirst,
     });
     const ai = this.deps.modelOf(task);
     return reply({ ok: task.status !== "stopped", task: shortId(task), state: this.stateOf(task), ...(ai === undefined ? {} : { ai: aiText(ai) }), ...(task.status === "waiting" ? { note: "Not started: the user must answer its card first." } : {}) }, task.status === "stopped" ? undefined : task.status === "waiting" ? "Asked to start a task" : "Started a task");

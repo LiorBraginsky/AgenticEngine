@@ -50,7 +50,7 @@ async function open(api: SettingsApiDeps): Promise<void> {
   host = document.createElement("div");
   document.body.appendChild(host);
   handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, thinking: { api: () => Promise.resolve(api) } }, { onDone: () => {} });
-  for (let i = 0; i < 3; i++) host.querySelector<HTMLElement>(".ob-next")!.click();
+  for (let i = 0; i < 2; i++) host.querySelector<HTMLElement>(".ob-next")!.click();
   await flush();
 }
 
@@ -79,16 +79,31 @@ async function typeKey(value: string): Promise<void> {
   await click(".ob-next");
 }
 
-test("with the Engine's address there are eight steps and the fourth asks who thinks", async () => {
+test("with the Engine's address there are eight steps and the third asks who thinks", async () => {
   await open(fakeEngine().api);
   expect(host.querySelectorAll(".ob-dot").length).toBe(8);
-  expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("3");
+  expect(host.querySelector(".onboarding-card")!.getAttribute("data-step")).toBe("2");
   expect(host.querySelector(".ob-title")!.textContent).toBe("Who should do my thinking?");
   expect(tiles().map((t) => t.dataset["choice"])).toEqual(["anthropic", "chatgpt", "local", "custom"]);
   expect(tiles().map((t) => t.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
   expect(host.querySelector(".ob-flow")).toBeNull();
   await click(".ob-next");
   expect(host.querySelector(".ob-title")!.textContent).toBe("How should I look?");
+});
+
+test("with no model yet the step says that Engine can't answer until one is added; with one in use it does not", async () => {
+  const start = sampleView();
+  start.status.keys[0]!.state = "missing";
+  await open(fakeEngine(start).api);
+  expect(host.querySelector(".ob-text")!.textContent).toContain("Until you do, I can't answer.");
+  await connect("anthropic");
+  await typeKey("k-1");
+  await click(".ml-row");
+  await click(".ob-next");
+  await click(".ob-back");
+  await click('[data-action="change-service"]');
+  expect(title()).toBe("Who should do my thinking?");
+  expect(host.querySelector(".ob-text")!.textContent).toBe("Pick one. You can switch any time in Settings.");
 });
 
 test("ChatGPT is one tile; inside it the subscription waits while it is coming soon, and a click on API key goes on", async () => {
@@ -210,7 +225,7 @@ test("an Engine that answers after the user moved on does not redraw another ste
     { presence: DEFAULT_PRESENCE, thinking: { api: () => new Promise<SettingsApiDeps>((r) => { release = r; }) } },
     { onDone: () => {} },
   );
-  for (let i = 0; i < 4; i++) host.querySelector<HTMLElement>(".ob-next")!.click();
+  for (let i = 0; i < 3; i++) host.querySelector<HTMLElement>(".ob-next")!.click();
   const look = host.querySelector(".ob-body")!;
   release(e.api);
   await flush();

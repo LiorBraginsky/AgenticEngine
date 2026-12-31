@@ -13,7 +13,7 @@ import { connText, pageHost, render } from "./settings/render.js";
 import { createRevealer } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
-import { status } from "./ui/ds.js";
+import { button, status } from "./ui/index.js";
 
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
@@ -35,15 +35,21 @@ async function main(): Promise<void> {
   const hooks = new Map<PageId, PageHooks>();
   const reveal = createRevealer(mainEl, title);
   const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
-  const back = byId<HTMLButtonElement>("settings-back");
-  const showTitle = mountTitle(title, back, (id, from) => { tabs.select(id); reveal(from === "voice-models" ? from : "advanced"); });
+  const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
+  byId("settings-head").before(back);
+  const showTitle = mountTitle(title, back, (id, from) => {
+    tabs.select(id);
+    const asked = id === "models" ? mainEl.querySelector<HTMLElement>('[data-one-key][data-open="true"]') : null;
+    if (asked !== null) reveal("services", asked);
+    else reveal(id === "models" ? "services" : from === "voice-models" ? from : "advanced");
+  });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
     onPress: () => finder.close(),
-    onChange: (id) => {
+    onChange: (id, from) => {
       finder.close();
-      showTitle(id);
+      showTitle(id, from);
       for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.();
     },

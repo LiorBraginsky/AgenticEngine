@@ -260,6 +260,9 @@ test("Advanced opens inside General and leads back; an old saved tab and a link 
   await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="advanced"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
   await waitFor("the Models page", async () => (await at())[0] === "Models" || undefined);
+  await show(s, "look");
+  await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "my-models" } })`);
+  await waitFor("the Models page again", async () => (await at())[0] === "Models" || undefined);
   for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Tasks"]] as const) {
     await s.evaluate(`localStorage.setItem("settings.tab", ${JSON.stringify(old)})`);
     await s.reload();

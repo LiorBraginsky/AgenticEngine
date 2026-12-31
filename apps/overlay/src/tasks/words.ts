@@ -56,6 +56,7 @@ function wants(ask: TaskAsk): string {
     case "change": return `Wants to ${CHANGES[ask.action].toLowerCase()} a file`;
     case "command": return "Wants to run a command";
     case "plan": return `Wants to use your ${nameText(ask.plan)} plan`;
+    case "move": return `Wants to go on with ${nameText(ask.to)}`;
   }
 }
 
@@ -114,6 +115,7 @@ export function lineOf(task: TaskRow): string {
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
       if (task.pausedBy === "away") return withCost(`Paused: can’t reach ${whom(task)}`, false);
+      if (task.pausedBy === "limit") return withCost("Paused: this month’s limit is reached", false);
       if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
       return withCost(task.retryAt === null ? (task.doing === null ? "Working" : toolText(task.doing, "now")) : "Paused: trying again soon", false);
   }
@@ -185,7 +187,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         lines: [],
         code: { text: blockText(ask.input.text), truncated: ask.input.truncated },
         forTask: true,
-        notes: always ? ["“Always allow” lets tasks use this tool without asking."] : [],
+        notes: always ? ["“Always allow” lets Engine use this tool without asking, in tasks and in conversations."] : [],
       };
     case "change":
       return {
@@ -208,8 +210,17 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
       };
     case "plan":
       return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };
+    case "move":
+      return {
+        title: `Go on with ${nameText(ask.to)}?`,
+        lines: [],
+        forTask: true,
+        notes: ["This task used a model on this Mac. Now what it has read, files included, would leave the Mac.", "To keep it here, choose the local model again in Settings."],
+      };
   }
 }
+
+export const canWait = (ask: TaskAsk): boolean => ask.kind === "plan" || ask.kind === "move";
 
 const ORDER: readonly TaskAnswer[] = ["deny", "always", "task", "once"];
 const LABELS: Readonly<Record<TaskAnswer, string>> = { deny: "Deny", always: "Always allow", task: "Allow for this task", once: "Allow once" };
@@ -220,7 +231,7 @@ export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { a
       const verb = ask.starts === "task" ? "start" : "add";
       return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
     }
-    if (ask.kind === "plan") return answer === "deny" ? "Not now" : "Allow";
+    if (canWait(ask)) return answer === "deny" ? "Not now" : "Allow";
     if (ask.kind === "internet" && answer !== "deny") return "Allow";
     return LABELS[answer];
   };
@@ -243,6 +254,7 @@ export function helpText(task: TaskRow): string | undefined {
   if (task.status !== "working") return undefined;
   if (task.pausedBy === "offline") return "No internet. It goes on by itself when you are back online.";
   if (task.pausedBy === "away") return `Can’t reach ${whom(task)}. Engine tries again by itself.`;
+  if (task.pausedBy === "limit") return "This month’s limit is reached. Raise it or let it go on in Settings, Limits.";
   if (task.pausedBy === "busy") return "The AI is busy. The task goes on by itself.";
   return task.retryAt === null ? undefined : "The AI did not answer. Engine tries again by itself.";
 }

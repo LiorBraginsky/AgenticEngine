@@ -3,7 +3,7 @@
 # dependencies = [
 #   "numpy>=2", "mlx-whisper>=0.4", "parakeet-mlx>=0.8",
 #   "onnxruntime>=1.20", "kaldi-native-fbank>=1.20",
-#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5",
+#   "pokka-tts>=1.0.5", "holos-tts-mlx>=0.1", "mlx-audio>=0.6.6", "misaki[en]", "transformers>=5", "unicode-rbnf>=2.5", "babel>=2.17",
 #   "mlx<0.33", # 0.33 has no build for macOS 14
 #   "torch<2.16", # 2.16 breaks Kokoro (torch.jit.script is gone) and Holos (stanza ships old-format model files)
 #   "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
@@ -66,7 +66,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 if TYPE_CHECKING:
     import numpy as np
@@ -104,8 +104,9 @@ QWEN_LANGS = {
     "de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian",
     "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "zh": "Chinese",
 }
-UNADDED_LANG_MIN_PROB = 0.5
-UNADDED_LANG_LEAD = 3.0
+HEARD_P = 0.02
+FOREIGN_P = 0.9
+FOREIGN_GAIN = 0.05
 PRINT_WINDOW = IN_RATE * 3 // 2
 PRINT_STEP = PRINT_WINDOW // 2
 PRINT_MIN = IN_RATE
@@ -240,15 +241,33 @@ def parse_load(msg: dict[str, Any]) -> LoadConfig:
 
 
 def pick_language(probs: dict[str, float], prior: str, added: tuple[str, ...]) -> str:
-    """The language of one utterance. The prior (the conversation's language) nudges a close call x6,
-    because Ukrainian with Russian words was often heard as Russian, and short Russian phrases as
-    English (the owner's runs, 2026-12-09). A language the user did not add is still heard, but only
-    when the model is sure, or far surer than of any added one: with this many languages a short
-    phrase has many near misses."""
-    likely = {*added, prior} & set(LANGS) or {"en"}
-    p = {c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0) for c in LANGS}
-    enough = min(UNADDED_LANG_MIN_PROB, UNADDED_LANG_LEAD * max(p[c] for c in likely))
-    return max((c for c in LANGS if c in likely or p[c] > 0 and probs.get(c, 0.0) >= enough), key=lambda c: p[c])
+    """The language of one utterance, always one the user added: an accent or a mixed phrase can sound
+    like a neighbouring language to the model even when it is sure. The prior (the conversation's
+    language) nudges a close call x6, and stands when the phrase sounds like none of the added ones:
+    the largest of tiny leftovers can be a language nobody spoke, and Whisper told English translates."""
+    if prior in added and max(probs.get(c, 0.0) for c in added) < HEARD_P:
+        return prior
+    return max([c for c in LANGS if c in added] or ["en"], key=lambda c: probs.get(c, 0.0) * (6.0 if c == prior else 1.0))
+
+
+def foreign_language(probs: dict[str, float], added: tuple[str, ...], offered: tuple[str, ...], logprob: float, hear_in: Callable[[str], float]) -> str:
+    """The language a phrase is really in when the user has not added it, else "". `logprob` is the average
+    one of the words it was heard as; `hear_in` hears it again in the language given and returns the same.
+
+    An accent or a mixed phrase can sound like a neighbouring language with p of 0.99, so the words must
+    also come out better in it. The two limits were set on Whisper turbo on a CPU, on 144 phrases of
+    synthetic speech and FLEURS: they find 29 of 32 Russian ones and none of 112 in Ukrainian or mixed.
+
+    A language in `offered` is one the user was already asked about. It is not asked about again, so its
+    name is enough and the phrase is not heard a second time."""
+    top = max(probs, key=lambda c: probs[c], default="")
+    if top not in LANGS or top in added or probs[top] < FOREIGN_P:
+        return ""
+    if top in offered:
+        return top
+    if logprob >= -FOREIGN_GAIN:
+        return ""
+    return top if hear_in(top) - logprob > FOREIGN_GAIN else ""
 
 
 def decode_pcm(value: Any, rate: int = IN_RATE) -> bytes:
@@ -308,6 +327,12 @@ def print_windows(samples: int) -> list[slice]:
     return [slice(at, at + PRINT_WINDOW) for at in (*range(0, last, PRINT_STEP), last)]
 
 
+class Heard(NamedTuple):
+    text: str
+    lang: str
+    foreign: str = ""
+
+
 class FakeModels:
     """Deterministic stand-ins with the real models' shapes, for the daemon's tests and CI."""
 
@@ -344,12 +369,12 @@ class FakeModels:
     def turn(self, raw: bytes) -> float:
         return 0.95
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         if model is not None:
             if model not in self.loaded:
                 raise BadRequest(f"{model} is not loaded")
-            return f"{model} heard {len(raw) // 2} samples", prior
-        return f"fake transcript {len(raw) // 2} samples", lang or "en"
+            return Heard(f"{model} heard {len(raw) // 2} samples", prior)
+        return Heard(f"fake transcript {len(raw) // 2} samples", lang or "en")
 
     def voices(self, raw: bytes) -> list[list[float]]:
         """Two people: one speaks in samples that add up to zero or more, the other below zero."""
@@ -577,22 +602,23 @@ class Parakeet:
         self.model = ParakeetForTDT.from_pretrained(source, dtype=torch.float16).to("mps").eval()
         self.transcribe(np.zeros(IN_RATE, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         if audio.size < 1600:
-            return "", ""
+            return Heard("", "")
         inputs = self.proc(audio, sampling_rate=IN_RATE, return_tensors="pt").to("mps", self.torch.float16)
         with self.torch.no_grad():
             out = self.model.generate(**inputs)
         seq = getattr(out, "sequences", out)
         text = self.proc.batch_decode(seq, skip_special_tokens=True)[0].strip()
-        return text, ""
+        return Heard(text, "")
 
 
 class WhisperMLX:
     """Whisper on MLX. One encoder pass: pick the utterance's language (pick_language), then decode.
 
-    Nothing is locked: each utterance is heard in whatever language it is in. Only a live caption
-    names its language, so that the words on screen do not switch it inside one phrase."""
+    Each utterance is heard in one of the added languages, whichever it sounds most like. Only a live
+    caption names its language, so that the words on screen do not switch it inside one phrase. With
+    `offered` a phrase in a language that is not added is noticed too; one of these is only named, without hearing it again."""
 
     added: tuple[str, ...] = ()
 
@@ -605,19 +631,31 @@ class WhisperMLX:
         self.model = ModelHolder.get_model(repo, mx.float16)
         self.transcribe(np.zeros(IN_RATE // 2, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def transcribe(self, audio: np.ndarray, prior: str = "", lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         from mlx_whisper.audio import N_FRAMES, log_mel_spectrogram, pad_or_trim
         from mlx_whisper.decoding import DecodingOptions, decode, detect_language
 
         if audio.size < 1600:
-            return "", ""
+            return Heard("", "")
         mel = pad_or_trim(log_mel_spectrogram(audio, n_mels=self.model.dims.n_mels), N_FRAMES, axis=-2)
         with self.giving_way(awaited):
             feats = self.model.encoder(mel.astype(self.mx.float16)[None])
         _, probs = detect_language(self.model, feats)
         lang = lang or pick_language(probs[0], prior, self.added)
-        out = decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
-        return out.text.strip(), lang
+
+        def hear(lang: str) -> Any:
+            return decode(self.model, feats, DecodingOptions(language=lang, temperature=0.0, without_timestamps=True))[0]
+
+        def hear_again(lang: str) -> float:
+            t0 = time.monotonic()
+            again = hear(lang).avg_logprob
+            log.info("heard a phrase in a second language in %d ms", (time.monotonic() - t0) * 1000)
+            return again
+
+        out = hear(lang)
+        text = out.text.strip()
+        foreign = foreign_language(probs[0], self.added, offered, out.avg_logprob, hear_again) if text and offered is not None else ""
+        return Heard(text, lang, foreign)
 
     @contextmanager
     def giving_way(self, awaited: Awaited | None) -> Iterator[None]:
@@ -843,14 +881,78 @@ class Zonos3:
             yield r.audio
 
 
-def spoken_seconds(tokens: int, text: str) -> float:
-    """The longest a text may plausibly take to say, by its tokens or its letters, whichever is less.
+def spoken_seconds(text: str) -> float:
+    """The longest a text may plausibly take to say, by its letters: one rule for every language.
     A digit, a sign or a letter of an acronym is a word of its own aloud, and a wide letter (Chinese,
     Korean) a syllable."""
     signs = sum(unicodedata.category(c)[0] in "NS" for c in text)
     signs += sum(len(run) for run in re.findall(r"[^\W\d_]{2,}", text) if run.isupper())
-    letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.12 for c in text)
-    return 0.6 + min(0.13 * tokens, letters) + 0.4 * signs
+    letters = sum(0.35 if unicodedata.east_asian_width(c) == "W" else 0.1 for c in text)
+    return 0.6 + letters + 0.4 * signs
+
+
+GROUPED = re.compile(r"(?<![\w.,:/])(\+ ?)?(?:\d+|\(\d+\))(?:[ \u00a0\u202f-](?:\d+|\(\d+\)))*(?!\d|[.,:/]\d)")
+THOUSANDS = re.compile(
+    r"(?<!\d)(?<!\d[.,])(?:(?=\d{1,3}(?:[^\d \u00a0\u202f]|[ \u00a0\u202f]000))|(?<![^\W\d_])(?<![^\W\d_]-)(?<!\d:)(?<!(?<!\d)\d/)(?<!(?<!\d)\d\d/))"
+    r"[1-9](?:\d?(?:,\d\d)+,\d{3}|\d{0,2}([ \u00a0\u202f.,'\u2019])\d{3}(?:\1\d{3})*)"
+    r"(?:(?!\1)[.,](\d+))?(?!\d|[.,]\d|\1\d)"
+)
+NUMBER = re.compile(r"(?:(?<![\w)\]%\u00b0])[-\u2212]|(?<![^\s(])\u2013)?(?:(?<!\d)(?<!\d[.,])\d+[.,]\d+(?!\d|[.,:]\d)|\d+)")
+
+
+def read_by_digits(number: str) -> bool:
+    """A phone or card number, as opposed to an amount, a range of amounts or a date."""
+    groups = re.findall(r"\d+", number)
+    total = sum(map(len, groups))
+    amount = r"[1-9]\d{0,2}(?:\s\d{3})+"
+    if groups[-1].endswith("000") and re.fullmatch(rf"(?:{amount}|[1-9]\d*)", number.lstrip("+") if total < 11 else number):
+        return False
+    if number.startswith("+") or len(groups) == 1:
+        return total >= 7 and (number[0] in "+0" or total >= 10)
+    if len(groups) == 3 and max(map(len, groups)) == 4 and total <= 8:
+        return False
+    if re.search(r"\s", number) and all(re.fullmatch(rf"(?:\d{{4}}\s)?{amount}|\d+", part) for part in number.split("-")):
+        return bool(re.fullmatch(r"\d{3}(?:\s\d{3}){2,}", number))
+    return total >= 7 and (groups[0][0] == "0" or len(groups) > 2 and (total >= 9 or "-" in number))
+
+
+def numbers_aloud(text: str, say: Callable[[str], str], point: str) -> str:
+    """The text with its digits as words. `say` turns one number ("-5", "3.14") into words of the
+    language and `point` is its decimal sign, which tells 1,250 from 1.250; the rest is decided here by
+    the shape of the number, the same way for every language."""
+
+    def digits(run: str) -> str:
+        return " ".join(map(say, run))
+
+    def grouped(m: re.Match[str]) -> str:
+        if not read_by_digits(m[0]):
+            return m[0]
+        return (m[1] or "") + ", ".join(map(digits, re.findall(r"\d+", m[0])))
+
+    def number(m: re.Match[str]) -> str:
+        whole, dot, rest = re.sub("[\u2212\u2013]", "-", m[0]).replace(",", ".").partition(".")
+        if re.fullmatch(r"0\d+", whole + dot) or len(whole) > 15:
+            words = digits(re.sub(r"\D", "", whole + rest))
+        else:
+            words = say(whole + dot + rest[:9])
+        before, after = text[: m.start()][-1:], text[m.end() :][:1]
+        return " " * before.isalpha() + words + " " * after.isalpha()
+
+    def amount(m: re.Match[str]) -> str:
+        if m[1] == point and m[0].count(point) == 1 and not m[2]:
+            return m[0]
+        whole = re.sub(r"\D", "", m[0].removesuffix(m[2] or ""))
+        return f"{whole}{point}{m[2]}" if m[2] else whole
+
+    text = re.sub(r"\d", lambda m: str(int(m[0])), text)
+    text = re.sub(r"(?<=\d)[\u066b\u066c](?=\d)", lambda m: point if m[0] == "\u066b" else " ", text)
+    text = GROUPED.sub(grouped, text)
+    text = THOUSANDS.sub(amount, text)
+    foreign = "," if point == "." else r"\."
+    text = re.sub(rf"\d+(?:[.,]\d+){{2,}}|(?<![\d.,])[1-9]\d*{foreign}\d*0(?!\d|[.,]\d)", lambda m: re.sub(r"[.,]", ", ", m[0]), text)
+    text = re.sub(r"(?<=\d):(?=\d)", " ", text)
+    text = re.sub(r"(?<=\d)[/\u2013-](?=\d)", ", ", text)
+    return NUMBER.sub(number, text)
 
 
 class Pokka(ReadyVoices):
@@ -881,23 +983,45 @@ class Pokka(ReadyVoices):
     def knows(self, voice: str) -> bool:
         return voice in self.voices
 
+    def aloud(self, text: str, lang: str) -> str:
+        """Pokka turns digits into words by itself only for some of its languages, and mumbles the
+        digits of the others. Those that it leaves are spelled here."""
+        if not re.search(r"\d", text):
+            return text
+        from babel.numbers import get_decimal_symbol
+        from pokka.frontend import normalize_text
+        from unicode_rbnf import RbnfEngine
+
+        read = normalize_text(text, lang)
+        if not re.search(r"\d", read):
+            return text
+        try:
+            engine = RbnfEngine.for_language(lang)
+        except ValueError:
+            return text
+        hidden = str.maketrans("", "", "\u200b\u00ad")
+        return numbers_aloud(read, lambda n: engine.format_number(n).text.translate(hidden), get_decimal_symbol(lang))
+
     def stream(self, text: str, lang: str) -> Iterator[Any]:
         if not any(c.isalnum() for c in text):
             return
+        text = self.aloud(text, lang)
         tokens = len(self.model.frontend.encode(lang, text))
-        limit_s = spoken_seconds(tokens, text)
+        limit_s = spoken_seconds(text)
         if tokens > self.SHORT_TOKENS:
-            steps = min(300, math.ceil(1.2 * limit_s * self.STEPS_PER_S) + 25)
+            steps = min(300, math.ceil(1.45 * limit_s * self.STEPS_PER_S) + 25)
             yield from self.model.stream(text, lang=lang, voice=self.voice, max_steps=steps)
             return
         steps = math.ceil(limit_s * self.STEPS_PER_S) + 40
+        tries: list[str] = []
         for seed in self.SEEDS:
             audio, _ = self.model.generate(text, lang=lang, voice=self.voice, seed=seed, max_steps=steps)
             if 0 < len(audio) <= limit_s * self.rate:
                 yield audio
                 return
+            tries.append(f"{len(audio) / self.rate:.2f}")
             yield ()
-        raise Garbled
+        raise Garbled(f"{lang}, {tokens} tokens, limit {limit_s:.2f} s, tries {' '.join(tries)} s")
 
 
 TTS_MODELS: dict[str, Callable[[], Any]] = {
@@ -1063,7 +1187,7 @@ class RealModels:
                 self.more_ears[ear_id] = await self._load_one(ear_id, partial(Locked.build, STT_MODELS[ear_id], self.ears_pool), out)
             except Exception as e:
                 log.error("stt %s failed to load: %s", ear_id, type(e).__name__, exc_info=DEBUG)
-                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages")
+                out.event("warning", message=f"{ear_id} failed to load ({type(e).__name__}); {cfg.stt} hears its languages", model=ear_id)
                 degraded = True
         for lang, model_id in cfg.tts.items():
             if self.tts_ids.get(lang) == model_id:
@@ -1140,14 +1264,14 @@ class RealModels:
         model: SmartTurn = self._need(self.turn_model, "smart-turn-v3")
         return model.predict(to_float(raw))
 
-    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None) -> tuple[str, str]:
+    def stt(self, raw: bytes, prior: str, model: str | None = None, lang: str = "", awaited: Awaited | None = None, offered: tuple[str, ...] | None = None) -> Heard:
         own = model is not None and model != self.stt_id
         engine: Locked = self._need(self.more_ears.get(model or "") if own else self.stt_model, model or "stt")
         engine.model.added = self.added
-        text, lang = engine.call(self._hear, engine.model, to_float(raw), prior, lang, awaited)
-        if not text:
-            return "", prior if prior in LANGS else "en"
-        return text, lang if lang in LANGS else ""
+        heard = engine.call(self._hear, engine.model, to_float(raw), prior, lang if lang in self.added else "", awaited, None if lang else offered)
+        if not heard.text:
+            return Heard("", prior if prior in LANGS else "en")
+        return heard if heard.lang in LANGS else heard._replace(lang="")
 
     def voices(self, raw: bytes) -> list[list[float]]:
         prints = self.prints
@@ -1161,9 +1285,9 @@ class RealModels:
         return self.prints_pool.submit(run).result()
 
     @staticmethod
-    def _hear(model: Any, audio: np.ndarray, prior: str, lang: str, awaited: Awaited | None) -> tuple[str, str]:
+    def _hear(model: Any, audio: np.ndarray, prior: str, lang: str, awaited: Awaited | None, offered: tuple[str, ...] | None) -> Heard:
         give_way(awaited)
-        return model.transcribe(audio, prior, **({"lang": lang} if lang else {}), **({"awaited": awaited} if awaited else {}))
+        return Heard(*model.transcribe(audio, prior, **({"lang": lang} if lang else {}), **({"awaited": awaited} if awaited else {}), **({} if offered is None else {"offered": offered})))
 
     def tts(self, text: str, lang: str, out: Out, voice_of: str | None = None) -> Generator[bytes, None, None]:
         langs = CATALOG.get(self.tts_ids.get(voice_of or "", ""), ModelSpec("tts", None)).langs
@@ -1173,8 +1297,8 @@ class RealModels:
             raise BadRequest(f"no voice loaded for {lang}")
         try:
             yield from self._stream(engine, text, lang)
-        except Garbled:
-            log.warning("a short text did not come out right; the system voice says it")
+        except Garbled as e:
+            log.warning("a short text did not come out right (%s); the system voice says it", e)
             say = self._say_engine()
             if say is None:
                 raise
@@ -1333,7 +1457,10 @@ class Worker:
             caption = msg.get("caption", False)
             if not isinstance(caption, bool):
                 raise BadRequest("caption must be true or false")
-            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang, caption))
+            offered = msg.get("offered", [])
+            if not isinstance(offered, list) or any(o not in LANGS for o in offered):
+                raise BadRequest(f"offered must be a list of languages (each one of {list(LANGS)})")
+            self.spawn(rid, op, self.run_stt(rid, raw, prior, model, lang, caption, tuple(offered)))
         elif op == "voices":
             self.spawn(rid, op, self.run_voices(rid, decode_pcm(msg.get("pcm"))))
         elif op == "tts":
@@ -1367,18 +1494,18 @@ class Worker:
             degraded = await self.models.load(cfg, self.out)
         self.out.send({"id": rid, "ok": True, **({"degraded": True} if degraded else {})})
 
-    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str, caption: bool = False) -> None:
+    async def run_stt(self, rid: str | int, raw: bytes, prior: str, model: str | None, asked: str, caption: bool = False, offered: tuple[str, ...] = ()) -> None:
         t0 = time.monotonic()
         if caption:
-            text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, lambda: self.phrases > 0)
+            heard = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, lambda: self.phrases > 0)
         else:
             self.phrases += 1
             try:
-                text, lang = await asyncio.to_thread(self.models.stt, raw, prior, model, asked)
+                heard = await asyncio.to_thread(self.models.stt, raw, prior, model, asked, None, offered)
             finally:
                 self.phrases -= 1
         log.info("stt %.1f s audio in %d ms", len(raw) / 2 / IN_RATE, (time.monotonic() - t0) * 1000)
-        self.out.send({"id": rid, "text": text, "lang": lang})
+        self.out.send({"id": rid, "text": heard.text, "lang": heard.lang, **({"foreign": heard.foreign} if heard.foreign else {})})
 
     async def run_voices(self, rid: str | int, raw: bytes) -> None:
         t0 = time.monotonic()

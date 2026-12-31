@@ -17,10 +17,11 @@ import {
 import { MANIFEST_FILE } from "@agentic/contracts";
 import { r13DomainToApp, r14VendorNames, r15SchemaMirror, r16Manifest } from "./boundary-rules.js";
 import { CommentPolicySchema, isCommentScanned, silencedCommentRule, staleAllowed, strayComments } from "./comment-rules.js";
+import { DESIGN_DOOR } from "./design-kinds.js";
+import { collectDesign, designParts, isDesignScanned, r18Design } from "./design-rules.js";
 import { layout } from "./layout.js";
 import {
   BaselineSchema,
-  COVERAGE_SLACK,
   baselineKeys,
   compare,
   problems,
@@ -33,6 +34,7 @@ import {
   r6Caps,
   r6Documents,
   r7Coverage,
+  r7Warnings,
   r8ComputedImport,
   r9TestImport,
   r10Layout,
@@ -126,7 +128,7 @@ function assertClean(result: RuleResult): void {
   if (found.length > 0) throw new Error(`${found.length} architecture problem(s):\n${found.join("\n")}`);
 }
 
-const listRules: [Exclude<RuleId, "R7" | "R16" | "R17">, () => Violation[], () => Violation[]][] = [
+const listRules: [Exclude<RuleId, "R7" | "R16" | "R17" | "R18">, () => Violation[], () => Violation[]][] = [
   ["R1", () => r1Door(graph, layout), () => []],
   ["R2", () => r2Cycle(graph, layout), () => []],
   ["R3", () => r3AppBoundary(graph, layout), () => []],
@@ -177,12 +179,22 @@ describe("architecture", () => {
     if (stray.length + silenced.length + stale.length > 0) throw new Error([...stray, ...silenced, ...stale].join("\n"));
   });
 
-  test(`R7 coverage counts stay between the baseline and ${COVERAGE_SLACK} above it`, () => {
+  test("R18 the overlay takes its look from the design system, except the shrink-only baseline", () => {
+    const scanned = graph.tracked.filter(isDesignScanned);
+    const imports = [...graph.files.values()].filter((f) => !f.isTest).flatMap((f) => f.imports.flatMap(({ target }) => (target === null ? [] : [{ from: f.path, to: target }])));
+    const findings = collectDesign(scanned.map((path) => [path, readFileSync(posix.join(root, path), "utf8")] as const), imports);
+    const found = r18Design(findings, baseline.R18, designParts(readFileSync(posix.join(root, DESIGN_DOOR), "utf8")));
+    console.log(`R18 design system: ${scanned.length} files, ${findings.length} finding(s) left, ${found.length} problem(s)`);
+    if (found.length > 0) throw new Error(found.map((v) => v.message).join("\n"));
+  });
+
+  test("R7 coverage counts stay at or above the baseline", () => {
     const c = graph.coverage;
     const b = baseline.R7;
     console.log(
       `R7 coverage counter: root tsconfig ${c.rootTsconfig} (baseline ${b.rootTsconfig}), overlay tsconfig ${c.overlayTsconfig} (baseline ${b.overlayTsconfig}), tests ${c.tests} (baseline ${b.tests})`,
     );
+    for (const warning of r7Warnings(c, b)) console.warn(warning);
     const found = r7Coverage(c, b).map((v) => v.message);
     if (found.length > 0) throw new Error(found.join("\n"));
   });
@@ -204,6 +216,7 @@ describe("architecture", () => {
       ["R13", baseline.R13],
       ["R14", baseline.R14],
       ["R15", baseline.R15],
+      ["R18", Object.keys(baseline.R18)],
     ];
     for (const [name, list] of lists) {
       const fixed = [...new Set(list)].sort();

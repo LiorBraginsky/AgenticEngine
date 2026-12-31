@@ -145,10 +145,11 @@ async function doOneRun(
   scanner: MemoryScanner,
   dismissedThreadIds: string[],
   enabled: () => boolean,
+  waits: () => boolean,
 ): Promise<void> {
   let firstErr: unknown;
   for (const id of dismissedThreadIds) {
-    if (!enabled()) break;
+    if (!enabled() || waits()) break;
     try {
       await distillOneThread(store, provider, scanner, id, enabled);
     } catch (e) {
@@ -168,6 +169,7 @@ export function registerDistiller(
   provider: MemoryProvider,
   scanner: MemoryScanner,
   enabled: () => boolean = () => true,
+  waits: () => boolean = () => false,
 ): DistillerHook {
   let lastRun: Promise<void> = Promise.resolve();
 
@@ -175,7 +177,7 @@ export function registerDistiller(
     const thisRun = lastRun
       .catch(() => {
       })
-      .then(() => doOneRun(store, provider, scanner, dismissedThreadIds, enabled));
+      .then(() => doOneRun(store, provider, scanner, dismissedThreadIds, enabled, waits));
     lastRun = thisRun;
     return thisRun;
   });

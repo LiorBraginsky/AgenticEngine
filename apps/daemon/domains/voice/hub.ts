@@ -1,6 +1,7 @@
 import { background } from "@agentic/kernel";
 import { z } from "zod";
 import type { VoiceFallbackView } from "@agentic/contracts";
+import type { ModelClient } from "../models/index.js";
 import { SpokenLang, type ServerMessage } from "@agentic/voice-wire";
 import type { ReplyTap } from "./reply-tap.js";
 import type { TraceSink } from "@agentic/kernel";
@@ -8,9 +9,12 @@ import type { SpeechCues } from "./speech-cues.js";
 import type { AnnounceOptions, AnnounceResult } from "./speech-job.js";
 import { identifyLang, loadLangStats } from "./text.js";
 import type { CardWords } from "./short-words.js";
-import type { BridgeLink, VoiceSettings } from "./session-deps.js";
+import { loadConfigOf, type BridgeLink, type VoiceSettings } from "./session-deps.js";
 import { voicesAhead } from "./leading-voice.js";
+import { SILENT, speechModels } from "./speech-models.js";
+import type { SpeechState } from "@agentic/contracts";
 import type { TurnLanguage } from "./conversation-language.js";
+import type { LanguageWindow } from "./add-language.js";
 import { DEFAULT_VOICE_SETTINGS, VoiceSession } from "./voice-session.js";
 import { CloudVoiceWorker, type CloudVoice } from "./cloud-worker.js";
 import { DEFAULT_WORKER_COMMAND, ProcessVoiceWorker, VoiceWorkerError, type AbsentModels, type LoadConfig, type VoiceWorker } from "./worker-host.js";
@@ -34,8 +38,10 @@ export interface VoiceHubOptions {
   createWorker?: (command: readonly string[]) => VoiceWorker;
   absent?: AbsentModels;
   cloud?: CloudVoice;
+  brain?: () => ModelClient | undefined;
   lastWords?: () => string | undefined;
   lastReplies?: () => readonly string[];
+  languageWindow?: LanguageWindow;
 }
 
 export interface VoiceSocket {
@@ -223,6 +229,20 @@ export class VoiceHub {
     return undefined;
   }
 
+  speechModels(): SpeechState {
+    if (this.stopped || !this.enabled) return "off";
+    const running = this.worker?.running?.();
+    if (running === "failed") return "failed";
+    return speechModels({
+      chosen: this.voiceSettings(),
+      running,
+      hearing: this.opts.cloud?.hearing(),
+      speaking: this.opts.cloud?.speaking(),
+      absent: this.opts.absent ?? (() => []),
+      fallbackFor: (lang, model) => this.fallbackFor(lang, model),
+    });
+  }
+
   spoken(clientSessionId: string): boolean {
     return this.spokenLinks.has(clientSessionId);
   }
@@ -291,6 +311,7 @@ export class VoiceHub {
       ...(this.opts.card ? { card: this.opts.card } : {}),
       ...(this.opts.trace ? { trace: this.opts.trace } : {}),
       ...(this.opts.cues ? { cues: this.opts.cues } : {}),
+      ...(this.opts.brain ? { brain: this.opts.brain } : {}),
       fallbackFor: (lang, model) => this.speaksFor(lang, model, ws),
       onLinked: (id, turnId) => this.noteSpoken(id, session.gate.startedAt(turnId) ?? 0),
       onLeft: (startedAt) => {
@@ -299,6 +320,7 @@ export class VoiceHub {
       ...(this.opts.lastReplies ? { lastReplies: this.opts.lastReplies } : {}),
       expectedLang: () => this.expectedLang(),
       onHeardLang: (lang) => (this.heardLang = lang),
+      ...(this.opts.languageWindow ? { languageWindow: this.opts.languageWindow } : {}),
     });
     this.sessions.set(ws.data, session);
     this.sockets.set(ws.data, ws);
@@ -346,7 +368,7 @@ export class VoiceHub {
 
   fallbackFor(lang: string, model: string): string | undefined {
     const f = this.fallbacks.get(fallbackKey(lang, model));
-    return f ? (this.standIn(f) ?? "nothing (silent)") : undefined;
+    return f ? (this.standIn(f) ?? SILENT) : undefined;
   }
 
   private standIn({ lang, fallback }: VoiceFallbackView): string | null {
@@ -432,7 +454,7 @@ export class VoiceHub {
     const s = this.voiceSettings();
     const ahead = voicesAhead(this.expectedLang(), { tts: s.tts, added: s.added ?? [], recent: [] }, this.worker);
     const speakFirst = SpokenLang.options.filter((l) => ahead.includes(l) || (tried !== undefined && s.tts[l] === tried));
-    return { speakFirst, stt: s.stt, tts: s.tts, ...(s.added ? { added: s.added } : {}), ...(s.listen ? { listen: s.listen } : {}), ...(s.cloudHears ? { cloudHears: true } : {}), ...(s.speakers ? { speakers: s.speakers } : {}) };
+    return { speakFirst, ...(this.vadOwner?.keepingSpeakers(this.plan) ?? this.plan) };
   }
 
   async prewarm(): Promise<void> {
@@ -449,6 +471,26 @@ export class VoiceHub {
     } finally {
       if (worker && !this.stopped && this.worker === worker && this.sessions.size === 0) this.armIdle();
     }
+  }
+
+  get plan(): LoadConfig {
+    return loadConfigOf(this.voiceSettings());
+  }
+
+  async languagesChanged(): Promise<void> {
+    for (const s of this.sessions.values()) s.languagesChanged();
+    if (!this.enabled || !this.worker || this.worker.exited) return;
+    try {
+      await this.worker.ensureLoaded(this.loadConfig());
+    } catch (err) {
+      console.error("[voice] the changed languages did not load:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async fetchingTold(model: string, filesReady: Promise<void>): Promise<void> {
+    this.toldFallbacks.add(model);
+    await filesReady;
+    if (this.opts.absent?.([model]).length) this.toldFallbacks.delete(model);
   }
 
   warmAfter(filesReady: Promise<void>): void {

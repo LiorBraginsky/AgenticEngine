@@ -121,7 +121,7 @@ test("the places are reached with the keyboard: Space moves the pill there, save
   expect([await spot.getAttribute("aria-pressed"), await spot.evaluate((n) => n === n.ownerDocument.activeElement)]).toEqual(["true", true]);
 }, T);
 
-test("the orb of the preview draws only while the page is on screen, and stands still under reduced motion", async () => {
+test("the orb of the preview draws only while the page is on screen, and stays the same orb under reduced motion", async () => {
   const s = await openLook(LOOK);
   const moving = async (): Promise<void> => {
     const from = await frames(s);
@@ -143,7 +143,8 @@ test("the orb of the preview draws only while the page is on screen, and stands 
   await s.locator("#settings-main").evaluate((n) => { n.scrollTop = 0; });
   await moving();
   await s.emulateMedia({ reducedMotion: "reduce" });
-  await waitFor("the orb to stop under reduced motion", async () => (await still()) === 0 || undefined);
-  expect(await still()).toBe(0);
-  expect([await s.locator("#voice-pill .presence-orb").isVisible(), await css(s.locator("#voice-pill .presence-orb"), "animation-name")]).toEqual([true, "none"]);
+  await moving();
+  expect([await s.locator("#voice-pill .presence-orb.has-gl canvas").isVisible(), await s.locator("#voice-pill .presence-orb-still").isVisible()]).toEqual([true, false]);
+  await s.locator('.ds-side-item[data-id="general"]').click();
+  await waitFor("no orb drawing off screen under reduced motion", async () => (await still()) === 0 || undefined);
 }, T);

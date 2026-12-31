@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import type { RuleAnswerRequest, RuleNotice } from "@agentic/contracts";
+import type { RuleAnswerRequest, RuleNote, RuleNotice, SettingChange } from "@agentic/contracts";
 import type { RulesResult } from "./api.js";
+import { NOTIFICATION_MS } from "../ui/index.js";
 import { createRuleNotes, DONE_NOTE_MS, SAVED_NOTE_MS } from "./notes.js";
 
 const ok: RulesResult = { kind: "ok", view: { rules: [], unused: 0, notices: [] } };
-const notice = (kind: RuleNotice["kind"] = "saved"): RuleNotice => ({ id: crypto.randomUUID(), kind, text: "Always include <b>prices</b>." });
+const notice = (kind: RuleNote["kind"] = "saved"): RuleNotice => ({ id: crypto.randomUUID(), kind, text: "Always include <b>prices</b>." });
 
 function setup(reply: () => Promise<RulesResult> = () => Promise.resolve(ok)) {
   const sent: RuleAnswerRequest[] = [];
@@ -131,4 +132,78 @@ test("a card built elsewhere sits among the notes until it leaves; nothing is ad
   leave();
   expect(t.notes.element.hidden).toBe(true);
   expect(t.emptied()).toBe(before + 1);
+});
+
+const change = (): SettingChange => ({ id: crypto.randomUUID(), kind: "change", text: "Add <b>Polish</b> to your languages", detail: "Its voice will download, 497 MB.", accept: "Add", refuse: "Don't add", done: "Polish added" });
+
+test("a change of settings waits for its button; then one short line stays for a moment and leaves", async () => {
+  const t = setup();
+  const n = change();
+  t.notes.add([n]);
+  expect(t.text()).toBe("Change this setting?Add <b>Polish</b> to your languagesIts voice will download, 497 MB.Don't addAdd");
+  expect(t.waits()).toHaveLength(0);
+  t.press("Add");
+  await t.settle();
+  expect(t.sent).toStrictEqual([{ id: n.id, answer: "save" }]);
+  expect(t.text()).toBe("Polish added");
+  expect(t.notes.element.querySelector("button")).toBeNull();
+  expect(t.waits()).toStrictEqual([NOTIFICATION_MS]);
+  t.elapse();
+  expect(t.notes.empty).toBe(true);
+  expect(t.emptied()).toBe(1);
+});
+
+test("a change that is already on the screen is not drawn twice", () => {
+  const t = setup();
+  const n = change();
+  t.notes.add([n]);
+  t.notes.add([n]);
+  expect(t.notes.element.childElementCount).toBe(1);
+});
+
+test.each(["Don't add", "Close"])("%s refuses the change and the card leaves at once", async (label) => {
+  const t = setup();
+  const n = change();
+  t.notes.add([n]);
+  t.press(label);
+  await t.settle();
+  expect(t.sent).toStrictEqual([{ id: n.id, answer: "remove" }]);
+  expect(t.notes.empty).toBe(true);
+});
+
+test("a change that could not be saved keeps its buttons; one that no longer waits says so", async () => {
+  let reply: RulesResult = { kind: "refused", reason: "failed" };
+  const t = setup(() => Promise.resolve(reply));
+  t.notes.add([change()]);
+  t.press("Add");
+  await t.settle();
+  expect(t.text()).toContain("That didn't work. Try again.");
+  reply = { kind: "refused", reason: "gone" };
+  t.press("Add");
+  await t.settle();
+  expect(t.text()).toContain("This no longer waits for an answer.");
+});
+
+test("a change answered elsewhere leaves; a rule note, an answer on its way and a done line stay", async () => {
+  let arrive = (): void => {};
+  const t = setup(() => new Promise((r) => { arrive = () => r(ok); }));
+  t.notes.add([change(), notice("ask")]);
+  t.notes.add([]);
+  expect(t.text()).toContain("Save this rule?");
+  expect(t.text()).not.toContain("Change this setting?");
+  t.notes.add([change()]);
+  t.press("Add");
+  t.notes.add([]);
+  arrive();
+  await t.settle();
+  t.notes.add([]);
+  expect(t.text()).toContain("Polish added");
+});
+
+test("a new change takes the place of an old one without the window counting as empty in between", () => {
+  const t = setup();
+  t.notes.add([change()]);
+  t.notes.add([change()]);
+  expect(t.notes.element.childElementCount).toBe(1);
+  expect(t.emptied()).toBe(0);
 });

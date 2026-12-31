@@ -1,6 +1,8 @@
-import { applyTheme, button, dsRoot, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { applyTheme, button, dsRoot, el, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
 import { dimLine } from "./dim-line/dim-line.js";
+import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
+import { notification } from "./notification/notification.js";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: "gear" },
@@ -95,12 +97,12 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   glass.lastElementChild?.append(status("Listening", "ok"), status("Slow network", "warn"), status("Mic blocked", "bad"), status("Muted", "off"));
   const passedOver = dimLine("Answer", () => undefined);
   passedOver.set("I told you not to go there alone. They had been waiting for us since morning.");
-  glass.append(passedOver.el);
+  glass.append(notification("Polish added", { onLeave: () => undefined }), passedOver.el, el("p", "ds-group-foot", ["Notes stay on this Mac. ", button("About this setting", { kind: "link", inText: true })]));
 
   const compact = dsRoot("window");
   Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
   compact.dataset["window"] = "windows";
-  compact.append(dropdowns());
+  compact.append(dropdowns(), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
   stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);

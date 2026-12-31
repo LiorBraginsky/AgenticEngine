@@ -1,0 +1,12 @@
+:root button.ds-chip {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; white-space: nowrap;
+  height: var(--ds-chip-h); margin: 0; padding: 0 var(--ds-chip-pad); border: 0; border-radius: var(--ds-radius-pill);
+  background: var(--ds-ctl); color: var(--ds-text); box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line);
+  font: 400 var(--ds-text-small)/1 var(--ds-font); cursor: default;
+}
+:root button.ds-chip[aria-pressed="true"] { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
+:root button.ds-chip[hidden] { display: none; }
+:root button.ds-chip:disabled { opacity: 0.45; }
+:root button.ds-chip:not(:disabled):hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
+:root button.ds-chip:not(:disabled):active { filter: brightness(0.94); }
+:root button.ds-chip:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }

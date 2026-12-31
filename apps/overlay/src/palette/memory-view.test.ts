@@ -101,8 +101,8 @@ test("the Memory row shows Memory's home inside the palette: sections, a title r
   expect(q(".pl-mem-head").hidden).toBe(false);
   expect(q(".pl-mem-title").textContent).toBe("Memory");
   expect(q(".pl-mem-crumb").hidden).toBe(true);
-  expect([...p.root.querySelectorAll<HTMLElement>(".mem-section")].map((s) => s.dataset.section)).toEqual(["history", "facts"]);
-  expect(document.activeElement).toBe(q(".mem-section[data-section='history']"));
+  expect([...p.root.querySelectorAll<HTMLElement>(".mem-section")].map((s) => s.dataset.section)).toEqual(["now", "history", "facts"]);
+  expect(document.activeElement).toBe(q(".mem-section[data-section='now']"));
   const back = q<HTMLButtonElement>(".pl-mem-back");
   expect(back.tagName).toBe("BUTTON");
   expect(back.hidden).toBe(false);

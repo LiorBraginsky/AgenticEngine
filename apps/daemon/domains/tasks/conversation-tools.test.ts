@@ -794,6 +794,7 @@ test("the fixed line of a task whose last step the person did not allow does not
   tasks.start();
   await toldOf(1);
   expect(said).toStrictEqual(["“Compare apps” was not allowed to finish. Bear is cheaper."]);
+  expect((await use("task_read", { task: "Compare apps" })).state).toBe("ended, but the user did not allow its last step");
 });
 
 test.each([

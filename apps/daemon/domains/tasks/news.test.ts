@@ -261,5 +261,5 @@ test("the model is told when the person did not allow the last step of a task", 
   db.query("UPDATE tasks SET status = 'done', result = 'I could not save them.', ended_at = ? WHERE id = ?").run(++clock, id);
   n.poke();
   await until("the message", () => said.length === 1);
-  expect(sent().tasks[0]!.state).toBe("the user did not allow its last step");
+  expect(sent().tasks[0]!.state).toBe("ended, but the user did not allow its last step");
 });

@@ -12,6 +12,7 @@ import { createVoiceStartCheck, VOICE_DISABLED } from "./auto-enable.js";
 import { EV_PANEL_SHOWN } from "./quick-voice.js";
 import { noteEvent, notingCapture } from "../lifecycle/note-event.js";
 import { background } from "../lifecycle/background.js";
+import { MODEL_MISSING } from "./voice-missing.js";
 
 export const VOICE_OFF_NAME = "Voice is off: turn it on in Settings";
 
@@ -46,6 +47,7 @@ export interface MountVoiceOptions {
   onLevel?(level: number): void;
   onFallback?(model: string): void;
   voiceOn?(): Promise<boolean | undefined>;
+  downloadWords?(): Promise<string | undefined>;
 }
 
 export interface MountedVoice {
@@ -93,13 +95,21 @@ export function mountVoice(opts: MountVoiceOptions): MountedVoice {
     last = { state, detail };
     opts.onStateChange?.(state, detail, isActive());
   };
+  const explainMissing = async (): Promise<void> => {
+    const shown = last;
+    const words = await opts.downloadWords?.();
+    if (words !== undefined && last === shown) render("error", words);
+  };
   const controller = new VoiceController({
     socketFactory: browserVoiceSocketFactory,
     token: opts.token,
     createCapture: () => notingCapture(new MicCapture(), (name) => noteEvent(invoke, name)),
     createPlayer: () => new SpeechPlayer(),
     askBrain: opts.askBrain,
-    onState: render,
+    onState: (state, detail) => {
+      render(state, detail);
+      if (state === "error" && detail === MODEL_MISSING) background(explainMissing(), "voice/mount");
+    },
     onCaption: (ev) => opts.onCaption?.(ev),
     onLevel: (level) => opts.onLevel?.(level),
     onFallback: (model) => opts.onFallback?.(model),

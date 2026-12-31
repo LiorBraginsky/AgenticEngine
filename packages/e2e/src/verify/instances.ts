@@ -153,7 +153,8 @@ export async function withOverlay(run: Run, ctx: FlowCtx, setup: OverlaySetup, d
     pid = await recordDaemon(run, ctx, engine.port, "daemon (dev, for the overlay)");
     if (setup.onboarded !== false) {
       await engine.context.addInitScript(() => {
-        (globalThis as unknown as { localStorage: Storage }).localStorage.setItem("engine.ui.onboarded", "1");
+        const page = globalThis as unknown as { localStorage: Storage; top: unknown };
+        if (page.top === globalThis) page.localStorage.setItem("engine.ui.onboarded", "1");
       });
     }
     await drive({ engine, model, frames });

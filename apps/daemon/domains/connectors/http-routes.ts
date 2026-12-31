@@ -2,7 +2,7 @@ import { z } from "zod";
 import { z as zod4 } from "zod4";
 import { readJsonBody, startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
 import { boundAppToolResult } from "./connector-plane.js";
-import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL } from "./approval-card.js";
+import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL, STOP_WORK_TOOL, WORK_STATE_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";
 import { ENGINE_CONNECTOR_ID } from "./naming.js";
@@ -239,6 +239,11 @@ function withLeadingNote(result: unknown, note: string): unknown {
 
 async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHttpDeps): Promise<Response> {
   const gate = deps.manager.approvals;
+  if (body.tool_name === STOP_WORK_TOOL) {
+    gate.work.end();
+    return Response.json({ result: { content: [{ type: "text", text: "Stopped." }] } });
+  }
+  if (body.tool_name === WORK_STATE_TOOL) return Response.json({ result: { content: [{ type: "text", text: gate.work.active ? "on" : "off" }] } });
   const always = body.tool_name === APPROVE_ALWAYS_TOOL;
   if (body.tool_name !== APPROVE_TOOL && body.tool_name !== DENY_TOOL && !always) return err(404, "not_found");
   const args = ApprovalArgs.safeParse(body.arguments);
@@ -251,6 +256,7 @@ async function engineCall(body: z.infer<typeof AppsCallBody>, deps: ConnectorsHt
   }
   console.log(`[connectors] approval granted on the card: ${approval.connectorId}/${approval.toolName}`);
   const r = await gate.run(approval, APP_CALL_DEADLINE_MS);
+  gate.allowedOnCard(approval, r);
   if (r.ok && always && !isToolError(r.result)) {
     const saved = deps.manager.allowAlways(approval);
     return Response.json({ result: withLeadingNote(boundAppToolResult(r.result), saved ? ALWAYS_SAVED_NOTE : ALWAYS_NOT_SAVED_NOTE) });

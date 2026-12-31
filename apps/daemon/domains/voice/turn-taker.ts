@@ -27,6 +27,7 @@ export { isMixedScript } from "./phrase-end.js";
 
 type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined; voice: PhraseVoice };
 
+const PREROLL_SAMPLES = Math.round(TURN.PREROLL_S * MIC_SAMPLE_RATE);
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
 
 export class TurnTaker {
@@ -67,7 +68,7 @@ export class TurnTaker {
   private readonly recent = new RecentVoice(TURN.CAPTION_CUT_S * MIC_SAMPLE_RATE);
 
   private current: TurnRecord | undefined;
-  private readonly turns = new TurnRecords();
+  readonly turns = new TurnRecords();
   private readonly whose: WhoseTurn;
   private readonly voice: WhoInterrupts;
   private clear: (() => void)[] = [];
@@ -147,7 +148,7 @@ export class TurnTaker {
         if (this.base + (this.frames + 1) * VAD_FRAME > this.audio.end) break;
         this.onFrame(p);
       }
-      this.audio.trimBefore((this.inSpeech ? Math.min(this.partFrom, this.live.from, this.lastVoiceEnd - WINDOW_SAMPLES) : this.lastFrameEnd - this.prerollSamples()));
+      this.audio.trimBefore(this.inSpeech ? Math.min(this.partFrom, this.live.from, this.lastVoiceEnd - WINDOW_SAMPLES) : this.lastFrameEnd - PREROLL_SAMPLES);
       this.tick();
     });
   }
@@ -156,18 +157,27 @@ export class TurnTaker {
     if (this.disposed) return;
     this.gen++;
     this.audio.clear();
-    this.base = this.audio.end;
+    this.lastFrameEnd = this.base = this.audio.end;
     this.frames = 0;
-    this.lastFrameEnd = this.base;
     this.clearSpeech();
     this.window.keep();
     this.underWay.track(this.worker.vadReset().catch((err: unknown) => this.fail(err, "vad_failed")));
     this.emitState();
   }
 
+  goOn(turnId: string): boolean {
+    if (this.disposed || this.inSpeech || (this.isPending() && this.current?.replying !== true)) return false;
+    this.current = this.turns.add(withoutSpeech(turnId, this.now()));
+    this.emitState();
+    return true;
+  }
+
+  stillWorking(turnId: string): void {
+    if (this.turns.stillWorking(turnId, this.now())) this.emitState();
+  }
+
   openTurn(id: string, startedAt = this.now(), current = !this.inSpeech && !this.isBusy()): void {
-    const rec = { ...withoutSpeech(id, this.now()), startedAt, forced: false };
-    this.turns.set(id, rec);
+    const rec = this.turns.add({ ...withoutSpeech(id, this.now()), startedAt, forced: false });
     if (current) this.current = rec;
   }
 
@@ -198,18 +208,14 @@ export class TurnTaker {
   }
 
   beginReply(turnId: string): boolean {
-    const rec = this.turns.get(turnId);
-    if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;
-    rec.replying = true;
+    if (!this.turns.beginReply(turnId)) return false;
     this.emitState();
     return true;
   }
 
   endReply(turnId: string): void {
-    const rec = this.turns.get(turnId);
+    const rec = this.turns.endReply(turnId);
     if (!rec) return;
-    rec.replying = false;
-    rec.done = true;
     if (this.current === rec) this.current = undefined;
     this.emitState();
   }
@@ -276,9 +282,9 @@ export class TurnTaker {
         this.speechStart = start;
         this.speechStartWall = this.now();
         this.beganBusy = this.isBusy() && (this.isSpeaking() || !this.current?.accepts);
-        this.partFrom = start - this.prerollSamples();
+        this.partFrom = start - PREROLL_SAMPLES;
         this.prints.begin(start);
-        this.live.begin(start, start - this.prerollSamples());
+        this.live.begin(start, start - PREROLL_SAMPLES);
         this.paused = false;
         this.barged = false;
         this.endSilence = TURN.DOUBT_SILENCE_S;
@@ -327,8 +333,7 @@ export class TurnTaker {
     const audio = this.withCarry(this.audio.slice(this.partFrom, end));
     const stt = this.worker.sendsAudioAway === true ? undefined : this.hear(audio);
     stt?.catch(() => undefined);
-    const spec: Speculation = { audio, stt, voice: this.prints.upTo(this.lastVoiceEnd) };
-    this.spec = spec;
+    const spec: Speculation = (this.spec = { audio, stt, voice: this.prints.upTo(this.lastVoiceEnd) });
     const gen = this.gen;
     if (stt) this.live.wholePhrase(end, stt, this.mayGoOnFrom?.parts ?? this.parts);
     this.underWay.track(
@@ -470,8 +475,7 @@ export class TurnTaker {
     if (from.turn.retracted) {
       const own = { ...from.turn, id: this.newId(), emitted: false, retracted: false, done: false };
       this.window.ended(own.id, own.endedAt, own.forced);
-      this.current = this.turns.add(own);
-      this.deliver(own);
+      this.deliver((this.current = this.turns.add(own)));
     }
     if (from.alone) rec.stt = this.hear(from.alone);
     rec.parts = rec.parts.slice(from.parts);
@@ -543,10 +547,6 @@ export class TurnTaker {
     const before = this.carry ?? this.mayGoOnFrom;
     if (!before) return audio;
     return joinedAfterGap(before.audio, audio, Math.round(TURN.MERGE_GAP_S * MIC_SAMPLE_RATE), TURN.MAX_REQUEST_S * MIC_SAMPLE_RATE);
-  }
-
-  private prerollSamples(): number {
-    return Math.round(TURN.PREROLL_S * MIC_SAMPLE_RATE);
   }
 
   private isSpeaking(): boolean {

@@ -4,8 +4,10 @@ import type { ModelToolDef } from "../models/index.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type ConnectorTool } from "./manager.js";
 import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
+import type { AnsweredApproval } from "./answers.js";
 import type { PendingApproval, PendingApprovals } from "./approvals.js";
 import { approvalCardApp } from "./approval-card.js";
+import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
 export const CONNECTOR_RESULT_MAX_BYTES = 16 * 1024;
@@ -25,9 +27,13 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments">;
+
 export interface ApprovalGatePort {
   pending: PendingApprovals;
-  run(approval: PendingApproval, deadlineMs: number): Promise<ApprovedCallOutcome>;
+  work: Work;
+  run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome>;
+  takeAnswered(threadId: string | undefined): AnsweredApproval | undefined;
 }
 
 export interface ConnectorToolPort {
@@ -236,7 +242,10 @@ export interface ConnectorTurnOpts {
   threadId?: string;
   now?: () => number;
   reservedToolNames?: Iterable<string>;
+  goesOn?: boolean;
 }
+
+const OVERTAKEN = "The user has just said something new, so nothing more is done here. Call no more tools; say in one short sentence what was done so far.";
 
 export function budgetRefusal(connectorName: string): string {
   return `the ${connectorName} connector timed out (this turn's time for connectors is used up); tell the user it timed out and answer with what you have`;
@@ -245,10 +254,13 @@ export function budgetRefusal(connectorName: string): string {
 export class ConnectorTurnBudget {
   private readonly start: number;
   constructor(
-    private readonly ms: number = CONNECTOR_TURN_BUDGET_MS,
+    private ms: number = CONNECTOR_TURN_BUDGET_MS,
     private readonly now: () => number = Date.now,
   ) {
     this.start = now();
+  }
+  extendTo(ms: number): void {
+    this.ms = Math.max(this.ms, ms);
   }
   remaining(): number {
     return this.ms - (this.now() - this.start);
@@ -261,13 +273,15 @@ export class ConnectorTurn {
   private calls = 0;
   private lastApp: { entry: Entry; input: Record<string, unknown>; result: unknown } | undefined;
   private approval: PendingApproval | undefined;
+  private readonly startedAt: number | undefined;
+  readonly maxCalls: number;
 
   private constructor(
     private readonly port: ConnectorToolPort,
     sets: ConnectorToolSet[],
     private readonly budget: ConnectorTurnBudget,
     private readonly threadId: string | undefined,
-    reservedToolNames: Iterable<string>,
+    { reservedToolNames = [], goesOn = false }: ConnectorTurnOpts,
   ) {
     this.entries = new Map();
     this.tools = [];
@@ -281,17 +295,19 @@ export class ConnectorTurn {
         this.tools.push({ name: q, description: `[${set.connectorName}] ${what}`.slice(0, 2048), inputSchema: tool.inputSchema });
       }
     }
+    this.startedAt = port.approvals?.work.turn;
+    this.maxCalls = goesOn ? WORK_CALLS_MAX : CONNECTOR_CALLS_MAX_PER_TURN;
+    if (goesOn) budget.extendTo(WORK_BUDGET_MS);
   }
 
   static async open(port: ConnectorToolPort, opts: ConnectorTurnOpts = {}): Promise<ConnectorTurn> {
     const budget = opts.budget ?? new ConnectorTurnBudget(opts.budgetMs ?? CONNECTOR_TURN_BUDGET_MS, opts.now ?? Date.now);
-    const reserved = opts.reservedToolNames ?? [];
-    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget, opts.threadId, reserved);
+    if (!port.hasEnabledConnectors()) return new ConnectorTurn(port, [], budget, opts.threadId, opts);
     try {
-      return new ConnectorTurn(port, await port.listTools(), budget, opts.threadId, reserved);
+      return new ConnectorTurn(port, await port.listTools(), budget, opts.threadId, opts);
     } catch (err: unknown) {
       console.error("[connectors] listing tools failed:", err instanceof Error ? err.message : String(err));
-      return new ConnectorTurn(port, [], budget, opts.threadId, reserved);
+      return new ConnectorTurn(port, [], budget, opts.threadId, opts);
     }
   }
 
@@ -308,6 +324,10 @@ export class ConnectorTurn {
     return tool !== undefined && tool.readOnly && !tool.destructive && tool.policy === "auto";
   }
 
+  get overtaken(): boolean {
+    return this.maxCalls === WORK_CALLS_MAX && this.port.approvals?.work.turn !== this.startedAt;
+  }
+
   describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
     const e = this.entries.get(name);
     return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };
@@ -320,11 +340,12 @@ export class ConnectorTurn {
   async dispatch(name: string, input: unknown): Promise<string> {
     const e = this.entries.get(name);
     if (!e) return refusal("unknown tool");
+    if (this.overtaken) return refusal(OVERTAKEN);
     if (e.tool.policy === "ask") return this.askApproval(e, input);
     if (e.tool.policy !== "auto") return refusal("this tool is turned off");
     if (!isPlainObject(input)) return refusal("arguments must be a JSON object");
-    if (this.calls >= CONNECTOR_CALLS_MAX_PER_TURN) {
-      return refusal(`connector call limit reached for this turn (${CONNECTOR_CALLS_MAX_PER_TURN}); answer with what you have`);
+    if (this.calls >= this.maxCalls) {
+      return refusal(`connector call limit reached for this turn (${this.maxCalls}); answer with what you have`);
     }
     const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
     if (ms <= 0) return refusal(budgetRefusal(e.connectorName));

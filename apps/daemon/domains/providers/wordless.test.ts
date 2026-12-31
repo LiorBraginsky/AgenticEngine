@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ModelClient, ModelEvent, ModelMessage } from "../models/index.js";
-import { PendingApprovals, type ConnectorToolPort } from "../connectors/index.js";
+import { PendingApprovals, Work, type ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createLlmAgentProvider, EMPTY_REPLY_FALLBACK_TEXT } from "./llm-agent-provider.js";
 
@@ -105,9 +105,9 @@ test("after a spoken yes to an approval the second ask does not invite the same 
     listTools: async () => [],
     callTool: async () => ({ content: [] }),
     readResource: async () => ({ contents: [] }),
-    approvals: { pending, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "sent" }] } }) },
+    approvals: { pending, work: new Work(), takeAnswered: () => undefined, run: async () => ({ ok: true, result: { content: [{ type: "text", text: "sent" }] } }) },
   };
-  const script = [say(), say("Sent.")];
+  const script = [say("yes"), say(), say("Sent.")];
   let last: ModelMessage | undefined;
   const model: ModelClient = {
     ref: { provider: "fake", model: "m" },

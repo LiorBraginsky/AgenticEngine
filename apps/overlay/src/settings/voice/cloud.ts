@@ -63,7 +63,7 @@ function speakRows(s: Screen): HTMLElement[] {
   return [
     setting("speaks-with", field(name, box, now === undefined ? "Answers are spoken on this Mac." : textGoesTo(serviceLabel(s, now.service)))),
     ...cloudLanguages(s),
-    ...speakerRows(s, ids, "cloud"),
+    ...speakerRows(s, ids, "cloud", now !== undefined),
   ];
 }
 

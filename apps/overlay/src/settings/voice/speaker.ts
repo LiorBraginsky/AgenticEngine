@@ -1,4 +1,4 @@
-import { recommendedVoice, voiceMode, type VoiceSampleQuery } from "@agentic/contracts";
+import { isKeptLocal, recommendedVoice, voiceMode, type VoiceSampleQuery } from "@agentic/contracts";
 import { LANGUAGE_PACKS } from "../../onboarding/language.js";
 import { button } from "../../ui/index.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
@@ -34,8 +34,9 @@ export const hasChoice = (m: VoiceModel | undefined): m is VoiceModel & { voices
 export type Speaker = NonNullable<VoiceModel["voices"]>[number];
 
 export function spokenWith(voice: VoiceSettings, model: string): VoiceLanguage[] {
-  const isEasy = voiceMode(voice) === "easy";
-  return tableLanguages(voice).filter((l) => (isEasy ? recommendedVoice(l) : speaksWith(voice, l)) === model);
+  const mode = voiceMode(voice);
+  const isByService = mode === "cloud" && voice.cloud?.speak !== undefined;
+  return tableLanguages(voice).filter((l) => (mode === "easy" ? recommendedVoice(l) : speaksWith(voice, l)) === model && (!isByService || isKeptLocal(voice, l)));
 }
 
 export function fittingFirst(voices: readonly Speaker[], here: VoiceLanguage | undefined, spoken: readonly VoiceLanguage[]): Speaker[] {

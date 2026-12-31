@@ -382,3 +382,33 @@ test("a language kept on this Mac is forgotten when the language is removed", as
   await p.c.flush();
   expect(p.voice().cloud).toEqual({ services: ["north"] });
 });
+
+test("the voice settings beside a service name the local model and only the languages it still speaks", async () => {
+  const speak = { service: "north", voice: "v1", name: "Ada" };
+  const p = await open({ voice: { tts: { default: "macos-say", languages: { en: "pokka", pl: "pokka", uk: "pokka" } }, cloud: { services: ["north"], speak, localLanguages: ["uk"] } } });
+  const hints = [...p.main().querySelectorAll<HTMLElement>('.field[data-setting="speaks-with"]')].filter((n) => n.textContent.startsWith("Voice")).map((n) => n.querySelector(".hint")?.textContent);
+  expect(hints).not.toEqual([]);
+  for (const text of hints) expect(text).toStartWith("Pokka");
+  expect(hints.join()).not.toMatch(/English|Polish/);
+});
+
+test("the sizes in a language's list follow what is on this Mac by now", async () => {
+  const starter = { id: "v1", name: "Ada", languages: ["en"] };
+  const cloud = { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" } };
+  const p = await open({ services: [{ ...NORTH, starter }], voice: { tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } }, cloud } });
+  await p.click("menu cloud-speak uk");
+  expect(p.pickRow("pokka").textContent).toContain("497 MB");
+  await p.click("menu cloud-speak uk");
+  p.set({ pokka: { state: "installed", bytes: 1 } });
+  p.live.refresh();
+  await settle();
+  await p.click("menu cloud-speak uk");
+  expect(p.pickRow("pokka").textContent).not.toContain("497 MB");
+});
+
+test("a service that names no languages is offered for a kept one without a promise that it knows it", async () => {
+  const cloud = { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" }, localLanguages: ["uk" as const] };
+  const p = await open({ voice: { tts: { default: "macos-say", languages: { en: "pokka", uk: "pokka" } }, cloud } });
+  await p.click("menu cloud-speak uk");
+  expect(p.pickRow("service").textContent).toContain("Northwind speaks it if this voice knows the language.");
+});

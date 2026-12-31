@@ -843,3 +843,18 @@ test("Rules follow the connection: gone with the engine, back with it", async ()
   expect(els.rules.querySelectorAll("li")).toHaveLength(2);
   expect(els.rules.textContent).not.toContain("couldn't");
 });
+
+test("Rules: leaving in the middle of an edit ends it, and opening reads the rules again", async () => {
+  const d = daemon();
+  const { c, els } = make(d);
+  c.open("rules");
+  await settle();
+  els.rules.querySelector<HTMLButtonElement>('[aria-label="Edit: Always include prices."]')!.click();
+  els.rules.querySelector("input")!.value = "Always inc";
+  els.back.click();
+  d.rules.push("No jokes.");
+  c.open("rules");
+  await settle();
+  expect(els.rules.querySelectorAll("input")).toHaveLength(0);
+  expect([...els.rules.querySelectorAll(".rules-text")].map((e) => e.textContent)).toEqual(["Always include prices.", "Answer in two sentences.", "No jokes."]);
+});

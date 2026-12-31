@@ -7,6 +7,7 @@ import { editRule, loadRules, REFUSAL_TEXT, type RulesResult } from "./api.js";
 
 export interface RulesPanel {
   refresh(): Promise<void>;
+  leave(): void;
 }
 
 export function mountRulesPanel(root: HTMLElement, api: SettingsApiDeps): RulesPanel {
@@ -93,5 +94,13 @@ export function mountRulesPanel(root: HTMLElement, api: SettingsApiDeps): RulesP
     else failed("I couldn't read your rules.");
   }
 
-  return { refresh: () => refresh() };
+  function leave(): void {
+    latest++;
+    editing = false;
+    list.replaceChildren();
+    say("");
+    root.hidden = true;
+  }
+
+  return { refresh: () => refresh(), leave };
 }

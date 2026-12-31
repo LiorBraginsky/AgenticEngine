@@ -9,6 +9,10 @@ export function createRulesSection({ api, root }: SectionDeps): Section {
   box.hidden = true;
   root.append(loading, box);
   const panel = mountRulesPanel(box, api);
-  const load = (): void => background(panel.refresh().then(() => loading.remove()), "memory/rules-section");
-  return { open: load, refresh: load, cover: load, leave: () => {}, asking: () => false, dropQuestions: () => {} };
+  const load = (): void => background(panel.refresh().then(() => { loading.hidden = !box.hidden; }), "memory/rules-section");
+  const leave = (): void => {
+    panel.leave();
+    loading.hidden = false;
+  };
+  return { open: load, refresh: load, cover: load, leave, asking: () => false, dropQuestions: () => {} };
 }

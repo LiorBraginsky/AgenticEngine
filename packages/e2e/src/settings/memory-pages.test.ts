@@ -185,3 +185,19 @@ test("the results of a search can be scrolled when it starts on the History page
   const scrolls = await s.locator("#settings-main").evaluate((n) => { n.scrollTop = 200; return n.scrollTop > 0 && n.ownerDocument.defaultView?.getComputedStyle(n).overflowY; });
   expect(scrolls).toBe("auto");
 }, T);
+
+test("Rules in Settings: Back in the middle of an edit ends it, and the page shows a rule added meanwhile", async () => {
+  const e = (engine = await startFull());
+  let rules = ["Always include prices."];
+  await e.context.route((u) => u.pathname === "/settings/rules", (route) => route.fulfill({ json: { rules, unused: 0, notices: [] } }));
+  const s = await openMemory(e);
+  await s.locator('button[data-setting="rules"]').click();
+  await s.getByRole("button", { name: "Edit: Always include prices." }).click();
+  await s.getByRole("textbox", { name: "Rule" }).fill("Always inc");
+  await s.locator("#settings-back").click();
+  rules = [...rules, "No jokes."];
+  await s.locator('button[data-setting="rules"]').click();
+  await s.getByText("No jokes.").waitFor();
+  expect(await s.locator(".rules-text").allInnerTexts()).toEqual(rules);
+  expect(await s.getByRole("textbox", { name: "Rule" }).count()).toBe(0);
+}, T);

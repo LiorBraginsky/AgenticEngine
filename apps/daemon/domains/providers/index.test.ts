@@ -39,6 +39,7 @@ describe("providers door", () => {
       "renderRules",
       "serializeToolResult",
       "takeMemoryMarks",
+      "whatItDoes",
       "withRememberedIndex",
       "withoutMemoryMarks",
     ]);

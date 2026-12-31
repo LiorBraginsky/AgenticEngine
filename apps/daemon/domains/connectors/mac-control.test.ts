@@ -15,6 +15,7 @@ import { TaskConnectors } from "./task-connectors.js";
 
 const TOOLS = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/tools.json"), "utf8");
 const SECOND_LOOK = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/second-look.json"), "utf8");
+const LOOK_FINAL = readFileSync(join(import.meta.dir, "../../../../packages/mac-helpers/control/fixtures/look-final.json"), "utf8");
 const SEND = { app: "Mail", name: "Send", element: "1-4" };
 const Heard = z.array(z.object({ name: z.string() }).passthrough());
 
@@ -43,6 +44,7 @@ for await (const line of console) {
     : method === "tools/list" ? { tools: ${TOOLS} }
     : params.arguments?.name === "Gone" ? { content: [{ type: "text", text: "The window has changed: private words" }], isError: true, _meta: { engine: { code: "window_changed" } } }
     : params.arguments?.name === "Odd" ? { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { on: "private words" } } }
+    : params.name === "look_final" ? JSON.parse(JSON.stringify(${LOOK_FINAL}).replace("00a1", params.arguments.app === "Other" ? "00b2" : "00a1"))
     : params.name === "press" && params.arguments?.name === "Buy now" ? ${SECOND_LOOK}
     : { content: [{ type: "text", text: "Pressed." }], _meta: { engine: { code: null, on: "AXButton in page" } } };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
@@ -456,4 +458,140 @@ test("the press after a second look is not shown in Settings and only Engine its
   expect(manager.view(record).tools.map((t) => t.name)).not.toContain("press_checked");
   expect(await manager.callChecked(record.id, "press_checked", BUY, { allowAsk: false, deadlineMs: 10_000 })).toMatchObject({ ok: false, error: "not_allowed" });
   expect(calls()).toEqual([]);
+});
+
+const TEXT = { app: "Chats", name: "Message", element: "1-5", text: "See you at 5" };
+const judged = (answer: () => { does: "safe" | "final" } | { does: "sends"; line?: string }): void => {
+  manager.approvals.whatItDoes = async () => answer();
+};
+const say = async (turn: ConnectorTurn): Promise<unknown> => {
+  turn.settleApproval(await turn.showApp());
+  return resolveSpokenApproval(manager.approvals, "t", "yes", yes);
+};
+
+test("sending in a chat is asked once: a spoken yes is enough, and the next message to the same chat goes without a card", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { turn, call } = await atWork();
+  expect(await call("press_enter_final", TEXT)).toContain("say yes");
+  expect((await turn.showApp())?.app.tool_input).toMatchObject({ kind: "send", ask: "Send to “Ann”?", arguments_summary: expect.stringContaining("See you at 5") });
+  expect(await say(turn)).toMatchObject({ kind: "ran" });
+  expect(calls()).toEqual(["look_final", "press_same_place"]);
+  const next = await open();
+  expect(JSON.parse(await next.call("press_enter_final", { ...TEXT, text: "And bring tea" }))).toMatchObject({ ok: true });
+  expect(next.turn.pendingApproval).toBeUndefined();
+  expect(calls()).toEqual(["look_final", "press_same_place", "look_final", "press_same_place"]);
+  expect(readFileSync(heard, "utf8")).toContain('"text":"And bring tea","place":"00000000000000a1"');
+});
+
+test("another chat, a chat that is not named, and a permission that has ended ask again", async () => {
+  let line: string | undefined = "Ann";
+  judged(() => (line === undefined ? { does: "sends" } : { does: "sends", line }));
+  const first = await atWork();
+  await first.call("press_enter_final", TEXT);
+  await say(first.turn);
+  const asks = async (input: object): Promise<boolean> => (await (await open()).call("press_enter_final", input)).includes("needs_approval");
+  expect(await asks(TEXT)).toBe(false);
+  expect(await asks({ ...TEXT, app: "Other" })).toBe(true);
+  line = "Chats";
+  expect(await asks(TEXT)).toBe(true);
+  line = undefined;
+  expect(await asks(TEXT)).toBe(true);
+  line = "Ann";
+  clock += WORK_IDLE_MS;
+  expect(await asks(TEXT)).toBe(true);
+  expect(await asks(TEXT)).toBe(true);
+  expect((await open()).turn.tools.map((t) => t.name)).toContain("stop_control");
+  await atWork();
+  expect(await asks(TEXT)).toBe(false);
+  manager.approvals.work.end();
+  await atWork();
+  expect(await asks(TEXT)).toBe(true);
+});
+
+test("a send that is not to a named chat takes a spoken yes each time", async () => {
+  judged(() => ({ does: "sends" }));
+  for (let i = 1; i <= 2; i++) {
+    const { turn, call } = await atWork();
+    expect(await call("press_final", SEND)).toContain("needs_approval");
+    expect(await say(turn)).toMatchObject({ kind: "ran" });
+    expect(calls().filter((c) => c === "press_final")).toHaveLength(i);
+  }
+});
+
+test("what deletes or pays takes the button each time, also in a chat where sending is allowed", async () => {
+  let does: "sends" | "final" = "sends";
+  judged(() => (does === "final" ? { does } : { does, line: "Ann" }));
+  const first = await atWork();
+  await first.call("press_enter_final", TEXT);
+  await say(first.turn);
+  does = "final";
+  for (let i = 1; i <= 2; i++) {
+    const { turn, call } = await atWork();
+    await call("press_final", { ...SEND, name: "Delete" });
+    expect(turn.pendingApproval).toMatchObject({ kind: "final" });
+    expect(await say(turn)).toMatchObject({ kind: "open" });
+    await allow(turn);
+    expect(calls().filter((c) => c === "press_final")).toHaveLength(i);
+  }
+});
+
+test("what the model calls final and the look calls safe takes a yes, and a spoken one is enough", async () => {
+  judged(() => ({ does: "safe" }));
+  const { turn, call } = await atWork();
+  expect(await call("press_final", { ...SEND, name: "Delete" })).toContain("say yes");
+  expect((await turn.showApp())?.app.tool_input).toMatchObject({ kind: "send", ask: "Press “Delete”?" });
+  expect(await say(turn)).toMatchObject({ kind: "ran" });
+  expect(calls()).toEqual(["look_final", "press_final"]);
+});
+
+test("when the window cannot be looked at, or the person speaks meanwhile, nothing is sent without the button", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const gone = await atWork();
+  await gone.call("press_final", { ...SEND, name: "Gone" });
+  expect(gone.turn.pendingApproval).toMatchObject({ kind: "final" });
+  judged(() => (manager.approvals.work.userSpoke(), { does: "sends", line: "Ann" }));
+  const { turn, call } = await atWork();
+  expect(await call("press_final", SEND)).toContain("said something new");
+  expect(turn.pendingApproval).toBeUndefined();
+  expect(calls()).toEqual(["look_final", "look_final"]);
+});
+
+test("a send that did not happen allows nothing for the next one", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { turn, call } = await atWork();
+  await call("press_enter_final", TEXT);
+  const refused = spyOn(manager, "callChecked").mockResolvedValue({ ok: true, result: { content: [{ type: "text", text: "Nothing was sent." }], isError: true } });
+  await say(turn);
+  refused.mockRestore();
+  expect(await (await open()).call("press_enter_final", TEXT)).toContain("needs_approval");
+});
+
+test("a send that is still under way when the person presses Stop allows nothing for the next one", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { turn, call } = await atWork();
+  await call("press_enter_final", TEXT);
+  const sending = spyOn(manager, "callChecked").mockImplementation(async () => (manager.approvals.work.end(), { ok: true, result: { content: [], isError: false } }));
+  await allow(turn);
+  sending.mockRestore();
+  expect(await manager.readyWithin(only().id, 10_000)).toBe(true);
+  expect(await (await atWork()).call("press_enter_final", TEXT)).toContain("needs_approval");
+});
+
+test("after outside text and without a permission the window is not looked at for a card", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { turn, call } = await open();
+  turn.sawOutsideText();
+  await call("press_final", SEND);
+  expect(turn.pendingApproval).toMatchObject({ kind: "final" });
+  expect(calls()).toEqual([]);
+});
+
+test("Stop closes a card that asks to send, so a later yes sends nothing", async () => {
+  judged(() => ({ does: "sends", line: "Ann" }));
+  const { turn, call } = await atWork();
+  await call("press_enter_final", TEXT);
+  turn.settleApproval(await turn.showApp());
+  manager.approvals.work.end();
+  expect(await resolveSpokenApproval(manager.approvals, "t", "yes", yes)).toBeUndefined();
+  expect(calls()).toEqual(["look_final"]);
 });

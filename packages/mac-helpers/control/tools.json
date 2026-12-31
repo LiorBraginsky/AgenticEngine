@@ -97,7 +97,7 @@
   {
     "name": "press_final",
     "title": "Press something that cannot be taken back",
-    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back. If you are not sure which one it is, use this one. Its card asks the user: call it at once, never ask with words first.",
+    "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back, and when press says that it may send something. If you are not sure which one it is, use this one. Engine asks the user when that is needed: call it at once, never ask with words first.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -131,7 +131,7 @@
   {
     "name": "press_enter_final",
     "title": "Press Enter where it may send something",
-    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form. Its card shows the text and asks the user: call it at once when the text is in the field, never ask with words first. Not for a recipient or a tag: type_text with take does that.",
+    "description": "Presses Enter in a field that is not for searching, where it may send, submit or buy: a message, a comment, a form. Engine asks the user when that is needed: call it at once when the text is in the field, never ask with words first. Not for a recipient or a tag: type_text with take does that.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -184,5 +184,42 @@
     },
     "annotations": { "readOnlyHint": false, "destructiveHint": false },
     "_meta": { "engine": { "conversationOnly": true } }
+  },
+  {
+    "name": "look_final",
+    "title": "Look before a card",
+    "description": "Engine itself calls this before it asks the user: it tells what a press would do and where, and presses nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 },
+        "text": { "type": "string", "maxLength": 4000 }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
+  },
+  {
+    "name": "press_same_place",
+    "title": "Send in the same chat",
+    "description": "Engine itself calls this to send only while the window still shows the chat that the user allowed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "place": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["app", "name", "element", "place"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": true },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
   }
 ]

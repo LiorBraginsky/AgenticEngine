@@ -116,13 +116,13 @@ export function macControlEntry(program: string | undefined): unknown[] {
     {
       id: "mac-control",
       name: "Control this Mac",
-      description: "Lets Engine switch windows, press, type and scroll in your apps. It asks once for each piece of work, and again before it sends, pays or deletes.",
+      description: "Lets Engine switch windows, press, type and scroll in your apps. It asks once for each piece of work, again before it pays or deletes, and before it first sends in a chat.",
       category: "utilities",
       transport: { type: "stdio", command: program, args: [], display: { command: "mac-control (built in)", args: [] } },
       params: [],
       auth: { type: "none" },
       docs_url: "https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac",
-      whole_work: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it sends, pays or deletes." },
+      whole_work: { ask: "Let Engine control this Mac?", note: "Until you finish. It still asks before it pays or deletes, and before it first sends in a chat." },
       offer: {
         ask: "Turn on Control this Mac?",
         note: "Engine will be able to open apps, press and type for you. Turn it off any time in Settings → Connectors.",

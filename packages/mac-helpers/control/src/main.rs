@@ -5,6 +5,8 @@ mod drafts;
 #[cfg(any(target_os = "macos", test))]
 mod listing;
 #[cfg(any(target_os = "macos", test))]
+mod place;
+#[cfg(any(target_os = "macos", test))]
 mod rpc;
 
 #[cfg(target_os = "macos")]

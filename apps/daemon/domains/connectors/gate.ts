@@ -1,14 +1,16 @@
 import { basename } from "node:path";
-import { SecondLookAsked, type PressLook } from "@agentic/contracts";
-import { PendingApprovals, type PendingApproval } from "./approvals.js";
+import { LookedAtFinal, SecondLookAsked, type PressLook } from "@agentic/contracts";
+import { PendingApprovals, type PendingApproval, type SendPlace } from "./approvals.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
-import { howItWent, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { howItWent, resultText, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer, type Judged } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
+const LOOK_FINAL = "look_final";
+const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
 
 export interface ConnectorGateOpts {
@@ -28,11 +30,13 @@ export class ConnectorGate implements ApprovalGatePort {
   readonly work: Work;
   switches: () => EngineSwitch[] = () => [];
   canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
+  whatItDoes: ((look: PressLook, lines: readonly string[]) => Promise<{ does: "safe" | "final" } | { does: "sends"; line?: string }>) | undefined;
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
   constructor(private readonly o: ConnectorGateOpts) {
     this.pending = new PendingApprovals(o.now);
     this.work = new Work(o.now);
+    this.work.onStop = () => this.pending.dropSends();
     this.followMovedPrograms();
   }
 
@@ -47,9 +51,29 @@ export class ConnectorGate implements ApprovalGatePort {
 
   async run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "turn_on") return this.turnOn(call, deadlineMs);
+    const { ended } = this.work;
     const done = await this.act(call, deadlineMs);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
+    if (this.work.ended === ended && call.kind === "send" && call.place && call.threadId !== undefined && done.ok && !resultText(done.result).isError) this.work.allowSending(call.threadId, call.connectorId, call.connectorInstance, call.place);
     return done;
+  }
+
+  async judge(call: ApprovedCall, deadlineMs: number): Promise<Judged> {
+    const { whatItDoes, work } = this;
+    if (!whatItDoes || !this.isWholeWork(call.connectorId)) return { card: "final" };
+    return work.during(call.threadId, call.connectorId, async () => {
+      const startedAt = this.o.now();
+      const seen = await this.o.connectors.callChecked(call.connectorId, LOOK_FINAL, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null });
+      const at = seen.ok ? LookedAtFinal.safeParse(seen.result).data?._meta.engine : undefined;
+      if (!at) return { card: "final" };
+      const told = await whatItDoes(at.look, at.lines.map(({ text }) => text));
+      const named = told.does === "sends" ? at.lines.find(({ text }) => text === told.line) : undefined;
+      const place: SendPlace | undefined = named && { id: named.id, line: named.text };
+      const known = place !== undefined && work.coversSending(call.threadId, call.connectorId, call.connectorInstance, place);
+      console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${known ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
+      if (known) return { place };
+      return told.does === "final" ? { card: "final" } : { card: "send", place };
+    });
   }
 
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
@@ -57,6 +81,8 @@ export class ConnectorGate implements ApprovalGatePort {
     const until = this.o.now() + deadlineMs;
     const send = (toolName: string): Promise<ApprovedCallOutcome> =>
       this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null });
+    const { place } = call;
+    if (place) call = { ...call, toolName: PRESS_SAME_PLACE, arguments: { ...call.arguments, place: place.id } };
     return this.work.during(call.threadId, call.connectorId, async () => {
       const { turn } = this.work;
       const first = await send(call.toolName);

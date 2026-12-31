@@ -1,3 +1,4 @@
+import { visibleName } from "@agentic/contracts";
 import { HTTPS_ORIGIN_RE, ShowAppArgs } from "@agentic/protocol";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
@@ -5,7 +6,7 @@ import { CALL_TIMEOUT_MS, shortReason, withTimeout, type ConnectorCallOpts, type
 import { ENGINE_CONNECTOR_ID, qualifyToolName } from "./naming.js";
 import type { Policy } from "./types.js";
 import type { AnsweredApproval } from "./answers.js";
-import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals } from "./approvals.js";
+import type { ApprovalKind, NewApproval, PendingApproval, PendingApprovals, SendPlace } from "./approvals.js";
 import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
@@ -29,7 +30,10 @@ export type ApprovedCallOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: string; message: string };
 
-export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind">;
+export type ApprovedCall = Pick<PendingApproval, "threadId" | "connectorId" | "connectorInstance" | "toolName" | "arguments" | "kind" | "place">;
+
+type CardFor = { card: "final" } | { card: "send"; place: SendPlace | undefined };
+export type Judged = { place: SendPlace; card?: never } | CardFor;
 
 export interface ConnectorOffer extends CardWords {
   id: string;
@@ -41,6 +45,7 @@ export interface ApprovalGatePort {
   pending: PendingApprovals;
   work: Work;
   run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome>;
+  judge?(call: ApprovedCall, deadlineMs: number): Promise<Judged>;
   offers?(): ConnectorOffer[];
   takeAnswered(threadId: string | undefined): AnsweredApproval | undefined;
 }
@@ -78,6 +83,7 @@ export function askRefusal(toolName: string): string {
 const HOW_TO_ALLOW: Record<ApprovalKind | "once", string> = {
   once: "Tell the user in one short sentence what you want to do and that they can press Allow or say yes.",
   work: "The card asks once for the whole piece of work. Tell the user in one short sentence that you need their permission to do it, and that they can press Allow or say yes.",
+  send: "Tell the user in one short sentence what will be sent and to whom, and that they can press Allow or say yes.",
   final: "It cannot be taken back, so only the button on the card allows it. Tell the user in one short sentence what will happen and that they need to press Allow.",
   turn_on: "Only the button on the card turns it on. Tell the user in one short sentence that they need to press Turn on, and that you will then do what they asked.",
 };
@@ -109,6 +115,13 @@ const STOP_WORK: ModelToolDef = {
     "Ends the user's permission for the work you are doing for them right now; after it you must ask again. Call it when the user says that it is enough, tells you to stop, or that they will go on by themselves. Do NOT call it only because one step is finished.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
+
+function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place"> {
+  if (judged.card === "final") return { kind: "final", card: { ask: `${tool.title ?? tool.name}?`, note: "" } };
+  const { place } = judged;
+  if (!place) return { kind: "send", card: { ask: typeof input["text"] === "string" ? "Send this text?" : `Press “${visibleName(String(input["name"])).slice(0, 60)}”?`, note: "" } };
+  return { kind: "send", place, card: { ask: `Send to “${visibleName(place.line).slice(0, 60)}”?`, note: "Until this conversation ends, Engine can then send in this chat without asking." } };
+}
 
 const TurnOnInput = z.object({ connector: z.string() }).strict();
 
@@ -363,7 +376,7 @@ export class ConnectorTurn {
     this.offers = (gate?.offers?.() ?? []).filter(() => !taken.has(TURN_ON_TOOL));
     if (this.offers.length > 0) this.tools.push(turnOnTool(this.offers));
     this.startedAt = gate?.work.turn;
-    this.stoppable = gate?.work.active === true && !taken.has(STOP_WORK_TOOL);
+    this.stoppable = gate?.work.canEnd === true && !taken.has(STOP_WORK_TOOL);
     if (this.stoppable) this.tools.push(STOP_WORK);
     const works = goesOn || sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
     this.working = goesOn && sets.some((s) => gate?.work.covers(threadId, s.connectorId, s.connectorInstance));
@@ -432,10 +445,17 @@ export class ConnectorTurn {
     const gate = this.port.approvals;
     const whole = e.wholeWork !== undefined;
     const allowed = whole && !e.tool.destructive && gate?.work.covers(this.threadId, e.connectorId, e.connectorInstance) === true;
-    if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) return this.askApproval(e, input);
+    let place: SendPlace | undefined;
+    if (!allowed && (e.tool.policy === "ask" || (whole && e.tool.destructive))) {
+      const turn = gate?.work.turn;
+      const judged = await this.judged(e, input);
+      if (gate?.work.turn !== turn) return notRun(e, "overtaken", OVERTAKEN);
+      if (judged.card) return this.askApproval(e, input, judged);
+      place = judged.place;
+    }
     if (whole && !e.tool.readOnly && this.approval) return notRun(e, "waits", WAITS);
     if (whole && !e.tool.readOnly && this.threadId !== undefined) gate?.pending.dropFinal(this.threadId);
-    if (whole && !allowed && !this.mayRead) return notRun(e, "not_asked", NOT_ASKED);
+    if (whole && !allowed && !place && !this.mayRead) return notRun(e, "not_asked", NOT_ASKED);
     if (e.tool.policy === "off") return notRun(e, "off", "this tool is turned off");
     if (!isPlainObject(input)) return notRun(e, "bad_arguments", "arguments must be a JSON object");
     if (this.calls >= this.maxCalls) {
@@ -450,7 +470,7 @@ export class ConnectorTurn {
     let result: unknown;
     try {
       if (whole && gate) {
-        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input };
+        const call = { threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input, ...(place ? { place } : {}) };
         const done = await withTimeout(gate.run(call, ms), ms, "connector call");
         if (!done.ok) {
           took(`failed ${done.error}`);
@@ -477,10 +497,22 @@ export class ConnectorTurn {
     return wrapResultText(e.connectorName, flat, whole ? AT_WORK : undefined);
   }
 
-  private askApproval(e: Entry, input: unknown): string {
+  private async judged(e: Entry, input: unknown): Promise<Judged> {
+    const gate = this.port.approvals;
+    const ms = Math.min(CALL_TIMEOUT_MS, this.budget.remaining());
+    if (e.wholeWork === undefined || !e.tool.destructive || !isPlainObject(input) || !gate?.judge || this.approval || (!this.mayRead && !gate.work.covers(this.threadId, e.connectorId, e.connectorInstance)) || ms <= 0) return { card: "final" };
+    try {
+      return await withTimeout(gate.judge({ threadId: this.threadId, connectorId: e.connectorId, connectorInstance: e.connectorInstance, toolName: e.tool.name, arguments: input }, ms), ms, "look before a card");
+    } catch (err: unknown) {
+      console.error(`[connectors] ${e.connectorId}/${e.tool.name} was not looked at:`, shortReason(err));
+      return { card: "final" };
+    }
+  }
+
+  private askApproval(e: Entry, input: unknown, judged: CardFor): string {
     if (!isPlainObject(input)) return this.port.approvals ? refusal("arguments must be a JSON object") : refusal(askRefusal(e.tool.name));
     const { connectorId, connectorName, connectorInstance, tool, wholeWork } = e;
-    const kind = wholeWork === undefined ? {} : tool.destructive ? { kind: "final" as const, card: { ask: `${tool.title ?? tool.name}?`, note: "" } } : { kind: "work" as const, card: wholeWork };
+    const kind = wholeWork === undefined ? {} : tool.destructive ? finalCard(tool, judged, input) : { kind: "work" as const, card: wholeWork };
     return this.ask({ connectorId, connectorName, connectorInstance, toolName: tool.name, arguments: input, ...kind });
   }
 

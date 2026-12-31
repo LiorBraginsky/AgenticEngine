@@ -18,6 +18,7 @@ export function wireMacControl({ approvals, judge, screen, settings }: Parts): {
   approvals.whatItDoes = whatItDoes(judge);
   approvals.askedFor = askedFor(judge);
   approvals.work.onChange = (state) => screen()?.controlled(state);
+  approvals.work.onPlace = (rect) => screen()?.worksAt(rect);
   return {
     voiceMoment: (moment) => {
       if (moment === "began") {

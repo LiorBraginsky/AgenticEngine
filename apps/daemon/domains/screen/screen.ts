@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { background } from "@agentic/kernel";
-import type { ScreenGlow, ScreenSeen } from "@agentic/contracts";
+import type { ScreenGlow, ScreenSeen, WorkPlace } from "@agentic/contracts";
 import { type Eyes, type Looked, ScreenHelper, type Trouble } from "./helper.js";
 import { describeWindow } from "./describe.js";
 import { type Known, liftMarks, settleMarks, takeMarks } from "./marks.js";
@@ -15,6 +15,7 @@ const MAX_FRAMES_AT_ONCE = 6;
 export const WATCH_IDLE_MS = 5 * 60_000;
 const AHEAD_FRESH_MS = 8_000;
 const AHEAD_WAIT_MS = 2_000;
+const BETWEEN_STEPS_MS = 400;
 const NOT_ABOUT_IT_IN_A_ROW = 2;
 
 const LookInput = z.object({ engine_window: z.boolean().optional() });
@@ -80,6 +81,7 @@ export interface Screen {
   speechBegan(): void;
   conversationOver(): void;
   controlled(state: "off" | "on" | "acting"): void;
+  worksAt(rect: WorkPlace): void;
   dress(look: Look): void;
   see(on: boolean): void;
   stop(): void;
@@ -115,6 +117,8 @@ class ScreenPointer implements Screen {
   private control: "off" | "on" | "acting" = "off";
   private glowing: ScreenGlow = "off";
   private framed = false;
+  private workFramed = false;
+  private workTimer: ReturnType<typeof setTimeout> | undefined;
   private unframed = false;
   private notAboutIt = 0;
   private sees = true;
@@ -175,7 +179,19 @@ class ScreenPointer implements Screen {
   controlled(state: "off" | "on" | "acting"): void {
     this.control = state;
     this.light();
+    if (state !== "acting" && this.workFramed) {
+      clearTimeout(this.workTimer);
+      if (state === "off") this.worksAt(null);
+      else this.workTimer = setTimeout(() => this.worksAt(null), BETWEEN_STEPS_MS);
+    }
     if (!this.sees && state === "off") this.eyes.rest();
+  }
+
+  worksAt(rect: WorkPlace): void {
+    if (rect === null ? !this.workFramed : this.control !== "acting") return;
+    clearTimeout(this.workTimer);
+    this.workFramed = rect !== null;
+    background(this.eyes.workFrame(rect), "screen");
   }
 
   dress(look: Look): void {
@@ -193,6 +209,7 @@ class ScreenPointer implements Screen {
   }
 
   stop(): void {
+    clearTimeout(this.workTimer);
     this.keep();
     this.watch(false);
     this.seen = undefined;

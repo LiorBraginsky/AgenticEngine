@@ -1,4 +1,4 @@
-import { ScreenAnswer, type ScreenGlow, ScreenLeft, type ScreenAsk, type ScreenPaint, type ScreenSeen } from "@agentic/contracts";
+import { ScreenAnswer, type ScreenGlow, ScreenLeft, type ScreenAsk, type ScreenPaint, type ScreenRect, type ScreenSeen } from "@agentic/contracts";
 import { background, type ChildProcess, lineSplitter, startProcess } from "@agentic/kernel";
 
 export type Trouble = Extract<ScreenAnswer, { ok: false }>["error"] | "helper_failed";
@@ -8,6 +8,7 @@ export interface Eyes {
   look(at?: { ahead?: boolean; engine?: boolean }): Promise<Looked>;
   frame(look: number, blocks: number[][]): Promise<number>;
   clear(): Promise<void>;
+  workFrame(rect: ScreenRect | null): Promise<void>;
   glow(level: ScreenGlow): Promise<void>;
   paint(colors: ScreenPaint): Promise<void>;
   rest(): void;
@@ -52,6 +53,10 @@ export class ScreenHelper implements Eyes {
 
   async clear(): Promise<void> {
     if (this.child) await this.ask({ do: "clear" }, FRAME_TIMEOUT_MS);
+  }
+
+  async workFrame(rect: ScreenRect | null): Promise<void> {
+    if (this.child) await this.ask({ do: "work_frame", rect }, FRAME_TIMEOUT_MS);
   }
 
   async glow(level: ScreenGlow): Promise<void> {

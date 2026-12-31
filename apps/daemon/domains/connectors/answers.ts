@@ -1,4 +1,4 @@
-import type { PendingApproval } from "./approvals.js";
+import { needsButton, type PendingApproval } from "./approvals.js";
 import { CONNECTOR_TURN_BUDGET_MS, capUtf8, wrapConnectorResult, wrapResultText, type ApprovalGatePort, type ApprovedCallOutcome } from "./connector-plane.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout } from "./manager.js";
 
@@ -17,8 +17,8 @@ export interface OpenApproval {
   note: string;
 }
 
-const whatOf = (a: PendingApproval) => ({ connector: a.connectorName, tool: a.toolName });
-const askOf = (a: PendingApproval): string => `Allow ${a.connectorName} to do this: ${a.toolName}?`;
+const whatOf = (a: PendingApproval) => ({ connector: a.connectorName, tool: a.kind === "turn_on" ? "turn on" : a.toolName });
+const askOf = (a: PendingApproval): string => a.card?.ask ?? `Allow ${a.connectorName} to do this: ${a.toolName}?`;
 const GO_ON = "If the user's request needs more steps, go on with them now with your tools and do not ask whether to continue.";
 
 export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome): AnsweredApproval {
@@ -30,7 +30,7 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
       note: JSON.stringify({
         ...what,
         outcome: "failed",
-        note: `The user approved it, but it did not run successfully. ${GO_ON} If there is nothing else to try, tell the user in one short sentence.`,
+        note: `The user approved it, but it did not run successfully. If the error says that no answer came in time, it may have been done all the same: check that before you do it again. ${GO_ON} If there is nothing else to try, tell the user in one short sentence.`,
         error: JSON.parse(wrapResultText(approval.connectorName, { text: capUtf8(outcome.message, 500), isError: true })) as unknown,
       }),
     };
@@ -40,9 +40,9 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
     approval,
     note: JSON.stringify({
       ...what,
-      arguments: approval.arguments,
+      ...(approval.kind === "turn_on" ? {} : { arguments: approval.arguments }),
       outcome: "ran",
-      note: `The user approved it and the Engine ran it. Do not repeat it. ${GO_ON} When everything is done, say so in one or two short sentences.`,
+      note: `The user approved it and the Engine ran it. Do not repeat it. ${GO_ON} When everything is done, say so in a few words.`,
       result: JSON.parse(wrapConnectorResult(approval.connectorName, outcome.result)) as unknown,
     }),
   };
@@ -62,13 +62,16 @@ export async function resolveSpokenApproval(
   const { ended } = gate.work;
   const understood = await understand(text, askOf(shown));
   const words = gate.work.ended === ended ? understood : "no";
-  if (words === "unclear") {
-    const why = "A card that asks for this is still open and nothing ran. If the user's message was meant as an answer to it, ask again in one short sentence, and call the tool again so that they can answer. If it is about something else, just answer it.";
+  if (words === "unclear" || (words === "yes" && needsButton(shown))) {
+    const why = words === "yes"
+      ? "The user said yes, but this one is allowed only with the button on the card, which is still open. Nothing ran. Say in one short sentence that they need to press the button."
+      : "A card that asks for this is still open and nothing ran. If the user's message was meant as an answer to it, ask again in one short sentence, and call the tool again so that they can answer. If it is about something else, just answer it.";
     return { kind: "open", approval: shown, note: JSON.stringify({ ...what, outcome: "waiting", note: why }) };
   }
   const approval = gate.pending.take(shown.id);
   if (!approval) return undefined;
   if (words === "no") {
+    if (threadId !== undefined) gate.newRequest?.(threadId, true);
     return {
       kind: "declined",
       approval,

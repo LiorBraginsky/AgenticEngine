@@ -63,7 +63,7 @@ deleting outside the Engine, calendar invites to others) is **prepared as a draf
 executed only after an explicit user approval in that card or by voice confirmation of that exact
 item. Background jobs never execute side effects on their own, with one exception: a task the
 person started acts inside its mode and what they allowed ([[0026-tasks-saved-steps-policy-permissions]],
-[[0027-commands-run-in-a-sandbox]]), connector actions included. When the Engine acts on the user's
+[[0027-commands-run-in-a-sandbox]]), connector actions included. Control of this Mac asks once for a piece of work ([[0029-seeing-the-screen-and-controlling-the-mac]]). When the Engine acts on the user's
 behalf toward a third party, it does not pretend to be the user in a way the user has not approved.
 
 ### 6. Scheduler

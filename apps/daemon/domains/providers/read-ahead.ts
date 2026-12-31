@@ -13,14 +13,18 @@ export class ReadAhead {
     this.question = { role: "user", content: text === undefined ? asked : `${text}\n\n${asked}` };
   }
 
-  mustRepeatWithout(calls: readonly ModelToolCall[], onlyReads: (name: string) => boolean): boolean {
+  leaveOut(): boolean {
     if (!this.open) return false;
     this.open = false;
-    if (calls.every((c) => onlyReads(c.name))) {
-      this.onKept();
-      return false;
-    }
     this.question.content = this.asked;
     return true;
+  }
+
+  mustRepeatWithout(calls: readonly ModelToolCall[], onlyReads: (name: string) => boolean): boolean {
+    if (this.open && calls.every((c) => onlyReads(c.name))) {
+      this.open = false;
+      this.onKept();
+    }
+    return this.leaveOut();
   }
 }

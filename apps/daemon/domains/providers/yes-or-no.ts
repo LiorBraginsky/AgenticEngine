@@ -21,7 +21,7 @@ export const yesOrNo =
         { system: SYSTEM, messages: [{ role: "user", content: JSON.stringify({ card_asks: action, user_said: said }) }], maxTokens: ANSWER_MAX_TOKENS },
         AbortSignal.timeout(ANSWER_MAX_MS),
       );
-      const word = res.ok ? /^\W*(yes|no|unclear)\W*$/i.exec(res.text)?.[1]?.toLowerCase() : undefined;
+      const word = res.ok ? /^[^\p{L}]*(yes|no|unclear)[^\p{L}]*$/iu.exec(res.text)?.[1]?.toLowerCase() : undefined;
       return word === "yes" || word === "no" ? word : "unclear";
     } catch (err: unknown) {
       console.error("[brain] the answer to a card was not understood:", err instanceof Error ? err.name : "non-Error thrown");

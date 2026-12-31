@@ -7,13 +7,14 @@ import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, 
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { aiName, namesOf, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, type VoiceMoment, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
+import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
 import { createScreen, type Screen } from "../domains/screen/index.js";
 import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { onePort } from "./engine-planes.js";
+import { wireMacControl } from "./mac-control.js";
 import { pageNow } from "./page-now.js";
 import { describeBrain } from "./who-answers.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
@@ -180,12 +181,12 @@ export function startDaemon(
     appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
-  const voiceMoment = (moment: VoiceMoment): void => {
-    if (moment === "began") return screen?.speechBegan();
-    if (moment === "said") return connectorManager.approvals.work.userSpoke();
-    connectorManager.approvals.work.end();
-    screen?.conversationOver();
-  };
+  const { voiceMoment, conversationOver } = wireMacControl({
+    approvals: connectorManager.approvals,
+    judge: () => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }),
+    screen: () => screen,
+    settings: () => settingsStore,
+  });
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [
@@ -504,7 +505,7 @@ export function startDaemon(
       trace,
       providerModel,
       conversationTurn: () => tasks?.conversationTurn() ?? (() => {}),
-      conversationOver: () => voiceMoment("over"),
+      conversationOver,
       activeProvider: () => activeProvider,
       memoryActionsActive: () => memoryActionsActive,
     }),

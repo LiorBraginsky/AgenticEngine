@@ -9,6 +9,7 @@ export interface EngineToolTurn {
   untrustedSeen: boolean;
   onlyOwnWords?: boolean;
   said?: string;
+  turnedOn?: string;
   outsideBefore?: boolean;
   used: Set<string>;
   clientSessionId?: string;

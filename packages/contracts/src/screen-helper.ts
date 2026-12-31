@@ -45,7 +45,7 @@ export const ScreenPaint = z.object({ light: PaintColor, dark: PaintColor });
 export type ScreenPaint = z.infer<typeof ScreenPaint>;
 
 export const ScreenAsk = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("look"), id: z.number().int(), ahead: z.boolean() }),
+  z.object({ do: z.literal("look"), id: z.number().int(), ahead: z.boolean(), engine: z.boolean() }),
   z.object({ do: z.literal("glow"), id: z.number().int(), glow: z.enum(SCREEN_GLOWS) }),
   z.object({ do: z.literal("paint"), id: z.number().int(), ...ScreenPaint.shape }),
   z.object({ do: z.literal("frame"), id: z.number().int(), look: z.number().int(), blocks: z.array(z.array(z.number().int())) }),

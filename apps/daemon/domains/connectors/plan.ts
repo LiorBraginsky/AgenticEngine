@@ -5,20 +5,28 @@ import type { Policy } from "./types.js";
 
 export const STEPS_MAX = 8;
 const PLAN_TOOL = "do_steps";
+const SAY_MAX = 200;
 
 type Known = ConnectorTool & { policy: Policy };
 
-const Steps = z.object({ steps: z.array(z.object({ tool: z.string().max(128) }).passthrough()).min(1).max(STEPS_MAX) }).strict();
+const Steps = z.object({ steps: z.array(z.object({ tool: z.string().max(128) }).passthrough()).min(1).max(STEPS_MAX), then_say: z.string().trim().max(SAY_MAX).optional().catch(undefined) }).strict();
 const Properties = z.object({ properties: z.record(z.record(z.unknown())), required: z.array(z.string()).default([]) });
 const Told = z.object({ ok: z.boolean(), status: z.string().optional() }).passthrough();
 
-export const goesOn = (result: unknown): boolean => StepDone.safeParse(result).data?._meta.engine.same_page === true;
+export const howItLeft = (result: unknown): Pick<StepWent, "goesOn" | "wentOut"> => {
+  const engine = StepDone.safeParse(result).data?._meta.engine;
+  return { goesOn: engine?.same_page === true, wentOut: engine?.went_out === true };
+};
 
 export function withPlanTool(tools: Known[]): Known[] {
   const steps = tools.filter((t) => t.step !== undefined && t.modelVisible && t.policy !== "off");
   if (!steps.some((t) => t.step === "any") || tools.some((t) => t.name === PLAN_TOOL)) return tools;
   return [...tools, planTool(steps)];
 }
+
+const THEN_SAY =
+  "Only when the last step sends a message and that finishes everything the user asked for: the few words you would say once it is sent, in the language of your reply. " +
+  "Engine says them itself when the window shows the message sent, and your turn ends there. If anything is left to do or to tell, leave this out.";
 
 function planTool(steps: Known[]): Known {
   const schemas = steps.flatMap((t) => Properties.safeParse(t.inputSchema).data ?? []);
@@ -43,7 +51,10 @@ function planTool(steps: Known[]): Known {
       "Engine checks the window at every step. If it changes, the rest is not done, and the answer says which steps were done: go on from there, and do not repeat them.",
     inputSchema: {
       type: "object",
-      properties: { steps: { type: "array", minItems: 1, maxItems: STEPS_MAX, items: { type: "object", properties: { tool: { type: "string", enum: steps.map((t) => t.name) }, ...properties }, required: ["tool", ...required], additionalProperties: false } } },
+      properties: {
+        steps: { type: "array", minItems: 1, maxItems: STEPS_MAX, items: { type: "object", properties: { tool: { type: "string", enum: steps.map((t) => t.name) }, ...properties }, required: ["tool", ...required], additionalProperties: false } },
+        ...(last.length > 0 ? { then_say: { type: "string", maxLength: SAY_MAX, description: THEN_SAY } } : {}),
+      },
       required: ["steps"],
       additionalProperties: false,
     },
@@ -61,6 +72,7 @@ export const NOT_LOOKED_AT = "Nothing was pressed: the window could not be looke
 export interface StepWent {
   answer: string;
   goesOn: boolean;
+  wentOut: boolean;
   unknown: boolean;
 }
 
@@ -82,7 +94,7 @@ export interface PlanRun {
   speechBegan(): boolean;
 }
 
-export type PlanDone = { refused: string } | { answer: string; done: number; of: number };
+export type PlanDone = { refused: string } | { answer: string; done: number; of: number; say?: string };
 
 export async function runPlan(input: unknown, { known, act, speechBegan }: PlanRun): Promise<PlanDone> {
   const asked = Steps.safeParse(input);
@@ -97,20 +109,22 @@ export async function runPlan(input: unknown, { known, act, speechBegan }: PlanR
   }
   const outcomes: StepOutcome[] = [];
   let answer = "";
+  let wentOut = false;
   for (const [n, { name, args }] of steps.entries()) {
     if (n > 0 && speechBegan()) {
       answer = JSON.stringify({ ok: false, error: REST_WAITS });
       break;
     }
     const went = await act(name, args, n === steps.length - 1 ? "last" : true);
-    answer = went.answer;
+    ({ answer, wentOut } = went);
     const { ok, status } = Told.parse(JSON.parse(answer));
     outcomes.push(ok ? "done" : went.unknown ? "unknown" : status === "needs_approval" ? "needs_approval" : "failed");
     if (!ok || !went.goesOn) break;
   }
   const told = steps.map(({ name }, n) => ({ tool: name, outcome: outcomes[n] ?? "not_run" }));
   const next = outcomes.at(-1) === "failed" && speechBegan() ? REST_WAITS : howToGoOn(outcomes, steps.length);
-  return { answer: JSON.stringify({ steps: told, ...(next ? { next } : {}), ...Told.parse(JSON.parse(answer)) }), done: outcomes.filter((o) => o === "done").length, of: steps.length };
+  const say = wentOut && outcomes.length === steps.length && !speechBegan() ? asked.data.then_say : undefined;
+  return { ...(say ? { say } : {}), answer: JSON.stringify({ steps: told, ...(next ? { next } : {}), ...Told.parse(JSON.parse(answer)) }), done: outcomes.filter((o) => o === "done").length, of: steps.length };
 }
 
 function howToGoOn(outcomes: readonly StepOutcome[], of: number): string {

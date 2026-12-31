@@ -43,6 +43,7 @@ for await (const line of console) {
     : name === "Gone" ? says("It has changed. The window now.", { code: "window_changed" }, true)
     : params.name === "look_final" ? ${helper("fixtures/look-final.json")}
     : params.name === "press" && name === "Continue" ? ${helper("fixtures/second-look.json")}
+    : mark === "last" && name === "Out" ? ${helper("fixtures/went-out.json")}
     : mark === true && name !== "Menu" ? ${helper("fixtures/step-of-a-plan.json")}
     : says("Done. The window now.", { code: null, ...(mark ? { same_page: false } : {}) });
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
@@ -72,7 +73,8 @@ const open = async (now = "") => {
   const turn = await ConnectorTurn.open(manager, { threadId: "t", ...(now ? { said: { now, before: [], engine: "" } } : {}) });
   const nameOf = (tool: string) => turn.tools.find((t) => t.name.endsWith(`__${tool}`))?.name ?? tool;
   const plan = async (...steps: unknown[]) => z.object({ ok: z.boolean(), steps: z.array(z.object({ tool: z.string(), outcome: z.string() })).default([]).transform((all) => all.map((one) => one.outcome)), next: z.string().optional(), content: z.string().default(""), error: z.string().default(""), status: z.string().optional() }).parse(JSON.parse(await turn.dispatch(nameOf("do_steps"), { steps })));
-  return { turn, plan, call: (tool: string, input: unknown) => turn.dispatch(nameOf(tool), input) };
+  const send = (tool: string, name: string, then_say: unknown = "Sent.") => turn.dispatch(nameOf("do_steps"), { steps: [type("Hi"), { tool, ...at(name) }], then_say });
+  return { turn, plan, send, call: (tool: string, input: unknown) => turn.dispatch(nameOf(tool), input) };
 };
 
 const at = (name: string, element = "1-4") => ({ app: "Chats", name, element });
@@ -256,4 +258,42 @@ test("the record of the turn names each step with its own result", async () => {
   expect(turn.describe(name)).toMatchObject({ runsSteps: true });
   expect(stepsTold(content)).toEqual([{ tool: expect.stringMatching(/__press$/), outcome: "done" }, { tool: expect.stringMatching(/__press_final$/), outcome: "needs_approval" }]);
   expect(stepsTold(await turn.dispatch(name, { steps: [] }))).toEqual([]);
+});
+
+test("the words given for the end are ready only when every step is done and the window shows the message sent", async () => {
+  sends();
+  const first = await open("write Ann");
+  await first.send("press_final", "Out");
+  expect(first.turn.lastWords).toBe("Sent.");
+  await first.call("list_windows", {});
+  expect(first.turn.lastWords).toBeUndefined();
+  for (const [name, words] of [["Send", "Sent."], ["Moved", "Sent."], ["Out", 7], ["Out", "x".repeat(201)], ["Out", " "]] as const) {
+    const { turn, send } = await open("write Ann");
+    expect(await send("press_final", name, words)).toContain(`"ok":${name !== "Moved"}`);
+    expect(turn.lastWords).toBeUndefined();
+  }
+  for (const does of ["safe", "final"] as const) {
+    sends();
+    manager.approvals.whatItDoes = async () => ({ does });
+    const { turn, send } = await open("write Ann");
+    await send("press_final", "Out");
+    expect(turn.lastWords).toBeUndefined();
+  }
+});
+
+test("the words for the end are not said when the person has begun to speak or stopped the work", async () => {
+  for (const interrupt of [() => manager.approvals.work.speechBegan(), () => manager.approvals.work.userSpoke()]) {
+    sends();
+    const { turn, send } = await open("write Ann");
+    const { gate, run } = { gate: manager.approvals, run: manager.approvals.run.bind(manager.approvals) };
+    gate.run = async (call, ms) => {
+      const done = await run(call, ms);
+      if (call.toolName === "press_final") interrupt();
+      return done;
+    };
+    await send("press_final", "Out");
+    gate.run = run;
+    expect(calls()).toContain("press_same_place");
+    expect(turn.lastWords).toBeUndefined();
+  }
 });

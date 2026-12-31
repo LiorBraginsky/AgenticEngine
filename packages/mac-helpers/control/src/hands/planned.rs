@@ -1,5 +1,6 @@
 use super::*;
-use crate::page::{differs, goes_on, may_begin, same_part, step_of, Step};
+use crate::place::field_for;
+use crate::page::{differs, goes_on, may_begin, went_out, same_part, step_of, Step};
 
 const SETTLED_WITHIN: Duration = Duration::from_millis(1500);
 
@@ -42,6 +43,12 @@ impl Hands {
             }
             Err(why) => return self.told(Err(why), held_in),
         };
+        let may_send = match &call {
+            Call::PressEnterFinal { .. } => Some(true),
+            Call::PressSamePlace { text, .. } => Some(text.is_some()),
+            Call::PressFinal(_) => Some(false),
+            _ => None,
+        };
         let only_looks = matches!(call, Call::LookFinal { .. });
         let done = self.carry_out(call);
         let nothing_pressed = matches!(&done, Err(Failed { code: "second_look", .. }));
@@ -58,8 +65,13 @@ impl Hands {
             }
         }
         self.same_page = done.is_ok().then_some(false);
-        self.before = Some(begun.before);
-        self.told(done, held_in)
+        let acted = matches!(done, Ok(Did::Acted(..)));
+        let field = may_send.filter(|_| acted).and_then(|by_enter| field_for(&begun.before, begun.target.n, by_enter));
+        self.before = Some(begun.before.clone());
+        let told = self.told(done, held_in);
+        let now = self.readings.back().filter(|now| self.readings.iter().find(|r| r.id == begun.reading).is_some_and(|seen| now.id != seen.id && now.sight.shows_the_same_page(&seen.sight)));
+        self.went_out = field.zip(now).is_some_and(|(field, now)| went_out(&begun.before, field, &now.nodes));
+        told
     }
 
     fn begin(&mut self, target: &Target, call: &Call, left: Option<Left>) -> Result<Option<Begun>, Failed> {

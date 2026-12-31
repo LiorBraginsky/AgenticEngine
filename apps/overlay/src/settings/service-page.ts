@@ -153,7 +153,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     const trouble = key.state === "present" ? retention.stateOf(key.provider).trouble : undefined;
     const problem = KEY_PROBLEMS[key.state] ?? (trouble === undefined ? undefined : TROUBLE_NAMES[trouble.kind]);
     const said = problem === undefined ? h("span", { className: "hint", text: "In the macOS Keychain" }) : status(problem, "warn");
-    const press = v.keyEntry !== true ? null : button("Change key", { onClick: () => openPage("service-key", keyItem(v, key.provider)), attrs: { name: "change-key", "data-action": "change-key" } });
+    const press = v.keyEntry !== true ? null : button("Change key", { onClick: () => openPage("service-key", keyItem(v, key.provider)), attrs: { name: "change-key", "data-action": "change-key", "data-item": key.provider } });
     return h("div", { className: "field", attrs: { "data-key": key.name } }, [h("span", { className: "field-text" }, [h("span", { className: "field-label", text: "API key" }), said]), press]);
   }
 

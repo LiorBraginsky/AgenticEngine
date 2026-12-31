@@ -74,6 +74,9 @@ test("Change key is its own page: it saves through the key route, the page never
   await s.getByRole("button", { name: "Change key" }).click();
   await s.getByRole("heading", { name: "Change key", exact: true, level: 1 }).waitFor();
   expect(await s.locator("#settings-back").innerText()).toBe("studio");
+  await s.locator("#settings-back").click();
+  await waitFor("the button it came from focused", async () => (await s.getByRole("button", { name: "Change key" }).evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
+  await s.getByRole("button", { name: "Change key" }).click();
   const field = s.locator('[name="setup-key"]');
   await waitFor("the field focused", async () => (await field.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
   await field.fill("only a");

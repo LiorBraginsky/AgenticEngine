@@ -8,11 +8,11 @@ import { answerShortcutChecks } from "./shortcut-check.js";
 import { background } from "../lifecycle/background.js";
 
 const warnNotSaved = (): void => {
-  console.warn("onboarding: main way, shortcuts and voice models were not saved");
+  console.warn("onboarding: voice, shortcuts and voice models were not saved");
   noteEvent(invoke, "onboarding-picks-not-saved");
 };
 
-export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof createSerial>): () => Promise<unknown> {
+export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof createSerial>): void {
   let latest = 0;
   let stored: Promise<unknown> = Promise.resolve();
   background(listen<unknown>(EV_USAGE_CHOSEN, (event) => {
@@ -44,5 +44,4 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
     );
   }), "onboarding/usage-saver");
   answerShortcutChecks(() => stored.then(() => invoke("apply_hotkeys")));
-  return () => stored;
 }

@@ -70,6 +70,7 @@
   --ds-glass-line: rgba(28, 27, 26, 0.10);
   --ds-edge:       0 0 0 0.5px rgba(0, 0, 0, 0.12);
   --ds-shadow:     var(--ds-edge), 0 18px 48px rgba(0, 0, 0, 0.18);
+  --ds-shadow-picture: 0 8px 20px rgba(0, 0, 0, 0.14);
   --ds-ok:         #1f8f3a;
   --ds-warn:       #b25e00;
   --ds-bad:        #c4271c;
@@ -95,6 +96,7 @@
     --ds-glass-line: rgba(255, 255, 255, 0.10);
     --ds-edge:       0 0 0 0.5px rgba(0, 0, 0, 0.6);
     --ds-shadow:     var(--ds-edge), 0 18px 48px rgba(0, 0, 0, 0.45);
+    --ds-shadow-picture: 0 8px 20px rgba(0, 0, 0, 0.4);
     --ds-ok:         #32c759;
     --ds-warn:       #ff9f0a;
     --ds-bad:        #ff453a;
@@ -123,6 +125,7 @@
   --ds-glass-line: rgba(255, 255, 255, 0.10);
   --ds-edge:       0 0 0 0.5px rgba(0, 0, 0, 0.6);
   --ds-shadow:     var(--ds-edge), 0 18px 48px rgba(0, 0, 0, 0.45);
+  --ds-shadow-picture: 0 8px 20px rgba(0, 0, 0, 0.4);
   --ds-ok:         #32c759;
   --ds-warn:       #ff9f0a;
   --ds-bad:        #ff453a;

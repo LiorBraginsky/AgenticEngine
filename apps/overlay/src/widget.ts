@@ -45,12 +45,11 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, rafClock } from "./presence/level.js";
 import { EV_IS_ONBOARDING_OPEN, EV_ONBOARDING_OPEN } from "./onboarding/open-state.js";
 import { EV_ONBOARDING_DONE, renderOnboarding, type OnboardingHandle } from "./onboarding/onboarding.js";
-import { checkShortcuts } from "./onboarding/shortcut-check.js";
+import { watchShortcuts } from "./onboarding/shortcut-check.js";
 import { memoryUnanswered } from "./onboarding/memory-step.js";
-import { EV_USAGE_CHOSEN, parseUsage } from "./onboarding/usage.js";
+import { choiceFromPayload, EV_USAGE_CHOSEN } from "./onboarding/usage.js";
 import { loadSettings, loadVoiceModels, requestVoiceDownload } from "./settings/api.js";
 import { backoffCeilingMs } from "./ws/backoff.js";
-import { DEFAULT_USAGE, type MainWay } from "./settings/types.js";
 import { OutboxItem, postCardEvent, type CardAction, type CardEvent, type CardEventResult } from "./proactive/api.js";
 import { renderProactiveCard } from "./proactive/card.js";
 import { isTaskItem, renderTaskNews, type TaskCardHandlers } from "./proactive/task-card.js";
@@ -486,9 +485,8 @@ function completeOnboarding(): void {
     wear(setAppearance(localStorage, withWindowsFill(appearance, r.fill)));
     background(emit(EV_APPEARANCE_PREF, appearance), "widget");
   }
-  if (r !== undefined && (r.usage !== undefined || r.hotkeys !== undefined || r.voice !== undefined || r.memory !== undefined || r.fill !== undefined)) {
-    emitTo("main", EV_USAGE_CHOSEN, { usage: r.usage, voiceOff: r.voiceOff, hotkeys: r.hotkeys, voice: r.voice, memory: r.memory, fill: r.fill }).catch(() => {});
-  }
+  const picks = choiceFromPayload(r);
+  if (picks !== undefined) emitTo("main", EV_USAGE_CHOSEN, picks).catch(() => {});
 }
 
 function finishOnboardingIfOpen(): void {
@@ -505,12 +503,10 @@ async function loadOnboardingSettings(): Promise<void> {
     if (currentMode !== "onboarding") return;
     if (r.kind === "unreachable") continue;
     if (r.kind !== "ok") return;
-    const { usage, hotkeys, voice, memory, appearance: stored } = r.view.settings;
+    const { hotkeys, voice, memory, appearance: stored } = r.view.settings;
     if (stored) wear(parseAppearance(stored));
     onboarding?.setSettings({
-      usage: parseUsage(usage) ?? DEFAULT_USAGE,
       voice,
-      voiceOn: voice.enabled,
       ...(hotkeys ? { hotkeys } : {}),
       ...(memory ? { memory } : {}),
     });
@@ -538,7 +534,7 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     load: async () => loadVoiceModels(await connectorsDeps()),
     download: async (model: string) => requestVoiceDownload(await connectorsDeps(), model),
   };
-  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, checkShortcuts, ...(only !== undefined ? { only } : {}) }, {
+  onboarding = renderOnboarding(content, { presence: presencePref, fill: appearance.color.fills.windows, voiceModels, thinking: { api: connectorsDeps }, watchShortcuts, ...(only !== undefined ? { only } : {}) }, {
     onPrefChange: (p) => {
       presencePref = p;
       presence.setPref(p);
@@ -550,7 +546,6 @@ async function showOnboarding(only?: "memory"): Promise<void> {
     },
     onDone: () => {
       if (currentMode !== "onboarding") return;
-      const way: MainWay = onboarding?.opens() ?? "keyboard";
       completeOnboarding();
       markMemoryAsked(localStorage);
       currentMode = undefined;
@@ -563,11 +558,11 @@ async function showOnboarding(only?: "memory"): Promise<void> {
         if (currentMode !== undefined || !ruleNotes.empty) resizeToContent();
         return off;
       }), "widget");
-      if (only === undefined) emitTo("main", EV_ONBOARDING_DONE, { way }).catch(() => {});
+      if (only === undefined) emitTo("main", EV_ONBOARDING_DONE).catch(() => {});
     },
     onRender: resizeToContent,
-    onVoice: (voice, way) => {
-      emitTo("main", EV_USAGE_CHOSEN, { ...way, voice }).catch(() => {});
+    onLanguages: (confirmed) => {
+      emitTo("main", EV_USAGE_CHOSEN, confirmed).catch(() => {});
     },
   });
   background(loadOnboardingSettings(), "widget");

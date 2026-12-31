@@ -2,31 +2,17 @@ import type { WindowFill } from "@agentic/contracts";
 import { HOTKEY_IDS } from "../hotkeys/notes.js";
 import { backoffCeilingMs } from "../ws/backoff.js";
 import { updateSettings, type SettingsApiDeps } from "../settings/api.js";
-import { DEFAULT_HOTKEYS, MAIN_WAYS, USAGE_MODES, type EngineSettings, type HotkeyId, type MainWay, type UsageMode } from "../settings/types.js";
+import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "../settings/types.js";
 import { parseMemoryAnswer, withMemoryAnswer, type MemoryAnswer } from "./memory-step.js";
 import { parseAppearance, parseChosenFill, withWindowsFill } from "../appearance/prefs.js";
 import { parseVoiceChoice, withVoiceChoice, type VoiceChoice } from "./voice-choice.js";
 
 export const EV_USAGE_CHOSEN = "usage-chosen";
 
-export const MAIN_WAY_LABELS: Readonly<Record<MainWay, string>> = { voice: "Talk", keyboard: "Type" };
-
-export function parseUsage(x: unknown): UsageMode | undefined {
-  return USAGE_MODES.find((m) => m === x);
-}
-
-export function parseMainWay(x: unknown): MainWay | undefined {
-  return MAIN_WAYS.find((m) => m === x);
-}
-
 export const SECONDARY_PALETTE = "Alt+Shift+Space";
 
 function paletteCannotTake(acc: string): boolean {
   return !/(^|\+)(CommandOrControl|Control|Alt)\+/.test(acc);
-}
-
-export function mainWayOf(usage: UsageMode | undefined): MainWay {
-  return usage === "voice" ? "voice" : "keyboard";
 }
 
 export function fixPalette(h: Readonly<Record<HotkeyId, string>>): Record<HotkeyId, string> {
@@ -46,8 +32,7 @@ export function withVoiceOn(s: EngineSettings): EngineSettings {
 }
 
 export interface UsageChoice {
-  usage?: MainWay;
-  voiceOff?: true;
+  voiceOn?: true;
   hotkeys?: Partial<Record<HotkeyId, string>>;
   voice?: VoiceChoice;
   memory?: MemoryAnswer;
@@ -56,11 +41,9 @@ export interface UsageChoice {
 
 export function choiceFromPayload(p: unknown): UsageChoice | undefined {
   if (typeof p !== "object" || p === null) return undefined;
-  const raw = p as { usage?: unknown; voiceOff?: unknown; hotkeys?: unknown; voice?: unknown; memory?: unknown; fill?: unknown };
+  const raw = p as { voiceOn?: unknown; hotkeys?: unknown; voice?: unknown; memory?: unknown; fill?: unknown };
   const out: UsageChoice = {};
-  const usage = parseMainWay(raw.usage);
-  if (usage !== undefined) out.usage = usage;
-  if (raw.voiceOff === true) out.voiceOff = true;
+  if (raw.voiceOn === true) out.voiceOn = true;
   const voice = parseVoiceChoice(raw.voice);
   if (voice !== undefined) out.voice = voice;
   const memory = parseMemoryAnswer(raw.memory);
@@ -83,11 +66,10 @@ export function withChoice(s0: EngineSettings, c: UsageChoice): EngineSettings {
   const stored = { ...DEFAULT_HOTKEYS, ...s.hotkeys };
   return {
     ...s,
-    ...(c.usage !== undefined ? { usage: c.usage } : {}),
     ...(c.memory !== undefined ? { memory: withMemoryAnswer(s.memory, c.memory) } : {}),
     ...(c.hotkeys !== undefined ? { hotkeys: withRecorded(stored, c.hotkeys) } : {}),
     ...(c.fill !== undefined ? { appearance: withWindowsFill(parseAppearance(s.appearance), c.fill) } : {}),
-    voice: { ...s.voice, enabled: c.usage === "voice" || (s.voice.enabled && c.voiceOff !== true) },
+    voice: { ...s.voice, enabled: s.voice.enabled || c.voiceOn === true },
   };
 }
 
@@ -97,15 +79,10 @@ export async function writeEngineUsage(api: SettingsApiDeps, choice: UsageChoice
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const saved = await updateSettings(api, ({ settings: cur }) => {
     const next = withChoice(cur, choice);
-    return next.usage === cur.usage && same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys) && same(next.memory, cur.memory) && same(next.appearance, cur.appearance) ? null : next;
+    return same(next.voice, cur.voice) && same(next.hotkeys, cur.hotkeys) && same(next.memory, cur.memory) && same(next.appearance, cur.appearance) ? null : next;
   });
   if (saved.kind === "ok" || saved.kind === "unchanged") return "ok";
   return saved.kind === "unreachable" || saved.kind === "conflict" ? "unreachable" : "refused";
-}
-
-export function openMainWay(way: MainWay, picksStored: Promise<unknown>, open: Readonly<Record<MainWay, () => void>>): void {
-  if (way === "voice") void picksStored.then(open.voice, open.voice);
-  else open.keyboard();
 }
 
 export interface PersistUsageDeps {

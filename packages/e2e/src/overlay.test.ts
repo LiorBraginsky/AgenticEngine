@@ -147,7 +147,7 @@ describe("settings: keyboard shortcuts", () => {
     await e.shot(s, "settings-shortcut-recorded");
   }, T);
 
-  test("with Talk stored as the main way, both shortcuts are shown and the command window's is in use (no lock-out)", async () => {
+  test("with the main way of an older version stored, both shortcuts are shown and the command window's is in use (no lock-out)", async () => {
     const e = await start({ settings: { version: 1, usage: "voice" } });
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
@@ -164,7 +164,6 @@ describe("onboarding: languages and their voice models", () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
-    await widget.locator(".ob-next").click();
     await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
     await widget.locator('.ob-row[data-language="en"]').waitFor();
@@ -210,7 +209,7 @@ describe("onboarding: who does the thinking", () => {
     const model = (i: number) => ({ id: i === 0 ? "anthropic/claude-sonnet-5.5" : `lab/m-${i}`, name: `Model ${i}`, free: i === 11, maker: "Lab", contextTokens: 128_000, inPrice: i === 11 ? 0 : i, outPrice: i === 11 ? 0 : i * 4, created: i });
     await widget.route((u) => u.pathname === "/settings/remote-models", (route) =>
       route.fulfill({ json: { reachable: true, models: Array.from({ length: 12 }, (_, i) => model(i)) }, headers: { "access-control-allow-origin": "*" } }));
-    for (let i = 0; i < 3; i += 1) await widget.locator(".ob-next").click();
+    for (let i = 0; i < 2; i += 1) await widget.locator(".ob-next").click();
     await widget.locator('.ob-prov[data-choice="compat:openrouter"]').click();
     expect(await widget.locator(".ob-flow").count()).toBe(0);
     await widget.locator(".ob-next").click();
@@ -250,40 +249,40 @@ describe("onboarding: who does the thinking", () => {
   }, T);
 });
 
-describe("onboarding: main way (ONB-04)", () => {
-  test("Talk + a shortcut changed on the card are saved, voice turns on, the shell re-applies hotkeys", async () => {
-    const e = await start();
-    const main = await e.open("main", "index.html");
+describe("onboarding: voice and the two shortcuts", () => {
+  type Stored = { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean } };
+  const saved = (e: Engine): Stored => settingsJson(e) as Stored;
+  const micOpened = (e: Engine): boolean => e.callsOf("set_pill_mode").some((c) => c.args["on"] === true) || e.callsOf("note_event").some((c) => c.args["name"] === "mic-opened");
+  const goTo = async (widget: Page, words: string): Promise<void> => {
+    while (!(await widget.getByText(words, { exact: true }).isVisible())) {
+      const step = await widget.locator(".onboarding-card").getAttribute("data-step");
+      await widget.locator(".ob-next").click();
+      await widget.locator(`.onboarding-card:not([data-step="${step}"])`).waitFor();
+    }
+  };
+
+  test("a shortcut changed on its tile is saved and applied by the shell at once; what an older version stored as the main way stays", async () => {
+    const e = await start({ settings: { version: 1, usage: "keyboard" } });
+    await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
-    await widget.locator(".ob-next").click();
-    await widget.getByText("How will you mostly use me?").waitFor();
-    expect(await widget.locator(".ob-way").count()).toBe(2);
-    const keys = (): Promise<string[]> => widget.locator(".ob-key").allInnerTexts();
-    const before = await keys();
-    await widget.locator('.ob-mode[data-usage="voice"]').click();
-    await widget.locator('.ob-mode[data-usage="voice"][aria-checked="true"]').waitFor();
-    expect(await keys()).toEqual(before);
-    await e.shot(widget, "onboarding-talk-picked");
-    await widget.locator('.ob-key[data-hotkey="voice"]').click();
+    await goTo(widget, "Two ways to call me");
+    expect(await widget.locator("[data-hotkey]").count()).toBe(2);
+    await e.shot(widget, "onboarding-shortcuts");
+    await widget.locator('[data-hotkey="voice"]').click();
+    const applied = e.callsOf("apply_hotkeys").length;
     await widget.evaluate(() => {
       const g = globalThis as unknown as { document: { body: { dispatchEvent(e: unknown): boolean } }; KeyboardEvent: new (t: string, i: object) => unknown };
       g.document.body.dispatchEvent(new g.KeyboardEvent("keydown", { key: "j", code: "KeyJ", altKey: true, bubbles: true, cancelable: true }));
     });
-    await widget.locator('.ob-way[data-usage="voice"] .ds-key', { hasText: "J" }).waitFor();
-    await e.shot(widget, "onboarding-main-way");
-    const applied = e.callsOf("apply_hotkeys").length;
-    await widget.locator(".ob-skip").click();
-    const saved = await waitFor("the picks saved by main", () => {
-      const s = settingsJson(e) as { usage?: string; hotkeys?: { voice?: string; palette?: string }; voice?: { enabled?: boolean } };
-      return s.usage === "voice" && s.hotkeys?.voice === "Alt+J" ? s : undefined;
-    });
-    expect(saved.voice?.enabled).toBe(true);
-    expect(saved.hotkeys?.palette).toBe("CommandOrControl+Shift+Space");
+    await widget.locator('[data-hotkey="voice"] kbd', { hasText: "J" }).waitFor();
+    await waitFor("the shortcut saved by main", () => saved(e).hotkeys?.voice === "Alt+J" || undefined);
     await waitFor("the shell asked to re-apply hotkeys", () => e.callsOf("apply_hotkeys").length > applied || undefined);
-    expect(main.isClosed()).toBe(false);
+    await widget.locator(".ob-skip").click();
+    await waitFor("the card gone", () => e.callsOf("plugin:window|hide").some((c) => c.from === "widget") || undefined);
+    expect(saved(e)).toMatchObject({ usage: "keyboard", voice: { enabled: true }, hotkeys: { voice: "Alt+J", palette: "CommandOrControl+Shift+Space" } });
   }, T);
 
-  test("Talk: Continue is open and starts the download, voice is on with the mic still closed; Start waits on the last step and opens by itself", async () => {
+  test("Continue on the languages turns voice on and starts the download; Start is open while it runs, and the microphone stays closed to the end", async () => {
     const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
@@ -294,43 +293,53 @@ describe("onboarding: main way (ONB-04)", () => {
       if (route.request().method() === "POST") asked.push((route.request().postDataJSON() as { model: string }).model);
       const res = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings/voice-models`, method: "GET" });
       const view = (await res.json()) as { states: Record<string, { state: string }> };
-      const states = Object.fromEntries(Object.entries(view.states).map(([id, s]) => [id, s.state === "builtin" ? s : have.has(id) ? { state: "installed", bytes: 1 } : { state: "missing", bytes: 0 }]));
+      const states = Object.fromEntries(Object.entries(view.states).map(([id, s]) => [id, s.state === "builtin" ? s : have.has(id) ? { state: "installed", bytes: 1 } : { state: asked.includes(id) ? "queued" : "missing", bytes: 0 }]));
       return route.fulfill({ response: res, json: { ...view, canDownload: true, states } });
     });
     await widget.locator(".ob-next").click();
-    await widget.locator('.ob-mode[data-usage="voice"]').click();
-    await widget.locator(".ob-next").click();
     await widget.getByText("I set up the voice myself").waitFor();
     expect(await widget.locator(".ob-next").isDisabled()).toBe(false);
-    expect(asked).toEqual([]);
+    expect([asked, saved(e).voice?.enabled ?? false]).toEqual([[], false]);
     await widget.locator(".ob-next").click();
     await waitFor("every needed part asked for", () => (new Set(asked).size === 4 ? true : undefined));
     expect([...new Set(asked)].sort()).toEqual(["pokka", "silero-vad", "smart-turn-v3", "whisper-large-v3-turbo"]);
-    await waitFor("voice saved as on before Start", () => ((settingsJson(e) as { voice?: { enabled?: boolean } }).voice?.enabled === true ? true : undefined));
-    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
-    expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
-    while ((await widget.locator(".ob-status").count()) === 0) await widget.locator(".ob-next").click();
-    await widget.locator(".ob-get").first().waitFor();
-    expect(await widget.locator(".ob-next").isDisabled()).toBe(true);
-    await e.shot(widget, "onboarding-talk-waits");
+    await waitFor("voice saved as on before Start", () => saved(e).voice?.enabled || undefined);
+    await goTo(widget, "Your memory stays yours");
+    await widget.getByText("You can start now", { exact: true }).waitFor();
+    await widget.getByText("Typing works already. My voice is on its way.", { exact: true }).waitFor();
+    expect(await widget.locator(".ob-next").isEnabled()).toBe(true);
+    await e.shot(widget, "onboarding-last-downloading");
     for (const id of asked) have.add(id);
-    await widget.locator(".ob-next:enabled").waitFor();
-    expect(await widget.locator(".ob-type").isVisible()).toBe(false);
-    await e.shot(widget, "onboarding-talk-ready");
+    await widget.getByText("Press ⌘⌃O and speak", { exact: true }).waitFor();
+    await e.shot(widget, "onboarding-last-ready");
+    await widget.locator(".ob-next").click();
+    await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
+    expect(micOpened(e)).toBe(false);
   }, T);
 
-  test("Skip with Talk stored but not picked opens the command window, never the microphone", async () => {
-    const e = await start({ settings: { version: 1, usage: "voice" } });
+  test("Skip before the languages are confirmed leaves voice off and still opens the command window", async () => {
+    const e = await start();
     await e.open("main", "index.html");
     const widget = await e.open("widget", "widget.html");
     await widget.locator(".ob-next").click();
-    await widget.locator('.ob-mode[data-usage="voice"][aria-checked="true"]').waitFor();
+    await widget.getByText("Which languages do we speak?").waitFor();
     await widget.locator(".ob-skip").click();
-    const done = await waitFor("onboarding's end told to main", () => e.calls.find((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "onboarding-done"));
-    expect(done.args.payload).toEqual({ way: "keyboard" });
     await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
-    expect(e.callsOf("set_pill_mode").some((c) => c.args["on"] === true)).toBe(false);
-    expect(e.callsOf("note_event").map((c) => c.args["name"])).not.toContain("mic-opened");
+    expect(e.calls.some((c) => c.cmd === "plugin:event|emit_to" && c.args.event === "usage-chosen")).toBe(false);
+    expect([saved(e).voice?.enabled ?? false, micOpened(e)]).toEqual([false, false]);
+  }, T);
+
+  test("Continue, Back and Skip keep voice on: nothing in the first run turns it off", async () => {
+    const e = await start();
+    await e.open("main", "index.html");
+    const widget = await e.open("widget", "widget.html");
+    await goTo(widget, "Who should do my thinking?");
+    await waitFor("voice saved as on", () => saved(e).voice?.enabled || undefined);
+    await widget.locator(".ob-back").click();
+    await widget.locator(".ob-back").click();
+    await widget.locator(".ob-skip").click();
+    await waitFor("main opening the command window", () => e.callsOf("open_window").some((c) => c.from === "main" && c.args["label"] === "main") || undefined);
+    expect(saved(e).voice?.enabled).toBe(true);
   }, T);
 });
 
@@ -687,7 +696,6 @@ describe("live test 2026-12-10: the look changes only in Settings", () => {
   test("onboarding's look step points to Settings, not to a hotkey", async () => {
     const e = await start();
     const widget = await e.open("widget", "widget.html");
-    await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();
     await widget.getByText("Continue", { exact: true }).click();

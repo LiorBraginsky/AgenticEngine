@@ -16,13 +16,17 @@
 .em-panel { display: flex; flex-direction: column; gap: var(--ds-space-2); margin-top: 0; }
 .em-panel:empty { display: none; }
 .em-others > .hint { padding: 14px 0 9px; }
+.em-size { color: var(--ds-text-2); font-size: var(--ds-text-ctl); font-variant-numeric: tabular-nums; }
+.em-row > .row { gap: 14px; }
+[data-kind] .card-body > .hint, [data-kind] .card-body > div > .hint { padding: 11px 0; border-top: 1px solid var(--ds-line); }
+[data-kind] .em-panel[data-shows] { gap: 0; }
 .em-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ds-row-min); padding: 9px 0; border-top: 1px solid var(--ds-line); }
-#installed-models-root .em-row { display: grid; grid-template-columns: auto auto 1fr auto; align-content: center; gap: 2px 8px; }
-#installed-models-root .em-row > .em-name { grid-column: 1; overflow-wrap: anywhere; }
-#installed-models-root .em-row > .em-badge { grid-column: 2; }
-#installed-models-root .em-row > .hint { grid-area: 2 / 1 / auto / 4; }
-#installed-models-root .em-row > .row { grid-area: 1 / 4 / 3 / auto; }
-#installed-models-root .em-row > .row:has(progress) { grid-area: 3 / 1 / auto / 5; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row { display: grid; grid-template-columns: auto auto 1fr auto; align-content: center; gap: 2px 8px; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .em-name { grid-column: 1; overflow-wrap: anywhere; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .em-badge { grid-column: 2; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .hint { grid-area: 2 / 1 / auto / 4; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .row { grid-area: 1 / 4 / 3 / auto; }
+:is(.em-panel:not([data-shows="all"]), .em-others, [data-kind]) .em-row > .row:has(progress) { grid-area: 3 / 1 / auto / 5; }
 .em-row progress { flex: 1; min-width: 120px; accent-color: var(--ds-accent); }
 .em-panel > .link { align-self: flex-start; height: var(--ds-ctl-h); padding: 0; }
 .em-browse { display: flex; flex-direction: column; gap: var(--ds-space-2); }

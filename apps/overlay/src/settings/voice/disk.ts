@@ -4,12 +4,8 @@ import { nameOf } from "../index-of-settings.js";
 import type { Screen } from "./live.js";
 import type { VoiceModelsView } from "../types.js";
 import { keptModels, listed, type VoiceSettings } from "./choices.js";
-import { diskText } from "./load.js";
 import { loadControl } from "./load-control.js";
 import { labelOf } from "./models-text.js";
-
-export const diskLine = (s: Screen): HTMLElement =>
-  s.island(() => diskText(s.models.view()), () => h("p", { className: "hint v-disk-text", attrs: { "data-note": "disk" }, text: diskText(s.models.view()) }));
 
 export function modelsProblem(s: Screen): HTMLElement {
   return s.island(() => s.models.note(), () => {
@@ -41,5 +37,5 @@ export function unused(s: Screen): HTMLElement {
 
 export function disk(s: Screen): HTMLElement {
   const all = button(nameOf("voice-models"), { onClick: () => s.openLibrary(), attrs: { name: "all-voice-models" } });
-  return setting("voice-models", h("div", { className: "v-disk" }, [diskLine(s), all]));
+  return setting("voice-models", h("div", { className: "v-disk" }, [all]));
 }

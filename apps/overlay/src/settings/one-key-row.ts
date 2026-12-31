@@ -28,6 +28,7 @@ export interface OneKeyDeps {
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
   known(view: SettingsView): Known;
+  readonly loads: LoadScreen;
   refresh(): void;
   recheck(): void;
   destroy(): void;
@@ -249,6 +250,7 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
       return box;
     },
     known,
+    loads,
     refresh: () => background(services.refresh().finally(() => {
       if (isSettled) return;
       isSettled = true;

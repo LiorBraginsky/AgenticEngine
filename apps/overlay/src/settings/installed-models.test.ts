@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { mountInstalledModels, type InstalledModels } from "./installed-models.js";
-import { macLine, macManages, NOTHING_HERE, type MacUse } from "./mac-row.js";
-import type { EngineModelState, EngineModelsView } from "./types.js";
+import { mountInstalledModels, stopsThinking, voiceHere, type InstalledModels, type MoreOf } from "./installed-models.js";
+import { answer, asked } from "../ui/ask/ask.test-util.js";
+import { VOICE_MODELS } from "@agentic/contracts";
+import { macLine, NOTHING_HERE, type MacUse } from "./mac-row.js";
+import type { EngineModelState, EngineModelsView, VoiceModelsView } from "./types.js";
+import type { VoiceModelsStore } from "./voice/models-store.js";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -43,21 +46,43 @@ afterEach(() => {
   mounted?.destroy();
   mounted = null;
   host?.remove();
+  voices = null;
+  removed.length = 0;
+  document.querySelector("dialog")?.remove();
 });
 
 let use: MacUse;
-const says = (listed = false): [string, string] => [macLine(use, listed), macManages(use, listed) ? "Manage" : "Set up"];
+let went: MoreOf[] = [];
+let voices: VoiceModelsView | null = null;
+const removed: string[] = [];
+const says = (listed = false): string => macLine(use, listed);
+const lead = (): string | null | undefined => host.querySelector('[data-note="disk"]')?.textContent;
+const note = (): string => host.querySelector<HTMLElement>('[data-note="thinking"]:not([hidden])')?.textContent ?? "";
 const shownModels = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>(".em-row[data-model]")].map((r) => r.dataset["model"]);
-const more = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('[data-action="download-another"]')!;
+const more = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('[data-action="more-think"]')!;
+const press = (label: string): void => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label)!.click();
+
+function store(): VoiceModelsStore {
+  const nothing = (): Promise<void> => Promise.resolve();
+  return { view: () => voices, note: () => "", asked: () => new Set(), refresh: nothing, download: nothing, stop: nothing, remove: (ids) => { removed.push(...ids); return nothing(); }, destroy: () => undefined };
+}
 
 function mount(api: SettingsApiDeps) {
   use = NOTHING_HERE;
   host = document.createElement("section");
   document.body.appendChild(host);
-  mounted = mountInstalledModels(host, { api, schedule: () => () => {}, onUse: (next) => { use = next; } });
+  went = [];
+  const view = sampleView();
+  view.catalog.voiceModels = [...VOICE_MODELS];
+  view.settings.voice = { ...view.settings.voice, mode: "manual", stt: "engine-parakeet", tts: { default: "macos-say", languages: { en: "kokoro-en" } } };
+  view.settings.myModels = [{ ref: "openai-compat:b@engine", name: "My B" }];
+  mounted = mountInstalledModels(host, {
+    api, schedule: () => () => {}, onUse: (next) => { use = next; }, onMore: (kind) => went.push(kind), stops: (m) => stopsThinking(view, m),
+    voice: () => voiceHere({ models: store(), island: (_read, draw) => draw(), stops: () => "" }, view),
+  });
 }
 
-test("the model in use says so; another installed one can be removed; other apps' models are listed read only", async () => {
+test("the model in use says so and can't be deleted; another one is deleted only after a yes that names what stops; other apps' models are read only", async () => {
   const e = fakeEngine(
     { canDownload: true, inUse: ["a"], server: "engine", models: [entry("a"), entry("b")], states: { a: { state: "installed", bytes: 4e9 }, b: { state: "installed", bytes: 4e9 } } },
     { ollama: { reachable: true, models: ["gemma:4b"] } },
@@ -65,17 +90,19 @@ test("the model in use says so; another installed one can be removed; other apps
   mount(e.api);
   await mounted!.refresh();
   await flush();
-  expect(host.querySelector('[data-model="a"] .vm-ok')?.textContent).toBe("✓ In use");
+  expect(host.querySelector('[data-model="a"]')?.textContent).toContain("In use. Choose another model before you delete it");
   expect(host.querySelector('[data-model="a"] [data-action="engine-remove"]')).toBeNull();
   expect(host.querySelector('[data-server="ollama"]')?.textContent).toContain("gemma:4b");
   expect(host.querySelector('[data-server="ollama"] button')).toBeNull();
-  host.querySelector<HTMLButtonElement>('[data-model="b"] [data-action="engine-remove"]')!.click();
+  press("Delete Model b");
+  expect([asked(), e.posts]).toEqual(["My B stays in your list, but it can't answer you until you download it again. This frees 4.0 GB.", []]);
+  answer("Cancel");
+  await flush();
+  expect([shownModels(), e.posts]).toEqual([["a", "b"], []]);
+  press("Delete Model b");
+  answer("Delete");
   await flush();
   expect(e.posts).toEqual([{ path: "/settings/engine-models/remove", body: { model: "b" } }]);
-  expect(shownModels()).toEqual(["a"]);
-  more().click();
-  expect(host.querySelector('[data-model="b"] [data-action="engine-download"]')?.textContent).toBe("Download");
-  more().click();
   expect(shownModels()).toEqual(["a"]);
 });
 
@@ -100,52 +127,72 @@ test("what is not on the disk is not listed, whatever other apps have", async ()
   }
 });
 
-test("the block lists what is downloaded only, says how much room it takes and offers another", async () => {
+test("the page lists what is downloaded only, says how much room it takes, and Get more leads to another page: nothing unfolds here", async () => {
   await shown(oneModel(INSTALLED, 4_600_000_000));
-  expect([shownModels(), more().textContent]).toEqual([["a"], "Download another"]);
-  expect(host.querySelector(".card-body > .hint")?.textContent).toBe("They take 4.6 GB.");
-});
-
-test("leaving the page puts the offer of other models away", async () => {
-  await shown(oneModel(INSTALLED));
+  expect([shownModels(), more().textContent, lead()]).toEqual([["a"], "Get more", "Free and private. These models take 4.6 GB."]);
   more().click();
-  expect(shownModels()).toEqual(["a", "b"]);
-  mounted!.close();
-  expect(shownModels()).toEqual(["a"]);
+  expect([went, shownModels()]).toEqual([["think"], ["a"]]);
 });
 
-test("the row says what is on the disk and whether its page manages or sets up, and follows a Remove", async () => {
+const ear = "engine-parakeet";
+const heard = (states: VoiceModelsView["states"], usedBytes: number): VoiceModelsView => ({ canDownload: true, inUse: [], models: [...VOICE_MODELS], helpers: [], states: { "macos-say": { state: "builtin" }, ...states }, usedBytes });
+
+test("thinking and voice downloads stand in their own parts and add up to one total, here and on the row", async () => {
+  voices = heard({ [ear]: { state: "installed", bytes: 1.3e9 }, "kokoro-en": { state: "installed", bytes: 345e6 }, pokka: { state: "installed", bytes: 497e6 } }, 2.4e9);
+  await shown(oneModel(INSTALLED, 4.6e9));
+  const part = (kind: MoreOf): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>(`[data-kind="${kind}"] .em-row`)].map((r) => r.dataset["model"]);
+  expect([part("think"), part("stt"), part("tts")]).toEqual([["a"], [ear], ["kokoro-en", "pokka"]]);
+  expect([lead(), says()]).toEqual(["Free and private. These models take 7.0 GB.", "Downloaded models take 7.0 GB"]);
+  const line = (id: string): string | null | undefined => host.querySelector(`[data-model="${id}"] .hint`)?.textContent;
+  expect([line(ear)?.startsWith("In use. "), line("kokoro-en"), line("pokka")?.startsWith("In use")]).toEqual([true, "In use. English", false]);
+  for (const kind of ["stt", "tts"]) host.querySelector<HTMLButtonElement>(`[data-action="more-${kind}"]`)!.click();
+  expect(went).toEqual(["stt", "tts"]);
+});
+
+test("a voice download in use is deleted only after a yes that says Engine will not hear", async () => {
+  voices = heard({ [ear]: { state: "installed", bytes: 1.3e9 } }, 1.3e9);
   await shown(oneModel(MISSING, 0));
-  expect(says()).toEqual(["Free and private. Nothing downloaded by Engine", "Set up"]);
+  const label = VOICE_MODELS.find((m) => m.id === ear)!.label;
+  press(`Delete ${label}`);
+  expect([asked(), removed]).toEqual(["Engine will not hear you until you download it again. This frees 1.3 GB.", []]);
+  answer("Delete");
+  expect(removed).toEqual([ear]);
+  expect(host.querySelector('[data-kind="tts"]')?.textContent).toContain("Nothing here yet.");
+});
+
+test("the row says what is on the disk and follows a Delete", async () => {
+  await shown(oneModel(MISSING, 0));
+  expect(says()).toBe("Free and private. Nothing downloaded by Engine");
   await shown(oneModel({ state: "downloading", bytes: 4e9, done: 1 }));
-  expect(says()).toEqual(["Downloading a model", "Manage"]);
+  expect(says()).toBe("Downloading a model");
   await shown(oneModel({ state: "failed", bytes: 0, detail: "Stopped." }));
-  expect(says()).toEqual(["A download did not finish", "Manage"]);
+  expect(says()).toBe("A download did not finish");
   await shown(oneModel(INSTALLED, 300_000_000));
-  expect(says()).toEqual(["Downloaded models take 300 MB", "Manage"]);
+  expect(says()).toBe("Downloaded models take 300 MB");
   await shown(oneModel(INSTALLED, 4e9));
-  expect(says()).toEqual(["Downloaded models take 4.0 GB", "Manage"]);
-  host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!.click();
+  expect(says()).toBe("Downloaded models take 4.0 GB");
+  press("Delete Model a");
+  answer("Delete");
   await flush();
-  expect(says()).toEqual(["Free and private. Nothing downloaded by Engine", "Set up"]);
-  expect(more().textContent).toBe("Download a model");
+  expect(says()).toBe("Free and private. Nothing downloaded by Engine");
 });
 
 test("a local model whose app is closed: the block says where to look, never nothing", async () => {
   await shown(null);
   expect(more().hidden).toBe(true);
-  expect(host.querySelector(".card-body > .hint")?.textContent).toBe("None found right now. If yours are in another app, open that app.");
+  expect(note()).toBe("Nothing here yet. If yours are in another app, open that app.");
 });
 
 test("a model of another app that is in My models needs no download", () => {
   use = NOTHING_HERE;
-  expect(says(true)).toEqual(["Free and private. No key needed", "Manage"]);
+  expect(says(true)).toBe("Free and private. No key needed");
 });
 
 test("what an interrupted download left is called that, not a downloaded model", async () => {
   await shown(oneModel(MISSING, 1.2e9));
-  expect(says()).toEqual(["An unfinished download takes 1.2 GB", "Manage"]);
-  expect(host.querySelector(".card-body > .hint")?.textContent).toBe("An unfinished download takes 1.2 GB. Download that model again to replace it.");
+  expect(says()).toBe("An unfinished download takes 1.2 GB");
+  expect(lead()).toBe("Free and private.");
+  expect(note()).toBe("An unfinished download takes 1.2 GB. Download that model again to replace it.");
 });
 
 test("a recheck with no news leaves the block as it is, so nothing loses focus", async () => {
@@ -157,14 +204,15 @@ test("a recheck with no news leaves the block as it is, so nothing loses focus",
   expect(document.activeElement).toBe(remove);
 });
 
-test("after a refused Remove the reason stays, and a recheck does not redraw the block under the person's hands", async () => {
+test("after a refused Delete the reason stays, and a recheck does not redraw the block under the person's hands", async () => {
   const e = fakeEngine(oneModel(INSTALLED), {});
   const { fetchFn } = e.api;
   mounted?.destroy();
   mount({ ...e.api, fetchFn: (url, init) => (url.endsWith("/remove") ? Promise.resolve(json(400, { detail: "In use." })) : fetchFn(url, init)) });
   await mounted!.refresh();
   await flush();
-  host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!.click();
+  press("Delete Model a");
+  answer("Delete");
   await flush();
   const remove = host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!;
   remove.focus();

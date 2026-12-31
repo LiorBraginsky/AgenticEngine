@@ -26,7 +26,6 @@ export interface ServicePageDeps {
   oneKey: Pick<OneKey, "draw" | "known">;
   retention: RetentionWatch;
   macModels: HTMLElement;
-  managesMac(view: SettingsView): boolean;
   open(page: PageId, item?: PageItem): void;
   onKeys(keys: KeyStatus[]): void;
   onSaved(): void;
@@ -37,7 +36,6 @@ export interface ServicePage {
   open(part: ServicePart, item?: PageItem): void;
   leave(part: ServicePart): void;
   refresh(): void;
-  macRead(): void;
   current(): string | undefined;
 }
 
@@ -54,7 +52,7 @@ interface Done {
   trouble: KeyTrouble["kind"] | undefined;
 }
 
-export function createServicePage({ api, oneKey, retention, macModels, managesMac, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
+export function createServicePage({ api, oneKey, retention, macModels, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
   const made = new Map<string, { key: string; el: HTMLElement }>();
@@ -64,7 +62,6 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
   let at: At | undefined;
   let isWaiting = false;
   let isSettingUpMac = false;
-  let hasMacList = false;
   let done: Done | undefined;
 
   function once(name: string, state: unknown, make: () => HTMLElement): HTMLElement {
@@ -92,7 +89,6 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     isWaiting = false;
     setup.reset();
     isSettingUpMac = at.id === LOCAL && !usesLocal(view);
-    hasMacList = at.id === LOCAL && managesMac(view);
     draw();
     form.querySelector("input")?.focus();
   }
@@ -162,12 +158,12 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     const isFirst = part === "service" && (screen === "key" || screen === "choose");
     const says = answersInstead(v);
     return [
+      id === LOCAL ? macModels : null,
       SWITCHES.includes(screen) ? once("switches", says, () => h("p", { className: "hint", attrs: { "data-note": "changes" }, text: says })) : null,
       hasForm(v, now) || screen !== "choose" ? setting(id === LOCAL ? "mac-models" : "services", form) : key === undefined ? null : command(v, key),
       isFirst && (hasForm(v, now) || screen === "key") ? before(v, id) : null,
       isFirst ? plan(v, id) : null,
       isFirst && !hasKey(v, id) ? oneKey.draw(v, id, cb?.voice?.browse) : null,
-      hasMacList ? macModels : null,
     ];
   }
 
@@ -237,7 +233,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     onView: (next) => { view = next; onKeys(next.status.keys); },
     onKeyChanged: (provider) => { retention.keyChanged(provider); onSaved(); },
     onDone: ({ choice }) => onDone(choice),
-    offersDownloads: () => !hasMacList,
+    offersDownloads: () => false,
   });
   onStep = onScreen;
 
@@ -264,9 +260,6 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
       bodies[part].replaceChildren();
     },
     refresh: draw,
-    macRead() {
-      if (at?.id === LOCAL && isSettingUpMac) start();
-    },
     current: () => at?.id,
   };
 }

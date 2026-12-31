@@ -193,6 +193,22 @@ test("a page about one service is named after it, changes with the service, and 
   expect(item(side, "models").getAttribute("aria-current")).toBe("page");
 });
 
+test("Get more models goes back to the page it was opened from: Thinks, On this Mac or, from the search, Models", () => {
+  const { main, side, keys } = page();
+  const back = document.createElement("button");
+  const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
+  const wayBack = (from: PageId): string[] => {
+    tabs.select("models");
+    tabs.select(from, from === "service" ? { id: "local", label: "On this Mac" } : undefined);
+    tabs.select("get-models");
+    const said = back.textContent ?? "";
+    back.click();
+    return [said, tabs.current()];
+  };
+  expect([wayBack("thinks"), wayBack("service"), wayBack("look")]).toEqual([["Thinks", "thinks"], ["On this Mac", "service"], ["Models", "models"]]);
+});
+
 test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {
   const open = (saved: string) => {
     host?.remove();
@@ -205,7 +221,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 10);
+  expect(PAGE_IDS.length).toBe(TABS.length + 12);
 });
 
 test("settings.css shows one page at a time, for every page", () => {

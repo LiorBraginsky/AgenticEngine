@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { ENGINE_LOCAL_SERVER } from "./local-servers.js";
 import type { AnswersNow } from "./answers-now.js";
+import type { OfferPlace } from "./get-models.js";
 import { mountMyModels, type MyModelsPanel } from "./my-models-panel.js";
 import { A, B, DEFAULT, OURS, fakeEngine, flush, routerView, type FakeEngine } from "./my-models.test-util.js";
 
@@ -17,7 +18,7 @@ async function mount(e: FakeEngine): Promise<void> {
   now = undefined;
   const mine = document.createElement("div");
   host.append(mine);
-  panel = mountMyModels(mine, { api: e.api, onSaved: () => calls.push("saved"), onAnswer: (a) => { now = a; } });
+  panel = mountMyModels(mine, { api: e.api, onSaved: () => calls.push("saved"), onAnswer: (a) => { now = a; }, onMore: () => calls.push("more"), schedule: () => () => undefined });
   await panel.refresh();
   await flush();
 }
@@ -31,9 +32,58 @@ const click = async (sel: string): Promise<void> => {
   q(sel).click();
   await flush();
 };
+const openMore = async (place?: OfferPlace): Promise<void> => {
+  host.append(panel.offers.el);
+  panel.more(place);
+  await flush();
+};
+const leaveMore = async (): Promise<void> => {
+  panel.leaveMore();
+  panel.offers.el.remove();
+  await flush();
+};
+const offered = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].map((r) => r.dataset["model"]);
+const offer = (ref: string): string => `[role="checkbox"][data-model="${ref}"]`;
+const type = (text: string): void => {
+  const box = q<HTMLInputElement>('[name="model-search"]');
+  box.value = text;
+  box.dispatchEvent(new window.Event("input", { bubbles: true }));
+};
 const row = (ref: string): string => `.ml-row[data-model="${ref}"]`;
 const inUse = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>('[role="radio"][aria-checked="true"]')].map((r) => r.dataset["model"]);
 const two = () => routerView({ models: { brain: A, fast: A, memory: null }, myModels: [{ ref: A, name: "Model A" }, { ref: OURS, name: "Ours" }] });
+
+test("Get more models leaves the list where it is and opens another page", async () => {
+  await mount(fakeEngine(two()));
+  await click('[name="get-models"]');
+  expect(calls).toEqual(["more"]);
+  expect([inUse(), offered()]).toEqual([[A], []]);
+});
+
+test("Get more models: the words and the two places narrow the offer, and a search that fits nothing says so", async () => {
+  await mount(fakeEngine(two()));
+  await openMore("services");
+  const chip = (place: OfferPlace) => q(`[data-place="${place}"]`);
+  expect([chip("services").getAttribute("aria-pressed"), offered()]).toEqual(["true", [DEFAULT, OURS, A, B]]);
+  type("model b");
+  expect([offered(), q('[data-note="none"]').hidden]).toEqual([[B], true]);
+  type("nothing has this name");
+  expect([offered(), q('[data-note="none"]').hidden]).toEqual([[], false]);
+  type("");
+  chip("mac").click();
+  expect(offered()).toEqual(["openai-compat:qwen3:8b@ollama"]);
+  chip("mac").click();
+  expect(offered()).toHaveLength(5);
+});
+
+test("Get more models: coming back starts with no words left from last time", async () => {
+  await mount(fakeEngine(two()));
+  await openMore();
+  type("model b");
+  await leaveMore();
+  await openMore();
+  expect([q<HTMLInputElement>('[name="model-search"]').value, offered().length]).toEqual(["", 5]);
+});
 
 test("one click talks with another model; the one in use has no Remove", async () => {
   const e = fakeEngine(two());
@@ -48,10 +98,10 @@ test("one click talks with another model; the one in use has no Remove", async (
   expect(calls).toEqual(["saved"]);
 });
 
-test("an answer that changes nothing leaves the list as it is; one that changes a row leaves Add a model focused", async () => {
+test("an answer that changes nothing leaves the list as it is; one that changes a row leaves Get more models focused", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  const [add, ours] = [q('[data-action="add"]'), q(row(OURS))];
+  const [add, ours] = [q('[name="get-models"]'), q(row(OURS))];
   add.focus();
   panel.redraw();
   await panel.refresh();
@@ -89,39 +139,39 @@ test("tools are offered for a model of ours not suggested, with the warning, and
   expect(host.querySelector('[name="my-model-tools"]')).toBeNull();
 });
 
-test("Add a model: ticks from every connected service, saved at once, the model in use stays ticked", async () => {
+test("Get more models: ticks from every connected service, saved at once, the model in use stays ticked", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  await click('[data-action="add"]');
+  await openMore();
   const listed = [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')];
   expect(listed.map((r) => [r.dataset["model"], r.getAttribute("aria-checked")])).toEqual([
     ["openai-compat:qwen3:8b@ollama", "false"], [DEFAULT, "false"], [OURS, "true"], [A, "true"], [B, "false"],
   ]);
-  await click(row(B));
-  await click(row(OURS));
-  await click(row(A));
+  await click(offer(B));
+  await click(offer(OURS));
+  await click(offer(A));
   expect(e.view.settings.myModels?.map((m) => m.ref)).toEqual([A, B]);
   expect(e.view.settings.models.brain).toBe(A);
-  await click('[data-action="done"]');
+  await leaveMore();
   expect([...host.querySelectorAll('[role="radio"] .ml-name')].map((n) => n.textContent)).toEqual(["Model A", "Model B"]);
 });
 
-test("Add a model: a tick that was not saved goes back and says why", async () => {
+test("Get more models: a tick that was not saved goes back and says why", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  await click('[data-action="add"]');
+  await openMore();
   e.down = true;
-  await click(row(B));
-  expect(q(row(B)).getAttribute("aria-checked")).toBe("false");
+  await click(offer(B));
+  expect(q(offer(B)).getAttribute("aria-checked")).toBe("false");
   expect(q('[data-note="failed"]').hidden).toBe(false);
 });
 
-test("Add a model: when a full list does not load, the suggested ones are offered and the screen says so", async () => {
+test("Get more models: when a full list does not load, the suggested ones are offered and the screen says so", async () => {
   const e = fakeEngine(two());
   e.remote = { reachable: false, reason: "unreachable" };
   await mount(e);
-  await click('[data-action="add"]');
-  expect(host.querySelector(row(OURS))).not.toBeNull();
+  await openMore();
+  expect(host.querySelector(offer(OURS))).not.toBeNull();
   expect(host.textContent).toContain("The full list from Router didn't load");
 });
 
@@ -174,17 +224,17 @@ test("nothing connected: no list, one way forward", async () => {
   expect(now).toMatchObject({ ok: false, title: "No model yet", problem: "Engine needs a model to answer you", fix: "connect" });
 });
 
-test("Done before the saves finish: the list still shows them, and a save that failed is said", async () => {
+test("leaving Get more models before the saves finish: the list still shows them, and a save that failed is said", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  await click('[data-action="add"]');
-  q(row(B)).click();
-  await click('[data-action="done"]');
+  await openMore();
+  q(offer(B)).click();
+  await leaveMore();
   expect(host.querySelector(row(B))).not.toBeNull();
-  await click('[data-action="add"]');
+  await openMore();
   e.down = true;
-  q(row(DEFAULT)).click();
-  await click('[data-action="done"]');
+  q(offer(DEFAULT)).click();
+  await leaveMore();
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
 });
 
@@ -195,44 +245,44 @@ test("keyboard focus stays on the tools switch, and moves on after Remove", asyn
   expect((document.activeElement as HTMLElement).getAttribute("name")).toBe("my-model-tools");
   q('[data-action="remove"]').focus();
   await click('[data-action="remove"]');
-  expect((document.activeElement as HTMLElement).dataset["action"]).toBe("add");
+  expect((document.activeElement as HTMLElement).dataset["action"]).toBe("get-models");
 });
 
-test("Add a model: a listed model of a person's own server is there too, with the way to add more", async () => {
+test("Get more models: a listed model of a person's own server is there too, with the way to add more", async () => {
   const own = "openai-compat:big@custom";
   const v = two();
   v.settings.endpoints["custom"] = { baseUrl: "https://own.example/v1", profile: "generic" };
   v.settings.myModels?.push({ ref: own, name: "big" });
   await mount(fakeEngine(v));
-  await click('[data-action="add"]');
-  expect(q(row(own)).getAttribute("aria-checked")).toBe("true");
+  await openMore();
+  expect(q(offer(own)).getAttribute("aria-checked")).toBe("true");
   expect(host.textContent).toContain("To add a model from your own server");
 });
 
-test("after Done, a later save that worked does not hide the one that failed", async () => {
+test("after leaving Get more models, a later save that worked does not hide the one that failed", async () => {
   const e = fakeEngine(two());
   await mount(e);
-  await click('[data-action="add"]');
+  await openMore();
   const real = e.api.fetchFn;
   let puts = 0;
   e.api.fetchFn = (u, i) => (i?.method === "PUT" && ++puts === 1 ? Promise.resolve(new Response("", { status: 500 })) : real(u, i));
-  q(row(B)).click();
-  q(row(OURS)).click();
-  await click('[data-action="done"]');
+  q(offer(B)).click();
+  q(offer(OURS)).click();
+  await leaveMore();
   expect(puts).toBe(2);
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
 });
 
-test("Add a model: a model the service has and we never heard of is offered, under All models, with its price unknown", async () => {
+test("Get more models: a model the service has and we never heard of is offered, under All models, with its price unknown", async () => {
   const e = fakeEngine(two());
   const [service = "", ours = ""] = DEFAULT.split(/:(.*)/);
   e.vendor = { reachable: true, models: [{ id: "brand-new", name: "Brand New", free: false }, { id: ours, name: "Our pick", free: false, inPrice: 2, outPrice: 10 }] };
   await mount(e);
-  await click('[data-action="add"]');
-  const fresh = q(row(`${service}:brand-new`));
+  await openMore();
+  const fresh = q(offer(`${service}:brand-new`));
   expect(fresh.textContent).toContain("Brand New");
   expect(fresh.textContent).toContain("Price unknown");
-  expect(q(row(DEFAULT)).textContent).toContain("$2 in · $10 out");
+  expect(q(offer(DEFAULT)).textContent).toContain("$2 in · $10 out");
   const order = [...host.querySelectorAll(".ml-group, .ml-row")].map((n) => (n instanceof HTMLElement ? n.dataset["model"] ?? n.textContent : ""));
   const at = (what: string): number => order.findIndex((o) => o?.startsWith(what));
   expect(at("Suggested")).toBeLessThan(at(DEFAULT));

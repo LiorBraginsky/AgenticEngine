@@ -174,16 +174,15 @@ test("Listen asks for the sample; an answer without one disables the button with
   expect([listen.textContent, listen.getAttribute("aria-disabled")]).toEqual(["No sample yet", "true"]);
 });
 
-test("the last line always says how much the voice models take, in every mode", async () => {
+test("the way to the voice models closes the page in every mode, and tells no size of its own: On this Mac has the one total", async () => {
   for (const mode of ["easy", "manual", "cloud"] as const) {
     const p = await openVoice({ voice: { mode }, view: { usedBytes: 2_500_000_000 } });
-    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("Voice models take 2.5 GB on this Mac.All voice models");
+    expect(p.main().querySelector('[data-setting="voice-models"]')?.textContent).toBe("All voice models");
+    expect(p.main().textContent).not.toContain("models take");
     await p.click("all-voice-models");
     expect(p.opened()).toBe(1);
     closePages();
   }
-  const none = await openVoice();
-  expect(none.main().querySelector('[data-note="disk"]')?.textContent).toBe("No voice models on this Mac yet.");
 });
 
 test("models nothing uses are named in one row, and only a confirmed Delete removes them", async () => {

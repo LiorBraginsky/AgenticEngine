@@ -4,7 +4,7 @@ import { badge, segments } from "../../ui/index.js";
 import { formatSize } from "../../onboarding/language.js";
 import { block, h, setting } from "../dom.js";
 import { languagesOf } from "./choices.js";
-import { diskLine, modelsProblem } from "./disk.js";
+import { modelsProblem } from "./disk.js";
 import type { Screen } from "./live.js";
 import { isReady } from "./load.js";
 import { loadControl, loadFor, MAC_ONLY } from "./load-control.js";
@@ -82,6 +82,5 @@ export function library(s: Screen): (Node | null)[] {
       h("ul", { className: "v-models" }, s.view.catalog.voiceModels.filter((m) => m.stage === stage).map((m) => modelRow(s, m))),
     ])),
     credits(s, stage),
-    h("div", { className: "v-disk" }, [diskLine(s)]),
   ];
 }

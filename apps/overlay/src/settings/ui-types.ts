@@ -20,7 +20,7 @@ export interface VoicePages {
 }
 
 export interface ModelsPages {
-  show(part: "models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
+  show(part: "models" | "thinks" | "get-models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
 }
 
 export interface Callbacks {

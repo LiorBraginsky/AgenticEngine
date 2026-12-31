@@ -12,6 +12,7 @@ export interface LoadControl extends LoadQuery {
   key: string;
   look: "tile" | "row";
   what: string;
+  here?: string;
 }
 
 export type LoadScreen = Pick<Screen, "models" | "island" | "stops">;
@@ -79,7 +80,7 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
     case "going":
       return [progress(s, c), act({ text: "Stop", look: "quiet", name, about: `Stop downloading ${c.what}`, press: () => run(s.models.stop(load.ids)) })];
     case "here":
-      return [word(loadNote(load)), act({
+      return [word(c.here ?? loadNote(load)), act({
         text: "Delete", look: "danger", name, about: `Delete ${c.what}`,
         press: () => void ask({ title: `Delete ${c.what}?`, text: `${s.stops(load.ids)} This frees ${formatSize(load.mb)}.`, yes: "Delete", onYes: () => run(s.models.remove(load.ids)) }),
       })];

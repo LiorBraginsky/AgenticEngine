@@ -1,69 +1,121 @@
-import { loadSettings, type SettingsApiDeps } from "./api.js";
-import { h, heading } from "./dom.js";
-import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { ENGINE_LOCAL_SERVER, findLocalModels } from "./local-servers.js";
-import { sizeOf, type MacUse } from "./mac-row.js";
-import type { EngineModelsView } from "./types.js";
+import { voiceMode, type VoiceModel } from "@agentic/contracts";
 import { button } from "../ui/index.js";
+import { loadSettings, type SettingsApiDeps } from "./api.js";
+import { h, heading, refill } from "./dom.js";
+import { mountEngineModelsPanel } from "./engine-models-panel.js";
+import { ENGINE_LOCAL_SERVER, findLocalModels } from "./local-servers.js";
+import { macUse, sizeOf, type MacUse } from "./mac-row.js";
+import { modelRows } from "./model-service.js";
+import { parseRef } from "./refs.js";
+import type { EngineModelEntry, EngineModelsView, SettingsView } from "./types.js";
+import { neededModels, type VoiceSettings } from "./voice/choices.js";
+import { loadControl, type LoadScreen } from "./voice/load-control.js";
+import { languagesText } from "./voice/models-text.js";
+import { whatStops } from "./voice/what-stops.js";
+
+export type MoreOf = "think" | VoiceModel["stage"];
+
+export interface VoiceHere {
+  loads: LoadScreen;
+  voice: VoiceSettings;
+}
 
 export interface InstalledModelsDeps {
   api: SettingsApiDeps;
   schedule?: (run: () => void) => () => void;
   onUse?: (use: MacUse) => void;
+  onMore?: (kind: MoreOf) => void;
+  stops?: (model: EngineModelEntry) => string;
+  voice?: () => VoiceHere | undefined;
 }
 
 export interface InstalledModels {
   refresh(): Promise<void>;
   recheck(): void;
-  close(): void;
+  redraw(): void;
+  view(): EngineModelsView | undefined;
   destroy(): void;
 }
 
-function useOf({ states, usedBytes }: EngineModelsView): MacUse {
-  const all = Object.values(states).filter((s) => s.state !== "missing");
-  const installed = all.reduce((sum, s) => sum + (s.state === "installed" ? s.bytes : 0), 0);
-  const bytes = usedBytes ?? installed;
-  const unfinished = all.length === 0 && bytes > 0;
-  return { bytes, unfinished, downloading: all.some((s) => s.state === "queued" || s.state === "downloading"), kept: all.length > 0 || bytes > 0 };
+const EMPTY = "Nothing here yet.";
+const TITLES: Readonly<Record<MoreOf, string>> = { think: "Thinking", stt: "Listening", tts: "Speaking" };
+
+export function stopsThinking(view: SettingsView | undefined, { file }: EngineModelEntry): string {
+  const own = view === undefined ? undefined : modelRows(view).find(({ ref }) => { const r = parseRef(ref); return r?.endpoint === ENGINE_LOCAL_SERVER && `${r.model}.gguf` === file; });
+  return own === undefined ? "Nothing you chose uses it." : `${own.name} stays in your list, but it can't answer you until you download it again.`;
+}
+
+export const voiceHere = (loads: LoadScreen, { settings: { voice }, catalog }: SettingsView): VoiceHere => ({ loads: { ...loads, stops: (ids) => whatStops(voice, catalog.voiceModels, ids) }, voice });
+
+function voiceRow({ loads, voice }: VoiceHere, { id, stage, label, languages }: VoiceModel): HTMLElement {
+  const needed = neededModels(voice, voiceMode(voice))[stage === "stt" ? "hear" : "speak"].includes(id);
+  const state = loads.models.view()?.states[id];
+  const here = state?.state === "installed" ? sizeOf(state.bytes) : "";
+  return h("div", { className: "em-row", attrs: { "data-model": id, "data-item": `mac ${id}` } }, [
+    h("span", { className: "em-name", text: label }),
+    h("span", { className: "hint", text: `${needed ? "In use. " : ""}${languagesText(languages)}` }),
+    h("div", { className: "row" }, [loadControl(loads, { key: `mac ${id}`, look: "row", what: label, ids: [id], here })]),
+  ]);
 }
 
 export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps): InstalledModels {
   let run = 0;
   let view: EngineModelsView | undefined;
-  let offering = false;
+  let shownVoice = "";
   const others = h("div", { className: "em-others", attrs: { "data-panel": "other-apps" } });
-  const sum = h("p", { className: "hint" });
-  const more = button("", { kind: "link", className: "link", onClick: () => offer(!offering), attrs: { "data-action": "download-another" } });
+  const sum = h("p", { className: "st-lead", attrs: { "data-note": "disk" } });
+  const thinkingNote = h("p", { className: "hint", attrs: { "data-note": "thinking" } });
+  const lists = { stt: h("div"), tts: h("div") };
+  const more = (kind: MoreOf): HTMLButtonElement => button("Get more", { kind: "link", className: "link", onClick: () => deps.onMore?.(kind), attrs: { name: `more ${kind}`, "aria-label": `Get more, ${TITLES[kind]}`, "data-action": `more-${kind}` } });
+  const links = { think: more("think"), stt: more("stt"), tts: more("tts") };
 
-  const sync = (): void => {
-    const { bytes, kept, unfinished } = view === undefined ? { bytes: 0, kept: false, unfinished: false } : useOf(view);
-    const nothing = !kept && others.childElementCount === 0;
-    sum.textContent = [
-      unfinished ? `An unfinished download takes ${sizeOf(bytes)}. Download that model again to replace it.` : bytes > 0 ? `They take ${sizeOf(bytes)}.` : "",
-      (view?.inUse.length ?? 0) > 0 ? "The model in use can't be removed." : "",
-      nothing ? "None found right now. If yours are in another app, open that app." : "",
-    ].filter((t) => t !== "").join(" ");
-    sum.hidden = sum.textContent === "";
-    more.textContent = offering ? "Hide the others" : kept ? "Download another" : "Download a model";
-    more.hidden = view?.canDownload !== true;
-  };
-  const panel: EngineModelsPanel = mountEngineModelsPanel({
-    api: deps.api,
-    manage: true,
-    onInstalled: () => {},
-    onResize: () => sync(),
-    onView: (v) => {
-      view = v;
-      deps.onUse?.(useOf(v));
-    },
-    ...(deps.schedule ? { schedule: deps.schedule } : {}),
-  });
-  const offer = (on: boolean): void => {
-    offering = on;
-    panel.offer(on);
+  const block = (kind: MoreOf, children: HTMLElement[]): HTMLElement =>
+    h("section", { className: "card", attrs: { "aria-label": TITLES[kind], "data-kind": kind } }, [heading(TITLES[kind], links[kind]), h("div", { className: "card-body" }, children)]);
+
+  function sync(): void {
+    const voice = deps.voice?.();
+    const heard = voice?.loads.models.view() ?? null;
+    const use = macUse(view, heard);
+    sum.textContent = `Free and private.${use.bytes > 0 && !use.unfinished ? ` These models take ${sizeOf(use.bytes)}.` : ""}`;
+    const own = macUse(view, null);
+    const isEmpty = panel.count() === 0 && others.childElementCount === 0;
+    thinkingNote.textContent = own.unfinished ? `An unfinished download takes ${sizeOf(own.bytes)}. Download that model again to replace it.` : isEmpty ? `${EMPTY} If yours are in another app, open that app.` : "";
+    thinkingNote.hidden = thinkingNote.textContent === "";
+    links.think.hidden = view?.canDownload !== true;
+    links.stt.hidden = links.tts.hidden = heard?.canDownload !== true;
+    deps.onUse?.(use);
+  }
+
+  function drawVoice(): void {
+    const now = deps.voice?.();
+    const heard = now?.loads.models.view();
+    if (now === undefined || heard === null || heard === undefined) return;
+    const next = JSON.stringify([heard.states, heard.canDownload, now.voice]);
+    if (next === shownVoice) return;
+    shownVoice = next;
+    const here = heard.models.filter((m) => !["missing", "builtin"].includes(heard.states[m.id]?.state ?? "missing"));
+    for (const stage of ["stt", "tts"] as const) {
+      const rows = here.filter((m) => m.stage === stage).map((m) => voiceRow(now, m));
+      refill(lists[stage], rows.length === 0 ? [h("p", { className: "hint", text: EMPTY })] : rows);
+    }
+  }
+
+  const redraw = (): void => {
+    drawVoice();
     sync();
   };
-  el.replaceChildren(heading("Models on this Mac", more), h("div", { className: "card-body" }, [sum, panel.el, others]));
+
+  const panel = mountEngineModelsPanel({
+    api: deps.api,
+    shows: "here",
+    onInstalled: () => {},
+    onResize: () => sync(),
+    onView: (v) => { view = v; },
+    ...(deps.stops ? { stops: deps.stops } : {}),
+    ...(deps.schedule ? { schedule: deps.schedule } : {}),
+  });
+  el.replaceChildren(sum, block("think", [thinkingNote, panel.el, others]), block("stt", [lists.stt]), block("tts", [lists.tts]));
+  redraw();
 
   async function listOthers(): Promise<void> {
     const mine = ++run;
@@ -95,7 +147,8 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
       await listOthers();
     },
     recheck: panel.refresh,
-    close: () => offer(false),
+    redraw,
+    view: () => view,
     destroy() {
       run++;
       panel.destroy();

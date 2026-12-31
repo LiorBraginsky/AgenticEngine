@@ -79,6 +79,14 @@ describe("what is not known", () => {
     expect(p.words(".us-name small")).toStrictEqual(["Anthropic · 2 calls · 1,234 tokens · 30 from cache · 4 saved to cache", "Anthropic · 1 call · tokens unknown"]);
   });
 
+  test("is said in the list of a day that is partly priced, as in the chart", async () => {
+    const p = page(reply(row(), row({ activity: "memory", cost: cost(null, 2) }), row({ day: "2026-12-20" })));
+    await p.panel.refresh();
+    expect(p.bars()[1]).toEndWith("plus 2 calls with unknown cost");
+    p.pick("list");
+    expect(p.words(".us-list tbody td:last-child")).toStrictEqual(["$1.50plus 2 calls with unknown cost", "$1.50"]);
+  });
+
   test("tokens missing from a free call are said too", () => {
     expect(detailOf(sumUsage([{ ...LOCAL, tokens: { ...LOCAL.tokens, unknownCalls: 1 } }]))).toStartWith("2 calls · 1,234 tokens, 1 call unknown · ");
   });

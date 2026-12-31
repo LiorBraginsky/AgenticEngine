@@ -66,7 +66,7 @@ function list({ paid, times }: Spending, span: SpendSpan): HTMLElement {
   const lines = times.map((t, i) => ({ t, i })).filter(({ t }) => t.sum.calls > 0).reverse().map(({ t, i }) => el("tr", undefined, [
     head(titleOf(t, span), "row"),
     ...paid.map((p) => el("td", undefined, [p.usd[i] ? usdText(p.usd[i]) : "–"])),
-    el("td", undefined, [totalOf(t.sum)]),
+    el("td", undefined, [totalOf(t.sum), missingCost(t.sum) === null ? null : el("small", undefined, [missingCost(t.sum)])]),
   ]));
   const table = el("table", "us-list", [
     el("thead", undefined, [el("tr", undefined, [head(span === "year" ? "Month" : "Day", "col"), ...paid.map((p) => head(p.name, "col")), head("All", "col")])]),

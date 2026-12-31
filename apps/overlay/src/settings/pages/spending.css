@@ -6,6 +6,7 @@
 .us-list :is(th, td) { padding: 9px 0 9px 12px; text-align: right; font-weight: 400; }
 .us-list th:first-child { padding-left: 0; text-align: left; white-space: nowrap; }
 .us-list td:last-child { font-weight: 600; }
+.us-list td small { display: block; min-width: 92px; margin-top: 2px; font-size: var(--ds-text-caption); font-weight: 400; color: var(--ds-text-2); }
 .us-list thead th { vertical-align: bottom; color: var(--ds-text-2); font-weight: 500; }
 .us-list tbody tr { border-top: 1px solid var(--ds-line); }
 .us-legend { margin: 0; padding: 0; list-style: none; }

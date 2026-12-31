@@ -9,8 +9,10 @@ const ChatLine = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/), text: z.stri
 
 export const LookedAtFinal = z.object({
   isError: z.literal(false),
-  _meta: z.object({ engine: z.object({ look: PressLook, lines: z.array(ChatLine).max(20) }) }),
+  _meta: z.object({ engine: z.object({ look: PressLook, lines: z.array(ChatLine).max(20), holds: z.string().max(20_000).nullable() }) }),
 });
+
+export type LookedAtFinal = z.infer<typeof LookedAtFinal>;
 
 export const SecondLookAsked = z.object({
   isError: z.literal(true),

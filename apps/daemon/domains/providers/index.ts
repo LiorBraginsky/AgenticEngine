@@ -1,3 +1,4 @@
+export { askedFor } from "./asked-for.js";
 export { createBrainProvider } from "./brain-provider.js";
 export type { EngineToolPort, EngineToolResult, EngineToolTurn } from "./engine-tools.js";
 export { SESSION_END_CLOSED_BY_REQUEST } from "./engine-tools.js";

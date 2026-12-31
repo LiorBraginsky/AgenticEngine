@@ -21,6 +21,7 @@ export interface PendingApproval {
   kind?: ApprovalKind;
   card?: { ask: string; note: string };
   place?: SendPlace;
+  sends?: boolean;
   createdAt: number;
   cardShownAt?: number;
 }

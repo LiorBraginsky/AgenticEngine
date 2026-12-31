@@ -1,19 +1,20 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
-import { type AgentProvider, buildInjector, canBeTakenBack, createBrainProvider, type EngineToolPort, OutsideText, RuleTool, whatItDoes } from "../domains/providers/index.js";
+import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
 import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
 import { aiName, namesOf, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, type VoiceMoment, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
+import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
-import { createScreen, SEE_SCREEN, type Screen } from "../domains/screen/index.js";
+import { createScreen, type Screen } from "../domains/screen/index.js";
 import { type FetchFn, homeDir, TurnTrace } from "@agentic/kernel";
 import { onePort } from "./engine-planes.js";
+import { wireMacControl } from "./mac-control.js";
 import { pageNow } from "./page-now.js";
 import { describeBrain } from "./who-answers.js";
 import { installCrashHandlers, installLogGuard, maxLogBytesFromEnv } from "./log-guard.js";
@@ -179,21 +180,12 @@ export function startDaemon(
     appPid: parseParentPid(env["AGENTIC_PARENT_PID"]),
     spoken: (clientSessionId) => voiceHub.spoken(clientSessionId),
   });
-  connectorManager.approvals.switches = () => (screen ? [{ ...SEE_SCREEN, isOn: settingsStore.get().seeScreen !== false, turnOn: () => settingsStore.save({ ...settingsStore.get(), seeScreen: true }).ok }] : []);
-  const judge = (): ModelClient => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" });
-  connectorManager.approvals.canBeTakenBack = canBeTakenBack(judge);
-  connectorManager.approvals.whatItDoes = whatItDoes(judge);
-  connectorManager.approvals.work.onChange = (state) => screen?.controlled(state);
-  const voiceMoment = (moment: VoiceMoment): void => {
-    if (moment === "began") return screen?.speechBegan();
-    if (moment === "said") return connectorManager.approvals.work.userSpoke();
-    connectorManager.approvals.work.userSpoke();
-    screen?.conversationOver();
-  };
-  const conversationOver = (): void => {
-    connectorManager.approvals.work.end();
-    screen?.conversationOver();
-  };
+  const { voiceMoment, conversationOver } = wireMacControl({
+    approvals: connectorManager.approvals,
+    judge: () => ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" }),
+    screen: () => screen,
+    settings: () => settingsStore,
+  });
   const endedTasks = (fromMs: number, toMs: number): ReturnType<Tasks["ended"]> => tasks?.ended(fromMs, toMs) ?? [];
   connectorStore.onRemoved((id) => tasks?.connectorRemoved(id));
   const enginePlanes = (): EngineToolPort[] => [

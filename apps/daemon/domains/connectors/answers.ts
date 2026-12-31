@@ -42,7 +42,7 @@ export function answerOf(approval: PendingApproval, outcome: ApprovedCallOutcome
       ...what,
       ...(approval.kind === "turn_on" ? {} : { arguments: approval.arguments }),
       outcome: "ran",
-      note: `The user approved it and the Engine ran it. Do not repeat it. ${GO_ON} When everything is done, say so in one or two short sentences.`,
+      note: `The user approved it and the Engine ran it. Do not repeat it. ${GO_ON} When everything is done, say so in a few words.`,
       result: JSON.parse(wrapConnectorResult(approval.connectorName, outcome.result)) as unknown,
     }),
   };
@@ -71,6 +71,7 @@ export async function resolveSpokenApproval(
   const approval = gate.pending.take(shown.id);
   if (!approval) return undefined;
   if (words === "no") {
+    if (threadId !== undefined) gate.newRequest?.(threadId, true);
     return {
       kind: "declined",
       approval,

@@ -19,13 +19,13 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on, look, lines } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
+            let Answered { result, on, look, lines, holds } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
             };
             let engine = match look {
-                Some(look) if code.is_none() => json!({ "code": code, "on": on, "look": look, "lines": lines }),
+                Some(look) if code.is_none() => json!({ "code": code, "on": on, "look": look, "lines": lines, "holds": holds }),
                 Some(look) => json!({ "code": code, "on": on, "look": look, "then": CHECKED }),
                 None => json!({ "code": code, "on": on }),
             };
@@ -86,7 +86,7 @@ mod tests {
         let look = Look { app: "Chats".into(), window: "Chats".into(), page: "https://chat.example/".into(), role: "AXButton".into(), name: "Send".into(), around: vec!["Type a message".into()] };
         let lines = vec![Line { id: "00000000000000a0".into(), text: "Chats".into() }, Line { id: "00000000000000a1".into(), text: "Ann".into() }];
         let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "look_final", "arguments": { "app": "Chats", "name": "Send", "element": "1-4" } } });
-        let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), look: Some(look.clone()), lines: lines.clone(), ..Answered::only(Ok("Looked.".into())) }).expect("an answer");
+        let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), look: Some(look.clone()), lines: lines.clone(), holds: Some("I come at 5".into()), ..Answered::only(Ok("Looked.".into())) }).expect("an answer");
         let known: Value = serde_json::from_str(include_str!("../fixtures/look-final.json")).expect("json");
         assert_eq!(told["result"], known);
     }

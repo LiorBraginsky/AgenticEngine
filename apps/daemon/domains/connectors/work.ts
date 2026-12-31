@@ -1,5 +1,3 @@
-import type { SendPlace } from "./approvals.js";
-
 export const WORK_IDLE_MS = 5 * 60_000;
 export const WORK_CALLS_MAX = 25;
 export const WORK_BUDGET_MS = 180_000;
@@ -10,6 +8,7 @@ interface Grant {
   connectorId: string;
   instance: string | undefined;
   usedAt: number;
+  onItsOwn: boolean;
 }
 
 const keyOf = (threadId: string, connectorId: string): string => JSON.stringify([threadId, connectorId]);
@@ -19,31 +18,27 @@ export class Work {
   onStop: (() => void) | undefined;
   onEnd: ((connectorIds: string[]) => void) | undefined;
   private readonly grants = new Map<string, Grant>();
-  private readonly chats = new Set<string>();
   private readonly acting = new Map<string, number>();
   private stops = 0;
   private said = 0;
+  private began = 0;
   private told: WorkState = "off";
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  allow(threadId: string, connectorId: string, instance: string | undefined): void {
-    this.grants.set(keyOf(threadId, connectorId), { connectorId, instance, usedAt: this.now() });
+  allow(threadId: string, connectorId: string, instance: string | undefined, onItsOwn = false): void {
+    this.grants.set(keyOf(threadId, connectorId), { connectorId, instance, usedAt: this.now(), onItsOwn });
     this.tell();
-  }
-
-  allowSending(threadId: string, connectorId: string, instance: string | undefined, { id, line }: SendPlace): void {
-    this.chats.add(JSON.stringify([threadId, connectorId, instance, id, line]));
-  }
-
-  coversSending(threadId: string | undefined, connectorId: string, instance: string | undefined, { id, line }: SendPlace): boolean {
-    return this.covers(threadId, connectorId, instance) && this.chats.has(JSON.stringify([threadId, connectorId, instance, id, line]));
   }
 
   covers(threadId: string | undefined, connectorId: string, instance: string | undefined): boolean {
     const grant = threadId === undefined ? undefined : this.grants.get(keyOf(threadId, connectorId));
     return grant !== undefined && grant.instance === instance && this.now() - grant.usedAt < WORK_IDLE_MS;
+  }
+
+  allowedOnACard(threadId: string | undefined, connectorId: string, instance: string | undefined): boolean {
+    return threadId !== undefined && this.covers(threadId, connectorId, instance) && this.grants.get(keyOf(threadId, connectorId))?.onItsOwn === false;
   }
 
   async during<T>(threadId: string | undefined, connectorId: string, act: () => Promise<T>): Promise<T> {
@@ -68,16 +63,20 @@ export class Work {
     return this.acting.size > 0 || [...this.grants.values()].some((g) => this.now() - g.usedAt < WORK_IDLE_MS);
   }
 
-  get canEnd(): boolean {
-    return this.active || this.chats.size > 0;
-  }
-
   get turn(): number {
     return this.said;
   }
 
   get ended(): number {
     return this.stops;
+  }
+
+  get heard(): number {
+    return this.began;
+  }
+
+  speechBegan(): void {
+    this.began++;
   }
 
   userSpoke(): void {
@@ -90,7 +89,6 @@ export class Work {
     this.onStop?.();
     const used = new Set([...this.acting.keys(), ...[...this.grants.values()].map((g) => g.connectorId)]);
     this.grants.clear();
-    this.chats.clear();
     if (used.size > 0) this.onEnd?.([...used]);
     this.tell();
   }

@@ -2,7 +2,7 @@ import { formatSize } from "../../onboarding/language.js";
 import { background } from "../../lifecycle/background.js";
 import { button, type ButtonOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
-import type { Screen } from "./live.js";
+import type { Screen, VoiceUi } from "./live.js";
 import { loadNote, loadOf, progressText, type Load, type LoadQuery } from "./load.js";
 
 export const MAC_ONLY = "Downloads are available on macOS only.";
@@ -13,7 +13,12 @@ export interface LoadControl extends LoadQuery {
   what: string;
 }
 
-export const loadFor = (s: Screen, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
+export interface LoadScreen extends Pick<Screen, "models" | "island"> {
+  readonly ui: Pick<VoiceUi, "asking">;
+  set(change: Pick<VoiceUi, "asking">, focus?: string): void;
+}
+
+export const loadFor = (s: Pick<Screen, "models">, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
 
 const run = (work: Promise<void>): void => background(work, "settings/voice/load-control");
 
@@ -30,7 +35,7 @@ const LOOKS: Readonly<Record<LoadControl["look"], Readonly<Record<Act["look"], B
   tile: { main: { kind: "link", size: "small" }, quiet: { kind: "link", size: "small" }, danger: { kind: "link", size: "small", tone: "danger" } },
 };
 
-function progress(s: Screen, c: LoadControl): HTMLElement {
+function progress(s: LoadScreen, c: LoadControl): HTMLElement {
   const read = (): { have: number; total: number } => {
     const load = loadFor(s, c);
     return load.at === "going" ? load : { have: 0, total: 0 };
@@ -49,7 +54,7 @@ function progress(s: Screen, c: LoadControl): HTMLElement {
   );
 }
 
-function parts(s: Screen, c: LoadControl, load: Load): (Node | null)[] {
+function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
   const name = `load ${c.key}`;
   const word = (text: string, className = "v-state"): HTMLElement => h("span", { className, text });
   const act = ({ text, look, name, about, press }: Act): HTMLButtonElement => button(text, { ...LOOKS[c.look][look], onClick: press, attrs: { name, "aria-label": about } });
@@ -84,7 +89,7 @@ function parts(s: Screen, c: LoadControl, load: Load): (Node | null)[] {
   }
 }
 
-export function loadControl(s: Screen, c: LoadControl): HTMLElement {
+export function loadControl(s: LoadScreen, c: LoadControl): HTMLElement {
   return s.island(
     () => {
       const load = loadFor(s, c);

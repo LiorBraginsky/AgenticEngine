@@ -124,6 +124,22 @@ test("Advanced opens inside General: the sidebar stays, General is what is remem
   expect(tabs.current()).toBe("general");
 });
 
+test("All voice models opened from Models goes back to Models, and from anywhere else to Voice", () => {
+  const { main, side, keys } = page();
+  const back = document.createElement("button");
+  const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
+  const wayBack = (from: PageId): string => {
+    tabs.select(from);
+    tabs.select("voice-models");
+    tabs.select("voice-models");
+    const said = back.textContent ?? "";
+    back.click();
+    return `${said} ${tabs.current()}`;
+  };
+  expect([wayBack("models"), wayBack("voice"), wayBack("general")]).toEqual(["Models models", "Voice voice", "Voice voice"]);
+});
+
 test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {
   const open = (saved: string) => {
     host?.remove();

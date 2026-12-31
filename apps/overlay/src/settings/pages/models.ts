@@ -1,5 +1,4 @@
 import { listen } from "@tauri-apps/api/event";
-import { loadVoiceModels } from "../api.js";
 import { background } from "../../lifecycle/background.js";
 import { mountAnswersNow, type Fix } from "../answers-now.js";
 import { watchRetention } from "../data-retention.js";
@@ -8,6 +7,7 @@ import { mountInstalledModels } from "../installed-models.js";
 import { createMacRow } from "../mac-row.js";
 import type { ManagedAt } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
+import { createOneKey } from "../one-key-row.js";
 import { mountProviderSetup } from "../provider-setup.js";
 import { createRevealer } from "../reveal.js";
 import { servicesSection } from "../services-list.js";
@@ -86,6 +86,7 @@ export const models: SettingsPage = {
     };
     const band = mountAnswersNow(nowRoot, (fix, key) => fixes[fix](key));
     const mine = mountMyModels(mineRoot, { api, memory: memoryRoot, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now) => { band.show(now); installed.inUse(now.service?.local === true); } });
+    const oneKey = createOneKey({ api, onModels: ({ speech }) => band.hear(speech), onSaved: () => { setup.refresh(); refreshMine(); return ctx.controller().load(); } });
     const refreshMine = (): void => {
       background(mine.refresh().then(() => { if (mine.empty()) setupRoot.hidden = false; }), "settings");
     };
@@ -95,12 +96,10 @@ export const models: SettingsPage = {
     };
     let watch: ReturnType<typeof setInterval> | undefined;
     const unwatch = (): void => clearInterval(watch);
-    let voiceAsked = 0;
     const recheck = (): void => {
       if (document.hidden) return;
       installed.recheck();
-      const asked = ++voiceAsked;
-      background(loadVoiceModels(api).then((r) => { if (asked === voiceAsked && r.kind === "ok") band.hear(r.view.speech); }), "settings");
+      oneKey.recheck();
     };
     refresh();
     const focus = (section: unknown): void => {
@@ -112,11 +111,12 @@ export const models: SettingsPage = {
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
     return {
-      controls: { retention, mac },
+      controls: { retention, mac, oneKey },
       onOpen() {
         retention.opened();
         unwatch();
         recheck();
+        oneKey.refresh();
         watch = setInterval(recheck, RECHECK_MS);
       },
       onLeave() {
@@ -128,6 +128,7 @@ export const models: SettingsPage = {
         setup.sync(settings);
         setup.refresh();
         refreshMine();
+        oneKey.refresh();
       },
       onFocus: refresh,
     };

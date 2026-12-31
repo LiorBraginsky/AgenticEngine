@@ -1,4 +1,4 @@
-import { voiceMode, type VoiceModel } from "@agentic/contracts";
+import type { VoiceModel } from "@agentic/contracts";
 import { button } from "../ui/index.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { h, heading, refill } from "./dom.js";
@@ -8,10 +8,10 @@ import { macUse, sizeOf, type MacUse } from "./mac-row.js";
 import { modelRows } from "./model-service.js";
 import { parseRef } from "./refs.js";
 import type { EngineModelEntry, EngineModelsView, SettingsView } from "./types.js";
-import { neededModels, type VoiceSettings } from "./voice/choices.js";
-import { loadControl, type LoadScreen } from "./voice/load-control.js";
+import type { VoiceSettings } from "./voice/choices.js";
+import { IN_USE, loadControl, type LoadScreen } from "./voice/load-control.js";
 import { languagesText } from "./voice/models-text.js";
-import { whatStops } from "./voice/what-stops.js";
+import { isInUse, whatStops } from "./voice/what-stops.js";
 
 export type MoreOf = "think" | VoiceModel["stage"];
 
@@ -45,16 +45,17 @@ export function stopsThinking(view: SettingsView | undefined, { file }: EngineMo
   return own === undefined ? "Nothing you chose uses it." : `${own.name} stays in your list, but it can't answer you until you download it again.`;
 }
 
-export const voiceHere = (loads: LoadScreen, { settings: { voice }, catalog }: SettingsView): VoiceHere => ({ loads: { ...loads, stops: (ids) => whatStops(voice, catalog.voiceModels, ids) }, voice });
+export const voiceHere = (loads: LoadScreen, { settings: { voice } }: SettingsView): VoiceHere => ({ loads: { ...loads, stops: (ids) => whatStops(voice, ids), isInUse: (id) => isInUse(voice, loads.models.view(), id) }, voice });
 
-function voiceRow({ loads, voice }: VoiceHere, { id, stage, label, languages }: VoiceModel): HTMLElement {
-  const needed = neededModels(voice, voiceMode(voice))[stage === "stt" ? "hear" : "speak"].includes(id);
+function voiceRow({ loads }: VoiceHere, { id, label, languages }: VoiceModel): HTMLElement {
   const state = loads.models.view()?.states[id];
+  const failed = loads.models.failed(id);
   const here = state?.state === "installed" ? sizeOf(state.bytes) : "";
   return h("div", { className: "em-row", attrs: { "data-model": id, "data-item": `mac ${id}` } }, [
     h("span", { className: "em-name", text: label }),
-    h("span", { className: "hint", text: `${needed ? "In use. " : ""}${languagesText(languages)}` }),
+    h("span", { className: "hint", text: `${loads.isInUse(id) ? `${IN_USE}. ` : ""}${languagesText(languages)}` }),
     h("div", { className: "row" }, [loadControl(loads, { key: `mac ${id}`, look: "row", what: label, ids: [id], here })]),
+    failed === "" ? null : h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: failed }),
   ]);
 }
 
@@ -66,7 +67,7 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
   const sum = h("p", { className: "st-lead", attrs: { "data-note": "disk" } });
   const thinkingNote = h("p", { className: "hint", attrs: { "data-note": "thinking" } });
   const lists = { stt: h("div"), tts: h("div") };
-  const more = (kind: MoreOf): HTMLButtonElement => button("Get more", { kind: "link", className: "link", onClick: () => deps.onMore?.(kind), attrs: { name: `more ${kind}`, "aria-label": `Get more, ${TITLES[kind]}`, "data-action": `more-${kind}` } });
+  const more = (kind: MoreOf): HTMLButtonElement => button("Get more", { kind: "link", className: "link", onClick: () => deps.onMore?.(kind), attrs: { name: `more ${kind}`, "data-item": `more ${kind}`, "aria-label": `Get more, ${TITLES[kind]}`, "data-action": `more-${kind}` } });
   const links = { think: more("think"), stt: more("stt"), tts: more("tts") };
 
   const block = (kind: MoreOf, children: HTMLElement[]): HTMLElement =>
@@ -90,7 +91,7 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
     const now = deps.voice?.();
     const heard = now?.loads.models.view();
     if (now === undefined || heard === null || heard === undefined) return;
-    const next = JSON.stringify([heard.states, heard.canDownload, now.voice]);
+    const next = JSON.stringify([heard.states, heard.canDownload, heard.inUse, heard.models.map((m) => now.loads.models.failed(m.id)), now.voice]);
     if (next === shownVoice) return;
     shownVoice = next;
     const here = heard.models.filter((m) => !["missing", "builtin"].includes(heard.states[m.id]?.state ?? "missing"));

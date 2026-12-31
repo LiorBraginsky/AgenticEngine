@@ -9,7 +9,7 @@ import { createVoiceModels, type VoiceModelsStore } from "./models-store.js";
 import { createPlayer, type Player } from "./player.js";
 import { createServices, type ServicesStore } from "./services-store.js";
 import type { StageOrb } from "./stage-orb.js";
-import { whatStops } from "./what-stops.js";
+import { isInUse, whatStops } from "./what-stops.js";
 
 export interface ConnectForm {
   service: string;
@@ -46,6 +46,7 @@ export interface Screen {
   flush(): Promise<boolean>;
   openLibrary(): void;
   stops(ids: readonly string[]): string;
+  isInUse(id: string): boolean;
 }
 
 export type VoicePart = "main" | "library";
@@ -56,7 +57,7 @@ export interface VoiceLiveDeps {
   draw: Readonly<Record<VoicePart, DrawVoice>>;
   fallbacks: { slot(lang: string): HTMLElement; update(view: NonNullable<ReturnType<VoiceModelsStore["view"]>>): void };
   orb: StageOrb;
-  openLibrary(): void;
+  openLibrary(from: string): void;
   flush(): Promise<boolean>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -64,12 +65,14 @@ export interface VoiceLiveDeps {
 
 export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
-  browse(kind: VoiceUi["library"]): void;
+  browse(kind: VoiceUi["library"], from?: string): void;
   refresh(): void;
   retry(model: string): void;
   hush(): void;
   destroy(): void;
 }
+
+export const GET_VOICE = "get-voice";
 
 type Named = HTMLElement & Partial<HTMLInputElement>;
 
@@ -164,8 +167,9 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       island: (read, draw) => island(part, read, draw),
       list: (options) => list(part, before, options),
       fallbacks: (lang) => deps.fallbacks.slot(lang),
-      openLibrary: deps.openLibrary,
-      stops: (ids) => whatStops(now.draft.voice, now.view.catalog.voiceModels, ids),
+      openLibrary: () => deps.openLibrary(GET_VOICE),
+      stops: (ids) => whatStops(now.draft.voice, ids),
+      isInUse: (id) => isInUse(now.draft.voice, models.view(), id),
       flush: deps.flush,
       fetch(ids) {
         const view = models.view();
@@ -217,10 +221,10 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       fill(part);
       return hosts[part];
     },
-    browse(kind) {
+    browse(kind, from = GET_VOICE) {
       ui = { ...ui, library: kind };
       paint();
-      deps.openLibrary();
+      deps.openLibrary(from);
     },
     refresh() {
       player.forget();

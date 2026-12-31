@@ -4,6 +4,7 @@ import type { Locator, Page, Route } from "playwright-core";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
+import { fakeVoice, installed } from "./voice-fixture.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -107,6 +108,39 @@ test("search finds services and models by name, and each leads to its own page",
     await found.click();
     expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
   }
+}, T);
+
+const isFocused = (at: Locator) => async (): Promise<true | undefined> => (await at.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined;
+
+test("Back from every Get more page of this Mac returns to the button that was pressed, also after a look at the other kind", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  for (const [kind, title] of [["think", "Get more models"], ["stt", "All voice models"], ["tts", "All voice models"]] as const) {
+    const more = s.locator(`[data-action="more-${kind}"]`);
+    await more.click();
+    await s.getByRole("heading", { name: title, level: 1 }).waitFor();
+    if (kind === "stt") await s.locator("label:visible", { hasText: "Speaking" }).click();
+    await s.locator("#settings-back").click();
+    await waitFor(`Get more, ${kind}, focused`, isFocused(more));
+  }
+}, T);
+
+test("a voice delete that Engine refuses keeps the model, and its row says why, also after the next look at the disk", async () => {
+  const e = (engine = await startFull());
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && !m.isDefault)!;
+  await fakeVoice(e, { states: { [ears.id]: installed(ears.sizeMb) } });
+  await e.context.route((u) => u.pathname === "/settings/voice-models/remove", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, headers: { "access-control-allow-origin": "*" }, json: { error: "busy", detail: "this model is downloading" } }) : route.fallback()));
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  const row = s.locator(`#installed-models-root [data-model="${ears.id}"]`);
+  await row.getByRole("button", { name: /^Delete/ }).click();
+  await s.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await row.getByRole("alert").getByText("this model is downloading").waitFor();
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  await s.waitForResponse((r) => r.url().endsWith("/settings/voice-models") && r.request().method() === "GET");
+  expect(await row.getByRole("alert").innerText()).toBe("this model is downloading");
 }, T);
 
 test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {

@@ -36,6 +36,6 @@ export function unused(s: Screen): HTMLElement {
 }
 
 export function disk(s: Screen): HTMLElement {
-  const all = button(nameOf("voice-models"), { onClick: () => s.openLibrary(), attrs: { name: "all-voice-models" } });
+  const all = button(nameOf("voice-models"), { onClick: () => s.openLibrary(), attrs: { name: "all-voice-models", "data-item": "get-voice" } });
   return setting("voice-models", h("div", { className: "v-disk" }, [all]));
 }

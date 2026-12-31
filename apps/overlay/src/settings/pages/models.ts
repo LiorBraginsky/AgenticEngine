@@ -12,6 +12,7 @@ import { NOTHING_HERE } from "../mac-row.js";
 import { findsOf } from "../models-finds.js";
 import { keyItem, LOCAL, serviceItem } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
+import { pageInfo } from "../page-list.js";
 import { createOneKey, type BrowseModels } from "../one-key-row.js";
 import { keyToFix, speechService } from "../service-offer.js";
 import { createServicePage } from "../service-page.js";
@@ -63,7 +64,7 @@ export const models: SettingsPage = {
     let offersFrom: OfferPlace | undefined;
     const openOffers = (place?: OfferPlace): void => {
       offersFrom = place;
-      open("get-models");
+      open("get-models", { id: place === "mac" ? "more think" : "get-models", label: pageInfo("get-models").label });
       offersFrom = undefined;
     };
     const list = { known: oneKey.known, open, reveal: goTo };
@@ -76,7 +77,7 @@ export const models: SettingsPage = {
       },
       onMore: (kind) => {
         if (kind === "think") openOffers("mac");
-        else browse?.(kind);
+        else browse?.(kind, `more ${kind}`);
       },
       stops: (model) => stopsThinking(view, model),
       voice: () => (view === undefined ? undefined : voiceHere(oneKey.loads, view)),

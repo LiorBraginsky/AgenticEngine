@@ -132,10 +132,15 @@ test("polling stops after repeated failures and resumes on the next refresh", as
   expect(p.timers).toHaveLength(1);
 });
 
-test("Delete asks first, also for a model in use, and then removes only that model", async () => {
-  const p = await open({ states: { [EAR]: here(1615) }, view: { inUse: [EAR] } });
+test("a model in use has no Delete and says why; another one asks first and then only it is removed", async () => {
+  const view = { inUse: [EAR] };
+  const p = await open({ states: { [EAR]: here(1615) }, view, voice: { mode: "manual", stt: "engine-parakeet" } });
+  expect([p.load(`model ${EAR}`)?.textContent, p.has(`load model ${EAR}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  view.inUse = [];
+  p.live.refresh();
+  await settle();
   await p.click(`load model ${EAR}`);
-  expect([asked(), p.posts]).toEqual(["Engine will not hear you until you download it again. This frees 1.6 GB.", []]);
+  expect([asked(), p.posts]).toEqual(["Nothing you chose uses it. This frees 1.6 GB.", []]);
   p.set({});
   answer("Delete");
   await settle();

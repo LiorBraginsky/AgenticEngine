@@ -48,6 +48,7 @@ afterEach(() => {
   host?.remove();
   voices = null;
   removed.length = 0;
+  failed = {};
   document.querySelector("dialog")?.remove();
 });
 
@@ -55,6 +56,7 @@ let use: MacUse;
 let went: MoreOf[] = [];
 let voices: VoiceModelsView | null = null;
 const removed: string[] = [];
+let failed: Record<string, string> = {};
 const says = (listed = false): string => macLine(use, listed);
 const lead = (): string | null | undefined => host.querySelector('[data-note="disk"]')?.textContent;
 const note = (): string => host.querySelector<HTMLElement>('[data-note="thinking"]:not([hidden])')?.textContent ?? "";
@@ -64,7 +66,7 @@ const press = (label: string): void => [...host.querySelectorAll<HTMLButtonEleme
 
 function store(): VoiceModelsStore {
   const nothing = (): Promise<void> => Promise.resolve();
-  return { view: () => voices, note: () => "", asked: () => new Set(), refresh: nothing, download: nothing, stop: nothing, remove: (ids) => { removed.push(...ids); return nothing(); }, destroy: () => undefined };
+  return { view: () => voices, note: () => "", asked: () => new Set(), refresh: nothing, download: nothing, stop: nothing, failed: (id) => failed[id] ?? "", remove: (ids) => { removed.push(...ids); return nothing(); }, destroy: () => undefined };
 }
 
 function mount(api: SettingsApiDeps) {
@@ -78,7 +80,7 @@ function mount(api: SettingsApiDeps) {
   view.settings.myModels = [{ ref: "openai-compat:b@engine", name: "My B" }];
   mounted = mountInstalledModels(host, {
     api, schedule: () => () => {}, onUse: (next) => { use = next; }, onMore: (kind) => went.push(kind), stops: (m) => stopsThinking(view, m),
-    voice: () => voiceHere({ models: store(), island: (_read, draw) => draw(), stops: () => "" }, view),
+    voice: () => voiceHere({ models: store(), island: (_read, draw) => draw(), stops: () => "", isInUse: () => false }, view),
   });
 }
 
@@ -144,20 +146,32 @@ test("thinking and voice downloads stand in their own parts and add up to one to
   expect([part("think"), part("stt"), part("tts")]).toEqual([["a"], [ear], ["kokoro-en", "pokka"]]);
   expect([lead(), says()]).toEqual(["Free and private. These models take 7.0 GB.", "Downloaded models take 7.0 GB"]);
   const line = (id: string): string | null | undefined => host.querySelector(`[data-model="${id}"] .hint`)?.textContent;
-  expect([line(ear)?.startsWith("In use. "), line("kokoro-en"), line("pokka")?.startsWith("In use")]).toEqual([true, "In use. English", false]);
+  expect([line(ear)?.startsWith("In use. "), line("kokoro-en"), line("pokka")?.startsWith("In use")]).toEqual([true, "In use. Choose another model before you delete it. English", false]);
   for (const kind of ["stt", "tts"]) host.querySelector<HTMLButtonElement>(`[data-action="more-${kind}"]`)!.click();
   expect(went).toEqual(["stt", "tts"]);
 });
 
-test("a voice download in use is deleted only after a yes that says Engine will not hear", async () => {
-  voices = heard({ [ear]: { state: "installed", bytes: 1.3e9 } }, 1.3e9);
+const labelOf = (id: string): string => VOICE_MODELS.find((m) => m.id === id)!.label;
+const row = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[data-model="${id}"]`)!;
+
+test("a voice download in use has no Delete and says why; one that nothing uses is deleted after a yes", async () => {
+  voices = heard({ [ear]: { state: "installed", bytes: 1.3e9 }, pokka: { state: "installed", bytes: 497e6 } }, 1.8e9);
   await shown(oneModel(MISSING, 0));
-  const label = VOICE_MODELS.find((m) => m.id === ear)!.label;
-  press(`Delete ${label}`);
-  expect([asked(), removed]).toEqual(["Engine will not hear you until you download it again. This frees 1.3 GB.", []]);
+  expect(row(ear).textContent).toStartWith(`${labelOf(ear)}In use. Choose another model before you delete it. `);
+  expect(row(ear).querySelector("button")).toBeNull();
+  press(`Delete ${labelOf("pokka")}`);
+  expect([asked(), removed]).toEqual(["Nothing you chose uses it. This frees 497 MB.", []]);
   answer("Delete");
-  expect(removed).toEqual([ear]);
-  expect(host.querySelector('[data-kind="tts"]')?.textContent).toContain("Nothing here yet.");
+  expect(removed).toEqual(["pokka"]);
+});
+
+test("a voice delete that Engine refused says why on the row", async () => {
+  voices = heard({ pokka: { state: "installed", bytes: 497e6 } }, 497e6);
+  await shown(oneModel(MISSING, 0));
+  expect(row("pokka").querySelector(".error")).toBeNull();
+  failed = { pokka: "this model is downloading" };
+  mounted!.redraw();
+  expect(row("pokka").querySelector('.error[role="alert"]')?.textContent).toBe("this model is downloading");
 });
 
 test("the row says what is on the disk and follows a Delete", async () => {

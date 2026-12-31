@@ -36,7 +36,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let local: LocalProblem | undefined;
   let checks = 0;
   let shown = "";
-  const more = setting("get-models", h("div", {}, [button(nameOf("get-models"), { onClick: deps.onMore, attrs: { name: "get-models", "data-action": "get-models" } })]));
+  const more = setting("get-models", h("div", {}, [button(nameOf("get-models"), { onClick: deps.onMore, attrs: { name: "get-models", "data-item": "get-models", "data-action": "get-models" } })]));
   const part = setting("my-models", h("div", { className: "mm-part" }));
   const screen = createGetModels({
     api: deps.api,

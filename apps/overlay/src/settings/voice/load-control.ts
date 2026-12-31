@@ -15,7 +15,9 @@ export interface LoadControl extends LoadQuery {
   here?: string;
 }
 
-export type LoadScreen = Pick<Screen, "models" | "island" | "stops">;
+export type LoadScreen = Pick<Screen, "models" | "island" | "stops" | "isInUse">;
+
+export const IN_USE = "In use. Choose another model before you delete it";
 
 export const loadFor = (s: Pick<Screen, "models">, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
 
@@ -80,6 +82,11 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
     case "going":
       return [progress(s, c), act({ text: "Stop", look: "quiet", name, about: `Stop downloading ${c.what}`, press: () => run(s.models.stop(load.ids)) })];
     case "here":
+      if (load.ids.some((id) => s.isInUse(id))) {
+        const said = word(c.here ?? (c.look === "row" ? IN_USE : loadNote(load)));
+        said.title = IN_USE;
+        return [said];
+      }
       return [word(c.here ?? loadNote(load)), act({
         text: "Delete", look: "danger", name, about: `Delete ${c.what}`,
         press: () => void ask({ title: `Delete ${c.what}?`, text: `${s.stops(load.ids)} This frees ${formatSize(load.mb)}.`, yes: "Delete", onYes: () => run(s.models.remove(load.ids)) }),
@@ -91,7 +98,7 @@ export function loadControl(s: LoadScreen, c: LoadControl): HTMLElement {
   return s.island(
     () => {
       const load = loadFor(s, c);
-      return JSON.stringify([load.at, "ids" in load ? load.ids : [], "detail" in load ? load.detail : "", s.models.view()?.canDownload]);
+      return JSON.stringify([load.at, "ids" in load ? load.ids : [], "detail" in load ? load.detail : "", "ids" in load && load.ids.some((id) => s.isInUse(id)), s.models.view()?.canDownload]);
     },
     () => {
       const load = loadFor(s, c);

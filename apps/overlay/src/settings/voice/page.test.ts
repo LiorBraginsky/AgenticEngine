@@ -52,7 +52,7 @@ test("Easy asks for what is missing, shows progress with Stop, and is ready when
   const p = await openVoice({ states: { pokka: here(497) } });
   expect(title(p)).toBe("Almost ready to talk");
   expect(p.load("easy-hear")?.dataset["load"]).toBe("missing");
-  expect(p.load("easy-speak")?.textContent).toBe("DownloadedDelete");
+  expect(p.load("easy-speak")?.textContent).toBe("In use. Choose another model before you delete it");
   p.set({ pokka: here(497), [DEFAULT_STT]: { state: "downloading", bytes: 700e6 } });
   await p.click("load easy-hear");
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: DEFAULT_STT } }]);
@@ -76,18 +76,27 @@ test("Easy waits for the small helper files too, and one press asks for all that
 });
 
 test("Delete asks first, says what stops and how much it frees; Cancel leaves the model and the keyboard where it was", async () => {
-  const p = await openVoice({ states: ready });
-  const press = p.named("load easy-hear");
+  const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) } });
+  const press = p.named("load unused");
   press.focus();
-  await p.click("load easy-hear");
-  expect(asked()).toBe("Engine will not hear you until you download it again. This frees 1.6 GB.");
+  await p.click("load unused");
+  expect(asked()).toBe("Nothing you chose uses it. This frees 345 MB.");
   answer("Cancel");
   await settle();
-  expect([p.load("easy-hear")?.textContent, p.posts, document.activeElement === press]).toEqual(["DownloadedDelete", [], true]);
-  await p.click("load easy-hear");
+  expect([p.load("unused")?.textContent, p.posts, document.activeElement === press]).toEqual(["DownloadedDelete", [], true]);
+  await p.click("load unused");
   answer("Delete");
   await settle();
-  expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: DEFAULT_STT } }]);
+  expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: "kokoro-en" } }]);
+});
+
+test("what the setup in use needs has no Delete in the Voice tab, and a word says why; on Easy an older choice of Manual is not called unused", async () => {
+  const p = await openVoice({ states: { ...ready, "kokoro-en": here(345) }, voice: { mode: "easy", tts: { default: "macos-say", languages: { en: "kokoro-en" } } } });
+  for (const key of ["easy-hear", "easy-speak"]) expect([p.load(key)?.textContent, p.has(`load ${key}`)]).toEqual(["In use. Choose another model before you delete it", false]);
+  expect(p.main().querySelector<HTMLElement>('[data-setting="voice-unused"]')!.hidden).toBe(true);
+  await p.pick("voice-mode", "manual");
+  await p.choose("speak en", "pokka");
+  expect([p.load("speak en")?.textContent, p.has("load speak en"), p.main().textContent?.includes("To delete the one in use, pick another first.")]).toEqual(["Downloaded", false, true]);
 });
 
 test("Easy uses the recommended voice of every added language, whatever Manual says", async () => {

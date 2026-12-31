@@ -167,6 +167,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
       return r;
     },
   });
+  const spot = { position };
   const menu: { entries: CompanionMenuEntry[]; pick(id: CompanionMenuId): void } = { entries: [], pick: () => {} };
   ref.quick = mountQuickVoice({
     menu: (entries, pick) => { menu.entries = entries; menu.pick = pick; },
@@ -176,7 +177,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
     pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
     onExpanded: () => {},
-    pill: () => ({ position, custom: null, style: "captions" }),
+    pill: () => ({ position: spot.position, custom: null, style: "captions" }),
   });
   const quick = ref.quick;
   const bubbleText = (): string | null | undefined => {
@@ -188,7 +189,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
     document.querySelector("#companion")!.dispatchEvent(new W("contextmenu", { bubbles: true, cancelable: true }));
     return menu;
   };
-  return { button, label, voice, quick, bubbleText, openMenu, st };
+  return { button, label, voice, quick, bubbleText, openMenu, st, spot };
 }
 
 const muteRead = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
@@ -351,6 +352,31 @@ for (const look of LOOKS) {
       expect(m.voice.active).toBe(true);
       m.voice.stop();
     });
+
+    for (const [how, close] of [
+      ["the shortcut pressed again", () => deliver(EV_VOICE_HOTKEY)],
+      ["the cross", () => document.querySelector<HTMLButtonElement>(look === "orb" ? "#companion button[aria-label='Close']" : "#voice-pill .vp-stop")!.click()],
+    ] as const) {
+      test(`${how} closes the offer at once, also after a failure; nothing is written, and the next press offers anew`, async () => {
+        const { m, offer } = await pressShortcut();
+        close();
+        expect(offerOf(look)).toBeUndefined();
+        expect(offer.button.isConnected).toBe(false);
+        await muteRead();
+        expect(settingsCalls).toEqual([READ]);
+        expect([m.voice.active, sockets.length]).toEqual([false, 0]);
+        expect(m.quick.isOut).toBe(false);
+        deliver(EV_VOICE_HOTKEY);
+        const again = await offered(look);
+        expect(said(again)).toEqual(OFFERED);
+        m.st.refuses = true;
+        again.button.click();
+        await until("the failure said", () => offerOf(look)?.button.textContent === "Try again");
+        close();
+        expect(offerOf(look)).toBeUndefined();
+        expect(m.quick.isOut).toBe(false);
+      });
+    }
 
     test("closed while the write runs: the setting stays written, nothing opens", async () => {
       const { m, offer } = await pressShortcut();
@@ -613,6 +639,58 @@ for (const position of ["bottom-left", "bottom-right", "top-right"] as const) {
     m.voice.stop();
   });
 }
+
+const SCREEN = { name: "one", scaleFactor: 1, position: { x: 0, y: 0 }, size: { width: 1440, height: 900 }, workArea: { position: { x: 0, y: 25 }, size: { width: 1440, height: 800 } } };
+
+test("another place chosen in Settings while the orb waits at the edge: it goes to that side at once, and comes out there", async () => {
+  shellAnswers["plugin:window|current_monitor"] = SCREEN;
+  const m = mount(false, "orb", "top-right");
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await offered("orb");
+  lingerEnds();
+  await until("tucked right", () => placedAt.at(-1)?.x === 1320);
+  m.spot.position = "bottom-left";
+  shellAnswers["plugin:window|current_monitor"] = { ...SCREEN, name: "two", position: { x: 1440, y: 0 }, workArea: { ...SCREEN.workArea, position: { x: 1440, y: 25 } } };
+  m.quick.replace();
+  await until("tucked left, low", () => placedAt.at(-1)?.x === -120 && placedAt.at(-1)!.y === 589);
+  expect(document.querySelector<HTMLElement>("#companion")?.dataset["tucked"]).toBe("left");
+  shellAnswers["plugin:window|current_monitor"] = SCREEN;
+  deliver(EV_VOICE_HOTKEY);
+  await offered("orb");
+  await until("out on the left, with room for the button", () => placedAt.at(-1)?.x === 12 && placedAt.at(-1)!.y === 825 - COMPANION_FULL_HEIGHT);
+});
+
+test("another place chosen in Settings while the offer is up: the orb moves there and the button stays on the screen", async () => {
+  shellAnswers["plugin:window|current_monitor"] = SCREEN;
+  const m = mount(false, "orb", "top-right");
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await offered("orb");
+  m.spot.position = "bottom-left";
+  m.quick.replace();
+  await until("moved, with room for the button", () => placedAt.at(-1)?.x === 12 && placedAt.at(-1)!.y === 825 - COMPANION_FULL_HEIGHT);
+});
+
+test("another place chosen in Settings while the palette is open: the orb goes back to the new side", async () => {
+  shellAnswers["plugin:window|current_monitor"] = SCREEN;
+  const m = mount(false, "orb", "top-right");
+  await muteRead();
+  deliver(EV_VOICE_HOTKEY);
+  await offered("orb");
+  deliver(EV_PANEL_SHOWN);
+  await until("the palette", () => document.documentElement.dataset["layout"] === undefined);
+  await muteRead();
+  const before = placedAt.length;
+  m.spot.position = "bottom-left";
+  m.quick.replace();
+  await muteRead();
+  await muteRead();
+  expect(document.documentElement.dataset["layout"]).toBeUndefined();
+  expect(placedAt).toHaveLength(before);
+  m.quick.paletteHidden();
+  await until("tucked left", () => placedAt.at(-1)?.x === -120);
+});
 
 test("an error text from the daemon is shown as text: its markup makes no element", async () => {
   const m = mount(true);

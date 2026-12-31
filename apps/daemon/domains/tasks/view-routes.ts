@@ -69,6 +69,10 @@ export function lineOf(result: string | null): string | null {
 export function taskModel(deps: Pick<ViewRoutesDeps, "model" | "aiNames">, task: Task): TaskModel | undefined {
   const ref = task.modelRef ?? (isOpen(task) ? modelNow(deps, task) : undefined);
   if (ref === undefined || deps.aiNames === undefined) return undefined;
+  return shownModel({ aiNames: deps.aiNames }, ref);
+}
+
+export function shownModel(deps: Required<Pick<ViewRoutesDeps, "aiNames">>, ref: string): TaskModel {
   const { name, service, local } = deps.aiNames(ref);
   return { ref, name: visibleName(cut(name, LINE_CHARS_MAX)), service: service === null ? null : visibleName(cut(service, LINE_CHARS_MAX)), local };
 }

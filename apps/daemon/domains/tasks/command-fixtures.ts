@@ -37,6 +37,7 @@ export const unused = {
   aiName: ({ model }) => model,
   aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
   keyMissing: () => false,
+  myModels: () => [],
   savePlanConsent: () => false,
   serverLabel: () => undefined,
   saveMode: () => false,

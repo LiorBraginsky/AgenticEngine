@@ -65,6 +65,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     aiName: ({ model }) => `The ${model}`,
     aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
     keyMissing: () => false,
+    myModels: () => [],
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
       list: (_signal, forCall) => {

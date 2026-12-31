@@ -161,3 +161,14 @@ test("what went out with the button counts as sent, and is not a text that waits
   await goesOn.dispatch(goesOn.tools.find((t) => t.name.endsWith("__press_final"))!.name, SEND);
   expect(about).toMatchObject([{ wrote: [], sent_already: [{ wrote: [{ text: TEXT.text }] }] }]);
 });
+
+test("the check sees what Engine opened since the user asked or since the last send, so another chat is told from the old one", async () => {
+  const first = await says("open Ann and write that I come at 5");
+  await first("press", { app: "Chats", name: "Ann", element: "1-2" });
+  await first("type_text", TEXT);
+  await first("press_final", SEND);
+  await first("press_final", SEND);
+  window.lines = [];
+  await (await says("write it in another chat"))("press_final", SEND);
+  expect(about.map((a) => a.opened)).toStrictEqual([["Chats: Ann"], [], []]);
+});

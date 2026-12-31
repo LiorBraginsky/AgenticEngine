@@ -487,7 +487,7 @@ test("what the user asked for is done and sent without a card, also after outsid
   expect(calls().filter((c) => c !== "look_final")).toHaveLength(WORK_CALLS_MAX);
   expect(work).toHaveBeenCalledTimes(1);
   const wrote = [{ app: "Chats", field: "Message", text: "See you at 5", in_place_of_all_before: true as const }];
-  const chat = { app: "Chats", window: "Chats", page: "https://chat.example/", press: "Send", does: "sends", to: "Ann", field_holds: "I come at 5" } as const;
+  const chat = { app: "Chats", window: "Chats", page: "https://chat.example/", press: "Send", does: "sends", to: "Ann", field_holds: "I come at 5", opened: [] as string[] } as const;
   expect(about).toStrictEqual([
     { ...chat, wrote, sent_already: [] },
     { ...chat, wrote: [{ app: "Chats", field: "Message", text: "Bring tea" }], sent_already: [{ to: "Ann", wrote }] },

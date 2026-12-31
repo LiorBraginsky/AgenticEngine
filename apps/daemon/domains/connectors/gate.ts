@@ -16,8 +16,9 @@ const PRESS_SAME_PLACE = "press_same_place";
 const CHECKED_PRESS_NEEDS_MS = 9_000;
 
 const LOOKS_UP = "press_enter";
+const OPENS = new Set(["press", "press_final", "open_app", "switch_to"]);
 const WINDOW_CHANGED = "Nothing was sent. The window changed after it was looked at, or the user began to speak: call read_window, and send again only if it is still the right place and text.";
-const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
+const Where = z.object({ app: z.string().catch(""), name: z.string().catch(""), window: z.string().catch(""), text: z.string().catch(""), replace: z.boolean().catch(false) });
 const whereIn = (call: ApprovedCall): z.infer<typeof Where> => Where.parse(call.arguments);
 const writtenIn = (call: ApprovedCall): Written | undefined => {
   const { app, name, text, replace } = whereIn(call);
@@ -77,8 +78,9 @@ export class ConnectorGate implements ApprovalGatePort {
     const written = refused ? undefined : writtenIn(call);
     if (written) this.texts.wrote(keyOf(call), written);
     if (call.kind !== undefined) console.log(`[connectors] ${call.connectorId}/${call.toolName} allowed on a card: ${done.ok ? howItWent(done.result) : `failed ${done.error}`}`);
-    const { app, name } = whereIn(call);
+    const { app, name, window } = whereIn(call);
     if (call.toolName === LOOKS_UP && !refused) this.texts.lookedUp(keyOf(call), app, name);
+    if (OPENS.has(call.toolName) && !call.sends && !refused) this.texts.opened(keyOf(call), app, name || window);
     if (call.sends && !refused) this.texts.wereSent(keyOf(call), app, call.place?.line ?? "");
     return done;
   }
@@ -93,12 +95,12 @@ export class ConnectorGate implements ApprovalGatePort {
       const told = await whatItDoes(at.look, at.lines.map(({ text }) => text));
       const named = told.does === "sends" ? at.lines.find(({ text }) => text === told.line) : undefined;
       const place: SendPlace | undefined = named && { id: named.id, line: named.text };
-      const { wrote, sent_already } = this.texts.soFar(keyOf(call), whereIn(call).app, writtenIn(call));
+      const { wrote, opened, sent_already } = this.texts.soFar(keyOf(call), whereIn(call).app, writtenIn(call));
       const texts = JSON.stringify(wrote.map(({ text }) => text));
       const again = place !== undefined && wrote.length > 0 && sent_already.some((sent) => sent.to === place.line && JSON.stringify(sent.wrote.map(({ text }) => text)) === texts);
       const { app, window, page, name } = at.look;
       const asked = async (does: "safe" | "sends"): Promise<boolean> =>
-        !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, does, to: place?.line ?? "", field_holds: at.holds, wrote, sent_already })) === true;
+        !again && said !== undefined && (await askedFor?.sending(said, { app, window, page, press: name, does, to: place?.line ?? "", field_holds: at.holds, wrote, opened, sent_already })) === true;
       const cleared = told.does !== "final" && (place !== undefined || !this.unsettled.has(keyOf(call))) && said !== undefined && ((told.does === "safe" && wrote.length === 0) || (await asked(told.does)));
       console.log(`[connectors] ${call.connectorId}/${call.toolName} looked at: ${told.does}${place ? " in a chat" : ""}, ${cleared ? "no card" : "asks the person"} ${this.o.now() - startedAt} ms`);
       if (told.does === "final") return { card: "final", looked: true };

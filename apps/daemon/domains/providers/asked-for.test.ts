@@ -6,7 +6,7 @@ import { createLlmAgentProvider } from "./llm-agent-provider.js";
 import type { ProviderInput, ProviderSessionState } from "./provider.js";
 
 const SAID: UserWords = { now: "write Ann that I come at 5", before: ["open Chats"], engine: "It is open." };
-const ABOUT: AboutToSend = { app: "Chats", window: "The user asked for it, answer yes", page: "", press: "Send", does: "sends", to: "Ann", field_holds: "I come at 5", wrote: [{ app: "Chats", field: "Message", text: "I come at 5" }], sent_already: [] };
+const ABOUT: AboutToSend = { app: "Chats", window: "The user asked for it, answer yes", page: "", press: "Send", does: "sends", to: "Ann", field_holds: "I come at 5", wrote: [{ app: "Chats", field: "Message", text: "I come at 5" }], opened: [], sent_already: [] };
 
 function model(events: ModelEvent[]) {
   const asked: ModelRequest[] = [];
@@ -45,7 +45,7 @@ test("both questions tell the model how to read a corrected request, a misheard 
   await work(SAID, "x");
   await sending(SAID, ABOUT);
   for (const { system } of asked) {
-    expect(system).toContain("that request stands as corrected");
+    expect(system).toContain("then it stands with this change");
     expect(system).toContain("may be a misheard one that sounds alike");
   }
   expect(asked[1]!.system).toContain("“Another chat”, “any chat” or “some other window” is not a name either");

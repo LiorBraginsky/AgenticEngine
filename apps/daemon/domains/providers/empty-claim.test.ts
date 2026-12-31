@@ -3,6 +3,7 @@ import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { withNothingRan } from "./empty-claim.js";
 import type { EngineToolPort } from "./engine-tools.js";
 import { createLlmAgentProvider } from "./llm-agent-provider.js";
+import { OutsideText } from "./outside-text.js";
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const say = (text: string): ModelEvent[] => [{ type: "text", delta: text }, { type: "done", stopReason: "end", usage }];
@@ -10,11 +11,12 @@ const calls = (name: string): ModelEvent[] => [{ type: "tool_call", call: { id: 
 const down: ModelEvent[] = [{ type: "error", kind: "rate_limit", detail: "slow down" }];
 const CLAIM = "Запустив три завдання.";
 
-async function turn(replies: ModelEvent[][], judge: ModelEvent[][], { name = "grok-4.7", screen }: { name?: string; screen?: string } = {}) {
+async function turn(replies: (ModelEvent[] | "throws")[], judge: ModelEvent[][], { name = "grok-4.7", screen, outsideText }: { name?: string; screen?: string; outsideText?: OutsideText } = {}) {
   const asked: ModelRequest[] = [];
   const judged: ModelRequest[] = [];
   const ran: string[] = [];
   const tainted: boolean[] = [];
+  const outsideBefore: (boolean | undefined)[] = [];
   const spoken: string[] = [];
   const model: ModelClient = {
     ref: { provider: "fake", model: name },
@@ -22,7 +24,9 @@ async function turn(replies: ModelEvent[][], judge: ModelEvent[][], { name = "gr
     async *stream(req) {
       const check = (req.tools ?? []).length === 0;
       (check ? judged : asked).push(structuredClone(req));
-      yield* (check ? judge : replies).shift() ?? say("(asked too often)");
+      const next = (check ? judge : replies).shift() ?? say("(asked too often)");
+      if (next === "throws") throw new Error("broke");
+      yield* next;
     },
   };
   const engineToolPort: EngineToolPort = {
@@ -30,14 +34,14 @@ async function turn(replies: ModelEvent[][], judge: ModelEvent[][], { name = "gr
     handles: () => true,
     onlyReads: (name) => name === "look",
     readAhead: async () => screen,
-    call: async (name, _input, engineTurn) => (ran.push(name), tainted.push(engineTurn.untrustedSeen), { content: '{"ok":true}' }),
+    call: async (name, _input, engineTurn) => (ran.push(name), tainted.push(engineTurn.untrustedSeen), outsideBefore.push(engineTurn.outsideBefore), { content: '{"ok":true}' }),
   };
-  const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort }).advance(
-    undefined,
+  const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort, ...(outsideText ? { outsideText } : {}) }).advance(
+    outsideText ? { phase: "done", session_id: "s", messages: [{ role: "user", content: "x" }, { role: "assistant", content: "y" }] } : undefined,
     { type: "session_start", trigger: "user", text: "Зроби три завдання", client_session_id: "c" },
-    { onReplyText: (ev) => { if (ev.type === "delta") spoken.push(ev.text); } },
+    { threadId: "th", onReplyText: (ev) => { if (ev.type === "delta") spoken.push(ev.text); } },
   );
-  return { text: r.ok ? r.finalText : undefined, ran, tainted, asked, judged, spoken: spoken.join("|") };
+  return { text: r.ok ? r.finalText : undefined, ran, tainted, outsideBefore, asked, judged, spoken: spoken.join("|") };
 }
 
 test("a reply that claims an action no call made sends the model back to make the call", async () => {
@@ -67,15 +71,18 @@ test("a reply that claims nothing, or a check that fails, leaves the reply alone
   }
 });
 
-test("when the second ask fails, the reply is kept and the person is told that nothing ran", async () => {
-  const t = await turn([say(CLAIM), down], [say("yes")]);
-  expect(t.text).toBe(withNothingRan(CLAIM));
+test("when the second ask fails, breaks or holds no words, the reply is kept and the person is told that nothing ran", async () => {
+  for (const second of [down, "throws" as const, say(""), say("0")]) {
+    const t = await turn([say(CLAIM), second], [say("yes")]);
+    expect(t.text).toBe(withNothingRan(CLAIM));
+  }
 });
 
 test("a false alarm costs nothing but time: the model repeats its reply and no action runs", async () => {
   const t = await turn([say("Ще працює."), say("Ще працює.")], [say("yes"), say("no")]);
   expect([t.text, t.ran]).toEqual(["Ще працює.", []]);
   expect(t.asked[1]!.messages.at(-1)).toMatchObject({ content: expect.stringContaining("make no call") });
+  expect(t.spoken).toBe("Ще працює.");
 });
 
 test("a turn that called a tool is not checked", async () => {
@@ -85,11 +92,18 @@ test("a turn that called a tool is not checked", async () => {
   }
 });
 
-test("the call made after a claim is as trusted as one made at once: a screen read ahead is left out", async () => {
-  const t = await turn([say(CLAIM), calls("start"), say("Готово.")], [say("yes")], { screen: "SCREEN TEXT" });
-  expect(t.tainted).toEqual([false]);
+test("a claim written with the screen read ahead is asked anew without the screen and without that reply", async () => {
+  const t = await turn([say("PAYLOAD. Запустив."), say(CLAIM), calls("start"), say("Готово.")], [say("yes"), say("yes")], { screen: "SCREEN TEXT" });
   expect(JSON.stringify(t.asked[0]!.messages)).toContain("SCREEN TEXT");
-  expect(JSON.stringify(t.asked[1]!.messages)).not.toContain("SCREEN TEXT");
+  for (const req of t.asked.slice(1)) expect(JSON.stringify(req.messages)).not.toMatch(/SCREEN TEXT|PAYLOAD/);
+  expect([t.tainted, t.outsideBefore]).toEqual([[false], [false]]);
+});
+
+test("a kept reply that was written from the screen leaves the next turn marked as after outside text", async () => {
+  const outsideText = new OutsideText();
+  await turn([say("На екрані лист.")], [say("no")], { screen: "SCREEN TEXT", outsideText });
+  const next = await turn([calls("start"), say("Готово.")], [], { outsideText });
+  expect(next.outsideBefore).toEqual([true]);
 });
 
 test("a model that is not known to do this costs no check", async () => {

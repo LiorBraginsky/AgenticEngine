@@ -4,6 +4,7 @@ import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { ModelLedger } from "../../../ledger.js";
 import { SpeechServices } from "../../../speech.js";
 import { SPEECH_ADAPTERS } from "../index.js";
+import { xaiSpeech } from "./index.js";
 
 const PCM = new Int16Array([1, -2, 300]);
 const KEY = "fake".repeat(4);
@@ -78,13 +79,14 @@ test("the speed stays inside the range the service takes", async () => {
   expect(speeds).toStrictEqual([0.7, 0.85, undefined, 1.2, 1.5]);
 });
 
-test("speaks only the languages its documentation lists, with a region where it needs one", async () => {
+test("speaks every language: a listed one by its code, with a region where it needs one, and any other as the service hears it in the text", async () => {
   const speaking = answering(sound).speech.speaking("xai", { voice: "eve" }, {});
-  const known = VOICE_LANGUAGES.filter((lang) => speaking?.speaks(lang));
-  expect([...known].sort()).toEqual(["ar", "bn", "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko", "pt", "ru", "tr", "vi", "zh"]);
+  expect(VOICE_LANGUAGES.filter((lang) => !speaking?.speaks(lang))).toEqual([]);
+  const listed = VOICE_LANGUAGES.filter((lang) => xaiSpeech.lists?.(lang));
+  expect([...listed].sort()).toEqual(["ar", "bn", "de", "en", "es", "fr", "hi", "id", "it", "ja", "ko", "pt", "ru", "tr", "vi", "zh"]);
   const codes: unknown[] = [];
-  for (const lang of ["ar", "es", "pt", "ru"]) codes.push((await said("hi", lang))["language"]);
-  expect(codes).toEqual(["ar-EG", "es-ES", "pt-BR", "ru"]);
+  for (const lang of ["ar", "es", "pt", "ru", "uk", "pl"]) codes.push((await said("hi", lang))["language"]);
+  expect(codes).toEqual(["ar-EG", "es-ES", "pt-BR", "ru", "auto", "auto"]);
 });
 
 test("lists its voices and finds one by name; a voice without a name shows its id", async () => {

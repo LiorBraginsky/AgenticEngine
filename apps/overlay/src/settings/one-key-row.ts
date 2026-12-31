@@ -148,7 +148,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
   }
 
   function pickInto(choice: Choice, { id, isUnder }: PartRow, value: string): Choice {
-    return isUnder === true ? { ...choice, languages: { ...choice.languages, [id]: value.replace(/^model /, "") } } : { ...choice, standIn: { ...choice.standIn, [id]: value } };
+    return isUnder === true ? { ...choice, languages: { ...choice.languages, [id]: value } } : { ...choice, standIn: { ...choice.standIn, [id]: value } };
   }
 
   function rowOf(provider: string, row: PartRow, choice: Choice): HTMLElement {

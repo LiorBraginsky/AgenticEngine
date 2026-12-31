@@ -1,22 +1,24 @@
 import { expect, spyOn, test } from "bun:test";
 import {
-  APP_TOOL_RESULT_MAX_BYTES,
   CONNECTOR_CALLS_MAX_PER_TURN,
   CONNECTOR_TURN_BUDGET_MS,
-  CONNECTOR_RESULT_MAX_BYTES,
   ConnectorTurn,
-  appFromResource,
   askRefusal,
-  boundAppToolResult,
   budgetRefusal,
-  capUtf8,
-  httpsOrigins,
-  wrapConnectorResult,
   type ApprovalGatePort,
   type ConnectorToolPort,
   type ConnectorToolSet,
   ConnectorTurnBudget,
 } from "./connector-plane.js";
+import {
+  APP_TOOL_RESULT_MAX_BYTES,
+  CONNECTOR_RESULT_MAX_BYTES,
+  appFromResource,
+  boundAppToolResult,
+  capUtf8,
+  httpsOrigins,
+  wrapConnectorResult,
+} from "./results.js";
 import { SPOKEN_BLOCK_END, SPOKEN_BLOCK_START, resolveSpokenApproval, withSpokenOutcome, type Understand } from "./answers.js";
 import { Work } from "./work.js";
 import type { Policy } from "./types.js";

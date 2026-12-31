@@ -237,9 +237,10 @@ describe("speaking", () => {
     expect(t.got).toEqual([...PCM]);
   }, 2_000);
 
-  test("the languages its voice does not know stay with Engine's own voices", () => {
+  test("speaks also the languages its documentation leaves out, and says which those are", () => {
     const voice = google(() => new Response()).speech.speaking("google", { voice: "Kore" }, {});
-    expect(VOICE_LANGUAGES.filter((lang) => !voice?.speaks(lang)).sort()).toEqual(["fi", "lt", "sl", "sv", "th", "uk"]);
+    expect(VOICE_LANGUAGES.filter((lang) => !voice?.speaks(lang))).toEqual([]);
+    expect(VOICE_LANGUAGES.filter((lang) => !googleSpeech.lists?.(lang)).sort()).toEqual(["fi", "lt", "sl", "sv", "th", "uk"]);
   });
 });
 

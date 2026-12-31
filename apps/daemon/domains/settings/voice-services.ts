@@ -1,4 +1,4 @@
-import { addedLanguages, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, type VoiceLanguage, type VoiceSampleReply, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
+import { addedLanguages, DEFAULT_VOICE_LANGUAGE, isKeptLocal, VOICE_LANGUAGES, type VoiceLanguage, type VoiceSampleReply, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { CloudHearing, CloudSpeaking, SpeechAdapter, SpeechServices } from "../models/index.js";
 import { providerForSecretName, type ApiKeyName } from "../secrets/index.js";
 import type { KeyState } from "./http-routes.js";
@@ -54,7 +54,8 @@ export class VoiceConnections implements VoiceServices {
 
   speaking(): CloudSpeaking | undefined {
     const { services = [], speak } = this.cloud();
-    return this.isOn() && speak && services.includes(speak.service) ? this.deps.speech.speaking(speak.service, speak, this.at()) : undefined;
+    const speaking = this.isOn() && speak && services.includes(speak.service) ? this.deps.speech.speaking(speak.service, speak, this.at()) : undefined;
+    return speaking && { ...speaking, speaks: (lang) => !isKeptLocal(this.deps.settings().voice, lang) && speaking.speaks(lang) };
   }
 
   private expected(): VoiceLanguage[] {
@@ -85,9 +86,8 @@ export class VoiceConnections implements VoiceServices {
     return name === undefined ? {} : { keyProvider: providerForSecretName(name) };
   }
 
-  private starterOf({ id, starter }: SpeechAdapter): Pick<VoiceServiceView, "starter"> {
-    const speaking = starter && this.deps.speech.speaking(id, { voice: starter.id }, this.at());
-    return speaking ? { starter: { ...starter, languages: VOICE_LANGUAGES.filter((lang) => speaking.speaks(lang)) } } : {};
+  private starterOf({ starter, lists }: SpeechAdapter): Pick<VoiceServiceView, "starter"> {
+    return starter ? { starter: { ...starter, languages: VOICE_LANGUAGES.filter((lang) => lists?.(lang) ?? true) } } : {};
   }
 
   private keyOf(id: string): KeyState {

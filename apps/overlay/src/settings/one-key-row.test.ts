@@ -56,6 +56,12 @@ async function openRow({ browse, view = viewWith(), services = [service()], stat
   };
 }
 
+async function pickPokka(p: Awaited<ReturnType<typeof openRow>>): Promise<void> {
+  await p.press("one-key uk");
+  [...document.querySelectorAll<HTMLElement>('.dd-panel[data-open] [role="option"]')].find((n) => n.textContent.includes("Pokka"))!.click();
+  await settle();
+}
+
 test("the row offers more only for a key that can do more, and opening the list saves nothing", async () => {
   const p = await openRow();
   expect(p.box(TALKING.split(":")[0]).hidden).toBe(true);
@@ -78,7 +84,7 @@ test("every control has a name for a screen reader, and the data terms stand fol
     expect(document.getElementById(n.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(n.closest("[data-part]")?.querySelector(".field-label")?.textContent ?? "-");
     expect(document.getElementById(n.getAttribute("aria-describedby") ?? "")?.textContent).not.toBe("");
   }
-  expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Pokka");
+  expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Northwind's voice Ada");
   const fold = p.find("one-key-details")!;
   expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["What else is sent, and data terms", "false"]);
   expect(fold.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
@@ -169,7 +175,7 @@ test("the list holds what is on this Mac and the voice of Easy; more models open
   await p.press("one-key-open");
   await p.press("one-key thinks");
   await p.press("one-key uk");
-  expect(rows()[0]).toBe("PokkaNot downloaded yet");
+  expect(rows().slice(0, 2)).toEqual(["Northwind's voice AdaWhat Engine says aloud goes to Northwind.", "PokkaNot downloaded yet"]);
   expect(rows().join()).not.toContain("Holos");
   expect(rows().at(-1)).toBe("Browse more models");
   [...document.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-option")].at(-1)!.click();
@@ -186,6 +192,7 @@ test("the list holds what is on this Mac and the voice of Easy; more models open
 test("nothing is asked to download where Engine can't download", async () => {
   const p = await openRow({ canDownload: false, states: { pokka: { state: "missing", bytes: 0 } } });
   await p.press("one-key-open");
+  await pickPokka(p);
   await p.press("one-key-apply");
   expect(p.box().querySelector("[data-missing]")).not.toBeNull();
   expect(p.posts).toEqual([]);
@@ -195,6 +202,7 @@ test("a change on this Mac waits while a dropdown is open, and shows once it clo
   const states: Record<string, ModelState> = {};
   const p = await openRow({ states });
   await p.press("one-key-open");
+  await pickPokka(p);
   await p.press("one-key uk");
   const picker = p.find("one-key uk")!;
   states["pokka"] = { state: "missing", bytes: 0 };

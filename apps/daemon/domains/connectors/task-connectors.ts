@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { resultText } from "./connector-plane.js";
+import { resultText } from "./results.js";
 import { CALL_TIMEOUT_MS, shortReason, type ConnectorManager, type ConnectorTool } from "./manager.js";
 import { background } from "@agentic/kernel";
 import { qualifyToolName } from "./naming.js";

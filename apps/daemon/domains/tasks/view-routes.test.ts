@@ -230,6 +230,8 @@ test("a done task whose last step the person did not allow says so; one that did
   db.query("UPDATE task_steps SET answer = 'deny', status = 'done', ended_at = 8 WHERE task_id = ? AND n = ?").run(id, card);
   end(id, "done", "I could not save it", 9);
   expect(await notAllowed()).toStrictEqual([true, true]);
+  db.query("UPDATE task_steps SET answer = 'once', ended_at = 9 WHERE task_id = ? AND n = ?").run(id, card + 1);
+  expect(await notAllowed()).toStrictEqual([undefined, undefined]);
   step("deny");
   end(id, "failed", null, 10);
   expect(await notAllowed()).toStrictEqual([undefined, undefined]);

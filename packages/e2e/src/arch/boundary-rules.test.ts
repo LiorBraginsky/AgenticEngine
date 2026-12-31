@@ -162,6 +162,7 @@ describe("R19 held opens", () => {
     "d/domains/a/required.ts": 'const { realpathSync } = require("node:fs"); export { realpathSync };',
     "d/domains/a/kernel.ts": 'import { readText, listFolder as list } from "@agentic/kernel"; export const v = [readText("/x"), list("/x")];',
     "d/domains/a/namespace.ts": 'import * as kernel from "@agentic/kernel"; export const v = kernel.readText("/x");',
+    "d/domains/a/taken.ts": 'const { listFiles: l } = await import("@agentic/kernel"); export const v = l("/x");',
     "k/src/again.ts": 'export { readText } from "./files.js";',
     "d/domains/a/ok.ts": 'import { lstatSync } from "node:fs"; import { readTextAsync, realPath } from "@agentic/kernel"; const readText = 1; export const v = [lstatSync, readTextAsync, realPath, readText];',
     "d/domains/a/exempt.test.ts": 'import { readFileSync } from "node:fs"; void readFileSync;',
@@ -176,6 +177,7 @@ describe("R19 held opens", () => {
       "d/domains/a/named.ts readdirSync",
       "d/domains/a/namespace.ts readText",
       "d/domains/a/required.ts realpathSync",
+      "d/domains/a/taken.ts listFiles",
       "d/domains/a/whole.ts readFileSync",
       "k/src/again.ts readText",
     ]);

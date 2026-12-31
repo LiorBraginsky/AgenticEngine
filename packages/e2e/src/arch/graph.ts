@@ -80,10 +80,17 @@ const HELD_OPENERS = new Set([
   "copyFileSync",
   "cpSync",
 ]);
-const KERNEL_HELD_OPENERS = new Set(["readText", "listFolder"]);
+const KERNEL_HELD_OPENERS = new Set(["readText", "listFolder", "listFiles"]);
 
 function heldOpener(node: ts.Node): string | null {
-  const name = ts.isImportSpecifier(node) || ts.isExportSpecifier(node) ? (node.propertyName ?? node.name).text : ts.isIdentifier(node) ? node.text : memberName(node);
+  const name =
+    ts.isImportSpecifier(node) || ts.isExportSpecifier(node)
+      ? (node.propertyName ?? node.name).text
+      : ts.isBindingElement(node)
+        ? (destructured(node)?.key ?? null)
+        : ts.isIdentifier(node)
+          ? node.text
+          : memberName(node);
   if (name === null) return null;
   return HELD_OPENERS.has(name) || (KERNEL_HELD_OPENERS.has(name) && !ts.isIdentifier(node)) ? name : null;
 }

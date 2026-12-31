@@ -89,7 +89,7 @@ export interface MonthLimit {
   show(draft: EngineSettings): void;
   count(read: { kind: "ok"; usage: Pick<UsageReply, "rows" | "paid"> } | Exclude<UsageResult, { kind: "ok" }>): void;
   known(): boolean;
-  kindReached(): boolean;
+  toShow(): LimitKey;
 }
 
 function kindsText(limits: MonthLimits, spent: Spend["usd"] | undefined, month: string, paid: readonly HeldGroup[]): string {
@@ -122,7 +122,7 @@ export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, n
     const nothing = spend !== undefined && spend.usd.total === 0 && !isUnknown && own.usd.total === undefined;
     if (read === undefined) total.textContent = "Counting…";
     else if (read.kind !== "ok") total.textContent = NO_ANSWER[read.kind];
-    else if (isUnknown) total.textContent = `The cost in ${monthOf(at)} is not known`;
+    else if (isUnknown) total.textContent = `Cost not known in ${monthOf(at)}`;
     else total.textContent = nothing ? `Nothing spent in ${monthOf(at)}` : `${spentText(spend?.usd.total ?? 0, own.usd.total, "")} in ${monthOf(at)}`;
     who.hidden = spend === undefined;
     part.show(isUnknown ? undefined : spend?.usd.total, own, monthName(at), paid);
@@ -140,10 +140,7 @@ export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, n
       paint();
     },
     known: () => read !== undefined && limits !== undefined,
-    kindReached() {
-      const reached = read?.kind === "ok" ? reachedLimits(limits, spendOf(read.usage.rows).usd).map((r) => r.key) : [];
-      return reached.length > 0 && !reached.includes("total");
-    },
+    toShow: () => (read?.kind === "ok" ? reachedLimits(limits, spendOf(read.usage.rows).usd)[0]?.key : undefined) ?? "total",
   };
 }
 

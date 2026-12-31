@@ -81,7 +81,7 @@ test("a month whose every price is unknown says that its cost is not known, not 
   const b = band();
   b.set({ usd: { total: 20 } });
   b.count([paid("task", null, 3)]);
-  expect([b.says(), b.bar(), b.held()]).toStrictEqual([["The cost in December is not known", "Paid by your keys. Models on this Mac are free"], "hidden", []]);
+  expect([b.says(), b.bar(), b.held()]).toStrictEqual([["Cost not known in December", "Paid by your keys. Models on this Mac are free"], "hidden", []]);
   b.count([paid("task", null, 3), paid("memory", 0.5)]);
   expect([b.says()[0], b.bar()]).toStrictEqual(["About $0.50 of $20 in December", "2.5%"]);
 });
@@ -101,18 +101,18 @@ test("over the month's limit the paid work waits, and one press lets it go on th
 
 test("the row to the other limits tells what they are and which one is reached, and a link learns which limit it is about", () => {
   const b = band();
-  const said = (limits: EngineSettings["limits"], paid?: HeldGroup[]): [string | null, boolean] => {
+  const said = (limits: EngineSettings["limits"], paid?: HeldGroup[]): [string | null, string] => {
     b.count(SPENT, paid);
     b.set(limits);
-    return [b.kinds.textContent, b.limit.kindReached()];
+    return [b.kinds.textContent, b.limit.toShow()];
   };
   expect(b.limit.known()).toBe(false);
-  expect(said({ usd: { total: 1 } })).toStrictEqual(["Tasks, conversation and memory have no limits of their own", false]);
+  expect(said({ usd: { total: 1 } })).toStrictEqual(["Tasks, conversation and memory have no limits of their own", "total"]);
   expect(b.limit.known()).toBe(true);
-  expect(said({ usd: { task: 10, conversation: 2 } })).toStrictEqual(["Tasks $10 · Conversation $2", false]);
-  expect(said({ usd: { total: 20, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", true]);
-  expect(said({ usd: { task: 1 } }, [])).toStrictEqual(["Tasks $1, reached", true]);
-  expect(said({ usd: { total: 2, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", false]);
+  expect(said({ usd: { task: 10, conversation: 2 } })).toStrictEqual(["Tasks $10 · Conversation $2", "total"]);
+  expect(said({ usd: { total: 20, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", "task"]);
+  expect(said({ usd: { task: 1 } }, [])).toStrictEqual(["Tasks $1, reached", "task"]);
+  expect(said({ usd: { total: 2, task: 1 } })).toStrictEqual(["Tasks wait · Tasks $1, reached", "total"]);
 });
 
 test("the kinds page counts this calendar month, leaves the month's limit to Spending and says what is not counted", async () => {

@@ -27,16 +27,24 @@ export const spending: SettingsPage = {
     });
 
     const reveal = revealer(ctx);
-    let isLinked = false;
+    let link: "none" | "reading" | "read" = "none";
     const land = (): void => {
-      if (!isLinked || !limit.known()) return;
-      isLinked = false;
-      reveal(limit.kindReached() ? "limits" : "limit-total");
+      if (link !== "read" || !limit.known()) return;
+      link = "none";
+      const key = limit.toShow();
+      if (key !== "total") open("limits");
+      reveal(`limit-${key}`);
+    };
+    const refresh = async (): Promise<void> => {
+      if (!(await panel.refresh())) return;
+      if (link === "reading") link = "read";
+      land();
     };
     const focus = (section: unknown): void => {
       if (section !== "limits") return;
-      isLinked = true;
       open("spending");
+      link = "reading";
+      background(refresh(), "settings");
     };
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
@@ -45,8 +53,8 @@ export const spending: SettingsPage = {
         limit.show(draft);
         land();
       },
-      onOpen: () => background(panel.refresh().then(land), "settings"),
-      onLeave: () => { isLinked = false; },
+      onOpen: () => background(refresh(), "settings"),
+      onLeave: () => { link = "none"; },
     };
   },
 };

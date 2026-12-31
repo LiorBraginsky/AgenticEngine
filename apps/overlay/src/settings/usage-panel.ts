@@ -110,7 +110,7 @@ export interface UsagePanelDeps {
   now?: () => Date;
 }
 
-export function mountUsagePanel(host: HTMLElement, { api, onRead, now = () => new Date() }: UsagePanelDeps): { refresh(): Promise<void> } {
+export function mountUsagePanel(host: HTMLElement, { api, onRead, now = () => new Date() }: UsagePanelDeps): { refresh(): Promise<boolean> } {
   const pick: { look: Look; by: SpendBy; span: SpendSpan } = { look: "chart", by: "work", span: "month" };
   let asked = 0;
   let shown = "";
@@ -152,19 +152,20 @@ export function mountUsagePanel(host: HTMLElement, { api, onRead, now = () => ne
       const mine = ++asked;
       const at = now();
       const [usage, settings] = await Promise.all([loadUsageDays(api, yearStart(at)), loadSettings(api)]);
-      if (mine !== asked) return;
+      if (mine !== asked) return false;
       onRead?.(usage);
       where.hidden = usage.kind !== "ok";
       if (usage.kind !== "ok") {
         shown = "";
-        return;
+        return true;
       }
       const view = settings.kind === "ok" ? settings.view : undefined;
       const next = JSON.stringify([usage.usage, view?.catalog.providers, view?.settings.myModels, at.toDateString()]);
-      if (next === shown) return;
+      if (next === shown) return true;
       shown = next;
       read = { usage: usage.usage, names: namesFrom(view), at };
       draw();
+      return true;
     },
   };
 }

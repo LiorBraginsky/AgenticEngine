@@ -41,3 +41,14 @@ test("labels: memory calls by tool, a refused duplicate unshown, connectors by t
     { tool: "start_agent", outcome: "needs_approval", label: { kind: "tool", place: "Engine", summary: "Used a tool" } },
   ]);
 });
+
+test("a tool that runs several steps is recorded step by step, without the steps that did not run", () => {
+  const r = new TurnRecord(new Map(), { describe: (n) => ({ connectorName: "Mac", toolName: n.slice(3), readOnly: false, runsSteps: n === "m__do_steps" }) });
+  const steps = [["m__type_text", "done"], ["m__press", "unknown"], ["m__press_final", "not_run"]].map(([tool, outcome]) => ({ tool, outcome }));
+  r.noteResults([
+    { callId: "1", name: "m__do_steps", content: JSON.stringify({ ok: false, steps }) },
+    { callId: "2", name: "m__do_steps", content: JSON.stringify({ ok: false, error: "Nothing was done." }) },
+    { callId: "3", name: "m__other", content: JSON.stringify({ ok: true, steps }) },
+  ]);
+  expect(r.fields().actions?.map((a) => [a.tool, a.outcome])).toEqual([["m__type_text", "done"], ["m__press", "failed"], ["m__do_steps", "failed"], ["m__other", "done"]]);
+});

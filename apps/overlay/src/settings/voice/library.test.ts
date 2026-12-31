@@ -18,6 +18,13 @@ const mark = (p: VoicePageUnderTest, id: string): [string | null, boolean] | nul
 const stateOf = (p: VoicePageUnderTest, id: string) => row(p, id)?.querySelector<HTMLElement>("[data-load]")?.dataset["load"];
 const control = (p: VoicePageUnderTest, id: string) => p.named(`load model ${id}`) as HTMLButtonElement;
 
+test("the list can be opened from another page on the kind that was asked for", async () => {
+  const p = await open();
+  p.live.browse("tts");
+  await settle();
+  expect([p.opened(), p.library().querySelector<HTMLInputElement>('[name="voice-library"]:checked')?.value]).toEqual([1, "tts"]);
+});
+
 test("All voice models lists listening and speaking models apart, with size, state and what is in use", async () => {
   const p = await open({ states: { [EAR]: here(1615) }, view: { inUse: [EAR, "kokoro-en"] } });
   const ids = () => [...p.library().querySelectorAll<HTMLElement>("[data-model]")].map((x) => x.dataset["model"]);

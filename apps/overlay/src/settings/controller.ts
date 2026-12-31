@@ -4,6 +4,7 @@ import { render, updateToast } from "./render.js";
 import { controlOf, hasOpenList } from "../ui/index.js";
 import type { RetentionWatch } from "./data-retention.js";
 import type { MacRow } from "./mac-row.js";
+import type { OneKey } from "./one-key-row.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 import type { ConnState, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
@@ -36,6 +37,7 @@ export interface SettingsControllerDeps {
   voice?: VoicePages;
   retention?: RetentionWatch;
   mac?: MacRow;
+  oneKey?: OneKey;
 }
 
 export interface SettingsController {
@@ -127,6 +129,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     ...(deps.voice ? { voice: deps.voice } : {}),
     ...(deps.retention ? { retention: deps.retention } : {}),
     ...(deps.mac ? { mac: deps.mac } : {}),
+    ...(deps.oneKey ? { oneKey: deps.oneKey } : {}),
     ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));

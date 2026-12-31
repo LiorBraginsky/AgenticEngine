@@ -37,14 +37,19 @@ async function main(): Promise<void> {
   const finder = mountFinder({ main: mainEl, onPick: (s) => { tabs.select(s.page); reveal(s.id); } });
   const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
   byId("settings-head").before(back);
-  const showTitle = mountTitle(title, back, (id, from) => { tabs.select(id); reveal(from === "voice-models" ? from : "advanced"); });
+  const showTitle = mountTitle(title, back, (id, from) => {
+    tabs.select(id);
+    const asked = id === "models" ? mainEl.querySelector<HTMLElement>('[data-one-key][data-open="true"]') : null;
+    if (asked !== null) reveal("services", asked);
+    else reveal(id === "models" ? "services" : from === "voice-models" ? from : "advanced");
+  });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
     onPress: () => finder.close(),
-    onChange: (id) => {
+    onChange: (id, from) => {
       finder.close();
-      showTitle(id);
+      showTitle(id, from);
       for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
       hooks.get(id)?.onOpen?.();
     },

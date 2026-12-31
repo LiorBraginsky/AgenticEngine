@@ -1,10 +1,11 @@
 import { formatAccelerator } from "../hotkeys/accelerator.js";
+import { hotkeyName } from "../hotkeys/names.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
 import { withVoiceOn } from "../onboarding/usage.js";
 import { shortcutKeys } from "../palette/shortcut-keys.js";
 import { button, keycaps } from "../ui/index.js";
 import { h, setting } from "./dom.js";
-import { nameOf, type SettingId } from "./index-of-settings.js";
+import type { SettingId } from "./index-of-settings.js";
 import { DEFAULT_HOTKEYS, type EngineSettings, type HotkeyId } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
 
@@ -33,7 +34,7 @@ function recorder(id: HotkeyId, name: string, value: string, cb: Callbacks, prob
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
   const cells = SHORTCUTS.map((shortcut) => {
-    const name = nameOf(shortcut.setting);
+    const name = hotkeyName(shortcut.id, draft.presence.mode);
     const problem = h("span", { className: "hint error", text: ui.hotkeyNotes[shortcut.id] ?? "", attrs: { "data-hotkey-problem": shortcut.id } });
     const other: HotkeyId = shortcut.id === "voice" ? "palette" : "voice";
     const standard = DEFAULT_HOTKEYS[shortcut.id];

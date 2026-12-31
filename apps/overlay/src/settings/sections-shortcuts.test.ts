@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { shortcutsSection, RECORDING_TEXT } from "./sections-shortcuts.js";
+import { SETTINGS } from "./index-of-settings.js";
+import { findSettings } from "./search.js";
 import { sampleView } from "./fixtures.test-util.js";
 import type { EngineSettings } from "./types.js";
 import type { Callbacks, UiState } from "./ui-types.js";
@@ -26,6 +28,20 @@ test("shows both shortcuts with Mac symbols", () => {
   const m = mount(sampleView().settings);
   expect(m.button("palette").textContent).toBe("⌘⇧Space");
   expect(m.button("voice").textContent).toBe("⌥⇧Space");
+});
+
+test("each shortcut has the name it has in the first run and in the search; Voice only has no orb to call", () => {
+  const names = (draft: EngineSettings): (string | null)[] => [...mount(draft).host.querySelectorAll(".hotkey-name")].map((n) => n.textContent);
+  const { settings } = sampleView();
+  expect(names(settings)).toEqual(["Open the palette", "Call the orb"]);
+  expect(SETTINGS.filter((s) => s.id === "open-engine" || s.id === "talk-to-engine").map((s) => s.name)).toEqual(["Open the palette", "Call the orb"]);
+  host?.remove();
+  expect(names({ ...settings, presence: { ...settings.presence, mode: "voice-only" } })).toEqual(["Open the palette", "Talk to me"]);
+});
+
+test("the old names still find both shortcuts in the search", () => {
+  expect(findSettings("type to engine").map((s) => s.id)).toEqual(["open-engine"]);
+  expect(findSettings("talk to engine").map((s) => s.id)).toEqual(["talk-to-engine"]);
 });
 
 test("click, then press keys: the new shortcut goes into the draft", () => {

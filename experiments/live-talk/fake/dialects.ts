@@ -85,9 +85,9 @@ export const DIALECTS: Record<Row, Dialect> = {
       return { kind: "other", type: str(f["type"]) };
     },
     hello: () => [{ type: "session.updated" }],
-    userWords: (item, soFar) => [{ type: "conversation.item.input_audio_transcription.updated", item_id: item, transcript: soFar }],
+    userWords: (item, soFar) => ["updated", "completed"].map((k) => ({ type: `conversation.item.input_audio_transcription.${k}`, item_id: item, transcript: soFar })),
     replyStart: (ref) => [{ type: "response.created", response: { id: ref } }],
-    replyEnd: (ref, status) => [{ type: "response.done", response: { id: ref, status } }],
+    replyEnd: (ref, status) => [{ type: "response.done", response: { id: ref, status, usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 } } }],
     usage: (usd) => [{ type: "response.done", response: { id: "usage", status: "completed", usage: { billable_audio_seconds: (usd / 0.08) * 60 } } }],
     expired: () => [{ type: "error", error: { type: "max_duration" } }],
   },

@@ -11,7 +11,7 @@ const Frame = z.discriminatedUnion("type", [
   z.object({ type: z.literal("response.created"), response: z.object({ id: z.string() }) }),
   z.object({ type: z.literal("response.output_audio.delta"), response_id: z.string(), delta: z.string() }),
   z.object({ type: z.literal("response.output_audio_transcript.delta"), response_id: z.string(), delta: z.string().max(20_000) }),
-  z.object({ type: z.literal("response.done"), response: z.object({ id: z.string(), status: z.string(), usage: z.object({ billable_audio_seconds: z.number() }).nullish() }) }),
+  z.object({ type: z.literal("response.done"), response: z.object({ id: z.string(), status: z.string(), usage: z.object({ billable_audio_seconds: z.number().optional() }).nullish() }) }),
   z.object({ type: z.literal("error"), error: z.object({ type: z.string().nullish() }) }),
 ]);
 
@@ -23,6 +23,7 @@ export const grokVoice: LiveAdapter = {
   limits: { maxOpenMs: 120 * 60_000, quietCloseMs: 0, leadHoldMs: 400, ownWaitMs: 600, noSoundMs: 8_000, phraseQuietMs: 0, seedTurns: 0, openUsdPerMin: USD_PER_MIN, usdPerSay: 0.004, listed: ["en", "ru"] },
   model: "grok-voice-3.0",
   async open({ voice, langs }, call, on) {
+    let stopped = false;
     const session = (languages: readonly string[]): unknown => ({
       type: "session.update",
       session: {
@@ -44,10 +45,14 @@ export const grokVoice: LiveAdapter = {
       on: (f) => {
         const ev = ((): LiveEvent | undefined => {
           switch (f.type) {
-            case "input_audio_buffer.speech_started": return { kind: "user-start", ...phraseOf(f.item_id) };
-            case "input_audio_buffer.speech_stopped": return { kind: "user-end", ...phraseOf(f.item_id) };
+            case "input_audio_buffer.speech_started":
+              stopped = false;
+              return { kind: "user-start", ...phraseOf(f.item_id) };
+            case "input_audio_buffer.speech_stopped":
+              stopped = true;
+              return { kind: "user-end", ...phraseOf(f.item_id) };
             case "conversation.item.input_audio_transcription.updated": return { kind: "user-words", ...phraseOf(f.item_id), text: f.transcript, how: "so-far", final: false };
-            case "conversation.item.input_audio_transcription.completed": return { kind: "user-words", ...phraseOf(f.item_id), text: f.transcript, how: "so-far", final: true };
+            case "conversation.item.input_audio_transcription.completed": return { kind: "user-words", ...phraseOf(f.item_id), text: f.transcript, how: "so-far", final: stopped };
             case "response.output_audio.delta": return { kind: "sound", ref: f.response_id, pcm: pcmOf(f.delta) };
             case "response.output_audio_transcript.delta": return { kind: "words", ref: f.response_id, text: f.delta };
             case "response.done": {

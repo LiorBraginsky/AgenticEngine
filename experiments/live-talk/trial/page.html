@@ -10,6 +10,7 @@ button{font:inherit;padding:8px 16px;border-radius:9px;border:1px solid #c9c7c3;
 button.main{background:#007aff;border-color:#007aff;color:#fff}
 button[aria-pressed=true]{background:#1c1b1a;color:#fff}
 #say{font-size:28px;line-height:1.35;margin:28px 0 8px;font-weight:600}
+#state{font-weight:600}
 #note,#heard,#cost{color:#6b6966}
 .row{border-top:1px solid #e4e2de;padding:14px 0}
 .row p{margin:0 0 8px}
@@ -24,6 +25,7 @@ button[aria-pressed=true]{background:#1c1b1a;color:#fff}
 <button id="go" class="main">Почати</button> <button id="stop" hidden>Зупинити</button>
 <p id="say"></p>
 <p id="heard"></p>
+<p id="state"></p>
 <p id="cost"></p>
 <div id="rate"></div>
 <div id="lines"></div>
@@ -58,7 +60,7 @@ function play(buf) {
 function cut() { for (const s of playing) s.stop(); playing.clear(); at = 0; }
 function finish(text) {
   over = true;
-  $("stop").hidden = true; $("say").textContent = ""; $("heard").textContent = ""; $("note").textContent = text;
+  $("stop").hidden = true; $("say").textContent = ""; $("heard").textContent = ""; $("state").textContent = ""; $("note").textContent = text;
 }
 function lines(m) {
   $("rate").replaceChildren(); $("lines").replaceChildren(); $("cost").textContent = "Разом витрачено приблизно $" + m.spent.toFixed(2) + " з $" + m.cap.toFixed(2);
@@ -104,7 +106,8 @@ $("go").onclick = async () => {
     const m = JSON.parse(e.data);
     if (m.type === "lines") lines(m);
     if (m.type === "cut") cut();
-    if (m.type === "show") { $("note").textContent = m.note; $("say").textContent = m.say; $("heard").textContent = ""; }
+    if (m.type === "show") { $("note").textContent = m.note; $("say").textContent = m.say; $("heard").textContent = ""; $("state").textContent = m.state ?? ""; }
+    if (m.type === "state") $("state").textContent = m.text;
     if (m.type === "heard") $("heard").textContent = "Почуто: " + m.text;
     if (m.type === "cost") $("cost").textContent = "Витрачено приблизно $" + m.usd.toFixed(2) + " з $" + m.cap.toFixed(2);
     if (m.type === "end") { finish(m.note); rate(m); }

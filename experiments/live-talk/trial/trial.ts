@@ -12,6 +12,9 @@ const RUN_CAP_USD = 0.3;
 const KEEP_BACK_USD = 0.04;
 const PROBE_MS = 5_000;
 const NO_FINAL_MS = 2_500;
+const LATE_FINAL_MS = 1_500;
+const BREATH_MS = 1_200;
+const CUT_BY_SOUND_MS = 700;
 const THINK_MS = 1_400;
 const QUIET_MS = 45_000;
 const OPEN_MS = 20_000;
@@ -127,26 +130,35 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
 
   let talk: LiveTalk | undefined;
   let socketNow: WebSocket | undefined;
-  let heardSoFar = "";
+  let now = "";
+  let before = "";
+  let speaking = false;
+  let phrase: string | undefined;
+  let donePhrase: string | undefined;
+  let saying = false;
+  let wasCut = false;
+  let turn = 0;
+  let cutting: ReturnType<typeof setTimeout> | undefined;
+  let thinking: ReturnType<typeof setTimeout> | undefined;
   let noFinal: ReturnType<typeof setTimeout> | undefined;
   const tell = (m: Record<string, unknown>): void => toPage?.(JSON.stringify(m));
   const sleep = (t: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, t));
   let micOn = false;
   let playEndsAt = 0;
   let step = -1;
-  let answered = -1;
   let endedAt = 0;
   let userAt = 0;
   let quietSince = 0;
   let finished = false;
 
-  async function say(text: string, part: "read" | "talk"): Promise<void> {
+  async function say(text: string, part: "read" | "talk", onFirst?: () => void): Promise<void> {
     const clip: Clip = { n: clips.length, text, pcm: [] };
     clips.push(clip);
     const askedAt = ms();
     raw.length = 0;
     let first: number | undefined;
-    const how = await talk!.say({ text, lang: "uk" }, "plain", (pcm) => {
+    const how = await talk!.say({ text, lang: "mul" }, "plain", (pcm) => {
+      if (first === undefined) onFirst?.();
       first ??= ms();
       clip.pcm.push(pcm);
       playEndsAt = Math.max(Date.now(), playEndsAt) + pcm.length / 24;
@@ -171,7 +183,8 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
     const usd = talk?.usd ?? 0;
     talk?.close();
     if (fake) void fake.stop();
-    if (noFinal) clearTimeout(noFinal);
+    clearTimeout(noFinal);
+    clearTimeout(thinking);
     if (watch) clearInterval(watch);
     writeFileSync(spentFile, JSON.stringify(spentBefore + usd));
     event("finished", { note, usd });
@@ -190,38 +203,73 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
   }
 
   const next = (): void => {
-    const now = TALK[++step];
+    const at = TALK[++step];
     quietSince = Date.now();
-    if (!now) return void lastTry().then(() => finish("Пробу завершено. Постав оцінки нижче."));
-    tell({ type: "show", note: `Розмова, ${step + 1} з ${TALK.length}. Прочитай уголос:${now.interrupt ? " (а посеред відповіді перебий: «Стоп, досить, я зрозумів»)" : ""}`, say: now.ask });
-    if (fake) setTimeout(() => {
-      fake.userSays(now.ask);
-      if (line.adapter.guarantees.unasked !== "never" && line.adapter.guarantees.words !== "retold") fake.own("I think that is a great question.", 900);
-    }, 400);
+    if (!at) return void lastTry().then(() => finish("Пробу завершено. Постав оцінки нижче."));
+    const after = TALK[step - 1]?.interrupt;
+    tell({ type: "show", note: `Розмова, ${step + 1} з ${TALK.length}. ${after ? "Перебий відповідь, скажи зараз:" : "Прочитай уголос:"}`, say: at.ask, state: after ? "" : "Слухаю" });
+    if (fake) void speakFake(fake, at.ask, [0, 900, 2_600][step] ?? 0);
   };
 
-  async function answer(heard: string): Promise<void> {
-    const at = TALK[step];
-    if (!at) return;
-    if (answered === step) return event("extra phrase", { step, heard });
-    answered = step;
-    const mine = step;
-    event("heard", { step: mine, asked: at.ask, heard });
-    await sleep(THINK_MS);
-    if (at.interrupt) next();
-    await say(at.answer, "talk");
-    if (at.interrupt) return;
-    await heardOut();
-    if (step === mine && !finished) next();
+  async function speakFake(to: FakeVendor, text: string, pauseMs: number): Promise<void> {
+    await sleep(500);
+    const words = text.split(" ");
+    const parts = pauseMs > 0 ? [words.slice(0, 6), words.slice(6)] : [words];
+    for (const part of parts) {
+      const item = to.userStart();
+      for (let i = 1; i <= part.length; i++) {
+        await sleep(300);
+        to.userWords(item, part.slice(0, i).join(" "), ` ${part[i - 1]}`);
+      }
+      await sleep(700);
+      to.userEnd(item, part.join(" "));
+      if (line.adapter.guarantees.unasked !== "never" && line.adapter.guarantees.words !== "retold") to.own("I think that is a great question.", 900);
+      await sleep(pauseMs);
+    }
   }
 
   function turnOver(by: string): void {
+    clearTimeout(noFinal);
+    donePhrase = phrase;
+    before = `${before} ${now}`.trim();
+    now = "";
+    if (before === "" && (by !== "asked" || saying || thinking !== undefined)) return;
     if (line.adapter.guarantees.turnEnd === "words") endedAt = ms();
-    const heard = heardSoFar;
-    heardSoFar = "";
-    if (noFinal) clearTimeout(noFinal);
-    event("turn over", { by });
-    void answer(heard);
+    event("turn over", { by, step });
+    tell({ type: "state", text: "Думаю" });
+    clearTimeout(thinking);
+    thinking = setTimeout(() => void answer(), THINK_MS);
+  }
+
+  async function answer(): Promise<void> {
+    thinking = undefined;
+    const at = TALK[step];
+    if (!at || finished) return;
+    event("heard", { step, asked: at.ask, heard: before });
+    before = "";
+    const mine = ++turn;
+    wasCut = false;
+    saying = true;
+    await say(at.answer, "talk", () => {
+      tell({ type: "state", text: `Відповідає: ${at.answer}` });
+      if (at.interrupt) next();
+    });
+    if (!at.interrupt) await heardOut();
+    if (mine !== turn) return;
+    saying = false;
+    if (at.interrupt || wasCut) return;
+    await sleep(BREATH_MS);
+    while (speaking && now === "" && !finished) await sleep(100);
+    if (mine === turn && !finished && now === "" && before === "") next();
+  }
+
+  function cut(by: string): void {
+    if (Date.now() >= playEndsAt) return;
+    event("cut", { step, afterUserStartMs: userAt === 0 ? null : Date.now() - userAt, leftMs: playEndsAt - Date.now(), by });
+    playEndsAt = 0;
+    wasCut = true;
+    talk!.userSpoke();
+    tell({ type: "cut" });
   }
 
   function onTalk(ev: TalkEvent): void {
@@ -229,23 +277,32 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
     switch (ev.kind) {
       case "user-start":
         userAt = Date.now();
+        speaking = true;
+        clearTimeout(thinking);
+        clearTimeout(noFinal);
+        thinking = undefined;
+        tell({ type: "state", text: "Слухаю" });
+        clearTimeout(cutting);
+        if (!line.adapter.guarantees.wordsDuringSpeech) cutting = setTimeout(() => cut("by sound"), CUT_BY_SOUND_MS);
         return event("user-start");
       case "user-end":
         endedAt = ms();
+        speaking = false;
+        clearTimeout(cutting);
+        clearTimeout(noFinal);
+        noFinal = setTimeout(() => turnOver("no final words"), LATE_FINAL_MS);
         return event("user-end");
       case "user-words":
-        if (ev.text.trim() === "") return;
-        heardSoFar = ev.how === "more" ? heardSoFar + ev.text : ev.text;
-        tell({ type: "heard", text: heardSoFar });
-        if (noFinal) clearTimeout(noFinal);
-        if (!ev.final && line.adapter.guarantees.turnEnd === "words") noFinal = setTimeout(() => turnOver("quiet"), NO_FINAL_MS);
-        if (Date.now() < playEndsAt) {
-          event("cut", { afterUserStartMs: Date.now() - userAt, leftMs: playEndsAt - Date.now(), words: ev.text });
-          playEndsAt = 0;
-          talk!.userSpoke();
-          tell({ type: "cut" });
+        if (ev.text.trim() === "" || (ev.phrase !== undefined && ev.phrase === donePhrase)) return;
+        phrase = ev.phrase;
+        now = ev.how === "more" ? now + ev.text : ev.text;
+        tell({ type: "heard", text: `${before} ${now}`.trim() });
+        cut(ev.text);
+        if (ev.final && !speaking) return turnOver("final");
+        if (line.adapter.guarantees.turnEnd === "words" && !speaking) {
+          clearTimeout(noFinal);
+          noFinal = setTimeout(() => turnOver("quiet"), NO_FINAL_MS);
         }
-        if (ev.final) turnOver("final");
         return;
       case "wants-answer":
         event("asked for an answer");
@@ -274,7 +331,7 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
     const opening = Date.now();
     talk = new LiveTalk({ adapter: line.adapter, call, label: line.title, voice: line.voice, left: () => Math.min(RUN_CAP_USD, CAP_USD - KEEP_BACK_USD - spentBefore) });
     const late = setTimeout(() => finish(`${line.who}: немає відповіді за 20 секунд.`), OPEN_MS);
-    await talk.open(onTalk, ["uk"]);
+    await talk.open(onTalk, line.langs);
     clearTimeout(late);
     if (finished) return;
     opened = true;

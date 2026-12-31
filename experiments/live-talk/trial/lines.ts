@@ -13,6 +13,7 @@ export interface TrialLine {
   secret: "MODEL_XAI_API_KEY" | "COMPAT_OPENROUTER_API_KEY";
   adapter: LiveAdapter;
   voice: string;
+  langs: readonly string[];
   url?: string;
   probe?: true;
   fake: Dialect;
@@ -54,9 +55,9 @@ const gemini = openRouterLive({ model: "google/gemini-3.8-live", speaks: "by-too
 const live = { ...gptLive, model: "openai/gpt-live-1.2" };
 
 export const LINES: readonly TrialLine[] = [
-  { id: "grok-direct", title: "Grok Voice, напряму", who: "xAI", about: "Твій ключ Grok. Говорить точно текст Engine.", secret: "MODEL_XAI_API_KEY", adapter: grokVoice, voice: "eve", fake: DIALECTS["ORDER-EXACT"] },
-  { id: "grok-openrouter", title: "Grok Voice через OpenRouter", who: "OpenRouter і xAI", about: "Той самий голос, інша дорога. Текст Engine читає за проханням.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: grok, voice: "eve", probe: true, fake: overOpenRouter(grok, false) },
-  { id: "openai-openrouter", title: "OpenAI Realtime mini через OpenRouter", who: "OpenRouter і OpenAI", about: "Сама не має відповідати. Текст Engine читає за проханням.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: openai, voice: "marin", fake: overOpenRouter(openai, false) },
-  { id: "gemini-openrouter", title: "Gemini Live через OpenRouter", who: "OpenRouter і Google", about: "Може переказати своїми словами або відповісти сама.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: gemini, voice: "default", fake: overOpenRouter(gemini, true) },
-  { id: "gpt-live-openrouter", title: "GPT-Live через OpenRouter", who: "OpenRouter і OpenAI", about: "Може переказати своїми словами або відповісти сама.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: live, voice: "marin", url: `${OPENROUTER_LINE}${openRouterPath(live.model)}`, fake: { ...DIALECTS["WINDOW-NOEND"], adapter: live } },
+  { id: "grok-direct", title: "Grok Voice, напряму", who: "xAI", about: "Твій ключ Grok. Говорить точно текст Engine.", secret: "MODEL_XAI_API_KEY", adapter: grokVoice, voice: "eve", langs: [], fake: DIALECTS["ORDER-EXACT"] },
+  { id: "grok-openrouter", title: "Grok Voice через OpenRouter", who: "OpenRouter і xAI", about: "Той самий голос, інша дорога. Текст Engine читає за проханням.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: grok, voice: "eve", langs: [], probe: true, fake: overOpenRouter(grok, false) },
+  { id: "openai-openrouter", title: "OpenAI Realtime mini через OpenRouter", who: "OpenRouter і OpenAI", about: "Сама не має відповідати. Текст Engine читає за проханням.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: openai, voice: "marin", langs: [], fake: overOpenRouter(openai, false) },
+  { id: "gemini-openrouter", title: "Gemini Live через OpenRouter", who: "OpenRouter і Google", about: "Може переказати своїми словами або відповісти сама.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: gemini, voice: "default", langs: [], fake: overOpenRouter(gemini, true) },
+  { id: "gpt-live-openrouter", title: "GPT-Live через OpenRouter", who: "OpenRouter і OpenAI", about: "Може переказати своїми словами або відповісти сама.", secret: "COMPAT_OPENROUTER_API_KEY", adapter: live, voice: "marin", langs: ["en", "uk"], url: `${OPENROUTER_LINE}${openRouterPath(live.model)}`, fake: { ...DIALECTS["WINDOW-NOEND"], adapter: live } },
 ];

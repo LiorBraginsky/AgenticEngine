@@ -1,8 +1,8 @@
 export const READ: readonly string[] = [
-  "Привіт! Я Engine. Зараз перевіримо, як я звучу українською.",
-  "Зустріч з Анною Шевчук перенесли на четвер, на 15:30.",
+  "Hi! I'm Engine. Let's check how I sound in English.",
+  "Your meeting with Anna Shevchuk moved to Thursday, at a quarter past four.",
+  "Привіт! Тепер перевіримо, як я звучу українською.",
   "На рахунку залишилось 2 480 гривень, а рахунок за світло 612 гривень.",
-  "Ладно, щас гляну, шо там по погоді, і скажу.",
   "Я закрив pull request 642, всі tests зелені.",
 ];
 
@@ -13,14 +13,14 @@ export interface Step {
 }
 
 export const TALK: readonly Step[] = [
-  { ask: "Привіт! Що в мене сьогодні за планом?", answer: "Сьогодні дві зустрічі: о 10:30 з Анною і о 15:00 з командою." },
+  { ask: "Hi! What's on my calendar today?", answer: "Two meetings today: Anna at 10:30, and the team at 3 in the afternoon." },
   { ask: "Слухай, а шо там по погоді на завтра, бо я хз як вдягатись.", answer: "Завтра вісім градусів, після обіду дощ. Візьми куртку." },
   { ask: "Відкрий pull request шістсот сорок два і скажи, чи tests зелені.", answer: "У pull request 642 усі 14 перевірок зелені." },
   {
-    ask: "Розкажи, як працює твоя пам'ять.",
-    answer: "Я запам'ятовую важливе з наших розмов: імена, плани, твої вподобання. Кожен запис можна побачити в налаштуваннях, виправити або стерти. Якщо щось давно не згадувалось, я спершу шукаю це в пам'яті, а вже потім відповідаю.",
+    ask: "Tell me how your memory works.",
+    answer: "I remember what matters from our talks: names, plans and your preferences. You can see every note in Settings, correct it or erase it. If something has not come up for a long time, I look it up in my memory first, and only then I answer.",
     interrupt: true,
   },
-  { ask: "Стоп, досить, я зрозумів.", answer: "Добре, зупиняюсь." },
-  { ask: "How much did I spend on coffee this month?", answer: "You spent 47 dollars and 20 cents, mostly on weekdays." },
+  { ask: "Stop, that's enough, I got it.", answer: "Okay, stopping." },
+  { ask: "Скільки я витратив на каву цього місяця?", answer: "Цього місяця 1 240 гривень, переважно в будні." },
 ];

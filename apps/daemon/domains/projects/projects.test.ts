@@ -542,11 +542,12 @@ describe("project tools", () => {
 
   test("while the look through the folders is held, the list says so and one look serves every call; the rest comes when it ends", async () => {
     const home = tempDir();
+    const data = tempDir();
     const [free, held] = reposIn(home);
     const answered = Promise.withResolvers<void>();
     let looks = 0;
     const reg = new ProjectRegistry({
-      dataDir: tempDir(),
+      dataDir: data,
       home,
       seeds: () => [],
       log: () => undefined,
@@ -567,11 +568,19 @@ describe("project tools", () => {
     const byName = reg.find("repo");
     expect(byName).toMatchObject({ ok: false, candidates: [{ name: "repo-code", id: projectId(free!) }] });
     expect(reg.find(projectId(free!)).ok).toBe(true);
+    reg.touch(projectId(free!));
+    reg.flush();
+    const later = new ProjectRegistry({ dataDir: data, home, seeds: () => [], log: () => undefined, lookWaitMs: 1, async *discover() {
+      await answered.promise;
+      yield* [];
+    } });
+    void later.refresh();
+    expect([later.stillLooking, later.find("Repo Code").ok, later.find("repo").ok]).toEqual([true, true, false]);
     await reg.refresh(true);
     answered.resolve();
     while (reg.stillLooking) await Bun.sleep(1);
     const whole = await list();
-    expect([whole.unfinished, whole.projects.map((p) => p.name), looks]).toStrictEqual([undefined, ["repo-GitHub", "repo-code"], 1]);
+    expect([whole.unfinished, whole.projects.map((p) => p.name), looks]).toStrictEqual([undefined, ["repo-code", "repo-GitHub"], 1]);
   });
 
   test("open_project: the project's own IDE by default, an app when asked, only registry paths; it becomes current", async () => {

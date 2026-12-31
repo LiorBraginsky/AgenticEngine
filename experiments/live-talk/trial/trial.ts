@@ -4,6 +4,7 @@ import { KEYCHAIN_SERVICE, keychainGetMacOS } from "../../../apps/daemon/domains
 import { FakeVendor } from "../fake/server.js";
 import type { LiveCall } from "../live.js";
 import { LiveTalk, type TalkEvent } from "../talk.js";
+import { checkOpenRouterKey } from "./openrouter-key.js";
 import { wav } from "./wav.js";
 import { LINES, type TrialLine } from "./lines.js";
 import { READ, TALK } from "./script.js";
@@ -304,7 +305,7 @@ function startRun(line: TrialLine, key: string, toPage: ToPage | undefined): Run
   }
   function whyEnded(why: string): string {
     if (why === "limit") return opened ? "Досягнуто ліміту цієї проби." : `${line.who}: на балансі замало грошей. OpenRouter просить близько $1 на рахунку.`;
-    if (why === "refused") return `${line.who}: ключ або доступ до цієї моделі відхилено.`;
+    if (why === "refused") return `${line.who}: ${line.secret.startsWith("COMPAT") ? "сервіс відмовив у цій живій моделі" : "ключ або доступ до цієї моделі відхилено"}.`;
     return `${line.who}: розмову закрито (${why}).`;
   }
 
@@ -363,13 +364,21 @@ let toPage: ToPage | undefined;
 const done = new Set<string>();
 const list = (): void => toPage?.(JSON.stringify({ type: "lines", spent: spentSoFar(), cap: CAP_USD, lines: LINES.map(({ id, title, who, about }) => ({ id, title, who, about, done: done.has(id) })) }));
 
-function choose(id: string): void {
+let checking = false;
+async function choose(id: string): Promise<void> {
   const line = LINES.find((l) => l.id === id);
-  if (!line || (current && !current.over)) return;
+  if (!line || checking || (current && !current.over)) return;
   const refuse = (note: string): void => void toPage?.(JSON.stringify({ type: "end", note, clips: [] }));
   if (spentSoFar() >= CAP_USD - KEEP_BACK_USD) return refuse(`Спільний ліміт $${CAP_USD} вже використано. Нічого не запускаю.`);
   const found = faking ? { ok: true as const, value: "" } : keychainGetMacOS(KEYCHAIN_SERVICE, line.secret);
   if (!found.ok) return refuse(`${line.secret.startsWith("COMPAT") ? "Ключа OpenRouter" : "Ключа Grok"} немає в Engine або Mac не дав його прочитати. Гроші не витрачено.`);
+  if (!faking && line.secret === "COMPAT_OPENROUTER_API_KEY") {
+    checking = true;
+    const key = await checkOpenRouterKey(found.value);
+    checking = false;
+    print(`Ключ OpenRouter: ${key === "works" ? "дійсний" : key === "refused" ? "не прийнято" : "не вдалося перевірити"}.`);
+    if (key === "refused") return refuse("OpenRouter не приймає сам ключ: він неправильний, вимкнений або прострочений. Гроші не витрачено.");
+  }
   done.add(id);
   current = startRun(line, found.value, toPage);
 }

@@ -1,0 +1,16 @@
+.ds-band { padding: 6px 0; background: color-mix(in oklab, var(--ds-accent) 13%, transparent); }
+.ds-job {
+  display: flex; align-items: center; gap: 18px; width: 100%; min-height: 84px; margin: 0; padding: 12px 32px; box-sizing: border-box;
+  border: 0; background: none; color: var(--ds-text); font: 400 var(--ds-text-body)/1.3 var(--ds-font); text-align: left; cursor: default;
+}
+.ds-job + .ds-job { border-top: 1px solid var(--ds-line); }
+button.ds-job:hover { background-image: linear-gradient(var(--ds-sel), var(--ds-sel)); }
+button.ds-job:active { filter: brightness(0.94); }
+button.ds-job:focus-visible { outline-offset: -2px; }
+.ds-job-lead { flex: none; display: flex; }
+.ds-job-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ds-job-text > .ds-status { align-items: baseline; white-space: normal; line-height: 1.35; }
+.ds-job-label { color: var(--ds-text-2); font-size: var(--ds-text-ctl); }
+.ds-job > .ds-job-label { flex: 0 1 auto; text-align: right; }
+.ds-job-name { font: 600 var(--ds-text-large)/1.25 var(--ds-font-display); overflow-wrap: anywhere; }
+.ds-job > .ds-icon:last-child { color: var(--ds-text-3); }

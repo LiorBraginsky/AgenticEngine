@@ -1,11 +1,11 @@
-import { button, controlOf, hasOpenList, pressRow } from "../ui/index.js";
+import { button, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { h, heading, row, select, setting, yesNo } from "./dom.js";
-import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem } from "./answers-now.js";
+import { h, heading, refill, row, setting, yesNo } from "./dom.js";
+import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem, type TroubleOf } from "./answers-now.js";
 import { connectedBy, modelRows, serviceMark, type ModelRow } from "./model-service.js";
-import { allowTools, asksForTools, chooseMemoryModel, listModel, modelName, switchModel, type ListChange } from "./my-models.js";
+import { allowTools, asksForTools, listModel, switchModel, type ListChange } from "./my-models.js";
 import { createAddScreen, type AddScreen } from "./my-models-add.js";
 import { nameOf } from "./index-of-settings.js";
 import type { SettingsView } from "./types.js";
@@ -13,13 +13,13 @@ import type { SettingsView } from "./types.js";
 export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
-  memory: HTMLElement;
   onAnswer(now: AnswersNow): void;
+  troubleOf?: TroubleOf;
 }
 
 export interface MyModelsPanel {
   refresh(): Promise<void>;
-  empty(): boolean;
+  redraw(): void;
 }
 
 export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPanel {
@@ -27,9 +27,12 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let adding: AddScreen | undefined;
   let busy = false;
   let seq = 0;
-  let failed: { text: string; memory: boolean } | undefined;
+  let failed: string | undefined;
   let local: LocalProblem | undefined;
   let checks = 0;
+  let shown = "";
+  const head = heading(nameOf("my-models"), button("Add a model", { kind: "link", className: "link", onClick: openAdd, attrs: { "data-action": "add" } }));
+  const part = setting("my-models", h("div", { className: "mm-part" }));
 
   function look(next: SettingsView): void {
     view = next;
@@ -41,27 +44,26 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     }), "settings/my-models");
   }
 
-  function take(r: ListChange, memory = false): void {
+  function take(r: ListChange): void {
     seq++;
-    failed = r.kind === "failed" ? { text: r.text, memory } : undefined;
+    failed = r.kind === "failed" ? r.text : undefined;
     if (r.kind !== "ok") return;
     look(r.view);
     deps.onSaved();
   }
 
-  const parts = [el, deps.memory];
-  const note = (memory: boolean): HTMLElement | null => (failed?.memory === memory ? h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: failed.text }) : null);
+  const note = (): HTMLElement | null => (failed === undefined ? null : h("p", { className: "error", attrs: { role: "alert", "data-note": "failed" }, text: failed }));
 
   const focused = (): string | undefined => {
-    const active = controlOf(document.activeElement);
-    return active instanceof HTMLElement && parts.some((p) => p.contains(active)) ? active.dataset["focus"] : undefined;
+    const active = document.activeElement;
+    return active instanceof HTMLElement && el.contains(active) ? active.dataset["focus"] : undefined;
   };
 
-  function run(task: Promise<ListChange>, memory: boolean): void {
+  function run(task: Promise<ListChange>): void {
     const from = focused();
     busy = true;
     draw();
-    background(task.then((r) => take(r, memory)).finally(() => {
+    background(task.then((r) => take(r)).finally(() => {
       busy = false;
       const lost = document.activeElement === document.body || document.activeElement === null;
       draw();
@@ -69,8 +71,8 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     }), "settings/my-models");
   }
 
-  const guard = (task: () => Promise<ListChange>, memory = false) => (): void => {
-    if (!busy) run(task(), memory);
+  const guard = (task: () => Promise<ListChange>) => (): void => {
+    if (!busy) run(task());
   };
 
   function stateOf(m: ModelRow, now: AnswersNow): HTMLElement | null {
@@ -124,22 +126,6 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
     ];
   }
 
-  function memoryCard(v: SettingsView, rows: readonly ModelRow[]): HTMLElement {
-    const now = v.settings.models.memory;
-    const extra = now !== null && !rows.some((r) => r.ref === now) ? [{ value: now, label: modelName(v, now) }] : [];
-    const options = rows.map((r) => ({ value: r.ref, label: `${r.name} · ${r.service.name}`, disabled: r.problem !== undefined && r.ref !== now }));
-    const pick = select({
-      label: nameOf("memory-model"),
-      name: "my-memory-model",
-      options: [{ value: "", label: "Same as talking" }, ...options, ...extra],
-      value: now ?? "",
-      disabled: busy,
-      onChange: (ref) => guard(() => chooseMemoryModel(deps.api, ref === "" ? null : ref), true)(),
-    });
-    controlOf(pick)?.setAttribute("data-focus", "memory");
-    return h("div", { className: "mm-part" }, [heading("Memory"), row("memory-model", pick, "Writes down what to remember, if you turned that on."), note(true)]);
-  }
-
   function openAdd(): void {
     if (view === undefined) return;
     const start = view;
@@ -166,30 +152,27 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   }
 
   function focusOn(key: string): void {
-    (parts.flatMap((p) => [...p.querySelectorAll<HTMLElement>("[data-focus]")]).find((n) => n.dataset["focus"] === key) ?? el.querySelector<HTMLElement>('[data-action="add"]'))?.focus();
+    ([...el.querySelectorAll<HTMLElement>("[data-focus]")].find((n) => n.dataset["focus"] === key) ?? el.querySelector<HTMLElement>('[data-action="add"]'))?.focus();
   }
 
   function draw(): void {
     if (view === undefined) return;
     const v = view;
-    const now = answersNow(v, local);
+    const now = answersNow(v, local, deps.troubleOf);
     deps.onAnswer(now);
-    deps.memory.hidden = adding !== undefined;
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
       return;
     }
-    const focus = focused();
     const rows = modelRows(v);
     el.hidden = rows.length === 0;
-    deps.memory.replaceChildren(...(rows.length > 0 ? [memoryCard(v, rows)] : []));
     if (rows.length === 0) return el.replaceChildren();
-    el.replaceChildren(setting("my-models", h("div", { className: "mm-part" }, [
-      heading(nameOf("my-models"), button("Add a model", { kind: "link", className: "link", onClick: openAdd, attrs: { "data-action": "add" } })),
-      list(v, rows, now),
-      note(false),
-      ...toolsRow(v, rows.find((r) => r.inUse)),
-    ])));
+    if (el.firstChild !== part) el.replaceChildren(part);
+    const next = JSON.stringify([rows.map((r) => [r, connectedBy(v, r.ref)]), now.ok, asksForTools(v), busy, failed]);
+    if (next === shown) return;
+    shown = next;
+    const focus = focused();
+    refill(part, [head, list(v, rows, now), note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
     if (focus !== undefined) focusOn(focus);
   }
 
@@ -198,10 +181,9 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       const mine = ++seq;
       const r = await loadSettings(deps.api);
       if (mine !== seq || busy || r.kind !== "ok") return;
-      const quiet = hasOpenList(deps.memory) && JSON.stringify(view) === JSON.stringify(r.view);
       look(r.view);
-      if (!quiet) draw();
+      draw();
     },
-    empty: () => view !== undefined && modelRows(view).length === 0,
+    redraw: draw,
   };
 }

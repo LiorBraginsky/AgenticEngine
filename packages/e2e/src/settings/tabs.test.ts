@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { SETTINGS } from "../../../../apps/overlay/src/settings/index-of-settings.js";
 import { PAGE_IDS, tabOf, TABS, whereIs, type PageId } from "../../../../apps/overlay/src/settings/page-list.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
-import { startFull } from "./full-settings.js";
+import { openInner, startFull } from "./full-settings.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -27,7 +27,13 @@ async function openSettings(e: Engine): Promise<Page> {
 
 async function show(s: Page, id: PageId): Promise<void> {
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${tabOf(id)}"]`).click();
-  if (id !== tabOf(id)) await s.locator(`[data-setting="${id}"]`).getByRole("button").click();
+  if (id !== tabOf(id)) await openInner(s, id);
+}
+
+async function ownServer(s: Page): Promise<void> {
+  await show(s, "connect");
+  await s.locator('[data-item="custom"]:visible').click();
+  await s.locator('input[name="custom-tools"]').waitFor();
 }
 
 const SHOWN = `(() => {
@@ -39,7 +45,7 @@ const SHOWN = `(() => {
 })()`;
 
 test("every Settings page shows its own sections and none of another page", async () => {
-  const e = (engine = await Engine.start());
+  const e = (engine = await startFull());
   const s = await openSettings(e);
   for (const id of PAGE_IDS) {
     await show(s, id);
@@ -68,7 +74,12 @@ test("every control on every Settings page has a name tied to it", async () => {
   await e.context.route((u) => u.pathname === "/connectors", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { connectors: [
     { id: "notes", name: "Notes", enabled: true, source: "manual", status: "ready", transport: { type: "http", url: "https://notes.example/mcp" }, tools: [{ name: "find", title: "Find", policy: "ask", read_only: false, has_app: false }], default_tools: [] },
   ] } }) : r.fallback()));
-  await e.context.route((u) => u.pathname === "/settings/rules", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { rules: ["Be short"], unused: 0, notices: [] } }) : r.fallback()));
+  await e.context.route((u) => u.pathname === "/settings/rules", (r) => (r.request().method() === "GET" ? r.fulfill({ headers: cors, json: { text: "Be short", unused: 0, notices: [] } }) : r.fallback()));
+  await e.context.route((u) => u.pathname === "/settings", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch({ url: `http://127.0.0.1:${e.port}/settings` });
+    return route.fulfill({ response, json: { ...(await response.json() as object), keyEntry: true } });
+  });
   const s = await openSettings(e);
   const seen = new Set<string>();
   const check = async (where: string): Promise<void> => {
@@ -81,13 +92,10 @@ test("every control on every Settings page has a name tied to it", async () => {
     if (id === "connectors") await s.getByRole("button", { name: "Open Notes" }).click();
     if (id === "advanced") await s.getByRole("button", { name: "Edit: studio" }).click();
     await check(id);
-    if (id !== "models") continue;
-    await s.getByRole("button", { name: "Connect a service" }).click();
-    await s.locator('[data-choice="custom"]').click();
-    await s.locator('input[name="custom-tools"]').waitFor();
-    await check("models, another server");
   }
-  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "tasks-mode", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
+  await ownServer(s);
+  await check("your own server");
+  for (const name of ["voice-enabled", "speakFirst", "private-place", "quiet-start", "theme", "tasks-mode", "setup-key", "change-key", "custom-tools", "custom-key", "endpoint-name-studio", "menu speak uk"]) expect(seen).toContain(name);
 }, T);
 
 const STRAY = `(() => {
@@ -100,14 +108,23 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#tasks-root .tasks-choice", ".us-scroll", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "[data-item]", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+}
+
+const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: "textarea" } as const;
+async function memoryLoaded(s: Page): Promise<void> {
+  for (const id of ["now", "history", "facts", "rules"] as const) {
+    await show(s, id);
+    await s.locator(`#${id}-root ${MEMORY[id]}`).first().waitFor();
+  }
 }
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
-  await show(s, "usage");
+  await show(s, "spending");
   await loaded(s);
+  await memoryLoaded(s);
   const known: string[] = SETTINGS.map((x) => x.id);
   const stray = async (): Promise<string[]> => {
     const { count, ids } = (await s.evaluate(STRAY)) as { count: number; ids: string[] };
@@ -118,14 +135,19 @@ test("every control in Settings belongs to a setting the search knows, and every
   for (const page of PAGE_IDS) {
     await show(s, page);
     const seen = (await s.evaluate(ON_PAGE)) as string[];
-    expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: SETTINGS.filter((x) => x.page === page).map((x) => x.id).toSorted() });
+    const own = page === "service" || page === "service-key" ? ["services"] : SETTINGS.filter((x) => x.page === page).map((x) => x.id);
+    expect({ page, ids: seen.toSorted() }).toEqual({ page, ids: own.toSorted() });
+    expect(await stray()).toEqual([]);
   }
   await show(s, "connectors");
   await s.getByRole("button", { name: "Add a connector" }).click();
+  await ownServer(s);
+  expect(await stray()).toEqual([]);
   await show(s, "models");
-  await s.getByRole("button", { name: "Connect a service" }).click();
-  await s.locator('[data-choice="custom"]').click();
-  await s.locator('input[name="custom-tools"]').waitFor();
+  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator("#installed-models-root .em-others > *").first().waitFor({ state: "attached" });
+  expect(await stray()).toEqual([]);
+  await show(s, "models");
   await s.getByRole("button", { name: "Add a model" }).click();
   await s.locator(".mm-add button").first().waitFor();
   expect(await stray()).toEqual([]);
@@ -142,7 +164,7 @@ const FOUND = `(() => {
 test("search finds every setting by its name and leads to it", async () => {
   const e = (engine = await startFull());
   const s = await openSettings(e);
-  await show(s, "usage");
+  await show(s, "spending");
   await loaded(s);
   const search = s.getByPlaceholder("Find a setting");
   await s.evaluate(`new MutationObserver(() => { const now = ${FOUND}; if (now.id !== undefined) globalThis.lastFound = now; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-found"] })`);
@@ -195,7 +217,7 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
 
   await s.keyboard.press("Control+f");
   await s.keyboard.type("microphone conv");
-  expect(await options.allInnerTexts()).toEqual(["Voice conversation\nVoice"]);
+  expect(await options.allInnerTexts()).toEqual(["Voice conversation\nVoice and language"]);
   await s.keyboard.press("Enter");
   const box = s.locator('input[name="voice-enabled"]');
   await waitFor("the switch focused", async () => (await box.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
@@ -207,10 +229,10 @@ test("search by keyboard: Command F, arrows and Enter pick, Escape goes back, an
   expect(await s.locator(".st-found").innerText()).toContain("No setting called “teapot”.");
   expect(await status.textContent()).toBe("No setting called “teapot”.");
   await s.locator('.ds-side-item[data-id="voice"]').click();
-  expect([await search.inputValue(), await s.locator(".st-found").isVisible(), await s.locator("#settings-title").innerText()]).toEqual(["", false, "Voice"]);
+  expect([await search.inputValue(), await s.locator(".st-found").isVisible(), await s.locator("#settings-title").innerText()]).toEqual(["", false, "Voice and language"]);
   await search.fill("teapot");
-  await s.keyboard.press("Control+7");
-  expect([await search.inputValue(), await s.getByRole("heading", { level: 1 }).innerText()]).toEqual(["", "Tasks"]);
+  await s.keyboard.press("Control+5");
+  expect([await search.inputValue(), await s.getByRole("heading", { level: 1 }).innerText()]).toEqual(["", "Permissions"]);
 }, T);
 
 test("a setting that is not on the page now still leads to its page", async () => {
@@ -219,7 +241,7 @@ test("a setting that is not on the page now still leads to its page", async () =
   const s = await openSettings(e);
   await s.getByPlaceholder("Find a setting").fill("how tasks work");
   await s.keyboard.press("Enter");
-  expect(await s.getByRole("heading", { level: 1 }).innerText()).toBe("Tasks");
+  expect(await s.getByRole("heading", { level: 1 }).innerText()).toBe("Permissions");
   expect(await s.locator("#settings-title").evaluate((n) => n === n.ownerDocument.activeElement)).toBe(true);
 }, T);
 
@@ -259,11 +281,11 @@ test("Advanced opens inside General and leads back; an old saved tab and a link 
   expect(await at()).toEqual(["General", "General"]);
   await waitFor("the row it came from focused", async () => (await s.locator('[data-setting="advanced"] button').evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "quick-setup" } })`);
-  await waitFor("the Models page", async () => (await at())[0] === "Models" || undefined);
+  await waitFor("Connect a service", async () => (await at()).join(" in ") === "Connect a service in Models" || undefined);
   await show(s, "look");
   await s.evaluate(`window.__TAURI_INTERNALS__.invoke("plugin:event|emit_to", { target: { kind: "AnyLabel", label: "settings" }, event: "settings://focus", payload: { section: "my-models" } })`);
-  await waitFor("the Models page again", async () => (await at())[0] === "Models" || undefined);
-  for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Tasks"]] as const) {
+  await waitFor("the Models page", async () => (await at())[0] === "Models" || undefined);
+  for (const [old, now] of [["appearance", "Look"], ["model", "Models"], ["privacy", "Memory"], ["advanced", "General"], ["about", "General"], ["tasks", "Permissions"], ["usage", "Spending"], ["limits", "Spending"]] as const) {
     await s.evaluate(`localStorage.setItem("settings.tab", ${JSON.stringify(old)})`);
     await s.reload();
     await s.getByText("Engine connected").waitFor();

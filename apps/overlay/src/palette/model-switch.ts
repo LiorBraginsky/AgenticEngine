@@ -1,6 +1,6 @@
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "../settings/api.js";
-import { modelRows, serviceMark, type ModelRow } from "../settings/model-service.js";
+import { modelRows, serviceIcon, type ModelRow } from "../settings/model-service.js";
 import { switchModel, switchNote } from "../settings/my-models.js";
 import type { SettingsView } from "../settings/types.js";
 import { controlOf, dropdown, type DropdownOption } from "../ui/index.js";
@@ -21,7 +21,7 @@ export interface ModelSwitch {
 function optionOf({ ref, name, service, inUse, problem }: ModelRow): DropdownOption {
   const state = inUse ? "In use" : problem;
   return {
-    value: ref, label: name, note: service.name, lead: serviceMark(service, 18), disabled: problem !== undefined && !inUse,
+    value: ref, label: name, note: service.name, lead: serviceIcon(service, 18), disabled: problem !== undefined && !inUse,
     ...(state === undefined ? {} : { aside: state }),
   };
 }

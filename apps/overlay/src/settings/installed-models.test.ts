@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
 import { sampleView } from "./fixtures.test-util.js";
 import { mountInstalledModels, type InstalledModels } from "./installed-models.js";
-import { createMacRow, type MacRow } from "./mac-row.js";
+import { macLine, macManages, NOTHING_HERE, type MacUse } from "./mac-row.js";
 import type { EngineModelState, EngineModelsView } from "./types.js";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -45,18 +45,16 @@ afterEach(() => {
   host?.remove();
 });
 
-let mac: MacRow;
-let row: HTMLElement;
-const says = (): (string | null | undefined)[] => [row.querySelector(".hint")?.textContent, row.querySelector("button")?.textContent];
+let use: MacUse;
+const says = (listed = false): [string, string] => [macLine(use, listed), macManages(use, listed) ? "Manage" : "Set up"];
 const shownModels = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>(".em-row[data-model]")].map((r) => r.dataset["model"]);
 const more = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('[data-action="download-another"]')!;
 
 function mount(api: SettingsApiDeps) {
-  mac = createMacRow();
-  row = mac.draw(false);
+  use = NOTHING_HERE;
   host = document.createElement("section");
   document.body.appendChild(host);
-  mounted = mountInstalledModels(host, { api, schedule: () => () => {}, onUse: mac.use });
+  mounted = mountInstalledModels(host, { api, schedule: () => () => {}, onUse: (next) => { use = next; } });
 }
 
 test("the model in use says so; another installed one can be removed; other apps' models are listed read only", async () => {
@@ -67,8 +65,6 @@ test("the model in use says so; another installed one can be removed; other apps
   mount(e.api);
   await mounted!.refresh();
   await flush();
-  mounted!.inUse(true);
-  expect(host.hidden).toBe(false);
   expect(host.querySelector('[data-model="a"] .vm-ok')?.textContent).toBe("✓ In use");
   expect(host.querySelector('[data-model="a"] [data-action="engine-remove"]')).toBeNull();
   expect(host.querySelector('[data-server="ollama"]')?.textContent).toContain("gemma:4b");
@@ -97,36 +93,30 @@ async function shown(models: EngineModelsView | null, local: Record<string, unkn
   await flush();
 }
 
-test("while a cloud model thinks there is no block and no offer, whatever is on the disk", async () => {
+test("what is not on the disk is not listed, whatever other apps have", async () => {
   for (const [models, local] of [[null, {}], [oneModel(MISSING), {}], [oneModel(INSTALLED), {}], [oneModel(MISSING), { ollama: { reachable: true, models: ["gemma:4b"] } }]] as const) {
     await shown(models, local);
-    expect(host.hidden).toBe(true);
     expect(shownModels()).toEqual(models === null || models.states["a"]?.state === "missing" ? [] : ["a"]);
   }
 });
 
-test("a local model that thinks brings the block with what is downloaded only, and switching to the cloud takes it away", async () => {
+test("the block lists what is downloaded only, says how much room it takes and offers another", async () => {
   await shown(oneModel(INSTALLED, 4_600_000_000));
-  mounted!.inUse(true);
-  expect([host.hidden, shownModels(), more().textContent]).toEqual([false, ["a"], "Download another"]);
+  expect([shownModels(), more().textContent]).toEqual([["a"], "Download another"]);
   expect(host.querySelector(".card-body > .hint")?.textContent).toBe("They take 4.6 GB.");
-  mounted!.inUse(false);
-  expect(host.hidden).toBe(true);
 });
 
-test("Manage opens the block while the cloud thinks; leaving the page closes it", async () => {
+test("leaving the page puts the offer of other models away", async () => {
   await shown(oneModel(INSTALLED));
-  mounted!.open();
   more().click();
-  expect([host.hidden, shownModels()]).toEqual([false, ["a", "b"]]);
+  expect(shownModels()).toEqual(["a", "b"]);
   mounted!.close();
-  expect([host.hidden, shownModels()]).toEqual([true, ["a"]]);
+  expect(shownModels()).toEqual(["a"]);
 });
 
-test("the row says what is on the disk and what its button does, and follows a Remove", async () => {
+test("the row says what is on the disk and whether its page manages or sets up, and follows a Remove", async () => {
   await shown(oneModel(MISSING, 0));
   expect(says()).toEqual(["Free and private. Nothing downloaded by Engine", "Set up"]);
-  expect(row.querySelector("button")?.dataset).toMatchObject({ manage: "setup", open: "local" });
   await shown(oneModel({ state: "downloading", bytes: 4e9, done: 1 }));
   expect(says()).toEqual(["Downloading a model", "Manage"]);
   await shown(oneModel({ state: "failed", bytes: 0, detail: "Stopped." }));
@@ -135,36 +125,31 @@ test("the row says what is on the disk and what its button does, and follows a R
   expect(says()).toEqual(["Downloaded models take 300 MB", "Manage"]);
   await shown(oneModel(INSTALLED, 4e9));
   expect(says()).toEqual(["Downloaded models take 4.0 GB", "Manage"]);
-  expect(row.querySelector("button")?.dataset["manage"]).toBe("mac-models");
-  mounted!.open();
   host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!.click();
   await flush();
   expect(says()).toEqual(["Free and private. Nothing downloaded by Engine", "Set up"]);
-  expect([host.hidden, more().textContent]).toEqual([false, "Download a model"]);
+  expect(more().textContent).toBe("Download a model");
 });
 
-test("a local model whose app is closed: Manage opens a block that says where to look, never nothing", async () => {
+test("a local model whose app is closed: the block says where to look, never nothing", async () => {
   await shown(null);
-  mounted!.open();
-  expect([host.hidden, more().hidden]).toEqual([false, true]);
+  expect(more().hidden).toBe(true);
   expect(host.querySelector(".card-body > .hint")?.textContent).toBe("None found right now. If yours are in another app, open that app.");
 });
 
 test("a model of another app that is in My models needs no download", () => {
-  row = createMacRow().draw(true);
-  expect(says()).toEqual(["Free and private. No key needed", "Manage"]);
+  use = NOTHING_HERE;
+  expect(says(true)).toEqual(["Free and private. No key needed", "Manage"]);
 });
 
 test("what an interrupted download left is called that, not a downloaded model", async () => {
   await shown(oneModel(MISSING, 1.2e9));
   expect(says()).toEqual(["An unfinished download takes 1.2 GB", "Manage"]);
-  mounted!.open();
   expect(host.querySelector(".card-body > .hint")?.textContent).toBe("An unfinished download takes 1.2 GB. Download that model again to replace it.");
 });
 
 test("a recheck with no news leaves the block as it is, so nothing loses focus", async () => {
   await shown(oneModel(INSTALLED));
-  mounted!.open();
   const remove = host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!;
   remove.focus();
   mounted!.recheck();
@@ -179,7 +164,6 @@ test("after a refused Remove the reason stays, and a recheck does not redraw the
   mount({ ...e.api, fetchFn: (url, init) => (url.endsWith("/remove") ? Promise.resolve(json(400, { detail: "In use." })) : fetchFn(url, init)) });
   await mounted!.refresh();
   await flush();
-  mounted!.open();
   host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!.click();
   await flush();
   const remove = host.querySelector<HTMLButtonElement>('[data-action="engine-remove"]')!;

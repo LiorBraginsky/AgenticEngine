@@ -10,6 +10,7 @@ use super::*;
 use crate::forward::{goes_to_its_space, is_ready, running};
 use crate::listing::{best_match, titled, Match};
 
+const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
 const READY_FOR: Duration = Duration::from_millis(2000);
 const NOT_HERE: &str = "The app is in front, but no window with this title is on this desktop. It may be on another desktop, where Engine cannot take it from: tell the user and ask them to go there, or go on in the window that is here if it will do.";

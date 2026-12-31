@@ -2,6 +2,7 @@ use super::pressing::click;
 use super::*;
 use crate::listing::{is_own_field, is_typed_already, only_goes_to_the_web, same_text, MANY_LINES};
 
+const PASSWORD: &str = "AXSecureTextField";
 const FOCUS_WAIT: Duration = Duration::from_millis(600);
 const TAKEN: &str = "Typed, and Tab was pressed so that the field takes it. The app may have chosen a suggestion: check that it is exactly the one the user meant before you go on.";
 const TAKEN_AS_IS: &str = "The text was in the field already, so nothing was typed; Tab was pressed so that the field takes it. Check that it took exactly the one the user meant before you go on.";

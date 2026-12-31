@@ -22,7 +22,13 @@ export const UsageRow = z.object({
 });
 export type UsageRow = z.infer<typeof UsageRow>;
 
-export interface UsageQuery { from?: string }
+export const UsageDayRow = UsageRow.extend({ day: z.iso.date() });
+export type UsageDayRow = z.infer<typeof UsageDayRow>;
+
+export interface UsageQuery { from?: string; by?: "day" }
 
 export const UsageReply = z.object({ since: z.number().nullable(), rows: z.array(UsageRow), paid: z.array(z.enum(HELD_GROUPS)).optional() });
 export type UsageReply = z.infer<typeof UsageReply>;
+
+export const UsageDaysReply = UsageReply.extend({ rows: z.array(UsageDayRow) });
+export type UsageDaysReply = z.infer<typeof UsageDaysReply>;

@@ -1,0 +1,6 @@
+.ds-long { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+.ds-long-field { display: block; width: 100%; height: clamp(170px, calc(100vh - 264px), 440px); padding: var(--ds-space-3) var(--ds-space-4); font: 400 var(--ds-text-body)/1.6 var(--ds-font); overflow-wrap: anywhere; }
+.ds .ds-long-field:focus-visible { outline-offset: -2px; }
+.ds-long-count { margin: 0; font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-2); }
+.ds-long-count[hidden] { display: none; }
+.ds-long-over { color: var(--ds-bad); }

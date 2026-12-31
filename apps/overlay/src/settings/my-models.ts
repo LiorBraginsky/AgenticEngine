@@ -67,6 +67,8 @@ export function myModels(view: SettingsView): MyModel[] {
   return [entryFor(view.settings, now, modelName(view, now)), ...stored];
 }
 
+export const isChosen = (view: SettingsView): boolean => talkingRef(view) !== null && myModels(view).length > 0;
+
 export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
   const named = models.brain === null && modelUnchosen(before) ? defaultRef(before) : null;
   next.models = named === null ? models : { ...models, brain: named, fast: named };
@@ -217,12 +219,8 @@ export function listModel(api: SettingsApiDeps, model: MyModel, on: boolean): Pr
   });
 }
 
-export function chooseMemoryModel(api: SettingsApiDeps, ref: string | null): Promise<ListChange> {
-  return change(api, (next, latest) => {
-    const refused = ref === null ? undefined : connect(next, latest, ref);
-    if (refused === undefined) next.models.memory = ref;
-    return refused;
-  });
+export function rememberWith(next: EngineSettings, view: SettingsView, ref: string | null): void {
+  if (ref === null || connect(next, view, ref) === undefined) next.models.memory = ref;
 }
 
 export function allowTools(api: SettingsApiDeps, ref: string, on: boolean): Promise<ListChange> {

@@ -27,11 +27,9 @@ mod windows;
 
 const TURNED_OFF: &str = "Nothing was done. This element is turned off in the app right now.";
 const KEEP: usize = 4;
-const COME_FORWARD: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_millis(250);
 const CHANGE_FOR: Duration = Duration::from_millis(1000);
 const SAME_FIELD: f64 = 12.0;
-const PASSWORD: &str = "AXSecureTextField";
 const NOT_ALLOWED: &str = "macOS does not let Engine use other apps yet. Nothing was done. Tell the user: open System Settings, Privacy & Security, Accessibility, turn Engine on there (it may be listed as \"overlay\"), then try again.";
 const CHANGED: &str = "Nothing was done. The window has changed since you read it.";
 const ACT_WITHIN: Duration = Duration::from_secs(20);

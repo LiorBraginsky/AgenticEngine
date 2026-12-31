@@ -1,5 +1,14 @@
-.rules-list { margin: 0; padding: 0; list-style: none; }
-.rules-list[hidden] { display: none; }
-.rules-row { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line); }
-.rules-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rules-row .ds-field { flex: 1; min-width: 0; max-width: none; }
+@import "../../conversation/feed.css";
+@import "../../memory/memory-view.css";
+@import "../../rules/rules.css";
+
+.mem-ways { border-top: 1px solid var(--ds-line); }
+.st-page .mem-root > .mem-body { overflow: visible; padding-bottom: 0; }
+.st-page .mem-now > .mem-banner { margin: calc(6px - var(--ds-space-7)) 0 var(--ds-space-7); font: inherit; }
+.st-page .mem-now > .mem-now-groups { gap: var(--ds-space-7); }
+.st-page .rules-about { margin-top: calc(6px - var(--ds-space-7)); }
+
+main[data-tab="history"]:not([data-finding]) { overflow: hidden; padding-bottom: 0; }
+.st-page[data-tab="history"] { flex: 1; min-height: 0; }
+.st-page > #history-root { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-right: -32px; }
+.st-page .mem-root > .mem-feed { overflow-y: auto; padding: var(--ds-space-3) 32px var(--ds-space-5) 0; }

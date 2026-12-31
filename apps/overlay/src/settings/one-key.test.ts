@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
-import { applyOffer, canAlso, consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, offerFor, partRows, putBack, touchedBy, type Choice, type Known, type Offer } from "./one-key.js";
+import { applyOffer, consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, offerFor, partRows, putBack, touchedBy, type Choice, type Known, type Offer } from "./one-key.js";
 import { BIG, EARS_ONLY, LARK, modelsView, NORTH, service, TALKING, uses, viewWith } from "./one-key.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -38,12 +38,13 @@ test("a model of the service that is already in My models is offered before the 
   expect(offerOf(known(view)).model).toEqual({ ref: "north:small", name: "Mine" });
 });
 
-test("the row says which further parts the key can do, and says nothing more once it does them", () => {
+test("an offer names the further parts the key can do, and none of them once it does them", () => {
   const k = known(viewWith());
-  expect(canAlso(offerOf(k))).toBe("This key can also hear and speak for you.");
-  expect(canAlso(offerOf(known(viewWith(), [EARS_ONLY])))).toBe("This key can also hear for you.");
+  const further = (known: Known): string[] => [...offerOf(known).can].filter((p) => p !== "remembers");
+  expect(further(k)).toStrictEqual(["thinks", "listens", "speaks"]);
+  expect(further(known(viewWith(), [EARS_ONLY]))).toStrictEqual(["thinks", "listens"]);
   const after = known({ ...k.view, settings: applied(k) });
-  expect(canAlso(offerOf(after))).toBeUndefined();
+  expect(further(after)).toStrictEqual([]);
   expect(doesNow(after.view, offerOf(after))).toBe("Thinks, listens and speaks for you.");
 });
 

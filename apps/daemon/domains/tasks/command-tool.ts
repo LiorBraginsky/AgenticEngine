@@ -230,6 +230,8 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
     prepare: prepared,
     run: async (step, { action, target, maxChars, signal }) => {
       if (action.kind !== "command") return { text: BAD_CALL.refused };
+      const identity = await work.identity();
+      if (signal.aborted) return { text: MOVED };
       const asPerson = target.startsWith(AS_PERSON);
       if (asPerson !== (mode() === "bypass")) return { text: MODE_CHANGED };
       const now = prepared(step);
@@ -241,7 +243,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
         if (asPerson) return bypass.start(command, cwd.path, how.env);
         return opened.ok ? opened.sandbox.runSandboxed(command, how) : { ok: false, why: "cannot_start" };
       };
-      const job = work.make(step.taskId, step.n);
+      const job = work.make(step.taskId, step.n, identity);
       const { home: jobHome, tmp } = job;
       const port = servers.portOf(step.taskId);
       const options: SandboxOptions = { work: folder.path, cwd: cwd.path, home: jobHome, tmp, toolFolders: toolFolders(), internet, ...(port === undefined ? {} : { port }) };

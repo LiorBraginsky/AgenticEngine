@@ -1,5 +1,6 @@
 import type { TaskFailure, TaskPause } from "@agentic/contracts";
 import { complete, LOCAL_BUDGET_CHARS, REMOTE_BUDGET_CHARS, type ModelClient, type ModelEvent, type ModelToolDef, type ToolSupport } from "../models/index.js";
+import { INTERRUPTED, type Prepared, type Refused } from "./gate.js";
 import type { LocalSlot } from "./local-slot.js";
 import { answerProblem, refKey } from "./model-answer.js";
 import type { MoveConsent } from "./move-consent.js";
@@ -17,6 +18,7 @@ const MAX_WAITS_FOR_TOOL = 5;
 const MAX_ANSWER_TOKENS = 8_192;
 const MAX_KEPT_CHARS = resultLimit(REMOTE_BUDGET_CHARS);
 const CUT_CONTEXT_CHARS_PER_TOKEN = 8;
+const FOLDER_WAIT_MS = 2_000;
 
 export interface TaskRunnerOptions {
   store: TaskStore;
@@ -36,6 +38,7 @@ export interface TaskRunnerOptions {
   onEnd?: (taskId: string) => void;
   now?: () => number;
   nap?: (ms: number, signal: AbortSignal) => Promise<void>;
+  folderWaitMs?: number;
 }
 
 type ModelErrorKind = Extract<ModelEvent, { type: "error" }>["kind"];
@@ -50,6 +53,7 @@ export class TaskRunner {
   private readonly log: RunLog;
   private readonly runs = new Map<string, Run>();
   private readonly pauses = new Map<string, { by: TaskPause; count: number; name?: string | undefined }>();
+  private readonly waitsForFolder = new Map<string, string | undefined>();
   private readonly naps = new Map<string, AbortController>();
   private readonly now: () => number;
   private readonly nap: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -143,11 +147,11 @@ export class TaskRunner {
   }
 
   pausedBy(taskId: string): TaskPause | null {
-    return this.pauses.get(taskId)?.by ?? null;
+    return this.waitsForFolder.has(taskId) ? "files" : (this.pauses.get(taskId)?.by ?? null);
   }
 
   awayFrom(taskId: string): string | undefined {
-    return this.pauses.get(taskId)?.name;
+    return this.waitsForFolder.has(taskId) ? this.waitsForFolder.get(taskId) : this.pauses.get(taskId)?.name;
   }
 
   async close(): Promise<void> {
@@ -275,7 +279,10 @@ export class TaskRunner {
     }
     this.pauses.delete(task.id);
     if (this.consentOf(task) !== "free") return true;
-    const begun = this.log.begin(task.id, step.n, tool, this.now());
+    const prepared = tool === undefined ? undefined : await this.prepared(tool, step, signal);
+    if (signal.aborted) return false;
+    if (this.consentOf(task) !== "free") return true;
+    const begun = this.log.begin(task.id, step.n, tool && prepared && { afterCrash: tool.afterCrash, prepare: () => prepared }, this.now());
     if (begun.do === "closed") return true;
     if (begun.do === "left" || tool === undefined) {
       if (!signal.aborted) this.tell(task.id);
@@ -285,7 +292,8 @@ export class TaskRunner {
     const how: ToolRun = { action: begun.action, target: begun.target, maxChars, signal };
     let output: StepText;
     try {
-      output = begun.targetChanged && tool.afterCrash === "check" ? await afterChange(tool, step) : await tool.run(step, how);
+      const work = begun.targetChanged && tool.afterCrash === "check" ? afterChange(tool, step) : tool.run(step, how);
+      output = (await this.opening(tool, step, work, signal)) ?? { text: "" };
     } catch (err) {
       output = { text: couldNot(err) };
     }
@@ -295,6 +303,32 @@ export class TaskRunner {
     }
     this.log.finish(task.id, step.n, { ...output, text: keepable(output.text) }, this.now());
     return true;
+  }
+
+  private async prepared(tool: TaskTool, step: TaskStep, signal: AbortSignal): Promise<Prepared | Refused | undefined> {
+    if (step.kind !== "tool" || (step.status === "started" && tool.afterCrash === "leave")) return { refused: INTERRUPTED };
+    try {
+      const prepared = tool.prepare(step);
+      return prepared instanceof Promise ? await this.opening(tool, step, prepared, signal) : prepared;
+    } catch (err) {
+      return { refused: couldNot(err) };
+    }
+  }
+
+  private async opening<T>(tool: TaskTool, step: TaskStep, work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+    if (tool.opensFolder === undefined) return work;
+    const stopped = Promise.withResolvers<undefined>();
+    const stop = (): void => stopped.resolve(undefined);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    const late = setTimeout(() => this.waitsForFolder.set(step.taskId, tool.opensFolder?.(step)), this.opts.folderWaitMs ?? FOLDER_WAIT_MS);
+    try {
+      return await Promise.race([work, stopped.promise]);
+    } finally {
+      clearTimeout(late);
+      this.waitsForFolder.delete(step.taskId);
+      signal.removeEventListener("abort", stop);
+    }
   }
 
   private async askModel(taskId: string, signal: AbortSignal): Promise<boolean> {

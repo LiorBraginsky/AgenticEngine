@@ -40,17 +40,21 @@ export class TaskWork {
 
   constructor(
     dataDir: string,
-    private readonly gitIdentity: () => string,
+    private readonly gitIdentity: () => string | Promise<string>,
   ) {
     this.root = join(dataDir, "task-work");
   }
 
-  make(taskId: string, n: number): Job {
+  async identity(): Promise<string> {
+    return this.gitIdentity();
+  }
+
+  make(taskId: string, n: number, identity: string): Job {
     const folder = join(this.root, taskId, String(n));
     const [home, tmp] = [join(folder, "home"), join(folder, "tmp")];
     removeFolder(folder);
     for (const path of [home, tmp]) ensureDir(path, { mode: 0o700 });
-    writeFileAtomic(join(home, ".gitconfig"), this.gitIdentity(), { mode: 0o600, temp: "unique" });
+    writeFileAtomic(join(home, ".gitconfig"), identity, { mode: 0o600, temp: "unique" });
     return {
       home,
       tmp,

@@ -15,9 +15,9 @@ export type NamedModel = { ok: true; model: TaskModel } | { ok: false; why: stri
 export const aiText = ({ name, service, local }: Pick<TaskModel, "name" | "service" | "local">): string =>
   `${name}${service === null ? "" : ` from ${service}`}${local ? ", on this Mac" : ""}`;
 
-export function saysModel(said: string, { name, service }: TaskModel): boolean {
+export function saysModel(said: string, { name }: Pick<TaskModel, "name">): boolean {
   const words = (text: string): string => ` ${comparable(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== "").join(" ")} `;
-  return [name, service ?? ""].some((text) => words(text).trim() !== "" && words(said).includes(words(text)));
+  return words(name).trim() !== "" && words(said).includes(words(name));
 }
 
 export async function namedModel(deps: NamedModelDeps, asked: string): Promise<NamedModel> {

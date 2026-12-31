@@ -151,7 +151,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: ask.starts === "message",
         notes: [
           ask.starts === "task" && model?.local === false
-            ? "Please check it. Engine asks when it has read a web page or mail, or when you did not name an AI outside this Mac."
+            ? "Please check it. Engine asks after it has read a web page or mail, or before a task goes to an AI outside this Mac."
             : "This came up after Engine read a web page or mail, so please check it.",
         ],
       };

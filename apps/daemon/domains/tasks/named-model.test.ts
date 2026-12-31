@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TaskModel } from "@agentic/contracts";
 import type { ModelClient } from "../models/index.js";
-import { namedModel, type NamedModelDeps } from "./named-model.js";
+import { namedModel, saysModel, type NamedModelDeps } from "./named-model.js";
 
 const model = (ref: string, name: string, service: string | null, local = false): TaskModel => ({ ref, name, service, local });
 const GROK = model("xai:grok", "Grok 4", "xAI");
@@ -21,6 +21,12 @@ test("an AI that two services give is a question, and its service or id answers 
   expect(await namedModel(deps(), "grok 4")).toMatchObject({ ok: false, fits: [GROK, GROK_ROUTED] });
   expect(await namedModel(deps(), "Grok 4 from OpenRouter")).toStrictEqual({ ok: true, model: GROK_ROUTED });
   expect(await namedModel(deps(), "xai:grok")).toStrictEqual({ ok: true, model: GROK });
+});
+
+test("only the name of an AI, in whole words, counts as naming it", () => {
+  expect(saysModel("Compare them on grok 4, please.", GROK)).toBe(true);
+  expect(saysModel("What does xAI cost?", GROK)).toBe(false);
+  expect(saysModel("Engrok 40 and more", GROK)).toBe(false);
 });
 
 test.each(["yes", "unknown"] as const)("an AI whose tools are not known from its name is asked, and %s lets it work", async (support) => {

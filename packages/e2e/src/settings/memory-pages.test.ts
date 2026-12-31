@@ -72,7 +72,7 @@ test("Memory in Settings, in its own window and in the palette lists the same fo
   expect(await words(memory)).toEqual(await words(s));
   expect(await words(main)).toEqual(await words(s));
 
-  const inside = { "Right now": "Choosing a train to Lviv", History: "Compare the two train tickets", Facts: "Works as a designer.", Rules: "Always include prices." };
+  const inside = { "Right now": "Choosing a train to Lviv", History: "Compare the two train tickets", Facts: "Works as a designer.", Rules: "Write or paste your rules" };
   for (const [name, text] of Object.entries(inside)) {
     await s.locator(".mem-section", { hasText: name }).click();
     await s.locator("#settings-main").getByText(text).waitFor();
@@ -186,20 +186,64 @@ test("the results of a search can be scrolled when it starts on the History page
   expect(scrolls).toBe("auto");
 }, T);
 
-test("Rules in Settings: Back in the middle of an edit ends it, and the page shows a rule added meanwhile", async () => {
+test("Rules in Settings: unsaved text stays over Back and over coming back to the window, and a rule told meanwhile is offered", async () => {
   const e = (engine = await startFull());
-  let rules = ["Always include prices."];
-  await e.context.route((u) => u.pathname === "/settings/rules", (route) => route.fulfill({ json: { rules, unused: 0, notices: [] } }));
+  let text = "- Always include prices.\n";
+  await e.context.route((u) => u.pathname === "/settings/rules", (route) => route.fulfill({ json: { text, unused: 0, notices: [] } }));
   const s = await openMemory(e);
   await s.locator('button[data-setting="rules"]').click();
-  await s.getByRole("button", { name: "Edit: Always include prices." }).click();
-  await s.getByRole("textbox", { name: "Rule" }).fill("Always inc");
+  const field = s.getByRole("textbox", { name: "Rules" });
+  await waitFor("the rules", async () => (await field.inputValue()) === text || undefined);
+  await field.fill("Always inc");
+  await field.press("Escape");
+  await comeBack(s);
   await s.locator("#settings-back").click();
-  rules = [...rules, "No jokes."];
+  text += "- No jokes.\n";
   await s.locator('button[data-setting="rules"]').click();
-  await s.getByText("No jokes.").waitFor();
-  expect(await s.locator(".rules-text").allInnerTexts()).toEqual(rules);
-  expect(await s.getByRole("textbox", { name: "Rule" }).count()).toBe(0);
+  await s.getByText("Rules changed meanwhile. Your text is not saved yet.").waitFor();
+  expect(await field.inputValue()).toBe("Always inc");
+  expect(await s.getByLabel("New in the rules").innerText()).toBe("- No jokes.");
+  await s.getByRole("button", { name: "Use the newer text" }).click();
+  expect([await field.inputValue(), await focused(field)]).toEqual([text, true]);
+  await s.getByRole("button", { name: "Put my text back" }).click();
+  expect(await field.inputValue()).toBe("Always inc");
+  await s.getByRole("button", { name: "Use the newer text" }).click();
+  await field.press("End");
+  await field.pressSequentially("x");
+  await s.getByRole("button", { name: "Cancel" }).click();
+  expect(await field.inputValue()).toBe(text);
+  expect(await s.locator("#rules-root button").count()).toBe(0);
+}, T);
+
+test("Rules in Settings: Try again brings the text and the keys to the field, and a later failed read leaves both there", async () => {
+  const e = (engine = await startFull());
+  let down = true;
+  await e.context.route((u) => u.pathname === "/settings/rules", (route) => (down ? route.abort() : route.fulfill({ json: { text: "One", unused: 0, notices: [] } })));
+  const s = await openMemory(e);
+  await s.locator('button[data-setting="rules"]').click();
+  const again = s.getByRole("button", { name: "Try again" });
+  await again.waitFor();
+  const field = s.getByRole("textbox", { name: "Rules" });
+  expect(await field.isVisible()).toBe(false);
+  down = false;
+  await again.click();
+  await field.waitFor();
+  await waitFor("the keys in the field", async () => (await focused(field)) || undefined);
+  down = true;
+  await comeBack(s);
+  await again.waitFor();
+  await s.keyboard.press("End");
+  await s.keyboard.type(" and more");
+  expect(await field.inputValue()).toBe("One and more");
+}, T);
+
+test("many words find Rules", async () => {
+  const e = (engine = await startFull());
+  const s = await openMemory(e);
+  for (const words of ["always", "never", "instructions", "habits", "preferences", "text file", "prompt"]) {
+    await s.getByPlaceholder("Find a setting").fill(words);
+    expect({ words, found: await s.locator(".st-found").getByText("Write or change your rules").count() }).toEqual({ words, found: 1 });
+  }
 }, T);
 
 test("hiding the window drops an open question, in Settings and in the Memory window", async () => {

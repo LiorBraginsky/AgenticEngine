@@ -1,9 +1,11 @@
 import { RuleAnswerRequest, RuleEditRequest } from "@agentic/contracts";
 import type { HttpSurfaceBinding } from "@agentic/kernel";
 import type { SettingChanges } from "./changes.js";
-import type { RuleBook, RuleResult } from "./rules.js";
+import type { RuleBook, RuleEdit } from "./rules.js";
 
-type ReadJson = (req: Request) => Promise<{ ok: true; body: unknown } | { ok: false; res: Response }>;
+const EDIT_MAX_BYTES = 1024 * 1024;
+
+type ReadJson = (req: Request, maxBytes?: number) => Promise<{ ok: true; body: unknown } | { ok: false; res: Response }>;
 type RuleRoutes = Pick<HttpSurfaceBinding<"settings">["routes"], "settings.rules" | "settings.rules-answer" | "settings.rules-edit">;
 
 export function rulesRoutes(deps: { rules?: RuleBook; changes?: SettingChanges; readJson: ReadJson }): RuleRoutes {
@@ -21,7 +23,7 @@ export function rulesRoutes(deps: { rules?: RuleBook; changes?: SettingChanges; 
       return Response.json({ error: "failed" }, { status: 500 });
     }
   };
-  const after = (r: RuleResult | { ok: true }): Response => (r.ok ? view() : Response.json({ error: r.reason }, { status: 409 }));
+  const after = (r: RuleEdit): Response => (r.ok ? view() : Response.json({ error: r.reason }, { status: 409 }));
   return {
     "settings.rules": view,
     "settings.rules-answer": async (req) => {
@@ -33,10 +35,10 @@ export function rulesRoutes(deps: { rules?: RuleBook; changes?: SettingChanges; 
       return after(changes?.answer(id, answer) ?? rules.answer(id, answer));
     },
     "settings.rules-edit": async (req) => {
-      const read = await readJson(req);
+      const read = await readJson(req, EDIT_MAX_BYTES);
       if (!read.ok) return read.res;
       const asked = RuleEditRequest.safeParse(read.body);
-      return asked.success ? after(rules.edit(asked.data.rule, asked.data.text)) : badRequest();
+      return asked.success ? after(rules.edit(asked.data.before, asked.data.text)) : badRequest();
     },
   };
 }

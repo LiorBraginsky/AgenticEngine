@@ -70,7 +70,7 @@ const SAMPLES: Record<HttpRouteId, Sample> = {
   "settings.turns": { path: "/settings/turns" },
   "settings.rules": { path: "/settings/rules" },
   "settings.rules-answer": { path: "/settings/rules/answer", body: { id: crypto.randomUUID(), answer: "remove" } },
-  "settings.rules-edit": { path: "/settings/rules/edit", body: { rule: "x", text: null } },
+  "settings.rules-edit": { path: "/settings/rules/edit", body: { before: "x", text: "" } },
   "proactive.list": { path: "/proactive" },
   "proactive.status": { path: "/proactive/status" },
   "proactive.item": { path: () => `/proactive/items/${someId()}`, body: {} },

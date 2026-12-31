@@ -25,7 +25,7 @@ export function openDoor(ran: Ran[] = [], instead: (argv: readonly string[]) => 
 }
 
 export const unused = {
-  rules: () => [],
+  rules: () => "",
   connectors: {
     list: () => Promise.resolve([]),
     find: () => undefined,

@@ -196,27 +196,60 @@ test("a card that leaves during onboarding is told to the main window, and the o
   expect(await widget.locator(".ob-next").isVisible()).toBe(true);
 }, T);
 
-test("the rules in Settings: the empty text, a rule from the conversation, edit and remove", async () => {
-  const { e, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
+test("the rules in Settings: the empty field, a rule from the conversation, a pasted text that the model then gets, and its Undo", async () => {
+  const { e, main, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
   const settings = await e.open("settings", "settings.html");
   await settings.getByRole("button", { name: "Memory", exact: true }).click();
   await settings.locator('button[data-setting="rules"]').click();
   const rules = settings.locator("#rules-root");
-  await rules.getByText("No rules yet.").waitFor();
-  await ask(WORDS);
-  await waitFor("the rule on disk", () => e.readData("rules.md"));
-  await openPalette(settings);
-  await rules.getByText(WORDS).waitFor();
-  await rules.scrollIntoViewIfNeeded();
-  await e.shot(settings, "rule-settings");
-  await rules.getByRole("button", { name: `Edit: ${WORDS}` }).click();
-  await rules.getByLabel("Rule", { exact: true }).fill("Always include prices.");
+  const field = rules.getByRole("textbox", { name: "Rules" });
+  await field.waitFor();
+  expect(await field.getAttribute("placeholder")).toStartWith("No rules yet. For example:");
+  const pasted = "# How to answer\n\nBe kind.\n\tNo jokes.";
+  await field.focus();
+  await paste(settings, pasted);
+  await field.press("Enter");
   await rules.getByRole("button", { name: "Save" }).click();
-  await rules.locator(".rules-text", { hasText: "Always include prices." }).waitFor();
-  expect(e.readData("rules.md")).toBe("- Always include prices.\n");
-  await rules.getByRole("button", { name: "Remove: Always include prices." }).click();
-  await rules.getByText("No rules yet.").waitFor();
-  expect(e.readData("rules.md")).toBe("");
+  await rules.getByText("Saved.", { exact: true }).waitFor();
+  expect(e.readData("rules.md")).toBe(`${pasted}\n`);
+
+  await openPalette(main);
+  await ask(WORDS);
+  await main.locator(".rule-note").waitFor();
+  expect(model!.requests.some((r) => JSON.stringify(r.messages).includes(JSON.stringify(pasted).slice(1, -1)))).toBe(true);
+  expect(e.readData("rules.md")).toBe(`${pasted}\n- ${WORDS}\n`);
+  await openPalette(settings);
+  await waitFor("the told rule in the field", async () => (await field.inputValue()) === `${pasted}\n- ${WORDS}\n` || undefined);
+  await main.locator(".rule-note").getByRole("button", { name: "Undo" }).click();
+  await main.getByText("Rule removed.").waitFor();
+  expect(e.readData("rules.md")).toBe(`${pasted}\n`);
+}, T);
+
+test("the rules in the palette: Command and Enter saves, Escape keeps what is typed, and so does leaving Memory", async () => {
+  const { e, main } = await start({ rule: "Prices in comparisons." });
+  await openPalette(main);
+  const open = async (): Promise<void> => {
+    await main.locator("#pl-opt-memory").click();
+    await main.locator(".mem-section", { hasText: "Rules" }).click();
+  };
+  await open();
+  const field = main.getByRole("textbox", { name: "Rules" });
+  await field.fill("No jokes.\nBe brief.");
+  await field.press("Escape");
+  expect(await field.inputValue()).toBe("No jokes.\nBe brief.");
+  await field.press("ControlOrMeta+Enter");
+  await main.getByText("Saved.", { exact: true }).waitFor();
+  expect(e.readData("rules.md")).toBe("No jokes.\nBe brief.");
+  await field.fill("No jokes.\nBe kind.");
+  await main.getByRole("button", { name: "Back to Memory" }).click();
+  await main.locator(".mem-section", { hasText: "Rules" }).click();
+  await main.getByText("Not saved yet.").waitFor();
+  expect(await field.inputValue()).toBe("No jokes.\nBe kind.");
+  await main.getByRole("button", { name: "Back to Memory" }).click();
+  await main.getByRole("button", { name: "Back to commands" }).click();
+  await open();
+  await main.getByText("Not saved yet.").waitFor();
+  expect([await field.inputValue(), e.readData("rules.md")]).toEqual(["No jokes.\nBe kind.", "No jokes.\nBe brief."]);
 }, T);
 
 test("the model's own wording after outside text waits for Save", async () => {

@@ -143,7 +143,7 @@ export function startDaemon(
     db: store.rawDb(),
     home: homeDir(),
     dataDir,
-    rules: () => ruleBook.rules(),
+    rules: () => ruleBook.text(),
     mode: () => settingsStore.get().tasks.mode,
     saveMode: (mode) => settingsStore.save({ ...settingsStore.get(), tasks: { ...settingsStore.get().tasks, mode } }).ok,
     model: (modelRef, taskId) => {
@@ -200,7 +200,7 @@ export function startDaemon(
     ruleTool,
   ];
   const engineToolPort = onePort(enginePlanes);
-  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.rules(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
+  const brainDeps = { memoryActionPort, connectorToolPort: connectorManager, engineToolPort, rules: () => ruleBook.text(), automaticFacts: () => settingsStore.get().memory.facts, outsideText, ledger };
   const buildProvider = (): AgentProvider =>
     provider ??
     (opts.brainModel

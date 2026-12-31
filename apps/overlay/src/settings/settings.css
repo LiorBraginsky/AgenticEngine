@@ -120,4 +120,4 @@ code { font: var(--ds-text-caption) var(--ds-font-mono); background: var(--ds-se
 
 .vm-ok { color: var(--ds-ok); font-size: var(--ds-text-ctl); }
 
-.st-head { display: flex; justify-content: space-between; align-items: center; gap: var(--ds-space-3); min-height: var(--ds-ctl-h); }
+.st-head { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: var(--ds-space-3); min-height: var(--ds-ctl-h); }

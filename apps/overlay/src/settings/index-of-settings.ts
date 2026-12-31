@@ -62,12 +62,12 @@ export const SETTINGS = [
   { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
 
-  { id: "usage-period", name: "Period", page: "spending", words: "today week month all time days usage" },
-  { id: "usage-activity", name: "What it went on", page: "spending", words: "cost price money spend spent bill tokens calls conversation tasks memory usage" },
-  { id: "usage-models", name: "Cost by model", page: "spending", words: "price money spend spent bill tokens calls cache usage" },
-  { id: "limits", name: "Limits", page: "spending", words: "money budget cost spend month" },
+  { id: "limit-total", name: "Limit for the month", page: "spending", words: "money budget cost spend everything together limits" },
+  { id: "usage-activity", name: "Where it went", page: "spending", words: "what it went on cost price money spend spent bill tokens calls conversation tasks memory usage chart list" },
+  { id: "usage-models", name: "Spending by work, model or service", page: "spending", words: "cost price money spend spent bill tokens calls cache usage" },
+  { id: "usage-period", name: "Period", page: "spending", words: "today 7 days week month year time usage" },
+  { id: "limits", name: "Limits for each kind of work", page: "spending", words: "money budget cost spend month" },
 
-  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
   { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
   { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
   { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },

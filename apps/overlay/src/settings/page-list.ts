@@ -13,7 +13,7 @@ export type TabId = (typeof TABS)[number]["id"];
 const INNER = [
   { id: "advanced", label: "Advanced", inside: "general" },
   { id: "voice-models", label: "All voice models", inside: "voice", alsoFrom: "models" },
-  { id: "limits", label: "Limits", inside: "spending" },
+  { id: "limits", label: "Limits for each kind of work", inside: "spending" },
 ] as const satisfies readonly { id: string; label: string; inside: TabId; alsoFrom?: TabId }[];
 export type InnerId = (typeof INNER)[number]["id"];
 export type PageId = TabId | InnerId;

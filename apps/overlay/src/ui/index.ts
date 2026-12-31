@@ -20,3 +20,4 @@ export { badge, type BadgeOptions } from "./badge/badge.js";
 export { shortcutTile, type ShortcutTile, type ShortcutTileOptions } from "./shortcut-tile/shortcut-tile.js";
 export { palettePicture } from "./palette-picture/palette-picture.js";
 export { tooltip, type TooltipOptions, type TooltipPoint } from "./tooltip/tooltip.js";
+export { ask, type AskOptions } from "./ask/ask.js";

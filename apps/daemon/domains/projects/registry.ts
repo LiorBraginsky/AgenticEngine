@@ -70,6 +70,7 @@ export class ProjectRegistry {
   private refreshedAt = -Infinity;
   private looking = false;
   private stopped = false;
+  private knownBefore: ReadonlySet<string> = new Set();
   private lookWait: Promise<void> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
@@ -97,6 +98,7 @@ export class ProjectRegistry {
 
   private async look(): Promise<void> {
     this.looking = true;
+    this.knownBefore = new Set(this.projects.keys());
     try {
       for (const s of this.opts.seeds()) this.merge({ path: s.path, source: s.source, at: 0 });
       for await (const s of this.opts.discover()) {
@@ -141,7 +143,8 @@ export class ProjectRegistry {
     if (!q) return { ok: false, error: "Say which project.", candidates: [] };
     for (const match of [(p: Project) => p.name.toLowerCase() === ref.trim().toLowerCase(), (p: Project) => squash(p.name) === q, (p: Project) => squash(p.name).includes(q)]) {
       const hits = all.filter(match);
-      if (this.looking && hits.length > 0) return { ok: false, error: `${STILL_LOOKING} So far this name fits these, and there may be more. Ask the user, then use the id.`, candidates: candidatesOf(hits) };
+      const sure = !this.looking || (hits.length === 1 && this.knownBefore.has(hits[0]!.id) && squash(hits[0]!.name) === q);
+      if (!sure && hits.length > 0) return { ok: false, error: `${STILL_LOOKING} So far this name fits these, and there may be more. Ask the user, then use the id.`, candidates: candidatesOf(hits) };
       if (hits.length === 1) return { ok: true, project: hits[0]! };
       if (hits.length > 1)
         return { ok: false, error: "More than one project matches. Ask the user which one, then use its id.", candidates: candidatesOf(hits) };

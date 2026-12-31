@@ -651,9 +651,11 @@ test("another place chosen in Settings while the orb waits at the edge: it goes 
   lingerEnds();
   await until("tucked right", () => placedAt.at(-1)?.x === 1320);
   m.spot.position = "bottom-left";
+  shellAnswers["plugin:window|current_monitor"] = { ...SCREEN, name: "two", position: { x: 1440, y: 0 }, workArea: { ...SCREEN.workArea, position: { x: 1440, y: 25 } } };
   m.quick.replace();
   await until("tucked left, low", () => placedAt.at(-1)?.x === -120 && placedAt.at(-1)!.y === 589);
   expect(document.querySelector<HTMLElement>("#companion")?.dataset["tucked"]).toBe("left");
+  shellAnswers["plugin:window|current_monitor"] = SCREEN;
   deliver(EV_VOICE_HOTKEY);
   await offered("orb");
   await until("out on the left, with room for the button", () => placedAt.at(-1)?.x === 12 && placedAt.at(-1)!.y === 825 - COMPANION_FULL_HEIGHT);
@@ -678,10 +680,14 @@ test("another place chosen in Settings while the palette is open: the orb goes b
   await offered("orb");
   deliver(EV_PANEL_SHOWN);
   await until("the palette", () => document.documentElement.dataset["layout"] === undefined);
+  await muteRead();
+  const before = placedAt.length;
   m.spot.position = "bottom-left";
   m.quick.replace();
   await muteRead();
+  await muteRead();
   expect(document.documentElement.dataset["layout"]).toBeUndefined();
+  expect(placedAt).toHaveLength(before);
   m.quick.paletteHidden();
   await until("tucked left", () => placedAt.at(-1)?.x === -120);
 });

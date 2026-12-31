@@ -275,7 +275,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     const offer = main.locator("#companion").getByRole("button", { name: "Turn voice on" });
     await offer.waitFor();
     const said = (await main.locator("#companion .cp-words").innerText()).trim();
-    ctx.check("the orb comes and offers one button, Turn voice on", said === "Voice is off." && (await main.locator("#companion .ds-btn-primary").count()) === 1, said);
+    ctx.check("the orb comes and offers one button, Turn voice on, and a cross", said === "Voice is off." && (await main.locator("#companion .ds-btn-primary").count()) === 1 && (await main.locator("#companion button").count()) === 2, said);
     ctx.check("the voice hotkey opened no voice socket and no mic", voiceFrames() === 0 && (await micOpened()) === 0, { voiceFrames: voiceFrames(), micOpened: await micOpened() });
     await ctx.shot(main, "2-after-voice-hotkey");
     await main.reload();

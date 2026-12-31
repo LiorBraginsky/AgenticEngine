@@ -60,8 +60,6 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   micOff.title = "Unmute microphone";
   micOff.appendChild(icon("micOff", 18));
 
-  const close = iconButton("x", "Close", { size: "small", className: "cp-dismiss", onClick: () => opts.onClose?.() });
-
   el.append(orb, bubble);
   host.appendChild(el);
 
@@ -77,6 +75,14 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   micOff.addEventListener("click", () => {
     dropPendingClick();
     opts.onMicOn?.();
+  });
+  const close = iconButton("x", "Close", {
+    size: "small",
+    className: "cp-dismiss",
+    onClick: () => {
+      dropPendingClick();
+      opts.onClose?.();
+    },
   });
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {

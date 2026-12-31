@@ -1,7 +1,8 @@
 .us-panel { font-variant-numeric: tabular-nums; }
 .us-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 12px; margin: 4px 0 22px; }
 .us-body { display: flex; flex-direction: column; gap: 14px; }
-.us-scroll { overflow-x: auto; }
+.us-scroll { overflow-x: clip; }
+.us-scroll[data-wide] { overflow-x: auto; }
 .us-scroll[data-wide] :is(th, td):is(:first-child, :last-child) { position: sticky; z-index: 1; background: var(--ds-grain, none) fixed, var(--ds-fill, var(--ds-win)) fixed; background-blend-mode: overlay, normal; }
 .us-scroll[data-wide] :is(th, td):is(:first-child, :last-child)::before { content: ""; position: absolute; z-index: -1; inset: 0; border: 0 solid var(--ds-line); background: var(--ds-sheet) fixed; }
 .us-scroll[data-wide] :is(th, td):first-child { left: 0; padding-right: 8px; }

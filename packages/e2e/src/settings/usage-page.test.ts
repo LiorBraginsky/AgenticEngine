@@ -126,6 +126,7 @@ test("the list keeps the day and the sum in sight in a narrow window, and every 
   const s = await usagePage(e);
   await s.getByRole("radio", { name: "List", exact: true }).click();
   const box = s.locator(".us-scroll");
+  const drawn = (): Promise<unknown> => box.evaluate((n) => new Promise((done) => n.ownerDocument.defaultView!.requestAnimationFrame(() => n.ownerDocument.defaultView!.requestAnimationFrame(done))));
   const outside = (): Promise<string[]> => box.evaluate((n) => {
     const own = n.getBoundingClientRect();
     return [...n.querySelectorAll("tr > :is(:first-child, :last-child)")].filter((c) => {
@@ -138,6 +139,7 @@ test("the list keeps the day and the sum in sight in a narrow window, and every 
     await s.setViewportSize({ width, height: 480 });
     for (const by of ["Work", "Model", "Service"]) {
       await s.getByRole("radio", { name: by, exact: true }).click();
+      await drawn();
       for (const left of [0, 9999]) {
         await box.evaluate((n, to) => { n.scrollLeft = to; }, left);
         expect({ width, by, left, outside: await outside() }).toStrictEqual({ width, by, left, outside: [] });

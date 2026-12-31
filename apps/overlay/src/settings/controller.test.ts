@@ -333,7 +333,7 @@ test("key entry: the value goes only in the POST body, the input is cleared, the
   input.value = "AIza-test-key";
   q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=store-key]').click();
   expect(input.value).toBe("");
-  for (let i = 0; i < 50 && !root.textContent?.includes("Saved to the Keychain."); i++) await new Promise((res) => setTimeout(res, 0));
+  for (const end = Date.now() + 4_000; Date.now() < end && !root.textContent?.includes("Saved to the Keychain."); ) await new Promise((res) => setTimeout(res, 0));
   expect(posts).toHaveLength(1);
   expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
   expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });

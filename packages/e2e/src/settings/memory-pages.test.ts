@@ -202,9 +202,39 @@ test("Rules in Settings: unsaved text stays over Back and over coming back to th
   await s.locator('button[data-setting="rules"]').click();
   await s.getByText("Rules changed meanwhile. Your text is not saved yet.").waitFor();
   expect(await field.inputValue()).toBe("Always inc");
+  expect(await s.getByLabel("New in the rules").innerText()).toBe("- No jokes.");
   await s.getByRole("button", { name: "Use the newer text" }).click();
+  expect([await field.inputValue(), await focused(field)]).toEqual([text, true]);
+  await s.getByRole("button", { name: "Put my text back" }).click();
+  expect(await field.inputValue()).toBe("Always inc");
+  await s.getByRole("button", { name: "Use the newer text" }).click();
+  await field.press("End");
+  await field.pressSequentially("x");
+  await s.getByRole("button", { name: "Cancel" }).click();
   expect(await field.inputValue()).toBe(text);
   expect(await s.locator("#rules-root button").count()).toBe(0);
+}, T);
+
+test("Rules in Settings: Try again brings the text and the keys to the field, and a later failed read leaves both there", async () => {
+  const e = (engine = await startFull());
+  let down = true;
+  await e.context.route((u) => u.pathname === "/settings/rules", (route) => (down ? route.abort() : route.fulfill({ json: { text: "One", unused: 0, notices: [] } })));
+  const s = await openMemory(e);
+  await s.locator('button[data-setting="rules"]').click();
+  const again = s.getByRole("button", { name: "Try again" });
+  await again.waitFor();
+  const field = s.getByRole("textbox", { name: "Rules" });
+  expect(await field.isVisible()).toBe(false);
+  down = false;
+  await again.click();
+  await field.waitFor();
+  await waitFor("the keys in the field", async () => (await focused(field)) || undefined);
+  down = true;
+  await comeBack(s);
+  await again.waitFor();
+  await s.keyboard.press("End");
+  await s.keyboard.type(" and more");
+  expect(await field.inputValue()).toBe("One and more");
 }, T);
 
 test("many words find Rules", async () => {

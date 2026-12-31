@@ -827,7 +827,7 @@ test("Rules is a section too: the text is read on opening and on coming back, an
   expect(els.rules.hidden).toBe(true);
 });
 
-test("Rules follow the connection: gone with the engine, back with it", async () => {
+test("Rules follow the connection: the text stays with the engine gone, and is read again with it back", async () => {
   const d = daemon();
   const { c, els } = make(d);
   c.onLivenessState("connected");
@@ -837,8 +837,9 @@ test("Rules follow the connection: gone with the engine, back with it", async ()
   c.onLivenessState("unreachable");
   await settle();
   expect(els.rules.textContent).toContain("I couldn't read your rules.");
-  expect(rulesField(els).closest("[hidden]")).not.toBeNull();
+  expect([rulesField(els).closest("[hidden]") === null, rulesField(els).value]).toEqual([true, d.rules]);
   d.down = false;
+  d.rules += "- Told.\n";
   c.onLivenessState("connected");
   await settle();
   expect([rulesField(els).closest("[hidden]"), rulesField(els).value]).toEqual([null, d.rules]);

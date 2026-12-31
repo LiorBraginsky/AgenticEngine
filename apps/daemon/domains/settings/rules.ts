@@ -8,6 +8,8 @@ const SAVED_NOTICE_MS = 60_000;
 const UNPRINTABLE = String.raw`[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFD]`;
 const IN_A_RULE = new RegExp(`${UNPRINTABLE}+`, "gu");
 const IN_THE_TEXT = new RegExp(`(?:(?![\\n\\t])${UNPRINTABLE})+`, "gu");
+const LINE_BREAK = /\r\n|[\r\v\f\u0085\u2028\u2029]/g;
+const LINES = /[^\n\r\v\f\u0085\u2028\u2029]*(?:\r\n|[\n\r\v\f\u0085\u2028\u2029])|[^\n\r\v\f\u0085\u2028\u2029]+$/g;
 
 export type RuleResult = { ok: true; text: string } | { ok: false; reason: RuleRefusal };
 
@@ -33,7 +35,8 @@ export function ruleText(raw: string): string {
   return raw.replace(IN_A_RULE, " ").replace(/\s+/g, " ").trim();
 }
 
-const textOf = (raw: string): string => raw.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n").replace(IN_THE_TEXT, " ");
+const textOf = (raw: string): string => raw.replace(/^\uFEFF/, "").replace(LINE_BREAK, "\n").replace(IN_THE_TEXT, " ");
+const linesOf = (raw: string): string[] => raw.match(LINES) ?? [];
 const bare = (line: string): string => ruleText(line.replace(/^\s*- /, ""));
 const usable = (rule: string): boolean => rule !== "" && rule.length <= RULE_MAX_CHARS;
 const sameRule = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -43,6 +46,20 @@ const withLine = (text: string, rule: string): string => `${text}${text === "" |
 
 function wholeLinesThatFit(text: string): string {
   return text.length <= RULES_MAX_CHARS ? text : text.slice(0, Math.max(0, text.lastIndexOf("\n", RULES_MAX_CHARS)));
+}
+
+function toldLine(lines: readonly string[], rule: string, { before }: Change): number {
+  const [above, here] = [linesOf(before ?? ""), lines].map((ls) => ls.map(bare)) as [string[], string[]];
+  let best = { at: -1, score: -1 };
+  for (const [at, line] of here.entries()) {
+    if (line !== rule) continue;
+    let same = 0;
+    while (same < Math.min(at, above.length) && above.at(-1 - same) === here[at - 1 - same]) same++;
+    const fromTheTop = same === at && at === above.length;
+    const score = 4 * same + (fromTheTop ? 2 : 0) + (lines[at]?.startsWith("- ") === true ? 1 : 0);
+    if (score > best.score) best = { at, score };
+  }
+  return best.at;
 }
 
 export class RuleBook {
@@ -122,23 +139,22 @@ export class RuleBook {
     } catch {
       return { ok: false, reason: "failed" };
     }
-    if (!untouched) return this.remove(text);
+    if (!untouched) return this.remove(text, change);
     if (!this.write(change.before)) return { ok: false, reason: "failed" };
     this.opts.onRemoved?.(text);
     return { ok: true, text };
   }
 
-  private remove(rule: string): RuleResult {
+  private remove(rule: string, change: Change): RuleResult {
     let lines: string[];
     try {
-      lines = (this.read() ?? "").split("\n");
+      lines = linesOf(this.read() ?? "");
     } catch {
       return { ok: false, reason: "failed" };
     }
-    const at = lines.findLastIndex((l) => bare(l) === rule);
+    const at = toldLine(lines, rule, change);
     if (at < 0) return { ok: false, reason: "gone" };
-    lines.splice(at, 1);
-    if (!this.write(lines.join("\n"))) return { ok: false, reason: "failed" };
+    if (!this.write(lines.toSpliced(at, 1).join(""))) return { ok: false, reason: "failed" };
     this.opts.onRemoved?.(rule);
     return { ok: true, text: rule };
   }
@@ -162,7 +178,7 @@ export class RuleBook {
     } catch {
       return "failed";
     }
-    if (current.split("\n").some((l) => sameRule(bare(l), text))) return "duplicate";
+    if (wholeLinesThatFit(current).split("\n").some((l) => sameRule(bare(l), text))) return "duplicate";
     return withLine(current, text).length > RULES_MAX_CHARS ? "full" : undefined;
   }
 

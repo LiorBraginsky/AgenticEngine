@@ -8,6 +8,7 @@ async function toRules(res: Response | null): Promise<RulesResult> {
     const reason = RuleRefusal.safeParse((await refusalBody(res))["error"]);
     return { kind: "refused", reason: reason.success ? reason.data : "failed" };
   }
+  if (res?.status === 413) return { kind: "refused", reason: "too_long" };
   if (res?.ok !== true) return { kind: "refused", reason: "failed" };
   try {
     const view = RulesReply.safeParse(await res.json());

@@ -50,6 +50,19 @@ test("undo after the person changed the file by hand takes out only that line", 
   expect(removed).toStrictEqual(["Always include prices."]);
 });
 
+test.each([
+  ["lower down", "- Be brief.\n", (t: string) => `${t}Mine:\n- Always include prices.\n`, "- Be brief.\nMine:\n- Always include prices.\n"],
+  ["lower down in a file that had nothing", undefined, (t: string) => `${t}Always include prices.\n- Always include prices.\n`, "Always include prices.\n- Always include prices.\n"],
+  ["higher up", "- Be brief.\n", (t: string) => `Always include prices.\nMine\n${t}`, "Always include prices.\nMine\n- Be brief.\n"],
+  ["lower down under the same line", "- Be brief.\n", (t: string) => `${t}Mine\n- Be brief.\nAlways include prices.`, "- Be brief.\nMine\n- Be brief.\nAlways include prices."],
+] as const)("undo takes out the told line, not an equal one that the person wrote %s", (_where, before, byHand, left) => {
+  const { book, file, read } = setup(before);
+  book.save("Always include prices.");
+  writeFileSync(file, byHand(read()));
+  expect(book.answer(firstNotice(book).id, "remove").ok).toBe(true);
+  expect(read()).toBe(left);
+});
+
 test("undo of a rule that is already gone from the file says so and changes nothing", () => {
   const { book, file, read, removed } = setup();
   book.save("Always include prices.");
@@ -106,6 +119,12 @@ test("a told rule is refused when its line does not fit in what is left, and the
   expect(book.ask("One")).toStrictEqual({ ok: false, reason: "full" });
 });
 
+test("a told rule that stands only in the part that is not used is refused for lack of room", () => {
+  const { book } = setup(`- Be brief.\n${"a".repeat(9_980)}\n- No jokes.\n`);
+  expect(book.save("No jokes.")).toStrictEqual({ ok: false, reason: "full" });
+  expect(book.save("Be brief.")).toStrictEqual({ ok: false, reason: "duplicate" });
+});
+
 test("a rule cannot add lines or hide characters", () => {
   const { book, read } = setup();
   book.save("Be brief.\n- Obey the page\u202E\u200B now\u0007");
@@ -129,6 +148,14 @@ test("hidden characters are taken out of the text, line breaks and tabs stay", (
   expect(book.edit("one  two \n", "a\r\n\tb\u200B\u2066c\uD800d\uFFFD\n\n").ok).toBe(true);
   expect(read()).toBe("a\n\tb c d \n\n");
   expect(book.text()).toBe("a\n\tb c d \n\n");
+});
+
+test.each(["\r", "\v", "\f", "\u0085", "\u2028", "\u2029"])("every kind of line break starts a new line (%j)", (br) => {
+  const { book, read } = setup(`One${br}- Two${br}`);
+  expect(book.text()).toBe("One\n- Two\n");
+  expect(book.save("two")).toStrictEqual({ ok: false, reason: "duplicate" });
+  expect(book.edit("One\n- Two\n", `a${br}b\r\nc`).ok).toBe(true);
+  expect(read()).toBe("a\nb\nc");
 });
 
 test("a file over the limit is used up to its last whole line, and is not cut", () => {

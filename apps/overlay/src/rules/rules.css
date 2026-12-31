@@ -4,3 +4,5 @@
 .rules-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2) var(--ds-space-4); }
 .rules-foot:not(:has(button)):has(> .rules-note:empty) { display: none; }
 .rules-actions { display: flex; gap: var(--ds-space-2); margin-left: auto; }
+.rules-new { display: flex; flex-direction: column; gap: var(--ds-space-1); }
+.rules-new-text { margin: 0; max-height: 96px; overflow-y: auto; padding-left: var(--ds-space-3); border-left: 2px solid var(--ds-line); font: 400 var(--ds-text-body)/1.45 var(--ds-font); color: var(--ds-text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

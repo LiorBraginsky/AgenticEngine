@@ -121,3 +121,10 @@ test("a file made by hand that is far over the limit can still be made shorter h
   expect((await edit({ before: shown.text, text: "Коротко." })).body).toMatchObject({ text: "Коротко.", unused: 0 });
   await edit({ before: "Коротко.", text: "" });
 });
+
+test("a request over 1 MB is refused as too large and changes nothing", async () => {
+  await edit({ before: "", text: "One" });
+  expect((await edit({ before: "x".repeat(1024 * 1024), text: "Two" })).status).toBe(413);
+  expect(onDisk()).toBe("One");
+  await edit({ before: "One", text: "" });
+});

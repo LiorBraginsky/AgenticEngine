@@ -412,3 +412,17 @@ test("a service that names no languages is offered for a kept one without a prom
   await p.click("menu cloud-speak uk");
   expect(p.pickRow("service").textContent).toContain("Northwind speaks it if this voice knows the language.");
 });
+
+test("the list of voice models names only the languages a model still speaks beside a service; Manual counts them all", async () => {
+  const cloud = { services: ["north"], speak: { service: "north", voice: "v1", name: "Ada" }, localLanguages: ["uk" as const] };
+  const tts = { default: "macos-say", languages: { en: "pokka", pl: "pokka", uk: "pokka" } };
+  const o: OpenOptions = { states: { pokka: { state: "installed", bytes: 1 } }, view: { inUse: ["pokka"] } };
+  const beside = await open({ ...o, voice: { tts, cloud } });
+  await beside.pick("voice-library", "tts");
+  expect(beside.library().textContent).toContain("In use: Ukrainian");
+  expect(beside.library().textContent).not.toContain("In use: English");
+  closePages();
+  const manual = await open({ ...o, voice: { mode: "manual", tts, cloud } });
+  await manual.pick("voice-library", "tts");
+  expect(manual.library().textContent).toContain("In use: English, Polish and Ukrainian");
+});

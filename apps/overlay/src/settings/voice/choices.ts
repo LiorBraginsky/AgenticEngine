@@ -45,11 +45,14 @@ export function neededModels(voice: VoiceChoices, mode: VoiceMode): Needed {
   return { hear, speak };
 }
 
+export const isSpokenByService = (voice: VoiceChoices, lang: VoiceLanguage): boolean =>
+  voiceMode(voice) === "cloud" && voice.cloud?.speak !== undefined && !isKeptLocal(voice, lang);
+
 export function languagesOf(voice: VoiceChoices, { id, stage }: Pick<VoiceModel, "id" | "stage">): VoiceLanguage[] {
   const easy = voiceMode(voice) === "easy";
   const uses = (l: VoiceLanguage): string =>
     stage === "stt" ? (easy ? DEFAULT_STT : hearsAtLast(voice, l)) : easy ? recommendedVoice(l) : speaksWith(voice, l);
-  return tableLanguages(voice).filter((l) => uses(l) === id);
+  return tableLanguages(voice).filter((l) => uses(l) === id && (stage === "stt" || !isSpokenByService(voice, l)));
 }
 
 export function keptModels(voice: VoiceChoices): string[] {

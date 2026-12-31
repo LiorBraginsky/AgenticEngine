@@ -1,7 +1,7 @@
 import { isKeptLocal } from "@agentic/contracts";
 import { rankFor } from "../../onboarding/model-rank.js";
 import type { PickRow } from "../../ui/index.js";
-import { field, setting } from "../dom.js";
+import { field, h, setting } from "../dom.js";
 import type { VoiceLanguage } from "../types.js";
 import { speakHere, speaksWith, tableLanguages } from "./choices.js";
 import { cloudOf, isUnlisted, ownRowLanguages, textGoesTo, unlistedNote } from "./cloud-choice.js";
@@ -33,7 +33,7 @@ export function cloudLanguages(s: Screen): HTMLElement[] {
     }));
     const box = tile(s, {
       key, label: `${languageName(lang)}, speaks with`, title: isLocal ? labelOf(s, model) : name, lead: "wave",
-      state: isLocal ? [loadControl(s, { key, look: "tile", what: labelOf(s, model), ids: [model] })] : [],
+      state: isLocal ? [loadControl(s, { key, look: "tile", what: labelOf(s, model), ids: [model] })] : [h("span", { className: "v-state", text: label })],
       content: () => ({
         groups: [
           { name: label, rows: [{ id: "service", label: name, note: goes, lead: "wave", ...inUse(!isLocal), pick: pick(null) }] },

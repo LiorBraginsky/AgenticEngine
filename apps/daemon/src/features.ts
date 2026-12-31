@@ -1,10 +1,10 @@
 import { type AnnounceResult, ApprovalHost, ClaudeCodeBridge, ClaudeCodeTool, type Decision, quietWhileAsking, VoiceApprovals, writeApproveMcpConfig } from "../domains/bridge/index.js";
-import type { EndConversationTool, VoiceHub } from "../domains/voice/index.js";
+import type { AddLanguageTool, EndConversationTool, VoiceHub } from "../domains/voice/index.js";
 import { createProjectWorkers, type ProjectsTool } from "../domains/projects/index.js";
 import type { SocketBinding } from "@agentic/kernel";
 import type { SocketData } from "./conversation-socket.js";
 
-export type EngineTools = { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; projects?: ProjectsTool };
+export type EngineTools = { claudeCode?: ClaudeCodeTool; endConversation?: EndConversationTool; addLanguage?: AddLanguageTool; projects?: ProjectsTool };
 
 export const NO_QUESTION_WAITING = { waiting: false } as const;
 

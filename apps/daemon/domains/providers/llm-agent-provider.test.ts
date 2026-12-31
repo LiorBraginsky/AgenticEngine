@@ -84,6 +84,22 @@ test("every turn gets its own session id, and its frames carry that id and the c
   expect(await turn("c-1")).not.toBe(await turn("c-2"));
 });
 
+test.each([
+  ["auth", false, "key"],
+  ["no_credit", false, "credit"],
+  ["rate_limit", false, "busy"],
+  ["unavailable", false, "unreachable"],
+  ["unavailable", true, "local_unreachable"],
+  ["bad_request", false, "refused"],
+  ["too_long", false, "too_long"],
+] as const)("a turn that failed with %s (local: %p) ends with the reason %s and none of the service's words", async (kind, local, reason) => {
+  const { client } = scriptedModel([[{ type: "error", kind, detail: "words of the service" }]], false);
+  const model: ModelClient = { ...client, ref: { ...client.ref, local } };
+  const r = await createLlmAgentProvider({ id: "llm", model }).advance(undefined, START);
+  expect(r.outbound.at(-1)).toMatchObject({ type: "session_end", reason });
+  expect(JSON.stringify(r.outbound)).not.toContain("words of the service");
+});
+
 test("a model error becomes provider_failure with [session_ack, session_end{error}]", async () => {
   const { client } = scriptedModel([[{ type: "error", kind: "rate_limit", detail: "rate limited" }]], true);
   const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START);

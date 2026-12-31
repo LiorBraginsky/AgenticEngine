@@ -7,19 +7,21 @@ export const TABS = [
   { id: "memory", label: "Memory", icon: "book" },
   { id: "tasks", label: "Tasks", icon: "checklist" },
   { id: "usage", label: "Usage", icon: "chart" },
+  { id: "limits", label: "Limits", icon: "gauge" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
 
 const INNER = [
   { id: "advanced", label: "Advanced", inside: "general" },
-  { id: "voice-models", label: "All voice models", inside: "voice" },
-] as const satisfies readonly { id: string; label: string; inside: TabId }[];
+  { id: "voice-models", label: "All voice models", inside: "voice", alsoFrom: "models" },
+] as const satisfies readonly { id: string; label: string; inside: TabId; alsoFrom?: TabId }[];
 export type PageId = TabId | (typeof INNER)[number]["id"];
 
 export interface PageInfo {
   id: PageId;
   label: string;
   inside?: TabId;
+  alsoFrom?: TabId;
 }
 
 const INFO = Object.fromEntries([...TABS.map(({ id, label }) => ({ id, label })), ...INNER].map((p) => [p.id, p])) as Readonly<Record<PageId, PageInfo>>;

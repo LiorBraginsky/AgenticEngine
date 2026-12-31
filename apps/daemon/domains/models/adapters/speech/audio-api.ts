@@ -15,11 +15,12 @@ function languageOf({ language, languages }: z.infer<typeof Transcript>): string
   return said?.toLowerCase().split(/[-_]/)[0] ?? "";
 }
 
-export async function transcribe(baseUrl: string, pcm: Int16Array, model: string, call: SpeechCall): Promise<HeardSpeech> {
+export async function transcribe(baseUrl: string, pcm: Int16Array, model: string, call: SpeechCall, languages: readonly string[] = []): Promise<HeardSpeech> {
   const form = new FormData();
   form.append("file", wavOf(pcm), "speech.wav");
   form.append("model", model);
   form.append("response_format", "json");
+  for (const lang of languages) form.append("languages[]", lang);
   const reply = await askJson(call, `${baseUrl}/audio/transcriptions`, { method: "POST", headers: auth(call), body: form }, Transcript, HEAR_TIMEOUT_MS);
   return { text: reply.text, lang: languageOf(reply) };
 }

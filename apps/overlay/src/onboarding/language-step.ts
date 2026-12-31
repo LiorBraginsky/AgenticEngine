@@ -149,7 +149,7 @@ export function createLanguageStep(deps: LanguageStepDeps): LanguageStep {
     render(body, orb) {
       const shown = tableLanguages(voice());
       const addable = VOICE_LANGUAGES.filter((l) => !shown.includes(l));
-      body.append(band(orb, "Which languages do we speak?", "Talk to me in any language. I answer aloud in these."), ...shown.map(languageRow));
+      body.append(band(orb, "Which languages do we speak?", "I listen for these and answer aloud in them."), ...shown.map(languageRow));
       note = undefined;
       if (adding) {
         body.append(finder(addable));

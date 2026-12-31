@@ -24,6 +24,8 @@ import { ritualMarkers } from "./rituals/feed-markers.js";
 import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
+import { turnVoiceOn } from "./voice/voice-off.js";
+import { downloadSize, downloadWords } from "./voice/voice-missing.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, isPassing, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
@@ -33,13 +35,12 @@ import { EV_PRESENCE, EV_PRESENCE_LEVEL, EV_PRESENCE_PREF, parsePresenceEvent, p
 import { createLevelDriver, createLevelRoute, rafClock } from "./presence/level.js";
 import { PresenceSync, readEnginePresence, writeEnginePresence } from "./presence/engine-sync.js";
 import { EV_CONVERSATION_RESET } from "./widgets/conversation.js";
-import { EV_CANCEL, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, WIDGET_LABEL } from "./widgets/events.js";
+import { EV_CANCEL, EV_OPEN_MODELS, EV_RESULT, EV_SHOW, EV_SHOW_APP, EV_SHOW_LOADER, EV_SHOW_STATUS, EV_SHOW_TEXT, EV_TEXT_DISMISS, modelsSection, type ModelsSection, WIDGET_LABEL } from "./widgets/events.js";
 import { createWidgetWindow } from "./widgets/window.js";
 import { EV_ONBOARDING_DONE } from "./onboarding/onboarding.js";
 import { watchOnboardingOpen } from "./onboarding/open-state.js";
-import { openMainWay, parseMainWay } from "./onboarding/usage.js";
 import { saveChosenUsage } from "./onboarding/usage-saver.js";
-import { createSerial } from "./settings/api.js";
+import { createSerial, goOnThisMonth } from "./settings/api.js";
 import { applyTheme, icon } from "./ui/ds.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { EV_APPEARANCE_PREF, getAppearance, parseAppearance, setAppearance, type AppearancePref } from "./appearance/prefs.js";
@@ -190,7 +191,7 @@ const presenceSync = new PresenceSync({
   },
 });
 
-const usageStored = saveChosenUsage(settingsApi, settingsWrite);
+saveChosenUsage(settingsApi, settingsWrite);
 background(listen<unknown>(EV_PRESENCE_PREF, (event) => {
   const p = parsePresencePref(event.payload);
   const fromEngine = (event.payload as { source?: unknown } | null)?.source === "engine";
@@ -214,7 +215,7 @@ async function leavePalette(): Promise<void> {
   if (voiceRef.current?.active === true) quick?.open();
   else await hidePanel().catch(() => {});
 }
-const openOutside = (label: "settings" | "memory"): void => background(leavePalette().then(() => invoke("open_window", { label })), "main");
+const openOutside = (label: "settings" | "memory", section?: ModelsSection): void => background(leavePalette().then(() => invoke("open_window", { label, ...(section !== undefined ? { section } : {}) })), "main");
 
 let activeCtx: ToolCallContext | undefined;
 let pickerSettled = false;
@@ -263,6 +264,7 @@ background(listen(EV_CANCEL, () => {
   hideScheduler.scheduleHide(1200, () => { widgetWindow.hide().catch(() => {}); });
 }), "main");
 
+background(listen<unknown>(EV_OPEN_MODELS, (e) => { hideScheduler.cancelPending(); widgetWindow.hide().catch(() => {}); openOutside("settings", modelsSection(e.payload)); }), "main");
 background(listen(EV_TEXT_DISMISS, () => {
   if (!isContent(lastRenderKind)) return;
   widgetWindow.hide().catch(() => {});
@@ -393,7 +395,8 @@ function submitText(
         closeAfterReply();
       }
       if (viaPalette && !answeredInline && lastRenderKind === undefined) {
-        palette.failed(endStatus?.message ?? "No answer this time. Try again.");
+        const fixIn = endStatus?.fixIn;
+        palette.failed(endStatus?.message ?? "No answer this time. Try again.", fixIn && (() => openOutside("settings", fixIn)));
       }
       if (outcomeInline(route())) {
         inFlight = false;
@@ -406,10 +409,7 @@ function submitText(
         (lastRenderKind === "loader" || lastRenderKind === undefined)
       ) {
         lastRenderKind = endStatus.variant;
-        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, {
-          variant: endStatus.variant satisfies StatusVariant,
-          message: endStatus.message,
-        }).catch(() => {});
+        emitTo(WIDGET_LABEL, EV_SHOW_STATUS, endStatus).catch(() => {});
         widgetWindow.show().catch(() => {});
         hideScheduler.scheduleHide(endStatus.ms, () => { widgetWindow.hide().catch(() => {}); });
         hidePanel().catch(() => {});
@@ -439,7 +439,7 @@ function submitText(
       } else {
         hidePanel().catch(() => {});
         if (lastRenderKind !== "cancelled") {
-          if (!onboardingOpen()) widgetWindow.hide().catch(() => {});
+          if (proactive?.showing !== true && !onboardingOpen()) widgetWindow.hide().catch(() => {});
           emitTo(WIDGET_LABEL, EV_PRESENCE, { type: "content-shown" }).catch(() => {});
           lastRenderKind = undefined;
         }
@@ -527,7 +527,7 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), downloadWords: () => downloadWords(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;
@@ -546,7 +546,7 @@ background(listen<unknown>(EV_APPEARANCE_PREF, (event) => {
 }), "main");
 const pillWrites = createSerial();
 quick = mountQuickVoice({
-  voice: () => voiceRef.current,
+  voice: () => voiceRef.current, turnVoiceOn: () => settingsWrite(() => turnVoiceOn(settingsApi)), downloadSize: () => downloadSize(settingsApi),
   pref: presencePref,
   orb: cornerOrb,
   onCollapsed: () => {
@@ -579,7 +579,7 @@ proactive = createProactiveHost({
   forgetContent: () => { lastRenderKind = undefined; },
   arrived: tasksSide.arrived,
   seen: tasksSide.seen,
-  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), openTask: tasksSide.open, startRitual, tell: createTell({ voiceOn: () => engineVoiceOn(settingsApi), voice: () => voiceRef.current, openVoice: () => quick?.open(), busy: () => inFlight, openPalette: openPaletteForCard, submit: (text) => background(submitText(text, undefined, false, "external"), "main") }) }),
+  run: cardAction({ busy: () => inFlight, openPalette: openPaletteForCard, openRituals: () => palette.openRituals(), goOn: (over) => settingsWrite(() => goOnThisMonth(settingsApi, over)), openLimits: () => invoke("open_window", { label: "settings", section: "limits" }).then(() => true, () => false), openTask: tasksSide.open, startRitual, tell: createTell({ voiceOn: () => engineVoiceOn(settingsApi), voice: () => voiceRef.current, openVoice: () => quick?.open(), busy: () => inFlight, openPalette: openPaletteForCard, submit: (text) => background(submitText(text, undefined, false, "external"), "main") }) }),
 });
 proactive.start();
 
@@ -592,9 +592,7 @@ async function openPaletteForCard(): Promise<boolean> {
   cornerOrb.show();
   return true;
 }
-background(listen<unknown>(EV_ONBOARDING_DONE, (event) => {
-  const way = parseMainWay((event.payload as { way?: unknown } | null)?.way);
-  if (way === undefined) return;
-  noteEvent(invoke, way === "voice" ? "onboarding-done-talk" : "onboarding-done-type");
-  openMainWay(way, usageStored(), { voice: () => quick?.open(), keyboard: () => background(openPaletteForCard(), "main") });
+background(listen(EV_ONBOARDING_DONE, () => {
+  noteEvent(invoke, "onboarding-done");
+  background(openPaletteForCard(), "main");
 }), "main");

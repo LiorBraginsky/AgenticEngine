@@ -12,7 +12,7 @@ afterEach(() => {
   }
 });
 
-const COLOR_STEP = 4;
+const COLOR_STEP = 3;
 const LAST_STEP = 6;
 const GRAPHITE = defaultColor().fills.windows;
 const filled = (name: string, rest: Partial<WindowFill> = {}): WindowFill => ({ ...GRAPHITE, dots: [...PRESETS.find((p) => p.name === name)!.dots], ...rest });
@@ -47,12 +47,12 @@ function open({ fill, presence = DEFAULT_PRESENCE }: { fill?: WindowFill; presen
   };
 }
 
-test("after the look comes the colour, with Graphite chosen; what follows it is memory", () => {
+test("after the look comes the colour, with Graphite chosen; what follows it are the shortcuts", () => {
   const o = open();
   expect([o.host.querySelector("h1")!.textContent, o.chosen()]).toEqual(["Pick your colour", ["Graphite"]]);
   expect(o.host.textContent).toContain("All my windows will wear it. Change it any time in Settings.");
   o.go(1);
-  expect(o.host.querySelector("h1")!.textContent).toBe("What should Engine remember?");
+  expect(o.host.querySelector("h1")!.textContent).toBe("Two ways to call me");
 });
 
 test("a pick is worn at once and handed over at the end, with the stored intensity and grain", () => {

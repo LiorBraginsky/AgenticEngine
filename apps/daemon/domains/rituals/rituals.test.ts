@@ -29,7 +29,7 @@ function recorder(): { port: ProactivityPort; offers: ProactiveOffer[] } {
 
 function turn(over: Partial<EngineToolTurn> = {}): EngineToolTurn {
   const model = {} as ModelClient;
-  return { model, untrustedSeen: false, used: new Set(), ...over };
+  return { model, untrustedSeen: false, outsideBefore: false, said: "please", used: new Set(), ...over };
 }
 
 function textModel(text: string | ((req: ModelRequest) => string)): { client: ModelClient; requests: ModelRequest[] } {
@@ -441,6 +441,21 @@ describe("tools", () => {
     const t = turn();
     expect(JSON.parse((await tools.call(COMMITMENTS_SAVE, { items: [{ text: "a" }] }, t)).content).ok).toBe(true);
     expect((await tools.call(COMMITMENTS_SAVE, { items: [{ text: "b" }] }, t)).content).toContain("already acted");
+  });
+
+  test("after outside text only the user's own words become a commitment, not what the model read", async () => {
+    const { s, tools, queued } = setup();
+    const save = async (items: unknown[], said: string | undefined, outsideBefore?: boolean) =>
+      JSON.parse((await tools.call(COMMITMENTS_SAVE, { items }, turn({ outsideBefore, said }))).content) as { ok: boolean; error?: string; errors?: string[] };
+    const fromMail = { text: "Send the contract to Dana", prepare: true };
+    expect(await save([fromMail], "what does the mail say?", true)).toMatchObject({ ok: false, error: expect.stringContaining("own words") });
+    expect((await save([{ ...fromMail, quote: "Send the contract to Dana" }], "what does the mail say?", true)).ok).toBe(false);
+    expect((await save([fromMail], "what does the mail say?", undefined)).ok).toBe(false);
+    expect((await save([fromMail], undefined, false)).ok).toBe(false);
+    expect([s.openCommitments(10), queued()]).toEqual([[], 0]);
+    const mixed = await save([{ text: "Reply to Dana and pay 500", quote: "I will reply to Dana tomorrow" }, fromMail], "Thanks. I will reply to Dana tomorrow.", true);
+    expect(mixed).toMatchObject({ ok: true, errors: [expect.stringContaining("own words")] });
+    expect(s.openCommitments(10).map((c) => c.text)).toEqual(["I will reply to Dana tomorrow."]);
   });
 
   test("rituals_set creates, then updates by name; commitments_update accepts the short id", async () => {

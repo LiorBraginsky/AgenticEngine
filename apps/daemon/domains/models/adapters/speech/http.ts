@@ -1,3 +1,4 @@
+import type { KeyProblem } from "@agentic/contracts";
 import { readCapped } from "@agentic/kernel";
 import type { z } from "zod";
 import { SpeechError, type OnPcm, type SpeechCall, type SpeechFault } from "../../speech.js";
@@ -6,6 +7,7 @@ export const HEAR_TIMEOUT_MS = 30_000;
 export const SILENCE_TIMEOUT_MS = 10_000;
 export const LIST_TIMEOUT_MS = 4_000;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_REFUSAL_BYTES = 64 * 1024;
 const MAX_SAMPLE_BYTES = 4 * 1024 * 1024;
 const MAX_SPEECH_BYTES = 24_000 * 2 * 300;
 
@@ -17,6 +19,15 @@ export function faultOfStatus(status: number): SpeechFault {
   return FAULTS[status] ?? "failed";
 }
 
+const PROBLEMS: Readonly<Record<KeyProblem, SpeechFault>> = { key_refused: "refused", no_credit: "limit" };
+
+async function faultOfReply({ refusal }: SpeechCall, res: Response): Promise<SpeechFault> {
+  const body = refusal && (await readCapped(res, MAX_REFUSAL_BYTES).catch(() => null));
+  if (!refusal) await res.body?.cancel().catch(() => undefined);
+  const problem = refusal?.(res.status, body ?? "");
+  return problem ? PROBLEMS[problem] : faultOfStatus(res.status);
+}
+
 async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: AbortSignal): Promise<Response> {
   let res: Response;
   try {
@@ -25,8 +36,7 @@ async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: 
     throw new SpeechError("offline");
   }
   if (res.ok) return res;
-  await res.body?.cancel().catch(() => undefined);
-  throw new SpeechError(faultOfStatus(res.status), res.status);
+  throw new SpeechError(await faultOfReply(call, res), res.status);
 }
 
 export function within(call: SpeechCall, ms: number): AbortSignal {

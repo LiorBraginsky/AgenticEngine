@@ -1,4 +1,4 @@
-import type { SpokenLang } from "@agentic/voice-wire";
+import type { SpokenLang, VoiceEndReason } from "@agentic/voice-wire";
 import type { KnownVoice } from "./known-voice.js";
 import type { PhraseVoice } from "./phrase-voice.js";
 import type { ShortWordsEvents } from "./short-words.js";
@@ -18,6 +18,7 @@ export interface TurnTakerEvents extends Partial<ShortWordsEvents> {
   onBargeIn(): void;
   onDuck?(on: boolean): void;
   onError(code: string, message: string): void;
+  onEnd?(reason: VoiceEndReason): void;
   onTurnError?(code: string, message: string): void;
   onPartial?(text: string, draft: number): void;
 }

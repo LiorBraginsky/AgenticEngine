@@ -5,6 +5,7 @@ import {
   parseClientMessage,
   type ReplyLang,
   SpokenLang,
+  type VoiceEndReason,
   type VoiceState,
 } from "@agentic/voice-wire";
 import type { ReplyTextEvent } from "./reply-tap.js";
@@ -159,7 +160,7 @@ export class VoiceSession {
     return true;
   }
 
-  private endNow(reason: "user_asked" | "silence"): void {
+  private endNow(reason: VoiceEndReason): void {
     this.endTurnId = undefined;
     if (this.closed || this.phase !== "active") return;
     this.deps.send({ type: "voice_end", reason });
@@ -338,6 +339,7 @@ export class VoiceSession {
         },
         onDuck: (on) => this.deps.send({ type: "duck", on }),
         onError: (code, message) => this.fail(new Error(message), code),
+        onEnd: (reason) => this.endNow(reason),
         onTurnError: (code, message) => {
           console.error("[voice] turn dropped:", code);
           this.deps.send({ type: "voice_error", code, message });

@@ -114,7 +114,8 @@ export const BridgeStatus = z.object({
 
 export const VoiceFallback = z.object({ type: z.literal("voice_fallback"), model: z.string().check(maxUnits(100)) });
 
-export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.enum(["user_asked", "silence"]) });
+export const VoiceEnd = z.object({ type: z.literal("voice_end"), reason: z.enum(["user_asked", "silence", "service", "limit", "slept"]) });
+export type VoiceEndReason = z.infer<typeof VoiceEnd>["reason"];
 
 export const ServerMessage = z.discriminatedUnion("type", [
   VoiceEnd,

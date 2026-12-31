@@ -1,4 +1,4 @@
-import type { TurnTaker } from "./turn-taker.js";
+import type { Turns } from "./turn-taker.js";
 
 export class PlaybackTick {
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -10,7 +10,7 @@ export class PlaybackTick {
     this.timer = undefined;
   }
 
-  schedule(taker: TurnTaker | undefined): void {
+  schedule(taker: Turns | undefined): void {
     this.stop();
     if (!taker) return;
     const wait = taker.playbackEndsAt - this.now();

@@ -4,6 +4,7 @@ import { VOICE_HELPERS, VOICE_MODELS, VOICE_PRINTS, type SpeechSpeed } from "@ag
 import { base64ToPcm, pcmToBase64, WorkerEventLine, WorkerReplyLine, type WorkerReply } from "./worker-protocol.js";
 import { foreignByText, hearAgain, type Heard, type ListenModels, type ListenOptions } from "./listening.js";
 import { spawnWorker } from "./worker-process.js";
+import type { Turns, TurnTakerOptions } from "./taker-options.js";
 import { background, hostEnv, which } from "@agentic/kernel";
 
 export { bytesToPcm } from "./worker-protocol.js";
@@ -70,6 +71,7 @@ export interface VoiceWorker {
   hearsWith?(): string | undefined;
   speaksWith?(lang?: SpokenLang): string | undefined;
   retryCloud?(): void;
+  turns?(opts: TurnTakerOptions): Turns;
   readonly exited: boolean;
   readonly pid: number | undefined;
   dispose(reason?: string): Promise<void>;

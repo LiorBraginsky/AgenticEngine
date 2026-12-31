@@ -2,6 +2,7 @@ import type { SpokenLang } from "@agentic/voice-wire";
 import type { KnownVoice } from "./known-voice.js";
 import type { PhraseVoice } from "./phrase-voice.js";
 import type { ShortWordsEvents } from "./short-words.js";
+import type { GateTaker } from "./continuation.js";
 import type { SpokenTurn } from "./spoken-turn.js";
 import type { VoiceWorker } from "./worker-host.js";
 
@@ -22,6 +23,26 @@ export interface TurnTakerEvents extends Partial<ShortWordsEvents> {
 }
 
 export type TurnWorker = Pick<VoiceWorker, "vad" | "vadReset" | "turn" | "stt" | "sendsAudioAway"> & Partial<Pick<VoiceWorker, "voices">>;
+
+export interface Turns extends GateTaker {
+  readonly state: TakerState;
+  readonly playbackEndsAt: number;
+  feed(pcm: Int16Array): void;
+  reset(): void;
+  dispose(): void;
+  openTurn(id: string, startedAt?: number, current?: boolean): void;
+  beginReply(turnId: string): boolean;
+  endReply(turnId: string): void;
+  addPlayback(samples: number): number;
+  stopPlayback(): void;
+  whenClearWhoSpeaks(): Promise<void> | undefined;
+  takeAside(turnId: string): boolean;
+  openAside(turnId: string, aheadOf?: number): boolean;
+  skip(turn: SpokenTurn): void;
+  whoSpeaks(): { startedAt: number; voice: PhraseVoice } | undefined;
+  settled(): Promise<void>;
+  vadSettled(): Promise<void>;
+}
 
 export interface TurnTakerOptions {
   worker: TurnWorker;

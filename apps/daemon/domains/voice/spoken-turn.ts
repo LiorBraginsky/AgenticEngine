@@ -5,7 +5,7 @@ import type { ConversationLanguage } from "./conversation-language.js";
 import type { Heard } from "./listening.js";
 import type { VoiceSessionDeps } from "./session-deps.js";
 import type { SilenceTimer } from "./silence.js";
-import type { TurnTaker } from "./turn-taker.js";
+import type { Turns } from "./turn-taker.js";
 
 export interface SpokenTurn {
   turnId: string;
@@ -13,6 +13,7 @@ export interface SpokenTurn {
   lang: SpokenLang;
   foreign?: SpokenLang;
   startedAt: number;
+  noConsent?: true;
 }
 
 export function spokenTurn({ id, startedAt }: { id: string; startedAt: number }, { text, lang, foreign }: Heard, langOf: (text: string) => SpokenLang): SpokenTurn {
@@ -26,7 +27,7 @@ export interface SpokenTurnPath {
   readonly gate: TurnGate;
   readonly language: ConversationLanguage;
   readonly silence: SilenceTimer;
-  taker(): TurnTaker | undefined;
+  taker(): Turns | undefined;
   spokenLang(heard: SpokenLang): SpokenLang;
   warm(lang: SpokenLang): void;
   hearsWith(lang: SpokenLang): string;
@@ -36,9 +37,10 @@ export interface SpokenTurnPath {
 
 export type Consent = "may-consent" | "no-consent";
 
-export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, consent: Consent): "answered-question" | "said" {
+export function answerTurn(turn: SpokenTurn, path: SpokenTurnPath, asked: Consent): "answered-question" | "said" {
   const { deps, bridge } = path;
   const { turnId, text, lang, startedAt } = turn;
+  const consent = turn.noConsent ? "no-consent" : asked;
   path.silence.talked();
   path.gate.spokenFrom(turnId, consent === "may-consent" ? startedAt : 0);
   path.language.heard(turn, bridge.target === "engine");

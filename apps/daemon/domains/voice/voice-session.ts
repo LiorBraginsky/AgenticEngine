@@ -10,7 +10,7 @@ import {
 import type { ReplyTextEvent } from "./reply-tap.js";
 import { activityLabel, awaitsLang, captionText, memoryWriteRound, identifyLang, loadLangStats, MAX_SPOKEN_SENTENCES, notYetSpoken, SentenceStream, speakableSentences } from "./text.js";
 import { addPieces, ANNOUNCE_BUSY, heard, newJob, sendInFrames, type AnnounceOptions, type AnnounceResult, type SpeechJob } from "./speech-job.js";
-import { TurnTaker, type TakerState } from "./turn-taker.js";
+import { TurnTaker, type TakerState, type Turns } from "./turn-taker.js";
 import { loadConfigOf, withSpeakersOf, type VoiceSessionDeps, type VoiceSettings } from "./session-deps.js";
 import { speakerFor, voiceOf, voicesAhead, type Talk } from "./leading-voice.js";
 import { Played, playedInWindow } from "./played.js";
@@ -52,7 +52,7 @@ export class VoiceSession {
   private readonly language = new ConversationLanguage();
   private worker: VoiceWorker | undefined;
   private offWorkerEvents: (() => void) | undefined;
-  private taker: TurnTaker | undefined;
+  private taker: Turns | undefined;
   private others: OtherVoices | undefined;
   private speech: SpeechJob | undefined;
   private link: ReplyLink | undefined;
@@ -218,7 +218,7 @@ export class VoiceSession {
     return { spoken: true };
   }
 
-  get turnTaker(): TurnTaker | undefined { return this.taker; }
+  get turnTaker(): Turns | undefined { return this.taker; }
   private get added(): readonly SpokenLang[] { return this.cfg.added ?? []; }
   keepingSpeakers(next: LoadConfig): LoadConfig { return this.phase === "active" || this.phase === "loading" ? withSpeakersOf(this.cfg, next) : next; }
   private get known(): readonly SpokenLang[] { return [...this.language.known, ...this.added]; }
@@ -292,7 +292,7 @@ export class VoiceSession {
         answerTurn(turn, path, "no-consent");
       },
     }));
-    this.taker = new TurnTaker({
+    this.taker = (worker.turns?.bind(worker) ?? ((opts) => new TurnTaker(opts)))({
       worker,
       known: others.known,
       now: this.now,
@@ -478,7 +478,7 @@ export class VoiceSession {
     job.wake?.();
   }
 
-  private async pump(job: SpeechJob, taker: TurnTaker, worker: VoiceWorker): Promise<void> {
+  private async pump(job: SpeechJob, taker: Turns, worker: VoiceWorker): Promise<void> {
     let lang: SpokenLang | undefined;
     let traced: SpokenLang | undefined;
     let ttsFailed = false;

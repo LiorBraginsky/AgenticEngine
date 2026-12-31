@@ -5,7 +5,7 @@ import { spokenTurn, type SpokenTurn } from "./spoken-turn.js";
 import { Aside } from "./aside.js";
 import type { Whose } from "./known-voice.js";
 import { SpeechPrints, voiceOfPhrase, WINDOW_SAMPLES, type PhraseVoice } from "./phrase-voice.js";
-import type { TakerState, TurnTakerEvents, TurnTakerOptions, TurnWorker } from "./taker-options.js";
+import type { TakerState, TurnTakerEvents, TurnTakerOptions, Turns, TurnWorker } from "./taker-options.js";
 import { whenItMayEnd } from "./phrase-end.js";
 import { WhoseTurn, type Before, type GoesOn } from "./whose-turn.js";
 import { background } from "@agentic/kernel";
@@ -22,14 +22,14 @@ import { isFatal } from "./worker-host.js";
 
 export const VAD_FRAME = 512;
 
-export type { TakerState, TurnWorker } from "./taker-options.js";
+export type { TakerState, Turns, TurnWorker } from "./taker-options.js";
 export { isMixedScript } from "./phrase-end.js";
 
 type Speculation = { audio: Int16Array; stt: ReturnType<TurnWorker["stt"]> | undefined; voice: PhraseVoice };
 
 const sec = (samples: number) => samples / MIC_SAMPLE_RATE;
 
-export class TurnTaker {
+export class TurnTaker implements Turns {
   private readonly worker: TurnWorker;
   private readonly events: TurnTakerEvents;
   private readonly now: () => number;

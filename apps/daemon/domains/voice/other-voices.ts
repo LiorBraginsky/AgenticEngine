@@ -4,14 +4,14 @@ import type { PhraseVoice } from "./phrase-voice.js";
 import { saidToEngine, type HeardPhrase, type Verdict } from "./said-to-engine.js";
 import type { SpokenTurn } from "./spoken-turn.js";
 import { judgeTurn } from "./turn-judge.js";
-import type { TurnTaker } from "./turn-taker.js";
+import type { Turns } from "./turn-taker.js";
 
 const MAX_LESSONS = 3;
 const PHRASES_FOR_A_SAMPLE = 2;
 const ENGINE_SAID_CHARS = 600;
 
 export interface OtherVoicesDeps {
-  taker(): Pick<TurnTaker, "takeAside" | "openAside" | "skip" | "state" | "whoSpeaks"> | undefined;
+  taker(): Pick<Turns, "takeAside" | "openAside" | "skip" | "state" | "whoSpeaks"> | undefined;
   now(): number;
   toEngine(): boolean;
   model(): ModelClient | undefined;

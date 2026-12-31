@@ -3,7 +3,7 @@ import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
 import type { SessionMessage } from "./provider.js";
-import { isWordless, stepsToAskAgain, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
+import { isWordless, stepsToAskAgain, stepsToAct, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
 
 interface TurnParts {
   systemText: string;
@@ -21,6 +21,7 @@ export class TurnRequest {
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
   askedAgain = false;
+  askedToAct = false;
   private firstReply: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
@@ -70,6 +71,11 @@ export class TurnRequest {
     this.firstReply = res;
     this.steps.push(...(unchecked && !isWordless(res) ? stepsToCheckAction(res, notDone) : stepsToAskAgain(res, approvedRan || this.steps.some((m) => m.role === "tool"))));
     return true;
+  }
+
+  askToAct(res: ModelAnswer): void {
+    this.askedToAct = true;
+    this.steps.push(...stepsToAct(res));
   }
 
   firstReplyInsteadOf(second: ModelResult, heardPart: boolean): ModelAnswer | undefined {

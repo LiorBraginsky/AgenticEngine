@@ -27,6 +27,14 @@ export const stepsToCheckAction = (res: ModelAnswer, notDone: string): ModelMess
   },
 ];
 
+export const stepsToAct = (res: ModelAnswer): ModelMessage[] => [
+  { role: "assistant", content: res.text },
+  {
+    role: "user",
+    content: `(A note from the app, not from the user. Your last reply says that you did or started something, but no call of a tool came with it, so nothing ran. Make the calls now, all that the user's latest message needs. If no tool can do it, say plainly that it is not done. ${LANGUAGE})`,
+  },
+];
+
 export class FromFirstWord {
   private held = "";
   private begun = false;

@@ -34,6 +34,10 @@ describe("request on the wire", () => {
     expect(listAsked()).toBe(0);
   });
 
+  test("is marked as one that says it acted when it did not, so its replies are checked", () => {
+    expect(client([]).c.capabilities.claimsWithoutCalls).toBe(true);
+  });
+
   test("the cache key is one random string for the whole process, so requests reach the same server", async () => {
     const one = client([{ text: "a" }, { text: "b" }]);
     const two = client([{ text: "c" }], { model: "grok-4.3" });

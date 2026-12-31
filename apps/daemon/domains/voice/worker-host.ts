@@ -211,7 +211,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     const absent = this.absent?.([...HELPER_IDS, VOICE_PRINTS.id, ...listener, ...Object.values(wanted.listen ?? {}), ...Object.values(wanted.tts)]) ?? [];
     const needed = [...HELPER_IDS, ...listener].find((id) => absent.includes(id));
     if (needed !== undefined) {
-      return Promise.reject(new VoiceWorkerError("model_missing", `${needed} is not downloaded: download it in Settings → Voice`));
+      return Promise.reject(new VoiceWorkerError("model_missing", `${needed} is not downloaded: download it in Settings → Voice and language`));
     }
     const silent = Object.entries(wanted.tts).filter(([, model]) => absent.includes(model));
     const cfg = { ...wanted, tts: { ...wanted.tts, ...Object.fromEntries(silent.map(([lang]) => [lang, SYSTEM_VOICE])) } };

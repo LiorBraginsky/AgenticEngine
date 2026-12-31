@@ -413,7 +413,7 @@ sys.exit(vw.main())
     const settings = await e.open("settings", "settings.html");
     const slot = settings.locator('[data-fallback="en"]');
     await slot.getByText("The macOS system voice speaks instead").waitFor({ state: "attached" });
-    await settings.getByRole("button", { name: "Voice", exact: true }).click();
+    await settings.getByRole("button", { name: "Voice and language", exact: true }).click();
     await slot.scrollIntoViewIfNeeded();
     await e.shot(settings, "voice-fallback-settings");
     await slot.getByRole("button", { name: "Try again" }).click();

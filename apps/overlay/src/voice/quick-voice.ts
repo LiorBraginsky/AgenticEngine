@@ -83,7 +83,7 @@ const LABELS: Record<Exclude<VoiceIndicatorState, "error" | "loading">, string> 
 
 export function pillLabel(state: VoiceIndicatorState, detail?: string): string {
   if (state === "error") {
-    if (detail === "model_missing") return "Voice models are not on this Mac yet: see Settings → Voice";
+    if (detail === "model_missing") return "Voice models are not on this Mac yet: see Settings → Voice and language";
     if (detail === "voice_disabled") return "Voice is off.";
     return detail !== undefined && detail !== "" ? detail : "Voice error";
   }

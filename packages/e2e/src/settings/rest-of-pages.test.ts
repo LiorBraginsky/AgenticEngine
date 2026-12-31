@@ -1,7 +1,8 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
-import { defaultColor } from "@agentic/contracts";
+import { defaultColor, type SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
+import { engineApi } from "../verify/instances.js";
 import { startFull } from "./full-settings.js";
 
 const T = 60_000;
@@ -41,7 +42,7 @@ test("the keyboard stays on a connector's switch after Space turns it off", asyn
 
 test("See why shows the checks and stays open, with the keyboard on it, when another setting changes", async () => {
   const e = (engine = await startFull());
-  const s = await openPage(e, "Tasks");
+  const s = await openPage(e, "Voice and language");
   await s.getByText("Right now Engine stays quiet").waitFor();
   await s.getByText("You muted it for today.").waitFor();
   const check = s.getByText("Not muted for today");
@@ -52,6 +53,32 @@ test("See why shows the checks and stays open, with the keyboard on it, when ano
   await s.getByText("Saved", { exact: true }).waitFor();
   expect(await check.isVisible()).toBe(true);
   expect(await s.evaluate("document.activeElement.textContent")).toBe("See why");
+}, T);
+
+test("the microphone's silence is chosen on Voice and language and the model for memory on Memory; both are saved and can be undone", async () => {
+  const e = (engine = await startFull());
+  const saved = async (): Promise<SettingsView["settings"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+  const s = await openPage(e, "Voice and language");
+  const choose = async (list: string, option: string): Promise<void> => {
+    await s.getByRole("combobox", { name: list }).click();
+    await s.getByRole("option", { name: option }).click();
+  };
+  await choose("Turn the microphone off after silence", "5 minutes");
+  await waitFor("the minutes saved", async () => (await saved()).voice.silenceMinutes === 5 || undefined);
+  const model = (await saved()).myModels![1]!;
+  await s.locator("#settings-sidebar").getByRole("button", { name: "Memory", exact: true }).click();
+  await choose("Model for memory", model.name);
+  await waitFor("the model saved", async () => (await saved()).models.memory === model.ref || undefined);
+  await s.locator('[data-action="undo"]').click();
+  await waitFor("the old choice back", async () => (await saved()).models.memory === null || undefined);
+  expect((await saved()).voice.silenceMinutes).toBe(5);
+}, T);
+
+test("What connected apps may do on Permissions opens Connectors", async () => {
+  const e = (engine = await startFull());
+  const s = await openPage(e, "Permissions");
+  await s.locator('[data-setting="connected-apps"]').getByRole("button").click();
+  await s.getByRole("heading", { level: 1, name: "Connectors" }).waitFor();
 }, T);
 
 test("both shortcuts are recorded from the big keys, and a taken one is said under them", async () => {
@@ -98,11 +125,11 @@ test("the pages fit a small window: nothing is wider than the page", async () =>
   const s = await openPage(e, "General");
   for (const [width, height] of [[720, 520], [640, 480]] as const) {
     await s.setViewportSize({ width, height });
-    for (const page of ["Connectors", "Memory", "Tasks", "Usage", "General"]) {
+    for (const page of ["Connectors", "Memory", "Permissions", "Voice and language", "Spending", "General"]) {
       await s.locator("#settings-sidebar").getByRole("button", { name: page, exact: true }).click();
       if (page === "Connectors" && width === 720) await s.getByRole("button", { name: "Open Notes" }).click();
       expect({ page, width, over: await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth) }).toEqual({ page, width, over: 0 });
-      if (page !== "Usage") continue;
+      if (page !== "Spending") continue;
       const [periods, total] = [await s.locator("#usage-period").boundingBox(), await s.locator(".us-total").boundingBox()];
       expect(total!.y).toBeGreaterThanOrEqual(periods!.y + periods!.height);
     }

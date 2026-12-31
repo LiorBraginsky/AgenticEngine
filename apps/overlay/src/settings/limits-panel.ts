@@ -1,4 +1,4 @@
-import { DEFAULT_LIMIT_ACTION, DEFAULT_SILENCE_MINUTES, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, withMark } from "@agentic/contracts";
+import { DEFAULT_LIMIT_ACTION, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, withMark } from "@agentic/contracts";
 import { button, dropdown, el, segments, type Dropdown, type DropdownOption, type Segment } from "../ui/index.js";
 import { loadUsage, type SettingsApiDeps } from "./api.js";
 import { block, row, setting } from "./dom.js";
@@ -17,8 +17,6 @@ const ACTIONS: readonly Segment<LimitAction>[] = [
   { value: "ask", label: "Ask me" },
   { value: "pause", label: "Pause it" },
 ];
-
-const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
 
 export function monthText(now: Date): string {
   const left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
@@ -105,19 +103,10 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
     el("div", "lm-pick", [parts[g].pick.el]),
   ])));
   const actions = segments<LimitAction>(nameOf("limit-reached"), ACTIONS, (reached) => edit((d) => { d.limits = { ...d.limits, usd: d.limits?.usd ?? {}, reached }; }), "limit-reached");
-  const silences = [{ options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })) }];
-  const silence = dropdown({
-    label: nameOf("microphone-silence"),
-    name: "microphone-silence",
-    value: String(DEFAULT_SILENCE_MINUTES),
-    groups: silences,
-    onChange: (value) => edit((d) => { d.voice.silenceMinutes = SILENCE_MINUTES.find((m) => String(m) === value); }),
-  });
   const unknown = el("span");
   host.replaceChildren(
     band,
     block("Of that", [...rows, row("limit-reached", actions.el, "Talking to you never stops by itself.")]),
-    block("Voice", [row("microphone-silence", silence.el, "Not while Engine works or speaks.")]),
     el("p", "lm-foot", ["Only models you pay for by key are counted. Models on this Mac and subscriptions are not. Amounts are estimates from public prices.", unknown]),
   );
 
@@ -133,7 +122,6 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
 
   return {
     show(draft) {
-      silence.update(silences, String(draft.voice.silenceMinutes ?? DEFAULT_SILENCE_MINUTES));
       limits = draft.limits ?? { usd: {} };
       actions.show(limits.reached ?? DEFAULT_LIMIT_ACTION);
       paint();

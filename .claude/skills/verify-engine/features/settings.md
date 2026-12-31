@@ -16,7 +16,7 @@ answers the next turn without a restart. Reset asks before it erases anything.
 
 ## How to get to it (user POV)
 
-- Tray → Settings…, or ⌘, while the palette is open. The pages are General, Look, Voice, Models, Connectors, Memory, Tasks, Usage; Advanced opens from a row on General. ⌘F finds any setting by name.
+- Tray → Settings…, or ⌘, while the palette is open. The pages are General, Look, Voice and language, Memory, Permissions, Connectors, Models, Spending; Advanced opens from a row on General, Limits from a row on Spending. ⌘F finds any setting by name.
 - General → Advanced → the Conversation row → the model field. Type a name, then leave the field: it saves.
 - General → `Reset Engine…` → `Erase and restart`.
 

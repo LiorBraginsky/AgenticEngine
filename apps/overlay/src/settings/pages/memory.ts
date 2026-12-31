@@ -5,7 +5,7 @@ import { memorySection } from "../sections-memory.js";
 import { panelRoot, type SettingsPage } from "./page.js";
 
 export const memory: SettingsPage = {
-  cards: (_view, draft, _ui, cb) => [memorySection(draft, cb)],
+  cards: (view, draft, _ui, cb) => [memorySection(view, draft, cb)],
   mount(host, { api }) {
     const root = setting("rules", panelRoot("rules-root", "Rules"));
     root.hidden = true;

@@ -8,7 +8,7 @@ import { liveVoiceHubs, type VoiceHub } from "./hub.js";
 
 const ORIGIN = "tauri://localhost";
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
-const HEAR_REQUESTS = 'tee "$0" | python3 "$1" --fake';
+const HEAR_REQUESTS = 'while IFS= read -r line; do printf "%s\\n" "$line" >> "$0"; printf "%s\\n" "$line"; done | python3 "$1" --fake';
 
 let dataDir: string;
 let prevDataDir: string | undefined;

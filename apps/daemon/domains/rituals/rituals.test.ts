@@ -545,15 +545,51 @@ describe("prep recovery and edge cases", () => {
 
 describe("prep", () => {
   const setup = (permission: PrepPermission = "armed") => {
+    let now = permission;
+    const allow = (): void => { now = "armed"; };
     const s = memStore();
     const rec = recorder();
     const model = textModel("Hi Dana, about Friday: [time] works for me.");
-    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => permission, proactivity: () => rec.port, now: () => 50 });
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => now, proactivity: () => rec.port, now: () => 50 });
     const r = s.createRitual({ name: "Close", purpose: "close the day", times: ["21:00"] }, 1);
     if (!r.ok) throw new Error("setup");
     const run = s.insertRun(r.value.id, 10, "due")!;
-    return { s, rec, model, worker, run, ritualId: r.value.id };
+    return { s, rec, model, worker, run, allow, ritualId: r.value.id };
   };
+
+  test.each(["once", "never"] as const)("with '%s' nothing goes to the model, nothing stays waiting for a draft, and allowing it later sends no old promise", async (permission) => {
+    const { s, model, worker, run, allow } = setup(permission);
+    s.addCommitment({ text: "write to Dana about Friday", dueAt: null, runId: run.id, prepare: true }, 1);
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+    expect(s.openCommitments(10)[0]!.prepStatus).toBe("none");
+    allow();
+    await worker.kick();
+    expect(model.requests).toHaveLength(0);
+  });
+
+  test("while a spending limit holds the work, drafts wait and are written afterwards", async () => {
+    const { s, rec, model, run } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    let held = true;
+    const worker = new PrepWorker({ store: s, model: () => model.client, permission: () => "armed", waits: () => held && model.requests.length > 0, proactivity: () => rec.port });
+    await worker.kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["queued", "ready"]);
+    held = false;
+    await worker.kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus)).toEqual(["ready", "ready"]);
+    expect(rec.offers).toHaveLength(1);
+  });
+
+  test("when preparing is turned off half way, the drafts that are ready are still announced", async () => {
+    const { s, rec, model, run, ritualId } = setup();
+    for (const text of ["write to Dana", "plan the trip"]) s.addCommitment({ text, dueAt: null, runId: run.id, prepare: true }, 1);
+    await new PrepWorker({ store: s, model: () => model.client, permission: () => (model.requests.length === 0 ? "armed" : "never"), proactivity: () => rec.port }).kick();
+    expect(s.openCommitments(10).map((c) => c.prepStatus).toSorted()).toEqual(["none", "ready"]);
+    expect(rec.offers).toEqual([
+      { trigger: { kind: "handoff", id: run.id, label: "Close", muteKey: ritualId }, text: "1 draft is ready.", action: { kind: "open_commitments" } },
+    ]);
+  });
 
   test("queued commitments get a draft with no tools; one handoff per run when all are ready", async () => {
     const { s, rec, model, worker, run, ritualId } = setup();
@@ -583,6 +619,27 @@ describe("prep", () => {
       messages: [{ role: "user", content: `The promise:\n"""\nwrite to Dana about Friday\n"""\nContext (the user's ritual "Close"): close the day` }],
       maxTokens: 1200,
     }]);
+  });
+
+  test("a draft the model did not finish is never offered as ready", async () => {
+    const s = memStore();
+    const cut: ModelClient = {
+      ref: { provider: "fake", model: "m" },
+      capabilities: { tools: false, streaming: true, promptCaching: false },
+      async *stream(): AsyncIterable<ModelEvent> {
+        yield { type: "text", delta: "Hi Dana, about Friday, I wanted to" };
+        yield { type: "done", stopReason: "max_tokens", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+      },
+    };
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const w = new PrepWorker({ store: s, model: () => cut, permission: () => "armed", proactivity: () => recorder().port });
+      s.addCommitment({ text: "write to Dana", dueAt: null, runId: null, prepare: true }, 1);
+      await w.kick();
+      expect(s.openCommitments(10)[0]).toMatchObject({ prepStatus: "failed", prepResult: null });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test("permission never: nothing runs; a model error marks the job failed, not retried", async () => {

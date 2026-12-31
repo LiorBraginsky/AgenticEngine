@@ -38,7 +38,7 @@ const BARS = 24;
 const speechLevel = (sec: number): number =>
   Math.max(0, 0.42 + 0.3 * Math.sin(sec * 7.1) * Math.sin(sec * 2.3) + 0.18 * Math.sin(sec * 13));
 
-function voicePanel(): { node: HTMLElement; words: HTMLElement } {
+export function voicePanel(): { node: HTMLElement; words: HTMLElement } {
   const node = el("div", "ob-look-panel");
   const top = el("div", "ob-look-top");
   const wave = el("span", "ob-look-wave");

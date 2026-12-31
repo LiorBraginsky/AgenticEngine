@@ -11,8 +11,7 @@ export interface VoiceStatusDeps {
   load: VoiceLoad | undefined;
   voice(): VoiceChoices;
   models(): string[];
-  shortcut(): string;
-  startOpens(): string;
+  shortcut(): string | undefined;
 }
 
 export function voiceReady({ load, models }: Pick<VoiceStatusDeps, "load" | "models">): boolean {
@@ -42,19 +41,21 @@ function linesOf(deps: VoiceStatusDeps, load: VoiceLoad, view: VoiceModelsView):
 }
 
 function headline(deps: VoiceStatusDeps, view: VoiceModelsView | null, lines: readonly Line[]): { title: string; sub: string } {
-  const press = `Press ${deps.shortcut()} and speak`;
+  const start = "You can start now";
+  const shortcut = deps.shortcut();
+  const press = shortcut === undefined ? start : `Press ${shortcut} and speak`;
   if (view === null && deps.load !== undefined) return { title: "Almost ready to talk", sub: "Waiting for Engine…" };
   if (view?.canDownload === false) return { title: press, sub: "Voice models download on macOS only." };
-  if (voiceReady(deps)) return { title: press, sub: `My voice is on this Mac. ${deps.startOpens()}` };
+  if (voiceReady(deps)) return { title: press, sub: "My voice is on this Mac." };
   const failed = lines.find((l) => l.part.at === "failed")?.part.failed;
   if (failed !== undefined) {
     const label = [...(view?.models ?? []), ...(view?.helpers ?? [])].find((m) => m.id === failed.id)?.label ?? failed.id;
     return { title: "One part did not download", sub: `${label} stopped. Check the internet and free space, then try again.` };
   }
   if (lines.every((l) => ["missing", "here", "builtin"].includes(l.part.at))) {
-    return { title: "My voice is not here yet", sub: "Download it to talk, or type for now." };
+    return { title: "My voice is not here yet", sub: "Download it to talk." };
   }
-  return { title: "Almost ready to talk", sub: "My voice is on its way." };
+  return { title: start, sub: "Typing works already. My voice is on its way." };
 }
 
 function progress({ name, part }: Line, still: boolean): HTMLElement {

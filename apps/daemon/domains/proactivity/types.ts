@@ -1,7 +1,7 @@
 import { ProactiveAction } from "@agentic/contracts";
 import { z } from "zod";
 
-export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task"] as const;
+export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task", "limit"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 const Action = z.custom<ProactiveAction>((v) => ProactiveAction.safeParse(v).success);

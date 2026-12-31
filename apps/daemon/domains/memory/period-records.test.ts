@@ -98,7 +98,7 @@ test("a file of an older build gets the tables and format 1, keeps its rows, and
   const after = store.rawDb().query("SELECT name, sql FROM sqlite_master ORDER BY name").all() as { name: string }[];
   const added = after.filter((o) => !before.some((b) => b.name === o.name)).map((o) => o.name);
   expect(after.filter((o) => !added.includes(o.name))).toEqual(before);
-  expect(added.filter((n) => !n.startsWith("sqlite_autoindex"))).toEqual(["idx_period_lines_day", "idx_period_records_kind", "period_lines", "period_records"]);
+  expect(added.filter((n) => !n.startsWith("sqlite_autoindex"))).toEqual(["idx_period_lines_day", "idx_period_records_kind", "period_line_embeddings", "period_line_embeddings_gone", "period_lines", "period_records"]);
   stores.pop();
   store.close();
   expect(formatOf(dir)).toBe(1);
@@ -144,4 +144,16 @@ test("when the one-time cleaning fails the tables still open and the format stay
   older.close();
   expect(openStore(dir).periodRecords).not.toBeNull();
   expect(formatOf(dir)).toBe(0);
+});
+
+test("records made before Engine kept outside text out of them stay, and are not taken for clean ones", () => {
+  const dir = newDir();
+  const first = openStore(dir);
+  recordsOf(first).save(day("2026-12-23", 0, ["kept"]), 1);
+  first.rawDb().exec("ALTER TABLE period_records DROP COLUMN own_words");
+  stores.pop();
+  first.close();
+  const store = openStore(dir);
+  expect(recordsOf(store).linesOfDay("2026-12-23").map((l) => l.text)).toEqual(["kept"]);
+  expect(store.rawDb().query("SELECT own_words FROM period_records").all()).toEqual([{ own_words: 0 }]);
 });

@@ -136,6 +136,10 @@ test("the card paints its own text colour for both themes on a transparent page"
   expect(css).toContain(':root[data-theme="dark"]');
 });
 
+test("the card says that Always allow counts for tasks too", () => {
+  expect(loadCard().win.document.querySelector(".note")?.textContent).toBe("“Always allow” lets Engine use this tool without asking, here and in tasks.");
+});
+
 test("Always allow → one tools/call approve_always with the approval id; every button locks", async () => {
   const c = loadCard();
   await initialized(c);
@@ -164,4 +168,15 @@ test("the card takes only the colours it knows, follows a change, and drops them
   expect([own("--sys-accent"), c.win.document.documentElement.getAttribute("data-theme")]).toEqual(["oklch(0.46 0.1 35)", "dark"]);
   changed({ styles: { variables: {} } });
   expect(own("--sys-accent")).toBe("");
+});
+
+test("the card takes the app's fonts, sizes and corner, and tells its new height when they change", async () => {
+  const c = loadCard();
+  const own = (name: string): string => c.win.document.documentElement.style.getPropertyValue(name);
+  await initialized(c, { theme: "light", styles: { variables: { "--font-text-md-size": "15px", "--border-radius-sm": "9px", "--font-weight-bold": "900" } } });
+  expect([own("--size"), own("--radius"), own("--size-small"), own("--font-weight-bold")]).toEqual(["15px", "9px", "", ""]);
+  const told = (): number => c.posted.filter((m) => m.method === "ui/notifications/size-changed").length;
+  const before = told();
+  c.fromHost({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { styles: { variables: { "--font-text-md-size": "18px", "--font-sans": `${"A, ".repeat(100)}serif` } } } });
+  expect([own("--size"), own("--radius"), own("--font"), told()]).toEqual(["18px", "", "", before + 1]);
 });

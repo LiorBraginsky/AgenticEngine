@@ -1,0 +1,8 @@
+.ds-palpic {
+  width: 132px; padding: 9px 10px 10px; box-sizing: border-box; text-align: left;
+  border-radius: var(--ds-radius-item); background: var(--ds-group); box-shadow: 0 0 0 0.5px var(--ds-line), var(--ds-shadow-picture);
+}
+.ds-palpic-ask { padding-bottom: 9px; border-bottom: 0.5px solid var(--ds-line); color: var(--ds-text-2); font: 400 var(--ds-text-caption)/1 var(--ds-font); }
+.ds-palpic-picked { height: 15px; margin-top: 7px; border-radius: var(--ds-radius-mark); background: var(--ds-sel); }
+.ds-palpic-line { width: 62%; height: 5px; margin: 8px 0 0 6px; border-radius: var(--ds-radius-pill); background: var(--ds-line); }
+.ds-palpic-line:last-child { width: 44%; }

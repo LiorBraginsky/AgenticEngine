@@ -3,7 +3,7 @@ import { parseReply } from "@agentic/daemon-client";
 import { background } from "../lifecycle/background.js";
 import { createTasksApi, jsonOf } from "../tasks/api.js";
 import { clientOf, reached, timeoutOf, type SettingsApiDeps } from "./api.js";
-import { button } from "../ui/ds.js";
+import { button, radio } from "../ui/index.js";
 import { h, heading, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 
@@ -41,11 +41,8 @@ export function mountTasksMode(root: HTMLElement, api: SettingsApiDeps): TasksMo
 
   const said = h("p", { className: "hint tasks-said", attrs: { role: "status" } });
   const warning = h("div", { className: "tasks-warning", attrs: { role: "group", "aria-label": "Turn on Bypass?" } });
-  const inputs = CHOICES.map(({ mode }) => {
-    const input = h("input", { attrs: { type: "radio", name: "tasks-mode", value: mode, "aria-labelledby": `tasks-${mode}`, "aria-describedby": `tasks-${mode}-help` } });
-    input.addEventListener("change", () => picked(mode));
-    return input;
-  });
+  const inputs = CHOICES.map(({ mode }) =>
+    radio({ name: "tasks-mode", value: mode, onPick: () => picked(mode), attrs: { "aria-labelledby": `tasks-${mode}`, "aria-describedby": `tasks-${mode}-help` } }));
   const head = heading(nameOf("task-mode"));
   const choices = h("div", { attrs: { role: "radiogroup", "aria-labelledby": head.querySelector("h2")?.id ?? "" } },
     CHOICES.map(({ mode, label, about }, i) => h("label", { className: "tasks-choice" }, [

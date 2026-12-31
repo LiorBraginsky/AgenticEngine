@@ -1,8 +1,9 @@
 import { background } from "../../lifecycle/background.js";
-import { loadVoiceModels } from "../api.js";
+import { loadSettings, loadVoiceModels } from "../api.js";
 import { setting } from "../dom.js";
 import { envSection } from "../sections-env.js";
 import { assistantSection, endpointsSection, modelsSection } from "../sections-models.js";
+import type { ProviderEntry } from "../types.js";
 import { mountWhoPanel } from "../who-panel.js";
 import { lead, panelRoot, type SettingsPage } from "./page.js";
 
@@ -15,12 +16,18 @@ export const advanced: SettingsPage = {
     host.prepend(lead("Most people never need this page."));
     host.append(root);
     const labels = new Map<string, string>();
-    const who = mountWhoPanel(root, { api, labelFor: (id) => labels.get(id) });
+    let providers: readonly ProviderEntry[] = [];
+    const who = mountWhoPanel(root, { api, labelFor: (id) => labels.get(id), providers: () => providers });
     const refresh = (): void => background(who.refresh(), "settings");
     refresh();
     background(loadVoiceModels(api).then((r) => {
       if (r.kind !== "ok") return;
       for (const m of r.view.models) labels.set(m.id, m.label);
+      refresh();
+    }), "settings");
+    background(loadSettings(api).then((r) => {
+      if (r.kind !== "ok") return;
+      providers = r.view.catalog.providers;
       refresh();
     }), "settings");
     return { onFocus: refresh };

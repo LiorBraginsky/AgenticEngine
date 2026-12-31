@@ -1,13 +1,14 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
-import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
-import { fetchRemoteModels, remoteModelPicker, type RemoteModel } from "./remote-models.js";
+import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import { fetchServiceModels, remoteModelPicker, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { modelUnchosen, setServer, useModels } from "./my-models.js";
-import { failure, modelInUse, nameInUse, suggestedModels } from "./setup-models.js";
+import { failure, modelInUse, nameInUse, notStored, suggestedModels } from "./setup-models.js";
 import { loadSettings, storeKey, updateSettings, type SettingsApiDeps } from "./api.js";
+import { accountOf, refusedText, savedNotice, typedNotice } from "./data-notice.js";
 import { h, heading } from "./dom.js";
-import { setupFields } from "./setup-fields.js";
-import { icon } from "../ui/ds.js";
+import { setupFields, type SetupButton } from "./setup-fields.js";
+import { icon } from "../ui/index.js";
 import { CUSTOM_ENDPOINT, customServerForm, isLoopbackUrl, type CustomForm } from "./custom-server.js";
 import type { EngineSettings, LocalServerEntry, ProviderEntry, SettingsView } from "./types.js";
 import { background } from "../lifecycle/background.js";
@@ -28,6 +29,7 @@ export interface ProviderSetupDeps {
   embedded?: boolean;
   onScreen?: () => void;
   onView?: (view: SettingsView) => void;
+  onKeyChanged?: (provider: string) => void;
 }
 
 export interface SetupOption {
@@ -137,7 +139,7 @@ type Screen =
   | { kind: "custom"; form?: CustomForm; error?: string }
   | { kind: "working"; text: string }
   | { kind: "done"; result: SetupResult }
-  | { kind: "remote"; vendor: string; models: RemoteModel[]; whole: boolean; error?: string; selected?: string; tools?: boolean }
+  | ServiceModels & { kind: "remote"; vendor: string; whole: boolean; error?: string; selected?: string; tools?: boolean }
   | { kind: "error"; text: string; retry?: () => void };
 export type ScreenKind = Screen["kind"];
 
@@ -184,15 +186,11 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     draw();
   };
 
-  function button(text: string, onClick: () => void, cls = "", attrs: Record<string, string> = {}): HTMLButtonElement {
-    const b = h("button", { className: cls, text, attrs: { type: "button", ...attrs } });
-    b.addEventListener("click", onClick);
-    return b;
-  }
+  const button = (text: string, onClick: () => void, kind: SetupButton["kind"] = "primary", attrs: Record<string, string> = {}): HTMLButtonElement => fields.button(text, { kind, onClick, attrs });
 
   function mainButton(text: string, onClick: () => void, action: string): HTMLButtonElement | null {
     main = onClick;
-    return deps.embedded === true ? null : button(text, onClick, "", { "data-action": action });
+    return deps.embedded === true ? null : button(text, onClick, "primary", { "data-action": action });
   }
   const row = (nodes: readonly (Node | null)[]): HTMLElement | null => (nodes.some((n) => n !== null) ? h("div", { className: "row" }, [...nodes]) : null);
   const idle = (mine: number): void => {
@@ -200,7 +198,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     busy = false;
     deps.onScreen?.();
   };
-  const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go(inside !== null && screen.kind !== "ways" ? { kind: "ways", choice: inside } : { kind: "choose" }), "secondary"));
+  const backButton = (): HTMLButtonElement | null => (deps.embedded === true ? null : button("Back", () => go(inside !== null && screen.kind !== "ways" ? { kind: "ways", choice: inside } : { kind: "choose" }), "normal"));
   const present = (nodes: readonly (Node | null)[]): Node[] => nodes.filter((n): n is Node => n !== null);
 
   async function apply(choice: SetupChoice, localModel?: string, localServer?: string, tools?: boolean): Promise<void> {
@@ -253,7 +251,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   async function checkLocal(): Promise<void> {
     const mine = ++run;
     go({ kind: "local-checking" });
-    engineModels ??= mountEngineModelsPanel({ api: deps.api, onInstalled: () => { if (!busy && screen.kind.startsWith("local")) background(checkLocal(), "settings/provider-setup"); }, ...(deps.onRender ? { onResize: deps.onRender } : {}) });
+    engineModels ??= mountEngineModelsPanel({ api: deps.api, fields, onInstalled: () => { if (!busy && screen.kind.startsWith("local")) background(checkLocal(), "settings/provider-setup"); }, ...(deps.onRender ? { onResize: deps.onRender } : {}) });
     engineModels.refresh();
     const found = await findLocalModels(deps.api, localServersOf(view));
     if (mine === run) go({ kind: "local", found });
@@ -281,30 +279,31 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
         else if (added.kind !== "unchanged") return go({ kind: "key", vendor, error: "Engine unreachable — is it running?", replace: true });
       }
       r = await storeKey(deps.api, vendor, value);
+      if (r.kind !== "not-stored") deps.onKeyChanged?.(vendor);
     } finally {
       idle(mine);
     }
     if (mine !== run) return;
-    if (r.kind === "not-stored") return go({ kind: "key", vendor, error: r.detail, replace: true });
-    if (r.kind !== "ok") return go({ kind: "key", vendor, error: r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?", replace: true });
+    if (r.kind !== "ok") return go({ kind: "key", vendor, error: notStored(r), replace: true });
     setView(r.view);
     await useVendor(vendor);
   }
 
   async function useVendor(vendor: string): Promise<void> {
-    const server = view !== null ? serverOf(vendor, view) : undefined;
-    if (server === undefined && deps.embedded !== true) return apply(vendor);
+    const list = view !== null ? listOf(vendor, view) : undefined;
+    const check = view !== null ? checkOf(vendor, view) : undefined;
     const mine = ++run;
-    let models: RemoteModel[] | null = null;
-    if (server !== undefined) {
-      go({ kind: "working", text: "Getting the list of models…" });
-      models = await fetchRemoteModels(deps.api, { endpoint: server.name });
+    let listed: ServiceModels | null = null;
+    if (check !== undefined) {
+      go({ kind: "working", text: list === undefined ? "Checking the key…" : "Getting the list of models…" });
+      listed = await fetchServiceModels(deps.api, check);
       if (mine !== run) return;
     }
-    if (models !== null && models.length > 0) return go({ kind: "remote", vendor, models, whole: true });
+    if (listed?.trouble?.kind === "key_refused") return go({ kind: "key", vendor, error: refusedText(accountOf(view, vendor)?.company ?? labelOf(vendor), listed.trouble, "here"), replace: true });
+    if (list !== undefined && listed !== null && listed.models.length > 0) return go({ kind: "remote", vendor, ...listed, whole: true });
     const short = suggestedModels(view, vendor);
     if (deps.embedded !== true || short.length === 0) return apply(vendor);
-    go({ kind: "remote", vendor, models: short, whole: server === undefined });
+    go({ kind: "remote", vendor, models: short, retention: listed?.retention, trouble: listed?.trouble, whole: list === undefined });
   }
 
   const modelOf = (vendor: string): string | undefined => (usedChoice(view) === vendor ? modelInUse(view, vendor) : undefined);
@@ -314,7 +313,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     for (const m of s.models) names.set(m.id, m.name);
     const server = view !== null ? serverOf(vendor, view) : undefined;
     const now = modelOf(vendor);
-    const tools = s.tools ?? (server !== undefined && s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true);
+    const tools = server === undefined ? undefined : (s.tools ?? (s.models.some((m) => m.id === now) && view?.settings.endpoints[server.name]?.tools === true));
     const picker = remoteModelPicker({
       fields,
       models: s.models,
@@ -322,7 +321,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       selected: s.selected ?? now,
       inUse: now,
       tools,
-      hint: !s.whole ? "The full list of models didn't load, so here are the suggested ones." : server !== undefined ? `Prices are per 1M tokens, as ${labelOf(vendor)} lists them.` : "You can change it any time in Settings.",
+      hint: !s.whole ? "The full list of models didn't load, so here are the suggested ones." : view !== null && listOf(vendor, view) !== undefined ? `Prices are per 1M tokens, as ${labelOf(vendor)} lists them.` : "You can change it any time in Settings.",
       ...(deps.onRender ? { onResize: deps.onRender } : {}),
     });
     const use = (): void => {
@@ -331,6 +330,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     };
     return present([
       ...picker.nodes,
+      deps.embedded === true ? savedNotice(view, vendor, s, deps.api) : null,
       failure(s.error),
       row([mainButton("Use this model", use, "use-remote"), backButton()]),
       deps.embedded === true ? button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "link", { "data-action": "replace-key" }) : null,
@@ -405,7 +405,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
 
   function localScreen(all: LocalFound[], error?: string, selected?: string): Node[] {
     const back = backButton();
-    const again = button("Check again", () => background(checkLocal(), "settings/provider-setup"), "secondary", { "data-action": "recheck" });
+    const again = button("Check again", () => background(checkLocal(), "settings/provider-setup"), "normal", { "data-action": "recheck" });
     const panel = engineModels?.el ?? null;
     const retry = (text: string, extra: Node | null = null): Node[] =>
       present([h("p", { className: "warn", attrs: { "data-note": "local" }, text }), extra, h("div", { className: "row" }, present([again, back])), panel]);
@@ -425,7 +425,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     const pull = found.some((f) => f.server.name === LOCAL_ENDPOINT && f.result.reachable && f.result.models.length === 0 && f.result.skipped === 0);
     if (problem !== null) return retry(pull ? `${problem.replace(/\.$/, "")}. In Terminal, run:` : problem, pull ? h("code", { text: LOCAL_SUGGESTED_PULL }) : null);
     const brain = usedChoice(view) === "local" ? (view?.settings.models.brain ?? null) : null;
-    const { nodes, picked } = localModelPicker(found, selected ?? brain?.replace(/^openai-compat:/, "") ?? null, deps.onRender);
+    const { nodes, picked } = localModelPicker(found, selected ?? brain?.replace(/^openai-compat:/, "") ?? null, fields, deps.onRender);
     const running = found.filter((f) => f.result.reachable && f.result.models.length > 0).map((f) => f.server.label);
     const use = (): void => {
       const p = picked();
@@ -446,13 +446,13 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       return [
         h("p", { className: "vm-ok", attrs: { "data-note": "key-saved" }, text: `✓ Your ${labelOf(vendor)} key is in the Keychain.` }),
         h("div", { className: "row" }, present([
-          button(`Use ${labelOf(vendor)}`, () => background(useVendor(vendor), "settings/provider-setup"), "", { "data-action": "use-saved-key" }),
-          button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "secondary", { "data-action": "replace-key" }),
+          button(`Use ${labelOf(vendor)}`, () => background(useVendor(vendor), "settings/provider-setup"), "primary", { "data-action": "use-saved-key" }),
+          button("Use a different key", () => go({ kind: "key", vendor, replace: true }), "normal", { "data-action": "replace-key" }),
           back,
         ])),
       ];
     }
-    const input = h("input", { attrs: { type: "password", name: "setup-key", autocomplete: "off", placeholder: "Paste your API key" } });
+    const input = fields.input({ value: "", type: "password", name: "setup-key", placeholder: "Paste your API key", attrs: { autocomplete: "off" } });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") background(saveKey(vendor, input), "settings/provider-setup");
     });
@@ -460,6 +460,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       h("p", { className: "hint", text: keyHint(vendor) }),
       fields.key(input),
       error ? h("p", { className: "error", attrs: { "data-note": "key" }, text: error }) : null,
+      typedNotice(view, vendor, deps.api),
       row([mainButton(`Save and use ${labelOf(vendor)}`, () => background(saveKey(vendor, input), "settings/provider-setup"), "save-key"), back]),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
@@ -495,7 +496,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       r.restartRequired
         ? h("p", { className: "warn", text: "Engine could not switch yet: quit it from the menu bar icon and open it again." })
         : h("p", { className: "hint", attrs: { "data-note": "live" }, text: "In use now, no restart needed." }),
-      deps.embedded === true ? null : button("Change", () => go({ kind: "choose" }), "secondary"),
+      deps.embedded === true ? null : button("Change", () => go({ kind: "choose" }), "normal"),
     ].filter((n): n is NonNullable<typeof n> => n !== null);
   }
 

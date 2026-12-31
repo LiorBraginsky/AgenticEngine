@@ -7,6 +7,7 @@ import { cardOf, visibleName, visibleText } from "./card.js";
 import { didRun } from "./command-tool.js";
 import type { ModelClient } from "../models/index.js";
 import { didWrite } from "./file-tools.js";
+import type { MoveConsent } from "./move-consent.js";
 import { planCard } from "./plan-consent.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
 import { readStepText } from "./texts.js";
@@ -25,7 +26,8 @@ export interface ViewRoutesDeps {
   pausedBy: (taskId: string) => TaskPause | null;
   awayFrom?: (taskId: string) => string | undefined;
   cost: (taskId: string) => TaskRow["cost"];
-  model?: (task: Task) => Pick<ModelClient, "taskPlan"> | undefined;
+  model?: (task: Task) => Pick<ModelClient, "taskPlan" | "ref"> | undefined;
+  move?: Pick<MoveConsent, "card">;
 }
 
 export const Targets = z.object({
@@ -60,6 +62,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
   const away = deps.awayFrom?.(id);
   const open = status === "working" || status === "waiting" ? deps.store.openSteps(id) : [];
+  const client = status === "waiting" ? deps.model?.(task) : undefined;
   return {
     id,
     title: visibleText(task.title),
@@ -71,7 +74,7 @@ export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
     doing: doingOf(task, open),
     resultLine: lineOf(task.result),
     cost: deps.cost(id),
-    card: status === "waiting" ? cardOf(open) ?? planCard(deps.store, task, deps.model?.(task)) : null,
+    card: status === "waiting" ? cardOf(open) ?? deps.move?.card(task, client) ?? planCard(deps.store, task, client) : null,
     createdAt,
     updatedAt,
     endedAt,

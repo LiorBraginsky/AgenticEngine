@@ -11,8 +11,8 @@ export interface Setting {
 const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
 
 export const SETTINGS = [
-  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
-  { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
+  { id: "open-engine", name: "Open the palette", page: "general", words: "type to engine open keyboard shortcut hotkey keys palette command window" },
+  { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },
@@ -41,8 +41,7 @@ export const SETTINGS = [
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
   { id: "memory-model", name: "Model for memory", page: "models", words: "uses background remember" },
   { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
-  { id: "mac-models", name: "Models on this Mac", page: "models", words: "local offline private free download remove delete" },
-  { id: "models-disk", name: "Disk space models take", page: "models", words: "storage size gb used on this mac" },
+  { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
 
   { id: "connectors", name: "Your connectors", page: "connectors", words: "connected mcp integrations apps enable disable sign in check delete" },
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permission allow ask first auto off approve tools" },
@@ -53,6 +52,7 @@ export const SETTINGS = [
   { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
 
   { id: "task-mode", name: "How much Engine does alone", page: "tasks", words: "how tasks work mode manual auto bypass ask approve permission alone sandbox" },
+  { id: "task-folders", name: "Folders tasks may use", page: "tasks", words: "always allow permission grant files remove revoke internet commands" },
   { id: "prepare", name: "Prepare things in the background", page: "tasks", words: "proactive triggers ahead" },
   { id: "speak-first", name: "Speak first", page: "tasks", words: "proactive reminders rituals notifications interrupt" },
   { id: "quiet-hours", name: "Quiet hours", page: "tasks", words: "do not disturb night silence mute sleep time" },
@@ -62,6 +62,13 @@ export const SETTINGS = [
   { id: "usage-period", name: "Period", page: "usage", words: "today week month all time days" },
   { id: "usage-activity", name: "What it went on", page: "usage", words: "cost price money spend spent bill tokens calls conversation tasks memory" },
   { id: "usage-models", name: "Cost by model", page: "usage", words: "price money spend spent bill tokens calls cache" },
+
+  { id: "limit-total", name: "Limit for the month", page: "limits", words: "money budget cost spend everything together" },
+  { id: "limit-task", name: "Limit for tasks", page: "limits", words: "money budget cost spend background month" },
+  { id: "limit-conversation", name: "Limit for conversation", page: "limits", words: "money budget cost spend talk month" },
+  { id: "limit-memory", name: "Limit for memory", page: "limits", words: "money budget cost spend facts summaries month" },
+  { id: "limit-reached", name: "When a limit is reached", page: "limits", words: "stop pause ask tell money budget over" },
+  { id: "microphone-silence", name: "Turn the microphone off after silence", page: "limits", words: "mic mute quiet minutes never stop listening automatically" },
 
   { id: "role-models", name: "A model for each job", page: "advanced", words: "model per role brain memory fast provider endpoint" },
   { id: "servers", name: "Custom model servers", page: "advanced", words: "add your own endpoint name base url address type tools local" },

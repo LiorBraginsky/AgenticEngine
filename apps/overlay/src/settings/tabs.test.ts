@@ -36,13 +36,13 @@ function key(target: EventTarget, init: Record<string, unknown>): void {
 
 const item = (side: HTMLElement, id: string) => side.querySelector<HTMLButtonElement>(`.ds-side-item[data-id="${id}"]`)!;
 
-test("the sidebar lists the eight pages in order as a vertical nav", () => {
+test("the sidebar lists the nine pages in order as a vertical nav", () => {
   const { main, side, keys } = page();
   mountTabs(side, main, { keyTarget: keys as unknown as Window });
   const nav = side.querySelector("nav.ds-sidebar");
   expect(nav).not.toBeNull();
   expect([...side.querySelectorAll(".ds-side-item")].map((b) => b.textContent)).toEqual([
-    "General", "Look", "Voice", "Models", "Connectors", "Memory", "Tasks", "Usage",
+    "General", "Look", "Voice", "Models", "Connectors", "Memory", "Tasks", "Usage", "Limits",
   ]);
   expect(side.querySelector(".st-side-status")).not.toBeNull();
 });
@@ -82,8 +82,8 @@ test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is
   expect(tabs.current()).toBe("models");
   expect(main.dataset["tab"]).toBe("models");
   key(item(side, "models"), { key: "End" });
-  expect(tabs.current()).toBe("usage");
-  key(item(side, "usage"), { key: "Home" });
+  expect(tabs.current()).toBe("limits");
+  key(item(side, "limits"), { key: "Home" });
   expect(tabs.current()).toBe("general");
 
   key(keys, { key: "2", metaKey: true });
@@ -93,8 +93,8 @@ test("clicking selects; ↑/↓ and Home/End move; ⌘digits jump; the choice is
   expect(tabs.current()).toBe("usage");
   key(keys, { key: "9", metaKey: true });
   key(keys, { key: "3" });
-  expect(tabs.current()).toBe("usage");
-  expect(changes[changes.length - 1]).toBe("usage");
+  expect(tabs.current()).toBe("limits");
+  expect(changes[changes.length - 1]).toBe("limits");
 });
 
 test("select() from code (e.g. onboarding opens Models) moves the sidebar too", () => {
@@ -122,6 +122,22 @@ test("Advanced opens inside General: the sidebar stays, General is what is remem
   tabs.select("advanced");
   item(side, "general").click();
   expect(tabs.current()).toBe("general");
+});
+
+test("All voice models opened from Models goes back to Models, and from anywhere else to Voice", () => {
+  const { main, side, keys } = page();
+  const back = document.createElement("button");
+  const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
+  const wayBack = (from: PageId): string => {
+    tabs.select(from);
+    tabs.select("voice-models");
+    tabs.select("voice-models");
+    const said = back.textContent ?? "";
+    back.click();
+    return `${said} ${tabs.current()}`;
+  };
+  expect([wayBack("models"), wayBack("voice"), wayBack("general")]).toEqual(["Models models", "Voice voice", "Voice voice"]);
 });
 
 test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {

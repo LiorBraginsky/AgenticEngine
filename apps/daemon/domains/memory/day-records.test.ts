@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelClient, ModelEvent, ModelRequest } from "../models/index.js";
 import { UNKNOWN_USAGE } from "../models/index.js";
+import { FROM_OUTSIDE, writeTurnRecords } from "./action-records.js";
 import { DAY_LINES_MAX, DayRecords, REFUSALS_MAX, type DayRecordsOptions, QUIET_MS, renderDay, type SummariesSetting } from "./day-records.js";
 import { RuleBasedScanner } from "./scanner/memory-scanner.js";
 import { MemoryStore } from "./store.js";
@@ -25,7 +26,7 @@ function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortS
   const store = new MemoryStore({ dataDir });
   cleanups.push(() => { store.close(); rmSync(dataDir, { recursive: true, force: true }); });
   const thread = store.createThread();
-  const world = { now: SINCE, zone: "UTC", setting: { on: true, since: over.since ?? SINCE } as SummariesSetting };
+  const world = { waits: false, now: SINCE, zone: "UTC", setting: { on: true, since: over.since ?? SINCE } as SummariesSetting };
   const asked: string[] = [];
   const model: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -47,6 +48,7 @@ function setup(over: { reply?: (req: ModelRequest, call: number, signal?: AbortS
   const worker = new DayRecords({
     records: store.periodRecords!, scanner: new RuleBasedScanner(), model: () => model,
     setting: () => world.setting, now: () => world.now, timeZone: () => world.zone,
+    waits: () => world.waits,
     ...(over.endedTasks ? { endedTasks: over.endedTasks } : {}),
   });
   cleanups.push(() => worker.stop());
@@ -74,6 +76,19 @@ describe("which days are built", () => {
     expect([w.asked.length, most]).toEqual([3, 1]);
     await w.worker.kick();
     expect(w.asked).toHaveLength(3);
+  });
+
+  test("over the month's limit nothing is built and no day is lost: they come once it may go on", async () => {
+    const w = setup();
+    w.say("2026-12-02T09:00:00Z", "first");
+    w.say("2026-12-03T09:00:00Z", "second");
+    w.world.now = at("2026-12-05T08:00:00Z");
+    w.world.waits = true;
+    await w.worker.kick();
+    expect([w.asked, w.labels()]).toStrictEqual([[], []]);
+    w.world.waits = false;
+    await w.worker.kick();
+    expect(w.labels()).toStrictEqual(["2026-12-02", "2026-12-03"]);
   });
 
   test("today waits for its end, and a day waits for three quiet minutes", async () => {
@@ -360,5 +375,39 @@ describe("what the model answers", () => {
     await reached.promise;
     await Promise.all([run, w.worker.stop()]);
     expect(w.saved()).toEqual([]);
+  });
+});
+
+describe("outside text", () => {
+  test("a reply that used a tool gives its place but not its text; new days and their weeks may be recalled, unsure older ones not", async () => {
+    const w = setup({ reply: () => "1| Asked about trains" });
+    const records = w.store.periodRecords!;
+    const usedTool = (id: string, iso: string): void => writeTurnRecords(w.store.rawDb(), { replyId: id, records: [{ kind: "tool", place: "Web", summary: "Searched", outcome: "done", count: 1 }], userIds: [], replaced: [], now: at(iso) });
+    const older = (day: string): string => records.save({ kind: "day", label: day, fromMs: at(`${day}T00:00:00Z`), toMs: at(`${day}T00:00:00Z`) + 86_400_000, tz: "UTC", model: "m", lines: [{ day, text: "older" }] }, 1);
+    const clean = older("2026-12-01");
+    const unsure = older("2026-12-02");
+    usedTool(w.say("2026-12-02T09:00:00Z", "OLD PAGE TEXT", "assistant"), "2026-12-02T09:00:01Z");
+    w.say("2026-12-09T09:00:00Z", "When is the train?");
+    usedTool(w.say("2026-12-09T09:01:00Z", "PAGE TEXT", "assistant"), "2026-12-09T09:01:01Z");
+    w.say("2026-12-09T09:02:00Z", "SAME PAGE TEXT, shorter", "assistant");
+    w.say("2026-12-09T09:03:00Z", "Glad to help", "assistant");
+    usedTool(w.say("2026-12-09T23:59:00Z", "LATE PAGE TEXT", "assistant"), "2026-12-09T23:59:01Z");
+    w.say("2026-12-10T00:01:00Z", "LATE PAGE TEXT, shorter", "assistant");
+    w.say("2026-12-10T09:00:00Z", "Good morning", "assistant");
+    expect([clean, unsure].map((id) => records.vectors.inOwnWords(id))).toStrictEqual([true, false]);
+    w.world.now = at("2026-12-10T08:00:00Z");
+    await w.worker.kick();
+    expect(w.asked[0]).toContain(FROM_OUTSIDE);
+    expect(w.asked[0]).toContain("Glad to help");
+    expect(w.asked.join()).not.toContain("PAGE TEXT");
+    expect(records.messagesBetween(at("2026-12-09T00:00:00Z"), w.world.now).map((m) => m.text)).toContain("PAGE TEXT");
+    const mayBeRecalled = (kind: "day" | "week"): [string, boolean][] => records.allOf(kind).map((r) => [r.label, records.vectors.inOwnWords(r.id)]);
+    expect(mayBeRecalled("day")).toStrictEqual([["2026-12-09", true]]);
+    expect(mayBeRecalled("week")).toStrictEqual([["2026-W49", false]]);
+    w.world.now = at("2026-12-16T08:00:00Z");
+    await w.worker.kick();
+    expect(w.asked.join()).toContain("Good morning");
+    expect(w.asked.join()).not.toContain("PAGE TEXT");
+    expect(mayBeRecalled("week")).toStrictEqual([["2026-W49", false], ["2026-W50", true]]);
   });
 });

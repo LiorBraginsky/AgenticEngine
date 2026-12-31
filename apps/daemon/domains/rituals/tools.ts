@@ -112,11 +112,14 @@ const TAINTED =
 
 const NOT_THEIR_WORDS =
   "NOT saved. Outside text was read before, so only the user's own words can be saved now. " +
-  "If they said it in their latest message, call again with `quote` as an exact copy of those words. If not, ask them to say it themselves.";
+  "If they said it in their latest message, send all items again, each with `quote` as an exact copy of those words, and leave out the rest. If not, ask them to say it themselves.";
+
+const bare = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().toLowerCase();
 
 function inTheirWords(text: string, quote: string | undefined, { outsideBefore, said }: EngineToolTurn): string | undefined {
   if (outsideBefore === false && said) return text;
-  return quote === undefined ? undefined : personWords(said ?? "", quote);
+  if (quote === undefined || !said) return undefined;
+  return personWords(said, quote) ?? (bare(said) !== "" && bare(quote) === bare(said) ? said.trim() : undefined);
 }
 
 function shortId(c: Commitment): string {
@@ -174,23 +177,21 @@ export class RitualTools implements EngineToolPort {
   private save(input: unknown, turn: EngineToolTurn): EngineToolResult {
     const p = SaveInput.safeParse(input);
     if (!p.success) return fail(`Give 1 to ${SAVE_ITEMS_MAX} items, each with a text of at most ${LIMITS.textMax} characters.`);
+    const items = p.data.items.map((item) => ({ ...item, text: inTheirWords(item.text, item.quote, turn) }));
+    const theirs = items.filter((item): item is typeof item & { text: string } => item.text !== undefined);
+    if (theirs.length < items.length) return fail(NOT_THEIR_WORDS);
     const now = this.now();
     const run = turn.threadId ? this.opts.store.activeRunForThread(turn.threadId, now) : undefined;
     const saved: Array<{ id: string; text: string; due?: string; prepare: boolean }> = [];
     const errors: string[] = [];
     let queued = false;
-    for (const item of p.data.items) {
-      const text = inTheirWords(item.text, item.quote, turn);
-      if (text === undefined) {
-        if (!errors.includes(NOT_THEIR_WORDS)) errors.push(NOT_THEIR_WORDS);
-        continue;
-      }
+    for (const item of theirs) {
       const due = item.due ? parseDue(item.due) : undefined;
       if (item.due && due === undefined) {
         errors.push(`"${item.text.slice(0, 40)}": due is not a date-time`);
         continue;
       }
-      const r = this.opts.store.addCommitment({ text, dueAt: due ?? null, runId: run?.id ?? null, prepare: item.prepare === true }, now);
+      const r = this.opts.store.addCommitment({ text: item.text, dueAt: due ?? null, runId: run?.id ?? null, prepare: item.prepare === true }, now);
       if (!r.ok) {
         errors.push(r.error);
         continue;

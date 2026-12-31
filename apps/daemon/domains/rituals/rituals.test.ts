@@ -453,9 +453,15 @@ describe("tools", () => {
     expect((await save([fromMail], "what does the mail say?", undefined)).ok).toBe(false);
     expect((await save([fromMail], undefined, false)).ok).toBe(false);
     expect([s.openCommitments(10), queued()]).toEqual([[], 0]);
-    const mixed = await save([{ text: "Reply to Dana and pay 500", quote: "I will reply to Dana tomorrow" }, fromMail], "Thanks. I will reply to Dana tomorrow.", true);
-    expect(mixed).toMatchObject({ ok: true, errors: [expect.stringContaining("own words")] });
+    const theirs = { text: "Reply to Dana and pay 500", quote: "I will reply to Dana tomorrow" };
+    const t = turn({ outsideBefore: true, said: "Thanks. I will reply to Dana tomorrow." });
+    expect((await tools.call(COMMITMENTS_SAVE, { items: [theirs, fromMail] }, t)).content).toContain("own words");
+    expect(s.openCommitments(10)).toEqual([]);
+    expect(JSON.parse((await tools.call(COMMITMENTS_SAVE, { items: [theirs] }, t)).content).ok).toBe(true);
     expect(s.openCommitments(10).map((c) => c.text)).toEqual(["I will reply to Dana tomorrow."]);
+    expect((await save([{ text: "go to the gym and pay 500", quote: "gym" }], "Gym.", true)).ok).toBe(true);
+    expect((await save([{ text: "pay 500", quote: "gym" }], "what about the gym?", true)).ok).toBe(false);
+    expect(s.openCommitments(10).map((c) => c.text).sort()).toEqual(["Gym.", "I will reply to Dana tomorrow."]);
   });
 
   test("rituals_set creates, then updates by name; commitments_update accepts the short id", async () => {

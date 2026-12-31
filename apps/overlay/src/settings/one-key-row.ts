@@ -176,7 +176,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     ]));
     const rows = h("div", { attrs: { role: "group", "aria-label": `Use ${label} for more` } }, partRows(k, offer, choice).map((row) => rowOf(provider, row, choice)));
     return { above: [rows], sent, below: [
-      ...(details.length + links.length === 0 ? [] : [disclosure({ label: "What else is sent, and data terms", name: "one-key-details", isOpen: isTold, onToggle: (on) => { isTold = on; } }, [...details.map((text) => h("p", { text })), ...links])]),
+      ...(details.length + links.length === 0 ? [] : [h("div", { className: "ok-more" }, [disclosure({ label: "What else is sent, and data terms", name: "one-key-details", isOpen: isTold, onToggle: (on) => { isTold = on; } }, [...details.map((text) => h("p", { text })), ...links])])]),
       h("div", { className: "ok-actions" }, [
         button(count === 0 ? `Use ${label}` : count === 1 ? `Use ${label} for this` : `Use ${label} for these ${count}`, { kind: "primary", disabled: busy || count === 0, onClick: () => apply(provider, k.view, choice), attrs: { name: "one-key-apply" } }),
         button("Not now", { disabled: busy, onClick: () => { open = undefined; failed = undefined; redraw(); focusOn(provider, "one-key-open"); }, attrs: { name: "one-key-close" } }),

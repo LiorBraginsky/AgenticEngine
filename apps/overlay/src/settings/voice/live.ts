@@ -9,6 +9,7 @@ import { createVoiceModels, type VoiceModelsStore } from "./models-store.js";
 import { createPlayer, type Player } from "./player.js";
 import { createServices, type ServicesStore } from "./services-store.js";
 import type { StageOrb } from "./stage-orb.js";
+import { whatStops } from "./what-stops.js";
 
 export interface ConnectForm {
   service: string;
@@ -22,7 +23,6 @@ export interface ConnectForm {
 }
 
 export interface VoiceUi {
-  asking: string | null;
   connecting: ConnectForm | null;
   library: "stt" | "tts";
 }
@@ -45,6 +45,7 @@ export interface Screen {
   fetch(ids: readonly string[]): void;
   flush(): Promise<boolean>;
   openLibrary(): void;
+  stops(ids: readonly string[]): string;
 }
 
 export type VoicePart = "main" | "library";
@@ -103,7 +104,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
   const islands: Record<VoicePart, Island[]> = { main: [], library: [] };
   const lists: Record<VoicePart, Map<string, PickList>> = { main: new Map(), library: new Map() };
   let last: { view: SettingsView; draft: EngineSettings; cb: Callbacks } | null = null;
-  let ui: VoiceUi = { asking: null, connecting: null, library: "stt" };
+  let ui: VoiceUi = { connecting: null, library: "stt" };
 
   const timers = { ...(deps.setTimer ? { setTimer: deps.setTimer } : {}), ...(deps.clearTimer ? { clearTimer: deps.clearTimer } : {}) };
   const models = createVoiceModels({ api: deps.api, onChange: () => { onModels(); }, ...timers });
@@ -164,6 +165,7 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       list: (options) => list(part, before, options),
       fallbacks: (lang) => deps.fallbacks.slot(lang),
       openLibrary: deps.openLibrary,
+      stops: (ids) => whatStops(now.draft.voice, now.view.catalog.voiceModels, ids),
       flush: deps.flush,
       fetch(ids) {
         const view = models.view();
@@ -172,7 +174,6 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
         if (missing.length > 0) background(models.download(missing), "settings/voice");
       },
       edit(change, focus) {
-        ui = { ...ui, asking: null };
         now.cb.edit((d) => change(d.voice));
         focusOn(focus);
       },

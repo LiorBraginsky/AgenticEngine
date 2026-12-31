@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answer, asked } from "../../ui/ask/ask.test-util.js";
 import { listOn } from "../../ui/dropdown/dropdown.test-util.js";
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS } from "@agentic/contracts";
 import type { ModelState } from "../types.js";
@@ -74,16 +75,18 @@ test("Easy waits for the small helper files too, and one press asks for all that
   expect(p.posts.map((x) => x.body)).toEqual([{ model: DEFAULT_STT }, { model: HELPER.id }]);
 });
 
-test("Delete asks first with the size, Keep leaves the model, and the second Delete removes it", async () => {
+test("Delete asks first, says what stops and how much it frees; Cancel leaves the model and the keyboard where it was", async () => {
   const p = await openVoice({ states: ready });
+  const press = p.named("load easy-hear");
+  press.focus();
   await p.click("load easy-hear");
-  expect(p.load("easy-hear")?.textContent).toBe("Free up 1.6 GB?DeleteKeep");
-  expect(document.activeElement?.textContent).toBe("Keep");
+  expect(asked()).toBe("Engine will not hear you until you download it again. This frees 1.6 GB.");
+  answer("Cancel");
+  await settle();
+  expect([p.load("easy-hear")?.textContent, p.posts, document.activeElement === press]).toEqual(["DownloadedDelete", [], true]);
   await p.click("load easy-hear");
-  expect(p.load("easy-hear")?.textContent).toBe("DownloadedDelete");
-  expect(p.posts).toEqual([]);
-  await p.click("load easy-hear");
-  await p.click("ask easy-hear");
+  answer("Delete");
+  await settle();
   expect(p.posts).toEqual([{ path: "/settings/voice-models/remove", body: { model: DEFAULT_STT } }]);
 });
 
@@ -193,8 +196,9 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
   expect(unused(p).textContent).toContain("Nothing you chose uses them.");
   expect(unused(p).textContent).not.toContain("Pokka");
   await p.click("load unused");
-  expect(p.posts).toEqual([]);
-  await p.click("ask unused");
+  expect([p.posts, asked()]).toEqual([[], "Nothing you chose uses them. This frees 3.0 GB."]);
+  answer("Delete");
+  await settle();
   expect(p.posts.map((x) => x.body)).toEqual([{ model: "parakeet-tdt-0.6b-v3" }, { model: "holos-uk" }]);
   expect(p.posts.every((x) => x.path.endsWith("remove"))).toBe(true);
 });

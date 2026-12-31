@@ -10,6 +10,7 @@ import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 import { loadControl, type LoadScreen } from "./voice/load-control.js";
 import { createVoiceModels } from "./voice/models-store.js";
 import { createServices } from "./voice/services-store.js";
+import { whatStops } from "./voice/what-stops.js";
 
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
@@ -50,7 +51,7 @@ export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): 
 
   const models = createVoiceModels({ api, onChange: () => { onStores(); } });
   const services = createServices({ api, onChange: () => { onStores(); }, onVoices: () => undefined });
-  const loads: LoadScreen = { models, ui: { asking: null }, island: (_read, draw) => draw(), set: () => undefined };
+  const loads: LoadScreen = { models, island: (_read, draw) => draw(), stops: (ids) => (view === undefined ? "" : whatStops(view.settings.voice, view.catalog.voiceModels, ids)) };
 
   function onStores(): void {
     const heard = models.view();

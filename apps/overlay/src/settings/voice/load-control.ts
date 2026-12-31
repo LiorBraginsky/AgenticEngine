@@ -1,9 +1,9 @@
 import { formatSize } from "../../onboarding/language.js";
 import { background } from "../../lifecycle/background.js";
-import { button, type ButtonOptions } from "../../ui/index.js";
+import { ask, button, type ButtonOptions } from "../../ui/index.js";
 import { h } from "../dom.js";
 import type { VoiceModel } from "../types.js";
-import type { Screen, VoiceUi } from "./live.js";
+import type { Screen } from "./live.js";
 import { loadNote, loadOf, progressText, type Load, type LoadQuery } from "./load.js";
 
 export const MAC_ONLY = "Downloads are available on macOS only.";
@@ -14,10 +14,7 @@ export interface LoadControl extends LoadQuery {
   what: string;
 }
 
-export interface LoadScreen extends Pick<Screen, "models" | "island"> {
-  readonly ui: Pick<VoiceUi, "asking">;
-  set(change: Pick<VoiceUi, "asking">, focus?: string): void;
-}
+export type LoadScreen = Pick<Screen, "models" | "island" | "stops">;
 
 export const loadFor = (s: Pick<Screen, "models">, q: LoadQuery): Load => loadOf(s.models.view(), q, s.models.asked());
 
@@ -81,17 +78,11 @@ function parts(s: LoadScreen, c: LoadControl, load: Load): (Node | null)[] {
       return [word(load.detail, "v-state error"), download("Try again", load.ids, load.mb)];
     case "going":
       return [progress(s, c), act({ text: "Stop", look: "quiet", name, about: `Stop downloading ${c.what}`, press: () => run(s.models.stop(load.ids)) })];
-    case "here": {
-      const ask = `ask ${c.key}`;
-      if (s.ui.asking !== c.key) {
-        return [word(loadNote(load)), act({ text: "Delete", look: "danger", name, about: `Delete ${c.what}`, press: () => s.set({ asking: c.key }, name) })];
-      }
-      return [
-        h("span", { className: "v-state", text: `Free up ${formatSize(load.mb)}?`, attrs: { "data-question": "" } }),
-        act({ text: "Delete", look: "danger", name: ask, about: `Delete ${c.what} from this Mac`, press: () => { s.set({ asking: null }, name); run(s.models.remove(load.ids)); } }),
-        act({ text: "Keep", look: "quiet", name, about: `Keep ${c.what}`, press: () => s.set({ asking: null }, name) }),
-      ];
-    }
+    case "here":
+      return [word(loadNote(load)), act({
+        text: "Delete", look: "danger", name, about: `Delete ${c.what}`,
+        press: () => void ask({ title: `Delete ${c.what}?`, text: `${s.stops(load.ids)} This frees ${formatSize(load.mb)}.`, yes: "Delete", onYes: () => run(s.models.remove(load.ids)) }),
+      })];
   }
 }
 

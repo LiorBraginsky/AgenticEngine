@@ -10,6 +10,7 @@ const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_REFUSAL_BYTES = 64 * 1024;
 const MAX_SAMPLE_BYTES = 4 * 1024 * 1024;
 const MAX_SPEECH_BYTES = 24_000 * 2 * 300;
+const MAX_STREAM_BYTES = MAX_SPEECH_BYTES * 2;
 
 export type SpeechRequest = Pick<RequestInit, "method" | "headers" | "body">;
 
@@ -21,11 +22,15 @@ export function faultOfStatus(status: number): SpeechFault {
 
 const PROBLEMS: Readonly<Record<KeyProblem, SpeechFault>> = { key_refused: "refused", no_credit: "limit" };
 
-async function faultOfReply({ refusal }: SpeechCall, res: Response): Promise<SpeechFault> {
-  const body = refusal && (await readCapped(res, MAX_REFUSAL_BYTES).catch(() => null));
-  if (!refusal) await res.body?.cancel().catch(() => undefined);
-  const problem = refusal?.(res.status, body ?? "");
-  return problem ? PROBLEMS[problem] : faultOfStatus(res.status);
+export function faultOfRefusal({ refusal }: SpeechCall, status: number, body: string): SpeechFault {
+  const problem = refusal?.(status, body);
+  return problem ? PROBLEMS[problem] : faultOfStatus(status);
+}
+
+async function faultOfReply(call: SpeechCall, res: Response): Promise<SpeechFault> {
+  const body = call.refusal && (await readCapped(res, MAX_REFUSAL_BYTES).catch(() => null));
+  if (!call.refusal) await res.body?.cancel().catch(() => undefined);
+  return faultOfRefusal(call, res.status, body ?? "");
 }
 
 async function open(call: SpeechCall, url: string, init: SpeechRequest, signal: AbortSignal): Promise<Response> {
@@ -51,18 +56,21 @@ async function whileOnline<T>(read: Promise<T>): Promise<T> {
   }
 }
 
-export async function askJson<S extends z.ZodTypeAny>(call: SpeechCall, url: string, init: SpeechRequest, schema: S, timeoutMs: number): Promise<z.output<S>> {
-  const res = await open(call, url, init, within(call, timeoutMs));
-  const text = await whileOnline(readCapped(res, MAX_JSON_BYTES));
+function jsonOf<S extends z.ZodTypeAny>(text: string, schema: S): z.output<S> {
   let body: unknown;
   try {
-    body = JSON.parse(text ?? "");
+    body = JSON.parse(text);
   } catch {
     throw new SpeechError("failed");
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new SpeechError("failed");
   return parsed.data as z.output<S>;
+}
+
+export async function askJson<S extends z.ZodTypeAny>(call: SpeechCall, url: string, init: SpeechRequest, schema: S, timeoutMs: number): Promise<z.output<S>> {
+  const res = await open(call, url, init, within(call, timeoutMs));
+  return jsonOf((await whileOnline(readCapped(res, MAX_JSON_BYTES))) ?? "", schema);
 }
 
 const SAMPLE_TYPES = { "audio/mpeg": "audio/mpeg", "audio/mp3": "audio/mpeg", "audio/wav": "audio/wav", "audio/x-wav": "audio/wav", "audio/ogg": "audio/ogg" } as const;
@@ -79,31 +87,80 @@ export async function fetchSample(call: SpeechCall, url: string, hosts: readonly
   return { type, audio: Buffer.concat(parts).toString("base64") };
 }
 
-export async function streamPcm(call: SpeechCall, url: string, init: SpeechRequest, onPcm: OnPcm): Promise<void> {
+type OnBytes = (bytes: Uint8Array) => void;
+
+async function streamSound(call: SpeechCall, url: string, init: SpeechRequest, accepts: (type: string) => boolean, reader: (sound: OnBytes) => OnBytes, onPcm: OnPcm): Promise<void> {
   const quiet = new AbortController();
   let timer = setTimeout(() => quiet.abort(), SILENCE_TIMEOUT_MS);
   const signal = AbortSignal.any([quiet.signal, ...(call.signal ? [call.signal] : [])]);
   try {
     const res = await open(call, url, init, signal);
-    if (!isRawAudio(contentType(res))) {
+    if (!accepts(contentType(res))) {
       await res.body?.cancel().catch(() => undefined);
       throw new SpeechError("failed");
     }
     let odd: Uint8Array = new Uint8Array(0);
-    await whileOnline(readChunks(res, MAX_SPEECH_BYTES, (chunk) => {
+    let total = 0;
+    await whileOnline(readChunks(res, MAX_STREAM_BYTES, reader((sound) => {
       clearTimeout(timer);
       timer = setTimeout(() => quiet.abort(), SILENCE_TIMEOUT_MS);
-      const bytes = Buffer.concat([odd, chunk]);
+      total += sound.length;
+      if (total > MAX_SPEECH_BYTES) throw new SpeechError("failed");
+      const bytes = Buffer.concat([odd, sound]);
       const whole = bytes.length - (bytes.length % 2);
       odd = bytes.subarray(whole);
       if (whole === 0) return;
       const pcm = new Int16Array(whole / 2);
       new Uint8Array(pcm.buffer).set(bytes.subarray(0, whole));
       onPcm(pcm);
-    }));
+    })));
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function streamPcm(call: SpeechCall, url: string, init: SpeechRequest, onPcm: OnPcm): Promise<void> {
+  return streamSound(call, url, init, isRawAudio, (sound) => sound, onPcm);
+}
+
+// https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation
+function eventData(onData: (data: string) => void): OnBytes {
+  const utf8 = new TextDecoder();
+  let line = "";
+  let data: string[] = [];
+  const take = (whole: string): void => {
+    if (whole.startsWith("data:")) data.push(whole.slice(5));
+    if (whole !== "" || data.length === 0) return;
+    onData(data.join("\n"));
+    data = [];
+  };
+  return (bytes) => {
+    const [rest = "", ...next] = utf8.decode(bytes, { stream: true }).split("\n");
+    line += rest;
+    for (const start of next) {
+      take(line.replace(/\r$/, ""));
+      line = start;
+    }
+  };
+}
+
+export async function streamEvents<S extends z.ZodTypeAny>(call: SpeechCall, url: string, init: SpeechRequest, schema: S, onEvent: (event: z.output<S>, sound: OnBytes) => boolean, onPcm: OnPcm): Promise<void> {
+  let ended = false;
+  let sounded = false;
+  const hangUp = new AbortController();
+  const signal = AbortSignal.any([hangUp.signal, ...(call.signal ? [call.signal] : [])]);
+  await streamSound({ ...call, signal }, url, init, (type) => type === "text/event-stream", (sound) => eventData((data) => {
+    if (ended) return;
+    ended = onEvent(jsonOf(data, schema), sound);
+    if (ended) hangUp.abort();
+  }), (pcm) => {
+    sounded = true;
+    onPcm(pcm);
+  }).catch((err: unknown) => {
+    if (!ended) throw err;
+  });
+  if (!ended) throw new SpeechError("offline");
+  if (!sounded) throw new SpeechError("failed");
 }
 
 function contentType(res: Response): string {
@@ -120,15 +177,17 @@ async function readChunks(res: Response, maxBytes: number, onChunk: (chunk: Uint
   if (!res.body) return;
   const reader = res.body.getReader();
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      throw new SpeechError("failed");
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      total += value.byteLength;
+      if (total > maxBytes) throw new SpeechError("failed");
+      onChunk(value);
     }
-    onChunk(value);
+  } catch (err) {
+    await reader.cancel().catch(() => undefined);
+    throw err;
   }
 }
 

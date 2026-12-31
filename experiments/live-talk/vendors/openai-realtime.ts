@@ -19,8 +19,8 @@ const Frame = z.discriminatedUnion("type", [
 const READ = "You are a text reader. Read the user message aloud exactly. Add, drop and translate nothing.";
 
 export const openaiRealtime: LiveAdapter = {
-  guarantees: { unasked: "never", words: "read", tie: "id", endMark: true, reportsWords: true, userStart: "event", turnEnd: "event", hears: "recogniser", cancel: "by-ref" },
-  limits: { maxOpenMs: 60 * 60_000, quietCloseMs: 0, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 0, seedTurns: 0, openUsdPerMin: null, listed: [] },
+  guarantees: { unasked: "never", words: "read", tie: "id", endMark: true, reportsWords: true, userStart: "event", wordsDuringSpeech: false, turnEnd: "event", hears: "recogniser", cancel: "by-ref" },
+  limits: { maxOpenMs: 60 * 60_000, quietCloseMs: 0, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 0, seedTurns: 0, openUsdPerMin: null, usdPerSay: 0, listed: [] },
   model: "gpt-realtime-2.1-mini",
   async open({ model, voice, langs }, call, on) {
     const tags = new Map<string, string>();

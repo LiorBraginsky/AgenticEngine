@@ -59,6 +59,7 @@ export class LiveTalk {
   private retried = false;
   private vendorUsd: number | null = null;
   private paidUsd = 0;
+  private saysUsd = 0;
   private limitReached = false;
   private userSpeaking = false;
   private heard = "";
@@ -82,7 +83,7 @@ export class LiveTalk {
     const price = this.opts.adapter.limits.openUsdPerMin;
     const floor = price === null || !this.line ? 0 : ((this.clock.now() - this.openedAt) / 60_000) * price;
     if (price === null && this.vendorUsd === null && this.paidUsd === 0) return null;
-    return this.paidUsd + Math.max(floor, this.vendorUsd ?? 0);
+    return this.paidUsd + this.saysUsd + Math.max(floor, this.vendorUsd ?? 0);
   }
 
   open(on: (ev: TalkEvent) => void, langs: readonly string[]): Promise<void> {
@@ -200,7 +201,7 @@ export class LiveTalk {
   }
 
   private hangUp(): void {
-    if (this.line) this.paidUsd = this.usd ?? 0;
+    if (this.line) this.paidUsd = Math.max(0, (this.usd ?? 0) - this.saysUsd);
     this.vendorUsd = null;
     this.epoch++;
     this.opening = undefined;
@@ -219,11 +220,13 @@ export class LiveTalk {
     this.on({ kind: "renewed" });
   }
 
-  private closeSoonIfPaid(): void {
+  private closeSoonIfPaid(afterMs = MUTED_CLOSE_MS): void {
     this.stopMuted?.();
     if (!this.off.has("mute") || this.opts.adapter.limits.openUsdPerMin === null) return;
-    this.stopMuted = this.clock.after(MUTED_CLOSE_MS, () => {
-      if (this.off.has("mute") && !this.gate.saying) this.hangUp();
+    this.stopMuted = this.clock.after(afterMs, () => {
+      if (!this.off.has("mute")) return;
+      if (this.gate.saying) this.closeSoonIfPaid(1_000);
+      else this.hangUp();
     });
   }
 
@@ -310,6 +313,7 @@ export class LiveTalk {
       this.spokenBy.ours = `${this.spokenBy.ours} ${what.text}`.slice(-REMEMBER_CHARS);
       this.gate.asked(tag, what.text, check);
       this.line?.say(tag, what);
+      this.saysUsd += this.opts.adapter.limits.usdPerSay;
       this.armGate();
     });
   }

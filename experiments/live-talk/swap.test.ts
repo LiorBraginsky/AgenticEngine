@@ -20,7 +20,7 @@ const dataOf = (row: Row): LiveGuarantees => DIALECTS[row].adapter.guarantees;
 
 async function script(line: Row, data: Row): Promise<{ b: Bench; seen: Record<string, unknown> }> {
   const { promise, resolve } = Promise.withResolvers<void>();
-  const b = await bench(line, { guarantees: { ...dataOf(data), userStart: dataOf(line).userStart, turnEnd: dataOf(line).turnEnd }, limits: DIALECTS[data].adapter.limits, brain: [says(S1), [promise, TEXT(S1), DONE("end")], says(S2)] });
+  const b = await bench(line, { guarantees: { ...dataOf(data), userStart: dataOf(line).userStart, wordsDuringSpeech: dataOf(line).wordsDuringSpeech, turnEnd: dataOf(line).turnEnd }, limits: DIALECTS[data].adapter.limits, brain: [says(S1), [promise, TEXT(S1), DONE("end")], says(S2)] });
   b.vendor.answer = (say) => ({ words: say.text.replace("3 pm", "4 pm") });
   await b.user("a normal question");
   await b.advance(12_000);

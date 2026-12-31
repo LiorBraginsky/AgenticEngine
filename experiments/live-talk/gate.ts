@@ -219,7 +219,17 @@ export class LiveGate {
   }
 
   private differs(say: Say, ref: string): GateOut[] {
+    if (this.level === "ordered" && this.rules.laterRefMayWin) return this.waitForAnother(say, ref);
     return [...this.cancelOf(say), ...this.dropHeld(say, "differs", ref), ...this.lost(say, ref)];
+  }
+
+  private waitForAnother(say: Say, ref: string): GateOut[] {
+    const out = this.dropHeld(say, "differs", ref);
+    this.strays.set(ref, this.now());
+    this.told.add(ref);
+    this.refused++;
+    Object.assign(say, { ref: undefined, report: "", passedMs: 0, firstSoundAt: undefined, lastSoundAt: undefined, since: this.now() });
+    return out;
   }
 
   private lost(say: Say, ref: string): GateOut[] {

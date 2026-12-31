@@ -64,7 +64,7 @@ export const DIALECTS: Record<Row, Dialect> = {
       return { kind: "other", type: str(f["type"]) };
     },
     hello: () => [{ type: "session.updated" }],
-    userWords: (item, _soFar, piece) => [{ type: "conversation.item.input_audio_transcription.delta", item_id: item, delta: piece }],
+    userWords: () => [],
     replyStart: (ref, tag) => [{ type: "response.created", response: { id: ref, ...(tag ? { metadata: { engine_tag: tag } } : {}) } }],
     replyEnd: (ref, status) => [{ type: "response.done", response: { id: ref, status } }],
     usage: () => [],

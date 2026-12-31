@@ -42,6 +42,8 @@ interface Phrase {
   carry: { text: string; startedAt: number } | undefined;
 }
 
+export const SPEECH_INTERRUPTS_MS = 700;
+
 const wordsIn = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 function inside(said: string, heard: string): boolean {
@@ -232,6 +234,9 @@ export class LiveTurns implements Turns {
     const phrase: Phrase = { id, text: "", startedAt: now, duringSound: speaking || now < this.speakingUntil + ECHO_MARGIN_MS, ended: false, final: false, interrupts: true, carry: undefined };
     this.phrases.push(phrase);
     if (!speaking || !this.echo.bargeOnWords) this.interrupt(phrase);
+    else if (!this.talk.guarantees.wordsDuringSpeech) this.clock.after(SPEECH_INTERRUPTS_MS, () => {
+      if (!this.disposed && phrase.interrupts && !phrase.ended && this.phrases.includes(phrase)) this.interrupt(phrase);
+    });
     return phrase;
   }
 

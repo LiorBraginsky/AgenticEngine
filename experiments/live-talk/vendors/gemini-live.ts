@@ -19,8 +19,8 @@ const TOLD = "For every user turn call ask_engine. Never answer yourself. Say th
 const ASK = { type: "function", name: "ask_engine", behavior: "BLOCKING", description: "Answers every request.", parameters: { type: "object", properties: {} } };
 
 export const geminiLive: LiveAdapter = {
-  guarantees: { unasked: "after-turn", words: "retold", tie: "order", endMark: true, reportsWords: true, userStart: "words", turnEnd: "words", hears: "model", cancel: "none" },
-  limits: { maxOpenMs: 60 * 60_000, quietCloseMs: 700, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 900, seedTurns: 2, openUsdPerMin: null, listed: ["uk", "ru", "pl", "en"] },
+  guarantees: { unasked: "after-turn", words: "retold", tie: "order", endMark: true, reportsWords: true, userStart: "words", wordsDuringSpeech: true, turnEnd: "words", hears: "model", cancel: "none" },
+  limits: { maxOpenMs: 60 * 60_000, quietCloseMs: 700, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 900, seedTurns: 2, openUsdPerMin: null, usdPerSay: 0, listed: ["uk", "ru", "pl", "en"] },
   model: "gemini-live-1",
   async open({ model, langs, seed }, call, on) {
     let asked: { call_id: string; name: string } | undefined;

@@ -9,6 +9,7 @@ export interface LiveGuarantees {
   endMark: boolean;
   reportsWords: boolean;
   userStart: "event" | "words";
+  wordsDuringSpeech: boolean;
   turnEnd: "event" | "words";
   hears: "recogniser" | "model";
   cancel: "by-ref" | "current" | "none";
@@ -23,6 +24,7 @@ export interface LiveLimits {
   phraseQuietMs: number;
   seedTurns: number;
   openUsdPerMin: number | null;
+  usdPerSay: number;
   listed: readonly string[];
 }
 

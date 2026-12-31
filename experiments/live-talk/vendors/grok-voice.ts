@@ -19,8 +19,8 @@ const USD_PER_MIN = 0.08;
 const phraseOf = (id: string | undefined): { phrase?: string } => (id === undefined ? {} : { phrase: id });
 
 export const grokVoice: LiveAdapter = {
-  guarantees: { unasked: "after-turn", words: "exact", tie: "order", endMark: true, reportsWords: true, userStart: "event", turnEnd: "event", hears: "recogniser", cancel: "current" },
-  limits: { maxOpenMs: 120 * 60_000, quietCloseMs: 0, leadHoldMs: 400, ownWaitMs: 600, noSoundMs: 8_000, phraseQuietMs: 0, seedTurns: 0, openUsdPerMin: USD_PER_MIN, listed: ["en", "ru"] },
+  guarantees: { unasked: "after-turn", words: "exact", tie: "order", endMark: true, reportsWords: true, userStart: "event", wordsDuringSpeech: true, turnEnd: "event", hears: "recogniser", cancel: "current" },
+  limits: { maxOpenMs: 120 * 60_000, quietCloseMs: 0, leadHoldMs: 400, ownWaitMs: 600, noSoundMs: 8_000, phraseQuietMs: 0, seedTurns: 0, openUsdPerMin: USD_PER_MIN, usdPerSay: 0.004, listed: ["en", "ru"] },
   model: "grok-voice-3.0",
   async open({ voice, langs }, call, on) {
     const session = (languages: readonly string[]): unknown => ({

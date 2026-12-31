@@ -16,8 +16,8 @@ const Frame = z.discriminatedUnion("type", [
 const USD_PER_MIN = 0.05;
 
 export const gptLive: LiveAdapter = {
-  guarantees: { unasked: "any-time", words: "retold", tie: "none", endMark: false, reportsWords: true, userStart: "words", turnEnd: "words", hears: "model", cancel: "none" },
-  limits: { maxOpenMs: 110 * 60_000, quietCloseMs: 700, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 900, seedTurns: 2, openUsdPerMin: USD_PER_MIN, listed: ["en"] },
+  guarantees: { unasked: "any-time", words: "retold", tie: "none", endMark: false, reportsWords: true, userStart: "words", wordsDuringSpeech: true, turnEnd: "words", hears: "model", cancel: "none" },
+  limits: { maxOpenMs: 110 * 60_000, quietCloseMs: 700, leadHoldMs: 0, ownWaitMs: 0, noSoundMs: 8_000, phraseQuietMs: 900, seedTurns: 2, openUsdPerMin: USD_PER_MIN, usdPerSay: 0, listed: ["en"] },
   model: "gpt-live-1.2",
   async open({ model, voice, langs, seed }, call, on) {
     let delegation: string | null = null;

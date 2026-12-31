@@ -305,7 +305,7 @@ export function startDaemon(
     },
     setKey: opts.setKey ?? (process.platform === "darwin" ? (n: ApiKeyName, v: string) => secretStore.set(n, v) : undefined),
     voiceModels,
-    localSample: (model: string, voice: string | undefined) => Promise.resolve(voiceSample(model, voice)),
+    localSample: (model: string, voice: string | undefined) => voiceSample(model, voice),
   };
 
   const replyTap = new ReplyTap();

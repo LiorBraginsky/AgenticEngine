@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, placeOf } from "./places.js";
+import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, placeOf, systemAsksAbout } from "./places.js";
 
 let home: string;
 beforeEach(() => {
@@ -84,4 +84,27 @@ test("a visible file right in the home folder is open though the folder is not",
 test("only folders shared through a cloud are cloud folders", () => {
   const h = "/Users/p";
   expect([`${h}/Library/CloudStorage/Box`, `${h}/Library/Mobile Documents/com~apple~CloudDocs/a.md`, `${h}/Library/CloudStorage`, `${h}/Documents`].map((p) => inCloudFolder(p, h))).toStrictEqual([true, true, false, false]);
+});
+
+test("a home written in other letters is as closed as the home itself, and the folders the system guards are known through a link to home", () => {
+  const other = home.toUpperCase();
+  expect([other, join(other, ".ssh"), join(other, "LIBRARY"), join(other, "demo")].map((p) => isClosedFolder(p, home))).toStrictEqual([true, true, true, false]);
+  expect(["/library/x", "/.ssh", "/work"].map((p) => isClosedFolder(p, "/"))).toStrictEqual([true, true, false]);
+  symlinkSync(home, `${home}-link`);
+  try {
+    expect([at("Documents", "a"), at("documents"), "/Volumes/Disk", at("demo")].map((p) => systemAsksAbout(p, `${home}-link`))).toStrictEqual([true, true, true, false]);
+  } finally {
+    rmSync(`${home}-link`);
+  }
+});
+
+test("the other macOS ways to write a path to home lead nowhere or to a closed place", () => {
+  for (const path of ["/.vol/16777234/2", "/.vol/16777234/2/.ssh/key", "/.nofollow/Users/ann/.ssh"]) expect({ path, place: placeOf(path, "/Users/ann") }).toStrictEqual({ path, place: undefined });
+  const twin = "/System/Volumes/Data/Users/ann";
+  expect([isClosedFolder(twin, "/Users/ann"), isClosedFile(`${twin}/notes.md`, "/Users/ann"), isClosedFile(`${twin}/.ssh/key`, "/Users/ann")]).toStrictEqual([true, true, true]);
+});
+
+test("a place that exists but whose real path the system does not tell is no place, and nothing can be made below it", () => {
+  symlinkSync(at("gone"), at("lost"));
+  expect([placeOf(at("lost"), home), placeOf(at("lost", "new.md"), home)]).toStrictEqual([undefined, undefined]);
 });

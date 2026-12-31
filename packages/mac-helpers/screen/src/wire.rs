@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use mac_windows::geometry::Rect;
 use mac_windows::window::{Node, Unseen, Window};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -25,6 +26,7 @@ pub enum Ask {
     Look { id: u64, ahead: bool, engine: bool },
     Frame { id: u64, look: u64, blocks: Vec<Vec<usize>> },
     Clear { id: u64 },
+    WorkFrame { id: u64, rect: Option<Rect> },
     Glow { id: u64, glow: Level },
     Paint {
         id: u64,
@@ -74,8 +76,6 @@ impl Answer {
 
 #[cfg(test)]
 mod tests {
-    use mac_windows::geometry::Rect;
-
     use super::*;
 
     fn asks() -> Vec<Ask> {
@@ -93,6 +93,8 @@ mod tests {
                 Ask::Clear { id: 3 },
                 Ask::Glow { id: 4, glow: Level::Bright },
                 Ask::Paint { id: 5, paint: Paint { light: None, dark: Some([0.5, 0.25, 1.0]) } },
+                Ask::WorkFrame { id: 7, rect: Some(Rect { x: 10.0, y: 20.5, w: 300.0, h: 24.0 }) },
+                Ask::WorkFrame { id: 8, rect: None },
             ]
         );
     }

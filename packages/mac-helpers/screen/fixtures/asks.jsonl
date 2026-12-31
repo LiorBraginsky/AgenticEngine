@@ -4,3 +4,5 @@
 {"do":"clear","id":3}
 {"do":"glow","id":4,"glow":"bright"}
 {"do":"paint","id":5,"light":null,"dark":[0.5,0.25,1]}
+{"do":"work_frame","id":7,"rect":{"x":10,"y":20.5,"w":300,"h":24}}
+{"do":"work_frame","id":8,"rect":null}

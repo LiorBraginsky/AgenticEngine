@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::io::{stdout, Write};
 use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use crate::place::Line;
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::forward::{app_of, comes_forward, goes_to_its_space, is_ready, running, wait_until};
 use crate::input;
+use crate::rpc::working_at;
 use crate::second_look::{clickable_between, look_at, looks_final, Looked};
 use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, is_typed_already, listing, hold, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Hold, Match, Name, MANY_LINES};
 
@@ -29,6 +31,7 @@ const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(250);
 const CHANGE_FOR: Duration = Duration::from_millis(1000);
+const FRAME_GOES: Duration = Duration::from_millis(600);
 const FOCUS_WAIT: Duration = Duration::from_millis(600);
 const PAGE_SHARE: f64 = 0.8;
 const SAME_FIELD: f64 = 12.0;
@@ -94,6 +97,7 @@ pub struct Hands {
     left: Option<planned::Left>,
     is_on_now: bool,
     before: Option<Vec<Node>>,
+    went_out: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -167,15 +171,31 @@ fn title(window: &Element) -> String {
     shortened(&window.text("AXTitle").unwrap_or_default(), 200)
 }
 
+fn tell_place(rect: Option<&Rect>) {
+    let mut out = stdout().lock();
+    let _ = writeln!(out, "{}", working_at(rect)).and_then(|()| out.flush());
+}
+
+fn is_on_top(held: &Held, rect: &Rect) -> bool {
+    Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0).is_some_and(|e| e.belongs_to(held.sight.front.pid))
+}
+
 fn reachable(held: &Held, rect: &Rect) -> Result<(), Failed> {
-    let on_top = Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    if on_top.is_some_and(|e| e.belongs_to(held.sight.front.pid)) { Ok(()) } else { failed("covered", HIDDEN) }
+    tell_place(None);
+    if wait_until(FRAME_GOES, || is_on_top(held, rect)) { Ok(()) } else { failed("covered", HIDDEN) }
 }
 
 fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
-    reachable(held, rect)?;
-    if clickable_between(held.element, rect) {
+    let place = held.element.rect();
+    tell_place(None);
+    if !wait_until(FRAME_GOES, || is_on_top(held, rect) && !clickable_between(held.element, rect)) {
+        if !is_on_top(held, rect) {
+            return failed("covered", HIDDEN);
+        }
         return failed("another_part", "Nothing was pressed. Another button or link lies in the middle of this element: take that one by its own id.");
+    }
+    if held.element.rect() != place {
+        return Err(changed());
     }
     input::click(rect);
     Ok(())
@@ -192,7 +212,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None, went_out: false }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -204,13 +224,14 @@ impl Hands {
         self.same_page = None;
         self.is_on_now = false;
         self.before = None;
+        self.went_out = false;
         let result = if let Call::InPlan(step, order) = call {
             self.step(*step, order)
         } else {
             self.left = None;
             self.done(call)
         };
-        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page }
+        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page, went_out: self.went_out }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {
@@ -470,6 +491,7 @@ impl Hands {
         let role = held.element.kind().role;
         let in_page = held.element.parents().any(|e| e.kind().role == "AXWebArea");
         self.on.replace(Some(if in_page { format!("{role} in page") } else { role }));
+        tell_place(self.rect(held).ok().as_ref());
     }
 
     fn hold(&self, held: &Held, line: &Lineage) -> Hold {

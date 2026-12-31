@@ -71,6 +71,19 @@ export class Wanted {
   }
 }
 
+const NOT_IN_THE_NAME = /^(?![\p{L}\p{N}])/u;
+
+export function likelyPlace(lines: readonly string[], said: string, { app, opened, sent_already }: Pick<AboutToSend, "app" | "opened" | "sent_already">): string | undefined {
+  const names = opened.map((what) => what.slice(what.indexOf(": ") + 2));
+  const words = said.toLowerCase();
+  return (
+    lines.find((line) => names.some((name) => name.startsWith(line) && NOT_IN_THE_NAME.test(name.slice(line.length)))) ??
+    (opened.length === 0 ? lines.find((line) => line === sent_already.at(-1)?.to) : undefined) ??
+    lines.find((line) => line.length > 1 && words.includes(line.toLowerCase())) ??
+    lines.find((line) => line !== app)
+  );
+}
+
 const same = (a: Written, b: Written): boolean => a.app === b.app && a.field === b.field && a.text === b.text;
 const OPENED_MAX = 10;
 const DRAFT_KEPT_MS = 30 * 60_000;

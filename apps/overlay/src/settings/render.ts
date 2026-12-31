@@ -59,7 +59,10 @@ export function pageHost(root: HTMLElement, id: PageId): HTMLElement {
 }
 
 export function render(root: HTMLElement, view: SettingsView | null, draft: EngineSettings | null, ui: UiState, cb: Callbacks): void {
-  const put = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => host?.replaceChildren(...cards.filter((c) => c !== null));
+  const put = (host: Element | null, cards: readonly (HTMLElement | null)[]): void => {
+    const next = cards.filter((c) => c !== null);
+    if (host !== null && (next.length !== host.childNodes.length || next.some((c, i) => c !== host.childNodes[i]))) host.replaceChildren(...next);
+  };
   for (const id of PAGE_IDS) {
     put(pageHost(root, id).querySelector(`[data-cards="${id}"]`), view && draft ? (PAGES[id].cards?.(view, draft, ui, cb) ?? []) : []);
   }

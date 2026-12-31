@@ -5,6 +5,7 @@ import { getAppearance } from "./appearance/prefs.js";
 import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { createSettingsController, type SettingsController } from "./settings/controller.js";
+import { keepFresh } from "./settings/fresh.js";
 import { mountFinder } from "./settings/finder.js";
 import { PAGE_IDS, type PageId } from "./settings/page-list.js";
 import { PAGES } from "./settings/pages/index.js";
@@ -13,7 +14,7 @@ import { connText, pageHost, render } from "./settings/render.js";
 import { createRevealer } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
-import { button, status } from "./ui/index.js";
+import { button, hasOpenList, status } from "./ui/index.js";
 
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
@@ -95,11 +96,15 @@ async function main(): Promise<void> {
   openCurrent();
   background(load(), "settings");
   window.addEventListener("blur", () => background(controller.flush(), "settings"));
-  window.addEventListener("focus", () => {
-    background(load(), "settings");
+  const readPages = (): void => {
     all.forEach((p) => p.onFocus?.());
     openCurrent();
+  };
+  window.addEventListener("focus", () => {
+    background(load(), "settings");
+    readPages();
   });
+  keepFresh({ api, controller, load, readPages, isHeld: () => hasOpenList(mainEl) });
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;

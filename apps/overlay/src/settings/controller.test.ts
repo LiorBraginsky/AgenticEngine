@@ -357,6 +357,36 @@ test("Save does not PUT when the fresh GET fails (no blind overwrite)", async ()
   expect(JSON.parse(puts[0]!).voice.replyLanguage).toBe("uk");
 });
 
+test("a refused change, edited again while Engine was away, is sent once Engine is back and stays as typed; the page says connected", async () => {
+  let isDown = false;
+  const puts: string[] = [];
+  const states: string[] = [];
+  const view = sampleView();
+  const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {
+    if (isDown) return Promise.reject(new Error("down"));
+    if (init?.method !== "PUT") return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
+    puts.push(String(init.body));
+    return Promise.resolve(new Response(JSON.stringify({ error: "invalid", issues: ["not allowed"] }), { status: 400 }));
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), onConn: (s) => { states.push(s); } });
+  await c.load();
+  listOn(root, "replyLanguage").pick("Ukrainian");
+  await c.flush();
+  isDown = true;
+  pick(root, "presence-mode", "voice-only");
+  await c.flush();
+  expect(states.at(-1)).toBe("unreachable");
+  isDown = false;
+  await c.load();
+  expect(puts).toHaveLength(2);
+  expect(states.at(-1)).toBe("connected");
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+  await c.load();
+  expect(puts).toHaveLength(2);
+});
+
 test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
   let server = sampleView();
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {

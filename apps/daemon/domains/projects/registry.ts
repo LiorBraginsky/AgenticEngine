@@ -69,6 +69,7 @@ export class ProjectRegistry {
   private readonly projects = new Map<string, Project>();
   private refreshedAt = -Infinity;
   private looking = false;
+  private stopped = false;
   private lookWait: Promise<void> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
@@ -98,13 +99,16 @@ export class ProjectRegistry {
     this.looking = true;
     try {
       for (const s of this.opts.seeds()) this.merge({ path: s.path, source: s.source, at: 0 });
-      for await (const s of this.opts.discover()) this.merge(s);
+      for await (const s of this.opts.discover()) {
+        if (this.stopped) return;
+        this.merge(s);
+      }
     } catch (err) {
       this.log(`[projects] discovery failed: ${(err as Error).message}`);
     } finally {
       this.looking = false;
     }
-    this.save();
+    if (!this.stopped) this.save();
   }
 
   private async waitBriefly(work: Promise<void>): Promise<void> {
@@ -137,9 +141,10 @@ export class ProjectRegistry {
     if (!q) return { ok: false, error: "Say which project.", candidates: [] };
     for (const match of [(p: Project) => p.name.toLowerCase() === ref.trim().toLowerCase(), (p: Project) => squash(p.name) === q, (p: Project) => squash(p.name).includes(q)]) {
       const hits = all.filter(match);
+      if (this.looking && hits.length > 0) return { ok: false, error: `${STILL_LOOKING} So far this name fits these, and there may be more. Ask the user, then use the id.`, candidates: candidatesOf(hits) };
       if (hits.length === 1) return { ok: true, project: hits[0]! };
       if (hits.length > 1)
-        return { ok: false, error: "More than one project matches. Ask the user which one, then use its id.", candidates: hits.slice(0, 8).map((p) => ({ name: label(p, hits), id: p.id })) };
+        return { ok: false, error: "More than one project matches. Ask the user which one, then use its id.", candidates: candidatesOf(hits) };
     }
     return { ok: false, error: this.looking ? `No project with that name yet. ${STILL_LOOKING}` : "No project with that name. List the projects and ask the user.", candidates: [] };
   }
@@ -183,6 +188,11 @@ export class ProjectRegistry {
       this.save();
     }, SAVE_DELAY_MS);
     (this.saveTimer as { unref?: () => void }).unref?.();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.flush();
   }
 
   flush(): void {
@@ -252,6 +262,8 @@ export class ProjectRegistry {
     }
   }
 }
+
+const candidatesOf = (hits: Project[]): { name: string; id: string }[] => hits.slice(0, 8).map((p) => ({ name: label(p, hits), id: p.id }));
 
 export function label(p: Project, among: Project[]): string {
   const twins = among.filter((o) => o.name === p.name);

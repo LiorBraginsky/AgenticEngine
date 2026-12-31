@@ -326,6 +326,34 @@ describe("registry", () => {
     expect(stored().lastActive).toBe(1_000_000);
   });
 
+  test("a look that ends after the stop writes nothing", async () => {
+    const home = tempDir();
+    const data = tempDir();
+    const answered = Promise.withResolvers<void>();
+    const ended = Promise.withResolvers<void>();
+    const r = new ProjectRegistry({
+      dataDir: data,
+      home,
+      seeds: () => [],
+      log: () => undefined,
+      lookWaitMs: 1,
+      async *discover() {
+        try {
+          await answered.promise;
+          yield { path: mkdir(home, "code", "app"), source: "git", at: 1 };
+        } finally {
+          ended.resolve();
+        }
+      },
+    });
+    await r.refresh();
+    r.stop();
+    answered.resolve();
+    await ended.promise;
+    while (r.stillLooking) await Bun.sleep(1);
+    expect([r.list(), existsSync(join(data, PROJECTS_FILENAME))]).toEqual([[], false]);
+  });
+
   test("Engine's workspace shows under its own name; at most MAX_PROJECTS are kept", async () => {
     const home = tempDir();
     const data = tempDir();
@@ -536,6 +564,9 @@ describe("project tools", () => {
     const list = async () => JSON.parse((await tool.call(PROJECTS_LIST_TOOL, {})).content) as { unfinished?: string; projects: { name: string }[] };
     expect(await list()).toMatchObject({ unfinished: STILL_LOOKING, projects: [{ name: "repo-code" }] });
     expect((JSON.parse((await tool.call(OPEN_PROJECT_TOOL, { project: "repo-GitHub" })).content) as { error: string }).error).toContain(STILL_LOOKING);
+    const byName = reg.find("repo");
+    expect(byName).toMatchObject({ ok: false, candidates: [{ name: "repo-code", id: projectId(free!) }] });
+    expect(reg.find(projectId(free!)).ok).toBe(true);
     await reg.refresh(true);
     answered.resolve();
     while (reg.stillLooking) await Bun.sleep(1);

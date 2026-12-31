@@ -506,6 +506,7 @@ html, body {
 .proactive-text { margin: 0; font: 500 var(--ds-text-body)/1.4 var(--ds-font); color: var(--ds-text); }
 .proactive-state, .proactive-tools { display: flex; align-items: center; gap: 8px; }
 .proactive-tools, .proactive-waiting { flex: none; }
+.proactive-state, .proactive-kind { min-width: 0; overflow-wrap: anywhere; }
 .proactive-more { font-weight: 700; color: var(--ds-text-2); }
 .proactive-tools .card-close { position: static; }
 .proactive-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-text-3); }

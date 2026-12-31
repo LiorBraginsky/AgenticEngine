@@ -33,7 +33,7 @@ let actions: unknown[];
 let problem: TaskFailure | undefined;
 let answer: ((request: ModelRequest) => string) | undefined;
 let models: (string | null)[];
-let rules: string[];
+let rules: string;
 let plan: ModelClient["taskPlan"];
 let consent: string | undefined;
 let overLimit: boolean;
@@ -65,7 +65,7 @@ beforeEach(() => {
   saidAt = 0;
   actions = [];
   models = [];
-  rules = [];
+  rules = "";
   plan = undefined;
   consent = undefined;
   overLimit = false;
@@ -303,10 +303,10 @@ test("the task's model gets the rules that stand when it works, between its prom
     await ended(store.tasks(["working", "done"], 100).find((t) => t.id.startsWith(task!))!.id);
     return String(requestOfTurn(requests, brief).system);
   };
-  rules = ["Always include prices."];
+  rules = "Always include prices.\nNo jokes.";
   const ruled = await systemOf("Compare two apps.");
-  expect(ruled).toMatch(/^You are doing one background task[^]+\n- Always include prices\.\n\nToday is [^\n]+$/);
-  rules = [];
+  expect(ruled).toMatch(/^You are doing one background task[^]+\n```\nAlways include prices\.\nNo jokes\.\n```\n\nToday is [^\n]+$/);
+  rules = "";
   expect(await systemOf("Compare two more.")).not.toContain("standing rules");
 });
 
@@ -454,12 +454,12 @@ test("the prompt names up to 10 open tasks, oldest first, and is empty before th
 
 test("a task held by the month's limit is never called working, neither when it starts nor in the prompt nor when read", async () => {
   overLimit = true;
-  const waits = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Spending, Limits";
+  const waits = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Spending, or next month";
   const { task, state } = await use("task_start", { title: "Held", brief: "Compare two note apps." });
   expect(state).toStartWith(waits);
   const held = await use("task_read", { task });
   expect(held.state).toStartWith(waits);
-  expect(held.waits_for?.["for"]).toContain("in Settings, Spending, Limits");
+  expect(held.waits_for?.["for"]).toContain("in Settings, Spending, or it");
   expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
   overLimit = false;
   expect(await use("task_read", { task })).toMatchObject({ state: "working", ai: expect.stringContaining("from Fake") });
@@ -541,7 +541,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     db: newer,
     home: dir,
     dataDir: dir,
-    rules: () => [],
+    rules: () => "",
     mode: () => mode,
     model: () => undefined,
     knowsModel: () => false,

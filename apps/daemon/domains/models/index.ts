@@ -1,3 +1,4 @@
+export { claimsWithoutCalls } from "./adapters/claims-without-calls.js";
 export { createGoogleModelClient } from "./adapters/google.js";
 export { createOpenAICompatModelClient } from "./adapters/openai-compat.js";
 export type { StallWatchOptions } from "./adapters/stall-watch.js";

@@ -1,8 +1,6 @@
 import type { ProactiveStatus } from "../proactive/api.js";
-import type { RetentionWatch } from "./data-retention.js";
-import type { MacRow } from "./mac-row.js";
-import type { OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
+import type { PageItem } from "./tabs.js";
 import type { EngineSettings, HotkeyId, SettingsView } from "./types.js";
 
 export type ConnState = "connecting" | "connected" | "unreachable" | "unauthorized" | "no-token";
@@ -13,8 +11,6 @@ export interface UiState {
   dirty: boolean;
   issues: string[];
   toast: { kind: "saved" | "undone" | "error"; text: string; discard?: boolean } | null;
-  keyNotes: Record<string, string>;
-  keyEntry?: { name: string; input: HTMLInputElement } | undefined;
   hotkeyNotes: Partial<Record<HotkeyId, string>>;
 }
 
@@ -23,18 +19,19 @@ export interface VoicePages {
   browse(kind: "stt" | "tts"): void;
 }
 
+export interface ModelsPages {
+  show(part: "models" | "connect" | "service" | "service-key", view: SettingsView, cb: Callbacks): HTMLElement[];
+}
+
 export interface Callbacks {
   edit(mutate: (draft: EngineSettings) => void, rerender?: boolean): void;
   undo(): void;
   discard(): void;
   copy(text: string): void;
-  storeKey(name: string, provider: string, value: string): void;
   proactive?: ProactiveSettingsCallbacks;
   voice?: VoicePages;
-  open?(page: PageId): void;
-  retention?: RetentionWatch;
-  mac?: MacRow;
-  oneKey?: OneKey;
+  open?(page: PageId, item?: PageItem): void;
+  models?: ModelsPages;
 }
 
 export interface ProactiveSettingsApi {

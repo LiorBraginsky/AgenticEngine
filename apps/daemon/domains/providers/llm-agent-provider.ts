@@ -17,7 +17,7 @@ import { renderActionSection } from "./action-record.js";
 import { problemOf } from "./answer-problem.js";
 import { HistoryBudget } from "./history-cut.js";
 import { TurnRequest } from "./turn-request.js";
-import { FromFirstWord, isWordless, stepsToAskAgain } from "./wordless.js";
+import { FromFirstWord, isWordless, stepsToAskAgain, type ModelAnswer } from "./wordless.js";
 import { ConnectorOffers } from "./offered-connectors.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
@@ -42,6 +42,7 @@ import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type
 import { answerNow, ConnectorTurn, ConnectorTurnBudget, goOnAfter, refusal, withSpokenOutcome, type ConnectorToolPort } from "../connectors/index.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
+import { claimCheck, withNothingRan } from "./empty-claim.js";
 import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
@@ -118,7 +119,7 @@ export interface LlmAgentProviderOptions {
   connectorToolPort?: ConnectorToolPort;
   engineToolPort?: EngineToolPort;
   clock?: Clock;
-  rules?: () => readonly string[];
+  rules?: () => string;
   automaticFacts?: () => AutomaticFacts;
   outsideText?: OutsideText;
 }
@@ -248,7 +249,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
       const sections = (parts: string[]): string => parts.filter((x) => x.length > 0).join("\n\n");
-      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
+      const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => "")), renderToday(opts.clock ?? systemClock)]);
       const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount)), renderPageSection(state?.page ?? [])]);
       const replyLanguage = inbound.trigger === "user" || goesOn ? renderReplyLanguage(await hooks?.language?.()) : "";
       const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external" && !goesOn, enginePort !== undefined, hooks?.speechModels?.()), notDone([]) ?? "", renderRecordsSection(state?.records ?? []), actionSection, memorySection]);
@@ -307,6 +308,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
       let requestTools = true;
+      const checkClaim = inbound.trigger === "user" && settled === undefined ? claimCheck(model) : undefined;
+      let claimHeard = false;
+      const claimsUnrun = async (res: ModelAnswer): Promise<boolean> =>
+        checkClaim !== undefined && requestTools && request.tools.length > 0 && res.stopReason === "end" && res.toolCalls.length === 0 && request.called.length === 0 &&
+        (await checkClaim(userMessage.content, res.text, phraseWentOn.signal));
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
       const writeMemory = (tu: ModelToolCall, refused: boolean, memory: MemoryActionPort, ctx: MemoryActionTurnContext): MemoryWrite => {
@@ -358,7 +364,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           let streamed = false;
           const useTools = request.tools.length > 0;
           const toCheck = request.askedAgain ? undefined : notDone(request.called);
-          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined) : undefined;
+          const holdReply = claimHeard && request.called.length === 0;
+          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined || holdReply) : undefined;
           let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
 
           if (phraseWentOn.signal.aborted) {
@@ -379,6 +386,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               replyText = MEMORY_CORRECTION_TEXT;
               break;
             }
+            if (request.unrunClaim !== undefined) {
+              replyText = withNothingRan(request.unrunClaim);
+              break;
+            }
             if (res.detail === CHOOSE_MODEL_AGAIN) {
               replyText = CHOOSE_MODEL_AGAIN;
               break;
@@ -393,8 +404,12 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           request.accepted();
+          if (request.unrunClaim !== undefined && (isWordless(res) || (await claimsUnrun(res)))) {
+            replyText = withNothingRan(request.unrunClaim);
+            break;
+          }
           if (!didWork() && request.askAgain(res, settled !== undefined && settled.kind !== "declined", toCheck)) continue;
-          words?.flush();
+          if (!holdReply) words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
           const silent = quiet && lastRound && (res.text === "" || isWordless(res));
@@ -409,6 +424,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (request.mayAskToAct && lastRound && (await claimsUnrun(res))) {
+            claimHeard = true;
+            if (!ahead.leaveOut()) request.askToAct(res);
+            continue;
+          }
           if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const heldWrites = await settleHeld();
           if (heldWrites === "taken back") {
@@ -496,8 +516,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         console.error(`[${opts.id}] unexpected error:`, err instanceof Error ? `${err.name}: ${err.message}` : err);
         tapText?.({ type: "done" });
         if ((await settleHeld()) === "taken back") return takenBack();
-        if (!toCorrect && !didWork()) return fail("provider unavailable");
-        replyText = toCorrect ? MEMORY_CORRECTION_TEXT : WORK_INTERRUPTED_TEXT;
+        if (!toCorrect && request.unrunClaim === undefined && !didWork()) return fail("provider unavailable");
+        replyText = toCorrect ? MEMORY_CORRECTION_TEXT : request.unrunClaim === undefined ? WORK_INTERRUPTED_TEXT : withNothingRan(request.unrunClaim);
       }
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();

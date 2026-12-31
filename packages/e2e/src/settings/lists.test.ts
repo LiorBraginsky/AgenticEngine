@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 import { PAGE_IDS, tabOf, type PageId } from "../../../../apps/overlay/src/settings/page-list.js";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
-import { startFull } from "./full-settings.js";
+import { openInner, startFull } from "./full-settings.js";
 
 const T = 60_000;
 let engine: Engine | undefined;
@@ -28,7 +28,7 @@ async function openSettings(e: Engine): Promise<Page> {
 
 async function show(s: Page, id: PageId): Promise<void> {
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${tabOf(id)}"]`).click();
-  if (id !== tabOf(id)) await s.locator(`[data-setting="${id}"]`).getByRole("button").click();
+  if (id !== tabOf(id)) await openInner(s, id);
 }
 
 const replyLanguage = async (e: Engine): Promise<string> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice.replyLanguage;
@@ -75,6 +75,6 @@ test("no Settings page opens a list of the system, and the old ones are all here
     const names = await s.locator("#settings-main .dd-trigger:visible").evaluateAll((all) => all.map((n) => n.getAttribute("name") ?? ""));
     if (names.length > 0) found[id] = names;
   }
-  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage", "microphone-silence"], memory: ["memory-model"], limits: ["limit-total", "limit-task", "limit-conversation", "limit-memory"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
+  expect(found).toEqual({ voice: [`menu voice-language easy ${recommendedVoice("en")}`, "replyLanguage", "microphone-silence"], memory: ["memory-model"], spending: ["limit-total"], limits: ["limit-task", "limit-conversation", "limit-memory"], advanced: ["provider-brain", "endpoint-brain", "provider-memory", "provider-fast"] });
   expect(await s.locator("#settings-main select").count()).toBe(0);
 }, T);

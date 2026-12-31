@@ -1,23 +1,24 @@
-import { button } from "../ui/index.js";
-import type { SpeechState } from "@agentic/contracts";
-import { h } from "./dom.js";
-import { speechParts } from "./speech-now.js";
-import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
+import type { SpeechModel, SpeechState } from "@agentic/contracts";
+import { icon, jobRow } from "../ui/index.js";
 import type { SettingsApiDeps } from "./api.js";
-import { connectedBy, serviceMark, serviceOf, type Service } from "./model-service.js";
+import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
+import { brandOf, pageOf, serviceMark, serviceOf, type Service } from "./model-service.js";
 import { BRAIN_VAR, keyOf, modelName, modelUnchosen, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
 import { parseRef } from "./refs.js";
+import type { KeyTrouble } from "./remote-models.js";
+import { speechJobs, type SpeechJobs, type SpeechNow } from "./speech-now.js";
 import type { SettingsView } from "./types.js";
 
-export type Fix = "connect" | "add-key" | "check" | "mac-models";
+export type Fix = "connect" | "add-key" | "change-key" | "add-credit" | "check" | "mac-models";
+export type TroubleOf = (provider: string) => KeyTrouble["kind"] | undefined;
 
 export interface AnswersNow {
   ok: boolean;
   title: string;
-  line: string;
   service?: Service;
+  problem?: string;
   fix?: Fix;
-  key?: string;
+  at?: string;
 }
 
 export interface LocalProblem {
@@ -26,45 +27,52 @@ export interface LocalProblem {
   fix: Fix;
 }
 
-const FIX_TEXT: Record<Fix, string> = { connect: "Connect a service", "add-key": "Add a key", check: "Check again", "mac-models": "Models on this Mac" };
+const FIX_TEXT: Readonly<Record<Fix, string>> = { connect: "Connect a service", "add-key": "Add a key", "change-key": "Change key", "add-credit": "See what to do", check: "Check again", "mac-models": "Models on this Mac" };
 const AGENT_VAR = "LLM_PROVIDER";
 
-function testAgent(view: SettingsView): AnswersNow | undefined {
+export function testAgent(view: SettingsView): AnswersNow | undefined {
   const title = "Offline test agent";
-  if (view.settings.agent === "mock") return { ok: false, title, line: "No model answers you. Pick one of yours." };
+  if (view.settings.agent === "mock") return { ok: false, title, problem: "No model answers you. Pick one of yours" };
   const forced = view.status.runningAgent === "mock" && view.status.overriddenByEnv.includes(AGENT_VAR);
-  return forced ? { ok: false, title, line: `${AGENT_VAR} is set on this Mac, so no model answers you.` } : undefined;
+  return forced ? { ok: false, title, problem: `${AGENT_VAR} is set on this Mac, so no model answers you` } : undefined;
 }
 
-function whyNot(view: SettingsView, ref: string, local: LocalProblem | undefined): Pick<AnswersNow, "line" | "fix" | "key"> | undefined {
-  const problem = problemOf(view, ref);
+type Why = Pick<AnswersNow, "problem" | "fix" | "at">;
+
+function whyNot(view: SettingsView, ref: string, local: LocalProblem | undefined, troubleOf: TroubleOf): Why | undefined {
+  const missing = problemOf(view, ref);
   const key = keyOf(view, ref);
-  if (problem !== undefined) return { line: `${problem}. Connect its service again first.`, ...(key?.state === "missing" ? { fix: "add-key", key: key.name } : { fix: "connect" }) };
-  if (key?.state === "denied") return { line: "Keychain denied access, so Engine can't read the key.", fix: "check" };
-  if (key?.state === "unavailable") return { line: "Keychain unavailable, so Engine can't read the key.", fix: "check" };
+  const at = pageOf(view, { ref });
+  if (missing !== undefined) return { problem: `${missing}. Connect its service again first`, ...(key?.state === "missing" ? { fix: "add-key", at } : { fix: "connect" }) };
+  if (key?.state === "denied") return { problem: "Keychain denied access, so Engine can't read the key", fix: "check" };
+  if (key?.state === "unavailable") return { problem: "Keychain unavailable, so Engine can't read the key", fix: "check" };
   const note = switchNote(view);
-  if (note !== undefined) return { line: note };
-  return local?.ref === ref ? { line: local.line, fix: local.fix } : undefined;
+  if (note !== undefined) return { problem: note };
+  const trouble = key === undefined ? undefined : troubleOf(key.provider);
+  const company = brandOf(serviceOf(view, ref).name);
+  if (trouble === "key_refused") return { problem: `${company} did not accept the key`, fix: "change-key", at };
+  if (trouble === "no_credit") return { problem: `${company} says this key has no credit left`, fix: "add-credit", at };
+  return local?.ref === ref ? { problem: local.line, fix: local.fix } : undefined;
 }
 
-export function answersNow(view: SettingsView, local?: LocalProblem): AnswersNow {
+export function answersNow(view: SettingsView, local?: LocalProblem, troubleOf: TroubleOf = () => undefined): AnswersNow {
   const test = testAgent(view);
   if (test !== undefined) return test;
   const forced = view.status.overriddenByEnv.includes(BRAIN_VAR) ? view.status.running.brain.ref : null;
   const ref = forced ?? talkingRef(view);
-  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", line: modelUnchosen(view) ? (switchNote(view) ?? "") : "Connect a service first.", fix: "connect" };
+  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", problem: (modelUnchosen(view) ? switchNote(view) : undefined) ?? "Engine needs a model to answer you", fix: "connect" };
   const about = { title: myModels(view).find((m) => m.ref === ref)?.name ?? modelName(view, ref), service: serviceOf(view, ref) };
-  const why = forced !== null ? { line: switchNote(view) ?? "" } : whyNot(view, ref, local);
-  return why !== undefined ? { ok: false, ...about, ...why } : { ok: true, ...about, line: `Answers you now. ${connectedBy(view, ref)}.` };
+  const why = forced !== null ? { problem: switchNote(view) ?? "" } : whyNot(view, ref, local, troubleOf);
+  return { ok: why === undefined, ...about, ...why };
 }
 
 const untagged = (id: string): string => id.replace(/:latest$/, "");
 
 function localLine(server: string, label: string, model: string, found: LocalModels): Omit<LocalProblem, "ref"> | undefined {
-  if (found.reachable) return found.models.map(untagged).includes(untagged(model)) ? undefined : { line: `${label} no longer has this model.`, fix: "mac-models" };
+  if (found.reachable) return found.models.map(untagged).includes(untagged(model)) ? undefined : { line: `${label} no longer has this model`, fix: "mac-models" };
   if (found.reason !== "unreachable" && found.reason !== "bad_reply") return undefined;
-  if (server === ENGINE_LOCAL_SERVER) return { line: "Engine's own models are not running yet. Wait a moment, then check again.", fix: "check" };
-  return { line: `${label} is not running. Open it, then check again.`, fix: "check" };
+  if (server === ENGINE_LOCAL_SERVER) return { line: "Engine's own models are not running yet. Wait a moment, then check again", fix: "check" };
+  return { line: `${label} is not running. Open it, then check again`, fix: "check" };
 }
 
 export async function checkLocalModel(api: SettingsApiDeps, view: SettingsView): Promise<LocalProblem | undefined> {
@@ -77,38 +85,67 @@ export async function checkLocalModel(api: SettingsApiDeps, view: SettingsView):
   return problem === undefined ? undefined : { ref, ...problem };
 }
 
+export type Job = "thinks" | keyof SpeechJobs;
+
+export interface BandDeps {
+  onPress(job: Job): void;
+  onFix(fix: Fix, at?: string): void;
+  serviceOf(model: SpeechModel): Service;
+}
+
 export interface AnswersBand {
   show(now: AnswersNow): void;
   hear(speech: SpeechState | undefined): void;
 }
 
-export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string) => void): AnswersBand {
-  const mark = h("div", { className: "an-mark", attrs: { "aria-hidden": "true" } });
-  const said = h("div", { className: "an-text", attrs: { role: "status" } });
-  const press = h("div", { className: "an-fix" });
-  const voice = h("div", { className: "an-voice" });
-  el.append(mark, said, press, voice);
-  el.hidden = true;
-  let shown = "";
-  let heard = "";
+const MARK = 34;
+const JOB_ICONS = { thinks: "brain", listens: "mic", speaks: "wave" } as const;
+const JOB_NAMES: Readonly<Record<Job, string>> = { thinks: "Thinks", listens: "Listens", speaks: "Speaks" };
+
+interface JobNow {
+  name: string;
+  service?: Service | undefined;
+  place?: string | undefined;
+  problem?: string | undefined;
+  fix?: Fix | undefined;
+  at?: string | undefined;
+}
+
+export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: serviceFor }: BandDeps): AnswersBand {
+  const shown = new Map<Job, { key: string; row: HTMLElement }>();
+
+  function put(job: Job, now: JobNow): void {
+    const key = JSON.stringify(now);
+    const had = shown.get(job);
+    if (had?.key === key) return;
+    const { name, service, place, problem, fix, at } = now;
+    const row = jobRow({
+      label: JOB_NAMES[job], name, lead: service === undefined ? icon(JOB_ICONS[job], MARK) : serviceMark(service, MARK),
+      ...(place === undefined ? {} : { aside: place }), ...(problem === undefined ? {} : { problem }), ...(fix === undefined ? {} : { fix: FIX_TEXT[fix] }),
+      onClick: () => (fix === undefined ? onPress(job) : onFix(fix, at)),
+      attrs: { name: `now ${job}`, ...(fix === undefined ? {} : { "data-fix": fix }) },
+    });
+    row.dataset["job"] = job;
+    row.dataset["ok"] = String(problem === undefined);
+    const isFocused = had?.row.contains(document.activeElement) === true;
+    if (had === undefined) el.append(row);
+    else had.row.replaceWith(row);
+    shown.set(job, { key, row });
+    if (isFocused) (row.matches("button") ? row : row.querySelector("button"))?.focus();
+  }
+
+  const speechOf = ({ name, model, isMixed, problem }: SpeechNow): JobNow => {
+    const service = model === undefined ? undefined : serviceFor(model);
+    return { name, service, place: isMixed === true ? undefined : service?.name, problem };
+  };
+  const show = ({ title, service, problem, fix, at, ok }: AnswersNow): void =>
+    put("thinks", { name: title, service, place: ok && service !== undefined ? (service.local === true ? "On this Mac" : brandOf(service.name)) : undefined, problem, fix, at });
   const hear = (speech: SpeechState | undefined): void => {
-    const parts = speechParts(speech);
-    const next = JSON.stringify(parts);
-    if (next === heard) return;
-    heard = next;
-    voice.replaceChildren(...parts.map((p) => h("div", {}, [h("p", { className: "an-line", text: p.does }), h("p", { className: "an-model", text: p.name })])));
+    const { listens, speaks } = speechJobs(speech);
+    put("listens", speechOf(listens));
+    put("speaks", speechOf(speaks));
   };
-  const show = (now: AnswersNow): void => {
-    const next = JSON.stringify(now);
-    if (next === shown) return;
-    shown = next;
-    el.hidden = false;
-    el.dataset["ok"] = String(now.ok);
-    mark.replaceChildren(serviceMark(now.service ?? { name: now.title }, 64));
-    said.replaceChildren(h("p", { className: "an-title", text: now.title }), h("p", { className: "an-line", text: now.line }));
-    const { fix } = now;
-    if (fix === undefined) return press.replaceChildren();
-    press.replaceChildren(button(FIX_TEXT[fix], { onClick: () => onFix(fix, now.key), attrs: { "data-fix": fix } }));
-  };
+  put("thinks", { name: "Checking…" });
+  hear(undefined);
   return { show, hear };
 }

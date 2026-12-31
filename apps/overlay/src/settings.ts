@@ -38,20 +38,20 @@ async function main(): Promise<void> {
   const back = button("", { kind: "plain", tight: true, className: "st-back", attrs: { id: "settings-back" } });
   byId("settings-head").before(back);
   const showTitle = mountTitle(title, back, (id, from) => {
+    const item = tabs.item(from);
     tabs.select(id);
-    const asked = id === "models" ? mainEl.querySelector<HTMLElement>('[data-one-key][data-open="true"]') : null;
-    if (asked !== null) reveal("services", asked);
-    else reveal(id === "models" ? "services" : from);
+    if (item !== undefined) reveal({ item: item.id });
+    else reveal(id === "service" ? "services" : from);
   });
   const tabs = mountTabs(byId("settings-sidebar"), mainEl, {
     storage: localStorage,
     header: finder.field,
     onPress: () => finder.close(),
-    onChange: (id, from) => {
+    onChange: (id, from, item) => {
       finder.close();
-      showTitle(id, from);
+      showTitle(id, from, item);
       for (const [page, hook] of hooks) if (page !== id) hook.onLeave?.();
-      hooks.get(id)?.onOpen?.();
+      hooks.get(id)?.onOpen?.(item);
     },
   });
   const showConn = (c: ConnState): void => {
@@ -64,7 +64,9 @@ async function main(): Promise<void> {
   const ctx: PageContext = { api, head: byId("settings-head"), controller: () => controller, open: tabs.select };
   for (const id of PAGE_IDS) {
     const page = PAGES[id];
-    if (token !== "" || page.worksAlone) hooks.set(id, page.mount?.(pageHost(root, id), ctx) ?? {});
+    const own = token !== "" || page.worksAlone ? page.mount?.(pageHost(root, id), ctx) : undefined;
+    if (own !== undefined) hooks.set(id, own);
+    for (const [at, hook] of Object.entries(own?.inner ?? {})) hooks.set(at as PageId, hook);
   }
   const all = [...hooks.values()];
   const controller: SettingsController = createSettingsController({
@@ -78,13 +80,13 @@ async function main(): Promise<void> {
   });
   if (token === "") {
     showConn("no-token");
-    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} }, {
-      edit: () => undefined, undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    render(root, null, null, { conn: "no-token", saving: false, dirty: false, issues: [], toast: null, hotkeyNotes: {} }, {
+      edit: () => undefined, undo: () => undefined, discard: () => undefined, copy: () => undefined,
     });
     return;
   }
 
-  const openCurrent = (): void => hooks.get(tabs.current())?.onOpen?.();
+  const openCurrent = (): void => hooks.get(tabs.current())?.onOpen?.(tabs.item(tabs.current()));
   const load = async (): Promise<void> => {
     await controller.load();
     const draft = controller.draft();

@@ -4,6 +4,7 @@
 @import "./palette/palette.css";
 @import "./conversation/feed.css";
 @import "./memory/memory-view.css";
+@import "./rules/rules.css";
 @import "./palette/memory-view.css";
 @import "./palette/model-switch.css";
 @import "./tasks/parts.css";

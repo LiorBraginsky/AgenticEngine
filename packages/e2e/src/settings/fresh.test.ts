@@ -281,6 +281,68 @@ test("a rules text not saved yet keeps the page as it is; once saved the page fo
   await followed(s);
 }, T);
 
+const stored = async (e: Engine): Promise<SettingsView["settings"]> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings;
+const typedPlace = (s: Page): Promise<unknown> => s.evaluate("[document.activeElement.name, document.activeElement.value]");
+
+async function halfTypeServerName(s: Page): Promise<void> {
+  await s.locator("#settings-sidebar").getByRole("button", { name: "General", exact: true }).click();
+  await openInner(s, "advanced");
+  await s.getByRole("button", { name: "Edit: studio" }).click();
+  await s.locator('[name="endpoint-name-studio"]').fill("my-ha");
+}
+
+for (const [end, finish, names] of [
+  ["left as it was", async (s: Page) => { await s.keyboard.press("ControlOrMeta+a"); await s.keyboard.type("studio"); await s.keyboard.press("Tab"); }, ["studio"]],
+  ["typed to the end", async (s: Page) => { await s.keyboard.type("rbour"); await s.keyboard.press("Enter"); }, ["my-harbour"]],
+] as const) test(`a theme picked while Engine is away waits for a half-typed server name, and is saved once the name is ${end}`, async () => {
+  const e = (engine = await startRealTurns());
+  const cut = await cutOff(e);
+  const s = await openTab(e, "Look");
+  const foot = s.locator(".st-side-status");
+  cut.isOn = true;
+  await foot.getByText("Engine unreachable").waitFor();
+  await s.locator('label:has(input[name="theme"][value="dark"])').click();
+  await s.getByText("Not saved: the engine is not reachable.").waitFor();
+  await halfTypeServerName(s);
+  cut.isOn = false;
+  await foot.getByText("Engine connected").waitFor();
+  for (let i = 0; i < 2; i += 1) await (await s.waitForResponse(asks("/settings/turns"))).finished();
+  await settled(s);
+  expect([await typedPlace(s), Object.keys((await stored(e)).endpoints)]).toEqual([["endpoint-name-studio", "my-ha"], ["studio"]]);
+  await finish(s);
+  await waitFor("the theme saved", async () => (await stored(e)).appearance?.theme === "dark" || undefined);
+  await waitFor("the name", async () => Object.keys((await stored(e)).endpoints).join() === names.join() || undefined);
+}, T);
+
+test("coming back to the window does not take or save a half-typed server name; the page follows once it is typed", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "Look");
+  await halfTypeServerName(s);
+  await s.evaluate("window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus'))");
+  await darkElsewhere(e, s);
+  expect([await typedPlace(s), Object.keys((await stored(e)).endpoints), await hasFollowed(s)]).toEqual([["endpoint-name-studio", "my-ha"], ["studio"], false]);
+  await s.keyboard.press("ControlOrMeta+a");
+  await s.keyboard.type("studio");
+  await s.keyboard.press("Tab");
+  await followed(s);
+}, T);
+
+test("a save that Engine keeps failing is tried again once, not on every check", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "Look");
+  let puts = 0;
+  await e.context.route((u) => isDaemon(u) && u.pathname === "/settings", (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    puts += 1;
+    return route.fulfill({ status: 500, body: "" });
+  });
+  await s.locator('label:has(input[name="theme"][value="dark"])').click();
+  await waitFor("the second try", () => Promise.resolve(puts === 2 || undefined));
+  for (let i = 0; i < 3; i += 1) await (await s.waitForResponse(asks("/settings/turns"))).finished();
+  await settled(s);
+  expect(puts).toBe(2);
+}, T);
+
 test("the question before a connector is deleted stays open; the page follows once it is taken back", async () => {
   const e = (engine = await startRealTurns());
   const s = await openTab(e, "Connectors");

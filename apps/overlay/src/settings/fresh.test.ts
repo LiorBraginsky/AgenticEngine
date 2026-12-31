@@ -10,9 +10,9 @@ afterEach(() => {
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 
 function watched() {
-  const st = { up: true, theirs: "a", mine: "a", connected: true, missed: false, busy: false, said: [] as string[], saves: true, reads: 0, loads: 0, asks: 0, answers: [] as (() => void)[], waits: false };
+  const st = { up: true, theirs: "a", mine: "a", connected: true, missed: false, busy: false, unsaved: false, said: [] as string[], saves: true, reads: 0, loads: 0, asks: 0, answers: [] as (() => void)[], waits: false };
   const reply = (): Response => !st.up ? new Response("", { status: 503 }) : new Response(JSON.stringify({ revision: st.theirs, whoAnswers: null, voice: { enabled: true, stt: "s", tts: {} }, recentTurns: [] }));
-  keepFresh({
+  const { readLater } = keepFresh({
     api: {
       baseUrl: "http://engine", token: "t",
       fetchFn: () => {
@@ -20,7 +20,7 @@ function watched() {
         return st.waits ? new Promise((r) => { st.answers.push(() => r(reply())); }) : Promise.resolve(reply());
       },
     },
-    controller: { revision: () => st.mine, connected: () => st.connected },
+    controller: { revision: () => st.mine, connected: () => st.connected, unsaved: () => st.unsaved },
     follow: () => {
       st.loads += 1;
       if (st.saves) { st.mine = st.theirs; st.connected = true; }
@@ -31,7 +31,7 @@ function watched() {
     takeMissed: () => { const was = st.missed; st.missed = false; return was; },
     tell: (state) => { st.said.push(state); },
   });
-  return st;
+  return Object.assign(st, { readLater });
 }
 async function tick(): Promise<void> {
   jest.advanceTimersByTime(FRESH_MS);
@@ -91,4 +91,45 @@ test("a page whose own answer failed is read again, once", async () => {
   await tick();
   await tick();
   expect(st.reads).toBe(1);
+});
+
+test("a change not saved while Engine was away is not sent while the person is busy; it is sent once they finish", async () => {
+  const st = watched();
+  st.unsaved = true;
+  st.connected = false;
+  st.busy = true;
+  await tick();
+  await tick();
+  expect([st.loads, st.said]).toEqual([0, ["connected", "connected"]]);
+  st.busy = false;
+  await tick();
+  expect(st.loads).toBe(1);
+});
+
+test("a change that Engine refuses again and again is sent once per return of Engine, not on every check", async () => {
+  const st = watched();
+  st.unsaved = true;
+  st.connected = false;
+  st.saves = false;
+  for (let i = 0; i < 4; i += 1) await tick();
+  expect(st.loads).toBe(1);
+  st.up = false;
+  await tick();
+  await tick();
+  expect(st.loads).toBe(1);
+  st.up = true;
+  for (let i = 0; i < 4; i += 1) await tick();
+  expect(st.loads).toBe(2);
+});
+
+test("a refresh put off by typing happens once the person finished, also when nothing else changed", async () => {
+  const st = watched();
+  st.busy = true;
+  st.readLater();
+  await tick();
+  expect([st.loads, st.reads]).toEqual([0, 0]);
+  st.busy = false;
+  await tick();
+  await tick();
+  expect([st.loads, st.reads]).toEqual([1, 1]);
 });

@@ -6,7 +6,7 @@ import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { createSettingsController, type SettingsController } from "./settings/controller.js";
 import { keepFresh } from "./settings/fresh.js";
-import { watchBusy } from "./settings/busy.js";
+import { isTyping, watchBusy } from "./settings/busy.js";
 import { watchRequests } from "./settings/requests.js";
 import { mountFinder } from "./settings/finder.js";
 import { PAGE_IDS, type PageId } from "./settings/page-list.js";
@@ -117,10 +117,11 @@ async function main(): Promise<void> {
     openCurrent();
   };
   window.addEventListener("focus", () => {
-    background(load(), "settings");
+    if (isTyping(mainEl)) fresh.readLater();
+    else background(load(), "settings");
     readPages();
   });
-  keepFresh({ api, controller, follow, readPages, isBusy, takeMissed: requests.takeMissed, tell: showConn });
+  const fresh = keepFresh({ api, controller, follow, readPages, isBusy, takeMissed: requests.takeMissed, tell: showConn });
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;

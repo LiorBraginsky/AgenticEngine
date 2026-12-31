@@ -44,6 +44,14 @@ test("connecting with a key already in the Keychain needs no typing and sends no
   expect(p.posts).toEqual([]);
 });
 
+test("a service says what it does with your data before you connect it, next to what it can do", async () => {
+  const terms = { text: "Larkspur keeps recordings for 9 days.", at: "https://lark.invalid/data" };
+  const p = await open({ services: [{ ...LARK, note: "Knows 7 languages.", terms }, { ...NORTH, connected: false, terms: { ...terms, text: "Northwind keeps nothing." } }] });
+  expect(p.named("service lark").textContent).toBe("Connect");
+  expect(row(p, "lark").querySelector(".hint")?.textContent).toBe("Hears only. Knows 7 languages. Larkspur keeps recordings for 9 days.");
+  expect(row(p, "north").querySelector(".hint")?.textContent).toBe("Hears and speaks. Northwind keeps nothing.");
+});
+
 test("a pasted key goes to the Keychain route only, and the form says before saving what will leave the Mac", async () => {
   const p = await open();
   await p.click("service lark");

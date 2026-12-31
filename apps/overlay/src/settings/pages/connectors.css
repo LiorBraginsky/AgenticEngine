@@ -1,41 +1,52 @@
-#connectors-root { padding: 0; }
+#connectors-root :is(.cx-list, .cx-tools, .cx-candidates, .cx-catalog-list) { list-style: none; }
 #connectors-root .cx-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-4); min-height: var(--ds-ctl-h); padding-bottom: 4px; }
-#connectors-root :is(.cx-title, .cx-section h2) { font: 600 var(--ds-text-group)/1.3 var(--ds-font); margin: 0; }
+#connectors-root :is(.cx-title, .cx-section h2) { font: 600 var(--ds-text-group)/1.3 var(--ds-font); }
 #connectors-root .cx-section h2 { padding-bottom: 8px; }
 #connectors-root .cx-btn {
   height: var(--ds-ctl-h); padding: 0 14px; border: 0; border-radius: var(--ds-radius-ctl);
   background: var(--ds-ctl); color: var(--ds-text); font: 500 var(--ds-text-ctl)/1 var(--ds-font);
-  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), 0 1px 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 0.5px var(--ds-ctl-line), var(--ds-ctl-drop); cursor: pointer;
 }
-#connectors-root .cx-btn[disabled] { opacity: 0.45; }
+#connectors-root .cx-btn[disabled] { opacity: 0.45; cursor: default; }
 #connectors-root .cx-add-toggle { background: transparent; box-shadow: none; color: var(--ds-accent); padding: 0; }
-#connectors-root .cx-status, #connectors-root .cx-summary { min-height: 0; margin: 0; padding: 0 0 11px; }
-#connectors-root .cx-status:empty, #connectors-root .cx-summary:empty { display: none; }
-#connectors-root .cx-list { margin: 0; padding: 0; }
-#connectors-root .cx-connector { background: none; border: 0; border-top: 1px solid var(--ds-line); border-radius: 0; margin: 0; padding: 0; }
+#connectors-root :is(.cx-status, .cx-summary) { padding: 0 0 11px; }
+#connectors-root :is(.cx-status, .cx-summary):empty { display: none; }
+#connectors-root :is(.cx-transport, .cx-error) { margin-top: 4px; }
+#connectors-root :is(.cx-hint, .cx-checked, .cx-note, .cx-catalog-desc) { margin-top: 2px; }
+#connectors-root .cx-transport { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+#connectors-root .cx-empty { font-style: italic; }
+#connectors-root .cx-connector { border-top: 1px solid var(--ds-line); }
+#connectors-root .cx-connector-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #connectors-root .cx-connector > .cx-connector-head { flex-wrap: nowrap; gap: var(--ds-space-4); min-height: var(--ds-row-min); padding: 11px 0; }
 #connectors-root .cx-about { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 #connectors-root .cx-about > * { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 #connectors-root .cx-name { font-weight: 400; }
 #connectors-root .cx-about > .cx-name { line-height: 1.35; }
-#connectors-root .cx-state { flex: none; background: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
+#connectors-root .cx-state { flex: none; font-size: var(--ds-text-ctl); color: var(--ds-text-2); }
 #connectors-root .cx-state[data-status="error"] { color: var(--ds-bad); }
 #connectors-root .cx-connector .cx-signin { background: var(--ds-accent); color: var(--ds-accent-fg); box-shadow: none; }
 #connectors-root .cx-more { margin-bottom: 14px; padding-left: 20px; }
 #connectors-root .cx-server { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-row-min); padding: 11px 0; border-top: 1px solid var(--ds-line); }
-#connectors-root .cx-controls { flex-wrap: wrap; margin-top: 10px; }
+#connectors-root .cx-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 #connectors-root .cx-add { display: flex; flex-direction: column; gap: var(--ds-space-7); margin-top: var(--ds-space-7); }
 #connectors-root .cx-add[hidden] { display: none; }
-#connectors-root .cx-section { background: none; border: 0; border-radius: 0; margin: 0; padding: 0; }
-#connectors-root .cx-field { margin-bottom: 12px; }
-#connectors-root .cx-field-label { font-size: var(--ds-text-body); color: var(--ds-text); margin-bottom: 6px; }
+#connectors-root .cx-field { display: block; margin-bottom: 12px; }
+#connectors-root .cx-field-label { display: block; font-size: var(--ds-text-body); color: var(--ds-text); margin-bottom: 6px; }
 #connectors-root .cx-input { width: 100%; }
-#connectors-root .cx-tools { margin: 0; border-top-color: var(--ds-line); }
-#connectors-root .cx-tool { min-height: 44px; border-bottom-color: var(--ds-line); }
+#connectors-root textarea.cx-input { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--ds-text-code); }
+#connectors-root .cx-candidates { margin: 8px 0; }
+#connectors-root .cx-candidate { padding: 6px 0; border-bottom: 1px solid #f3f3f3; }
+#connectors-root .cx-candidate label { display: inline-flex; align-items: center; gap: 6px; }
+#connectors-root :is(.cx-import-area, .cx-catalog-form) .cx-btn { margin-right: 6px; }
+#connectors-root .cx-tools { border-top: 1px solid var(--ds-line); }
+#connectors-root .cx-tool { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--ds-line); }
 #connectors-root .cx-tool:last-child { border-bottom: 0; }
-#connectors-root .cx-tool-name { font-size: var(--ds-text-ctl); }
-#connectors-root .cx-catalog-entry { padding: 14px 0; border-color: var(--ds-line); }
-#connectors-root .cx-badge { font-size: var(--ds-text-caption); padding: 1px 8px; background: var(--ds-sel); color: var(--ds-text-2); }
+#connectors-root .cx-tool-name { flex: 1; font-size: var(--ds-text-ctl); }
+#connectors-root .cx-catalog-list { margin-top: 8px; }
+#connectors-root .cx-catalog-entry { padding: 14px 0; border-top: 1px solid var(--ds-line); }
+#connectors-root .cx-catalog-entry:first-child { border-top: 0; }
+#connectors-root .cx-catalog-form { margin-top: 8px; }
+#connectors-root .cx-badge { font-size: var(--ds-text-caption); padding: 1px 8px; border-radius: var(--ds-radius-group); background: var(--ds-sel); color: var(--ds-text-2); }
 #connectors-root :is(.cx-status, .cx-transport, .cx-note, .cx-hint, .cx-checked, .cx-summary, .cx-empty, .cx-catalog-desc) { font-size: var(--ds-text-caption); color: var(--ds-text-2); }
 #connectors-root :is(.cx-error, .cx-status[data-kind="error"]) { font-size: var(--ds-text-caption); color: var(--ds-bad); }
 #connectors-root .cx-delete { color: var(--ds-bad); }

@@ -85,14 +85,15 @@ describe("presence strip visibility", () => {
   const idle = { state: "idle", label: "", elapsedMs: 0 } as const;
   const thinking = { state: "thinking", label: "Thinking…", elapsedMs: 0 } as const;
   const speaking = { state: "speaking", label: "", elapsedMs: 0 } as const;
-  test("hidden over an idle answer, shown while waiting or active", () => {
-    expect(presenceStripVisible(idle, false, false)).toBe(false);
-    expect(presenceStripVisible(idle, false, true)).toBe(true);
-    expect(presenceStripVisible(speaking, false, false)).toBe(true);
+  const listening = { state: "listening", label: "Listening…", elapsedMs: 0 } as const;
+  const attention = { state: "attention", label: "I have something for you", elapsedMs: 0 } as const;
+  test("only the wait for an answer shows it, never a window that is already open", () => {
+    expect(presenceStripVisible(thinking, true)).toBe(true);
+    for (const view of [idle, thinking, speaking, listening, attention]) expect(presenceStripVisible(view, false)).toBe(false);
   });
-  test("voice-only shows only text labels, never a bare visual", () => {
-    expect(presenceStripVisible(speaking, true, false)).toBe(false);
-    expect(presenceStripVisible(thinking, true, true)).toBe(true);
+  test("a state without words leaves no empty pill", () => {
+    expect(presenceStripVisible(idle, true)).toBe(false);
+    expect(presenceStripVisible(speaking, true)).toBe(false);
   });
 });
 

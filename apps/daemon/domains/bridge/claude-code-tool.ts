@@ -279,7 +279,7 @@ export class ClaudeCodeTool implements EngineToolPort {
         },
         ac.signal,
       );
-      if (!res.ok || ac.signal.aborted) return undefined;
+      if (!res.ok || res.stopReason === "max_tokens" || ac.signal.aborted) return undefined;
       return res.text.trim() || undefined;
     } catch {
       return undefined;

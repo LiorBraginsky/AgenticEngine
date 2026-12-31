@@ -1,9 +1,8 @@
-import { recommendedVoice } from "@agentic/contracts";
+import { addLanguage, recommendedVoice } from "@agentic/contracts";
 import { byEnglishName, formatSize, LANGUAGE_PACKS } from "../../onboarding/language.js";
 import type { PickRow } from "../../ui/index.js";
 import { h, setting } from "../dom.js";
 import { VOICE_LANGUAGES, type VoiceLanguage } from "../types.js";
-import { addLanguage } from "./choices.js";
 import type { Screen } from "./live.js";
 import { loadFor } from "./load-control.js";
 import { labelOf } from "./models-text.js";

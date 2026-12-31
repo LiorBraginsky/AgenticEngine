@@ -77,6 +77,7 @@ const asking = (run: TaskTool["run"] = says("content")): TaskTool => tool("read"
 function setup(replies: Reply[], over: Partial<TaskRunnerOptions> & { local?: boolean; model?: TaskRunnerOptions["model"] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "runner-"));
   const db = openDb(join(dir, "memory.sqlite"));
+  db.exec("PRAGMA synchronous = OFF");
   const store = TaskStore.open(db)!;
   const requests: ModelRequest[] = [];
   const naps: number[] = [];
@@ -206,9 +207,12 @@ test("after a round that failed, Continue gives the same calls a full new round"
 const polling = (length: number): ModelEvent[][] => Array.from({ length }, (_, i) => (i % 2 === 0 ? call("check") : call("run_command", { command: "sleep 5" })));
 const pollingTools = (output = "in_progress") => () => [tool("check", says(output)), tool("run_command", says("waited"))];
 
-test("a task that sleeps between the same checks is not a round, until two hundred calls bring nothing new", async () => {
+test("a task that sleeps between the same checks is not a round", async () => {
   const patient = setup([...polling(150), text("the report")], { tools: pollingTools() });
   expect(await patient.settled(patient.start())).toMatchObject({ status: "done", result: "the report" });
+});
+
+test("a task that sleeps between the same checks ends after two hundred calls that bring nothing new", async () => {
   const endless = setup(polling(260), { tools: pollingTools() });
   expect(await endless.settled(endless.start())).toMatchObject({ status: "failed", reason: "model" });
   expect(endless.requests).toHaveLength(201);
@@ -995,4 +999,22 @@ test("a message to a paused task makes it try at once, and the waits begin again
   t.runner.message(id, { text: "go on" });
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
   expect(waits).toEqual([5_000, 5_000]);
+});
+
+test("a task over the month's limit waits without asking the model, says why, and goes on once the limit lets it", async () => {
+  let over = true;
+  const naps: (() => void)[] = [];
+  const t = setup([call("read"), text("the report")], {
+    overLimit: () => over,
+    nap: (_ms, signal) => new Promise((resolve) => { naps.push(resolve); signal.addEventListener("abort", () => resolve(), { once: true }); }),
+  });
+  const id = t.start();
+  await until(() => naps.length === 1);
+  naps[0]!();
+  await until(() => naps.length === 2);
+  expect([t.requests.length, t.runner.pausedBy(id), t.store.task(id)?.status, t.store.task(id)?.retryAt]).toStrictEqual([0, "limit", "working", null]);
+  over = false;
+  t.runner.limitChanged();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect([t.runner.pausedBy(id), t.requests.length, naps.length]).toStrictEqual([null, 2, 2]);
 });

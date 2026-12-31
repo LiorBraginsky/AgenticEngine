@@ -20,7 +20,7 @@ const FLOWS: Record<string, { title: string; drive: Drive; voice?: boolean }> = 
   F5: { title: "voice: hotkey, phrase, spoken answer, mute", drive: f5Voice, voice: true },
   F6: { title: "connectors: ready, read, action waits for Allow", drive: f6Connectors },
   F7: { title: "rituals: due run started in the same conversation", drive: f7Rituals },
-  F8: { title: "proactive card; Never for this saved", drive: f8Proactive },
+  F8: { title: "proactive card; Never speak for this saved", drive: f8Proactive },
   F9: { title: "access: no token 401, foreign Origin 403", drive: f9Access },
   F10: { title: "external agents: off registers nothing, on has the bridge", drive: f10ExternalAgents },
   F11: { title: "reset: asks, then the shell wipes and restarts", drive: f11Reset },

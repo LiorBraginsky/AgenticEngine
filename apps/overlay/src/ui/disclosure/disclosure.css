@@ -1,0 +1,10 @@
+.ds-disclosure { min-width: 0; }
+.ds-disclosure-head { margin-left: calc(-1 * var(--ds-space-1)); color: var(--ds-text-2); font-weight: 400; }
+.ds-disclosure-head .ds-icon { transition: transform var(--ds-fast) var(--ds-ease); }
+.ds-disclosure-head[aria-expanded="true"] .ds-icon { transform: rotate(90deg); }
+.ds-disclosure-body {
+  display: flex; flex-direction: column; gap: 6px; padding: 4px 0 2px 16px;
+  font: 400 var(--ds-text-caption)/1.4 var(--ds-font); color: var(--ds-text-2);
+}
+.ds-disclosure-body[hidden] { display: none; }
+.ds-disclosure-body > * { margin: 0; }

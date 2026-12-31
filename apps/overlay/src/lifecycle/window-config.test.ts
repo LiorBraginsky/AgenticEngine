@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ORB_WINDOW } from "../palette/corner-orb.js";
 
-interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean }
+interface WindowConf { label: string; width?: number; height?: number; acceptFirstMouse?: boolean; focusable?: boolean; title?: string; decorations?: boolean; titleBarStyle?: string; hiddenTitle?: boolean; alwaysOnTop?: boolean; visibleOnAllWorkspaces?: boolean; visible?: boolean; backgroundThrottling?: string }
 const conf = JSON.parse(readFileSync(join(import.meta.dir, "../../src-tauri/tauri.conf.json"), "utf8")) as { app: { windows: WindowConf[] } };
 const byLabel = (label: string): WindowConf | undefined => conf.app.windows.find((w) => w.label === label);
 
@@ -96,4 +96,19 @@ test("everything the Mac shows about the app calls it Engine: windows, the micro
   const shown = ["src-tauri/tauri*.json", "src-tauri/Info.plist", "src-tauri/src/**/*.rs", "*.html"].flatMap((glob) => [...new Bun.Glob(glob).scanSync({ cwd: overlay })]);
   expect(shown).toEqual(expect.arrayContaining(["src-tauri/tauri.conf.json", "src-tauri/Info.plist", "src-tauri/src/lib.rs", "settings.html"]));
   expect(shown.filter((path) => /agentic ?engine/i.test(read(path)))).toEqual([]);
+});
+
+test("the menu bar opens Engine with its first item, the same way as the shortcut", () => {
+  const rust = readFileSync(join(import.meta.dir, "../../src-tauri/src/lib.rs"), "utf8");
+  const first = /Menu::with_items\(app, &\[&(\w+),/.exec(rust)?.[1];
+  expect(rust).toContain(`let ${first} = MenuItem::with_id(app, "open_engine", "Open Engine", true`);
+  expect(rust).toContain('"open_engine" => show_palette(app),');
+  expect(rust.match(/show_palette\(app\)/g)).toHaveLength(2);
+  expect(rust.match(/"panel-shown"/g)).toHaveLength(1);
+});
+
+test("the windows that look for news while hidden are not put to sleep by macOS", () => {
+  for (const label of ["main", "tasks"]) {
+    expect([label, byLabel(label)?.visible, byLabel(label)?.backgroundThrottling]).toEqual([label, false, "disabled"]);
+  }
 });

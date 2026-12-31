@@ -68,7 +68,7 @@ export async function f1TextTurn(run: Run, ctx: FlowCtx): Promise<void> {
     const types = frames.map((f) => (f.type === "tool_call" ? `tool_call ${f.payload?.tool}` : f.type));
     ctx.check("frames: session_ack, tool_call show_text, session_end", types.includes("session_ack") && types.includes("tool_call show_text") && types.includes("session_end"), types);
     const end = frames.find((f) => f.type === "session_end");
-    ctx.check("session_end is not an error", end !== undefined && end.reason !== "error", end);
+    ctx.check("the turn completed", end?.reason === "completed", end);
     ctx.check("the model was asked what was typed", h.model?.chats().some((r) => lastUserText(r) === "hello engine") === true);
   });
 }
@@ -80,25 +80,26 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     await widget.locator(".ob-next").waitFor();
     await ctx.shot(widget, "1-welcome");
     await widget.locator(".ob-next").click();
-    await widget.getByText("How will you mostly use me?").waitFor();
-    await widget.locator('.ob-mode[data-usage="keyboard"]').click();
-    await ctx.shot(widget, "2-main-way");
-    await widget.locator(".ob-next").click();
     await widget.getByText("Which languages do we speak?").waitFor();
     await widget.locator(".ob-add").click();
     await widget.locator('.ob-addlang[data-language="uk"]').click();
-    await ctx.shot(widget, "3-languages");
+    await ctx.shot(widget, "2-languages");
     await widget.locator(".ob-next").click();
     await widget.getByText("Who should do my thinking?").waitFor();
-    await ctx.shot(widget, "4-thinking");
+    await ctx.shot(widget, "3-thinking");
     const picked = await widget.locator('.ob-prov[aria-checked="true"]').count();
     ctx.check("the thinking step picks nothing for the user", picked === 0, `${picked} picked`);
     await widget.locator(".ob-next").click();
     await widget.getByText("How should I look?").waitFor();
-    await ctx.shot(widget, "5-look");
+    await ctx.shot(widget, "4-look");
     await widget.locator(".ob-next").click();
     await widget.getByText("Pick your colour").waitFor();
-    await ctx.shot(widget, "6-colour");
+    await ctx.shot(widget, "5-colour");
+    await widget.locator(".ob-next").click();
+    await widget.getByText("Two ways to call me").waitFor();
+    await ctx.shot(widget, "6-shortcuts");
+    const keys = await widget.locator("[data-hotkey]").allInnerTexts();
+    ctx.check("one step shows both shortcuts and asks for no main way", keys.length === 2 && (await widget.locator("[role=radio]").count()) === 0, keys);
     await widget.locator(".ob-next").click();
     await widget.getByText("What should Engine remember?").waitFor();
     await ctx.shot(widget, "7-memory");
@@ -111,7 +112,9 @@ export async function f2Onboarding(run: Run, ctx: FlowCtx): Promise<void> {
     ctx.json("settings-after-onboarding.json", saved);
     const langs = Object.keys((saved as { voice: { tts: { languages: Record<string, string> } } }).voice.tts.languages);
     ctx.check("settings.json holds the languages picked (en first, uk added)", langs.includes("en") && langs.includes("uk"), langs);
-    ctx.check("main way keyboard leaves voice off (nothing else turns it on)", (saved as { voice?: { enabled?: boolean } }).voice?.enabled !== true, saved);
+    ctx.check("Continue on the languages turned voice on", (saved as { voice?: { enabled?: boolean } }).voice?.enabled === true, saved);
+    const mic = h.engine.callsOf("note_event").some((c) => c.args["name"] === "mic-opened");
+    ctx.check("the microphone was not opened", !mic);
     const current = await engineApi<{ settings: Record<string, unknown> & { endpoints: Record<string, unknown> } }>(h.engine, "GET", "/settings");
     const withServer = { ...current.body.settings, endpoints: { ...current.body.settings.endpoints, remote: { baseUrl: "https://models.invalid/v1", profile: "generic" } } };
     const put = await engineApi(h.engine, "PUT", "/settings", withServer);
@@ -201,22 +204,22 @@ export async function f7Rituals(run: Run, ctx: FlowCtx): Promise<void> {
 export async function f8Proactive(run: Run, ctx: FlowCtx): Promise<void> {
   await withOverlay(run, ctx, { script: echo, settings: { proactivity: { speakFirst: "once" } } }, async (h) => {
     oneMonitor(h.engine);
-    const offer = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "reminder", id: "verify-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." });
+    const offer = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "ritual", id: "verify-1", label: "Call the bank" }, text: "You asked me to remind you to call the bank. It closes at six." });
     ctx.check("a trigger offers a card (POST /proactive/offer 202)", offer.status === 202, offer.status);
     const widget = await h.engine.open("widget", "widget.html");
     await h.engine.open("main", "index.html");
     const card = widget.locator(".proactive-card");
     await card.waitFor();
     await ctx.shot(widget, "1-card");
-    ctx.check("the card shows the reminder", (await card.locator(".proactive-text").innerText()).includes("call the bank"));
-    await card.getByRole("button", { name: "Never for this" }).click();
+    ctx.check("the card shows the text", (await card.locator(".proactive-text").innerText()).includes("call the bank"));
+    await card.getByRole("button", { name: "Never speak for this" }).click();
     await until("the card to close", async () => ((await widget.locator(".proactive-card").count()) === 0 ? true : undefined));
-    const silenced = await until("Never for this saved", () => {
+    const silenced = await until("Never speak for this saved", () => {
       const p = settingsOf(h.engine).proactivity as { silenced?: unknown[] } | undefined;
       return p?.silenced?.length === 1 ? p.silenced : undefined;
     });
-    ctx.check("Never for this is saved in settings", JSON.stringify(silenced).includes("reminder:verify-1"), silenced);
-    const again = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "reminder", id: "verify-1", label: "Call the bank" }, text: "Again." });
+    ctx.check("Never speak for this is saved in settings", JSON.stringify(silenced).includes("ritual:verify-1"), silenced);
+    const again = await engineApi(h.engine, "POST", "/proactive/offer", { trigger: { kind: "ritual", id: "verify-1", label: "Call the bank" }, text: "Again." });
     const status = await engineApi<unknown>(h.engine, "GET", "/proactive");
     ctx.json("proactive-after-never.json", { offerAgain: again, list: status.body });
   });
@@ -269,6 +272,10 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
       await until("the hotkey refused", async () => ((await voiceState()) === OFF_TEXT ? true : undefined), 3_000).catch(() => undefined);
     }
     ctx.check("the voice hotkey says voice is off", (await voiceState()) === OFF_TEXT, await voiceState());
+    const offer = main.locator("#companion").getByRole("button", { name: "Turn voice on" });
+    await offer.waitFor();
+    const said = (await main.locator("#companion .cp-words").innerText()).trim();
+    ctx.check("the orb comes and offers one button, Turn voice on, and a cross", said === "Voice is off." && (await main.locator("#companion .ds-btn-primary").count()) === 1 && (await main.locator("#companion button").count()) === 2, said);
     ctx.check("the voice hotkey opened no voice socket and no mic", voiceFrames() === 0 && (await micOpened()) === 0, { voiceFrames: voiceFrames(), micOpened: await micOpened() });
     await ctx.shot(main, "2-after-voice-hotkey");
     await main.reload();
@@ -299,7 +306,35 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await s.locator('input[name="voice-enabled"]').check();
     await until("voice switched on by its own switch", () => (voiceOn() ? true : undefined));
     ctx.check("the Voice switch itself turns voice on (control)", voiceOn());
-    ctx.note("the voice hotkey not being bound while voice is off is the Mac shell's (hotkeys.rs plan()): see the manual checklist");
+    await s.locator('input[name="voice-enabled"]').uncheck();
+    await until("voice switched off again", () => (voiceOn() ? undefined : true));
+    await main.reload();
+    await main.getByPlaceholder("Ask Engine anything…").waitFor();
+    await settled(main);
+    await shellEvent(main, "voice-hotkey");
+    await offer.waitFor();
+    await shellEvent(main, "voice-hotkey");
+    await offer.waitFor({ state: "detached" });
+    const tuckedOn = (side: string) => until(`the orb at the ${side} edge`, async () => ((await main.locator("#companion").getAttribute("data-tucked")) === side ? true : undefined));
+    await tuckedOn("left");
+    ctx.check("the voice hotkey pressed again hides the offer, and voice stays off", !voiceOn() && voiceFrames() === 0);
+    await tab(s, "Look");
+    await s.getByRole("button", { name: "Top right" }).click();
+    await tuckedOn("right");
+    const x = (h.engine.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args["label"] === "main").at(-1)?.args["value"] as { Logical?: { x: number } } | undefined)?.Logical?.x;
+    ctx.check("another place chosen in Settings moves the orb that waits at the edge", x !== undefined && x > 0, x);
+    await shellEvent(main, "voice-hotkey");
+    await offer.waitFor();
+    await ctx.shot(main, "5-offer-with-its-cross");
+    await main.locator("#companion").getByRole("button", { name: "Close" }).click();
+    await offer.waitFor({ state: "detached" });
+    ctx.check("the cross hides the offer, and voice stays off", !voiceOn() && voiceFrames() === 0);
+    await shellEvent(main, "voice-hotkey");
+    await offer.click();
+    await until("the talk started", () => (voiceFrames() > 0 ? true : undefined));
+    ctx.check("the orb's Turn voice on turns voice on and starts the talk", voiceOn() && (await main.locator("#companion").isVisible()) && (await offer.count()) === 0, settingsOf(h.engine).voice);
+    await ctx.shot(main, "6-turned-on-from-the-orb");
+    ctx.note("the voice hotkey being bound while voice is off is the Mac shell's (hotkeys.rs): see the manual checklist");
   });
 }
 

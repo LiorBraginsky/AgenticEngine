@@ -1,7 +1,7 @@
 import { betterListening, offered, rankFor, unheard } from "../../onboarding/model-rank.js";
 import { hearsFirst, listensWith, modelKnows } from "@agentic/contracts";
 import { formatSize } from "../../onboarding/language.js";
-import { button, icon } from "../../ui/ds.js";
+import { button, iconButton } from "../../ui/index.js";
 import { block, h, setting } from "../dom.js";
 import { nameOf } from "../index-of-settings.js";
 import type { VoiceLanguage, VoiceModel } from "../types.js";
@@ -72,12 +72,10 @@ function modelTile(s: Screen, side: Side, row: VoiceLanguage): HTMLElement {
 
 function tableRow(s: Screen, row: VoiceLanguage): HTMLElement {
   const name = languageName(row);
-  let remove: HTMLElement | null = null;
-  if (row !== "en") {
-    const b = h("button", { className: "v-remove", attrs: { type: "button", "data-remove-voice": row, "aria-label": `Remove ${name}` } }, [icon("x", 14)]);
-    b.addEventListener("click", () => s.edit((voice) => { pin(voice); removeLanguage(voice, row); }, "add-language"));
-    remove = b;
-  }
+  const remove = row === "en" ? null : iconButton("x", `Remove ${name}`, {
+    onClick: () => s.edit((voice) => { pin(voice); removeLanguage(voice, row); }, "add-language"),
+    attrs: { "data-remove-voice": row },
+  });
   return h("div", { className: "v-table-row", attrs: { role: "row", "data-language": row } }, [
     h("div", { className: "v-cell-name", attrs: { role: "rowheader" } }, [
       h("span", { className: "field-label", text: name }),

@@ -669,12 +669,12 @@ function throwingRanker(): MemorySearchRanker {
   };
 }
 
-test("hybrid-05 FIX4: a rejecting ranker never propagates — search() resolves to honest empty results", async () => {
+test("hybrid-05 FIX4: a rejecting ranker never propagates — search() says that it failed, not that nothing was found", async () => {
   const { store, gate, scanner } = freshPort();
   const port = new MemoryActionPort(store, gate, scanner, throwingRanker());
 
   const res = await port.search(turnCtx(), { query: "q", scope: "facts" });
-  expect(res).toEqual({ ok: true, action: "search", results: [] });
+  expect(res).toMatchObject({ ok: false, code: "search_failed" });
 
   store.close();
 });

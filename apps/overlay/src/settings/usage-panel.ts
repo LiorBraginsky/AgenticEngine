@@ -22,7 +22,7 @@ export function periodStart(period: Period, now: Date): number | undefined {
 
 export function sourceName({ billing, endpoint, provider }: UsageRow, catalog?: SettingsView["catalog"]): string {
   if (billing === "local") return "On this Mac";
-  if (endpoint === null) return vendorName(provider);
+  if (endpoint === null) return vendorName(provider, catalog?.providers);
   return catalog?.providers.find((p) => p.endpoint?.name === endpoint)?.name ?? endpoint;
 }
 

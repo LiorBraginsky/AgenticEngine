@@ -42,6 +42,11 @@ test("the switch turns voice on without touching the mode, and the first line sa
   expect(p.main().querySelector(".v-stage-sub")?.textContent).toBe("Speak English.");
 });
 
+test("Easy names the added languages it hears, because no other is heard", async () => {
+  const p = await openVoice({ voice: { enabled: true, mode: "easy", tts: { default: "macos-say", languages: { uk: "pokka" } } }, states: ready });
+  expect(p.main().querySelector(".v-stage-sub")?.textContent).toBe("Speak English or Ukrainian. Switch whenever you like.");
+});
+
 test("Easy asks for what is missing, shows progress with Stop, and is ready when both models are here", async () => {
   const p = await openVoice({ states: { pokka: here(497) } });
   expect(title(p)).toBe("Almost ready to talk");

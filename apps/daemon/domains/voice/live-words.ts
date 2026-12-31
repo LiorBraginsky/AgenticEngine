@@ -1,7 +1,6 @@
 import { MIC_SAMPLE_RATE, SpokenLang } from "@agentic/voice-wire";
-import type { Heard } from "./listening.js";
+import { asOnePhrase, type Heard } from "./listening.js";
 import { LiveCaption, type CaptionView } from "./live-caption.js";
-import { joinText } from "./text.js";
 import { TURN } from "./turn-timing.js";
 
 export interface LiveWordsDeps {
@@ -42,14 +41,14 @@ export class LiveWords {
     this.caption.startWith(text);
   }
 
-  wholePhrase(end: number, stt: Promise<Heard>, before: readonly Promise<string>[]): void {
+  wholePhrase(end: number, stt: Promise<Heard>, before: readonly Promise<Heard>[]): void {
     if (!this.deps.onPartial) return;
     const phrase = this.phrase;
     const startsWith = this.caption.startsWith;
     Promise.all([stt, ...before]).then(
       ([r, ...head]) => {
         if (this.phrase !== phrase || this.caption.reaches(end)) return;
-        const text = joinText(...head, r.text.trim());
+        const { text } = asOnePhrase([...head, r]);
         if (text === "") return;
         this.caption.openAt(end);
         this.show(this.caption.replace(text, this.heardLang(r), this.caption.startsWith === startsWith), end);

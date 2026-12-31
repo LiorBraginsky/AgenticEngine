@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-07-13
-last-revised: 2026-12-08
+last-revised: 2026-12-26
 deciders: [owner]
 tags: [adr, memory, embeddings, privacy, egress]
 ---
@@ -25,7 +25,7 @@ the content they came from, and silently wrong if mixed across models.
 
 1. **Embedding provider interface** `{ id, modelId, dims, embed(texts) → vectors | null }`.
    `null` never throws and never blocks: retrieval degrades to lexical (BM25) only.
-2. **Local by default.** The default runs in-process via `onnxruntime-web` WASM (model `multilingual-e5-small`),
+2. **Local by default.** The default runs in-process via `onnxruntime-web` WASM (model `bekko-embedding-v1-a8m`),
    with no native addon (the native ONNX path crashes under Bun). Nothing leaves the device.
 3. **Egress rule (general):** personal content (memory, audio, files) leaves the device only
    through a lane the user explicitly enabled and the settings screen names. **No default and no
@@ -42,7 +42,7 @@ the content they came from, and silently wrong if mixed across models.
 - Ukrainian/Russian quality of the local model must be watched with the golden eval
   (`apps/daemon/scripts/retrieval-golden-eval.ts`); if it fails, a hosted lane may be offered
   as an explicit opt-in, never as a default.
-- First run downloads the model (~100+ MB); until then retrieval is lexical only.
+- First run downloads the model (165 MB); until then retrieval is lexical only.
 
 ## Related
 [[../memory]] · [[../research/2026-07-13-hybrid-retrieval-bm25-embeddings]] · [[0019-model-roles-and-provider-layer]]

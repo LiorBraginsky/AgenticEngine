@@ -10,6 +10,7 @@ export type SpeechJob = {
   stream: TtsStream | undefined;
   queue: string[];
   said: string[];
+  tails: Set<string>;
   ended: boolean;
   wake: (() => void) | undefined;
   onHeard?: ((heardAt: number | undefined) => void) | undefined;
@@ -22,7 +23,13 @@ export type SpeechJob = {
 };
 
 export function newJob(turnId: string, more: Partial<SpeechJob> = {}): SpeechJob {
-  return { turnId, cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined, ...more };
+  return { turnId, cancelled: false, stream: undefined, queue: [], said: [], tails: new Set(), ended: false, wake: undefined, ...more };
+}
+
+export function addPieces(job: SpeechJob, pieces: readonly string[], tail?: string): void {
+  if (tail !== undefined) job.tails.add(tail);
+  job.queue.push(...pieces);
+  job.said.push(...pieces);
 }
 
 export function sendInFrames(pcm: Int16Array, send: (bytes: Uint8Array) => void): void {

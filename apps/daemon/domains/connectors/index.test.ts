@@ -7,6 +7,7 @@ import * as approvalCard from "./approval-card.js";
 import * as approvals from "./approvals.js";
 import * as connectorPlane from "./connector-plane.js";
 import * as engineExamplesServer from "./examples/engine-examples-server.js";
+import * as fittingTools from "./fitting-tools.js";
 import * as httpRoutes from "./http-routes.js";
 import * as door from "./index.js";
 import * as manager from "./manager.js";
@@ -25,6 +26,7 @@ describe("connectors door", () => {
     expect(exportNames(door)).toEqual([
       "APPROVAL_CARD_HTML",
       "CONNECTOR_CALLS_MAX_PER_TURN",
+      "CONNECTOR_SHARE",
       "CONNECTOR_TURN_BUDGET_MS",
       "ConnectorManager",
       "ConnectorOAuthProvider",
@@ -41,7 +43,9 @@ describe("connectors door", () => {
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
       "createMemoryConnectorSecrets",
+      "fittingTools",
       "goOnAfter",
+      "hiddenToolNames",
       "isCompiledModulePath",
       "oauthAccount",
       "openLinkMacOS",
@@ -58,6 +62,7 @@ describe("connectors door", () => {
       approvals,
       connectorPlane,
       engineExamplesServer,
+      fittingTools,
       httpRoutes,
       manager,
       naming,

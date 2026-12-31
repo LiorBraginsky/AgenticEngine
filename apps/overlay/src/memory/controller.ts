@@ -4,9 +4,10 @@ import { attachFeedView, type FeedView } from "../conversation/feed-view.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import { createDaemonFeed } from "../conversation/daemon-feed.js";
 import { openLink } from "../connectors/connectors-api.js";
-import { fetchFacts, type MemoryApiDeps } from "./memory-api.js";
+import { fetchFacts, fetchNow, type MemoryApiDeps } from "./memory-api.js";
 import { renderFacts, renderState } from "./render.js";
-import { forgetFact, editFact, type WriteResult } from "./memory-write.js";
+import { renderNow } from "./now-view.js";
+import { forgetFact, editFact, removeNowLine, type WriteResult } from "./memory-write.js";
 import { disarmForget } from "./actions.js";
 import { SECTIONS, renderHome, type SectionId } from "./sections.js";
 import { background } from "../lifecycle/background.js";
@@ -15,6 +16,7 @@ export interface MemoryControllerEls {
   title: HTMLElement;
   back: HTMLElement;
   home: HTMLElement;
+  now: HTMLElement;
   history: HTMLElement;
   facts: HTMLElement;
 }
@@ -99,6 +101,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function show(view: MemoryView): void {
     current = view;
     els.home.hidden = view !== "home";
+    els.now.hidden = view !== "now";
     els.history.hidden = view !== "history";
     els.facts.hidden = view !== "facts";
     els.back.hidden = view === "home" && deps.onExit === undefined;
@@ -155,6 +158,33 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     refocusFact();
   }
 
+  async function loadNow(opts: { quiet?: boolean; index?: number } = {}): Promise<void> {
+    const gen = ++loadGen;
+    if (opts.quiet !== true) renderState(els.now, "Loading…");
+    const r = await fetchNow(deps.api);
+    if (gen !== loadGen || (opts.index === undefined && opts.quiet === true && els.now.querySelector(".armed") !== null)) return;
+    if (r.kind !== "ok") { renderState(els.now, stateText(r)); refocus(); return; }
+    const rows = (): HTMLElement[] => [...els.now.querySelectorAll<HTMLElement>("[data-line-id]")];
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-line-id]") : null;
+    const index = opts.index ?? (focused === null ? -1 : rows().indexOf(focused));
+    const labelOf = (l?: HTMLElement | null): string | null | undefined => l?.querySelector(".ds-row-label")?.textContent;
+    const asked = els.now.querySelector(".act-forget.armed:not([disabled])")?.closest<HTMLElement>("[data-line-id]");
+    renderNow(els.now, r.data, (lineId, text) => background(removeLine(lineId, text), "memory/controller"), deps.locale);
+    const askedAgain = rows().find((l) => l.dataset.lineId === asked?.dataset.lineId && labelOf(l) === labelOf(asked));
+    askedAgain?.querySelector("button")?.click();
+    const same = rows().find((l) => l.dataset.lineId === focused?.dataset.lineId);
+    if (index >= 0 && current === "now") refocus((same ?? rows()[index] ?? rows().at(-1))?.querySelector("button"));
+  }
+
+  async function removeLine(lineId: string, text: string): Promise<void> {
+    const index = [...els.now.querySelectorAll<HTMLElement>("[data-line-id]")].findIndex((l) => l.dataset.lineId === lineId);
+    const r = await removeNowLine(deps.api, lineId, text);
+    if (current !== "now") return;
+    if (r.kind === "ok" || r.kind === "stale") await loadNow({ quiet: true, index });
+    else if (r.kind === "bad_request") { renderState(els.now, REJECTED); refocus(); }
+    else applyDownState(r.kind);
+  }
+
   function refocusFact(): void {
     const t = touched;
     touched = undefined;
@@ -200,6 +230,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   function refreshCurrent(): void {
     if (current === "history") background(loadHistory(), "memory/controller");
     else if (current === "facts") background(loadFacts(), "memory/controller");
+    else if (current === "now") background(loadNow(), "memory/controller");
   }
 
   function applyDownState(state: ShellState): void {
@@ -208,6 +239,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const msg = state === "unauthorized" ? LOCKED : DOWN;
     if (current === "history") cover(msg);
     else if (current === "facts") { renderState(els.facts, msg); touched = undefined; refocus(); }
+    else if (current === "now") { renderState(els.now, msg); refocus(); }
   }
 
   function open(section: SectionId): void {
@@ -217,7 +249,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       if (feed.loaded() && !historyCovered) historyView.render("bottom");
       background(loadHistory(), "memory/controller");
     } else {
-      background(loadFacts(), "memory/controller");
+      background(section === "now" ? loadNow() : loadFacts(), "memory/controller");
     }
   }
 
@@ -248,6 +280,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     if (lastLiveness !== undefined && lastLiveness !== "connected") return;
     if (current === "history") background(loadHistory(), "memory/controller");
     else if (current === "facts" && !beingChanged()) background(loadFacts({ quiet: true }), "memory/controller");
+    else if (current === "now" && els.now.querySelector(".armed") === null) background(loadNow({ quiet: true }), "memory/controller");
   }
 
   function start(): void {
@@ -272,11 +305,12 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   }
 
   function asking(): boolean {
-    return current === "facts" && els.facts.querySelector(".act-forget.armed") !== null;
+    const open = current === "facts" ? els.facts : current === "now" ? els.now : undefined;
+    return (open?.querySelector(".act-forget.armed") ?? null) !== null;
   }
 
   function dropQuestions(): void {
-    for (const b of els.facts.querySelectorAll<HTMLButtonElement>(".act-forget.armed:not([disabled])")) disarmForget(b);
+    for (const el of [els.facts, els.now]) for (const b of el.querySelectorAll<HTMLButtonElement>(".act-forget.armed:not([disabled])")) disarmForget(b);
   }
 
   return { start, open, home, openFact, view: () => current, onLivenessState, onShown, asking, dropQuestions };

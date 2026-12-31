@@ -168,6 +168,17 @@ test("the model is told whether the words were spoken or typed, also when the vo
   session.ws.close();
 });
 
+test("the daemon tells the model which models listen and speak with the settings as they are now", async () => {
+  const session = await open("/");
+  const ends = (): number => session.frames.filter((f) => (JSON.parse(f) as { type: string }).type === "session_end").length;
+  systems.length = 0;
+  session.ws.send(JSON.stringify({ type: "session_start", trigger: "user", text: "which models are you?", client_session_id: "models" }));
+  await until(() => (ends() === 1 ? true : undefined), "typed turn");
+  expect(systems[0]).toContain('- Listening: "Whisper large-v3-turbo" (on this computer).');
+  expect(systems[0]).toContain('- Speaking: English: "Pokka (one voice, 21 languages)" (on this computer).');
+  session.ws.close();
+});
+
 test("words still on their way when the person ends the talk are known to have begun before it ended", async () => {
   const voice = await open("/voice");
   const messages = (): ServerMessage[] => voice.frames.map((f) => parseServerMessage(f)!).filter((m) => m !== undefined);

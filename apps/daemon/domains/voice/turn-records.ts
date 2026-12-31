@@ -1,3 +1,5 @@
+import type { Heard } from "./listening.js";
+import type { PhraseVoice } from "./phrase-voice.js";
 import type { Accepts } from "./short-words.js";
 
 export type TurnRecord = {
@@ -12,7 +14,10 @@ export type TurnRecord = {
   done: boolean;
   forced: boolean;
   accepts?: Accepts | undefined;
-  parts: Promise<string>[];
+  parts: Promise<Heard>[];
+  stt?: Promise<Heard>;
+  voices?: readonly PhraseVoice[];
+  ms?: number;
   text?: string;
 };
 
@@ -26,6 +31,24 @@ export class TurnRecords extends Map<string, TurnRecord> {
       if (oldest !== undefined) this.delete(oldest);
     }
     return rec;
+  }
+
+  beginReply(id: string): boolean {
+    const rec = this.get(id);
+    if (!rec || !rec.emitted || rec.retracted || rec.superseded || rec.done) return false;
+    return (rec.replying = true);
+  }
+
+  endReply(id: string): TurnRecord | undefined {
+    const rec = this.get(id);
+    return rec && Object.assign(rec, { replying: false, done: true });
+  }
+
+  stillWorking(id: string, now: number): boolean {
+    const rec = this.get(id);
+    if (!rec || rec.done) return false;
+    Object.assign(rec, { endedAt: now, replying: false });
+    return true;
   }
 }
 

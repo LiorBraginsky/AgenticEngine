@@ -53,11 +53,7 @@ export async function searchWeb(client: ModelClient, query: string, signal?: Abo
     { system: SEARCH_SYSTEM, messages: [{ role: "user", content: query }], maxTokens: SEARCH_MAX_TOKENS, webSearch: true },
     signal,
   );
-  if (!res.ok) {
-    return res.kind === "bad_request"
-      ? { ok: false, reason: "no_search", detail: "the provider refused a web search with this model" }
-      : { ok: false, reason: res.kind, detail: res.detail };
-  }
+  if (!res.ok) return { ok: false, reason: res.kind, detail: res.detail };
   const sources = res.sources ?? [];
   if (!res.usage.searches && sources.length === 0) {
     return { ok: false, reason: "not_searched", detail: "the answer has no web sources behind it" };

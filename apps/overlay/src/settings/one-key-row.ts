@@ -1,16 +1,19 @@
-import { openLink } from "../connectors/connectors-api.js";
 import { background } from "../lifecycle/background.js";
-import { button, controlOf, disclosure, dropdown, hasOpenList } from "../ui/index.js";
+import { button, controlOf, dropdown, hasOpenList, icon, type IconName } from "../ui/index.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
-import { field, h, yesNo } from "./dom.js";
+import { termsNote } from "./data-notice.js";
+import { field, h, heading, setting, yesNo } from "./dom.js";
 import { change, type ListChange } from "./my-models.js";
-import { applyOffer, canAlso, consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, offerFor, partRows, partsOn, putBack, touchedBy, type Choice, type Known, type Offer, type PartRow, type Touched } from "./one-key.js";
+import { consentFor, doesNow, FIRST_CHOICE, isAsApplied, missingNow, partRows, partsOn, putBack, touchedBy, type Choice, type Known, type Offer, type Part, type PartRow, type Touched } from "./one-key.js";
+import { applyService, movesOf, named, offerOf, partsOf } from "./service-offer.js";
 import type { EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 import { loadControl, type LoadScreen } from "./voice/load-control.js";
 import { createVoiceModels } from "./voice/models-store.js";
 import { createServices } from "./voice/services-store.js";
 
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
+const JOB_ICONS: Readonly<Record<string, IconName>> = { thinks: "brain", listens: "mic", speaks: "wave", remembers: "book" };
+const USED_ICON = 16;
 
 export type BrowseModels = (kind: "stt" | "tts") => void;
 
@@ -18,32 +21,32 @@ export interface OneKeyDeps {
   api: SettingsApiDeps;
   onSaved(): Promise<void>;
   onModels(view: VoiceModelsView): void;
+  onChange?(): void;
 }
 
 export interface OneKey {
   draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
+  known(view: SettingsView): Known;
   refresh(): void;
   recheck(): void;
   destroy(): void;
 }
 
-interface Drawn {
-  above: HTMLElement[];
-  sent: string;
-  below: HTMLElement[];
-}
+const noneOf = ({ can }: Offer): Choice => ({ ...FIRST_CHOICE, on: Object.fromEntries([...can].map((part) => [part, false])) });
 
-export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
-  const boxes = new Map<string, HTMLElement>();
+export function createOneKey({ api, onSaved, onModels, onChange }: OneKeyDeps): OneKey {
+  const box = setting("services", h("section", { className: "card" }));
+  const said = h("p", { className: "hint", attrs: { "data-note": "sent", role: "status" } });
   const applied = new Map<string, Touched[]>();
   let view: SettingsView | undefined;
+  let provider = "";
   let browse: BrowseModels | undefined;
-  let open: { provider: string; choice: Choice } | undefined;
-  let isTold = false;
-  let failed: { provider: string; text: string } | undefined;
+  let choice: Choice = FIRST_CHOICE;
+  let failed: string | undefined;
   let busy = false;
   let seen = "";
   let isLate = false;
+  let isSettled = false;
 
   const models = createVoiceModels({ api, onChange: () => { onStores(); } });
   const services = createServices({ api, onChange: () => { onStores(); }, onVoices: () => undefined });
@@ -56,24 +59,23 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     if (now === seen) return;
     seen = now;
     redraw();
+    onChange?.();
   }
 
-  function focusOn(provider: string, ...names: string[]): void {
-    const named = [...(boxes.get(provider)?.querySelectorAll<HTMLElement>("[name]") ?? [])];
-    names.map((name) => named.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined)?.focus();
+  function focusOn(...names: string[]): void {
+    const all = [...box.querySelectorAll<HTMLElement>("[name]")];
+    names.map((name) => all.find((n) => n.getAttribute("name") === name)).find((n) => n !== undefined)?.focus();
   }
 
   function redraw(): void {
-    for (const [provider, box] of boxes) {
-      if (hasOpenList(box)) {
-        isLate = true;
-        continue;
-      }
-      const active = controlOf(document.activeElement);
-      const name = box.contains(active) ? active?.getAttribute("name") : undefined;
-      fill(provider, box);
-      if (name) focusOn(provider, name);
+    if (hasOpenList(box)) {
+      isLate = true;
+      return;
     }
+    const active = controlOf(document.activeElement);
+    const name = box.contains(active) ? active?.getAttribute("name") : undefined;
+    fill();
+    if (name) focusOn(name);
   }
 
   function catchUp(): void {
@@ -82,7 +84,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     redraw();
   }
 
-  function run(provider: string, edit: (next: EngineSettings, latest: SettingsView) => string | undefined, done: (saved: SettingsView, lostReply: Touched[] | undefined) => void, focus: string[]): void {
+  function run(at: string, edit: (next: EngineSettings, latest: SettingsView) => string | undefined, done: (saved: SettingsView, lostReply: Touched[] | undefined) => void, focus: string[]): void {
     if (busy) return;
     busy = true;
     failed = undefined;
@@ -102,14 +104,14 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       if (saved !== undefined) {
         view = saved;
         done(saved, r.kind === "ok" ? undefined : wanted);
-      } else if (r.kind === "failed") failed = { provider, text: `Not saved. ${r.text}` };
+      } else if (r.kind === "failed" && at === provider) failed = `Not saved. ${r.text}`;
       await onSaved();
     };
     background(change(api, tracked).then(finish).finally(() => {
       busy = false;
-      const isLost = document.activeElement === document.body || document.activeElement === null || boxes.get(provider)?.contains(document.activeElement) === true;
+      const isLost = document.activeElement === document.body || document.activeElement === null || box.contains(document.activeElement);
       redraw();
-      if (isLost) focusOn(provider, ...(failed === undefined ? focus : ["one-key-apply", "one-key-back"]));
+      if (isLost && at === provider) focusOn(...(failed === undefined ? focus : ["one-key-apply", "one-key-back"]));
     }), "settings/one-key");
   }
 
@@ -120,118 +122,138 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     if (canDownload === true && ids.length > 0) background(models.download(ids), "settings/one-key");
   }
 
-  function apply(provider: string, shown: SettingsView, choice: Choice): void {
+  function apply(at: string, shown: SettingsView, wanted: Choice): void {
     let before = shown.settings;
-    run(provider, (next, latest) => {
+    run(at, (next, latest) => {
       if (touchedBy(shown.settings, latest.settings).length > 0) return CHANGED_ELSEWHERE;
-      const k = known(latest);
-      const offer = offerFor(k, provider);
       before = latest.settings;
-      return offer === undefined ? "Engine can't read this key now." : applyOffer(next, k, offer, choice);
+      return applyService(next, known(latest), at, wanted);
     }, (saved, lostReply) => {
-      applied.set(provider, lostReply ?? touchedBy(before, saved.settings));
-      open = undefined;
-      if (applied.get(provider)?.some((t) => t.field === "mode" || t.field === "cloud") === true) fetchMissing(known(saved));
-    }, ["one-key-back", "one-key-open"]);
+      const k = known(saved);
+      const offer = offerOf(k, at);
+      applied.set(at, lostReply ?? touchedBy(before, saved.settings));
+      if (at === provider && offer !== undefined) choice = noneOf(offer);
+      if (applied.get(at)?.some((t) => t.field === "mode" || t.field === "cloud") === true) fetchMissing(k);
+    }, ["one-key-back", "one-key-apply"]);
   }
 
-  function undo(provider: string, touched: readonly Touched[]): void {
-    run(provider, (next, latest) => (isAsApplied(latest.settings, touched) ? void putBack(next, touched) : CHANGED_ELSEWHERE), () => { applied.delete(provider); }, ["one-key-open"]);
+  function undo(at: string, touched: readonly Touched[]): void {
+    run(at, (next, latest) => (isAsApplied(latest.settings, touched) ? void putBack(next, touched) : CHANGED_ELSEWHERE), () => {
+      applied.delete(at);
+      if (at === provider) choice = FIRST_CHOICE;
+    }, ["one-key-apply"]);
   }
 
-  const known = (v: SettingsView): Known => ({ view: v, services: services.list(), models: models.view() });
+  const known = (v: SettingsView): Known => ({ view: v, services: named(v, services.list()), models: models.view() });
 
-  function choose(provider: string, choice: Choice): void {
-    open = { provider, choice };
+  function choose(next: Choice): void {
+    choice = next;
     failed = undefined;
     redraw();
   }
 
-  function pickInto(choice: Choice, { id, isUnder }: PartRow, value: string): Choice {
+  function pickInto({ id, isUnder }: PartRow, value: string): Choice {
     return isUnder === true ? { ...choice, languages: { ...choice.languages, [id]: value } } : { ...choice, standIn: { ...choice.standIn, [id]: value } };
   }
 
-  function rowOf(provider: string, row: PartRow, choice: Choice): HTMLElement {
-    const { id, title, line, pick, isOn } = row;
-    let control: HTMLElement = h("span", { attrs: { hidden: "" } });
-    if (isOn !== undefined) {
-      const box = yesNo(`one-key ${id}`, isOn, (on) => choose(provider, { ...choice, on: { ...choice.on, [id]: on } }));
-      box.disabled = busy;
-      control = box;
+  function controlFor(row: PartRow, offer: Offer): HTMLElement {
+    const { id, title, pick, isOn } = row;
+    if (pick !== undefined) {
+      return dropdown({
+        ...(browse === undefined ? {} : { action: { label: "Browse more models", onSelect: () => browse?.(id === "listens" ? "stt" : "tts") } }),
+        label: row.isUnder === true ? `Speaks ${title}` : title, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy,
+        onChange: (value) => choose(pickInto(row, value)), onClose: () => queueMicrotask(catchUp),
+      }).el;
     }
-    if (pick !== undefined) control = dropdown({ ...(browse === undefined ? {} : { action: { label: "Browse more models", onSelect: () => browse?.(id === "listens" ? "stt" : "tts") } }), label: row.isUnder === true ? `Speaks ${title}` : title, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy, onChange: (value) => choose(provider, pickInto(choice, row, value)), onClose: () => queueMicrotask(catchUp) }).el;
-    const el = field(title, control, line);
-    el.dataset["part"] = id;
-    if (row.isUnder === true) el.classList.add("ok-under");
+    if (isOn !== undefined) {
+      const flip = yesNo(`one-key ${id}`, isOn, (on) => choose({ ...choice, on: { ...choice.on, [id]: on } }));
+      flip.disabled = busy;
+      return flip;
+    }
+    const isUsed = [...offer.uses].some((part) => part === id);
+    return h("span", { className: "sp-used", attrs: isUsed ? {} : { hidden: "" } }, [isUsed ? icon("check", USED_ICON) : null]);
+  }
+
+  function rowOf(row: PartRow, offer: Offer): HTMLElement {
+    const el = field(row.title, controlFor(row, offer), row.line);
+    const job = JOB_ICONS[row.id];
+    el.dataset["part"] = row.id;
+    el.classList.add("sp-row");
+    el.prepend(h("span", { className: "sp-lead" }, [job === undefined ? null : icon(job, 20)]));
     return el;
   }
 
-  function list(provider: string, k: Known, offer: Offer, choice: Choice): Drawn {
-    const { label } = offer.service;
-    const { sent, details, terms } = consentFor(k, offer, choice);
-    const count = partsOn(k.view, offer, choice).length;
-    const links = terms.map((t) => h("p", { attrs: { "data-note": "terms" } }, [
-      h("span", { text: `${t.text} ` }),
-      button(`${t.label} data terms`, { kind: "link", inText: true, onClick: () => background(openLink(api, t.at), "settings/one-key"), attrs: { name: `one-key-terms ${t.label}` } }),
-    ]));
-    const rows = h("div", { attrs: { role: "group", "aria-label": `Use ${label} for more` } }, partRows(k, offer, choice).map((row) => rowOf(provider, row, choice)));
-    return { above: [rows], sent, below: [
-      ...(details.length + links.length === 0 ? [] : [h("div", { className: "ok-more" }, [disclosure({ label: "What else is sent, and data terms", name: "one-key-details", isOpen: isTold, onToggle: (on) => { isTold = on; } }, [...details.map((text) => h("p", { text })), ...links])])]),
-      h("div", { className: "ok-actions" }, [
-        button(count === 0 ? `Use ${label}` : count === 1 ? `Use ${label} for this` : `Use ${label} for these ${count}`, { kind: "primary", disabled: busy || count === 0, onClick: () => apply(provider, k.view, choice), attrs: { name: "one-key-apply" } }),
-        button("Not now", { disabled: busy, onClick: () => { open = undefined; failed = undefined; redraw(); focusOn(provider, "one-key-open"); }, attrs: { name: "one-key-close" } }),
-      ]),
-    ] };
+  function changes(k: Known, offer: Offer): HTMLElement | null {
+    const { details, terms } = consentFor(k, offer, choice);
+    if (details.length === 0) return null;
+    const moves = movesOf(k, provider, choice);
+    return h("div", { className: "sp-changes hint", attrs: { "data-note": "changes" } }, [
+      ...(moves.length === 0 ? [] : [h("h3", { text: "What will change" }), ...moves.map((text) => h("p", { attrs: { "data-note": "moves" }, text }))]),
+      h("h3", { text: "What will be sent" }),
+      ...details.map((text) => h("p", { text })),
+      ...terms.map((t) => termsNote(t, api)),
+    ]);
   }
 
-  function summary(provider: string, k: Known, offer: Offer | undefined): HTMLElement[] {
-    const touched = applied.get(provider) ?? [];
-    const back = isAsApplied(k.view.settings, touched) ? button("Put back what I had", { disabled: busy, onClick: () => undo(provider, touched), attrs: { name: "one-key-back" } }) : null;
-    if (offer === undefined) return back === null ? [] : [h("div", { className: "ok-actions" }, [back])];
-    const { label } = offer.service;
-    const more = canAlso(offer);
-    const isVoiceOurs = offer.uses.has("listens") || offer.uses.has("speaks");
-    const does = back !== null || isVoiceOurs ? doesNow(k.view, offer) : "";
-    if (does === "" && more === undefined && back === null) return [];
-    return [
-      h("div", { className: "ok-line" }, [
-        h("p", { className: "hint", attrs: { role: "status", "data-note": "one-key" }, text: [does, more].filter(Boolean).join(" ") }),
-        h("div", { className: "ok-actions" }, [
-          more === undefined ? null : button(`Use ${label} for more`, { disabled: busy, onClick: () => { isTold = false; choose(provider, FIRST_CHOICE); boxes.get(provider)?.querySelector<HTMLElement>("input, button")?.focus(); }, attrs: { name: "one-key-open", "aria-expanded": "false" } }),
-          back,
-        ]),
-      ]),
-      ...missingNow(k, offer).map((m) => h("div", { className: "ok-line", attrs: { "data-missing": m.key } }, [h("p", { className: "hint", text: m.text }), loadControl(loads, { ...m, look: "row" })])),
-    ];
+  function saying(k: Known, offer: Offer, hasBack: boolean): string {
+    if (partsOn(k.view, offer, choice).length > 0 || (offer.uses.size === 0 && offer.can.size > 0)) return consentFor(k, offer, choice).sent;
+    return hasBack ? doesNow(k.view, offer) : "";
   }
 
-  function fill(provider: string, box: HTMLElement): void {
+  function fill(): void {
     if (view === undefined) return;
     const k = known(view);
-    const offer = offerFor(k, provider);
-    const isOpen = open?.provider === provider && offer !== undefined && canAlso(offer) !== undefined;
-    const { above, sent, below }: Drawn = isOpen ? list(provider, k, offer, open?.choice ?? FIRST_CHOICE) : { above: [], sent: "", below: summary(provider, k, offer) };
-    const problem = failed?.provider === provider ? [h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: failed.text })] : [];
-    box.hidden = below.length + problem.length === 0;
-    box.dataset["open"] = String(isOpen);
-    const said = box.querySelector('[data-note="sent"]') ?? h("p", { className: "hint ok-sent", attrs: { "data-note": "sent", role: "status" } });
-    for (const n of [...box.childNodes]) if (n !== said) n.remove();
-    if (said.parentNode !== box) box.append(said);
-    said.before(...above);
-    if (said.textContent !== sent) said.textContent = sent;
-    said.after(...below, ...problem);
+    const offer = isSettled ? offerOf(k, provider) : undefined;
+    const touched = applied.get(provider) ?? [];
+    const back = isAsApplied(k.view.settings, touched) ? button("Put back what I had", { disabled: busy, onClick: () => undo(provider, touched), attrs: { name: "one-key-back" } }) : null;
+    const { label } = offer?.service ?? { label: "" };
+    const count = offer === undefined ? 0 : partsOn(k.view, offer, choice).length;
+    const now = view;
+    const use = count === 0 ? null : button(count === 1 ? `Use ${label} for this` : `Use ${label} for these ${count}`, { kind: "primary", disabled: busy, onClick: () => apply(provider, now, choice), attrs: { name: "one-key-apply" } });
+    const text = offer === undefined ? "" : saying(k, offer, back !== null);
+    const shown = offer === undefined ? [] : partsOf(offer);
+    const isShown = ({ id, isUnder }: PartRow): boolean => isUnder === true || shown.some((part: Part) => part === id);
+    const above = offer === undefined ? [] : [
+      heading(`What ${label} does for you`),
+      h("div", { attrs: { role: "group", "aria-label": `What ${label} does for you` } }, partRows(k, offer, choice).filter(isShown).map((row) => rowOf(row, offer))),
+      count === 0 ? null : changes(k, offer),
+    ];
+    const problem = failed === undefined ? null : h("p", { className: "error", attrs: { role: "alert", "data-note": "one-key-failed" }, text: failed });
+    const missing = offer === undefined ? [] : missingNow(k, offer).map((m) => h("div", { className: "field", attrs: { "data-missing": m.key } }, [h("p", { className: "hint field-text", text: m.text }), loadControl(loads, { ...m, look: "row" })]));
+    const row = said.parentElement ?? h("div", { className: "sp-apply" }, [said]);
+    const nodes = [...above, row, problem, ...missing].filter((n) => n !== null);
+    for (const n of [...box.childNodes]) if (n !== row) n.remove();
+    if (row.parentNode !== box) box.append(row);
+    const at = nodes.indexOf(row);
+    row.before(...nodes.slice(0, at));
+    row.after(...nodes.slice(at + 1));
+    for (const n of [...row.childNodes]) if (n !== said) n.remove();
+    said.before(...[use, back].filter((b) => b !== null));
+    if (said.textContent !== text) said.textContent = text;
+    row.hidden = use === null && back === null && text === "";
+    box.hidden = offer === undefined && back === null && failed === undefined;
   }
 
   return {
-    draw(next, provider, onBrowse) {
+    draw(next, at, onBrowse) {
       view = next;
       browse = onBrowse;
-      const box = h("div", { className: "sv-wide ok-box", attrs: { "data-one-key": provider } });
-      boxes.set(provider, box);
-      fill(provider, box);
+      if (at !== provider) {
+        provider = at;
+        choice = FIRST_CHOICE;
+        failed = undefined;
+        box.dataset["oneKey"] = at;
+        fill();
+      } else redraw();
       return box;
     },
-    refresh: () => background(services.refresh(), "settings/one-key"),
+    known,
+    refresh: () => background(services.refresh().finally(() => {
+      if (isSettled) return;
+      isSettled = true;
+      redraw();
+      onChange?.();
+    }), "settings/one-key"),
     recheck: () => background(models.refresh(), "settings/one-key"),
     destroy() {
       models.destroy();

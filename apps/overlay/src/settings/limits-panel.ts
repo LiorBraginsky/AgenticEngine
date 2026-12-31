@@ -1,29 +1,27 @@
-import { DEFAULT_LIMIT_ACTION, DEFAULT_SILENCE_MINUTES, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, SILENCE_MINUTES, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, withMark } from "@agentic/contracts";
+import { DEFAULT_LIMIT_ACTION, HELD_GROUPS, heldBy, type HeldGroup, heldText, holdsWork, LIMIT_CHOICES, LIMIT_KEYS, type LimitAction, type LimitKey, limitText, type MonthLimits, monthName, monthStart, reachedLimits, SPEND_GROUPS, spendOf, type Spend, type SpendGroup, type UsageReply, withMark } from "@agentic/contracts";
 import { button, dropdown, el, segments, type Dropdown, type DropdownOption, type Segment } from "../ui/index.js";
-import { loadUsage, type SettingsApiDeps } from "./api.js";
-import { block, row, setting } from "./dom.js";
+import { loadUsage, type SettingsApiDeps, type UsageResult } from "./api.js";
+import { row, setting } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import type { EngineSettings } from "./types.js";
+import { WORK_NAMES } from "./spending-sums.js";
 import { aboutUsd, calls } from "./usage-view.js";
 
-const GROUPS: Readonly<Record<SpendGroup, readonly [name: string, about: string]>> = {
-  task: ["Tasks", "Work in the background"],
-  conversation: ["Conversation", "What you ask and hear"],
-  memory: ["Memory", "Facts and summaries"],
+const ABOUT: Readonly<Record<SpendGroup, string>> = {
+  task: "Work in the background",
+  conversation: "What you ask and hear",
+  memory: "Facts and summaries",
 };
 
 const ACTIONS: readonly Segment<LimitAction>[] = [
   { value: "tell", label: "Only tell me" },
   { value: "ask", label: "Ask me" },
-  { value: "pause", label: "Pause it" },
+  { value: "pause", label: "Pause" },
 ];
 
-const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
-
-export function monthText(now: Date): string {
-  const left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
-  return `Everything together in ${now.toLocaleDateString("en-GB", { month: "long" })}, ${left === 1 ? "the last day" : `${left} days left`}`;
-}
+const monthOf = (now: Date): string => now.toLocaleDateString("en-US", { month: "long" });
+const sentence = (text: string): string => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
+const NO_ANSWER: Readonly<Record<Exclude<UsageResult["kind"], "ok">, string>> = { off: "Engine can't count money right now.", unreachable: "The engine is not reachable." };
 
 const spentText = (usd: number, limit: number | undefined, unlimited: string): string => `${aboutUsd(usd)}${limit === undefined ? unlimited : ` of ${limitText(limit)}`}`;
 
@@ -75,65 +73,112 @@ function limitPart(key: LimitKey, edit: LimitsPanelDeps["edit"]): LimitPart {
       spent.textContent = usd === undefined ? "" : spentText(usd, limit, others ? ", no limit of its own" : "");
       mark = limit === undefined ? undefined : { month, limit };
       const groups = heldBy(key, paid);
-      const text = heldText(groups);
-      waits.textContent = `${text[0]!.toUpperCase()}${text.slice(1)}.`;
+      waits.textContent = `${sentence(heldText(groups))}.`;
       held.hidden = groups.length === 0 || limit === undefined || usd === undefined || usd < limit || !holdsWork(limits, month, key, limit);
       goOn.hidden = (limits.reached ?? DEFAULT_LIMIT_ACTION) !== "ask";
     },
   };
 }
 
-export interface LimitsPanelDeps {
-  api: SettingsApiDeps;
+export interface MonthLimitDeps {
   edit(change: (draft: EngineSettings) => void): void;
   now?: () => Date;
 }
 
+export interface MonthLimit {
+  show(draft: EngineSettings): void;
+  count(read: { kind: "ok"; usage: Pick<UsageReply, "rows" | "paid"> } | Exclude<UsageResult, { kind: "ok" }>): void;
+  known(): boolean;
+  toShow(): LimitKey;
+}
+
+function kindsText(limits: MonthLimits, spent: Spend["usd"] | undefined, month: string, paid: readonly HeldGroup[]): string {
+  const own = SPEND_GROUPS.flatMap((key) => (limits.usd[key] === undefined ? [] : [{ key, limit: limits.usd[key] }]));
+  if (own.length === 0) return "Tasks, conversation and memory have no limits of their own";
+  const reached = spent === undefined ? [] : reachedLimits(limits, spent).map((r) => r.key);
+  const waiting = paid.filter((g) => own.some(({ key, limit }) => key === g && reached.includes(key) && holdsWork(limits, month, key, limit)));
+  const each = own.map(({ key, limit }) => `${WORK_NAMES[key]} ${limitText(limit)}${reached.includes(key) ? ", reached" : ""}`).join(" · ");
+  return waiting.length === 0 ? each : `${sentence(heldText(waiting))} · ${each}`;
+}
+
+export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, now = () => new Date() }: MonthLimitDeps): MonthLimit {
+  let read: Parameters<MonthLimit["count"]>[0] | undefined;
+  let limits: MonthLimits | undefined;
+  const total = el("div", "lm-total");
+  const who = el("div", "lm-when", ["Paid by your keys. Models on this Mac are free"]);
+  const part = limitPart("total", edit);
+  host.replaceChildren(setting("limit-total", el("div", "lm-band", [
+    el("div", "lm-band-row", [el("div", "lm-band-text", [total, who]), el("div", "lm-band-pick", [el("span", undefined, [nameOf("limit-total")]), part.pick.el])]),
+    part.bar,
+    part.held,
+  ])));
+
+  function paint(): void {
+    const at = now();
+    const spend = read?.kind === "ok" ? spendOf(read.usage.rows) : undefined;
+    const paid = (read?.kind === "ok" ? read.usage.paid : undefined) ?? HELD_GROUPS;
+    const own = limits ?? { usd: {} };
+    const isUnknown = spend !== undefined && spend.usd.total === 0 && spend.unknownCalls > 0;
+    const nothing = spend !== undefined && spend.usd.total === 0 && !isUnknown && own.usd.total === undefined;
+    if (read === undefined) total.textContent = "Counting…";
+    else if (read.kind !== "ok") total.textContent = NO_ANSWER[read.kind];
+    else if (isUnknown) total.textContent = `Cost not known in ${monthOf(at)}`;
+    else total.textContent = nothing ? `Nothing spent in ${monthOf(at)}` : `${spentText(spend?.usd.total ?? 0, own.usd.total, "")} in ${monthOf(at)}`;
+    who.hidden = spend === undefined;
+    part.show(isUnknown ? undefined : spend?.usd.total, own, monthName(at), paid);
+    kinds.textContent = kindsText(own, spend?.usd, monthName(at), paid);
+  }
+  paint();
+
+  return {
+    show(draft) {
+      limits = draft.limits ?? { usd: {} };
+      paint();
+    },
+    count(next) {
+      read = next;
+      paint();
+    },
+    known: () => read !== undefined && limits !== undefined,
+    toShow: () => (read?.kind === "ok" ? reachedLimits(limits, spendOf(read.usage.rows).usd)[0]?.key : undefined) ?? "total",
+  };
+}
+
+export interface LimitsPanelDeps extends MonthLimitDeps {
+  api: SettingsApiDeps;
+}
+
 export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new Date() }: LimitsPanelDeps): { show(draft: EngineSettings): void; refresh(): Promise<void> } {
-  let spend: Spend | string | undefined;
+  let spend: Spend | undefined;
   let paid: readonly HeldGroup[] = HELD_GROUPS;
   let asked = 0;
   let limits: MonthLimits = { usd: {} };
 
-  const total = el("div", "lm-total");
-  const when = el("div", "lm-when");
-  const parts = Object.fromEntries(LIMIT_KEYS.map((key) => [key, limitPart(key, edit)])) as Record<LimitKey, LimitPart>;
-  const band = setting("limit-total", el("div", "lm-band", [el("div", "lm-band-row", [el("div", "lm-band-text", [total, when]), parts.total.pick.el]), parts.total.bar, parts.total.held]));
+  const parts = Object.fromEntries(SPEND_GROUPS.map((key) => [key, limitPart(key, edit)])) as Record<SpendGroup, LimitPart>;
   const rows = SPEND_GROUPS.map((g) => setting(`limit-${g}`, el("div", "lm-row", [
-    el("div", "lm-name", [GROUPS[g][0], el("small", undefined, [GROUPS[g][1]])]),
+    el("div", "lm-name", [WORK_NAMES[g], el("small", undefined, [ABOUT[g]])]),
     el("div", "lm-count", [parts[g].bar, parts[g].spent, parts[g].held]),
     el("div", "lm-pick", [parts[g].pick.el]),
   ])));
   const actions = segments<LimitAction>(nameOf("limit-reached"), ACTIONS, (reached) => edit((d) => { d.limits = { ...d.limits, usd: d.limits?.usd ?? {}, reached }; }), "limit-reached");
-  const silences = [{ options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })) }];
-  const silence = dropdown({
-    label: nameOf("microphone-silence"),
-    name: "microphone-silence",
-    value: String(DEFAULT_SILENCE_MINUTES),
-    groups: silences,
-    onChange: (value) => edit((d) => { d.voice.silenceMinutes = SILENCE_MINUTES.find((m) => String(m) === value); }),
-  });
+  const problem = el("p", "lm-problem");
   const unknown = el("span");
   host.replaceChildren(
-    band,
-    block("Of that", [...rows, row("limit-reached", actions.el, "Talking to you never stops by itself.")]),
-    block("Voice", [row("microphone-silence", silence.el, "Not while Engine works or speaks.")]),
+    problem,
+    el("div", undefined, [...rows, row("limit-reached", actions.el, "Tasks and memory can pause. Talking never stops by itself")]),
     el("p", "lm-foot", ["Only models you pay for by key are counted. Models on this Mac and subscriptions are not. Amounts are estimates from public prices.", unknown]),
   );
+  problem.hidden = true;
 
   function paint(): void {
-    const known = typeof spend === "object" ? spend : undefined;
-    when.textContent = known ? monthText(now()) : "";
-    total.textContent = known ? spentText(known.usd.total, limits.usd.total, "") : typeof spend === "string" ? spend : "Counting…";
-    for (const key of LIMIT_KEYS) parts[key].show(known?.usd[key], limits, monthName(now()), paid);
-    const missing = known?.unknownCalls ?? 0;
+    for (const key of SPEND_GROUPS) parts[key].show(spend?.usd[key], limits, monthName(now()), paid);
+    const missing = spend?.unknownCalls ?? 0;
     unknown.textContent = missing === 0 ? "" : ` ${calls(missing)} this month ${missing === 1 ? "has" : "have"} no known price and ${missing === 1 ? "is" : "are"} not counted.`;
   }
   paint();
 
   return {
     show(draft) {
-      silence.update(silences, String(draft.voice.silenceMinutes ?? DEFAULT_SILENCE_MINUTES));
       limits = draft.limits ?? { usd: {} };
       actions.show(limits.reached ?? DEFAULT_LIMIT_ACTION);
       paint();
@@ -143,7 +188,9 @@ export function mountLimitsPanel(host: HTMLElement, { api, edit, now = () => new
       const usage = await loadUsage(api, monthStart(now()));
       if (mine !== asked) return;
       paid = (usage.kind === "ok" ? usage.usage.paid : undefined) ?? HELD_GROUPS;
-      spend = usage.kind === "ok" ? spendOf(usage.usage.rows) : usage.kind === "off" ? "Engine can't count money right now." : "The engine is not reachable.";
+      spend = usage.kind === "ok" ? spendOf(usage.usage.rows) : undefined;
+      problem.textContent = usage.kind === "ok" ? "" : NO_ANSWER[usage.kind];
+      problem.hidden = usage.kind === "ok";
       paint();
     },
   };

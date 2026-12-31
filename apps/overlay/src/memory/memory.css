@@ -1,6 +1,7 @@
 @import "../ui/ds.css";
 @import "../conversation/feed.css";
 @import "./memory-view.css";
+@import "../rules/rules.css";
 
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; }

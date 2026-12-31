@@ -21,7 +21,7 @@ its own language.
 
 ## How to get to it (user POV)
 
-- Turn voice on (onboarding Talk, Settings → Voice, or `Turn voice on`). Press ⌃⌘O and speak. Press it again to stop.
+- Turn voice on (onboarding Talk, Settings → Voice and language, or `Turn voice on`). Press ⌃⌘O and speak. Press it again to stop.
 - With voice off, the palette's mic is burgundy, and ⌃⌘O brings the orb (or the pill) with `Turn voice on`.
 - Say "ok, that's all, thanks". Engine says goodbye and the pill closes.
 

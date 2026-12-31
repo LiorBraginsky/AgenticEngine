@@ -1,11 +1,15 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeWindowDraggable, type WindowMover } from "./drag-window.js";
 
 const g = globalThis as unknown as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
+const before = { requestAnimationFrame: g.requestAnimationFrame, cancelAnimationFrame: g.cancelAnimationFrame };
 g.requestAnimationFrame ??= () => 1;
 g.cancelAnimationFrame ??= () => {};
+afterAll(() => {
+  Object.assign(g, before);
+});
 
 let detach: (() => void) | undefined;
 afterEach(() => {

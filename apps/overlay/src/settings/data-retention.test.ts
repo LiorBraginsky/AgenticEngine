@@ -1,22 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SettingsApiDeps } from "./api.js";
-import { createSettingsController } from "./controller.js";
-import { watchRetention } from "./data-retention.js";
 import { sampleView } from "./fixtures.test-util.js";
+import { openModels, tick, type ModelsHarness } from "./service-page.test-util.js";
 import type { KeyState, SettingsView } from "./types.js";
 
 const CONSOLE = "https://console.example/team/settings";
 const RULE = "Acme asks you not to send personal data unless Zero Storage is on.";
 const TYPED = `${RULE} Engine checks this once the key is saved. About this setting`;
-const KEPT = ["Kept 30 days", "Acme keeps your requests for 30 days. Zero Storage is off, so leave personal data out. Turn it on in Acme Console"];
-const NOT_KEPT = ["Not kept", "Zero Storage is on: Acme doesn't save what you send."];
-const UNKNOWN = [null, `${RULE} About this setting`];
+const KEPT = [null, null, "Kept 30 days", "Acme keeps your requests for 30 days. Zero Storage is off, so leave personal data out. Turn it on in Acme Console"];
+const NOT_KEPT = [null, null, "Not kept", "Zero Storage is on: Acme doesn't save what you send."];
+const ASKS = `${RULE} About this setting`;
+const UNKNOWN = [null, null, null, ASKS];
 
 const KEYS_AT = "https://console.example/keys";
 const CREDIT_AT = "https://console.example/billing";
 const ACCOUNT = { company: "Acme", place: "Acme Console", keysAt: KEYS_AT, creditAt: CREDIT_AT };
-const REFUSED = ["Key refused", "Acme didn't accept this key. Create a new one, copy it whole and paste it with Change key. Open Acme Console"];
-const NO_CREDIT = ["No credit", "The key works, but your Acme account has no credit or reached its spending limit. Add credit in Acme Console"];
+const REFUSED = ["Key refused", "Acme didn't accept this key. Create a new one, copy it whole and paste it with Change key. Open Acme Console", null, ASKS];
+const NO_CREDIT = ["No credit", "The key works, but your Acme account has no credit or reached its spending limit. Add credit in Acme Console", null, ASKS];
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 const list = (more: object = {}): Response => json({ reachable: true, models: [], ...more });
@@ -31,10 +31,11 @@ function viewWith(state: KeyState, changeAt = CONSOLE): SettingsView {
   return view;
 }
 
-let root: HTMLElement;
-afterEach(() => root.remove());
+const ID = "model:acme";
+let models: ModelsHarness;
+afterEach(() => models.close());
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+const flush = tick;
 
 async function settings(view: SettingsView, { open = true } = {}) {
   const asks: { query: string; answer(reply: Response | Error): Promise<void> }[] = [];
@@ -58,28 +59,25 @@ async function settings(view: SettingsView, { open = true } = {}) {
     return Promise.resolve(json(engine.view));
   };
   const api: SettingsApiDeps = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 };
-  root = document.createElement("main");
-  document.body.append(root);
-  const retention = watchRetention(api);
-  const controller = createSettingsController({ api, root, retention });
-  if (open) retention.opened();
-  await controller.load();
-  return { asks, opened, engine, retention, controller };
+  models = await openModels(api, { isOpen: open });
+  models.open(ID);
+  await flush();
+  return { asks, opened, engine, retention: models.retention, controller: models.controller };
 }
 
-const row = (service = "Acme AI"): HTMLElement => root.querySelector<HTMLElement>(`[data-service="${service}"]`)!;
-const line = (): HTMLElement => root.querySelector<HTMLElement>('[data-note="data"]')!;
-const lines = (): number => root.querySelectorAll('[data-note="data"]:not([hidden])').length;
+const at = (selector: string): HTMLElement | null => models.card().querySelector<HTMLElement>(selector);
+const line = (): HTMLElement => at('[data-note="data"]')!;
+const lines = (): number => models.card().querySelectorAll('[data-note="data"]').length;
 const shown = (): (string | null)[] => {
-  const mark = row().querySelector<HTMLElement>(".ds-badge");
-  return [mark === null || mark.hidden ? null : mark.textContent, row().querySelector('[data-note="data"]')?.textContent ?? null];
+  const kept = at("[data-sent] .hint")?.textContent.match(/(Kept \d+ days|Not kept)\.$/)?.[1] ?? null;
+  return [at("[data-key] .ds-status")?.textContent ?? null, at('.card-body > [data-note="data"]')?.textContent ?? null, kept, at('[data-sent] [data-note="data"]')?.textContent ?? null];
 };
-const press = (action: string): void => row().querySelector<HTMLElement>(`[data-action="${action}"]`)!.click();
+const changeKey = (): void => at('[data-action="change-key"]')!.click();
 
 async function saveKey(): Promise<void> {
-  press("change-key");
-  row().querySelector("input")!.value = "a new one";
-  press("store-key");
+  at('[data-action="change-key"]')?.click();
+  models.card().querySelector("input")!.value = "a new one";
+  at('[data-action="save-key"]')!.click();
   await flush();
 }
 
@@ -91,7 +89,7 @@ test.each([
   ["the list can't be reached", () => json({ reachable: false, reason: "unreachable", retention: "not_kept" }), UNKNOWN],
   ["the key is refused", () => refused("key_refused"), REFUSED],
   ["there is no credit", () => refused("no_credit"), NO_CREDIT],
-  ["the key is of another kind", () => refused("key_refused", { otherKey: "Team Key" }), ["Key refused", "This is a Team Key, and Engine needs an API key. Create one under API keys and paste it with Change key. Open Acme Console"]],
+  ["the key is of another kind", () => refused("key_refused", { otherKey: "Team Key" }), ["Key refused", "This is a Team Key, and Engine needs an API key. Create one under API keys and paste it with Change key. Open Acme Console", null, ASKS]],
   ["the engine refuses", () => json({ retention: "not_kept" }, 500), UNKNOWN],
   ["the engine is gone", () => new Error("offline"), UNKNOWN],
 ])("a saved key when %s", async (_what, reply, expected) => {
@@ -100,30 +98,26 @@ test.each([
   expect(asks.map((a) => a.query)).toEqual(["?provider=acme"]);
   await asks[0]!.answer(reply());
   expect(shown()).toEqual(expected);
-  expect(lines()).toBe(1);
 });
 
-test("with no key nothing is asked or said, until the field for it is open", async () => {
+test("with no key nothing is asked; the page with the field for it says the rule", async () => {
   const { asks } = await settings(viewWith("missing"));
-  expect(lines()).toBe(0);
-  press("change-key");
-  expect(shown()).toEqual([null, TYPED]);
-  row("Google").querySelector<HTMLElement>('[data-action="change-key"]')!.click();
-  expect([lines(), asks.length]).toEqual([0, 0]);
+  expect(models.card("models").textContent).not.toContain("Zero Storage");
+  expect([line().textContent, lines(), asks.length]).toEqual([TYPED, 1, 0]);
 });
 
 test("a key that can only be added in Terminal has the rule next to its command", async () => {
   await settings({ ...viewWith("missing"), keyEntry: false });
-  expect(row().querySelector("code")?.textContent).toBe("keychain-set model:acme");
-  expect(shown()).toEqual([null, TYPED]);
+  expect(at("code")?.textContent).toBe("keychain-set model:acme");
+  expect(line().textContent).toBe(TYPED);
 });
 
-test("a saved key being replaced: the badge still tells about the saved one, the line about the one being typed", async () => {
+test("a saved key being replaced: its page speaks about the one being typed, the service's page about the saved one", async () => {
   const { asks } = await settings(viewWith("present"));
-  press("change-key");
+  changeKey();
   await asks[0]!.answer(list({ retention: "kept" }));
-  expect(shown()).toEqual([KEPT[0]!, TYPED]);
-  press("change-key");
+  expect([models.at(), line().textContent, lines()]).toEqual(["service-key", TYPED, 1]);
+  models.open(ID);
   expect(shown()).toEqual(KEPT);
 });
 
@@ -150,8 +144,8 @@ test("asked once each time the page is opened, not on a redraw; the last answer 
 test("the first key saved is asked about", async () => {
   const { asks } = await settings(viewWith("missing"));
   await saveKey();
-  expect([asks.length, shown()]).toEqual([1, UNKNOWN]);
-  await asks[0]!.answer(list({ retention: "not_kept" }));
+  expect(asks.map((x) => x.query)).toContain("?provider=acme");
+  for (const about of asks) await about.answer(list({ retention: "not_kept" }));
   expect(shown()).toEqual(NOT_KEPT);
 });
 
@@ -160,7 +154,8 @@ test("another key: what was known is dropped, the answer about the old key is ig
   await asks[0]!.answer(list({ retention: "not_kept" }));
   retention.opened();
   await saveKey();
-  expect([asks.length, shown()]).toEqual([3, UNKNOWN]);
+  await asks[3]!.answer(list());
+  expect([models.at(), asks.length, shown()]).toEqual(["service", 4, UNKNOWN]);
   await asks[1]!.answer(list({ retention: "not_kept" }));
   expect(shown()).toEqual(UNKNOWN);
   await asks[2]!.answer(list({ retention: "kept" }));
@@ -172,7 +167,9 @@ test("a key that was not saved changes nothing", async () => {
   await asks[0]!.answer(list({ retention: "kept" }));
   engine.refuseKey = true;
   await saveKey();
-  expect([asks.length, shown()]).toEqual([1, KEPT]);
+  expect([models.at(), asks.length]).toEqual(["service-key", 1]);
+  models.open(ID);
+  expect(shown()).toEqual(KEPT);
 });
 
 test("a key that is gone takes its answer with it", async () => {
@@ -180,22 +177,28 @@ test("a key that is gone takes its answer with it", async () => {
   await asks[0]!.answer(list({ retention: "not_kept" }));
   engine.view = viewWith("missing");
   await controller.load();
-  expect(shown()).toEqual([null, null]);
+  expect([models.card().textContent.includes("What is sent"), line().textContent]).toEqual([false, TYPED]);
   engine.view = viewWith("present");
   await controller.load();
   expect([asks.length, shown()]).toEqual([2, UNKNOWN]);
 });
 
-test("an answer that comes while a key is typed leaves the field alone", async () => {
-  const { asks } = await settings(viewWith("present"));
-  row("Google").querySelector<HTMLElement>('[data-action="change-key"]')!.click();
-  const field = row("Google").querySelector("input")!;
+test("an answer that comes while a key is typed leaves the field alone, and so do a repaint and a window that comes back", async () => {
+  const { asks, controller } = await settings(viewWith("present"));
+  changeKey();
+  const field = at("input")! as HTMLInputElement;
   field.value = "half";
+  expect(document.activeElement === field).toBe(true);
   let left = 0;
   field.addEventListener("blur", () => left++);
   await asks[0]!.answer(list({ retention: "kept" }));
-  expect(shown()).toEqual(KEPT);
-  expect([row("Google").querySelector("input") === field, field.value, document.activeElement === field, left]).toEqual([true, "half", true, 0]);
+  expect([at("input") === field, field.value, document.activeElement === field, left]).toEqual([true, "half", true, 0]);
+  await controller.load();
+  models.page.open("service-key", { id: ID, label: "Acme AI" });
+  expect([at("input") === field, field.value, document.activeElement === field]).toEqual([true, "half", true]);
+  models.open(ID);
+  changeKey();
+  expect((at("input")! as HTMLInputElement).value).toBe("");
 });
 
 test("a redraw leaves the keyboard on the link", async () => {
@@ -203,13 +206,18 @@ test("a redraw leaves the keyboard on the link", async () => {
   await asks[0]!.answer(list({ retention: "kept" }));
   line().querySelector("button")!.focus();
   await controller.load();
-  expect(document.activeElement).toBe(line().querySelector("button"));
+  expect(document.activeElement === line().querySelector("button")).toBe(true);
 });
 
-test("the badge is a word of its own beside the name", async () => {
-  const { asks } = await settings(viewWith("present"));
+test("what the service keeps stands with what is sent; a problem of the key stands on the list of services too", async () => {
+  const { asks, retention } = await settings(viewWith("present"));
   await asks[0]!.answer(list({ retention: "kept" }));
-  expect(row().querySelector(".field-label")!.textContent).toBe("Acme AI Kept 30 days");
+  expect(at("[data-sent] .hint")?.textContent).toBe("Nothing now. Engine does not use this service. Kept 30 days.");
+  const listed = (): string | null | undefined => models.card("models").querySelector(`[data-item="${ID}"] .ds-press-sub`)?.textContent;
+  expect(listed()).toBe("Connected, not used now");
+  retention.opened();
+  await asks[1]!.answer(refused("key_refused"));
+  expect(listed()).toBe("Key refused");
 });
 
 test("the link is opened by the engine, in the browser", async () => {
@@ -223,11 +231,11 @@ test("the link is opened by the engine, in the browser", async () => {
 test("an address that is not https is not offered, and names are shown as text", async () => {
   await settings(viewWith("present", "http://console.example/"));
   expect(lines()).toBe(0);
-  root.remove();
+  models.close();
   const view = viewWith("present");
   view.catalog.providers.at(-1)!.dataCondition!.company = "<b>Acme</b>";
   await settings(view);
-  expect([line().querySelectorAll("b").length, line().textContent]).toEqual([0, `<b>Acme</b>${UNKNOWN[1]!.slice(4)}`]);
+  expect([line().querySelectorAll("b").length, line().textContent]).toEqual([0, `<b>Acme</b>${ASKS.slice(4)}`]);
 });
 
 test.each([
@@ -249,6 +257,7 @@ test("a refused key stays marked until a good one is saved", async () => {
   await asks[1]!.answer(refused("key_refused"));
   expect(shown()).toEqual(REFUSED);
   await saveKey();
+  await asks[3]!.answer(list({ retention: "kept" }));
   await asks[2]!.answer(list({ retention: "kept" }));
   expect(shown()).toEqual(KEPT);
 });
@@ -259,10 +268,9 @@ test("a service with no data condition shows nothing until its key is refused, a
   delete acme.dataCondition;
   acme.account = { company: "Acme", place: "Acme Console", keysAt: KEYS_AT };
   const { asks, retention } = await settings(view);
-  const visible = (): boolean => !line().hidden;
   await asks[0]!.answer(list());
-  expect([shown()[0], visible()]).toEqual([null, false]);
+  expect([shown(), lines()]).toEqual([[null, null, null, null], 0]);
   retention.opened();
   await asks[1]!.answer(refused("no_credit"));
-  expect([shown(), visible()]).toEqual([["No credit", NO_CREDIT[1]!.replace("Add credit in", "Open")], true]);
+  expect(shown()).toEqual(["No credit", NO_CREDIT[1]!.replace("Add credit in", "Open"), null, null]);
 });

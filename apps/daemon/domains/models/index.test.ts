@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as claimsWithoutCalls from "./adapters/claims-without-calls.js";
 import * as google from "./adapters/google.js";
 import * as openaiCompat from "./adapters/openai-compat.js";
 import * as fileLock from "./chatgpt-auth/file-lock.js";
@@ -55,6 +56,7 @@ describe("models door", () => {
       "billingOf",
       "chatgptLockPath",
       "chunkedKeychainItem",
+      "claimsWithoutCalls",
       "complete",
       "contextBudget",
       "createChatGPTTokenSource",
@@ -86,7 +88,7 @@ describe("models door", () => {
   });
 
   test("every export is the source module's own value", () => {
-    const sources = [google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, chatAdapters, speechAdapters, toolSupport, types, vendorModels];
+    const sources = [claimsWithoutCalls, google, openaiCompat, fileLock, oauthItemStore, record, signInModule, tokenSource, completeModule, config, contextBudget, cost, ledger, modelServer, observe, roleClient, speech, chatAdapters, speechAdapters, toolSupport, types, vendorModels];
     expect(doorMismatches(door, sources)).toEqual([]);
   });
 

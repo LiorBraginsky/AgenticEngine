@@ -465,7 +465,7 @@ test("any other error keeps its words, its colour and its 4 seconds, with no but
   deliver(EV_VOICE_HOTKEY);
   await until("the session started", () => sockets.length === 1);
   daemonSays({ type: "voice_state", state: "error", detail: "model_missing" });
-  expect(m.bubbleText()).toBe("Voice models are not on this Mac yet: see Settings → Voice");
+  expect(m.bubbleText()).toBe("Voice models are not on this Mac yet: see Settings → Voice and language");
   expect(SURFACES.orb.look()).toBe("error");
   expect(lingers.map((l) => l.ms)).toEqual([ERROR_LINGER_MS]);
   expect(document.querySelector(".ds-btn-primary")).toBeNull();
@@ -481,7 +481,7 @@ for (const look of LOOKS) {
     await until("the session started", () => sockets.length === 1);
     daemonSays({ type: "voice_error", code: "model_missing", message: "m is not downloaded" });
     daemonSays({ type: "voice_state", state: "error", detail: "model_missing" });
-    expect(said()).toBe("Voice models are not on this Mac yet: see Settings → Voice");
+    expect(said()).toBe("Voice models are not on this Mac yet: see Settings → Voice and language");
     answers[0]!("My voice is still downloading: 1.0 of 1.6 GB.");
     await until("the progress said", () => said() === "My voice is still downloading: 1.0 of 1.6 GB.");
     expect(lingers.map((l) => l.ms)).toEqual([ERROR_LINGER_MS]);

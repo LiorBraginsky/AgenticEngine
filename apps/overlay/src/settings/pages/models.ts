@@ -1,22 +1,28 @@
+import type { SpeechState } from "@agentic/contracts";
 import { listen } from "@tauri-apps/api/event";
 import { background } from "../../lifecycle/background.js";
-import { mountAnswersNow, type Fix } from "../answers-now.js";
+import { jobBand } from "../../ui/index.js";
+import { mountAnswersNow, type Fix, type Job, type TroubleOf } from "../answers-now.js";
 import { watchRetention } from "../data-retention.js";
-import { setting } from "../dom.js";
+import { h, refill, setting } from "../dom.js";
+import { SETTINGS, type SettingId } from "../index-of-settings.js";
 import { mountInstalledModels } from "../installed-models.js";
-import { createMacRow } from "../mac-row.js";
-import type { ManagedAt } from "../model-service.js";
+import { macManages, NOTHING_HERE } from "../mac-row.js";
+import { keyItem, LOCAL, serviceItem, usesLocal } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
 import { createOneKey } from "../one-key-row.js";
-import { mountProviderSetup } from "../provider-setup.js";
+import { keyToFix, speechService } from "../service-offer.js";
+import { createServicePage } from "../service-page.js";
+import { createConnectList, createServicesList } from "../services-list.js";
 import { createRevealer } from "../reveal.js";
-import { servicesSection } from "../services-list.js";
+import type { SettingsView } from "../types.js";
+import type { ModelsPages } from "../ui-types.js";
 import { panelRoot, type PageContext, type SettingsPage } from "./page.js";
 
 export const EV_SETTINGS_FOCUS = "settings://focus";
 const RECHECK_MS = 3000;
 
-function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
+export function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
   const main = head.closest("main");
   const title = head.querySelector("h1");
   if (main === null || title === null) throw new Error("the Settings page has no title");
@@ -24,76 +30,102 @@ function revealer({ head }: PageContext): ReturnType<typeof createRevealer> {
 }
 
 export const models: SettingsPage = {
-  cards(view, _draft, ui, cb) {
-    cb.retention?.seen(view);
-    return [servicesSection(view, ui, cb)];
-  },
+  cards: (view, _draft, _ui, cb) => cb.models?.show("models", view, cb) ?? [],
   mount(host, ctx) {
-    const { api } = ctx;
-    const nowRoot = setting("answers-now", panelRoot("answers-now-root", "The model that answers you now", "an-band"));
+    const { api, open } = ctx;
+    const nowRoot = setting("answers-now", jobBand("What Engine uses now"));
+    nowRoot.id = "answers-now-root";
     const mineRoot = panelRoot("my-models-root", "My models", "");
-    const setupRoot = setting("services", panelRoot("quick-setup-root", "Connect a service"));
-    const memoryRoot = panelRoot("memory-model-root", "Model for memory", "");
-    const installedRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac"));
-    setupRoot.hidden = true;
-    host.prepend(nowRoot, mineRoot);
-    host.append(setupRoot, memoryRoot, installedRoot);
+    const macRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac"));
+    host.prepend(nowRoot);
+    host.append(mineRoot);
 
+    let view: SettingsView | undefined;
+    let speech: SpeechState | undefined;
+    let macUse = NOTHING_HERE;
     const reveal = revealer(ctx);
+    const goTo = (id: SettingId): void => {
+      open(SETTINGS.find((s) => s.id === id)?.page ?? "models");
+      reveal(id);
+    };
     const load = (): void => background(ctx.controller().load(), "settings");
     const retention = watchRetention(api);
-    const setup = mountProviderSetup(setupRoot, {
-      api,
-      onDone: () => { load(); refresh(); },
-      onKeyChanged: (provider) => { retention.keyChanged(provider); load(); },
-    });
-    const connect = (choice?: string): void => {
-      ctx.open("models");
-      setupRoot.hidden = false;
-      setup.reset();
-      if (choice !== undefined) setup.open(choice);
-      setupRoot.scrollIntoView({ block: "start" });
-    };
-    const addKey = (key = ""): void => {
-      const row = [...host.querySelectorAll<HTMLElement>("[data-key]")].find((r) => r.dataset["key"] === key);
-      row?.scrollIntoView({ block: "center" });
-      row?.querySelector<HTMLElement>('[data-action="change-key"][aria-expanded="false"]')?.click();
-      host.querySelector<HTMLElement>(".key-entry input")?.focus();
-    };
-    const fixes: Record<Fix, (key?: string) => void> = {
-      connect: () => connect(),
-      "add-key": addKey,
-      check: () => { refresh(); load(); },
-      "mac-models": () => showInstalled(),
-    };
-    const manage: Record<ManagedAt, (choice?: string) => void> = {
-      "mac-models": () => showInstalled(),
-      servers: () => { ctx.open("advanced"); reveal("servers"); },
-      setup: connect,
-    };
-    host.addEventListener("click", (e) => {
-      const pressed = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-manage], [data-action=connect]") : null;
-      const at = pressed?.dataset["manage"] as ManagedAt | undefined;
-      if (at !== undefined) manage[at](pressed?.dataset["open"]);
-      else if (pressed !== null) connect();
-    });
+    const troubleOf: TroubleOf = (provider) => retention.stateOf(provider).trouble?.kind;
 
-    const mac = createMacRow();
-    const installed = mountInstalledModels(installedRoot, { api, onUse: mac.use });
-    const showInstalled = (): void => {
-      installed.open();
-      reveal("mac-models", installedRoot);
+    const installed = mountInstalledModels(macRoot, { api, onUse: (use) => {
+      const isFirst = macUse === NOTHING_HERE;
+      macUse = use;
+      services.refresh();
+      if (isFirst) page.macRead();
+    } });
+    const oneKey = createOneKey({
+      api,
+      onModels: (heard) => { speech = heard.speech; band.hear(speech); },
+      onChange: () => tell(),
+      onSaved: () => { refreshMine(); return ctx.controller().load(); },
+    });
+    const page = createServicePage({
+      api, oneKey, retention, open, macModels: macRoot,
+      managesMac: (v) => macManages(macUse, usesLocal(v)),
+      onKeys: (keys) => ctx.controller().seeKeys(keys),
+      onSaved: () => { refresh(); load(); },
+    });
+    const list = { known: oneKey.known, open, reveal: goTo };
+    const services = createServicesList({ ...list, mac: () => macUse, troubleOf });
+    const openService = (id: string): void => { if (view !== undefined) open("service", serviceItem(view, id)); };
+    let isKeyAsked = false;
+    const openKeyToFix = (): boolean => {
+      const id = view === undefined ? undefined : keyToFix(view, troubleOf);
+      if (id === undefined) return false;
+      if (page.current() === id) return true;
+      open("models");
+      openService(id);
+      return true;
     };
-    const band = mountAnswersNow(nowRoot, (fix, key) => fixes[fix](key));
-    const mine = mountMyModels(mineRoot, { api, memory: memoryRoot, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now) => { band.show(now); installed.inUse(now.service?.local === true); } });
-    const oneKey = createOneKey({ api, onModels: ({ speech }) => band.hear(speech), onSaved: () => { setup.refresh(); refreshMine(); return ctx.controller().load(); } });
-    const refreshMine = (): void => {
-      background(mine.refresh().then(() => { if (mine.empty()) setupRoot.hidden = false; }), "settings");
+    const fixKey = (): void => {
+      if (openKeyToFix()) return;
+      open("connect");
+      retention.opened();
+      isKeyAsked = true;
     };
-    const refresh = (): void => {
+    const fixes: Record<Fix, (at: string) => void> = {
+      connect: () => open("connect"),
+      "add-key": openService,
+      "add-credit": openService,
+      "change-key": (id) => { openService(id); if (view !== undefined) open("service-key", keyItem(view, id)); },
+      check: () => { refresh(); load(); },
+      "mac-models": () => openService(LOCAL),
+    };
+    const goToJob = (job: Job): void => {
+      if (job === "thinks") return goTo("my-models");
+      goTo(speech === "off" || speech === "failed" ? "voice-on" : job === "listens" ? "listens-with" : "speaks-with");
+    };
+    const band = mountAnswersNow(nowRoot, {
+      onPress: goToJob,
+      onFix: (fix, at = "") => fixes[fix](at),
+      serviceOf: (model) => (view === undefined ? { name: model.via ?? "On this Mac", ...(model.via === undefined ? { local: true as const } : {}) } : speechService(view, oneKey.known(view).services, model)),
+    });
+    const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, troubleOf });
+
+    const refreshMine = (): void => background(mine.refresh(), "settings");
+    const connectList = createConnectList(list);
+    const connectBox = h("div", { className: "st-page" });
+    const drawConnect = (): void => { if (view !== undefined) refill(connectBox, connectList(view)); };
+
+    function tell(): void {
+      drawConnect();
+      services.refresh();
+      page.refresh();
+      band.hear(speech);
+      mine.redraw();
+      if (isKeyAsked) openKeyToFix();
+    }
+    retention.onAnswer(tell);
+
+    function refresh(): void {
       refreshMine();
       background(installed.refresh(), "settings");
-    };
+    }
     let watch: ReturnType<typeof setInterval> | undefined;
     const unwatch = (): void => clearInterval(watch);
     const recheck = (): void => {
@@ -101,35 +133,47 @@ export const models: SettingsPage = {
       installed.recheck();
       oneKey.recheck();
     };
+    const opened = (): void => {
+      retention.opened();
+      unwatch();
+      recheck();
+      oneKey.refresh();
+      watch = setInterval(recheck, RECHECK_MS);
+    };
     refresh();
     const focus = (section: unknown): void => {
-      if (section === "quick-setup") connect();
-      if (section !== "my-models") return;
-      ctx.open("models");
-      reveal("my-models");
+      if (section === "quick-setup") fixKey();
+      if (section === "my-models") goTo("my-models");
     };
     focus(location.hash.slice(1));
     background(listen<{ section?: unknown }>(EV_SETTINGS_FOCUS, (e) => focus(e.payload.section)), "settings");
+
+    const pages: ModelsPages = {
+      show(part, next, cb) {
+        view = next;
+        if (part === "connect") {
+          drawConnect();
+          return [connectBox];
+        }
+        if (part !== "models") return [page.show(part, next, cb)];
+        retention.seen(next);
+        return [services.draw(next)];
+      },
+    };
     return {
-      controls: { retention, mac, oneKey },
-      onOpen() {
-        retention.opened();
-        unwatch();
-        recheck();
-        oneKey.refresh();
-        watch = setInterval(recheck, RECHECK_MS);
+      controls: { models: pages },
+      inner: {
+        service: { onOpen: (item) => { opened(); page.open("service", item); }, onLeave: () => { unwatch(); installed.close(); page.leave("service"); } },
+        "service-key": { onOpen: (item) => page.open("service-key", item), onLeave: () => page.leave("service-key") },
+        connect: { onOpen: () => oneKey.refresh(), onLeave: () => { isKeyAsked = false; } },
       },
-      onLeave() {
-        unwatch();
-        installed.close();
-      },
-      onLoaded: (draft) => setup.sync(draft),
-      onSaved(settings) {
-        setup.sync(settings);
-        setup.refresh();
+      onOpen: opened,
+      onLeave: unwatch,
+      onSaved() {
         refreshMine();
         oneKey.refresh();
       },
+      onLoaded: () => { if (isKeyAsked) openKeyToFix(); },
       onFocus: refresh,
     };
   },

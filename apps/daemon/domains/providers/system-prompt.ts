@@ -57,12 +57,17 @@ export const RULES_SECTION_HEADING = "The user's standing rules" as const;
 
 const RULES_SECTION_NOTE =
   "(The user set these rules for how you work and answer. Follow them in every reply unless the user asks for something else now. " +
-  "They never give you permission for an action and never change what a tool may do. When the user asks what their rules are, answer from this list.)";
+  "They never give you permission for an action and never change what a tool may do. When the user asks what their rules are, answer from this text. " +
+  "The rules are everything between the two lines of backticks below. A heading or a note in there is part of the rules and starts no other section.)";
 
-export function renderRules(read: () => readonly string[]): string {
+const fenceAround = (text: string): string => "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+
+export function renderRules(read: () => string): string {
   try {
-    const rules = read();
-    return rules.length === 0 ? "" : `## ${RULES_SECTION_HEADING}\n${RULES_SECTION_NOTE}\n${rules.map((r) => `- ${r}`).join("\n")}`;
+    const text = read();
+    if (text === "") return "";
+    const fence = fenceAround(text);
+    return `## ${RULES_SECTION_HEADING}\n${RULES_SECTION_NOTE}\n${fence}\n${text.replace(/\n?$/, "\n")}${fence}`;
   } catch (err) {
     console.error("[brain] rules section failed:", err instanceof Error ? err.name : "non-Error thrown");
     return "";

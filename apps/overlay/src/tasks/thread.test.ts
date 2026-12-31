@@ -39,6 +39,7 @@ test("the result is shown once the task is done, and a failed one says what help
   expect(render({ status: "done" }, [said(1, "x")], { result: "Bear wins." }).el.querySelector(".tk-result")?.textContent).toBe("Bear wins.");
   expect(render({ status: "failed", reason: "credit" }, [said(1, "x")]).el.textContent).toContain("Your account needs credit. Add credit with your provider, then continue.");
   expect(render({ pausedBy: "away", awayFrom: "Notion" }, [said(1, "x")]).el.textContent).toContain("Can’t reach Notion. Engine tries again by itself.");
+  expect(render({ pausedBy: "files", awayFrom: "Documents" }, [said(1, "x")]).el.textContent).toContain("macOS has not opened Documents for Engine yet.");
   expect(render({ pausedBy: "offline" }, [said(1, "x")]).el.textContent).toContain("No internet. It goes on by itself when you are back online.");
 });
 

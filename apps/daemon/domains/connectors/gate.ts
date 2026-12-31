@@ -144,9 +144,9 @@ export class ConnectorGate implements ApprovalGatePort {
     return record !== undefined && entryOf(record, this.o.catalog)?.whole_work !== undefined;
   }
 
-  newRequest(threadId: string): void {
-    this.texts.newRequest(threadId);
-    this.unsettled.clear();
+  newRequest(threadId: string, afterNo = false): void {
+    this.texts.newRequest(threadId, afterNo);
+    if (!afterNo) this.unsettled.clear();
   }
 
   offers(): ConnectorOffer[] {

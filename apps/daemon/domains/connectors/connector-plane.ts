@@ -44,7 +44,7 @@ export interface ApprovalGatePort {
   work: Work;
   run(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome>;
   judge?(call: ApprovedCall, deadlineMs: number, said?: UserWords): Promise<Judged>;
-  newRequest?(threadId: string): void;
+  newRequest?(threadId: string, afterNo?: boolean): void;
   readonly askedFor?: AskedFor | undefined;
   offers?(): ConnectorOffer[];
   takeAnswered(threadId: string | undefined): AnsweredApproval | undefined;

@@ -71,6 +71,7 @@ export async function resolveSpokenApproval(
   const approval = gate.pending.take(shown.id);
   if (!approval) return undefined;
   if (words === "no") {
+    if (threadId !== undefined) gate.newRequest?.(threadId, true);
     return {
       kind: "declined",
       approval,

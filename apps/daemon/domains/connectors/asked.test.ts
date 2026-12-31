@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveSpokenApproval } from "./answers.js";
 import type { AboutToSend } from "./asked.js";
 import { CatalogEntry, buildCatalogConnector, macControlEntry } from "./catalog.js";
 import { ConnectorTurn, type ConnectorToolPort } from "./connector-plane.js";
@@ -58,8 +59,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const says = async (now?: string) => {
-  const turn = await ConnectorTurn.open(port, { threadId: "t", said: now === undefined ? undefined : { now, before: [], engine: "" } });
+const says = async (now?: string, goesOn = false) => {
+  const turn = await ConnectorTurn.open(port, { threadId: "t", goesOn, said: now === undefined ? undefined : { now, before: [], engine: "" } });
   return (tool: string, input: unknown): Promise<string> => turn.dispatch(turn.tools.find((t) => t.name.endsWith(`__${tool}`))!.name, input);
 };
 
@@ -171,4 +172,20 @@ test("the check sees what Engine opened since the user asked or since the last s
   window.lines = [];
   await (await says("write it in another chat"))("press_final", SEND);
   expect(about.map((a) => a.opened)).toStrictEqual([["Chats: Ann"], [], []]);
+});
+
+test("a no to a card forgets what was opened before it, but not what was already sent", async () => {
+  const sending = gate.askedFor!.sending;
+  const first = await says("write Ann that I come at 5");
+  await first("type_text", TEXT);
+  await first("press_final", SEND);
+  await first("press", { app: "Chats", name: "Bob", element: "1-3" });
+  gate.askedFor!.sending = async () => false;
+  await first("type_text", { ...TEXT, text: "Hi" });
+  expect(await first("press_final", SEND)).toContain("needs_approval");
+  gate.askedFor!.sending = sending;
+  gate.pending.markShown(gate.pending.forThread("t")[0]!.id);
+  expect((await resolveSpokenApproval(gate, "t", "no, in another chat", async () => "no"))?.kind).toBe("declined");
+  await (await says("no, in another chat", true))("press_final", SEND);
+  expect(about.at(-1)).toMatchObject({ opened: [], sent_already: [{ to: "Ann" }] });
 });

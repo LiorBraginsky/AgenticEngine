@@ -106,8 +106,8 @@ export class Texts {
     return { wrote: next ? [...wrote, next] : wrote, opened: this.opens.get(key) ?? [], sent_already: this.sent.get(key) ?? [] };
   }
 
-  newRequest(threadId: string): void {
-    for (const kept of [this.sent, this.opens]) for (const key of kept.keys()) if (key.startsWith(JSON.stringify([threadId]).slice(0, -1))) kept.delete(key);
+  newRequest(threadId: string, afterNo: boolean): void {
+    for (const kept of afterNo ? [this.opens] : [this.sent, this.opens]) for (const key of kept.keys()) if (key.startsWith(JSON.stringify([threadId]).slice(0, -1))) kept.delete(key);
   }
 
   private fresh(key: string): { written: Written; at: number }[] {

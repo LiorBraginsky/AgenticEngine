@@ -3,7 +3,7 @@ import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
 import type { SessionMessage } from "./provider.js";
-import { isWordless, stepsToAskAgain, type ModelAnswer } from "./wordless.js";
+import { isWordless, stepsToAskAgain, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
 
 interface TurnParts {
   systemText: string;
@@ -21,7 +21,7 @@ export class TurnRequest {
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
   private askedAgain = false;
-  private wordless: ModelAnswer | undefined;
+  private firstReply: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
     this.history = budget.open(parts.conversation, this.restChars());
@@ -62,17 +62,18 @@ export class TurnRequest {
     this.parts.offered.accepted();
   }
 
-  askAgain(res: ModelAnswer, approvedRan: boolean): boolean {
-    this.wordless = undefined;
-    if (this.askedAgain || !isWordless(res)) return false;
+  askAgain(res: ModelAnswer, approvedRan: boolean, notDone: string | undefined): boolean {
+    this.firstReply = undefined;
+    const unchecked = notDone !== undefined && res.stopReason === "end" && res.toolCalls.length === 0;
+    if (this.askedAgain || !(unchecked || isWordless(res))) return false;
     this.askedAgain = true;
-    this.wordless = res;
-    this.steps.push(...stepsToAskAgain(res, approvedRan || this.steps.some((m) => m.role === "tool")));
+    this.firstReply = res;
+    this.steps.push(...(unchecked && !isWordless(res) ? stepsToCheckAction(res, notDone) : stepsToAskAgain(res, approvedRan || this.steps.some((m) => m.role === "tool"))));
     return true;
   }
 
   insteadOfFailedSecondAsk(heardPart: boolean): ModelAnswer | undefined {
-    return this.wordless && heardPart ? { ...this.wordless, text: "" } : this.wordless;
+    return this.firstReply && heardPart ? { ...this.firstReply, text: "" } : this.firstReply;
   }
 
   private turnChars(): number {

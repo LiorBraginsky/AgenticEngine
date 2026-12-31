@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { ModelClient, ModelEvent, ModelMessage } from "../models/index.js";
 import { PendingApprovals, type ConnectorToolPort } from "../connectors/index.js";
 import type { EngineToolPort } from "./engine-tools.js";
@@ -120,4 +120,54 @@ test("after a spoken yes to an approval the second ask does not invite the same 
   await createLlmAgentProvider({ id: "llm", model, connectorToolPort }).advance(undefined, { type: "session_start", trigger: "user", text: "yes", client_session_id: "c" }, { threadId: "th" });
   expect(script).toHaveLength(0);
   expect(last).toMatchObject({ content: expect.stringContaining("do not repeat a call") });
+});
+
+describe("a message that needs a tool the model did not call", () => {
+  const CLAIM = "I opened the window.";
+  async function claimed(...script: ModelEvent[][]) {
+    const seen: { system: string; last: unknown }[] = [];
+    const spoken: string[] = [];
+    let open = false;
+    const model: ModelClient = {
+      ref: { provider: "fake", model: "m" },
+      capabilities: { tools: true, streaming: true, promptCaching: false },
+      async *stream(req) {
+        seen.push({ system: req.system, last: req.messages.at(-1)?.role === "user" ? (req.messages.at(-1) as { content: string }).content : undefined });
+        yield* script.shift() ?? say("(asked too often)");
+      },
+    };
+    const engineToolPort: EngineToolPort = {
+      tools: () => [{ name: "add_language", description: "d", inputSchema: { type: "object" } }],
+      handles: (name) => name === "add_language",
+      call: async () => ((open = true), { content: '{"ok":true}' }),
+      notDone: (said) => (said === "add Polish" && !open ? "NO WINDOW IS OPEN." : undefined),
+    };
+    const r = await createLlmAgentProvider({ id: "llm", model, engineToolPort }).advance(
+      undefined,
+      { type: "session_start", trigger: "user", text: "add Polish", client_session_id: "c" },
+      { onReplyText: (ev) => { if (ev.type === "delta") spoken.push(ev.text); } },
+    );
+    return { text: r.ok ? r.finalText : undefined, spoken: spoken.join(""), seen, open };
+  }
+
+  test("a claim made without the call is not spoken: the model is told so and makes the call", async () => {
+    const t = await claimed(say("I opened ", "the window."), callTool, say("The window waits for you."));
+    expect(t.open).toBe(true);
+    expect([t.text, t.spoken]).toEqual(["The window waits for you.", "The window waits for you."]);
+    expect(t.seen[0]!.system).toContain("NO WINDOW IS OPEN.");
+    expect(t.seen[1]!.last).toContain("NO WINDOW IS OPEN.");
+  });
+
+  test("the call made at once costs no extra ask", async () => {
+    const t = await claimed(callTool, say("The window waits for you."));
+    expect(t.seen).toHaveLength(2);
+    expect(t.spoken).toBe("The window waits for you.");
+  });
+
+  test("a reply that stands after the check is spoken once, also when the check fails", async () => {
+    for (const second of [say(CLAIM), down]) {
+      const t = await claimed(say(CLAIM), second);
+      expect([t.text, t.spoken, t.seen.length]).toEqual([CLAIM, CLAIM, 2]);
+    }
+  });
 });

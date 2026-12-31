@@ -9,7 +9,7 @@ const turn = (more: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {
 
 function setup(answer: LanguageAsked = "asked", enabled = true, waiting: SpokenLang[] = []) {
   const asked: SpokenLang[] = [];
-  const tool = new AddLanguageTool({ enabled, window: { ask: (lang) => (asked.push(lang), answer), waits: (lang) => waiting.includes(lang) } });
+  const tool = new AddLanguageTool({ enabled, added: () => ["en", "uk"], window: { ask: (lang) => (asked.push(lang), answer), waits: (lang) => waiting.includes(lang) } });
   const call = async (input: unknown, t = turn()) => JSON.parse((await tool.call(ADD_LANGUAGE_TOOL, input, t)).content) as { ok: boolean; status?: string; note?: string; error?: string };
   return { tool, asked, call };
 }
@@ -19,6 +19,17 @@ describe("add_language tool", () => {
     const { asked, call } = setup();
     expect(await call({ language: "pl" })).toMatchObject({ ok: false, status: "needs_approval", note: expect.stringContaining("NOT added yet") });
     expect(asked).toEqual(["pl"]);
+  });
+
+  test.each(["add Polish", "добавь польский", "Додай польську", "Polnisch hinzufügen, bitte"])("a short message that names a language not added (%s) is noted until its window waits", (said) => {
+    expect(setup().tool.notDone(said)).toContain("Polish");
+    expect(setup("asked", true, ["pl"]).tool.notDone(said)).toBeUndefined();
+    expect(setup("asked", false).tool.notDone(said)).toBeUndefined();
+  });
+
+  test("nothing is noted for an added language, no language, or a long message that only mentions one", () => {
+    const { tool } = setup();
+    for (const said of ["add Ukrainian", "what is the time", "", "read me the news about the Polish elections of last week"]) expect(tool.notDone(said)).toBeUndefined();
   });
 
   test("a language already there is told truthfully", async () => {

@@ -24,10 +24,15 @@ const TOOL: ModelToolDef = {
   },
 };
 
+const ASKED_IN_WORDS_MAX = 6;
+
+const languageNames = new Intl.DisplayNames("en", { type: "language" });
+
 const AddLanguageInput = z.object({ language: z.enum(VOICE_LANGUAGES) }).strict();
 
 export interface LanguageAdder {
   readonly enabled: boolean;
+  added(): readonly SpokenLang[];
   readonly window: Pick<LanguageWindow, "ask" | "waits">;
 }
 
@@ -44,6 +49,17 @@ export class AddLanguageTool implements EngineToolPort {
 
   returnsOwnWords(name: string): boolean {
     return name === ADD_LANGUAGE_TOOL;
+  }
+
+  notDone(said: string): string | undefined {
+    if (!this.voice.enabled || said.trim().split(/\s+/u).length > ASKED_IN_WORDS_MAX) return undefined;
+    const added = this.voice.added();
+    const names = [...languagesNamed(said)].filter((lang) => !added.includes(lang) && !this.voice.window.waits(lang)).map((lang) => languageNames.of(lang));
+    if (names.length === 0) return undefined;
+    return (
+      `The user's latest message names a language that is not added: ${names.join(", ")}. No window to add it is open now, whatever your earlier replies say. ` +
+      `Only a call of ${ADD_LANGUAGE_TOOL} opens it. If the user asks to add the language, make that call now, and never say that a window is open without it.`
+    );
   }
 
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {

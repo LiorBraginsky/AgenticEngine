@@ -327,6 +327,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       } catch (err) {
         console.error("[brain] engine prompt section failed:", err instanceof Error ? err.name : "non-Error thrown");
       }
+      const notDone = (): string | undefined => (inbound.trigger === "user" ? enginePort?.notDone?.(inbound.text ?? "") : undefined);
       const input = inbound.trigger === "cron" ? undefined : await hooks?.input?.();
       const gate = connectorPort?.approvals;
       const answersCard = hooks?.threadId !== undefined && gate?.pending.forThread(hooks.threadId).some((ap) => ap.cardShownAt !== undefined);
@@ -334,7 +335,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const fixedSystemText = sections([basePrompt, renderRules(opts.rules ?? (() => [])), renderToday(opts.clock ?? systemClock)]);
       const lastingSystemText = sections([fixedSystemText, renderMemorySection(facts.slice(0, lastingCount)), renderPageSection(state?.page ?? [])]);
       const replyLanguage = inbound.trigger === "user" ? renderReplyLanguage(await hooks?.language?.()) : "";
-      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external", enginePort !== undefined, hooks?.speechModels?.()), renderRecordsSection(state?.records ?? []), actionSection, memorySection]);
+      const systemPromptText = sections([lastingSystemText, replyLanguage, engineSection, renderThisTurn(model.ref, input, inbound.trigger === "external", enginePort !== undefined, hooks?.speechModels?.()), notDone() ?? "", renderRecordsSection(state?.records ?? []), actionSection, memorySection]);
       const connectorBudget = connectorPort ? new ConnectorTurnBudget() : undefined;
       if (answersCard && !(await kept())) return takenBack();
       const spoken =
@@ -430,7 +431,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           modelCalls++;
           let streamed = false;
           const useTools = request.tools.length > 0;
-          const words = tapText && new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); });
+          const toCheck = request.steps.length === 0 ? notDone() : undefined;
+          const words = tapText && new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined);
           let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
 
           if (phraseWentOn.signal.aborted) {
@@ -460,7 +462,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           request.accepted();
-          if (request.askAgain(res, spoken !== undefined && spoken.kind !== "declined")) continue;
+          if (request.askAgain(res, spoken !== undefined && spoken.kind !== "declined", toCheck)) continue;
           words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);

@@ -17,7 +17,7 @@ import { renderActionSection } from "./action-record.js";
 import { problemOf } from "./answer-problem.js";
 import { HistoryBudget } from "./history-cut.js";
 import { TurnRequest } from "./turn-request.js";
-import { FromFirstWord } from "./wordless.js";
+import { FromFirstWord, isWordless, stepsToAskAgain } from "./wordless.js";
 import { ConnectorOffers } from "./offered-connectors.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
@@ -368,7 +368,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           const first = request.firstReplyInsteadOf(res, streamed);
           if (first) words?.goBackTo(first.text);
           res = first ?? res;
-          if (!res.ok && !streamed && (res.kind === "too_long" || res.kind === "bad_request") && request.sendLess(res.kind)) continue;
+          if (!res.ok && !streamed && (res.kind === "too_long" || res.kind === "bad_request") && ((res.kind === "too_long" && ahead.leaveOut()) || request.sendLess(res.kind))) continue;
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
             if ((await settleHeld()) === "taken back") {
@@ -397,11 +397,13 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
-          if (quiet && lastRound && requestTools && res.text === "") {
+          const silent = quiet && lastRound && (res.text === "" || isWordless(res));
+          if (silent && requestTools) {
+            request.steps.push(...stepsToAskAgain(res, didWork()));
             requestTools = false;
             continue;
           }
-          const text = unsaid.textOf({ said: res.text, quiet, last: lastRound });
+          const text = unsaid.textOf({ said: silent ? "" : res.text, quiet, last: lastRound }) || (lastRound && didWork() ? unsaid.interrupted() : "");
           tapText?.(
             lastRound
               ? { type: "round_end", toolUse: false }

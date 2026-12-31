@@ -380,6 +380,22 @@ test("when nothing is said after the last step, the model is asked once more for
   expect(requests.map((q) => q.toolChoice)).toStrictEqual([undefined, undefined, "none"]);
 });
 
+for (const nothing of ["0", "\n"]) {
+  test(`a last reply of ${JSON.stringify(nothing)} is not said: the model is asked once more, and told that its tools have run`, async () => {
+    const { said, requests, answer } = atWork([[PRESS("1"), DONE("tool_use")], [TEXT(nothing), DONE("end")], [TEXT("It is sent."), DONE("end")]]);
+    const r = await answer;
+    expect(said).toEqual(["round_end", "It is sent.", "round_end", "done"]);
+    expect(r.ok && r.finalText).toBe("It is sent.");
+    expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("do not repeat a call");
+  });
+}
+
+test("when nothing is ever said about the work, the person is told to check the window, not to try again", async () => {
+  const { answer } = atWork([[PRESS("1"), DONE("tool_use")], [DONE("end")], [DONE("end")]]);
+  const r = await answer;
+  expect(r.ok && r.finalText).toBe(WORK_INTERRUPTED_TEXT);
+});
+
 test("the result said together with the last step is not lost when nothing comes after it", async () => {
   const { said, answer } = atWork([
     [PRESS("1"), DONE("tool_use")],

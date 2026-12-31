@@ -389,9 +389,9 @@ export class ConnectorTurn {
     return this.works && this.port.approvals?.work.turn !== this.startedAt;
   }
 
-  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined {
+  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; wholeWork: boolean } | undefined {
     const e = this.entries.get(name);
-    return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly };
+    return e === undefined ? undefined : { connectorName: e.connectorName, toolName: e.tool.name, readOnly: e.tool.readOnly, wholeWork: e.wholeWork !== undefined };
   }
 
   get atWork(): boolean {

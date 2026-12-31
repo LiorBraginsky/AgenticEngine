@@ -1,6 +1,6 @@
-import { voiceMode, type VoiceChoices } from "@agentic/contracts";
+import { addLanguage, voiceMode, type VoiceChoices } from "@agentic/contracts";
 import { VOICE_LANGUAGES, type EngineSettings, type VoiceLanguage } from "../settings/types.js";
-import { addLanguage, keptModels, neededModels, removeLanguage } from "../settings/voice/choices.js";
+import { keptModels, neededModels, removeLanguage } from "../settings/voice/choices.js";
 import { LANGUAGE_PACKS, VOICE_HELPER_IDS } from "./language.js";
 
 export interface VoiceChoice {

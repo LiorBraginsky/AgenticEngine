@@ -32,5 +32,6 @@ export interface EngineToolPort {
   promptSection?(threadId: string | undefined, tools: boolean): string;
   withoutMarks?(text: string): string;
   finishReply?(text: string, turn: EngineToolTurn): string;
+  notDone?(said: string, called: readonly string[]): string | undefined;
 }
 

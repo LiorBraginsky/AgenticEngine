@@ -26,6 +26,8 @@ function shown(ask: TaskAsk): TaskAsk {
       return { ...ask, argv: ask.argv.map(argument), folder: visibleName(ask.folder), cwd: visibleName(ask.cwd) };
     case "plan":
       return { ...ask, plan: visibleName(ask.plan) };
+    case "move":
+      return { ...ask, to: visibleName(ask.to) };
   }
 }
 

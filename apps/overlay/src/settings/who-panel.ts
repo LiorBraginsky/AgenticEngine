@@ -3,10 +3,14 @@ import { button } from "../ui/ds.js";
 import { field, h, heading } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { background } from "../lifecycle/background.js";
+import type { ProviderEntry } from "./types.js";
+
+type Providers = readonly ProviderEntry[];
 
 export interface WhoPanelDeps {
   api: SettingsApiDeps;
   labelFor?: (id: string) => string | undefined;
+  providers?: () => Providers;
   pollMs?: number;
   isVisible?: () => boolean;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -26,22 +30,25 @@ const VENDORS: Record<string, string> = {
   "openai-compat": "local / custom server",
 };
 
-export const vendorName = (vendor: string): string => VENDORS[vendor] ?? vendor;
+export function vendorName(vendor: string, providers: Providers = []): string {
+  const entry = providers.find((p) => p.vendor === vendor);
+  return VENDORS[vendor] ?? entry?.name ?? entry?.label ?? vendor;
+}
 
-export function brainLabel(ref: string | null): string {
+export function brainLabel(ref: string | null, providers?: Providers): string {
   if (ref === null) return "?";
   const i = ref.indexOf(":");
   if (i < 0) return ref;
   const vendor = ref.slice(0, i);
   const rest = ref.slice(i + 1);
-  return `${rest} (${vendorName(vendor)})`;
+  return `${rest} (${vendorName(vendor, providers)})`;
 }
 
-export function answererText(who: TurnsView["whoAnswers"]): { text: string; alarm: boolean } {
+export function answererText(who: TurnsView["whoAnswers"], providers?: Providers): { text: string; alarm: boolean } {
   if (!who) return { text: "Unknown (an older engine)", alarm: false };
   if (who.agent === "mock") return { text: "Offline test agent: no model answers you. Connect one in Settings → Models.", alarm: true };
   if (who.brain === null || who.brain.startsWith("unconfigured")) return { text: who.brain ?? "No model configured", alarm: true };
-  return { text: brainLabel(who.brain), alarm: false };
+  return { text: brainLabel(who.brain, providers), alarm: false };
 }
 
 function hhmm(iso: string): string {
@@ -49,13 +56,13 @@ function hhmm(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-export function entryText(e: TurnEntry, label: (id: string) => string): { text: string; bad: boolean } {
+export function entryText(e: TurnEntry, label: (id: string) => string, providers?: Providers): { text: string; bad: boolean } {
   switch (e.kind) {
     case "heard":
       return { text: `Heard by ${label(e.stt)} (${e.lang})`, bad: false };
     case "answered":
       if (e.agent === "mock") return { text: "Answered by the OFFLINE TEST AGENT (no model)", bad: true };
-      return { text: `Answered by ${brainLabel(e.model)} in ${(e.ms / 1000).toFixed(1)} s${e.ok ? "" : ` — failed (${e.error ?? "error"})`}`, bad: !e.ok };
+      return { text: `Answered by ${brainLabel(e.model, providers)} in ${(e.ms / 1000).toFixed(1)} s${e.ok ? "" : ` — failed (${e.error ?? "error"})`}`, bad: !e.ok };
     case "routed":
       return { text: "Sent to Claude Code", bad: false };
     case "spoke":
@@ -96,7 +103,8 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
     const turns: Node[] = [];
     if (note) body.push(h("p", { className: "error", attrs: { role: "status" }, text: note }));
     if (view) {
-      const who = answererText(view.whoAnswers);
+      const providers = deps.providers?.();
+      const who = answererText(view.whoAnswers, providers);
       const tts = [...new Set(Object.values(view.voice.tts))];
       const row = (k: string, v: string, cls = "who-v"): HTMLElement =>
         h("li", {}, [h("span", { className: "who-k", text: k }), h("span", { className: cls, text: v })]);
@@ -113,7 +121,7 @@ export function mountWhoPanel(el: HTMLElement, deps: WhoPanelDeps): WhoPanel {
             "ul",
             { className: "who-log", attrs: { "data-who-log": "" } },
             view.recentTurns.map((e) => {
-              const t = entryText(e, label);
+              const t = entryText(e, label, providers);
               return h("li", { className: t.bad ? "who-bad" : "" }, [h("time", { text: hhmm(e.at) }), h("span", { text: t.text })]);
             }),
           ),

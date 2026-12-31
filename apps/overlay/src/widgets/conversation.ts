@@ -20,13 +20,10 @@ export function renderConversation(host: HTMLElement, turns: readonly Turn[], on
 
   const head = document.createElement("div");
   head.className = "card-head";
-  const orb = document.createElement("span");
-  orb.className = "card-orb";
-  orb.setAttribute("aria-hidden", "true");
   const name = document.createElement("span");
   name.className = "card-name";
   name.textContent = "Engine";
-  head.append(orb, name);
+  head.append(name);
   card.appendChild(head);
 
   if (onDismiss !== undefined) {

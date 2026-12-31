@@ -23,6 +23,17 @@ describe("Motion", () => {
     }
   });
 
+  it("is calmer under reduced motion in every activity", () => {
+    for (const state of ACTIVITIES) {
+      const [usual, calm] = [new Motion(state, 0.5), new Motion(state, 0.5)];
+      calm.reduced = true;
+      run(usual, 3);
+      run(calm, 3);
+      expect(calm.calm).toBe(true);
+      expect([state, calm.frame.wobble < usual.frame.wobble]).toEqual([state, true]);
+    }
+  });
+
   it("never jumps when interrupted mid-transition", () => {
     const m = new Motion("idle");
     m.setMood("calm", 1);

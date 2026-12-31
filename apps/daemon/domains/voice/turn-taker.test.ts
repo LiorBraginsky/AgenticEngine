@@ -11,7 +11,7 @@ class FakeWorker implements TurnWorker {
   vadResets = 0;
   sttAudio: number[] = [];
   sttAsked: { caption?: boolean; lang?: SpokenLang }[] = [];
-  sttQueue: { text: string; lang: string }[] = [];
+  sttQueue: { text: string; lang: string; foreign?: SpokenLang }[] = [];
   sendsAudioAway = false;
   private leftover = new Int16Array(0);
 
@@ -42,7 +42,7 @@ class FakeWorker implements TurnWorker {
   }
 }
 
-type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
+type Turn = { turnId: string; text: string; lang: SpokenLang; foreign?: SpokenLang; startedAt?: number };
 
 function setup(opts: { bargeIn?: boolean; interim?: boolean; prior?: string } = {}) {
   const worker = new FakeWorker();
@@ -267,6 +267,24 @@ describe("TurnTaker — ending a turn", () => {
     const total = t.worker.sttAudio.reduce((a, b) => a + b, 0) / 16000;
     expect(total).toBeGreaterThanOrEqual(65);
     expect(total).toBeLessThan(65 + 0.3 + 1.5);
+  });
+
+  test("the language that is not added stays with a phrase that goes on after a pause, and with one heard in parts", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.sttQueue = [{ text: "first half of it", lang: "uk", foreign: "ru" }, { text: "the whole of it now", lang: "uk", foreign: "ru" }];
+    await t.say(0.9, 1.0);
+    await t.silence(0.5);
+    await t.say(0.9, 1.0);
+    await t.silence(1.5);
+    expect(t.retracted).toEqual(["t1"]);
+    expect(t.turns.map((x) => x.foreign)).toEqual(["ru", "ru"]);
+
+    const long = setup();
+    long.worker.sttQueue = [{ text: "a long first part", lang: "uk", foreign: "ru" }, { text: "", lang: "uk" }];
+    await long.say(0.9, 35);
+    await long.silence(1.5);
+    expect(long.turns.map((x) => [x.text, x.foreign])).toEqual([["a long first part", "ru"]]);
   });
 
   test("a long turn keeps the moment the user began it", async () => {

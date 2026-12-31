@@ -300,7 +300,7 @@ def run(args: argparse.Namespace) -> int:
         audio: dict[int, bytes] = {}
         for n, stt in enumerate(stt_models):
             t0 = time.monotonic()
-            w.call("load", timeout=LOAD_TIMEOUT_S, stt=stt, tts=tts)
+            w.call("load", timeout=LOAD_TIMEOUT_S, stt=stt, tts=tts, added=list(tts))
             load_times[stt] = time.monotonic() - t0
             for warn in [e for e in w.events if e.get("ev") == "warning"]:
                 print(f"warning: {warn.get('message', warn)}", file=sys.stderr)

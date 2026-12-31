@@ -14,7 +14,7 @@ const KEY_WORDS: Readonly<Record<VoiceServiceView["key"], string>> = {
 
 function abilities(service: VoiceServiceView): string {
   const can = service.hears && service.speaks ? "Hears and speaks" : service.hears ? "Hears only" : "Speaks only";
-  return service.note === undefined ? `${can}.` : `${can}. ${service.note}`;
+  return [`${can}.`, service.note, service.terms?.text].filter(Boolean).join(" ");
 }
 
 function connectedWords(s: Screen, service: VoiceServiceView): string {

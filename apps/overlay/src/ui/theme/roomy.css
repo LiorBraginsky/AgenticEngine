@@ -1,0 +1,43 @@
+[data-density="roomy"] {
+  --ds-text-caption:  13px;
+  --ds-text-small:    13px;
+  --ds-text-body:     15px;
+  --ds-text-group:    17px;
+  --ds-text-title:    28px;
+  --ds-text-ctl:      14px;
+  --ds-title-line:    1.15;
+  --ds-title-track:   -0.015em;
+
+  --ds-radius-ctl:    8px;
+
+  --ds-row-min:       56px;
+  --ds-ctl-h:         32px;
+  --ds-side-item-h:   36px;
+  --ds-sidebar-w:     216px;
+  --ds-side-item-gap: 11px;
+  --ds-side-icon:     18px;
+  --ds-btn-gap:       6px;
+  --ds-btn-pad:       14px;
+  --ds-btn-plain-pad: 14px;
+  --ds-field-pad:     10px;
+  --ds-btn-hover:     var(--ds-sel);
+  --ds-chip-h:        28px;
+  --ds-chip-pad:      12px;
+  --ds-press-min:     var(--ds-row-min);
+  --ds-press-pad:     9px 0;
+  --ds-press-gap:     14px;
+  --ds-press-line:    1px;
+  --ds-press-name:    400;
+  --ds-press-mark:    18px;
+  --ds-press-ring:    2px;
+  --ds-press-dot:     5px;
+  --ds-press-tick:    var(--ds-text-caption);
+  --ds-press-on:      transparent;
+  --ds-switch-w:      42px;
+  --ds-switch-h:      26px;
+  --ds-switch-inset:  3px;
+  --ds-segments-pad:  3px;
+  --ds-segment-h:     26px;
+  --ds-segment-pad:   0 14px;
+  --ds-segment-on:    600;
+}

@@ -105,12 +105,17 @@ function refusing(client: ModelClient, detail: string): ModelClient {
 
 export class ModelLedger {
   private readonly on: boolean;
+  private counted: (() => void) | undefined;
 
   constructor(
     private readonly db: Database,
     private readonly now: () => number = Date.now,
   ) {
     this.on = start(db);
+  }
+
+  onCounted(listener: () => void): void {
+    this.counted = listener;
   }
 
   spentOnTask(taskId: string): { usd: number | null; unknown: number } {
@@ -196,6 +201,7 @@ export class ModelLedger {
           "UPDATE model_calls SET state = 'done', ended_at = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, searches = ?, est_usd = ? WHERE id = ?",
         )
         .run(this.now(), usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens, usage.searches === undefined ? 0 : usage.searches, estimateUsd(ref, usage, startedAt), id);
+      this.counted?.();
     } catch (err) {
       console.error("[model-ledger] the end of a call was not saved:", err instanceof Error ? err.message : "non-Error thrown");
     }

@@ -4,9 +4,12 @@ import { PlaybackMeter, type PlaybackCounters } from "./playback-meter.js";
 import type { SpeechPlayerLike } from "./voice-controller.js";
 
 const START_LEAD_S = 0.03;
+const DUCKED_GAIN = 0.25;
+const DUCK_RAMP_S = 0.03;
 
 export class SpeechPlayer implements SpeechPlayerLike {
   private readonly ctx: AudioContext;
+  private readonly volume: GainNode;
   private readonly sources = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private epoch = 0;
@@ -18,6 +21,8 @@ export class SpeechPlayer implements SpeechPlayerLike {
     private readonly sampleRate: number = SPEECH_SAMPLE_RATE,
   ) {
     this.ctx = new AudioContext();
+    this.volume = this.ctx.createGain();
+    this.volume.connect(this.ctx.destination);
     this.meter = new PlaybackMeter({
       wall: () => performance.now(),
       audio: () => this.ctx.currentTime * 1000,
@@ -35,7 +40,7 @@ export class SpeechPlayer implements SpeechPlayerLike {
     buffer.getChannelData(0).set(int16ToFloat(pcm));
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(this.ctx.destination);
+    src.connect(this.volume);
     const at = Math.max(this.nextTime, this.ctx.currentTime + START_LEAD_S);
     src.start(at);
     this.meter.queued(buffer.duration * 1000, (at - Math.max(this.nextTime, this.textAt)) * 1000, this.ctx.sampleRate);
@@ -62,6 +67,10 @@ export class SpeechPlayer implements SpeechPlayerLike {
     this.textAt = this.ctx.currentTime;
   }
 
+  duck(on: boolean): void {
+    this.volume.gain.setTargetAtTime(on ? DUCKED_GAIN : 1, this.ctx.currentTime, DUCK_RAMP_S);
+  }
+
   flush(): void {
     this.meter.drop();
     this.epoch += 1;
@@ -73,6 +82,7 @@ export class SpeechPlayer implements SpeechPlayerLike {
       src.disconnect();
     }
     this.sources.clear();
+    this.volume.gain.setValueAtTime(1, this.ctx.currentTime);
     this.nextTime = 0;
   }
 

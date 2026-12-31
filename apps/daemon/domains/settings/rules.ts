@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { RULE_MAX_CHARS, RULES_MAX, type RuleNotice, type RuleRefusal, type RulesReply } from "@agentic/contracts";
+import { RULE_MAX_CHARS, RULES_MAX, type RuleNote, type RuleRefusal, type RulesReply } from "@agentic/contracts";
 import { pathExists, readText, removeFile, writeFileAtomic } from "@agentic/kernel";
 
 export const RULES_FILENAME = "rules.md";
@@ -14,7 +14,7 @@ interface Change {
   after: string;
 }
 
-interface Notice extends RuleNotice {
+interface Notice extends RuleNote {
   at: number;
   change?: Change;
 }

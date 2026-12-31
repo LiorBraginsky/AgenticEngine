@@ -166,9 +166,9 @@ test("another address under the same server name takes the tools away from its m
   expect(same.myModels?.[0]).toEqual({ ref: A, name: "A" });
 });
 
-test("services and keys: every key once, the servers that need none, and what is not connected at the end", () => {
+test("services and keys: every key once, no row of its own for an app on this Mac, and what is not connected at the end", () => {
   const v = routerView({ ...brain(LOCAL), myModels: [{ ref: LOCAL, name: "qwen" }] });
-  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Local app", "On this Mac, no key needed"], ["Google", "Not connected"]]);
+  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Google", "Not connected"]]);
 });
 
 test("one ChatGPT, two ways: a model by key and a model by subscription say which one they use", () => {

@@ -10,14 +10,11 @@
     <div class="ds-top-strip" data-tauri-drag-region></div>
     <main id="memory-shell" class="mem-shell mem-root">
       <header class="mem-head">
-        <button type="button" id="mem-back" class="mem-back" aria-label="Back to Memory" title="Back (Esc)" hidden>
-          <svg class="ds-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-          <span>Memory</span>
-        </button>
         <h1 id="mem-title" class="ds-title">Memory</h1>
       </header>
       <p id="conn-state" class="mem-banner" data-state="checking">Checking connection…</p>
       <section id="mem-home" class="mem-body" aria-label="Sections"></section>
+      <section id="mem-now" class="mem-body" aria-label="Right now" hidden></section>
       <section id="mem-history" class="mem-body mem-feed" aria-label="History" hidden></section>
       <section id="mem-facts" class="mem-body mem-facts" aria-label="Facts" hidden></section>
     </main>

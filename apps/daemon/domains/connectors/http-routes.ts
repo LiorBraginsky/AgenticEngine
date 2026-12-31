@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { z as zod4 } from "zod4";
 import { readJsonBody, startProcess, type HttpSurfaceBinding } from "@agentic/kernel";
-import { boundAppToolResult } from "./connector-plane.js";
+import { boundAppToolResult } from "./results.js";
 import { APPROVE_ALWAYS_TOOL, APPROVE_TOOL, DENY_TOOL, STOP_WORK_TOOL, WORK_STATE_TOOL } from "./approval-card.js";
 import type { ConnectorManager } from "./manager.js";
 import { APP_CALL_DEADLINE_MS } from "./manager.js";

@@ -19,16 +19,19 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on, look, lines, holds } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
+            let Answered { result, on, look, lines, holds, same_page } = Call::parse(&params).map_or_else(|why| Answered::only(Err(Failed::new("bad_arguments", why))), act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
             };
-            let engine = match look {
+            let mut engine = match look {
                 Some(look) if code.is_none() => json!({ "code": code, "on": on, "look": look, "lines": lines, "holds": holds }),
                 Some(look) => json!({ "code": code, "on": on, "look": look, "then": CHECKED }),
                 None => json!({ "code": code, "on": on }),
             };
+            if let Some(same) = same_page {
+                engine["same_page"] = json!(same);
+            }
             json!({ "content": [{ "type": "text", "text": text }], "isError": code.is_some(), "_meta": { "engine": engine } })
         }
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unknown method" } })),
@@ -89,5 +92,16 @@ mod tests {
         let told = answer(&call.to_string(), &mut |_| Answered { on: Some("AXButton in page".into()), look: Some(look.clone()), lines: lines.clone(), holds: Some("I come at 5".into()), ..Answered::only(Ok("Looked.".into())) }).expect("an answer");
         let known: Value = serde_json::from_str(include_str!("../fixtures/look-final.json")).expect("json");
         assert_eq!(told["result"], known);
+    }
+
+    #[test]
+    fn a_step_of_a_plan_tells_if_the_page_is_still_the_same() {
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "type_text", "arguments": { "app": "Chats", "name": "Message", "element": "1-3", "text": "I come at 5" }, "_meta": { "engine": { "in_plan": true } } } });
+        let told = answer(&call.to_string(), &mut |call| {
+            assert!(matches!(call, Call::InPlan(..)));
+            Answered { on: Some("AXTextArea in page".into()), same_page: Some(true), ..Answered::only(Ok("Typed.".into())) }
+        });
+        let known: Value = serde_json::from_str(include_str!("../fixtures/step-of-a-plan.json")).expect("json");
+        assert_eq!(told.expect("an answer")["result"], known);
     }
 }

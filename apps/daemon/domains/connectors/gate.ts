@@ -5,7 +5,8 @@ import { PendingApprovals, type PendingApproval, type SendPlace } from "./approv
 import { Texts, type AskedFor, type Judged, type UserWords, type Written } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
-import { howItWent, resultText, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { howItWent, resultText } from "./results.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
@@ -91,7 +92,7 @@ export class ConnectorGate implements ApprovalGatePort {
     return work.during(call.threadId, call.connectorId, async () => {
       const startedAt = this.o.now();
       const at = await this.look(call, deadlineMs);
-      if (!at) return { card: "final" };
+      if ("refused" in at) return call.inPlan ? { does: "stops", told: at.refused } : { card: "final" };
       const told = await whatItDoes(at.look, at.lines.map(({ text }) => text));
       const named = told.does === "sends" ? at.lines.find(({ text }) => text === told.line) : undefined;
       const place: SendPlace | undefined = named && { id: named.id, line: named.text };
@@ -112,30 +113,31 @@ export class ConnectorGate implements ApprovalGatePort {
   private async isAsSeen(call: ApprovedCall, deadlineMs: number): Promise<boolean> {
     const { turn, heard } = this.work;
     const at = await this.look(call, deadlineMs);
-    return at !== undefined && printOf(at, call.place) === call.seen && this.work.turn === turn && this.work.heard === heard;
+    return !("refused" in at) && printOf(at, call.place) === call.seen && this.work.turn === turn && this.work.heard === heard;
   }
 
-  private async look(call: ApprovedCall, deadlineMs: number): Promise<SeenPlace | undefined> {
-    const seen = await this.o.connectors.callChecked(call.connectorId, LOOK_FINAL, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null });
-    return seen.ok ? LookedAtFinal.safeParse(seen.result).data?._meta.engine : undefined;
+  private async look(call: ApprovedCall, deadlineMs: number): Promise<SeenPlace | { refused: unknown }> {
+    const seen = await this.o.connectors.callChecked(call.connectorId, LOOK_FINAL, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null, ...(call.inPlan ? { inPlan: true } : {}) });
+    if (!seen.ok) return { refused: undefined };
+    return LookedAtFinal.safeParse(seen.result).data?._meta.engine ?? { refused: seen.result };
   }
 
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
     const until = this.o.now() + deadlineMs;
     const send = (toolName: string): Promise<ApprovedCallOutcome> =>
-      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null });
+      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null, inPlan: call.inPlan });
     const { place } = call;
     if (place) call = { ...call, toolName: PRESS_SAME_PLACE, arguments: { ...call.arguments, place: place.id } };
     return this.work.during(call.threadId, call.connectorId, async () => {
-      const { turn } = this.work;
+      const { turn, heard } = this.work;
       const first = await send(call.toolName);
       const asked = first.ok && this.isWholeWork(call.connectorId) ? SecondLookAsked.safeParse(first.result).data?._meta.engine : undefined;
       if (!asked) return first;
       const startedAt = this.o.now();
       const safe = (await this.canBeTakenBack?.(asked.look)) === true;
       console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : "asks the person"} ${this.o.now() - startedAt} ms`);
-      return safe && this.work.turn === turn && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
+      return safe && this.work.turn === turn && (!call.inPlan || this.work.heard === heard) && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
     });
   }
 

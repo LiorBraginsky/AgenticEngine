@@ -12,7 +12,7 @@ use mac_windows::window::{takes_text, Holds, Node, Unseen};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
+use crate::calls::{StepIs, Answered, Call, Direction, Failed, Look, Target};
 use crate::place::Line;
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::forward::{app_of, comes_forward, goes_to_its_space, is_ready, running, wait_until};
@@ -20,8 +20,10 @@ use crate::input;
 use crate::second_look::{clickable_between, look_at, looks_final, Looked};
 use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, is_typed_already, listing, hold, names, only_goes_to_the_web, only_looks_up, same_name, same_text, titled, Around, Change, Hold, Match, Name, MANY_LINES};
 
+mod planned;
 mod sending;
 
+const TURNED_OFF: &str = "Nothing was done. This element is turned off in the app right now.";
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
@@ -53,6 +55,7 @@ type Done = Result<Did, Failed>;
 enum Did {
     Said(String),
     Acted(&'static str, i32),
+    Unsure(&'static str, i32),
 }
 
 fn failed<T>(code: &'static str, why: impl Into<String>) -> Result<T, Failed> {
@@ -87,6 +90,10 @@ pub struct Hands {
     lines: RefCell<Vec<Line>>,
     holds: RefCell<Option<String>>,
     asked_at: Instant,
+    same_page: Option<bool>,
+    left: Option<planned::Left>,
+    is_on_now: bool,
+    before: Option<Vec<Node>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -185,7 +192,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now() }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -194,8 +201,16 @@ impl Hands {
         self.look.take();
         self.lines.take();
         self.holds.take();
-        let result = self.done(call);
-        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take() }
+        self.same_page = None;
+        self.is_on_now = false;
+        self.before = None;
+        let result = if let Call::InPlan(step, order) = call {
+            self.step(*step, order)
+        } else {
+            self.left = None;
+            self.done(call)
+        };
+        Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page }
     }
 
     fn done(&mut self, call: Call) -> Result<String, Failed> {
@@ -203,14 +218,21 @@ impl Hands {
             return failed("no_permission", NOT_ALLOWED);
         }
         let held_in = match &call {
-            Call::Press(Target { element, .. }) | Call::PressChecked(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::PressSamePlace { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => {
-                element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
-            }
+            Call::Press(Target { element, .. }) | Call::PressChecked(Target { element, .. }) | Call::PressFinal(Target { element, .. }) | Call::PressEnter(Target { element, .. }) | Call::PressEnterFinal { element, .. } | Call::PressSamePlace { element, .. } | Call::TypeText { element, .. } | Call::Scroll { element, .. } => self.held_in(element),
             _ => None,
         };
-        let done = match call {
+        let done = self.carry_out(call);
+        self.told(done, held_in)
+    }
+
+    fn held_in(&self, element: &str) -> Option<i32> {
+        element_id(element).and_then(|(id, _)| self.readings.iter().find(|r| r.id == id)).map(|r| r.sight.front.pid)
+    }
+
+    fn carry_out(&mut self, call: Call) -> Done {
+        match call {
             Call::ListWindows(_) => Ok(Did::Said(self.list())),
-            Call::ReadWindow(_) => return self.read(),
+            Call::ReadWindow(_) => self.read().map(Did::Said),
             Call::SwitchTo { app, window } => self.switch_to(&app, window.as_deref()),
             Call::CloseWindow { app, window } => self.close(&app, window.as_deref()),
             Call::OpenApp { app } => self.open(&app),
@@ -223,10 +245,14 @@ impl Hands {
             Call::PressSamePlace { app, name, element, text, place } => self.press_same_place(&Target { app, name, element }, text.as_deref(), &place),
             Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take),
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
-        };
+            Call::InPlan(step, _) => self.carry_out(*step),
+        }
+    }
+
+    fn told(&mut self, done: Done, held_in: Option<i32>) -> Result<String, Failed> {
         match done {
             Ok(Did::Said(text)) => Ok(text),
-            Ok(Did::Acted(what, pid)) => Ok(format!("{what} {}", self.after(pid))),
+            Ok(Did::Acted(what, pid) | Did::Unsure(what, pid)) => Ok(format!("{what} {}", self.after(pid))),
             Err(Failed { code: "window_changed", why }) => {
                 let same_app = held_in.is_some() && front(&self.ignored).map(|f| f.pid) == held_in;
                 let now = if same_app { self.read().map_or_else(|e| e.why, |text| format!("This is how it looks now.\n{text}")) } else { "Call read_window to see what is in front now.".into() };
@@ -241,7 +267,7 @@ impl Hands {
     }
 
     fn after(&mut self, pid: i32) -> String {
-        let before = self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone());
+        let before = self.before.take().or_else(|| self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone()));
         let since = Instant::now();
         sleep(SETTLE);
         loop {
@@ -410,8 +436,8 @@ impl Hands {
             return failed("name_mismatch", format!("Nothing was done. The element {} is {:?} in the app {:?}. If it is the one you mean, give exactly these names; otherwise take another id.", target.element.trim(), name.text, reading.app));
         }
         allowed(reading.sight.front.pid)?;
-        if node.marks.contains(&"disabled") {
-            return failed("turned_off", "Nothing was done. This element is turned off in the app right now.");
+        if node.marks.contains(&"disabled") && !self.is_on_now {
+            return failed("turned_off", TURNED_OFF);
         }
         self.check_same(reading, name)?;
         let there = || reading.sight.is_in_front(&self.ignored);
@@ -494,7 +520,7 @@ impl Hands {
             self.written.borrow_mut().allowed_in(line.as_ref().and_then(Lineage::window).unwrap_or(held.sight.window()));
         }
         if pressed == Performed::Unsure {
-            return Ok(Did::Acted("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
+            return Ok(Did::Unsure("It may have been pressed: the app did not answer in time. Do not press it again unless the window shows that nothing has changed.", held.sight.front.pid));
         }
         Ok(Did::Acted("Pressed. Look at what changed before you say that it worked.", held.sight.front.pid))
     }
@@ -534,13 +560,16 @@ impl Hands {
         let there = value.is_some_and(|v| v.contains(first));
         if take {
             if !there || held.node.role == MANY_LINES || !self.has_focus(&held) {
-                return Ok(Did::Acted("Typed, but the field was not asked to take it: it is a field of several lines, lost the cursor, or does not show the text. Check what is in it.", pid));
+                return Ok(Did::Unsure("Typed, but the field was not asked to take it: it is a field of several lines, lost the cursor, or does not show the text. Check what is in it.", pid));
             }
             input::tab(pid);
             self.written.borrow_mut().taken(held.element);
-            return Ok(Did::Acted(if is_there { TAKEN_AS_IS } else { TAKEN }, pid));
+            return Ok(Did::Unsure(if is_there { TAKEN_AS_IS } else { TAKEN }, pid));
         }
-        Ok(Did::Acted(if there { "Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: Engine asks them if that is needed. Never ask with words instead." } else { "Typed, but it cannot be confirmed that the text is in the field: check it." }, pid))
+        if !there {
+            return Ok(Did::Unsure("Typed, but it cannot be confirmed that the text is in the field: check it.", pid));
+        }
+        Ok(Did::Acted("Typed. The text is in the field; nothing was sent. If the user asked to send it, call press_enter_final or press_final now: Engine asks them if that is needed. Never ask with words instead.", pid))
     }
 
     fn press_enter(&self, target: &Target, shown: Option<&str>) -> Done {

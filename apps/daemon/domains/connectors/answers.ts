@@ -1,5 +1,6 @@
 import { needsButton, type PendingApproval } from "./approvals.js";
-import { CONNECTOR_TURN_BUDGET_MS, capUtf8, wrapConnectorResult, wrapResultText, type ApprovalGatePort, type ApprovedCallOutcome } from "./connector-plane.js";
+import { CONNECTOR_TURN_BUDGET_MS, type ApprovalGatePort, type ApprovedCallOutcome } from "./connector-plane.js";
+import { capUtf8, wrapConnectorResult, wrapResultText } from "./results.js";
 import { CALL_TIMEOUT_MS, shortReason, withTimeout } from "./manager.js";
 
 export type YesOrNo = "yes" | "no" | "unclear";

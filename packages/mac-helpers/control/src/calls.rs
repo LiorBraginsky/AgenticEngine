@@ -23,11 +23,12 @@ pub struct Answered {
     pub look: Option<Look>,
     pub lines: Vec<Line>,
     pub holds: Option<String>,
+    pub same_page: Option<bool>,
 }
 
 impl Answered {
     pub fn only(result: Result<String, Failed>) -> Self {
-        Answered { result, on: None, look: None, lines: Vec::new(), holds: None }
+        Answered { result, on: None, look: None, lines: Vec::new(), holds: None, same_page: None }
     }
 }
 
@@ -75,6 +76,14 @@ pub enum Call {
     PressSamePlace { app: String, name: String, element: String, text: Option<String>, place: String },
     TypeText { app: String, name: String, element: String, text: String, #[serde(default)] replace: bool, #[serde(default)] take: bool },
     Scroll { app: String, name: String, element: String, direction: Direction, pages: Option<u32> },
+    #[serde(skip)]
+    InPlan(Box<Call>, StepIs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StepIs {
+    Any,
+    Last,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq)]
@@ -89,7 +98,11 @@ impl Call {
             Call::TypeText { text, .. } if text.is_empty() || text.chars().count() > MAX_TYPED => Err(format!("The text must have 1 to {MAX_TYPED} characters.")),
             Call::Scroll { pages: Some(pages), .. } if !(1..=MAX_PAGES).contains(pages) => Err(format!("pages must be 1 to {MAX_PAGES}.")),
             Call::OpenApp { app } if app.trim().is_empty() || app.starts_with('-') || app.contains(['/', '\0']) => Err("Give only the app's name.".into()),
-            _ => Ok(call),
+            _ => Ok(match &params["_meta"]["engine"]["in_plan"] {
+                mark if *mark == true => Call::InPlan(Box::new(call), StepIs::Any),
+                mark if *mark == "last" => Call::InPlan(Box::new(call), StepIs::Last),
+                _ => call,
+            }),
         }
     }
 }
@@ -127,6 +140,20 @@ mod tests {
         let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
         let hidden: Vec<&str> = tools.iter().filter(|t| t["_meta"]["ui"]["visibility"] == json!([])).filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(hidden, [CHECKED, "look_final", "press_same_place"]);
+    }
+
+    #[test]
+    fn a_step_of_a_plan_is_marked_beside_the_arguments_that_the_model_writes() {
+        let press = json!({ "app": "a", "name": "b", "element": "1-2" });
+        let target = || Box::new(Call::Press(Target { app: "a".into(), name: "b".into(), element: "1-2".into() }));
+        for (mark, expected) in [(json!(true), Call::InPlan(target(), StepIs::Any)), (json!("last"), Call::InPlan(target(), StepIs::Last)), (json!(false), *target())] {
+            assert_eq!(Call::parse(&json!({ "name": "press", "arguments": press, "_meta": { "engine": { "in_plan": mark } } })), Ok(expected));
+        }
+        for name in ["in_plan", "InPlan"] {
+            assert!(Call::parse(&json!({ "name": name, "arguments": press })).is_err());
+        }
+        let marked = json!({ "app": "a", "name": "b", "element": "1-2", "in_plan": true });
+        assert!(Call::parse(&json!({ "name": "press", "arguments": marked })).is_err());
     }
 
     #[test]

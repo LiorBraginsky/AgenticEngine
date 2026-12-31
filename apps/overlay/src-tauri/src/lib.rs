@@ -81,7 +81,7 @@ fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, Rect};
+    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, reopening_shows_palette, Rect};
 
     #[test]
     fn a_focused_pill_is_expanded_not_hidden() {
@@ -94,6 +94,14 @@ mod tests {
         assert!(palette_hotkey_hides(false, true, true));
         assert!(!palette_hotkey_hides(false, true, false));
         assert!(!palette_hotkey_hides(false, false, false));
+    }
+
+    #[test]
+    fn opening_the_running_app_shows_the_palette_unless_a_titled_window_is_on_screen() {
+        assert!(reopening_shows_palette([].into_iter()));
+        assert!(reopening_shows_palette(["orb", "widget"].into_iter()));
+        assert!(!reopening_shows_palette(["orb", "settings"].into_iter()));
+        assert!(!reopening_shows_palette(["memory"].into_iter()));
     }
 
     fn two_monitors() -> Vec<Rect> {
@@ -183,6 +191,20 @@ fn show_palette(app: &tauri::AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
         let _ = win.emit("panel-shown", ());
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn reopening_shows_palette<'a>(mut on_screen: impl Iterator<Item = &'a str>) -> bool {
+    !on_screen.any(title_bar::has_title_bar)
+}
+
+#[cfg(target_os = "macos")]
+fn reopen(app: &tauri::AppHandle) {
+    let windows = app.webview_windows();
+    let on_screen = windows.iter().filter(|(_, win)| win.is_visible().unwrap_or(false)).map(|(label, _)| label.as_str());
+    if reopening_shows_palette(on_screen) {
+        show_palette(app);
     }
 }
 
@@ -486,9 +508,10 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                sidecar::stop(app);
-            }
+        .run(|app, event| match event {
+            RunEvent::Exit => sidecar::stop(app),
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => reopen(app),
+            _ => {}
         });
 }

@@ -1,3 +1,4 @@
+export { resolveSpokenApproval, withSpokenOutcome } from "./answers.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
 export {
@@ -6,8 +7,6 @@ export {
   ConnectorTurn,
   ConnectorTurnBudget,
   refusal,
-  resolveSpokenApproval,
-  withSpokenOutcome,
 } from "./connector-plane.js";
 export type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 export { ENGINE_EXAMPLES_FLAG, isCompiledModulePath, runEngineExamplesServer } from "./examples/engine-examples-server.js";

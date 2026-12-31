@@ -98,7 +98,7 @@ mod tests {
     fn a_step_of_a_plan_tells_if_the_page_is_still_the_same() {
         let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "type_text", "arguments": { "app": "Chats", "name": "Message", "element": "1-3", "text": "I come at 5" }, "_meta": { "engine": { "in_plan": true } } } });
         let told = answer(&call.to_string(), &mut |call| {
-            assert!(matches!(call, Call::InPlan(_)));
+            assert!(matches!(call, Call::InPlan(..)));
             Answered { on: Some("AXTextArea in page".into()), same_page: Some(true), ..Answered::only(Ok("Typed.".into())) }
         });
         let known: Value = serde_json::from_str(include_str!("../fixtures/step-of-a-plan.json")).expect("json");

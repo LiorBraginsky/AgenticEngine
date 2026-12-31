@@ -1,9 +1,10 @@
 import { CHANGED_SUMMARY, ENGINE_PLACE, MEMORY_PLACE, type MemoryActionResult, type SessionMessage, type TurnAction, type TurnActionLabel } from "../memory/index.js";
+import { stepsTold } from "../connectors/index.js";
 import { toolOutcome } from "./action-record.js";
 import { RememberRecord } from "./remember-record.js";
 
 export interface ConnectorToolInfo {
-  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean } | undefined;
+  describe(name: string): { connectorName: string; toolName: string; readOnly: boolean; runsSteps?: boolean } | undefined;
 }
 
 const TOOL_SUMMARY = "Used a tool";
@@ -49,6 +50,12 @@ export class TurnRecord {
 
   noteResults(results: readonly { callId: string; name: string; content: string; summary?: string }[]): void {
     for (const r of results) {
+      const steps = this.connectors?.describe(r.name)?.runsSteps ? stepsTold(r.content) : [];
+      for (const { tool, outcome } of steps) {
+        const label = this.label(r.callId, tool);
+        this.actions.push({ tool, outcome: outcome === "done" || outcome === "needs_approval" ? outcome : "failed", ...(label ? { label } : {}) });
+      }
+      if (steps.length > 0) continue;
       const label = this.label(r.callId, r.name, r.summary);
       const action: TurnAction = { tool: r.name, outcome: toolOutcome(r.content), ...(label ? { label } : {}) };
       this.actions.push(action);

@@ -12,7 +12,7 @@ use mac_windows::window::{takes_text, Holds, Node, Unseen};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString};
 
-use crate::calls::{Answered, Call, Direction, Failed, Look, Target};
+use crate::calls::{StepIs, Answered, Call, Direction, Failed, Look, Target};
 use crate::place::Line;
 use crate::drafts::{Drafts, Field, Place as Spot};
 use crate::forward::{app_of, comes_forward, goes_to_its_space, is_ready, running, wait_until};
@@ -93,6 +93,7 @@ pub struct Hands {
     same_page: Option<bool>,
     left: Option<planned::Left>,
     is_on_now: bool,
+    before: Option<Vec<Node>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -191,7 +192,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false, before: None }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -202,8 +203,9 @@ impl Hands {
         self.holds.take();
         self.same_page = None;
         self.is_on_now = false;
-        let result = if let Call::InPlan(step) = call {
-            self.step(*step)
+        self.before = None;
+        let result = if let Call::InPlan(step, order) = call {
+            self.step(*step, order)
         } else {
             self.left = None;
             self.done(call)
@@ -243,7 +245,7 @@ impl Hands {
             Call::PressSamePlace { app, name, element, text, place } => self.press_same_place(&Target { app, name, element }, text.as_deref(), &place),
             Call::TypeText { app, name, element, text, replace, take } => self.type_text(&Target { app, name, element }, &text, replace, take),
             Call::Scroll { app, name, element, direction, pages } => self.scroll(&Target { app, name, element }, direction, pages.unwrap_or(1)),
-            Call::InPlan(step) => self.carry_out(*step),
+            Call::InPlan(step, _) => self.carry_out(*step),
         }
     }
 
@@ -265,7 +267,7 @@ impl Hands {
     }
 
     fn after(&mut self, pid: i32) -> String {
-        let before = self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone());
+        let before = self.before.take().or_else(|| self.readings.back().filter(|r| r.sight.front.pid == pid).map(|r| r.nodes.clone()));
         let since = Instant::now();
         sleep(SETTLE);
         loop {

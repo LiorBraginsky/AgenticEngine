@@ -37,7 +37,7 @@ export interface AskedFor {
 }
 
 export type CardFor = { card: "final"; looked?: true } | { card: "send"; does: "safe" | "sends"; place: SendPlace | undefined };
-export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined; seen: string } | CardFor;
+export type Judged = { card?: never; does: "safe" } | { card?: never; does: "sends"; place: SendPlace | undefined; seen: string } | CardFor | { card?: never; does: "stops"; told: unknown };
 
 export function finalCard(tool: ConnectorTool, judged: CardFor, input: Record<string, unknown>): Pick<NewApproval, "kind" | "card" | "place" | "sends"> {
   if (judged.card === "final") return { kind: "final", sends: !judged.looked, card: { ask: `${tool.title ?? tool.name}?`, note: "" } };

@@ -22,7 +22,7 @@ export class TurnRequest {
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
   askedAgain = false;
-  askedToAct = false;
+  private claim: string | undefined;
   private firstReply: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {
@@ -74,8 +74,16 @@ export class TurnRequest {
     return true;
   }
 
+  get mayAskToAct(): boolean {
+    return this.claim === undefined;
+  }
+
+  get unrunClaim(): string | undefined {
+    return this.called.length === 0 ? this.claim : undefined;
+  }
+
   askToAct(res: ModelAnswer): void {
-    this.askedToAct = true;
+    this.claim = res.text;
     this.steps.push(...stepsToAct(res));
   }
 

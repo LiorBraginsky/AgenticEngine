@@ -1,7 +1,9 @@
 import { claimsWithoutCalls, complete, type ModelClient, type ModelMessage } from "../models/index.js";
 import { LANGUAGE, type ModelAnswer } from "./wordless.js";
 
-export const NOTHING_RAN_TEXT = "I said that I did it, but no action ran, so it is not done. Please ask me once more.";
+export const NOTHING_RAN_TEXT = "(I ran no action for this message, so nothing new was started or changed.)";
+
+export const withNothingRan = (reply: string): string => `${reply}\n\n${NOTHING_RAN_TEXT}`;
 
 const SYSTEM =
   "You get what a user said to Engine, their assistant, and Engine's reply, in any language. Engine ran no action for this message. Decide whether the reply says that it did. " +
@@ -11,13 +13,13 @@ const SYSTEM =
 
 const TEXT_MAX_CHARS = 2_000;
 const ANSWER_MAX_TOKENS = 200;
-const ANSWER_MAX_MS = 6_000;
+const ANSWER_MAX_MS = 5_000;
 
 export const stepsToAct = (res: ModelAnswer): ModelMessage[] => [
   { role: "assistant", content: res.text },
   {
     role: "user",
-    content: `(A note from the app, not from the user. Your last reply says that you did or started something, but no call of a tool came with it, so nothing ran. Make the calls now, all that the user's latest message needs. If no tool can do it, say plainly that it is not done. ${LANGUAGE})`,
+    content: `(A note from the app, not from the user. No call of a tool came with your last reply, so nothing was started, saved or changed for the user's latest message. If that message asks for an action and your reply says that you did it, make the calls now. If it asks for no action, or for one that was done earlier, make no call and send your last reply again, word for word. If no tool can do it, say plainly that it is not done. ${LANGUAGE})`,
   },
 ];
 

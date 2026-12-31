@@ -42,7 +42,7 @@ import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type
 import { answerNow, ConnectorTurn, ConnectorTurnBudget, goOnAfter, refusal, withSpokenOutcome, type ConnectorToolPort } from "../connectors/index.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
-import { claimCheck, NOTHING_RAN_TEXT } from "./empty-claim.js";
+import { claimCheck, withNothingRan } from "./empty-claim.js";
 import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
@@ -310,7 +310,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       let requestTools = true;
       const checkClaim = inbound.trigger === "user" && settled === undefined ? claimCheck(model) : undefined;
       const claimsUnrun = async (res: ModelAnswer): Promise<boolean> =>
-        checkClaim !== undefined && requestTools && request.tools.length > 0 && res.stopReason === "end" && res.toolCalls.length === 0 && request.called.every(onlyReads) &&
+        checkClaim !== undefined && requestTools && request.tools.length > 0 && res.stopReason === "end" && res.toolCalls.length === 0 && request.called.length === 0 &&
         (await checkClaim(userMessage.content, res.text, phraseWentOn.signal));
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
@@ -363,7 +363,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           let streamed = false;
           const useTools = request.tools.length > 0;
           const toCheck = request.askedAgain ? undefined : notDone(request.called);
-          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined || request.askedToAct) : undefined;
+          const words = tapText && !quiet ? new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined || request.unrunClaim !== undefined) : undefined;
           let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
 
           if (phraseWentOn.signal.aborted) {
@@ -384,6 +384,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               replyText = MEMORY_CORRECTION_TEXT;
               break;
             }
+            if (request.unrunClaim !== undefined) {
+              replyText = withNothingRan(request.unrunClaim);
+              break;
+            }
             if (res.detail === CHOOSE_MODEL_AGAIN) {
               replyText = CHOOSE_MODEL_AGAIN;
               break;
@@ -399,8 +403,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
 
           request.accepted();
           if (!didWork() && request.askAgain(res, settled !== undefined && settled.kind !== "declined", toCheck)) continue;
-          if (request.askedToAct && (await claimsUnrun(res))) {
-            replyText = NOTHING_RAN_TEXT;
+          if (request.unrunClaim !== undefined && (await claimsUnrun(res))) {
+            replyText = withNothingRan(request.unrunClaim);
             break;
           }
           words?.flush();
@@ -418,6 +422,11 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (request.mayAskToAct && lastRound && (await claimsUnrun(res))) {
+            ahead.leaveOut();
+            request.askToAct(res);
+            continue;
+          }
           if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const heldWrites = await settleHeld();
           if (heldWrites === "taken back") {
@@ -426,10 +435,6 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
           if (lastRound) {
             if (heldWrites === "changed") continue;
-            if (!request.askedToAct && (await claimsUnrun(res))) {
-              request.askToAct(res);
-              continue;
-            }
             replyText = text;
             break;
           }

@@ -57,7 +57,7 @@ test("OpenAI's voice service and its key in Settings name one provider, and the 
   const openai = listed(connections(SPEECH_ADAPTERS), "openai");
   expect(provider).toBeString();
   expect(openai?.keyProvider).toBe(provider);
-  expect(openai?.terms).toEqual({ text: expect.stringContaining("does not keep"), at: "https://developers.openai.com/api/docs/guides/your-data" });
+  expect(openai?.terms).toEqual({ text: expect.stringMatching(/not keep your recordings\. It keeps messages and answers for up to 30 days.* or longer/), at: "https://developers.openai.com/api/docs/guides/your-data" });
 });
 
 test("a service with a starter voice lists exactly the languages that voice speaks", () => {
@@ -150,4 +150,8 @@ test("only the default language is no hint; a language added in Settings reaches
   expect(store.save(settings)).toMatchObject({ ok: true });
   await phrase();
   expect(hints).toEqual([[], ["uk", "en"]]);
+});
+
+test("Google's words about the free tier cover what it is sent and what it answers", () => {
+  expect(listed(connections(SPEECH_ADAPTERS), "google")?.terms).toEqual({ text: expect.stringContaining("uses what you send and what it answers"), at: "https://ai.google.dev/gemini-api/terms" });
 });

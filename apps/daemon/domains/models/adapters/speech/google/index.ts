@@ -76,7 +76,7 @@ export const googleSpeech: SpeechAdapter = {
   keyPage: "https://aistudio.google.com/api-keys",
   starter: { id: "Kore", name: "Kore" },
   terms: {
-    text: "On the free tier Google uses what you send to improve its products, and people may read it, so say nothing personal there. With billing on, or in the EEA, Switzerland or the UK, it does not. Engine can't see which tier your key has.",
+    text: "On the free tier Google uses what you send and what it answers to improve its products, and people may read both, so say nothing personal there. With billing on, or in the EEA, Switzerland or the UK, it does not. Engine can't see which tier your key has.",
     at: "https://ai.google.dev/gemini-api/terms",
   },
   refusal: GOOGLE_MODELS.refusal,

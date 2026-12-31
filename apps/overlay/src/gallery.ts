@@ -13,9 +13,12 @@ import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
+import { pillSize } from "./voice/pill-place.js";
 import { createCompanionView } from "./voice/companion-view.js";
 import { ORB_ABOVE, ORB_WINDOW } from "./palette/corner-orb.js";
 import { companionSize } from "./voice/companion.js";
+import { VOICE_DISABLED } from "./voice/auto-enable.js";
+import { createLinger, type OfferSurface } from "./voice/voice-off.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { mountAvatarGallery } from "./presence/avatar/gallery.js";
@@ -68,6 +71,10 @@ const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
   arguments: { title: "Weekly plan", parent: "Work" },
 })).app;
 
+function showOffer(surface: OfferSurface): void {
+  if (params.get("detail") === VOICE_DISABLED) createLinger({ over: () => {}, turnVoiceOn: () => Promise.resolve(false), startVoice: () => {} }).offer(surface);
+}
+
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
 if (params.get("view") === "ds") {
@@ -83,6 +90,9 @@ if (params.get("view") === "ds") {
   const raw = params.get("state") ?? "listening";
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
+  showOffer(pill);
+  const style = params.get("style");
+  if (style === "compact") { pill.el.dataset["style"] = style; frame.style.height = `${pillSize(style).height}px`; }
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
@@ -116,6 +126,7 @@ if (params.get("view") === "ds") {
     onBubble: (shown) => { frame.style.height = `${companionSize(shown).height}px`; },
   });
   view.setState(state, params.get("detail") ?? undefined);
+  showOffer(view);
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],

@@ -1,5 +1,8 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+export { realPath } from "./real-path.js";
 
 export function pathExists(path: string): boolean {
   return existsSync(path);
@@ -9,19 +12,15 @@ export function readText(path: string): string {
   return readFileSync(path, "utf8");
 }
 
+export function readTextAsync(path: string): Promise<string> {
+  return readFile(path, "utf8");
+}
+
 export function isDirectory(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
     return false;
-  }
-}
-
-export function realPath(path: string): string | undefined {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return undefined;
   }
 }
 

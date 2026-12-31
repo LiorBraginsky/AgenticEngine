@@ -11,9 +11,10 @@ export interface ToolRun extends Prepared {
 export interface TaskTool {
   def: ModelToolDef;
   afterCrash: "repeat" | "check" | "leave";
-  prepare: (step: TaskStep) => Prepared | Refused;
+  prepare: (step: TaskStep) => Prepared | Refused | Promise<Prepared | Refused>;
   run: (step: TaskStep, run: ToolRun) => Promise<StepText>;
-  finished?: (step: TaskStep) => boolean;
+  finished?: (step: TaskStep) => boolean | Promise<boolean>;
+  opensFolder?: (step: TaskStep) => string | undefined;
 }
 
 export function readCall<T>(schema: { safeParse: (value: unknown) => { data?: T | undefined } }, step: Pick<TaskStep, "input">): T | undefined {
@@ -43,10 +44,12 @@ export function withFailuresInWords(tool: TaskTool): TaskTool {
   return {
     ...tool,
     prepare: (step) => {
+      const refused = (err: unknown): Refused => ({ refused: failureText(err) });
       try {
-        return prepare(step);
+        const prepared = prepare(step);
+        return prepared instanceof Promise ? prepared.catch(refused) : prepared;
       } catch (err) {
-        return { refused: failureText(err) };
+        return refused(err);
       }
     },
     run: async (step, options) => {
@@ -59,9 +62,9 @@ export function withFailuresInWords(tool: TaskTool): TaskTool {
     ...(finished === undefined
       ? {}
       : {
-          finished: (step) => {
+          finished: async (step) => {
             try {
-              return finished(step);
+              return await finished(step);
             } catch (err) {
               failureText(err);
               return false;

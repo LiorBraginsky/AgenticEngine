@@ -6,6 +6,7 @@ use mac_windows::window::{takes_text, Kind, Node};
 const SAME_PLACE: f64 = 12.0;
 const NEW_PAGE_SHARE: usize = 5;
 const FEW: usize = 2;
+const LONG_ENOUGH: usize = 10;
 const COUNTS: usize = 1;
 const DIGITS_OF_A_COUNT: usize = 4;
 const HOLDS_A_CHOICE: [&str; 4] = ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider"];
@@ -201,6 +202,25 @@ pub fn same_part<'a>(seen: &[Node], part: &Node, now: &'a [Node]) -> Option<&'a 
     let mut found = now.iter().filter(|n| is_same_part(part, n));
     let one = found.next().filter(|_| found.next().is_none())?;
     (item_around(seen, part) == item_around(now, one)).then_some(one)
+}
+
+fn says(line: &str, text: &str) -> bool {
+    let is_apart = |c: Option<char>| !c.is_some_and(char::is_alphanumeric);
+    let is_whole = |(at, found): (usize, &str)| is_apart(line[..at].chars().next_back()) && is_apart(line[at + found.len()..].chars().next());
+    line == text || (text.chars().count() >= LONG_ENOUGH && line.match_indices(text).any(is_whole))
+}
+
+pub fn went_out(before: &[Node], field: usize, now: &[Node]) -> bool {
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let field = &before[field];
+    let held = |nodes: &[Node], field: &Node| flat(&if field.value.is_empty() { content(nodes, field) } else { field.value.clone() });
+    let text = held(before, field);
+    let shown = |nodes: &[Node]| {
+        let outside = nodes.iter().filter(|n| !takes_text(&n.role) && !is_inside(nodes, n, takes_text));
+        outside.filter(|n| says(&flat(&n.label), &text) || says(&flat(&n.value), &text)).count()
+    };
+    let is_out = now.iter().any(|n| is_same_part(field, n) && !held(now, n).contains(&text));
+    !text.is_empty() && !text.ends_with('…') && is_out && what_tells_it_apart(before) == what_tells_it_apart(now) && shown(now) > shown(before)
 }
 
 fn is_where_it_was(role: &str, before: &Rect, now: &Rect) -> bool {
@@ -553,5 +573,36 @@ mod tests {
             nodes
         };
         assert!(!goes_on(&Step::Typed, &named_above("Ann"), &named_above("Ann"), &named_above("Bob")));
+    }
+
+    #[test]
+    fn a_message_has_gone_out_when_the_field_is_empty_and_the_window_shows_its_text() {
+        let window = |with: &str, messages: &[&str], typed: &str| {
+            let mut nodes = chat(with, 0..3, typed);
+            for text in messages {
+                node(&mut nodes, 5, "AXStaticText", "", text);
+            }
+            nodes
+        };
+        let text = "I come\nat 5";
+        let before = window("Ann", &[], text);
+        let field = before.iter().position(|n| n.role == "AXTextArea").expect("a field");
+        for (now, expected) in [
+            (window("Ann", &["I come at 5"], ""), true),
+            (window("Ann", &["You: I come  at 5, 12:05"], ""), true),
+            (window("Ann", &["I come at 5"], "Write a message"), true),
+            (window("Ann", &[], ""), false),
+            (window("Ann", &["I come at 5"], text), false),
+            (window("Bob", &["I come at 5"], ""), false),
+            (window("Ann", &["I come at"], ""), false),
+        ] {
+            assert_eq!(went_out(&before, field, &now), expected);
+        }
+        for (typed, shown, expected) in [("no", "no", true), ("no", "Message not sent", false), ("not sent", "Message not sent", false), ("come at 5 today", "I come at 5 todayish", false)] {
+            assert_eq!(went_out(&window("Ann", &[], typed), field, &window("Ann", &[shown], "")), expected, "{typed}: {shown}");
+        }
+        let again = window("Ann", &["I come at 5"], text);
+        assert!(!went_out(&again, field, &window("Ann", &["I come at 5"], "")));
+        assert!(!went_out(&window("Ann", &[], ""), field, &window("Ann", &["I come at 5"], "")));
     }
 }

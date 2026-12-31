@@ -17,12 +17,14 @@ function setup(looked: Looked = BANK, spoken = false) {
   const log: unknown[] = [];
   const glows: string[] = [];
   const paints: unknown[] = [];
+  const works: unknown[] = [];
   const clock = { now: 1_000_000 };
   const eyes: Eyes = {
     look: async (at) => (log.push(at?.ahead ? "ahead" : at?.engine ? "engine" : "look"), looked),
     glow: async (level) => void glows.push(level),
     paint: async (colors) => void paints.push(colors),
     frame: async (look, blocks) => (log.push([look, blocks]), blocks.length),
+    workFrame: async (rect) => void works.push(rect && rect.x),
     clear: async () => void log.push("clear"),
     rest: () => void log.push("rest"),
     stop: () => void log.push("stop"),
@@ -30,7 +32,7 @@ function setup(looked: Looked = BANK, spoken = false) {
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => spoken, eyes, now: () => clock.now })!;
   const turn = (over: Partial<EngineToolTurn> = {}): EngineToolTurn => ({ model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c", ...over });
   const look = (t: EngineToolTurn, input: object = {}) => screen.tools.call(SCREEN_LOOK_TOOL, input, t);
-  return { screen, clock, glows, paints, log, turn, look, eyes };
+  return { screen, clock, glows, paints, works, log, turn, look, eyes };
 }
 
 test("without the helper program the feature does not exist", () => {
@@ -389,4 +391,33 @@ test("switched off in the middle of an answer about a window read ahead, seeing 
   screen.speechBegan();
   expect(await screen.tools.readAhead!(turn())).toBeUndefined();
   expect([log.length, glows.at(-1)]).toStrictEqual([after, "off"]);
+});
+
+test("a frame goes with the element that Engine works with, and leaves soon after the last step or at once on Stop", () => {
+  const { screen, works } = setup();
+  const at = (x: number) => screen.worksAt({ x, y: 0, w: 10, h: 10 });
+  at(1);
+  expect(works).toEqual([]);
+  screen.see(false);
+  screen.controlled("acting");
+  at(1);
+  screen.controlled("on");
+  screen.controlled("acting");
+  at(2);
+  jest.advanceTimersByTime(5_000);
+  expect(works).toEqual([1, 2]);
+  screen.controlled("on");
+  jest.advanceTimersByTime(1_000);
+  expect(works).toEqual([1, 2, null]);
+  screen.controlled("acting");
+  at(3);
+  screen.controlled("off");
+  expect(works).toEqual([1, 2, null, 3, null]);
+  screen.worksAt(null);
+  jest.advanceTimersByTime(5_000);
+  expect(works).toHaveLength(5);
+  screen.controlled("acting");
+  at(4);
+  screen.worksAt(null);
+  expect(works.slice(5)).toEqual([4, null]);
 });

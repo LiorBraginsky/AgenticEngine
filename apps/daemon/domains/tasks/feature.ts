@@ -103,7 +103,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
 
   const gate = new Gate({ store, mode, around: () => ({ home, dataDir }), allowTool: (key, tool) => deps.connectors.allow(key, tool) });
   const slot = new LocalSlot();
-  const tools = [...fileTools({ store, home }), pageTool(deps.net)];
+  const tools = [...fileTools({ store, home, mode }), pageTool(deps.net)];
   const work = new TaskWork(dataDir.path, () => gitIdentity(home));
   let opening: Promise<SandboxOpened> | undefined;
   const sandbox = (): Promise<SandboxOpened> => (opening ??= work.clean().then(deps.openSandbox));

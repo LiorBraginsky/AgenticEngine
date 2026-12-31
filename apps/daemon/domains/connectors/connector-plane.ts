@@ -11,7 +11,7 @@ import { approvalCardApp, STOP_WORK_TOOL } from "./approval-card.js";
 import type { CardWords } from "./catalog.js";
 import { appFromResource, boundAppToolResult, howItWent, isPlainObject, resultText, wrapResultText } from "./results.js";
 import { AT_ONCE, AT_WORK, NOT_ASKED, OVERTAKEN, SPEAKING, STOP_WORK, TURN_ON_TOOL, WAITS, turnOnTool, TurnOnInput } from "./work-tools.js";
-import { goesOn, NOT_LOOKED_AT, REST_WAITS, runPlan } from "./plan.js";
+import { howItLeft, NOT_LOOKED_AT, REST_WAITS, runPlan } from "./plan.js";
 import { WORK_BUDGET_MS, WORK_CALLS_MAX, type Work } from "./work.js";
 
 export const CONNECTOR_CALLS_MAX_PER_TURN = 8;
@@ -141,7 +141,8 @@ export class ConnectorTurn {
   private works: boolean;
   private begun: boolean;
   private started = false;
-  private step = { goesOn: false, unknown: false };
+  private step = { goesOn: false, wentOut: false, unknown: false };
+  private finished: string | undefined;
   private readonly said: UserWords | undefined;
   private readonly wanted: Wanted;
 
@@ -220,6 +221,10 @@ export class ConnectorTurn {
     return this.working;
   }
 
+  get lastWords(): string | undefined {
+    return this.overtaken || this.approval ? undefined : this.finished;
+  }
+
   get callsUsed(): number {
     return this.calls;
   }
@@ -229,6 +234,7 @@ export class ConnectorTurn {
   }
 
   dispatch(name: string, input: unknown): Promise<string> {
+    this.finished = undefined;
     if (this.entries.get(name)?.wholeWork === undefined) return this.act(name, input);
     const done = this.inLine.then(() => this.act(name, input));
     this.inLine = done.catch(() => undefined);
@@ -307,7 +313,8 @@ export class ConnectorTurn {
       return refusal(`the ${e.connectorName} connector failed: ${reason}${whole ? `.${MAY_BE_DONE}` : ""}`);
     }
     if (!whole) this.mayRead = false;
-    this.step = { goesOn: goesOn(result), unknown: false };
+    const left = howItLeft(result);
+    this.step = { ...left, wentOut: left.wentOut && cleared?.does === "sends", unknown: false };
     const flat = resultText(result);
     took(howItWent(result, flat.isError));
     if (e.tool.appUri && !flat.isError) this.lastApp = { entry: e, input, result };
@@ -319,11 +326,12 @@ export class ConnectorTurn {
     const known = new Map(own.flatMap(([name, { tool }]) => [[name, { name, tool }] as const, [tool.name, { name, tool }] as const]));
     const heard = this.port.approvals?.work.heard;
     const act = async (name: string, args: Record<string, unknown>, inPlan: InPlan) => {
-      this.step = { goesOn: false, unknown: false };
+      this.step = { goesOn: false, wentOut: false, unknown: false };
       const answer = await this.act(name, args, inPlan);
       return { answer, ...this.step };
     };
     const plan = await runPlan(input, { known, act, speechBegan: () => this.port.approvals?.work.heard !== heard });
+    this.finished = "say" in plan ? plan.say : undefined;
     if ("refused" in plan) return notRun(e, "bad_plan", plan.refused);
     console.log(`[connectors] ${e.connectorId}/${e.tool.name} ${plan.done} of ${plan.of} steps`);
     return plan.answer;

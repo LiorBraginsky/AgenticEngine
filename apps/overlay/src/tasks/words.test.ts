@@ -17,6 +17,7 @@ describe("the line under a task", () => {
     [{ pausedBy: "away", awayFrom: "Notion", retryAt: NOW }, "Paused: can’t reach Notion · about $0.14 so far"],
     [{ pausedBy: "away", retryAt: NOW }, "Paused: can’t reach this task’s AI · about $0.14 so far"],
     [{ pausedBy: "busy", retryAt: NOW }, "Paused: the AI is busy · about $0.14 so far"],
+    [{ pausedBy: "files", awayFrom: "Documents" }, "Paused: waiting for macOS to open Documents · about $0.14 so far"],
     [{ retryAt: NOW }, "Paused: trying again soon · about $0.14 so far"],
     [{ doing: { tool: "web_search", target: "train times" } }, "Searching for train times · about $0.14 so far"],
     [{ doing: { tool: "read_page", target: "example.com" } }, "Reading example.com · about $0.14 so far"],

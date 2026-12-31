@@ -1,0 +1,5 @@
+{
+  "content": [{ "type": "text", "text": "Pressed." }],
+  "isError": false,
+  "_meta": { "engine": { "code": null, "on": "AXButton in page", "same_page": false, "went_out": true } }
+}

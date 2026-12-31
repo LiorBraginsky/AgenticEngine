@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpokenApproval } from "./answers.js";
-import type { AboutToSend } from "./asked.js";
+import { likelyPlace, type AboutToSend } from "./asked.js";
 import { CatalogEntry, buildCatalogConnector, macControlEntry } from "./catalog.js";
 import { ConnectorTurn, type ConnectorToolPort } from "./connector-plane.js";
 import { ConnectorGate } from "./gate.js";
@@ -160,7 +160,7 @@ test("what went out with the button counts as sent, and is not a text that waits
   gate.whatItDoes = async () => ({ does: "sends", line: "Ann" });
   const goesOn = await ConnectorTurn.open(port, { threadId: "t", goesOn: true, said: { now: "write Ann", before: [], engine: "" } });
   await goesOn.dispatch(goesOn.tools.find((t) => t.name.endsWith("__press_final"))!.name, SEND);
-  expect(about).toMatchObject([{ wrote: [], sent_already: [{ wrote: [{ text: TEXT.text }] }] }]);
+  expect(about.at(-1)).toMatchObject({ wrote: [], sent_already: [{ wrote: [{ text: TEXT.text }] }] });
 });
 
 test("the check sees what Engine opened since the user asked or since the last send, so another chat is told from the old one", async () => {
@@ -188,4 +188,44 @@ test("a no to a card forgets what was opened before it, but not what was already
   expect((await resolveSpokenApproval(gate, "t", "no, in another chat", async () => "no"))?.kind).toBe("declined");
   await (await says("no, in another chat", true))("press_final", SEND);
   expect(about.at(-1)).toMatchObject({ opened: [], sent_already: [{ to: "Ann" }] });
+});
+
+test("whether a send was asked for is found out while Engine still learns what the press does, and holds only for the place that was foreseen", async () => {
+  const [ann, bob] = [LINES[0]!, { id: "00000000000000b2", text: "Bob" }];
+  window.lines = [ann, bob];
+  const seen: string[][] = [];
+  const press = async (line: string | undefined, allowed: string[], does: "sends" | "safe" | "final" = "sends"): Promise<string> => {
+    about = [];
+    gate.whatItDoes = async () => {
+      seen.push(about.map((a) => a.to));
+      return does === "sends" ? { does, ...(line ? { line } : {}) } : { does };
+    };
+    gate.askedFor!.sending = async (_, what) => (about.push(what), allowed.includes(what.to));
+    return (await says("write Ann that I come at 5"))("press_final", SEND);
+  };
+  expect(await press("Ann", ["Ann"])).toContain("Pressed");
+  expect([seen.at(-1), about.map((a) => a.to)]).toStrictEqual([["Ann"], ["Ann"]]);
+  expect(await press("Bob", ["Ann"])).toContain("needs_approval");
+  expect([seen.at(-1), about.map((a) => a.to)]).toStrictEqual([["Ann"], ["Ann", "Bob"]]);
+  gate.pending.dropSends();
+  expect(await press(undefined, ["Ann"])).toContain("needs_approval");
+  expect(about.map((a) => a.to)).toStrictEqual(["Ann", ""]);
+  gate.pending.dropSends();
+  expect(await press("Bob", ["Bob"])).toContain("Pressed");
+  expect(await press("Ann", [])).toContain("needs_approval");
+  gate.pending.dropSends();
+  expect(await press(undefined, ["Ann"], "final")).toContain("needs_approval");
+  expect(done).toEqual(["press_same_place", "press_same_place"]);
+});
+
+test("the place of a send is foreseen from what was opened, then from the last send, then from the user's words", () => {
+  const lines = ["Chats", "Work", "Ann", "Bob"];
+  const nothing = { app: "Chats", opened: [], sent_already: [] };
+  const sent = [{ to: "Bob", wrote: [] }];
+  expect(likelyPlace(lines, "write Ann", { ...nothing, opened: ["Chats: Bob, see you, 12:05"], sent_already: [{ to: "Work", wrote: [] }] })).toBe("Bob");
+  expect(likelyPlace(lines, "write Ann", { ...nothing, opened: ["Chats: Bobby"], sent_already: sent })).toBe("Ann");
+  expect(likelyPlace(lines, "one more", { ...nothing, sent_already: sent })).toBe("Bob");
+  expect(likelyPlace(lines, "write ann", nothing)).toBe("Ann");
+  expect(likelyPlace(lines, "write here", nothing)).toBe("Work");
+  expect(likelyPlace([], "write here", nothing)).toBeUndefined();
 });

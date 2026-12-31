@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS, withCostRecording, type ModelClient } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
-import { aiName, localServerLabel, PROVIDERS } from "./catalog.js";
+import { aiName, localServerLabel, namesOf, PROVIDERS } from "./catalog.js";
 
 test("a choice that has no sign-in button yet is marked as coming soon", () => {
   const signIn = PROVIDERS.filter((p) => p.connection === "sign-in").map((p) => [p.vendor, p.comingSoon]);
@@ -111,4 +111,12 @@ test("an AI is named with the service that runs it", () => {
     { provider: "openai-compat", model: "m", endpoint: "studio" },
     { provider: "openai-compat", model: "m" },
   ].map(aiName)).toStrictEqual(["Claude Sonnet 5.5 from Anthropic", "gemini-new from Gemini", "gpt-6.2-sol from ChatGPT", "a/b from OpenRouter", "m from studio", "m"]);
+});
+
+test("an AI has the name the person sees in My models, and its service apart; one on this Mac has no service", () => {
+  const own = [{ ref: "anthropic:claude-sonnet-5-5", name: "My Claude" }];
+  expect(namesOf("anthropic:claude-sonnet-5-5", own)).toStrictEqual({ name: "My Claude", service: "Anthropic" });
+  expect(namesOf("anthropic:claude-sonnet-5-5")).toStrictEqual({ name: "Claude Sonnet 5.5", service: "Anthropic" });
+  expect(namesOf("openai-compat:m@engine").service).toBeNull();
+  expect(namesOf("gone:m")).toStrictEqual({ name: "gone:m", service: null });
 });

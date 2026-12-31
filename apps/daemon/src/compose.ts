@@ -6,7 +6,7 @@ import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, Consolida
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
 import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { aiName, namesOf, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
 import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
@@ -161,6 +161,11 @@ export function startDaemon(
     connectors: new TaskConnectors(connectorStore, connectorManager),
     serverLabel: localServerLabel,
     aiName,
+    aiNames: (modelRef) => namesOf(modelRef, settingsStore.get().myModels),
+    keyMissing: (modelRef) => {
+      const { secret } = roleTarget("brain", envWithBrain(env, modelRef));
+      return secret !== null && (opts.keyStatus ?? keychainStatus)(secret) === "missing";
+    },
     toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
     says: new EngineSays(store, gate),

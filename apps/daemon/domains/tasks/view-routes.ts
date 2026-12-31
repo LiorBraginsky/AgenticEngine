@@ -1,4 +1,4 @@
-import type { TaskMode, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply } from "@agentic/contracts";
+import type { TaskMode, TaskModel, TaskPause, TaskRefusal, TaskRow, TasksReply, TaskStepLine, TaskViewReply } from "@agentic/contracts";
 import type { Handler } from "@agentic/kernel";
 import { basename } from "node:path";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { cardOf, visibleName, visibleText } from "./card.js";
 import { didRun } from "./command-tool.js";
 import type { ModelClient } from "../models/index.js";
 import { didWrite } from "./file-tools.js";
+import { refKey } from "./model-answer.js";
 import type { MoveConsent } from "./move-consent.js";
 import { planCard } from "./plan-consent.js";
 import type { Task, TaskStep, TaskStore } from "./store.js";
@@ -20,6 +21,11 @@ export const LINE_CHARS_MAX = 200;
 const STEP_CHARS_MAX = 8000;
 export const SOURCES_MAX = 50;
 
+export interface AiNames {
+  name: string;
+  service: string | null;
+}
+
 export interface ViewRoutesDeps {
   store: TaskStore;
   mode: () => TaskMode;
@@ -28,6 +34,7 @@ export interface ViewRoutesDeps {
   cost: (taskId: string) => TaskRow["cost"];
   model?: (task: Task) => Pick<ModelClient, "taskPlan" | "ref"> | undefined;
   move?: Pick<MoveConsent, "card">;
+  aiNames?: (modelRef: string) => AiNames;
 }
 
 export const Targets = z.object({
@@ -58,15 +65,31 @@ export function lineOf(result: string | null): string | null {
   return line === undefined ? null : visibleText(cut(line.trim().replace(/^#+\s+/, "").replaceAll("**", ""), LINE_CHARS_MAX));
 }
 
+export function taskModel(deps: Pick<ViewRoutesDeps, "model" | "aiNames">, task: Task): TaskModel | undefined {
+  const ref = task.modelRef ?? (isOpen(task) ? modelNow(deps, task) : undefined);
+  if (ref === undefined || deps.aiNames === undefined) return undefined;
+  const { name, service } = deps.aiNames(ref);
+  return { ref, name: visibleName(cut(name, LINE_CHARS_MAX)), service: service === null ? null : visibleName(cut(service, LINE_CHARS_MAX)) };
+}
+
+const isOpen = ({ status }: Task): boolean => status === "working" || status === "waiting";
+
+function modelNow(deps: Pick<ViewRoutesDeps, "model">, task: Task): string | undefined {
+  const client = deps.model?.(task);
+  return client === undefined ? undefined : refKey(client.ref);
+}
+
 export function taskRow(deps: ViewRoutesDeps, task: Task): TaskRow {
   const { id, status, reason, retryAt, createdAt, updatedAt, endedAt } = task;
   const away = deps.awayFrom?.(id);
-  const open = status === "working" || status === "waiting" ? deps.store.openSteps(id) : [];
+  const open = isOpen(task) ? deps.store.openSteps(id) : [];
   const client = status === "waiting" ? deps.model?.(task) : undefined;
+  const model = taskModel(deps, task);
   return {
     id,
     title: visibleText(task.title),
     status,
+    ...(model === undefined ? {} : { model }),
     reason,
     retryAt,
     pausedBy: deps.pausedBy(id),

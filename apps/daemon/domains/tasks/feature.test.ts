@@ -63,6 +63,8 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     planConsent: () => undefined,
     savePlanConsent: () => false,
     aiName: ({ model }) => `The ${model}`,
+    aiNames: (ref) => ({ name: ref, service: "Fake" }),
+    keyMissing: () => false,
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
       list: (_signal, forCall) => {
@@ -179,18 +181,48 @@ function twoModels(replies: ModelEvent[][], first = "home") {
     const { n, hash } = (await card())!;
     return t.post("tasks.answer", { n, hash, answer });
   };
-  return { ...t, sent, settled, card, press, choose: (model: string) => { main = model; t.tasks.settingsChanged(); } };
+  const row = async () => TasksReply.parse(await (await (t.tasks.routes.routes["tasks.list"] as (req: Request) => Response | Promise<Response>)(new Request("http://127.0.0.1/"))).json()).tasks[0]!;
+  const choose = (model: string): void => { main = model; t.tasks.settingsChanged(); };
+  const forgetModel = (): unknown => t.db.query("UPDATE tasks SET model_ref = NULL").run();
+  return { ...t, sent, settled, card, press, row, choose, chooseForOldTask: (model: string) => { forgetModel(); choose(model); } };
 }
+
+test("a task stays with the AI it began with when the main one changes, also after a new message and Continue", async () => {
+  const t = twoModels([use("web_search"), say("one"), say("two"), say("three")], "router");
+  await t.until("the first answer", () => t.sent.length > 0);
+  t.choose("cloud");
+  await t.settled("done");
+  await t.post("tasks.message", { text: "more" });
+  await t.until("the second report", () => t.store.task(t.id)!.result === "two");
+  await t.post("tasks.message", { text: "and more" });
+  await t.post("tasks.stop", {});
+  await t.post("tasks.continue", {});
+  await t.settled("done");
+  expect(new Set(t.sent)).toStrictEqual(new Set(["router"]));
+  expect((await t.row()).model).toStrictEqual({ ref: "fake:router@router", name: "fake:router@router", service: "Fake" });
+});
+
+test("a task keeps no AI until it may use it: one that waits for a Yes follows the main one", async () => {
+  const t = twoModels([say("one"), say("two")]);
+  await t.settled("done");
+  t.chooseForOldTask("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("waiting");
+  expect([t.store.task(t.id)!.modelRef, (await t.row()).model?.ref]).toStrictEqual([null, "fake:cloud@cloud"]);
+  t.choose("home");
+  await t.settled("done");
+  expect([t.sent, t.store.task(t.id)!.modelRef]).toStrictEqual([["home", "home"], "fake:home"]);
+});
 
 test("a task that used a model on this Mac asks once, by name, before another service gets what it read", async () => {
   const t = twoModels([say("one"), say("two"), say("three")]);
   await t.settled("done");
-  t.choose("cloud");
+  t.chooseForOldTask("cloud");
   await t.post("tasks.message", { text: "more" });
   await t.settled("waiting");
   expect(await t.card()).toMatchObject({ answers: ["deny", "task"], ask: { kind: "move", to: "The cloud" } });
   expect(await t.press("deny")).toBe(200);
-  t.choose("cloud");
+  t.chooseForOldTask("cloud");
   expect([t.sent, t.store.task(t.id)!.status]).toStrictEqual([["home"], "waiting"]);
   expect(await t.press("task")).toBe(200);
   await t.settled("done");
@@ -203,14 +235,14 @@ test("a task that used a model on this Mac asks once, by name, before another se
 test("a Yes to one service is not a Yes to another, and the local model goes on without a question", async () => {
   const t = twoModels([say("one"), say("two")]);
   await t.settled("done");
-  t.choose("cloud");
+  t.chooseForOldTask("cloud");
   await t.post("tasks.message", { text: "more" });
   await t.settled("waiting");
   const old = (await t.card())!;
-  t.choose("other");
+  t.chooseForOldTask("other");
   expect(await t.post("tasks.answer", { n: old.n, hash: old.hash, answer: "task" })).toBe(409);
   expect([t.sent, await t.card()]).toMatchObject([["home"], { ask: { to: "The other" } }]);
-  t.choose("home");
+  t.chooseForOldTask("home");
   await t.settled("done");
   expect(t.sent).toStrictEqual(["home", "home"]);
 });
@@ -218,7 +250,7 @@ test("a Yes to one service is not a Yes to another, and the local model goes on 
 test("an AI picked for this very task needs no second question; Continue alone does", async () => {
   const t = twoModels([say("one"), say("two")]);
   await t.settled("done");
-  t.choose("cloud");
+  t.chooseForOldTask("cloud");
   await t.post("tasks.message", { text: "more" });
   await t.settled("waiting");
   await t.post("tasks.stop", {});
@@ -241,13 +273,13 @@ test("a second service is asked about too, and one that already got the text is 
   const t = twoModels([say("one"), say("two"), say("three"), say("four")]);
   await t.settled("done");
   for (const service of ["cloud", "other"]) {
-    t.choose(service);
+    t.chooseForOldTask(service);
     await t.post("tasks.message", { text: "more" });
     await t.settled("waiting");
     await t.press("task");
     await t.settled("done");
   }
-  t.choose("cloud");
+  t.chooseForOldTask("cloud");
   await t.post("tasks.message", { text: "more" });
   await t.settled("done");
   await t.until("the fourth answer", () => t.sent.length === 4);

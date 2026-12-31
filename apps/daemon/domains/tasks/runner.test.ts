@@ -487,6 +487,13 @@ test.each([
   expect(await t.settled(id)).toMatchObject({ status: "done", modelRef: "v:other", reason: null });
 });
 
+test("a service whose key is not there is not connected, which is not a refused key", async () => {
+  const asked: string[] = [];
+  const t = setup([failure("auth")], { keyMissing: (ref) => asked.push(ref) > 0 });
+  expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "connection", modelRef: "fake:m" });
+  expect(asked).toStrictEqual(["fake:m"]);
+});
+
 test("a model that tasks must not use gets no request and fails the task as model", async () => {
   const t = setup([text("the report")], {
     model: (task) => new ModelLedger(t.db).record({ ...t.client, taskRefusal: "tasks can't use this model" }, { activity: "task", taskId: task.id }),

@@ -1,5 +1,5 @@
 import { addedLanguages, DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, hearsAtLast, hearsFirst, recommendedVoice, VOICE_LANGUAGES, VOICE_MODELS, voiceMode, type ProviderEntry, type VoiceChoices, type VoiceLanguage, type VoiceModel } from "@agentic/contracts";
-import { CHAT_CONNECTIONS, MODEL_SERVER_URL, SPEECH_ADAPTERS, type ChatConnection, type ChatRow } from "../models/index.js";
+import { CHAT_CONNECTIONS, MODEL_SERVER_URL, parseModelRef, SPEECH_ADAPTERS, type ChatConnection, type ChatRow } from "../models/index.js";
 import { compatSecretName, providerForSecretName } from "../secrets/index.js";
 
 export { MAX_COLOR_DOTS, MAX_HUE, PANEL_KINDS, REPLY_LANGUAGES, SPEECH_SPEEDS, VOICE_HELPERS, VOICE_LANGUAGES, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, WINDOW_KINDS, defaultColor } from "@agentic/contracts";
@@ -70,11 +70,22 @@ export function localServerLabel(name: string): string | undefined {
   return name === ENGINE_SERVER.name ? undefined : (LOCAL_SERVERS.find((s) => s.name === name)?.label ?? name);
 }
 
-export function aiName({ provider, model, endpoint }: { provider: string; model: string; endpoint?: string }): string {
+function aiNames({ provider, model, endpoint }: { provider: string; model: string; endpoint?: string }): { name: string; service: string | null } {
   const entry = PROVIDERS.find((p) => (endpoint === undefined ? p.vendor === provider && p.endpoint === undefined : p.endpoint?.name === endpoint));
   const service = endpoint !== undefined && entry === undefined ? localServerLabel(endpoint) : entry?.connection === "local" ? undefined : (entry?.name ?? entry?.label.replace(/ \(.*\)$/, "").replace(/^Sign in with /, ""));
   const name = entry?.modelNames?.[model] ?? model;
-  return service === undefined ? name : `${name} from ${service}`;
+  return { name, service: service ?? null };
+}
+
+export function aiName(ref: Parameters<typeof aiNames>[0]): string {
+  const { name, service } = aiNames(ref);
+  return service === null ? name : `${name} from ${service}`;
+}
+
+export function namesOf(modelRef: string, own: readonly { ref: string; name: string }[] = []): { name: string; service: string | null } {
+  const parsed = parseModelRef(modelRef);
+  const named = parsed.ok ? aiNames(parsed.value) : { name: modelRef, service: null };
+  return { ...named, name: own.find((m) => m.ref === modelRef)?.name ?? named.name };
 }
 
 export interface EngineModel {

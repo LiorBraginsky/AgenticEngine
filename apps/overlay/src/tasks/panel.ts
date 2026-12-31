@@ -206,7 +206,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (isActive(task)) return [act("Stop", () => api.stop(task.id))];
     if (task.status === "done") return [result === null ? null : named(button("Copy text", { onClick: () => deps.copy(thread?.result ?? "") }))];
     const other = named(button("Try another AI", { disabled: busy, onClick: () => background(offerOthers(task.id), "tasks/panel") }));
-    return [task.status === "failed" ? other : null, act("Continue", () => api.resume(task.id), true)];
+    return [other, act("Continue", () => api.resume(task.id), true)];
   }
 
   function choiceBox(id: string, list: readonly AiChoice[]): HTMLElement {

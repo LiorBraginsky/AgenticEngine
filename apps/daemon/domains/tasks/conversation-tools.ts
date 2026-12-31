@@ -136,6 +136,7 @@ export interface ConversationToolsDeps {
   mode: () => TaskMode;
   now: () => number;
   modelProblem: () => TaskFailure | undefined;
+  modelOf: (task: Task) => { name: string; service: string | null } | undefined;
 }
 
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
@@ -254,7 +255,8 @@ export class ConversationTools implements EngineToolPort {
 
   private brief(task: Task): Record<string, unknown> {
     const { id, title, reason } = task;
-    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(reason === null ? {} : { why: FAILURE_WORDS[reason] }) };
+    const model = this.deps.modelOf(task);
+    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: model.service === null ? `${model.name} on this Mac` : `${model.name} from ${model.service}` }), ...(reason === null ? {} : { why: FAILURE_WORDS[reason] }) };
   }
 
   private stateOf(task: Task): string {

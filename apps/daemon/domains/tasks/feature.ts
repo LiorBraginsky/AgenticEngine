@@ -30,7 +30,7 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { cut, listRoute, taskRow, viewRoute } from "./view-routes.js";
+import { type AiNames, cut, listRoute, taskModel, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -46,6 +46,8 @@ export interface TasksDeps {
   spent: (taskId: string) => { usd: number | null; unknown: number };
   planConsent: () => string | undefined;
   aiName: (ref: ModelRef) => string;
+  aiNames: (modelRef: string) => AiNames;
+  keyMissing: (modelRef: string) => boolean;
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -139,6 +141,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     toolAway: (name) => deps.connectors.away(name),
     serverLabel: deps.serverLabel,
     toolSupport: (task) => deps.toolSupport(task.modelRef),
+    keyMissing: deps.keyMissing,
     system: (task) => taskPrompt(now(), store.steps(task.id).findLast((s) => s.kind === "user")?.createdAt ?? task.createdAt, renderRules(deps.rules), hidden.get(task.id)),
     model,
     planConsent: deps.planConsent,
@@ -154,7 +157,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     const { usd, unknown } = deps.spent(id);
     return { usd, unknownCalls: unknown };
   };
-  const view = { store, home, mode, cost, model, move, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
+  const view = { store, home, mode, cost, model, move, aiNames: deps.aiNames, pausedBy: (id: string) => runner.pausedBy(id), awayFrom: (id: string) => runner.awayFrom(id) };
   const row = (id: string): ReturnType<typeof taskRow> => taskRow(view, store.task(id)!);
   const staysHere = (task: Task): boolean => move.asks(task, deps.model(null));
   const teller = new TaskNews({
@@ -183,6 +186,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       lookUp: new TaskLookUp({ store, home, row: (task) => taskRow(view, task) }),
       mode,
       now,
+      modelOf: (task) => taskModel(view, task),
       modelProblem: () => {
         const model = deps.model(null);
         return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";

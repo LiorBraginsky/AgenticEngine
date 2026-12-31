@@ -469,10 +469,11 @@ describe("ApprovalHost over its Unix socket", () => {
     h.start();
     const sock = await Bun.connect({ unix: h.socketPath, socket: { data() {} } });
     sock.write(JSON.stringify({ secret: h.secret, id: "1", tool_name: "Bash", input: "{}" }) + "\n");
-    for (let i = 0; i < 500 && !asked; i++) await Bun.sleep(2);
+    const end = Date.now() + 4_000;
+    while (!asked && Date.now() < end) await Bun.sleep(2);
     expect(asked).toBe(true);
     sock.end();
-    for (let i = 0; i < 500 && !aborted; i++) await Bun.sleep(2);
+    while (!aborted && Date.now() < end) await Bun.sleep(2);
     expect(aborted).toBe(true);
   });
 

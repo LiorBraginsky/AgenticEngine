@@ -1,115 +1,102 @@
-import { button, textField } from "../ui/index.js";
-import { accountOf, dataConditionOf, dataNotice, type DataNotice } from "./data-notice.js";
-import { h, section, setting } from "./dom.js";
-import { nameOf } from "./index-of-settings.js";
-import { modelRows, serviceMark, serviceRows, type ServiceRow } from "./model-service.js";
-import type { KeyStatus, SettingsView } from "./types.js";
-import type { Callbacks, UiState } from "./ui-types.js";
+import { button, icon, pressRow, status } from "../ui/index.js";
+import { CUSTOM_ENDPOINT } from "./custom-server.js";
+import { TROUBLE_NAMES } from "./data-notice.js";
+import { block, h, heading, refill, setting } from "./dom.js";
+import { nameOf, type SettingId } from "./index-of-settings.js";
+import type { Known } from "./one-key.js";
+import { macLine, type MacUse } from "./mac-row.js";
+import { connectRows, KEY_PROBLEMS, LOCAL, serviceItem, serviceMark, serviceRows, usesLocal, type Service, type ServiceRow } from "./model-service.js";
+import type { PageId } from "./page-list.js";
+import type { PageItem } from "./tabs.js";
+import type { KeyTrouble } from "./remote-models.js";
+import { doesLine, voiceServices } from "./service-offer.js";
+import type { SettingsView } from "./types.js";
+import { listed } from "./voice/choices.js";
 
-const TERMINAL = "Keys are stored in the macOS Keychain, never in files. Run the command in Terminal to add one, then restart the engine.";
-const SAFE = "It goes straight to the macOS Keychain, never to a file, and is used at once.";
+const ROW_MARK = 22;
 
-export function servicesSection(view: SettingsView, ui: UiState, cb: Callbacks): HTMLElement {
-  const notices: (() => void)[] = [];
-  cb.retention?.onAnswer(() => notices.forEach((show) => show()));
+export interface ServicesDeps {
+  known(view: SettingsView): Known;
+  troubleOf(provider: string): KeyTrouble["kind"] | undefined;
+  mac(): MacUse;
+  open(page: PageId, item?: PageItem): void;
+  reveal(id: SettingId): void;
+}
 
-  const redraw = (focus: string): void => {
-    const next = servicesSection(view, ui, cb);
-    box.replaceWith(next);
-    [...next.querySelectorAll<HTMLElement>("[name]")].find((n) => n.getAttribute("name") === focus)?.focus();
+export interface ServicesList {
+  draw(view: SettingsView): HTMLElement;
+  refresh(): void;
+}
+
+interface DoorOptions {
+  id: string;
+  service: Service;
+  sub: string;
+  isProblem?: boolean;
+  onClick(): void;
+}
+
+function door({ id, service, sub, isProblem = false, onClick }: DoorOptions): HTMLButtonElement {
+  return pressRow({
+    title: service.name, sub: isProblem ? status(sub, "warn") : sub, look: "door", lead: serviceMark(service, ROW_MARK), onClick,
+    attrs: { name: `open ${id}`, "data-item": id, "data-service": service.name },
+  });
+}
+
+export function createServicesList({ known, troubleOf, mac, open, reveal }: ServicesDeps): ServicesList {
+  const box = setting("services", h("section", { className: "card", attrs: { "data-section": "services" } }));
+  let view: SettingsView | undefined;
+  let shown = "";
+
+  const problemOf = ({ key }: ServiceRow): string | undefined => {
+    if (key === undefined) return undefined;
+    const trouble = key.state === "present" ? troubleOf(key.provider) : undefined;
+    return KEY_PROBLEMS[key.state] ?? (trouble === undefined ? undefined : TROUBLE_NAMES[trouble]);
   };
 
-  const close = (key: KeyStatus): void => {
-    ui.keyEntry = undefined;
-    redraw(`change-${key.name}`);
-  };
-
-  function save(key: KeyStatus, input: HTMLInputElement): void {
-    const value = input.value.trim();
-    input.value = "";
-    if (value === "") {
-      ui.keyNotes[key.name] = "Paste a key first.";
-      return redraw(input.name);
-    }
-    close(key);
-    cb.storeKey(key.name, key.provider, value);
-  }
-
-  function open(key: KeyStatus, name: string): void {
-    const input = textField({ value: "", type: "password", name: `key-${key.name}`, label: `${name} key`, placeholder: "Paste your API key", attrs: { autocomplete: "off", spellcheck: "false" } });
-    delete ui.keyNotes[key.name];
-    ui.keyEntry = { name: key.name, input };
-    redraw(input.name);
-  }
-
-  function keyButton(key: KeyStatus, name: string): HTMLElement {
-    const opened = ui.keyEntry?.name === key.name;
-    const text = opened ? "Cancel" : key.state === "missing" ? "Connect" : "Change key";
-    return button(text, {
-      onClick: () => (opened ? close(key) : open(key, name)),
-      attrs: { name: `change-${key.name}`, "aria-label": `${text}: ${name}`, "aria-expanded": String(opened), "data-action": "change-key" },
+  function draw(v: SettingsView): void {
+    const rows = serviceRows(v).map((row) => {
+      const problem = problemOf(row);
+      return { row, sub: problem ?? (row.at === "servers" ? "In Advanced" : doesLine(known(v), row.id)), isProblem: problem !== undefined };
     });
+    const macSub = macLine(mac(), usesLocal(v));
+    const next = JSON.stringify([rows, macSub]);
+    if (next === shown) return;
+    shown = next;
+    const local = door({ id: LOCAL, service: { name: nameOf("mac-models"), local: true }, sub: macSub, onClick: () => open("service", serviceItem(v, LOCAL)) });
+    const connect = setting("connect", button(nameOf("connect"), { kind: "link", className: "link", onClick: () => open("connect"), attrs: { name: "connect", "data-action": "connect" } }));
+    refill(box, [heading(nameOf("services"), connect), h("div", { className: "card-body" }, [
+      ...rows.map(({ row, sub, isProblem }) => door({
+        id: row.id, service: row, sub, isProblem,
+        onClick: () => (row.at === "servers" ? reveal("servers") : open("service", serviceItem(v, row.id))),
+      })),
+      setting("mac-models", local),
+    ])]);
   }
 
-  function entry(key: KeyStatus, name: string, input: HTMLInputElement): HTMLElement[] {
-    const store = button("Save key", { kind: "primary", onClick: () => save(key, input), attrs: { "data-action": "store-key", "aria-label": `Save key: ${name}` } });
-    input.onkeydown = (e) => {
-      if (e.key === "Escape") close(key);
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      save(key, input);
-    };
-    return [h("div", { className: "key-entry" }, [input, store]), h("p", { className: "hint sv-wide", text: SAFE })];
-  }
+  return {
+    draw(next) {
+      view = next;
+      draw(next);
+      return box;
+    },
+    refresh() {
+      if (view !== undefined) draw(view);
+    },
+  };
+}
 
-  function command(key: KeyStatus): HTMLElement {
-    const copy = button("Copy", { onClick: () => cb.copy(key.setCommand), attrs: { "aria-label": `Copy the command for ${key.label}` } });
-    return h("div", { className: "key-fix" }, [h("code", { text: key.setCommand }), copy]);
-  }
-
-  function below(key: KeyStatus, name: string): HTMLElement[] {
-    if (view.keyEntry !== true) return key.state === "present" ? [] : [command(key)];
-    const note = ui.keyNotes[key.name];
-    return [
-      ...(ui.keyEntry?.name === key.name ? entry(key, name, ui.keyEntry.input) : []),
-      ...(note !== undefined ? [h("p", { className: "hint sv-wide", attrs: { role: "status", "data-note": "key" }, text: note })] : []),
-    ];
-  }
-
-  function noticeOf(key: KeyStatus): DataNotice | undefined {
-    const watch = cb.retention;
-    const about = { condition: dataConditionOf(view, key.provider), account: accountOf(view, key.provider) };
-    const typing = view.keyEntry === true ? ui.keyEntry?.name === key.name : key.state !== "present";
-    if (watch === undefined || (about.condition === undefined && about.account === undefined) || (key.state === "missing" && !typing)) return undefined;
-    const notice = dataNotice(about, watch.api);
-    const show = (): void => notice.show(watch.stateOf(key.provider), typing);
-    show();
-    notices.push(show);
-    return notice;
-  }
-
-  function rowOf(s: ServiceRow): HTMLElement {
-    const notice = s.key === undefined ? undefined : noticeOf(s.key);
-    notice?.line.classList.add("sv-wide");
-    const control = s.key === undefined ? button("Manage", { attrs: { "aria-label": `Manage ${s.name}`, "data-manage": s.managed ?? "servers", ...(s.choice !== undefined ? { "data-open": s.choice } : {}) } }) : view.keyEntry === true ? keyButton(s.key, s.name) : null;
-    return h("div", { className: "field sv-row", attrs: s.key === undefined ? { "data-service": s.name } : { "data-service": s.name, "data-key": s.key.name } }, [
-      h("span", { className: "ml-logo" }, [serviceMark(s, 20)]),
-      h("span", { className: "field-text" }, [
-        h("span", { className: "field-label", text: notice === undefined ? s.name : `${s.name} ` }, [notice?.badge ?? null]),
-        h("span", { className: `hint key-state ${s.key?.state ?? "present"}`, text: s.note }),
-      ]),
-      control,
-      ...(s.key !== undefined ? below(s.key, s.name) : []),
-      notice?.line ?? null,
-      s.key === undefined ? null : (cb.oneKey?.draw(view, s.key.provider, cb.voice?.browse) ?? null),
-    ]);
-  }
-
-  const connect = button("Connect a service", { kind: "link", className: "link", attrs: { "data-action": "connect" } });
-  const box = setting("services", section("services", nameOf("services"), [
-    view.keyEntry === true ? null : h("p", { className: "hint", text: TERMINAL }),
-    ...serviceRows(view).map(rowOf),
-    cb.mac?.draw(modelRows(view).some((m) => m.service.local === true)) ?? null,
-  ], connect));
-  return box;
+export function connectList(view: SettingsView, { known, open, reveal }: Pick<ServicesDeps, "known" | "open" | "reveal">): HTMLElement[] {
+  const rows = connectRows(view);
+  const doors = (isOwn: boolean): HTMLElement[] =>
+    rows.filter((r) => (r.id === CUSTOM_ENDPOINT) === isOwn).map((r) => door({ id: r.id, service: r, sub: r.note, onClick: () => open("service", serviceItem(view, r.id)) }));
+  const voiceOnly = listed(voiceServices(known(view)).map((s) => s.label));
+  const voice = pressRow({ title: voiceOnly, sub: "Connect them on Voice and language", look: "door", lead: icon("wave", ROW_MARK), onClick: () => reveal("voice-setup"), attrs: { name: "voice-services" } });
+  const part = (title: string, children: readonly HTMLElement[]): HTMLElement | null => (children.length === 0 ? null : block(title, [...children]));
+  const services = doors(false);
+  return [
+    services.length === 0 ? null : h("section", { className: "card", attrs: { "aria-label": nameOf("service-list") } }, services),
+    part("Only for voice", voiceOnly === "" ? [] : [voice]),
+    part("Something else", doors(true)),
+  ].filter((n) => n !== null).map((n) => setting("service-list", n));
 }

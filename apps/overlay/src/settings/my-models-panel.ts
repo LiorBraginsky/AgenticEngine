@@ -3,7 +3,7 @@ import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
 import { h, heading, row, setting, yesNo } from "./dom.js";
-import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem } from "./answers-now.js";
+import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem, type TroubleOf } from "./answers-now.js";
 import { connectedBy, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, listModel, switchModel, type ListChange } from "./my-models.js";
 import { createAddScreen, type AddScreen } from "./my-models-add.js";
@@ -14,11 +14,12 @@ export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   onAnswer(now: AnswersNow): void;
+  troubleOf?: TroubleOf;
 }
 
 export interface MyModelsPanel {
   refresh(): Promise<void>;
-  empty(): boolean;
+  redraw(): void;
 }
 
 export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPanel {
@@ -154,7 +155,7 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   function draw(): void {
     if (view === undefined) return;
     const v = view;
-    const now = answersNow(v, local);
+    const now = answersNow(v, local, deps.troubleOf);
     deps.onAnswer(now);
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
@@ -181,6 +182,6 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       look(r.view);
       draw();
     },
-    empty: () => view !== undefined && modelRows(view).length === 0,
+    redraw: draw,
   };
 }

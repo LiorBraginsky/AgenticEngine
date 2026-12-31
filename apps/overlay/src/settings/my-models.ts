@@ -67,6 +67,8 @@ export function myModels(view: SettingsView): MyModel[] {
   return [entryFor(view.settings, now, modelName(view, now)), ...stored];
 }
 
+export const isChosen = (view: SettingsView): boolean => talkingRef(view) !== null && myModels(view).length > 0;
+
 export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
   const named = models.brain === null && modelUnchosen(before) ? defaultRef(before) : null;
   next.models = named === null ? models : { ...models, brain: named, fast: named };

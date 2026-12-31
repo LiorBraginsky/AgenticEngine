@@ -42,7 +42,7 @@ function mount(s: ProactiveStatus | null, proactive = true, saveOk = true, chang
   };
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined,
     ...(proactive ? { proactive: api } : {}),
   };
   host = document.createElement("div");

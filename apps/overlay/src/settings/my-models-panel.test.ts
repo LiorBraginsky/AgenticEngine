@@ -109,9 +109,10 @@ test("Add a model: when a full list does not load, the suggested ones are offere
   expect(host.textContent).toContain("The full list from Router didn't load");
 });
 
-test("the band names the model picked last and how it is connected, and only that row says Answers you", async () => {
+test("the band names the model picked last and its service, and only that row says Answers you", async () => {
   await mount(fakeEngine(two()));
-  expect(now).toMatchObject({ ok: true, title: "Model A", line: "Answers you now. Router, with your API key." });
+  expect(now).toMatchObject({ ok: true, title: "Model A", service: { name: "Router" } });
+  expect(now?.problem).toBeUndefined();
   await click(row(OURS));
   expect(now?.title).toBe("Ours");
   expect([...host.querySelectorAll('[role="radio"]')].map((r) => [r.querySelector(".ml-name")?.textContent, r.querySelector(".mm-now")?.textContent ?? ""])).toEqual([["Model A", ""], ["Ours", "Answers you"]]);
@@ -129,7 +130,7 @@ test("a model of an app that is not running can't answer: the band says so, and 
   const real = e.api.fetchFn;
   e.api.fetchFn = (u, i) => (new URL(u).pathname === "/settings/local-models" ? Promise.resolve(new Response(JSON.stringify(local))) : real(u, i));
   await mount(e);
-  expect(now).toMatchObject({ ok: false, title: "Small", line: "Shelf is not running. Open it, then check again.", fix: "check" });
+  expect(now).toMatchObject({ ok: false, title: "Small", problem: "Shelf is not running. Open it, then check again", fix: "check" });
   expect(q(".mm-problem").textContent).toBe("Can't answer now");
   const again = async (reply: unknown): Promise<void> => {
     local = reply;
@@ -137,25 +138,24 @@ test("a model of an app that is not running can't answer: the band says so, and 
     await flush();
   };
   await again({ reachable: true, models: ["other"] });
-  expect(now).toMatchObject({ ok: false, line: "Shelf no longer has this model.", fix: "mac-models" });
+  expect(now).toMatchObject({ ok: false, problem: "Shelf no longer has this model", fix: "mac-models" });
   await again({ reachable: true, models: ["small:latest"] });
-  expect(now).toMatchObject({ ok: true, line: "Answers you now. Shelf, on this Mac." });
+  expect(now).toMatchObject({ ok: true, service: { name: "Shelf", local: true } });
   expect(q(".mm-now").textContent).toBe("Answers you");
 });
 
 test("Engine's own model server that is still starting is not called an app to open", async () => {
   const e = fakeEngine(onThisMac(ENGINE_LOCAL_SERVER, "Engine"));
   await mount(e);
-  expect(now).toMatchObject({ ok: false, line: "Engine's own models are not running yet. Wait a moment, then check again.", fix: "check" });
+  expect(now).toMatchObject({ ok: false, problem: "Engine's own models are not running yet. Wait a moment, then check again", fix: "check" });
 });
 
 test("nothing connected: no list, one way forward", async () => {
   const v = routerView({ models: { brain: null, fast: null, memory: null } }, "missing");
   v.status.keys = v.status.keys.map((k) => ({ ...k, state: "missing" as const }));
   await mount(fakeEngine(v));
-  expect(panel.empty()).toBe(true);
   expect(host.querySelector('[role="radiogroup"]')).toBeNull();
-  expect(now).toMatchObject({ ok: false, title: "No model yet", line: "Connect a service first.", fix: "connect" });
+  expect(now).toMatchObject({ ok: false, title: "No model yet", problem: "Engine needs a model to answer you", fix: "connect" });
 });
 
 test("Done before the saves finish: the list still shows them, and a save that failed is said", async () => {

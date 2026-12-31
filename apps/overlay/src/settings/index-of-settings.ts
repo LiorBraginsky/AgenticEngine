@@ -65,11 +65,14 @@ export const SETTINGS = [
   { id: "connector-tools", name: "What each connector may do", page: "connectors", words: "permissions allow ask first auto off approve tools" },
   { id: "add-connector", name: "Add a connector", page: "connectors", words: "mcp server url local catalog import browse new" },
 
-  { id: "answers-now", name: "The model that answers you now", page: "models", words: "current brain ai llm problem" },
+  { id: "answers-now", name: "What thinks, listens and speaks", page: "models", words: "the model that answers you now current brain ai llm problem" },
   { id: "my-models", name: "My models", page: "models", words: "switch choose change ai llm brain add a model answers" },
   { id: "model-tools", name: "Engine's tools for this model", page: "models", words: "allow can use" },
-  { id: "services", name: "Services and keys", page: "models", words: "api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "services", name: "Services", page: "models", words: "and api keys connected connect a service another provider account sign in subscription plan how engine thinks token password secret keychain change" },
+  { id: "connect", name: "Connect a service", page: "models", words: "add another new provider account api key" },
   { id: "mac-models", name: "On this Mac", page: "models", words: "local models offline private free download remove delete disk space models take storage size gb" },
+
+  { id: "service-list", name: "Services you can connect", page: "connect", words: "provider account api key your own server other compatible" },
 
   { id: "limit-total", name: "Limit for the month", page: "spending", words: "money budget cost spend everything together limits" },
   { id: "usage-activity", name: "Where it went", page: "spending", words: "what it went on cost price money spend spent bill tokens calls conversation tasks memory usage chart list" },

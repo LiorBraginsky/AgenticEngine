@@ -9,8 +9,9 @@ import { memorySections } from "./memory-sections.js";
 import { models } from "./models.js";
 import type { SettingsPage } from "./page.js";
 import { permissions } from "./permissions.js";
+import { connect, service, serviceKey } from "./service.js";
 import { spending } from "./spending.js";
 import { voice } from "./voice.js";
 import { voiceModels } from "./voice-models.js";
 
-export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, "voice-models": voiceModels, limits, ...memorySections };
+export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, "voice-models": voiceModels, connect, service, "service-key": serviceKey, limits, ...memorySections };

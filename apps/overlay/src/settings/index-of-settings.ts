@@ -11,8 +11,8 @@ export interface Setting {
 const LANGUAGES = Object.values(LANGUAGE_PACKS).map((l) => `${l.english} ${l.name}`).join(" ");
 
 export const SETTINGS = [
-  { id: "open-engine", name: "Type to Engine", page: "general", words: "open keyboard shortcut hotkey keys palette command window" },
-  { id: "talk-to-engine", name: "Talk to Engine", page: "general", words: "keyboard shortcut hotkey keys voice microphone" },
+  { id: "open-engine", name: "Open the palette", page: "general", words: "type to engine open keyboard shortcut hotkey keys palette command window" },
+  { id: "talk-to-engine", name: "Call the orb", page: "general", words: "talk to engine me speak keyboard shortcut hotkey keys voice microphone" },
   { id: "version", name: "Version", page: "general", words: "about update number" },
   { id: "advanced", name: "Advanced", page: "general", words: "developer expert more" },
   { id: "reset", name: "Reset Engine", page: "general", words: "delete erase clear remove start over data" },

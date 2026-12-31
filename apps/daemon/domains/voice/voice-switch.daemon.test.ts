@@ -169,7 +169,7 @@ const gone = (pid: number): boolean => {
   }
 };
 
-describe("/voice follows Settings → Voice", () => {
+describe("/voice follows Settings → Voice and language", () => {
   test("voice off at start: the upgrade is refused with 404; the token and Origin gates answer as before", async () => {
     expect(hub.enabled).toBe(false);
     expect(await upgrade({ token, origin: ORIGIN })).toBe(404);

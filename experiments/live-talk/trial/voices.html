@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Оцінка голосів</title>
+<style nonce="NONCE">
+body{font:17px/1.5 -apple-system,system-ui,sans-serif;max-width:760px;margin:48px auto;padding:0 20px;color:#1c1b1a;background:#fff}
+h1{font-size:26px;margin:0 0 8px}
+h2{font-size:21px;margin:36px 0 8px}
+button{font:inherit;padding:6px 12px;border-radius:9px;border:1px solid #c9c7c3;background:#fff;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#1c1b1a;color:#fff}
+.dim{color:#6b6966}
+.row{border-top:1px solid #e4e2de;padding:14px 0}
+.row p{margin:0 0 8px}
+.name{font-weight:600}
+.set{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Оцінка голосів</h1>
+<p id="note" class="dim">Готую голоси…</p>
+<div id="list"></div>
+<script nonce="NONCE">
+const $ = (id) => document.getElementById(id), t = location.hash.slice(1);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const player = new Audio();
+let shown = "";
+const button = (text, press, pressed) => { const b = el("button", text); if (pressed !== undefined) b.setAttribute("aria-pressed", String(pressed)); b.onclick = press; return b; };
+async function rate(key, rating) { draw(await (await fetch("/rate?t=" + t, { method: "POST", body: JSON.stringify({ key, rating }) })).json()); }
+function draw(s) {
+  const now = JSON.stringify(s); if (now === shown) return; shown = now;
+  $("note").textContent = s.over ? "Готово, дякую! Нижче видно, де чий голос. Можна закрити вкладку й написати «готово»."
+    : (s.ready ? "" : "Голоси ще готуються, Pokka може вантажитись кілька хвилин. ") + "Голоси сховано за літерами, щоб оцінка була чесна. Послухай і постав від 1 до 10. Назви зʼявляться, коли оціниш усі.";
+  const list = $("list"); list.replaceChildren();
+  for (const [lang, title] of [["en", "Англійська"], ["uk", "Українська"]]) {
+    list.append(el("h2", title));
+    s.texts[lang].forEach((x, i) => list.append(el("p", (i + 1) + ". " + x, "dim")));
+    for (const r of s.rows.filter((x) => x.lang === lang)) {
+      const row = el("div", "", "row"), plays = el("div", "", "set"), marks = el("div", "", "set");
+      row.append(el("p", "Голос " + r.letter + (r.name ? ": " + r.name : ""), "name"));
+      for (let i = 0; i < r.clips; i++) plays.append(button("▶ " + (i + 1), () => { player.src = "/clip/" + r.key + "/" + i + "?t=" + t; player.play(); }));
+      for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "не говорить"]) marks.append(button(n === "не говорить" ? "Не говорить цією мовою" : String(n), () => rate(r.key, n), r.rating === n));
+      row.append(plays, marks); list.append(row);
+    }
+  }
+  if (s.refused.length) { list.append(el("h2", "Не вдалося")); for (const x of s.refused) list.append(el("p", x)); }
+  list.append(el("p", "Витрачено приблизно $" + s.usd.toFixed(2) + " з $" + s.cap.toFixed(2) + ", окремо від живої розмови.", "dim"));
+}
+const poll = async () => { try { draw(await (await fetch("/state?t=" + t)).json()); setTimeout(poll, 2000); } catch { $("note").textContent = "Програму зупинено. Оцінки збережено."; } };
+addEventListener("pagehide", () => navigator.sendBeacon("/bye?t=" + t));
+poll();
+</script>
+</body>
+</html>

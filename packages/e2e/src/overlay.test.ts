@@ -1046,7 +1046,7 @@ describe("speak first, with permission (ADR-0022)", () => {
       const offered = await fetch(`http://127.0.0.1:${e.port}/proactive/offer`, {
         method: "POST",
         headers: { authorization: `Bearer ${e.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ trigger: { kind: "reminder", id, label: "Reminder" }, text }),
+        body: JSON.stringify({ trigger: { kind: "reminder", id, label: "Call the bank about the mortgage and the new card" }, text }),
       });
       expect(offered.status).toBe(202);
     }
@@ -1054,6 +1054,9 @@ describe("speak first, with permission (ADR-0022)", () => {
     await e.open("main", "index.html");
     const card = widget.locator(".proactive-card");
     await card.filter({ hasText: "Call the bank." }).getByText("1 more", { exact: true }).waitFor();
+    await widget.setViewportSize({ width: 384, height: 260 });
+    const [sign, close] = await Promise.all([card.getByText("1 more", { exact: true }).boundingBox(), card.getByRole("button", { name: "Close" }).boundingBox()]);
+    expect(sign!.x + sign!.width).toBeLessThanOrEqual(close!.x);
     await e.shot(widget, "card-with-one-more");
     await card.getByRole("button", { name: "Close" }).click();
     await card.filter({ hasText: "Water the plants." }).waitFor();

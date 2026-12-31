@@ -176,16 +176,26 @@ fn tell_place(rect: Option<&Rect>) {
     let _ = writeln!(out, "{}", working_at(rect)).and_then(|()| out.flush());
 }
 
+fn is_on_top(held: &Held, rect: &Rect) -> bool {
+    Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0).is_some_and(|e| e.belongs_to(held.sight.front.pid))
+}
+
 fn reachable(held: &Held, rect: &Rect) -> Result<(), Failed> {
     tell_place(None);
-    let is_there = || Element::whole_screen().at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0).is_some_and(|e| e.belongs_to(held.sight.front.pid));
-    if wait_until(FRAME_GOES, is_there) { Ok(()) } else { failed("covered", HIDDEN) }
+    if wait_until(FRAME_GOES, || is_on_top(held, rect)) { Ok(()) } else { failed("covered", HIDDEN) }
 }
 
 fn click(held: &Held, rect: &Rect) -> Result<(), Failed> {
-    reachable(held, rect)?;
-    if !wait_until(FRAME_GOES, || !clickable_between(held.element, rect)) {
+    let place = held.element.rect();
+    tell_place(None);
+    if !wait_until(FRAME_GOES, || is_on_top(held, rect) && !clickable_between(held.element, rect)) {
+        if !is_on_top(held, rect) {
+            return failed("covered", HIDDEN);
+        }
         return failed("another_part", "Nothing was pressed. Another button or link lies in the middle of this element: take that one by its own id.");
+    }
+    if held.element.rect() != place {
+        return Err(changed());
     }
     input::click(rect);
     Ok(())

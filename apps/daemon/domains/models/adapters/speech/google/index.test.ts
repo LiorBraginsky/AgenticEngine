@@ -71,6 +71,20 @@ describe("hearing", () => {
     expect(await google(() => Response.json(reply)).hear()).toEqual({ text: "", lang: "" });
   });
 
+  const word = (language_code?: string) => ({ type: "word_info", text: "x", language_code });
+  test.each([
+    ["uk", [word("uk"), word("uk-UA")]],
+    ["zh", [word("cmn-Hans-CN")]],
+    ["no", [word("nb-NO")]],
+    ["en", [{ type: "url_citation" }, word("en-US")]],
+    ["", [word("uk-UA"), word("en-US")]],
+    ["", [word("uk-UA"), word()]],
+    ["", [word("not a code")]],
+    ["", null],
+  ])("the language of a phrase is %p when Google marks its words %j", async (lang, annotations) => {
+    expect(await google(() => Response.json(heard({ type: "text", text: "x", annotations }))).hear()).toEqual({ text: "x", lang });
+  });
+
   test.each(["failed", "incomplete", "cancelled", "in_progress"])("an answer that is %s is a failure, not half a phrase", async (status) => {
     const reply = { ...heard({ type: "text", text: "half" }), status };
     await expect(google(() => Response.json(reply)).hear()).rejects.toMatchObject({ code: "failed" });
@@ -211,6 +225,17 @@ describe("speaking", () => {
     jest.advanceTimersByTime(SILENCE_TIMEOUT_MS);
     expect(await done).toMatchObject({ code: "offline" });
   });
+
+  test("the answer is over at its last event, even if Google keeps the line open", async () => {
+    const t = google((init) => new Response(new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(sound(BYTES) + completed()));
+        init?.signal?.addEventListener("abort", () => c.error(new Error("aborted")));
+      },
+    }), { headers: { "content-type": "text/event-stream" } }));
+    await t.speak();
+    expect(t.got).toEqual([...PCM]);
+  }, 2_000);
 
   test("the languages its voice does not know stay with Engine's own voices", () => {
     const voice = google(() => new Response()).speech.speaking("google", { voice: "Kore" }, {});

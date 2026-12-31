@@ -147,11 +147,17 @@ function eventData(onData: (data: string) => void): OnBytes {
 export async function streamEvents<S extends z.ZodTypeAny>(call: SpeechCall, url: string, init: SpeechRequest, schema: S, onEvent: (event: z.output<S>, sound: OnBytes) => boolean, onPcm: OnPcm): Promise<void> {
   let ended = false;
   let sounded = false;
-  await streamSound(call, url, init, (type) => type === "text/event-stream", (sound) => eventData((data) => {
-    if (!ended) ended = onEvent(jsonOf(data, schema), sound);
+  const hangUp = new AbortController();
+  const signal = AbortSignal.any([hangUp.signal, ...(call.signal ? [call.signal] : [])]);
+  await streamSound({ ...call, signal }, url, init, (type) => type === "text/event-stream", (sound) => eventData((data) => {
+    if (ended) return;
+    ended = onEvent(jsonOf(data, schema), sound);
+    if (ended) hangUp.abort();
   }), (pcm) => {
     sounded = true;
     onPcm(pcm);
+  }).catch((err: unknown) => {
+    if (!ended) throw err;
   });
   if (!ended) throw new SpeechError("offline");
   if (!sounded) throw new SpeechError("failed");

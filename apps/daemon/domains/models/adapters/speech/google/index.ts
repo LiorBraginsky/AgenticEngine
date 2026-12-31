@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SpeechError, type SpeechAdapter, type SpeechCall } from "../../../speech.js";
 import { GOOGLE_MODELS } from "../../google.js";
-import { askJson, bytesOf, faultOfRefusal, HEAR_TIMEOUT_MS, streamEvents, type SpeechRequest } from "../http.js";
+import { askJson, bytesOf, faultOfRefusal, HEAR_TIMEOUT_MS, shortCode, streamEvents, type SpeechRequest } from "../http.js";
 import { VOICES } from "./voices.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -19,7 +19,11 @@ const Heard = z.object({
   status: z.string(),
   steps: z.array(z.object({
     type: z.string(),
-    content: z.array(z.object({ type: z.string(), text: z.string().max(100_000).nullish() })).nullish(),
+    content: z.array(z.object({
+      type: z.string(),
+      text: z.string().max(100_000).nullish(),
+      annotations: z.array(z.object({ type: z.string(), language_code: z.string().nullish() })).nullish(),
+    })).nullish(),
   })).nullish(),
 });
 
@@ -52,6 +56,13 @@ function hints(languages: readonly string[]): { generation_config?: unknown } {
   return codes.length > 0 && codes.length === languages.length ? { generation_config: { transcription_config: { language_codes: codes } } } : {};
 }
 
+const OUR_CODE: ReadonlyMap<string, string> = new Map([["cmn", "zh"], ["nb", "no"]]);
+
+function onlyLanguage(tags: readonly (string | null | undefined)[]): string {
+  const [first = "", ...others] = new Set(tags.map(shortCode));
+  return others.length > 0 ? "" : OUR_CODE.get(first) ?? first;
+}
+
 function soundOf({ data, mime_type, sample_rate }: NonNullable<SpokenEvent["delta"]>): Uint8Array {
   if ((mime_type ?? "audio/l16").split(";")[0] !== "audio/l16" || (sample_rate ?? 24_000) !== 24_000) throw new SpeechError("failed");
   return Buffer.from(data ?? "", "base64");
@@ -76,7 +87,8 @@ export const googleSpeech: SpeechAdapter = {
     const { status, steps } = await askJson(call, API, ask(call, { model, input: [audio], ...hints(languages) }), Heard, HEAR_TIMEOUT_MS);
     if (status !== "completed") throw new SpeechError("failed");
     const said = (steps ?? []).filter((s) => s.type === "model_output").flatMap((s) => s.content ?? []);
-    return { text: said.map((c) => (c.type === "text" ? c.text ?? "" : "")).join(""), lang: "" };
+    const words = said.flatMap((c) => c.annotations ?? []).filter((a) => a.type === "word_info");
+    return { text: said.map((c) => (c.type === "text" ? c.text ?? "" : "")).join(""), lang: onlyLanguage(words.map((w) => w.language_code)) };
   },
   speakModel: () => "gemini-3.8-flash-lite-tts",
   speaks: (lang) => SPOKEN.has(lang),

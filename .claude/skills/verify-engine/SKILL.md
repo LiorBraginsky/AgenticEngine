@@ -188,7 +188,7 @@ bun test packages/e2e/src/flows/
 ## What the stand-in does not prove (Chromium in place of the Tauri window)
 
 - **Window actions are recorded, not performed.** Show, hide, move and resize, `set_pill_mode`, `reset_engine`, `finish_reset` and `restart_daemon` are recorded only. That the window really hides, and that `reset.rs` really wipes, are unproven here.
-- **Global hotkeys (`hotkeys.rs`) are not bound.** The events they send are injected instead. Whether the voice hotkey is bound while voice is off is covered only by the Rust unit test.
+- **Global hotkeys (`hotkeys.rs`) are not bound.** The events they send are injected instead. That the voice hotkey is bound while voice is off is proven only in the built app: the Rust unit test shows only that the voice switch does not change the wanted shortcuts.
 - **The pages see the dev Origin.** They are served at `http://localhost:1420`, and the daemon runs with `AGENTIC_ENV=dev`. The real app uses `tauri://localhost` with a production daemon. F9 checks the production gate on the daemon directly.
 - **Rendering engine.** WKWebView and Chromium differ in rendering and in CSP enforcement: CSP comes from a meta tag, and it is untested in WKWebView.
 - **No real microphone or speakers.** There is no microphone permission. The stand-in mic plays PCM, the fake voice worker transcribes it to `fake transcript N samples`, and audio is never heard.

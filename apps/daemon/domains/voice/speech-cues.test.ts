@@ -22,7 +22,7 @@ function setup() {
     over: (cut) => void log.push(cut ? "cut" : "finished"),
     whenLost: (stop) => void (lose = stop),
   };
-  const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+  const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], tails: new Set(), ended: false, wake: undefined };
   const timeline = new CueTimeline(cues, () => Date.now(), () => void log.push("hush"));
   const say = (...sentences: string[]): void => void job.said.push(...timeline.lift(job, sentences));
   return { log, job, timeline, say, now: Date.now(), lose: () => lose() };
@@ -98,9 +98,9 @@ async function speak(raw: string, step: number) {
   const screen = createScreen({ helper: undefined, appPid: null, spoken: () => true, eyes })!;
   const turn: EngineToolTurn = { model: {} as ModelClient, untrustedSeen: false, used: new Set(), said: "what is this?", clientSessionId: "c" };
   await screen.tools.call("screen_look", {}, turn);
-  const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], ended: false, wake: undefined };
+  const job: SpeechJob = { turnId: "t", cancelled: false, stream: undefined, queue: [], said: [], tails: new Set(), ended: false, wake: undefined };
   const timeline = new CueTimeline(screen.cues, () => Date.now(), () => {});
-  const stream = new SentenceStream(undefined, (raw) => timeline.settle(raw, "c"));
+  const stream = new SentenceStream(undefined, undefined, (raw) => timeline.settle(raw, "c"));
   const say = (sentences: string[]) => void job.said.push(...timeline.lift(job, sentences));
   for (let at = 0; at < raw.length; at += step) say(stream.push(raw.slice(at, at + step)));
   say(stream.endRound());

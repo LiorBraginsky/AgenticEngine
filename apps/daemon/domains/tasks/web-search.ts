@@ -17,7 +17,8 @@ const FAILED: Readonly<Record<Extract<WebSearchResult, { ok: false }>["reason"],
   auth: "The search did not run: the provider refused the key.",
   no_credit: "The search did not run: the account is out of credit or reached its spending limit.",
   too_long: "The search did not run: the query is too long.",
-  bad_request: "The search did not run: the provider rejected it.",
+  bad_request:
+    "The provider refused this search. If no earlier search in this task was refused, ask once more in other words. Otherwise do not search again: use a connected search tool if you have one, or tell the person: The AI service refused the search.",
 };
 
 const oneLine = (title: string): string => title.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();

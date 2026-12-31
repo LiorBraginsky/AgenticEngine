@@ -18,7 +18,7 @@ export interface TabsDeps {
   storage?: Pick<Storage, "getItem" | "setItem">;
   keyTarget?: Pick<Window, "addEventListener">;
   header?: HTMLElement;
-  onChange?: (id: PageId) => void;
+  onChange?: (id: PageId, from: PageId) => void;
   onPress?: () => void;
 }
 
@@ -46,7 +46,7 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   }
   host.replaceChildren(bar.el);
 
-  function apply(id: PageId): void {
+  function apply(id: PageId, from = page): void {
     page = id;
     main.dataset["tab"] = id;
     main.scrollTop = 0;
@@ -54,13 +54,14 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
       deps.storage?.setItem(STORAGE_KEY, tabOf(id));
     } catch {
     }
-    deps.onChange?.(id);
+    deps.onChange?.(id, from);
   }
 
   function select(id: PageId): void {
     const before = bar.selected();
+    const from = page;
     bar.select(tabOf(id));
-    if (page !== id || bar.selected() === before) apply(id);
+    if (page !== id || bar.selected() === before) apply(id, from);
   }
 
   (deps.keyTarget ?? window).addEventListener("keydown", (ev: Event) => {
@@ -76,7 +77,7 @@ export function mountTabs(host: HTMLElement, main: HTMLElement, deps: TabsDeps =
   return { current: () => page, select, footer };
 }
 
-export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: PageId) => void): (id: PageId) => void {
+export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (id: PageId, from: PageId) => void): (id: PageId, from: PageId) => void {
   let up: TabId | undefined;
   let at: PageId = "general";
   const upLabel = document.createElement("span");
@@ -84,13 +85,13 @@ export function mountTitle(title: HTMLElement, back: HTMLButtonElement, open: (i
   back.addEventListener("click", () => {
     if (up !== undefined) open(up, at);
   });
-  return (id) => {
-    const { label, inside } = pageInfo(id);
+  return (id, from) => {
+    const { label, inside, alsoFrom } = pageInfo(id);
     title.textContent = label;
-    up = inside;
+    if (id !== from) up = from === alsoFrom ? alsoFrom : inside;
     at = id;
     back.hidden = inside === undefined;
-    upLabel.textContent = inside === undefined ? "" : pageInfo(inside).label;
+    upLabel.textContent = up === undefined ? "" : pageInfo(up).label;
     if (inside !== undefined) back.focus();
   };
 }

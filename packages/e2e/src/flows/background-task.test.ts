@@ -90,6 +90,11 @@ const answerCard = async ({ id, card }: TaskRow, answer: string): Promise<number
 const conversation = async (): Promise<string[]> => ConversationReply.parse((await d.api("GET", "/memory/conversation")).body).messages.map((m) => m.content);
 const toldOf = (title: string): Promise<unknown> =>
   waitFor(`Engine to tell of "${title}"`, async () => model.requests.some((r) => isNews(r) && r.messages[1]!.content.includes(title)) && (await conversation())[0] === WORDS);
+const doneAndTold = async (title: string): Promise<TaskRow> => {
+  const done = await rowWhen(title, "done");
+  await toldOf(title);
+  return done;
+};
 const news = async (): Promise<string[]> => Outbox.parse((await d.api("GET", "/proactive?after=0")).body).items.map((i) => i.text);
 
 test("a task asked for in the conversation saves its file after the person's yes, also over a restart", async () => {
@@ -196,13 +201,13 @@ test("a task that was working when Engine quit goes on after the next start", as
     taskModel = undefined;
   }
   expect(await answerCard(await rowWhen(title, "waiting"), "once")).toBe(200);
-  expect((await rowWhen(title, "done")).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
+  expect((await doneAndTold(title)).cost).toStrictEqual({ usd: 0, unknownCalls: 0 });
 }, 60_000);
 
 test("in Auto a task uses a connector of the person at once; Manual, from the next step on and over a restart, asks until Always allow", async () => {
   const sent = (): number => mcp.calls.filter((c) => c.name === "send_message").length;
   await say("hello", "Tell Dana in the background");
-  expect((await rowWhen("Tell Dana in the background", "done")).resultLine).toContain("From the connector Notebook.");
+  expect((await doneAndTold("Tell Dana in the background")).resultLine).toContain("From the connector Notebook.");
   expect(sent()).toBe(1);
 
   const thinking = Promise.withResolvers<void>();
@@ -215,7 +220,7 @@ test("in Auto a task uses a connector of the person at once; Manual, from the ne
     taskModel = undefined;
   }
   expect(await answerCard(await rowWhen("Tell Dana slowly in the background", "waiting"), "deny")).toBe(200);
-  await rowWhen("Tell Dana slowly in the background", "done");
+  await doneAndTold("Tell Dana slowly in the background");
   expect(sent()).toBe(1);
 
   d = await inst.restart();
@@ -226,10 +231,10 @@ test("in Auto a task uses a connector of the person at once; Manual, from the ne
   expect(waiting.card!.ask).toMatchObject({ kind: "connector", connector: "Notebook", tool: "send_message", why: "manual" });
   expect(sent()).toBe(1);
   expect(await answerCard(waiting, "always")).toBe(200);
-  await rowWhen(waiting.title, "done");
+  await doneAndTold(waiting.title);
 
   await say("hello", "Tell Dana once more in the background");
-  await rowWhen("Tell Dana once more in the background", "done");
+  await doneAndTold("Tell Dana once more in the background");
   expect(sent()).toBe(3);
   await d.api("POST", "/tasks/mode", { mode: "auto" });
 }, 60_000);
@@ -238,7 +243,7 @@ test("a task cannot write into the folder of Engine, reached under another name 
   symlinkSync(inst.dataDir, join(inst.home, "data"));
   const title = "Write in the background";
   await say("hello", title);
-  expect((await rowWhen(title, "done")).card).toBeNull();
+  expect((await doneAndTold(title)).card).toBeNull();
   expect(existsSync(join(inst.dataDir, "notes.txt"))).toBe(false);
 }, 30_000);
 

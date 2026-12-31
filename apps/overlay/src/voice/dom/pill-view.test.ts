@@ -17,9 +17,9 @@ function mount() {
   return { host, v, lines, status, stops: () => stops };
 }
 
-test("variant B layout: orb, wave, thinking dots, end button on top; captions below", () => {
+test("variant B layout: wave, thinking dots, end button on top; captions below", () => {
   const { host, v, stops } = mount();
-  expect(host.querySelector(".vp-top .vp-presence .presence-orb")).not.toBeNull();
+  expect(host.querySelector(".vp-top .vp-presence .presence-orb")).toBeNull();
   expect(host.querySelectorAll(".vp-wave > span")).toHaveLength(WAVE_BARS);
   expect(host.querySelectorAll(".vp-dots > span")).toHaveLength(3);
   expect(host.querySelector(".vp-top + .vp-text")).not.toBeNull();
@@ -64,7 +64,7 @@ test("errors and mute show as the newest line, over the captions", () => {
   const t = mount();
   t.v.caption({ type: "user", text: "Hello" });
   t.v.setState("error", "voice_disabled");
-  expect(t.status()).toBe("Voice is off: turn it on in Settings");
+  expect(t.status()).toBe("Voice is off.");
   expect(t.lines()).toEqual(["1:Hello"]);
 });
 

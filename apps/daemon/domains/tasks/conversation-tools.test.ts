@@ -36,6 +36,7 @@ let models: (string | null)[];
 let rules: string[];
 let plan: ModelClient["taskPlan"];
 let consent: string | undefined;
+let overLimit: boolean;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
@@ -64,6 +65,7 @@ beforeEach(() => {
   rules = [];
   plan = undefined;
   consent = undefined;
+  overLimit = false;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -74,12 +76,15 @@ beforeEach(() => {
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
-      return problem === "connection" ? undefined : client(problem !== "model");
+      const made = client(problem !== "model");
+      return problem === "connection" ? undefined : ref?.startsWith("local:") ? { ...made, ref: { ...made.ref, local: true } } : made;
     },
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
     planConsent: () => consent,
+    overLimit: () => overLimit,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -346,6 +351,17 @@ test("the prompt names up to 10 open tasks, oldest first, and is empty before th
   expect(lines[2]).toMatch(/^- \[[0-9a-f]{8}\] "Task \\"2\\"\\n# Rules": working$/);
 });
 
+test("a task held by the month's limit is never called working, neither when it starts nor in the prompt nor when read", async () => {
+  overLimit = true;
+  const waits = "waiting: this month's spending limit is reached";
+  const { task, state } = await use("task_start", { title: "Held", brief: "Compare two note apps." });
+  expect(state).toStartWith(waits);
+  expect((await use("task_read", { task })).state).toStartWith(waits);
+  expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
+  overLimit = false;
+  expect((await use("task_read", { task })).state).toBe("working");
+});
+
 test("the prompt tells the conversation which tasks ended in the last day, without their results", async () => {
   answer = () => "secret of the page";
   const done = await begin("Finished");
@@ -429,6 +445,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -618,8 +635,9 @@ test("a state with no tasks says so and shows the others", async () => {
   expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });
 
-const endBefore = (): void => {
+const endBefore = (modelRef?: string): void => {
   const { id } = store.create({ threadId: "th", title: "Compare apps" }, { text: "work" }, Date.now());
+  if (modelRef !== undefined) store.addStep(id, { kind: "model", status: "done", output: "", modelRef }, Date.now());
   saidAt = Date.now() - 1;
   db.query("UPDATE tasks SET status = 'done', result = 'Bear is cheaper.', ended_at = ? WHERE id = ?").run(Date.now(), id);
 };
@@ -640,6 +658,26 @@ test.each([
   plan = { name: "Plan", signInId: () => "me" };
   consent = allowed;
   endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([calls, [words]]);
+});
+
+test("when the month's limit holds tasks, a finished one is told of without asking the model for words", async () => {
+  answer = () => "Bear came out cheaper.";
+  overLimit = true;
+  endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([0, ["“Compare apps” is ready. Bear is cheaper."]]);
+});
+
+test.each([
+  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready."],
+  ["another service outside", "other:m@service", 1, "Bear came out cheaper."],
+])("what a task by %s found is asked about outside, and said in the conversation, only if it was outside before", async (_what, ref, calls, words) => {
+  answer = () => "Bear came out cheaper.";
+  endBefore(ref);
   tasks.start();
   await toldOf(1);
   expect([requests.length, said]).toStrictEqual([calls, [words]]);

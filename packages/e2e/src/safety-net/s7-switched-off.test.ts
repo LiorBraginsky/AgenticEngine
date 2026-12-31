@@ -162,6 +162,7 @@ interface ToolShape {
 
 /** Per tool offered with every feature on: each argument's JSON type, enums, the required ones, and whether others are refused. */
 const TOOLS_ON: Record<string, ToolShape> = {
+  add_language: { args: { language: "string" }, required: ["language"], enums: {}, closed: true },
   claude_code: { args: { task: "string", project: "string", new_session: "boolean" }, required: ["task"], enums: {}, closed: true },
   claude_code_status: { args: {}, required: [], enums: {}, closed: true },
   commitments_save: { args: { items: "array" }, required: ["items"], enums: {}, closed: false },

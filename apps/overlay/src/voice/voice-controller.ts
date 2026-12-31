@@ -17,6 +17,7 @@ export interface SpeechPlayerLike {
   enqueue(pcm: Int16Array): void;
   flush(): void;
   close(): void;
+  duck?(on: boolean): void;
   pendingMs?(): number;
   takeCounters?(): PlaybackCounters | undefined;
   textCame?(): void;
@@ -368,6 +369,10 @@ export class VoiceController {
         this.cancelPlaybackReport(s);
         s.speaking = msg.turn_id;
         s.dropAudio = false;
+        s.player.duck?.(false);
+        return;
+      case "duck":
+        s.player.duck?.(msg.on);
         return;
       case "speak_done":
         if (msg.turn_id === s.speaking) this.reportWhenPlayed(s);

@@ -195,3 +195,14 @@ test("the real write breaks while the model is still speaking: the turn ends as 
   expect(r.ok).toBe(false);
   expect(t.facts()).toEqual([]);
 });
+
+test("a save refused after an empty reply and a second ask is still corrected when the correction itself fails", async () => {
+  const t = spokenTurn([RUDY, say(""), say("Got it."), [...BROKEN]], { text: "my cat is Rudy" });
+  await settle();
+  expect(t.heard).toEqual(["Got it."]);
+  t.world.automatic = "off";
+  t.phraseEnded();
+  const r = await t.turn;
+  expect(t.facts()).toEqual([]);
+  expect(r.ok && r.finalText).toBe(MEMORY_CORRECTION_TEXT);
+});

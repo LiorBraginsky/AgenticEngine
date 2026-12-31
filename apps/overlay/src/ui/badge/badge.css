@@ -4,4 +4,5 @@
   font-size: var(--ds-text-caption); font-weight: 500;
 }
 .ds-badge-accent { background: color-mix(in srgb, var(--ds-accent) 14%, transparent); color: var(--ds-accent); }
+.ds-badge > .ds-icon { margin-right: 4px; vertical-align: -1px; stroke-width: 2.6; }
 .ds-badge[hidden] { display: none; }

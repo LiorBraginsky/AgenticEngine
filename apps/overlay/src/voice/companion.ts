@@ -93,6 +93,12 @@ export function companionRect(m: MonitorLike, pill: PillPref, bubble: boolean): 
   return { ...r, height: companionSize(bubble).height };
 }
 
+export function roomForBubble(m: MonitorLike, at: { x: number; y: number }): { x: number; y: number } {
+  const sf = m.scaleFactor > 0 ? m.scaleFactor : 1;
+  const bottom = (m.workArea.position.y + m.workArea.size.height) / sf;
+  return { x: at.x, y: Math.min(at.y, Math.floor(bottom - COMPANION_FULL_HEIGHT)) };
+}
+
 const ORB_CENTRE_Y = 112;
 const ORB_CLEARANCE = 12;
 

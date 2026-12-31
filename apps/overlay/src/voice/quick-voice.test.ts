@@ -87,9 +87,9 @@ describe("pill label", () => {
     expect(pillLabel("muted")).toBe("Muted");
   });
 
-  test("an error shows its reason, and the voice-off case says where to fix it", () => {
+  test("an error shows its reason, and the voice-off case says so in words", () => {
     expect(pillLabel("error", "Microphone unavailable: denied")).toBe("Microphone unavailable: denied");
-    expect(pillLabel("error", "voice_disabled")).toBe("Voice is off: turn it on in Settings");
+    expect(pillLabel("error", "voice_disabled")).toBe("Voice is off.");
     expect(pillLabel("error")).toBe("Voice error");
   });
 

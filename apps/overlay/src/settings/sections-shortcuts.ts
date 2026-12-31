@@ -1,6 +1,6 @@
 import { formatAccelerator } from "../hotkeys/accelerator.js";
 import { attachRecorder, RECORDING_TEXT } from "../hotkeys/recorder.js";
-import { boundHotkeys, withVoiceOn } from "../onboarding/usage.js";
+import { withVoiceOn } from "../onboarding/usage.js";
 import { shortcutKeys } from "../palette/shortcut-keys.js";
 import { button, keycaps } from "../ui/index.js";
 import { h, setting } from "./dom.js";
@@ -32,7 +32,6 @@ function recorder(id: HotkeyId, name: string, value: string, cb: Callbacks, prob
 
 export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbacks): HTMLElement {
   const current = { ...DEFAULT_HOTKEYS, ...draft.hotkeys };
-  const inUse = boundHotkeys(draft.voice.enabled);
   const cells = SHORTCUTS.map((shortcut) => {
     const name = nameOf(shortcut.setting);
     const problem = h("span", { className: "hint error", text: ui.hotkeyNotes[shortcut.id] ?? "", attrs: { "data-hotkey-problem": shortcut.id } });
@@ -48,9 +47,9 @@ export function shortcutsSection(draft: EngineSettings, ui: UiState, cb: Callbac
             attrs: { "data-hotkey-reset": shortcut.id },
           });
     let off: HTMLElement | null = null;
-    if (!inUse.includes(shortcut.id)) {
+    if (shortcut.id === "voice" && !draft.voice.enabled) {
       const on = button("Turn voice on", { kind: "plain", tight: true, onClick: () => cb.edit((d) => { Object.assign(d, withVoiceOn(d)); }), attrs: { "data-voice-on": shortcut.id } });
-      off = h("span", { className: "row", attrs: { "data-hotkey-off": shortcut.id } }, [h("span", { className: "hint", text: "Off while voice is off." }), on]);
+      off = h("span", { className: "row", attrs: { "data-hotkey-off": shortcut.id } }, [h("span", { className: "hint", text: "Voice is off." }), on]);
     }
     return setting(shortcut.setting, h("div", { className: "hotkey-cell" }, [
       recorder(shortcut.id, name, current[shortcut.id], cb, problem),

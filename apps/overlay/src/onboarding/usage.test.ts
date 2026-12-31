@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { boundHotkeys, choiceFromPayload, withVoiceOn, fixPalette, persistUsage, withChoice, withRecorded, writeEngineUsage, type UsageChoice } from "./usage.js";
+import { choiceFromPayload, withVoiceOn, fixPalette, persistUsage, withChoice, withRecorded, writeEngineUsage, type UsageChoice } from "./usage.js";
 import { defaultColor, type WindowFill } from "@agentic/contracts";
 import { CHOSEN_COLOR } from "../appearance/color.test-util.js";
 import type { AppearancePref } from "../appearance/prefs.js";
@@ -16,11 +16,6 @@ const base = {
   hotkeys: { ...DEFAULT_HOTKEYS },
   proactivity: { prepare: "armed", speakFirst: "never", quietHours: { start: "21:00", end: "08:00" }, privatePlace: false, mutedUntil: null, silenced: [] },
 } satisfies EngineSettings;
-
-test("both hotkeys are bound whenever voice is on, (hotkeys.rs plan)", () => {
-  expect(boundHotkeys(true)).toEqual(["palette", "voice"]);
-  expect(boundHotkeys(false)).toEqual(["palette"]);
-});
 
 test("choiceFromPayload keeps only voice on and string hotkeys; nothing valid is undefined", () => {
   expect(choiceFromPayload({ voiceOn: true })).toEqual({ voiceOn: true });

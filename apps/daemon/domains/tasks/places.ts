@@ -91,7 +91,7 @@ export function inCloudFolder(path: string, home: string): boolean {
 export function isClosedFolder(path: string, home: string): boolean {
   if (isUnderAnyCase(home, path)) return true;
   if (isUnderAnyCase(path, home)) {
-    const first = path.slice(home.length + 1).split(sep)[0] ?? "";
+    const first = path.slice(home.length).replace(/^\//, "").split(sep)[0] ?? "";
     return first.startsWith(".") || (first.toLowerCase() === "library" && !inCloudFolder(path, home));
   }
   const lower = path.toLowerCase();

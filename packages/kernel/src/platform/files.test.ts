@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { usualPath } from "./real-path.js";
 import { ensureDir, isDirectory, moveFile, pathEntry, pathExists, readText, realPath, removeFolder, writeFileAtomic } from "./files.js";
 
 const dirs: string[] = [];
@@ -153,4 +154,12 @@ test("a path is checked without opening anything", () => {
     process.stdout.write(JSON.stringify([realPath(path), pathEntry(path).kind]));`;
   const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, join(d, "link")]);
   expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: JSON.stringify([join(d, "folder"), "link"]), err: "" });
+});
+
+test("a path written through the data volume becomes the usual one only when both are the same thing", () => {
+  const d = realPath(tempDir())!;
+  symlinkSync("/", join(d, "volume"));
+  mkdirSync(join(d, "other", "only-here"), { recursive: true });
+  expect(usualPath(join(d, "volume") + d, join(d, "volume"))).toBe(d);
+  for (const path of [join(d, "other", "only-here"), join(d, "none", "x"), d]) expect(usualPath(path, join(d, path.includes("none") ? "none" : "other"))).toBe(path);
 });

@@ -89,6 +89,7 @@ test("only folders shared through a cloud are cloud folders", () => {
 test("a home written in other letters is as closed as the home itself, and the folders the system guards are known through a link to home", () => {
   const other = home.toUpperCase();
   expect([other, join(other, ".ssh"), join(other, "LIBRARY"), join(other, "demo")].map((p) => isClosedFolder(p, home))).toStrictEqual([true, true, true, false]);
+  expect(["/library/x", "/.ssh", "/work"].map((p) => isClosedFolder(p, "/"))).toStrictEqual([true, true, false]);
   symlinkSync(home, `${home}-link`);
   try {
     expect([at("Documents", "a"), at("documents"), "/Volumes/Disk", at("demo")].map((p) => systemAsksAbout(p, `${home}-link`))).toStrictEqual([true, true, true, false]);

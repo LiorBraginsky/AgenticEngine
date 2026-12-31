@@ -1,5 +1,6 @@
-import type { CloudVoice, VoiceServiceView } from "@agentic/contracts";
-import type { VoiceSettings } from "./choices.js";
+import { isKeptLocal, type CloudVoice, type VoiceServiceView } from "@agentic/contracts";
+import type { VoiceLanguage } from "../types.js";
+import { tableLanguages, type VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
 
 export const voiceGoesTo = (service: string): string => `Your voice goes to ${service}.`;
@@ -18,6 +19,11 @@ export function canSpeak(voice: VoiceSettings, service: VoiceServiceView): boole
   const custom = cloudOf(voice).custom;
   return service.speaks && custom?.speakModel !== undefined && custom.voice !== undefined;
 }
+
+export const isUnlisted = (service: VoiceServiceView, lang: VoiceLanguage): boolean => service.starter?.languages.includes(lang) === false;
+export const unlistedNote = (service: string): string => `${service} doesn't list this language`;
+export const ownRowLanguages = (voice: VoiceSettings, service: VoiceServiceView): VoiceLanguage[] =>
+  tableLanguages(voice).filter((l) => isUnlisted(service, l) || isKeptLocal(voice, l));
 
 export const connectedServices = (s: Screen): VoiceServiceView[] => s.services.list().filter((x) => isConnected(s.voice, x));
 

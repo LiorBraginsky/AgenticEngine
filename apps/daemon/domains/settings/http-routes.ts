@@ -182,10 +182,10 @@ const REMOVE_REFUSED = {
 function turnsRoute(deps: SettingsHttpDeps): Response {
   const v = deps.appliedSettings().voice;
   const plan = voicePlan(v);
-  const cloudVoice = deps.voiceServices?.speaking()?.label;
+  const speaking = deps.voiceServices?.speaking();
   return Response.json({
     whoAnswers: deps.whoAnswers?.() ?? null,
-    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: cloudVoice ? Object.fromEntries(Object.keys(plan.tts).map((l) => [l, cloudVoice])) : plan.tts },
+    voice: { enabled: deps.voiceEnabled?.() ?? v.enabled, stt: deps.voiceServices?.hearing()?.label ?? plan.stt, tts: Object.fromEntries(Object.entries(plan.tts).map(([l, model]) => [l, speaking?.speaks(l) ? speaking.label : model])) },
     recentTurns: deps.recentTurns?.() ?? [],
   });
 }

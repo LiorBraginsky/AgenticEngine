@@ -20,6 +20,7 @@ const GOOD = {
     services: ["some-service", "custom"],
     hear: { service: "some-service" },
     speak: { service: "custom", voice: "v1", name: "Anna", model: "m1" },
+    localLanguages: ["uk", "pl"],
     custom: { baseUrl: "https://speech.example/v1", hearModel: "h", speakModel: "s", voice: "v1" },
   },
 };
@@ -57,6 +58,7 @@ test.each([
   ["listen: an unknown language", { listen: { xx: "whisper-large-v3-turbo" } }],
   ["speakers: a model without voices", { speakers: { "macos-say": "anna" } }],
   ["a service id that is not an id", { cloud: { services: ["../x"] } }],
+  ["an unknown language kept on this Mac", { cloud: { services: [], localLanguages: ["xx"] } }],
   ["plain http away from this Mac", { cloud: { services: ["custom"], custom: { baseUrl: "http://speech.example" } } }],
   ["a key inside the address", { cloud: { services: ["custom"], custom: { baseUrl: "https://u:p@speech.example" } } }],
   ["too many services", { cloud: { services: Array.from({ length: 17 }, (_, i) => `s${i}`) } }],
@@ -71,7 +73,7 @@ test("on load a wrong new value is dropped alone; everything else in the file st
       mode: "someday",
       listen: { uk: "parakeet-tdt-0.6b-v3-uk", pl: "gone-model" },
       speakers: { "kokoro-en": "anna" },
-      cloud: { services: ["Bad Id", "some-service", 3], hear: { service: 7 }, speak: { service: "some-service", voice: "v", name: "V" } },
+      cloud: { services: ["Bad Id", "some-service", 3], hear: { service: 7 }, speak: { service: "some-service", voice: "v", name: "V" }, localLanguages: ["uk", "xx", 3] },
     }),
     usage: "voice",
   });
@@ -83,7 +85,7 @@ test("on load a wrong new value is dropped alone; everything else in the file st
     replyLanguage: "uk",
     listen: { uk: "parakeet-tdt-0.6b-v3-uk" },
     speakers: {},
-    cloud: { services: ["some-service"], speak: { service: "some-service", voice: "v", name: "V" } },
+    cloud: { services: ["some-service"], speak: { service: "some-service", voice: "v", name: "V" }, localLanguages: ["uk"] },
   });
 });
 

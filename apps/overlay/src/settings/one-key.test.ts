@@ -113,15 +113,27 @@ test("a part the service lacks is in the list with the model of Easy, and can be
   expect(terms.map((t) => t.label)).toEqual(["Northwind", "Larkspur"]);
 });
 
-test("an added language the voice does not know has its own line, with the voice of Easy first", () => {
+test("an added language the service does not list has its own line: the service's voice speaks it, and a local one can be picked", () => {
   const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "macos-say", pl: "macos-say" } } }));
   const rows = partRows(k, offerOf(k), FIRST_CHOICE);
   expect(rows.map((r) => r.id)).toEqual(["thinks", "listens", "speaks", "uk", "remembers"]);
-  expect(rows[3]).toMatchObject({ title: "Ukrainian", isUnder: true, pick: { value: "model pokka" } });
-  expect(options(k, "uk")?.slice(0, 2)).toEqual(["model pokka", "model holos-uk"]);
-  expect(applied(k).voice.tts.languages).toEqual({ en: "pokka", uk: "pokka", pl: "macos-say" });
-  expect(applied(k, choose({ languages: { uk: "holos-uk" } })).voice.tts.languages.uk).toBe("holos-uk");
+  expect(rows[3]).toMatchObject({ title: "Ukrainian", isUnder: true, line: "Northwind doesn't list this language. Its voice speaks it anyway.", pick: { value: "service north" } });
+  expect(options(k, "uk")?.slice(0, 3)).toEqual(["service north", "model pokka", "model holos-uk"]);
+  expect(applied(k).voice.tts).toEqual(k.view.settings.voice.tts);
+  expect(applied(k).voice.cloud).not.toHaveProperty("localLanguages");
+  const kept = applied(k, choose({ languages: { uk: "model holos-uk" } })).voice;
+  expect([kept.tts.languages, kept.cloud?.localLanguages]).toEqual([{ en: "pokka", uk: "holos-uk", pl: "macos-say" }, ["uk"]]);
   expect(options(k, "uk", choose({ on: { speaks: false } }))).toBeUndefined();
+});
+
+test("a language already kept on this Mac stays there and has its line, also when the service lists it, until its voice is picked", () => {
+  const cloud = { services: [], localLanguages: ["uk", "pl"] as ("uk" | "pl")[] };
+  const k = known(viewWith({ tts: { default: "macos-say", languages: { en: "pokka", uk: "holos-uk", pl: "pokka" } }, cloud }));
+  expect([lines(k)["uk"], lines(k)["pl"]]).toEqual(["Northwind doesn't list this language. This speaks it.", "This speaks it"]);
+  expect(applied(k).voice).toMatchObject({ tts: { languages: { uk: "holos-uk", pl: "pokka" } }, cloud: { localLanguages: ["uk", "pl"] } });
+  const back = choose({ languages: { uk: "service north", pl: "service north" } });
+  expect(lines(k, back)["pl"]).toBe("Its voice speaks it");
+  expect(applied(k, back).voice.cloud).not.toHaveProperty("localLanguages");
 });
 
 test("Manual's table is written only where it differs, and the row says so", () => {
@@ -129,8 +141,9 @@ test("Manual's table is written only where it differs, and the row says so", () 
   expect(applied(same).voice.tts).toEqual(same.view.settings.voice.tts);
   expect(lines(same)["uk"]).not.toContain("Manual");
   const other = known(viewWith({ stt: "parakeet-tdt-0.6b-v3", tts: { default: "macos-say", languages: { en: "kokoro-en", uk: "holos-uk" } } }));
-  expect(lines(other)["uk"]).toContain("In Voice, Manual will use it too");
-  expect(applied(other).voice.tts.languages).toEqual({ en: "kokoro-en", uk: "pokka" });
+  const local = choose({ languages: { uk: "model pokka" } });
+  expect(lines(other, local)["uk"]).toContain("In Voice, Manual will use it too");
+  expect(applied(other, local).voice.tts.languages).toEqual({ en: "kokoro-en", uk: "pokka" });
   const onlySpeaks = choose({ on: { listens: false } });
   expect(lines(other, onlySpeaks)["listens"]).toBe("Northwind instead of Whisper large-v3-turbo on this Mac. Whisper large-v3-turbo on this Mac keeps doing this. In Voice, Manual will use it too.");
   expect(applied(other, onlySpeaks).voice).toMatchObject({ stt: "whisper-large-v3-turbo" });
@@ -180,8 +193,11 @@ test("a model that is forced from outside is not offered, and the row says why",
 test("a stand-in that is not on this Mac shows its size before, and until it is there the macOS voice is named", () => {
   const states = { pokka: { state: "missing" as const, bytes: 0 } };
   const k = known(viewWith(), [service()], states);
-  expect(lines(k)["uk"]).toBe("Northwind's voice doesn't know it, so this speaks it. 497 MB to download.");
-  const after = known({ ...k.view, settings: applied(k) }, [service()], states);
+  const local = choose({ languages: { uk: "model pokka" } });
+  expect(lines(k, local)["uk"]).toBe("Northwind doesn't list this language. This speaks it. 497 MB to download.");
+  const byService = known({ ...k.view, settings: applied(k) }, [service()], states);
+  expect(missingNow(byService, offerOf(byService))).toEqual([]);
+  const after = known({ ...k.view, settings: applied(k, local) }, [service()], states);
   expect(missingNow(after, offerOf(after)).map((m) => [m.text, m.ids])).toEqual([["Pokka is not on this Mac yet, so the macOS voice speaks Ukrainian.", ["pokka"]]]);
   expect(missingNow(known(after.view), offerOf(after))).toEqual([]);
 });

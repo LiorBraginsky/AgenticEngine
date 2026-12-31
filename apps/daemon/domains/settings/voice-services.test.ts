@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addLanguage, checkReply, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
+import { addLanguage, checkReply, VOICE_LANGUAGES, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { CHAT_CONNECTIONS, ModelLedger, SPEECH_ADAPTERS, SpeechServices, type SpeechAdapter } from "../models/index.js";
 import { speechSecretName } from "../secrets/index.js";
@@ -60,10 +60,33 @@ test("OpenAI's voice service and its key in Settings name one provider, and the 
   expect(openai?.terms).toEqual({ text: expect.stringMatching(/not keep your recordings\. It keeps messages and answers for up to 30 days.* or longer/), at: "https://developers.openai.com/api/docs/guides/your-data" });
 });
 
-test("a service with a starter voice lists exactly the languages that voice speaks", () => {
+test("a service with a starter voice names the languages it lists, which is not what the voice may speak", () => {
   const starter = { id: "ann", name: "Ann" };
-  expect(listed(connections([{ ...fake, starter }]), "fake")?.starter).toEqual({ ...starter, languages: ["uk", "fr"] });
+  const lists = (lang: string) => ["fr", "uk", "xx"].includes(lang);
+  expect(listed(connections([{ ...fake, starter, lists }]), "fake")?.starter).toEqual({ ...starter, languages: ["uk", "fr"] });
+  expect(listed(connections([{ ...fake, starter }]), "fake")?.starter?.languages).toHaveLength(VOICE_LANGUAGES.length);
   expect(listed(connections([fake]), "fake")).not.toHaveProperty("starter");
+});
+
+test("the service speaks every language except those kept on this Mac, and Settings names who speaks each", async () => {
+  const settings = defaultSettings();
+  settings.voice.tts.languages = { en: "pokka", uk: "holos-uk", pl: "pokka" };
+  settings.voice.mode = "cloud";
+  settings.voice.cloud = { services: ["xai"], speak: { service: "xai", voice: "eve", name: "Eve" } };
+  const speaks = (lang: string) => connections(SPEECH_ADAPTERS, settings, "present").speaking()?.speaks(lang);
+  expect([speaks("en"), speaks("uk"), speaks("pl")]).toEqual([true, true, true]);
+  settings.voice.cloud.localLanguages = ["uk"];
+  expect([speaks("en"), speaks("uk"), speaks("pl")]).toEqual([true, false, true]);
+
+  const dir = mkdtempSync(join(tmpdir(), "voice-kept-"));
+  closers.push(() => rmSync(dir, { recursive: true, force: true }));
+  const tokenStore = new TokenStore(dir);
+  const headers = { authorization: `Bearer ${tokenStore.token()}`, origin: "tauri://localhost", host: "127.0.0.1:7777" };
+  const res = await handleSettingsHttp(new Request("http://127.0.0.1:7777/settings/turns", { headers }), 7777, {
+    settings: new SettingsStore(dir), tokenStore, keyStatus: () => "present", bootLayer: { applied: [], overriddenByEnv: [] },
+    appliedSettings: () => settings, env: {}, voiceServices: connections(SPEECH_ADAPTERS, settings, "present"),
+  });
+  expect(await res.json()).toMatchObject({ voice: { tts: { en: "Grok", uk: "holos-uk", pl: "Grok" } } });
 });
 
 test("a service that needs no key names no key provider", () => {
@@ -91,7 +114,7 @@ test("a Grok key saved for chat makes nothing hear or speak by itself: only conn
   expect([chosen.hearing()?.label, chosen.speaking()?.label]).toEqual(["Grok", "Grok"]);
 });
 
-test("Grok's voice says the same about kept data as its chat, and starts with a voice that knows no Ukrainian", () => {
+test("Grok's voice says the same about kept data as its chat, and starts with a voice that does not list Ukrainian", () => {
   const kept = CHAT_CONNECTIONS.find((c) => c.id === "xai")?.rows[0]?.dataCondition;
   if (!kept) throw new Error("the chat says nothing about kept data");
   const grok = listed(connections(SPEECH_ADAPTERS), "xai");

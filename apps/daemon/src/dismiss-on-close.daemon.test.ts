@@ -48,13 +48,13 @@ function turnOver(ws: WebSocket, text: string, threadId?: string): Promise<strin
   });
 }
 
-async function waitForDistillationEvent(threadId: string, tries = 20, gapMs = 50): Promise<{ facts_produced: number; trigger: string }[]> {
-  for (let i = 0; i < tries; i++) {
+async function waitForDistillationEvent(threadId: string): Promise<{ facts_produced: number; trigger: string }[]> {
+  for (const end = Date.now() + 4_000; Date.now() < end; ) {
     const db = new Database(join(dataDir, "memory.sqlite"));
     const rows = db.query("SELECT facts_produced, trigger FROM distillation_events WHERE thread_id = ? ORDER BY created_at ASC").all(threadId) as { facts_produced: number; trigger: string }[];
     db.close();
     if (rows.length > 0) return rows;
-    await new Promise((r) => setTimeout(r, gapMs));
+    await new Promise((r) => setTimeout(r, 50));
   }
   return [];
 }

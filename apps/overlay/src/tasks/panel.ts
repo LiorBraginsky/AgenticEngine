@@ -206,7 +206,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (isActive(task)) return [act("Stop", () => api.stop(task.id))];
     if (task.status === "done") return [result === null ? null : named(button("Copy text", { onClick: () => deps.copy(thread?.result ?? "") }))];
     const other = named(button("Try another AI", { disabled: busy, onClick: () => background(offerOthers(task.id), "tasks/panel") }));
-    return [task.status === "failed" ? other : null, act("Continue", () => api.resume(task.id), true)];
+    return [other, act("Continue", () => api.resume(task.id), true)];
   }
 
   function choiceBox(id: string, list: readonly AiChoice[]): HTMLElement {
@@ -310,7 +310,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (list.kind === "ok") reply = list.reply;
     if (one?.kind === "ok") thread = one.reply;
     if (one?.kind === "gone") return openThread(undefined);
-    if (thread?.task.status !== "failed") choices = undefined;
+    if (thread?.task.status !== "failed" && thread?.task.status !== "stopped") choices = undefined;
     const lost = list.kind === "unreachable" || one?.kind === "unreachable";
     if (lost) note = NOT_REACHED;
     else if (note === NOT_REACHED) note = undefined;

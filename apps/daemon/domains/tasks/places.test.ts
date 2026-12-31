@@ -96,3 +96,14 @@ test("a home written in other letters is as closed as the home itself, and the f
     rmSync(`${home}-link`);
   }
 });
+
+test("the other macOS ways to write a path to home lead nowhere or to a closed place", () => {
+  for (const path of ["/.vol/16777234/2", "/.vol/16777234/2/.ssh/key", "/.nofollow/Users/ann/.ssh"]) expect({ path, place: placeOf(path, "/Users/ann") }).toStrictEqual({ path, place: undefined });
+  const twin = "/System/Volumes/Data/Users/ann";
+  expect([isClosedFolder(twin, "/Users/ann"), isClosedFile(`${twin}/notes.md`, "/Users/ann"), isClosedFile(`${twin}/.ssh/key`, "/Users/ann")]).toStrictEqual([true, true, true]);
+});
+
+test("a place that exists but whose real path the system does not tell is no place, and nothing can be made below it", () => {
+  symlinkSync(at("gone"), at("lost"));
+  expect([placeOf(at("lost"), home), placeOf(at("lost", "new.md"), home)]).toStrictEqual([undefined, undefined]);
+});

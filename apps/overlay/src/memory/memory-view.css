@@ -48,4 +48,5 @@
 .mem-root .inline-editor textarea { flex-basis: 100%; }
 
 .mem-root .empty, .mem-root .fact-none { margin: 0; color: var(--ds-text-2); font: 400 var(--ds-text-body)/1.4 var(--ds-font); }
+.mem-root .fact-none { overflow-wrap: anywhere; }
 .mem-root .mem-feed > .empty { align-self: center; margin-top: var(--ds-space-6); }

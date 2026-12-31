@@ -201,3 +201,12 @@ test("Rules in Settings: Back in the middle of an edit ends it, and the page sho
   expect(await s.locator(".rules-text").allInnerTexts()).toEqual(rules);
   expect(await s.getByRole("textbox", { name: "Rule" }).count()).toBe(0);
 }, T);
+
+test("a long word without spaces in Find does not widen the page", async () => {
+  const e = (engine = await startFull());
+  const s = await openMemory(e);
+  await s.locator('button[data-setting="facts"]').click();
+  await s.getByRole("searchbox", { name: "Find a fact" }).fill("w".repeat(300));
+  await s.getByText("No fact with").waitFor();
+  expect(await s.locator("#settings-main").evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+}, T);

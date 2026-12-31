@@ -80,7 +80,7 @@ test("every control has a name for a screen reader, and the data terms stand fol
   }
   expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Pokka");
   const fold = p.find("one-key-details")!;
-  expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["What is sent and data terms", "false"]);
+  expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["What else is sent, and data terms", "false"]);
   expect(fold.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   expect(p.box().querySelector('[data-note="sent"]')?.textContent).toBe("Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key.");
   await p.press("one-key-details");

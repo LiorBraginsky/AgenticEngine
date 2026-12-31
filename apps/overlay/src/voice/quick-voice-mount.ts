@@ -319,15 +319,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         });
         return;
       }
-      case "expand-palette":
-        {
-          const on = activeMonitor();
-          abovePalette = false;
-          dropped = null;
-          const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
-          queue(async () => { await standing; await expandPalette(on); });
-        }
+      case "expand-palette": {
+        const on = activeMonitor();
+        abovePalette = false;
+        dropped = null;
+        const standing = opts.orb?.standIn(serial(() => spotOnScreen(on)));
+        queue(async () => { await standing; await expandPalette(on); });
         return;
+      }
     }
   };
   function cstep(input: CompanionInput): void {

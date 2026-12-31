@@ -33,11 +33,10 @@ export const models: SettingsPage = {
     const nowRoot = setting("answers-now", panelRoot("answers-now-root", "The model that answers you now", "an-band"));
     const mineRoot = panelRoot("my-models-root", "My models", "");
     const setupRoot = setting("services", panelRoot("quick-setup-root", "Connect a service"));
-    const memoryRoot = panelRoot("memory-model-root", "Model for memory", "");
     const installedRoot = setting("mac-models", panelRoot("installed-models-root", "Models on this Mac"));
     setupRoot.hidden = true;
     host.prepend(nowRoot, mineRoot);
-    host.append(setupRoot, memoryRoot, installedRoot);
+    host.append(setupRoot, installedRoot);
 
     const reveal = revealer(ctx);
     const load = (): void => background(ctx.controller().load(), "settings");
@@ -85,7 +84,7 @@ export const models: SettingsPage = {
       reveal("mac-models", installedRoot);
     };
     const band = mountAnswersNow(nowRoot, (fix, key) => fixes[fix](key));
-    const mine = mountMyModels(mineRoot, { api, memory: memoryRoot, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now) => { band.show(now); installed.inUse(now.service?.local === true); } });
+    const mine = mountMyModels(mineRoot, { api, onSaved: () => { setup.refresh(); load(); }, onAnswer: (now) => { band.show(now); installed.inUse(now.service?.local === true); } });
     const oneKey = createOneKey({ api, onModels: ({ speech }) => band.hear(speech), onSaved: () => { setup.refresh(); refreshMine(); return ctx.controller().load(); } });
     const refreshMine = (): void => {
       background(mine.refresh().then(() => { if (mine.empty()) setupRoot.hidden = false; }), "settings");

@@ -1,6 +1,9 @@
+import { DEFAULT_SILENCE_MINUTES, SILENCE_MINUTES } from "@agentic/contracts";
+import { dropdown } from "../ui/index.js";
 import { choice, h, row, section, textInput, yesNo } from "./dom.js";
-import { nameOf, type SettingId } from "./index-of-settings.js";
-import type { EngineSettings, Permission, PresenceMode, SettingsView } from "./types.js";
+import { nameOf } from "./index-of-settings.js";
+import { permissionRow } from "./sections-permissions.js";
+import type { EngineSettings, PresenceMode, SettingsView } from "./types.js";
 import type { Callbacks } from "./ui-types.js";
 import { speakFirstNow } from "./speak-first-now.js";
 
@@ -21,12 +24,20 @@ export function presenceRow(view: SettingsView, draft: EngineSettings, cb: Callb
   return row("presence", mode, note);
 }
 
-const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "Ask each time", armed: "On my triggers" };
+const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
+
+export function listeningSection(draft: EngineSettings, cb: Callbacks): HTMLElement {
+  const silence = dropdown({
+    label: nameOf("microphone-silence"),
+    name: "microphone-silence",
+    groups: [{ options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })) }],
+    value: String(draft.voice.silenceMinutes ?? DEFAULT_SILENCE_MINUTES),
+    onChange: (value) => cb.edit((d) => { d.voice.silenceMinutes = SILENCE_MINUTES.find((m) => String(m) === value); }),
+  }).el;
+  return section("listening", "When it listens and speaks", [row("microphone-silence", silence, "Not while Engine works or speaks.")]);
+}
 
 export function proactivitySection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const levels = view.catalog.permissionLevels.map((l) => ({ value: l, label: PERMISSION_LABELS[l] }));
-  const permission = (key: "prepare" | "speakFirst", id: SettingId, hint: string, offered = levels, shown = draft.proactivity[key]): HTMLElement =>
-    row(id, choice(key, nameOf(id), offered, shown, (v) => cb.edit((d) => { d.proactivity[key] = v; })), hint);
   const start = textInput("quiet-start", draft.proactivity.quietHours.start, (v) =>
     cb.edit((d) => { d.proactivity.quietHours.start = v; }, false), "time");
   const end = textInput("quiet-end", draft.proactivity.quietHours.end, (v) =>
@@ -35,10 +46,9 @@ export function proactivitySection(view: SettingsView, draft: EngineSettings, cb
   end.setAttribute("aria-label", "Quiet hours to");
   const place = yesNo("private-place", draft.proactivity.privatePlace, (on) => cb.edit((d) => { d.proactivity.privatePlace = on; }));
   return section("proactivity", "When Engine speaks first", [
-    permission("speakFirst", "speak-first", "For your rituals and reminders. Otherwise Engine shows a silent card. While you talk with Engine, it also tells you how your tasks ended."),
+    permissionRow("speakFirst", "speak-first", "For your rituals and reminders. Otherwise Engine shows a silent card. While you talk with Engine, it also tells you how your tasks ended.", view.catalog.permissionLevels, draft.proactivity.speakFirst, cb),
     row("quiet-hours", h("span", { className: "row quiet" }, [start, h("span", { className: "hint", text: "to" }), end]), "Engine never starts a conversation in these hours."),
     row("private-place", place, "Without headphones, Engine speaks first only where you marked the place private."),
-    permission("prepare", "prepare", "Only when you set a trigger.", levels.filter((l) => l.value !== "once"), draft.proactivity.prepare === "armed" ? "armed" : "never"),
     cb.proactive ? speakFirstNow(cb.proactive) : null,
   ]);
 }

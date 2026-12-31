@@ -12,4 +12,4 @@ import { spending } from "./spending.js";
 import { voice } from "./voice.js";
 import { voiceModels } from "./voice-models.js";
 
-export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, models, connectors, memory, tasks: permissions, usage: spending, limits, advanced, "voice-models": voiceModels };
+export const PAGES: Readonly<Record<PageId, SettingsPage>> = { general, look, voice, memory, permissions, connectors, models, spending, advanced, "voice-models": voiceModels, limits };

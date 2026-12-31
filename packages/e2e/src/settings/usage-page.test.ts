@@ -21,7 +21,7 @@ async function usagePage(e: Engine) {
   const s = await e.open("settings", "settings.html");
   await s.setViewportSize({ width: 820, height: 640 });
   await s.getByText("Engine connected").waitFor();
-  await s.locator("#settings-sidebar").getByText("Usage", { exact: true }).click();
+  await s.locator("#settings-sidebar").getByText("Spending", { exact: true }).click();
   return s;
 }
 

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { fakeOpenAIFetch } from "../../../../../test-setup/model-fakes/fake-openai-fetch.js";
+import { fakeXaiFetch } from "../../../../../test-setup/model-fakes/fake-xai-fetch.js";
 import { complete } from "../complete.js";
 import { withCostRecording, type CostRecord } from "../cost.js";
 import type { ModelClient, ModelRequest } from "../types.js";
 import { createGoogleModelClient } from "./google.js";
 import { createOpenAICompatModelClient } from "./openai-compat.js";
 import { createOpenAIModelClient } from "./openai.js";
+import { createXaiModelClient } from "./xai.js";
 
 const REQ: ModelRequest = { system: "s", messages: [{ role: "user", content: "hello" }], maxTokens: 16 };
 const UNKNOWN = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };
@@ -51,6 +53,7 @@ const CLIENTS: Record<string, () => ModelClient> = {
         ),
       ),
     }),
+  xai: () => createXaiModelClient({ model: "grok-4.7", apiKey: KEY, maxRetries: 0, fetch: fakeXaiFetch([{ text: "hi", usage: "none" }]).fetch }),
 };
 
 test.each(Object.keys(CLIENTS))("%s: a stream without usage has unknown tokens and an unknown price, not 0", async (name) => {

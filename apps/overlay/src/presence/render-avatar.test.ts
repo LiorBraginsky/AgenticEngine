@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mountPresence, type PresenceHandle } from "./render.js";
-import type { AvatarHandle, AvatarOptions, MountAvatar } from "./avatar/index.js";
+import { ACTIVITIES, type AvatarHandle, type AvatarOptions, type MountAvatar } from "./avatar/index.js";
 
 interface FakeAvatar {
   readonly canvas: HTMLCanvasElement;
@@ -17,7 +17,7 @@ const fakeAvatar = (works = true): MountAvatar => (canvas, opts = {}) => {
     setLevel: (l) => { calls.push(`level:${l}`); },
     setMood: () => {},
     setTheme: (t) => { calls.push(`theme:${t}`); },
-    setReducedMotion: () => {},
+    setReducedMotion: (on) => { calls.push(`reduced:${on}`); },
     wake: () => { calls.push("wake"); },
     pose: () => ({ at: 0, values: [1] }),
     paint: (from) => { calls.push(`paint:${from?.values.join() ?? ""}`); },
@@ -56,7 +56,7 @@ test("the avatar changes gently only where it is asked to", () => {
   expect(made.map(({ opts }) => opts.gentle)).toEqual([true, false]);
 });
 
-test("the CSS orb steps aside only after the avatar's first frame, and returns when it stops", () => {
+test("the still picture steps aside only after the avatar's first frame, and returns when it stops", () => {
   const h = mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar() });
   live.push(h);
   const orb = h.el.querySelector(".presence-orb")!;
@@ -88,10 +88,10 @@ test("the small presence does not use the avatar", () => {
   expect(made).toHaveLength(0);
 });
 
-test("an avatar that cannot draw leaves the CSS orb in place, with no dead canvas", () => {
+test("an avatar that cannot draw leaves the still picture in place, with no dead canvas", () => {
   const h = mountPresence(host(), ORB, "lg", "idle", { mountAvatar: fakeAvatar(false) });
   live.push(h);
-  expect(h.el.querySelector(".presence-orb")).not.toBeNull();
+  expect(h.el.querySelector(".presence-orb:not(.has-gl) .presence-orb-still")).not.toBeNull();
   expect(h.el.querySelector("canvas")).toBeNull();
 });
 
@@ -99,6 +99,26 @@ test("an avatar that throws while it builds is treated as one that cannot draw",
   const boom: MountAvatar = () => { throw new Error("shader"); };
   const h = mountPresence(host(), ORB, "lg", "idle", { mountAvatar: boom });
   live.push(h);
-  expect(h.el.querySelector(".presence-orb")).not.toBeNull();
+  expect(h.el.querySelector(".presence-orb:not(.has-gl) .presence-orb-still")).not.toBeNull();
   expect(h.el.querySelector("canvas")).toBeNull();
+});
+
+test("with Reduce Motion the orb is the same one, asked to stay calm", () => {
+  const mm = spyOn(window, "matchMedia").mockImplementation(
+    (q: string) => ({ matches: q.includes("reduce"), addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+  );
+  try {
+    live.push(mountPresence(host(), ORB, "xl", "idle", { mountAvatar: fakeAvatar() }));
+    expect(made.map(({ opts }) => opts.reducedMotion)).toEqual([true]);
+  } finally {
+    mm.mockRestore();
+  }
+});
+
+test("every state has its own still picture, for dark and for light", async () => {
+  const css = await Bun.file(new URL("../ui/presence.css", import.meta.url)).text();
+  const urls = [...css.matchAll(/background-image: url\("\.\/(orb-stills\/[^"]+)"\)/g)].map((m) => m[1]!);
+  const wanted = ACTIVITIES.flatMap((s) => [`orb-stills/${s}-dark.webp`, `orb-stills/${s}-light.webp`]);
+  expect([...new Set(urls)].sort()).toEqual(wanted.sort());
+  for (const url of wanted) expect(await Bun.file(new URL(`../ui/${url}`, import.meta.url)).exists()).toBe(true);
 });

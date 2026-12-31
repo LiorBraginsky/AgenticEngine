@@ -24,6 +24,7 @@
         "resizable": false,
         "center": true,
         "visible": false,
+        "backgroundThrottling": "disabled",
         "shadow": true,
         "windowEffects": {
           "effects": [
@@ -80,6 +81,7 @@
         "focus": false,
         "focusable": false,
         "visible": false,
+        "backgroundThrottling": "disabled",
         "shadow": false
       },
       {

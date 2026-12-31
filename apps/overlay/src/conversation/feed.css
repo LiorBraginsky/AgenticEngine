@@ -8,7 +8,6 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.feed-engine .feed-time { padding-left: 30px; }
 .feed-forgotten {
   padding: var(--ds-space-1) var(--ds-space-3);
   border: 1px dashed var(--ds-text-3);
@@ -16,7 +15,6 @@
   color: var(--ds-text-2);
   font: italic 400 var(--ds-text-body)/1.4 var(--ds-font);
 }
-.feed-engine .feed-forgotten { margin-left: 30px; }
 .feed-older {
   align-self: center;
   padding: var(--ds-space-1) 0;
@@ -48,7 +46,7 @@
 .feed-marker::before, .feed-marker::after { content: ""; flex: 1; border-top: 1px solid var(--ds-line); }
 .feed-row.feed-task {
   display: flex; flex-direction: row; align-items: center; gap: var(--ds-space-2);
-  box-sizing: border-box; max-width: none; margin-left: 30px;
+  box-sizing: border-box; max-width: none;
   padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-2) var(--ds-space-3);
   border: 1px solid var(--ds-line); border-radius: var(--ds-radius-group);
   background: var(--ds-sel);
@@ -64,7 +62,7 @@
 .feed-task .ds-btn { flex: none; }
 .feed-row.feed-forgotten-run { align-items: center; }
 .feed-forgotten-run .feed-forgotten { padding: 0; border: 0; font: italic 400 var(--ds-text-small)/1.3 var(--ds-font); }
-.feed-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-left: 30px; min-width: 0; max-width: 100%; }
+.feed-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; max-width: 100%; }
 .feed-acts-toggle {
   padding: 1px var(--ds-space-1);
   margin-left: calc(-1 * var(--ds-space-1));

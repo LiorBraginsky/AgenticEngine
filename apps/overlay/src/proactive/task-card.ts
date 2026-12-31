@@ -15,7 +15,7 @@ export type TaskItem = OutboxItem & { action: Extract<ProactiveAction, { kind: "
 export const isTaskItem = (item: OutboxItem): item is TaskItem => item.action?.kind === "open_task";
 
 export function renderTaskNews(host: HTMLElement, item: TaskItem, h: TaskCardHandlers): void {
-  const { say, note, links, why, actions } = cardParts(item, h, { why: "Why this card?", never: "Never speak first for tasks" });
+  const { say, note, links, why, actions } = cardParts(item, h, "Never speak for tasks");
   const dot = el("span", "proactive-dot");
   dot.setAttribute("aria-hidden", "true");
   const state = el("span", "proactive-kind", ["Task"]);

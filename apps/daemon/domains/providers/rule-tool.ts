@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { RuleBook, RuleResult } from "../settings/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "./engine-tools.js";
-import { personWords } from "./person-words.js";
+import { mayHoldPastedText, personWords } from "./person-words.js";
 
 export const RULE_SAVE_TOOL = "rule_save";
 
@@ -56,7 +56,9 @@ export class RuleTool implements EngineToolPort {
   call(_name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult> {
     const asked = RuleInput.safeParse(input);
     if (!asked.success) return Promise.resolve(refused("Send `rule` as text, and `quote` only as the user's exact words."));
-    const theirs = asked.data.quote === undefined ? undefined : personWords(turn.said ?? "", asked.data.quote);
+    const said = turn.said ?? "";
+    const theirs = asked.data.quote === undefined ? undefined : personWords(said, asked.data.quote);
+    if (mayHoldPastedText(said)) return Promise.resolve(waiting(this.book.ask(theirs ?? asked.data.rule)));
     if (theirs !== undefined) return Promise.resolve(saved(this.book.save(theirs)));
     const mayBeOutside = turn.untrustedSeen || turn.outsideBefore !== false || !turn.said;
     return Promise.resolve(mayBeOutside ? waiting(this.book.ask(asked.data.rule)) : saved(this.book.save(asked.data.rule)));
@@ -71,7 +73,7 @@ function saved(r: RuleResult): EngineToolResult {
 
 function waiting(r: RuleResult): EngineToolResult {
   if (!r.ok) return refused(REFUSED[r.reason]);
-  const note = "NOT saved yet. A card asks the user to save it with a button, because outside text was read just before. Say that briefly. Do not call this again for the same rule.";
+  const note = "NOT saved yet. A card asks the user to save it with a button, because outside text was read just before or the message may hold pasted text. Say that briefly. Do not call this again for the same rule.";
   return { content: JSON.stringify({ ok: false, status: "needs_approval", rule: r.text, note }), summary: SUMMARY.ask };
 }
 

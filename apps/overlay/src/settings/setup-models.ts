@@ -1,8 +1,14 @@
+import type { KeyResult } from "./api.js";
 import { h } from "./dom.js";
 import type { RemoteModel } from "./remote-models.js";
 import type { ProviderEntry, SettingsView } from "./types.js";
 
 export const failure = (text: string | undefined): Node | null => (text !== undefined ? h("p", { className: "error", attrs: { "data-note": "failed", role: "alert" }, text }) : null);
+
+export function notStored(r: Exclude<KeyResult, { kind: "ok" }>): string {
+  if (r.kind === "not-stored") return r.detail;
+  return r.kind === "unauthorized" ? "The engine did not accept this app's token." : "Engine unreachable — is it running?";
+}
 
 const keyProvider = (view: SettingsView | null, vendor: string): ProviderEntry | undefined => view?.catalog.providers.find((p) => p.keyProvider === vendor);
 

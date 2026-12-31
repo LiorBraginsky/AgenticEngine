@@ -16,6 +16,7 @@ export type {
   SessionMessage,
 } from "./provider.js";
 export { OutsideText } from "./outside-text.js";
+export { mayHoldPastedText } from "./person-words.js";
 export { canBeTakenBack, whatItDoes } from "./second-look.js";
 export { RuleTool } from "./rule-tool.js";
 export { composeSystemPrompt, MEMORY_SECTION_HEADING, REMEMBERED_LABEL, renderRules } from "./system-prompt.js";

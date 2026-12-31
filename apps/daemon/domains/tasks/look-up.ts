@@ -49,6 +49,8 @@ function waitsFor(ask: TaskAsk): Record<string, unknown> {
       return { permission: `to ${ask.action} a file`, path: ask.path };
     case "command":
       return { permission: "to run a command", command: cut(ask.argv.join(" "), LINE_CHARS_MAX), folder: ask.folder };
+    case "move":
+      return { permission: "to go on with an AI outside this Mac, which then gets what the task read", ai: ask.to };
     case "plan":
       return { permission: "to use this plan in the background", plan: ask.plan };
   }
@@ -58,6 +60,7 @@ const PAUSES: Record<NonNullable<TaskRow["pausedBy"]>, string> = {
   offline: "the internet or the AI service to answer",
   busy: "the AI service, which has too many requests now",
   away: "a connector or a server that does not answer",
+  limit: "this month's spending limit, which is reached: the user can change that in Settings, Limits, or it goes on next month",
 };
 
 function waiting(row: TaskRow): Record<string, unknown> {

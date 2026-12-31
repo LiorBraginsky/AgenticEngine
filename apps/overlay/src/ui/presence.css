@@ -1,6 +1,5 @@
 .presence {
   --p-size: 28px;
-  --p-rgb: var(--state-idle);
   display: inline-flex;
   align-items: center;
   gap: var(--ui-space-2);
@@ -8,11 +7,6 @@
 }
 .presence-lg { --p-size: 76px; }
 .presence-xl { --p-size: 140px; }
-.presence[data-state="listening"] { --p-rgb: var(--state-listening); }
-.presence[data-state="thinking"]  { --p-rgb: var(--state-thinking); }
-.presence[data-state="working"]   { --p-rgb: var(--state-working); }
-.presence[data-state="speaking"]  { --p-rgb: var(--state-speaking); }
-.presence[data-state="attention"] { --p-rgb: var(--state-attention); }
 
 .presence-visual {
   position: relative;
@@ -20,7 +14,7 @@
   height: var(--p-size);
   flex-shrink: 0;
 }
-.presence[data-mode="voice-only"] .presence-visual { display: none; }
+.presence-sm .presence-visual, .presence[data-mode="voice-only"] .presence-visual { display: none; }
 
 .presence-label {
   font-size: var(--ui-text-sm);
@@ -32,81 +26,28 @@
 }
 .presence:not(.has-label) .presence-label { display: none; }
 
-.presence-orb {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 38%),
-    radial-gradient(circle at 50% 55%, rgba(var(--p-rgb), 0.95), rgba(var(--p-rgb), 0.35) 70%, rgba(var(--p-rgb), 0.15));
-  box-shadow: 0 0 calc(var(--p-size) * 0.45) rgba(var(--p-rgb), 0.45);
-  transition: box-shadow var(--ui-med) var(--ui-ease), background var(--ui-med) var(--ui-ease);
-  animation: orb-breathe 4.2s ease-in-out infinite;
-}
-.presence-orb-core {
-  position: absolute;
-  inset: 22%;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%);
-  opacity: 0.6;
-}
+.presence-orb { position: absolute; inset: 0; }
 .presence-orb-gl { position: absolute; inset: -30%; width: 160%; height: 160%; pointer-events: none; }
+.presence-orb-still { position: absolute; inset: -30%; background: center / contain no-repeat; pointer-events: none; }
+.presence-orb.has-gl .presence-orb-still { display: none; }
 
-.presence-visual::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  opacity: 0;
-  pointer-events: none;
+.presence[data-state="idle"] .presence-orb-still { background-image: url("./orb-stills/idle-dark.webp"); }
+.presence[data-state="listening"] .presence-orb-still { background-image: url("./orb-stills/listening-dark.webp"); }
+.presence[data-state="thinking"] .presence-orb-still { background-image: url("./orb-stills/thinking-dark.webp"); }
+.presence[data-state="working"] .presence-orb-still { background-image: url("./orb-stills/working-dark.webp"); }
+.presence[data-state="speaking"] .presence-orb-still { background-image: url("./orb-stills/speaking-dark.webp"); }
+.presence[data-state="attention"] .presence-orb-still { background-image: url("./orb-stills/attention-dark.webp"); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .presence[data-state="idle"] .presence-orb-still { background-image: url("./orb-stills/idle-light.webp"); }
+  :root:not([data-theme="dark"]) .presence[data-state="listening"] .presence-orb-still { background-image: url("./orb-stills/listening-light.webp"); }
+  :root:not([data-theme="dark"]) .presence[data-state="thinking"] .presence-orb-still { background-image: url("./orb-stills/thinking-light.webp"); }
+  :root:not([data-theme="dark"]) .presence[data-state="working"] .presence-orb-still { background-image: url("./orb-stills/working-light.webp"); }
+  :root:not([data-theme="dark"]) .presence[data-state="speaking"] .presence-orb-still { background-image: url("./orb-stills/speaking-light.webp"); }
+  :root:not([data-theme="dark"]) .presence[data-state="attention"] .presence-orb-still { background-image: url("./orb-stills/attention-light.webp"); }
 }
-.presence[data-state="thinking"] .presence-visual::after,
-.presence[data-state="working"] .presence-visual::after {
-  opacity: 1;
-  border-top-color: rgba(var(--p-rgb), 0.9);
-  border-right-color: rgba(var(--p-rgb), 0.35);
-  animation: spin 1.1s linear infinite;
-}
-.presence[data-state="working"] .presence-visual::after { animation-duration: 1.8s; }
-.presence[data-state="listening"] .presence-visual::after,
-.presence[data-state="speaking"] .presence-visual::after,
-.presence[data-state="attention"] .presence-visual::after {
-  opacity: 1;
-  border-color: rgba(var(--p-rgb), 0.55);
-  animation: ripple 1.4s var(--ui-ease) infinite;
-}
-.presence[data-state="speaking"] .presence-visual::after { animation-duration: 0.9s; }
-
-.presence[data-state="thinking"] .presence-orb,
-.presence[data-state="working"] .presence-orb { animation: orb-think 1.6s ease-in-out infinite; }
-.presence[data-state="speaking"] .presence-orb { animation: orb-speak 0.45s ease-in-out infinite alternate; }
-.presence[data-state="listening"] .presence-orb { animation: orb-listen 1.2s ease-in-out infinite; }
-
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes ripple {
-  0%   { transform: scale(0.92); opacity: 0.9; }
-  100% { transform: scale(1.35); opacity: 0; }
-}
-@keyframes orb-breathe { 0%, 100% { transform: scale(0.96); } 50% { transform: scale(1.02); } }
-@keyframes orb-think { 0%, 100% { transform: scale(0.94); filter: hue-rotate(0deg); } 50% { transform: scale(1); filter: hue-rotate(25deg); } }
-@keyframes orb-speak { from { transform: scale(0.95); } to { transform: scale(1.06); } }
-@keyframes orb-listen { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .presence *, .presence *::after, .presence-visual::after { animation: none !important; }
-}
-
-.presence.has-level[data-state="listening"] .presence-visual,
-.presence.has-level[data-state="speaking"] .presence-visual {
-  transform: scale(calc(1 + var(--p-level, 0) * 0.22));
-}
-.presence.has-level[data-state="listening"] .presence-orb,
-.presence.has-level[data-state="speaking"] .presence-orb {
-  animation: none;
-  box-shadow: 0 0 calc(var(--p-size) * (0.35 + var(--p-level, 0) * 0.6)) rgba(var(--p-rgb), 0.55);
-}
-.presence[data-mode] .presence-orb.has-gl { background: none; box-shadow: none; animation: none; }
-.presence[data-mode] .presence-orb.has-gl .presence-orb-core { display: none; }
-.presence[data-mode]:has(.presence-orb.has-gl) .presence-visual::after { display: none; }
-.presence[data-mode].has-level:has(.presence-orb.has-gl) .presence-visual { transform: none; }
+:root[data-theme="light"] .presence[data-state="idle"] .presence-orb-still { background-image: url("./orb-stills/idle-light.webp"); }
+:root[data-theme="light"] .presence[data-state="listening"] .presence-orb-still { background-image: url("./orb-stills/listening-light.webp"); }
+:root[data-theme="light"] .presence[data-state="thinking"] .presence-orb-still { background-image: url("./orb-stills/thinking-light.webp"); }
+:root[data-theme="light"] .presence[data-state="working"] .presence-orb-still { background-image: url("./orb-stills/working-light.webp"); }
+:root[data-theme="light"] .presence[data-state="speaking"] .presence-orb-still { background-image: url("./orb-stills/speaking-light.webp"); }
+:root[data-theme="light"] .presence[data-state="attention"] .presence-orb-still { background-image: url("./orb-stills/attention-light.webp"); }

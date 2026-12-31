@@ -1,8 +1,8 @@
 import { faultOf, type CloudHearing, type CloudSpeaking, type SpeechFault } from "../models/index.js";
 import type { SpeechSpeed } from "@agentic/contracts";
 import type { SpokenLang } from "@agentic/voice-wire";
-import type { Heard } from "./listening.js";
-import { VoiceWorkerError, type LoadConfig, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
+import type { Heard, ListenOptions } from "./listening.js";
+import { VoiceWorkerError, type LoadConfig, type RunningModels, type TtsStream, type VoiceWorker, type WorkerEvent } from "./worker-host.js";
 
 export interface CloudVoice {
   hearing(): CloudHearing | undefined;
@@ -49,6 +49,10 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.cloud.hearing() !== undefined;
   }
 
+  running(): RunningModels | "failed" | undefined {
+    return this.local.running?.();
+  }
+
   hearsWith(): string | undefined {
     return this.cloud.hearing()?.id;
   }
@@ -89,7 +93,7 @@ export class CloudVoiceWorker implements VoiceWorker {
     return this.local.voices(pcm);
   }
 
-  async stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard> {
+  async stt(pcm: Int16Array, prior: string, opts?: ListenOptions): Promise<Heard> {
     const hearing = this.cloud.hearing();
     if (!hearing) {
       if (this.loadedWithoutEars) await this.ensureLoaded(this.config());

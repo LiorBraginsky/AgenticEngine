@@ -19,3 +19,11 @@ test("every variable a style reads has a value somewhere, or a fallback", () => 
 test("every design token is read by a style, so a dead one cannot stay", () => {
   expect(set.filter((name) => /^--(?:ds|ui|state)-/.test(name) && !read.includes(name))).toEqual([]);
 });
+
+test("a density only gives other values to tokens that the normal one has", () => {
+  const tokensIn = (path: string): string[] => [...readFileSync(join(import.meta.dir, path), "utf8").matchAll(/(?<=[{;]\s*)([a-z-][\w-]*)\s*:/g)].map((m) => m[1] ?? "");
+  const normal = [...tokensIn("tokens.css"), ...tokensIn("theme/scale.css")];
+  const roomy = tokensIn("theme/roomy.css");
+  expect(roomy.length).toBeGreaterThan(10);
+  expect(roomy.filter((name) => !normal.includes(name))).toEqual([]);
+});

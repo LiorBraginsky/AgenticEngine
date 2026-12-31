@@ -7,7 +7,7 @@ import { SPEECH_SPEEDS, type ReplyLanguage, type SpeechSpeed } from "../types.js
 import { cloudOf, serviceLabel } from "./cloud-choice.js";
 import type { Screen } from "./live.js";
 
-export const REPLY_LANGUAGE_NOTE = "You can always speak in any language; this only sets the language of replies.";
+export const REPLY_LANGUAGE_NOTE = "This only sets the language of replies, not the languages you can speak.";
 
 const SPEED_LABELS: Readonly<Record<SpeechSpeed, string>> = { slow: "Slow", normal: "Normal", fast: "Fast" };
 

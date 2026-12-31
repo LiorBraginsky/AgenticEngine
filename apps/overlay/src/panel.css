@@ -64,10 +64,7 @@ body {
 }
 #voice-pill[hidden] { display: none; }
 #voice-pill .vp-top { display: flex; align-items: center; gap: var(--ds-space-3); height: 32px; flex: none; }
-#voice-pill .vp-presence { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; }
-#voice-pill .vp-presence .presence { --p-size: 32px; }
-#voice-pill .vp-presence .presence-label { display: none; }
-#voice-pill:has(.presence[data-mode="voice-only"]) .vp-presence { display: none; }
+#voice-pill .vp-presence { display: none; }
 
 #voice-pill .vp-wave { display: none; gap: 2px; align-items: center; height: 16px; flex: none; }
 #voice-pill .vp-wave > span {
@@ -105,7 +102,7 @@ body {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-pill);
   background: var(--ds-sel);
   color: var(--ds-text-2);
   cursor: pointer;
@@ -121,7 +118,7 @@ body {
   height: 40px;
   overflow: hidden;
   flex: none;
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
@@ -186,10 +183,10 @@ body {
   border-radius: var(--ds-radius-window);
   background: var(--ds-glass);
   border: 0.5px solid var(--ds-glass-line);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--ds-blur-light);
+  backdrop-filter: var(--ds-blur-light);
   color: var(--ds-text);
-  font-size: 13.5px;
+  font-size: var(--ds-text-live);
   line-height: 20px;
   text-align: center;
 }
@@ -200,6 +197,8 @@ body {
   flex-direction: column;
   justify-content: flex-end;
 }
+#companion .cp-bubble[data-kind="offer"] { padding-inline: var(--ds-space-2); display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); }
+#companion .cp-dismiss { position: absolute; right: var(--ds-space-2); bottom: var(--ds-space-2); }
 #companion .cp-bubble[hidden] { display: none; }
 #companion .cp-bubble[data-kind="user"] { color: var(--ds-text-2); }
 #companion .cp-bubble[data-kind="error"] { color: var(--ds-bad); }

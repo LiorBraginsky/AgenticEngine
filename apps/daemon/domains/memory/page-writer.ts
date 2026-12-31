@@ -32,11 +32,11 @@ export class PageWriter {
 
   constructor(private readonly opts: PageWriterOptions) {}
 
-  async cover(threadId: string, throughTurn: number, signal?: AbortSignal): Promise<PageOutcome> {
+  async cover(threadId: string, throughTurn: number, signal?: AbortSignal, firstAfter = NOTHING_COVERED): Promise<PageOutcome> {
     if (this.running.has(threadId)) return "busy";
     this.running.add(threadId);
     try {
-      return await this.coverNext(threadId, throughTurn, signal);
+      return await this.coverNext(threadId, throughTurn, signal, firstAfter);
     } catch (err) {
       console.error(`[memory] the conversation page waits for the next try: ${(err as { code?: unknown } | null)?.code ?? "unknown error"}`);
       return "failed";
@@ -45,13 +45,13 @@ export class PageWriter {
     }
   }
 
-  private async coverNext(threadId: string, wanted: number, signal: AbortSignal | undefined): Promise<PageOutcome> {
+  private async coverNext(threadId: string, wanted: number, signal: AbortSignal | undefined, firstAfter: number): Promise<PageOutcome> {
     const { pages, setting } = this.opts;
     const { on, since } = setting();
     if (!on || since === null) return "off";
-    const readPage = (): ConversationPage => pages.read(threadId) ?? { throughTurn: NOTHING_COVERED, lines: [] };
-    const before = readPage();
     const throughTurn = Math.min(wanted, pages.lastTurn(threadId) ?? NOTHING_COVERED);
+    const readPage = (): ConversationPage => pages.read(threadId) ?? { throughTurn: this.tries.get(threadId)?.afterTurn ?? firstAfter, lines: [] };
+    const before = readPage();
     if (before.throughTurn >= throughTurn) return "up_to_date";
     const readMessages = (): PageMessage[] => pages.messages(threadId, { afterTurn: before.throughTurn, throughTurn, since, max: PAGE_MESSAGES_MAX });
     const waiting = readMessages();

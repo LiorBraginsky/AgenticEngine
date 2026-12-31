@@ -1,7 +1,7 @@
 .pl-mem-head { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--ds-space-2); height: 100%; }
 .pl-mem-head[hidden] { display: none; }
 .pl-mem-head:focus { outline: none; }
-.pl-mem-crumbs { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 400 20px/1 var(--ds-font-display); }
+.pl-mem-crumbs { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 400 var(--ds-text-large)/1 var(--ds-font-display); }
 .pl-mem-crumb { color: var(--ds-text-3); }
 .pl-mem-sep { color: var(--ds-text-3); }
 .pl-mem-crumb[hidden], .pl-mem-sep[hidden] { display: none; }

@@ -1,3 +1,4 @@
+import { VOICE_LANGUAGES } from "@agentic/contracts";
 import { z } from "zod";
 
 export const WorkerEventLine = z.discriminatedUnion("ev", [
@@ -24,6 +25,7 @@ export const WorkerReplyLine = z.object({
   voices: z.array(z.array(z.number().finite()).min(1)).optional(),
   text: z.string().optional(),
   lang: z.string().optional(),
+  foreign: z.enum(VOICE_LANGUAGES).optional().catch(undefined),
   pcm: z.string().optional(),
   done: z.boolean().optional(),
   error: z.string().optional(),

@@ -30,6 +30,9 @@ function whyQuiet({ level, checks }: ProactiveStatus): string | undefined {
   return REASONS[check.id] ?? "One of the checks says not now.";
 }
 
+const PASSING: readonly string[] = ["locked", "private_audio"];
+const cannotSpeakYet = ({ checks }: ProactiveStatus): boolean => checks.some((c) => c.state === "unknown" && !PASSING.includes(c.id));
+
 const panels = new WeakMap<ProactiveSettingsCallbacks, { element: HTMLElement; refresh(): Promise<void> }>();
 
 export function speakFirstNow(api: ProactiveSettingsCallbacks): HTMLElement {
@@ -55,6 +58,7 @@ function createPanel(api: ProactiveSettingsCallbacks): { element: HTMLElement; r
   unmute.dataset["action"] = "unmute";
   const line = field("", h("span", { className: "row" }, [unmute, why]), "");
   const [title, reason] = [line.querySelector(".field-label"), line.querySelector(".hint")];
+  const never = h("p", { className: "hint", attrs: { "data-cannot-speak": "" }, text: "Engine can't speak first on this Mac yet, because it can't tell if you are busy. It shows silent cards." });
   const silenced = h("div");
   const element = setting("speak-first-now", h("div", { attrs: { "data-proactive-status": "" } }, [h("p", { className: "hint", text: "Checking…" })]));
 
@@ -86,13 +90,14 @@ function createPanel(api: ProactiveSettingsCallbacks): { element: HTMLElement; r
     if (reason) reason.textContent = quiet ?? "Every check is OK.";
     const focused = element.contains(document.activeElement);
     unmute.hidden = s.mutedUntil === null;
+    never.hidden = !cannotSpeakYet(s);
     checks.replaceChildren(...s.checks.map((c) => h("li", { attrs: { "data-check": c.id, "data-state": c.state } }, [
       h("span", { className: `check-mark check-${c.state}`, text: CHECK_MARK[c.state] }),
       h("span", { text: ` ${c.label}` }),
       h("span", { className: "hint", text: ` · ${CHECK_NOTE[c.state]}` }),
     ])));
     silenced.replaceChildren(...s.silenced.map(silencedRow));
-    if (!element.contains(line)) element.replaceChildren(line, checks, silenced);
+    if (!element.contains(line)) element.replaceChildren(line, never, checks, silenced);
     const active = document.activeElement;
     if (focused && (!element.contains(active) || (active === unmute && unmute.hidden))) why.focus();
   }

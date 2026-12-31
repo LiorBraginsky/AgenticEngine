@@ -1,4 +1,4 @@
-import type { TurnEntry, TurnsView, UsageReply } from "@agentic/contracts";
+import { type MonthMark, type TurnEntry, type TurnsView, type UsageReply, withMark } from "@agentic/contracts";
 import { createDaemonClient, parseReply, type DaemonClient, type Sent } from "@agentic/daemon-client";
 import type { CatalogEntry, EngineModelsView, EngineSettings, SettingsView, VoiceModelsView } from "./types.js";
 
@@ -317,4 +317,10 @@ export function createSerial(): <T>(task: () => Promise<T>) => Promise<T> {
     tail = run.catch(() => undefined);
     return run;
   };
+}
+
+export async function goOnThisMonth(api: SettingsApiDeps, { month, usd }: MonthMark): Promise<boolean> {
+  const { kind } = await updateSettings(api, ({ settings }) =>
+    (settings.limits === undefined ? null : { ...settings, limits: { ...settings.limits, goOn: withMark(settings.limits.goOn, { month, usd }) } }));
+  return kind === "ok" || kind === "unchanged";
 }

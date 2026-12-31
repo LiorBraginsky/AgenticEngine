@@ -32,6 +32,7 @@ export interface LingerDeps {
 }
 
 export interface Linger {
+  readonly asks: boolean;
   start(ms: number): void;
   offer(surface: OfferSurface): void;
   dropOffer(): void;
@@ -41,7 +42,7 @@ export interface Linger {
 export function createLinger(deps: LingerDeps): Linger {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let recheck: ReturnType<typeof setTimeout> | undefined;
-  let up: { surface: OfferSurface } | undefined;
+  let up: { surface: OfferSurface; act: HTMLButtonElement } | undefined;
   const start = (ms: number): void => {
     clearTimeout(timer);
     timer = setTimeout(deps.over, ms);
@@ -53,10 +54,12 @@ export function createLinger(deps: LingerDeps): Linger {
     was?.surface.setOffer(null);
   };
   return {
+    get asks() {
+      return up !== undefined && !up.act.disabled;
+    },
     start,
     offer(surface) {
       if (up !== undefined) return;
-      const mine = { surface };
       const off = pillLabel("error", VOICE_DISABLED);
       let first = true;
       const failed = (): void => {
@@ -76,6 +79,7 @@ export function createLinger(deps: LingerDeps): Linger {
         }, failed);
       };
       const act = button("Turn voice on", { kind: "primary", onClick: press });
+      const mine = { surface, act };
       up = mine;
       surface.setOffer({ text: off, button: act });
       start(OFFER_LINGER_MS);

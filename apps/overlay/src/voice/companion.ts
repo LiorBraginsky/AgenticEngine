@@ -122,10 +122,10 @@ export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side:
   return { x: Math.round(atX), y: Math.round(clampY), width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side };
 }
 
-export function placesOn(m: MonitorLike, pill: PillPref): { out: { x: number; y: number }; tucked: { x: number; y: number } } {
+export function placesOn(m: MonitorLike, pill: PillPref): { out: { x: number; y: number }; tucked: { x: number; y: number }; side: TuckSide } {
   const out = companionRect(m, pill, false);
   const tucked = tuckedRect(m, out.x, out.y);
-  return { out: { x: out.x, y: out.y }, tucked: { x: tucked.x, y: tucked.y } };
+  return { out: { x: out.x, y: out.y }, tucked: { x: tucked.x, y: tucked.y }, side: tucked.side };
 }
 
 export const GLIDE_MS = 420;

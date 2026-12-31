@@ -116,7 +116,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const companion = createCompanionView(document.body, opts.pref, {
     onOrbClick: () => cstep({ type: "orb-click" }),
     onOrbDoubleClick: () => cstep({ type: "orb-double-click" }),
-    onMenu: () => openMenu(),
+    onMenu: () => openMenu(), onClose: endFromPill,
     onMicOn: () => { if (opts.voice()?.active === true) setMic(false); },
     onBubble: (shown) => {
       queue(async () => {
@@ -477,7 +477,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   const companionOut = (): boolean => cmode === "shown" || cmode === "closing" || (cmode === "parked" && ctucked === null && !abovePalette);
 
   setLayout(false);
-  background(listen(EV_VOICE_HOTKEY, hotkey), "voice/quick-voice-mount");
+  background(listen(EV_VOICE_HOTKEY, () => (lingering.asks ? endFromPill() : hotkey())), "voice/quick-voice-mount");
   const summon = (): void => {
     summonGen += 1;
     if (cmode === "parked") {
@@ -489,15 +489,16 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   };
   const replaceOn = (where: () => Promise<Monitor | null>): void => {
     queue(async () => {
-      if (cmode === "shown" || cmode === "closing") {
-        const m = (await where()) ?? home;
-        if (m === null) return;
-        home = m;
-        cplaced = placesOn(m, opts.pill()).out;
-        await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
-        return;
-      }
       const m = await where();
+      if (cmode !== "off") {
+        home = (cmode === "shown" || cmode === "closing" ? m : null) ?? home;
+        if (home === null) return;
+        const to = placesOn(home, opts.pill());
+        cplaced = cmode === "closing" ? roomForBubble(home, to.out) : to.out;
+        if (ctucked !== null) { ctucked = to.tucked; companion.setTucked(to.side); }
+        const at = ctucked ?? cplaced;
+        return cmode === "parked" ? undefined : win.setPosition(new LogicalPosition(at.x, at.y));
+      }
       if (m === null || pill.hidden) return;
       const pref = opts.pill();
       pill.dataset["style"] = pref.style;

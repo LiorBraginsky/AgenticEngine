@@ -180,7 +180,7 @@ export function createXaiModelClient(opts: XaiClientOptions): ModelClient {
 
   return createAiSdkClient({
     ref: { provider: "xai", model: opts.model },
-    capabilities: { tools: true, streaming: true, promptCaching: false, claimsWithoutCalls: true },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
     reasoning: "low",
     providerOptions: { xai: REQUEST_OPTIONS },
     classifyError: classifyXaiError,

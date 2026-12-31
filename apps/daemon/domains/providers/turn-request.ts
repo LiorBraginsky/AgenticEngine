@@ -3,7 +3,8 @@ import { inTurns } from "./in-turns.js";
 import type { HistoryBudget, HistoryCut } from "./history-cut.js";
 import { makeShorter, type OfferedConnectors } from "./offered-connectors.js";
 import type { SessionMessage } from "./provider.js";
-import { isWordless, stepsToAskAgain, stepsToAct, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
+import { stepsToAct } from "./empty-claim.js";
+import { isWordless, stepsToAskAgain, stepsToCheckAction, type ModelAnswer } from "./wordless.js";
 
 interface TurnParts {
   systemText: string;

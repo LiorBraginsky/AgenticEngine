@@ -12,7 +12,6 @@ export interface ModelCapabilities {
   tools: boolean;
   streaming: boolean;
   promptCaching: boolean;
-  claimsWithoutCalls?: true;
 }
 
 export interface ModelToolDef {

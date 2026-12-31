@@ -1,4 +1,5 @@
-import { complete, type ModelClient } from "../models/index.js";
+import { claimsWithoutCalls, complete, type ModelClient, type ModelMessage } from "../models/index.js";
+import { LANGUAGE, type ModelAnswer } from "./wordless.js";
 
 export const NOTHING_RAN_TEXT = "I said that I did it, but no action ran, so it is not done. Please ask me once more.";
 
@@ -12,9 +13,21 @@ const TEXT_MAX_CHARS = 2_000;
 const ANSWER_MAX_TOKENS = 200;
 const ANSWER_MAX_MS = 6_000;
 
-export const saysItActed =
-  (model: ModelClient) =>
-  async (said: string, reply: string, stop: AbortSignal): Promise<boolean> => {
+export const stepsToAct = (res: ModelAnswer): ModelMessage[] => [
+  { role: "assistant", content: res.text },
+  {
+    role: "user",
+    content: `(A note from the app, not from the user. Your last reply says that you did or started something, but no call of a tool came with it, so nothing ran. Make the calls now, all that the user's latest message needs. If no tool can do it, say plainly that it is not done. ${LANGUAGE})`,
+  },
+];
+
+export type ClaimCheck = (said: string, reply: string, stop: AbortSignal) => Promise<boolean>;
+
+export const claimCheck = (model: ModelClient): ClaimCheck | undefined => (claimsWithoutCalls(model.ref) ? saysItActed(model) : undefined);
+
+const saysItActed =
+  (model: ModelClient): ClaimCheck =>
+  async (said, reply, stop) => {
     if (reply.trim() === "") return false;
     try {
       const content = JSON.stringify({ user_said: said.slice(0, TEXT_MAX_CHARS), engine_replied: reply.slice(0, TEXT_MAX_CHARS) });

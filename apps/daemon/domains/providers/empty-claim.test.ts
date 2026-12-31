@@ -10,14 +10,14 @@ const calls = (name: string): ModelEvent[] => [{ type: "tool_call", call: { id: 
 const down: ModelEvent[] = [{ type: "error", kind: "rate_limit", detail: "slow down" }];
 const CLAIM = "Запустив три завдання.";
 
-async function turn(replies: ModelEvent[][], judge: ModelEvent[][], claimsWithoutCalls = true) {
+async function turn(replies: ModelEvent[][], judge: ModelEvent[][], name = "grok-4.7") {
   const asked: ModelRequest[] = [];
   const judged: ModelRequest[] = [];
   const ran: string[] = [];
   const spoken: string[] = [];
   const model: ModelClient = {
-    ref: { provider: "fake", model: "m" },
-    capabilities: { tools: true, streaming: true, promptCaching: false, ...(claimsWithoutCalls ? { claimsWithoutCalls: true } : {}) },
+    ref: { provider: "fake", model: name },
+    capabilities: { tools: true, streaming: true, promptCaching: false },
     async *stream(req) {
       const check = (req.tools ?? []).length === 0;
       (check ? judged : asked).push(structuredClone(req));
@@ -73,6 +73,6 @@ test("a claim after a look only is checked, a claim after a real call is not", a
 });
 
 test("a model that is not known to do this costs no check", async () => {
-  const t = await turn([say(CLAIM)], [], false);
+  const t = await turn([say(CLAIM)], [], "m");
   expect([t.text, t.judged.length]).toEqual([CLAIM, 0]);
 });

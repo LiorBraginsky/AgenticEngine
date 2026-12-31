@@ -42,7 +42,7 @@ import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type
 import { answerNow, ConnectorTurn, ConnectorTurnBudget, goOnAfter, refusal, withSpokenOutcome, type ConnectorToolPort } from "../connectors/index.js";
 import { ReadAhead } from "./read-ahead.js";
 import { yesOrNo } from "./yes-or-no.js";
-import { NOTHING_RAN_TEXT, saysItActed } from "./empty-claim.js";
+import { claimCheck, NOTHING_RAN_TEXT } from "./empty-claim.js";
 import { unlessAborted } from "./unless-aborted.js";
 import { ENGINE_CALLS_MAX_PER_TURN, SESSION_END_CLOSED_BY_REQUEST, type EngineToolPort, type EngineToolTurn } from "./engine-tools.js";
 
@@ -308,10 +308,10 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (settled && settled.kind !== "declined") record.noteApproved(settled.approval.connectorName, settled.approval.toolName, settled.kind === "ran");
       let requestTools = true;
-      const mayClaim = model.capabilities.claimsWithoutCalls === true && inbound.trigger === "user" && settled === undefined;
+      const checkClaim = inbound.trigger === "user" && settled === undefined ? claimCheck(model) : undefined;
       const claimsUnrun = async (res: ModelAnswer): Promise<boolean> =>
-        mayClaim && requestTools && request.tools.length > 0 && res.stopReason === "end" && res.toolCalls.length === 0 && request.called.every(onlyReads) &&
-        (await saysItActed(model)(userMessage.content, res.text, phraseWentOn.signal));
+        checkClaim !== undefined && requestTools && request.tools.length > 0 && res.stopReason === "end" && res.toolCalls.length === 0 && request.called.every(onlyReads) &&
+        (await checkClaim(userMessage.content, res.text, phraseWentOn.signal));
 
       const switchedOff = (tu: ModelToolCall): boolean => tu.name === "memory_remember" && automaticFacts() === "off";
       const writeMemory = (tu: ModelToolCall, refused: boolean, memory: MemoryActionPort, ctx: MemoryActionTurnContext): MemoryWrite => {

@@ -237,7 +237,7 @@ export class FakeVendor {
     else if (order === "sound-first") steps.push(...Array.from({ length: chunks }, () => sound), ...pieces.map(word));
     else {
       const each = Math.max(1, Math.floor(chunks / Math.max(1, pieces.length)));
-      let left = [...pieces];
+      const left = [...pieces];
       for (let i = 0; i < chunks; i++) {
         if (i % each === 0 && left.length > 0) steps.push(word(left.shift()!));
         steps.push(sound);

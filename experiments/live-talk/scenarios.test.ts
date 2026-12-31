@@ -42,7 +42,7 @@ describe("L1 the vendor's model answers by itself, then Engine's answer comes", 
       see("L1", row, `own ${b.ownSent} ms, dropped ${b.dropped().ms} ms, cancels ${b.vendor.cancels().length}, S1 ${b.sentMs(OURS)} ms, say left ${saysAt(b)[0]! - ownAt} ms after its last sound`);
       expect(b.ownSent).toBe(0);
       expect(b.dropped()).toEqual({ ms: 2_000, stretches: 1 });
-      expect(b.vendor.cancels()).toEqual(row === "BOUND-READ" ? ["r1"] : row === "ORDER-EXACT" ? [undefined] : []);
+      expect(b.vendor.cancels()).toStrictEqual(row === "BOUND-READ" ? ["r1"] : row === "ORDER-EXACT" ? [undefined] : []);
       expect(b.count("user_turn")).toBe(1);
       expect(b.sentMs(OURS)).toBe(spokenMs(S1));
       expect(b.store).toEqual([S1]);
@@ -187,7 +187,7 @@ describe("L3 the vendor changes the words", () => {
 describe("L4 old sound after an interruption", () => {
   const NEW = 1_500;
   test.each(ROWS)("%s: nothing of the old answer is sent after the barge-in", async (row) => {
-    const b = await bench(row, { brain: [says("The first sentence is quite long, so it takes a while.", S1, "And that is all."), says("New answer.")] });
+    const b = await bench(row, { brain: [says("The first sentence is quite long, so it takes a while, and the old sound goes on well after the user begins.", S1, "And that is all."), says("New answer.")] });
     b.vendor.ignoreCancel = true;
     b.vendor.answer = (say) => ({ words: say.text, pace: "real", mark: say.text === "New answer." ? NEW : OURS, ...(row === "WINDOW-NOEND" ? { ends: false } : {}) });
     await b.user("Tell me about it");
@@ -205,7 +205,7 @@ describe("L4 old sound after an interruption", () => {
     expect(b.sentMs(OURS)).toBe(before);
     expect(b.sentMs(NEW)).toBe(spokenMs("New answer."));
     expect(b.vendor.cancels()).toHaveLength(isWindow(row) ? 0 : 1);
-    if (isWindow(row)) expect(said - lastOld()).toBeGreaterThanOrEqual(700);
+    expect(said - lastOld()).toBeGreaterThanOrEqual(isWindow(row) ? 700 : -Infinity);
     expect(b.saidHow.at(-1)?.how).toBe("as-written");
     expect(b.of("voice_state").at(-1)?.state).toBe("listening");
   });
@@ -309,7 +309,7 @@ describe("L6 a tool waits five minutes", () => {
     expect(b.vendor.saysGot()).toEqual([row === "BOUND-READ" ? "It is done, the files are moved." : "Please look at the screen."]);
     expect(b.vendor.seeds().at(-1)).toEqual(row === "BOUND-READ" ? [] : [{ from: "user", text: "Move my files" }]);
     expect(paused).toBe(false);
-    if (row === "WINDOW-NOEND") expect(b.vendor.got.findLast((g) => g.what.kind === "say")?.what).toMatchObject({ answersCall: false });
+    expect(b.vendor.got.findLast((g) => g.what.kind === "say")?.what).toMatchObject(row === "WINDOW-NOEND" ? { answersCall: false } : {});
   }, 30_000);
 });
 
@@ -395,8 +395,8 @@ describe("L8 the service fails, the Mac sleeps", () => {
     if (paused) {
       await b.user("Move my files");
       await b.advance(125_000, 500);
-      expect(b.vendor.openSockets).toBe(0);
     }
+    expect(b.vendor.openSockets).toBe(paused ? 0 : 1);
     const conns = b.vendor.conns.length;
     jest.setSystemTime(Date.now() + 20 * 60_000);
     const woke = Date.now();

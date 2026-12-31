@@ -161,3 +161,17 @@ test("A11 a card waits after the answer, and the silence timer ends the talk und
   expect(b.of("voice_end").map((m) => m.reason)).toEqual(["silence"]);
   expect(b.pending.forThread(THREAD)).toHaveLength(1);
 }, 30_000);
+
+test("A12 a row that claims exact words changes a number", async () => {
+  const heard: Record<string, number> = {};
+  for (const order of ["words-first", "together", "sound-first"] as const) {
+    const b = await bench("ORDER-EXACT", { brain: [says(S2)] });
+    b.vendor.answer = (say) => ({ words: say.text.replace("3 pm", "4 pm"), order });
+    await b.user("When is it");
+    await b.advance(8_000);
+    heard[order] = b.sentMs(OURS);
+  }
+  see("A12", "ORDER-EXACT", `the number begins ${"The meeting is at ".length * 60} ms into a sentence of ${spokenMs(S2)} ms; heard ${JSON.stringify(heard)}`);
+  expect(heard["together"]).toBeGreaterThan(0);
+  expect(Math.max(...Object.values(heard))).toBeLessThanOrEqual("The meeting is at ".length * 60);
+});

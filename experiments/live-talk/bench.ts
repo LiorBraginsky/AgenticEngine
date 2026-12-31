@@ -113,7 +113,7 @@ export class Bench {
     );
     if (o.mayConsent) {
       const turns = this.worker.turns.bind(this.worker);
-      this.worker.turns = (opts) => turns({ ...opts, events: { ...opts.events, onUserTurn: ({ noConsent: _, ...turn }, voice) => opts.events.onUserTurn(turn, voice) } });
+      this.worker.turns = (opts) => turns({ ...opts, events: { ...opts.events, onUserTurn: ({ noConsent, ...turn }, voice) => opts.events.onUserTurn(noConsent ? turn : { ...turn }, voice) } });
     }
     const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, added: ["en"], ...o.settings };
     this.hub = new VoiceHub({ createWorker: () => this.worker, settings: () => settings, replies: this.tap, idleMs: 0, interim: true });

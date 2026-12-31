@@ -59,6 +59,8 @@ export function loadOf(view: VoiceModelsView | null, { ids, helpers = [] }: Load
   return own.length === 0 ? { at: "builtin" } : { at: "here", ids: own.map((p) => p.id), mb: sum(own, ({ s }) => ("bytes" in s ? s.bytes / MB : 0)) };
 }
 
+export const cutShortIn = (states: VoiceModelsView["states"]): string[] => Object.entries(states).flatMap(([id, s]) => (s.state === "missing" && s.isCutShort === true ? [id] : []));
+
 export const isReady = (load: Load): boolean => load.at === "here" || load.at === "builtin" || load.at === "unknown";
 
 export function isBusy(view: VoiceModelsView): boolean {

@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { addedLanguages, isKeptLocal } from "@agentic/contracts";
+import { addedLanguages, isKeptLocal, type ModelState } from "@agentic/contracts";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
@@ -30,14 +30,6 @@ export function noLongerChosenModels(next: EngineSettings, prev: EngineSettings)
 export function voiceModelsNeeded(s: EngineSettings): string[] {
   return [...voiceModelsInUse(s), ...VOICE_HELPERS.map((h) => h.id)];
 }
-
-export type ModelState =
-  | { state: "builtin" }
-  | { state: "installed"; bytes: number }
-  | { state: "missing"; bytes: number }
-  | { state: "queued"; bytes: number }
-  | { state: "downloading"; bytes: number }
-  | { state: "failed"; bytes: number; detail: string };
 
 export interface VoiceModelDownloader {
   download(source: HfSource, signal?: AbortSignal): Promise<void>;
@@ -276,7 +268,7 @@ export class VoiceModelLibrary {
     if (disk.installed) return { state: "installed", bytes: disk.bytes };
     const failed = this.failures.get(id);
     if (failed !== undefined) return { state: "failed", bytes: disk.bytes, detail: failed };
-    return { state: "missing", bytes: disk.bytes };
+    return { state: "missing", bytes: disk.bytes, ...(this.cutShort.has(id) ? { isCutShort: true } : {}) };
   }
 
   states(): Record<string, ModelState> {

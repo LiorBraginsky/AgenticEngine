@@ -23,7 +23,7 @@ noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-const UP_TO: Readonly<Partial<Record<InnerId, Place>>> = { thinks: { item: "job thinks" } };
+const UP_TO: Readonly<Partial<Record<InnerId, Place>>> = { thinks: { item: "job thinks" }, listens: { item: "job listens" }, speaks: { item: "job speaks" }, "get-voice": { item: "get-voice" } };
 
 async function readToken(): Promise<string> {
   try {

@@ -22,6 +22,7 @@ import {
   orbStateNow,
   parkedSpot,
   placesOn,
+  roomForBubble,
   type CompanionEffect,
   type CompanionInput,
   type CompanionMenuEntry,
@@ -532,7 +533,14 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
         step({ type: "voice-ended", error: state === "error" });
         cstep({ type: "voice-ended", error: state === "error" });
         if (isOff && mode === "closing") lingering.offer(view);
-        else if (isOff && cmode === "closing") lingering.offer(companion);
+        else if (isOff && cmode === "closing") {
+          lingering.offer(companion);
+          queue(async () => {
+            if (cmode !== "closing" || home === null) return;
+            cplaced = roomForBubble(home, cplaced);
+            await win.setPosition(new LogicalPosition(cplaced.x, cplaced.y));
+          });
+        }
       }
     },
     presence: (view) => {

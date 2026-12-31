@@ -6,7 +6,8 @@ import { mountVoice, VOICE_OFF_NAME, type MountedVoice } from "../mount.js";
 import { mountQuickVoice, type QuickVoice } from "../quick-voice-mount.js";
 import { ERROR_LINGER_MS, EV_PANEL_SHOWN, EV_VOICE_HOTKEY } from "../quick-voice.js";
 import { OFFER_LINGER_MS, turnVoiceOn } from "../voice-off.js";
-import type { CompanionMenuEntry, CompanionMenuId } from "../companion.js";
+import type { PillPosition } from "../../appearance/prefs.js";
+import { COMPANION_FULL_HEIGHT, type CompanionMenuEntry, type CompanionMenuId } from "../companion.js";
 
 type Callback = (data: unknown) => void;
 const g = globalThis as unknown as Record<string, unknown>;
@@ -18,6 +19,7 @@ let settingsCalls: string[];
 let deliver: (event: string) => void;
 let shellAnswers: Record<string, unknown>;
 let daemonSays: (message: object) => void;
+let placedAt: { x: number; y: number }[];
 let lingers: { fn: () => void; ms: number; id: unknown }[];
 
 class FakeSocket {
@@ -55,6 +57,7 @@ beforeEach(() => {
   sockets = [];
   settingsCalls = [];
   lingers = [];
+  placedAt = [];
   const realTimeout = setTimeout;
   g["setTimeout"] = (fn: () => void, ms: number, ...rest: unknown[]) => {
     const id = realTimeout(fn, ms, ...rest);
@@ -76,11 +79,12 @@ beforeEach(() => {
       return id;
     },
     unregisterCallback: (id: number) => callbacks.delete(id),
-    invoke: (cmd: string, args: { event?: string; handler?: number } = {}) => {
+    invoke: (cmd: string, args: { event?: string; handler?: number; value?: { position: { x: number; y: number } } } = {}) => {
       if (cmd === "plugin:event|listen" && args.event !== undefined && args.handler !== undefined) {
         listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
         return Promise.resolve(args.handler);
       }
+      if (cmd === "plugin:window|set_position") placedAt.push(args.value!.position);
       const a = shellAnswers[cmd];
       return a instanceof Error ? Promise.reject(a) : Promise.resolve(a ?? null);
     },
@@ -138,7 +142,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`${what}: not reached`);
 }
 
-function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
+function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right") {
   const button = document.createElement("button");
   button.title = "Voice (Alt+V)";
   button.setAttribute("aria-label", "Voice");
@@ -166,7 +170,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb") {
     pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
     onExpanded: () => {},
-    pill: () => ({ position: "top-right", custom: null, style: "captions" }),
+    pill: () => ({ position, custom: null, style: "captions" }),
   });
   const quick = ref.quick;
   const bubbleText = (): string | null | undefined => {
@@ -504,6 +508,24 @@ test("the Engine cannot be asked when the palette is shown: the button is not ma
   expect(offMark(m.button)).toBeUndefined();
   expect(m.button.getAttribute("aria-label")).toBe("Voice");
 });
+
+for (const position of ["bottom-left", "bottom-right", "top-right"] as const) {
+  test(`the orb at ${position}: the whole offer is on the screen, above the Dock`, async () => {
+    const area = { position: { x: 0, y: 50 }, size: { width: 2880, height: 1600 } };
+    shellAnswers["plugin:window|current_monitor"] = { name: "one", scaleFactor: 2, position: { x: 0, y: 0 }, size: { width: 2880, height: 1800 }, workArea: area };
+    const m = mount(false, "orb", position);
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    await offered("orb");
+    const bottom = () => (placedAt.at(-1)?.y ?? Infinity) + COMPANION_FULL_HEIGHT;
+    await until("room for the button", () => bottom() <= 825);
+    const there = placedAt.length;
+    offerOf("orb")!.button.click();
+    await until("the session started", () => sockets.length === 1);
+    expect(placedAt.slice(there).every((at) => at.y === placedAt[there - 1]!.y)).toBe(true);
+    m.voice.stop();
+  });
+}
 
 test("an error text from the daemon is shown as text: its markup makes no element", async () => {
   const m = mount(true);

@@ -173,6 +173,7 @@ test("a stopped task can go on with another AI, since it keeps its own otherwise
   const { t } = await opened([task(1, { status: "stopped" })], idOf(1));
   t.ais = [{ ref: "vendor:model-b", label: "model-b · Vendor" }];
   await t.press("Try another AI");
+  await t.poll();
   await t.press("model-b · Vendor");
   expect(t.calls).toStrictEqual([["continue", idOf(1), "vendor:model-b"]]);
 });

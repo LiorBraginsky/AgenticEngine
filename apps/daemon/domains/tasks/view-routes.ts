@@ -24,6 +24,7 @@ export const SOURCES_MAX = 50;
 export interface AiNames {
   name: string;
   service: string | null;
+  local: boolean;
 }
 
 export interface ViewRoutesDeps {
@@ -68,8 +69,8 @@ export function lineOf(result: string | null): string | null {
 export function taskModel(deps: Pick<ViewRoutesDeps, "model" | "aiNames">, task: Task): TaskModel | undefined {
   const ref = task.modelRef ?? (isOpen(task) ? modelNow(deps, task) : undefined);
   if (ref === undefined || deps.aiNames === undefined) return undefined;
-  const { name, service } = deps.aiNames(ref);
-  return { ref, name: visibleName(cut(name, LINE_CHARS_MAX)), service: service === null ? null : visibleName(cut(service, LINE_CHARS_MAX)) };
+  const { name, service, local } = deps.aiNames(ref);
+  return { ref, name: visibleName(cut(name, LINE_CHARS_MAX)), service: service === null ? null : visibleName(cut(service, LINE_CHARS_MAX)), local };
 }
 
 const isOpen = ({ status }: Task): boolean => status === "working" || status === "waiting";

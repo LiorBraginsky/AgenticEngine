@@ -1020,6 +1020,7 @@ test("a task over the month's limit waits without asking the model, says why, an
   naps[0]!();
   await until(() => naps.length === 2);
   expect([t.requests.length, t.runner.pausedBy(id), t.store.task(id)?.status, t.store.task(id)?.retryAt]).toStrictEqual([0, "limit", "working", null]);
+  expect(t.store.task(id)!.modelRef).toBeNull();
   over = false;
   t.runner.limitChanged();
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });

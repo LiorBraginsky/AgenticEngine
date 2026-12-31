@@ -63,7 +63,7 @@ function setup(replies: ModelEvent[][], brief: string, over: Partial<TasksDeps["
     planConsent: () => undefined,
     savePlanConsent: () => false,
     aiName: ({ model }) => `The ${model}`,
-    aiNames: (ref) => ({ name: ref, service: "Fake" }),
+    aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
     keyMissing: () => false,
     openSandbox: () => Promise.resolve({ ok: false, problem: "not_macos" }),
     connectors: {
@@ -199,7 +199,21 @@ test("a task stays with the AI it began with when the main one changes, also aft
   await t.post("tasks.continue", {});
   await t.settled("done");
   expect(new Set(t.sent)).toStrictEqual(new Set(["router"]));
-  expect((await t.row()).model).toStrictEqual({ ref: "fake:router@router", name: "fake:router@router", service: "Fake" });
+  expect((await t.row()).model).toStrictEqual({ ref: "fake:router@router", name: "fake:router@router", service: "Fake", local: false });
+});
+
+test("Continue with the main AI gives up the kept one, asks before it leaves this Mac, and keeps the new one", async () => {
+  const t = twoModels([say("one"), say("two")]);
+  await t.settled("done");
+  t.choose("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.post("tasks.stop", {});
+  expect(await t.post("tasks.continue", { model: null })).toBe(200);
+  await t.settled("waiting");
+  expect([t.sent.includes("cloud"), t.store.task(t.id)!.modelRef]).toStrictEqual([false, null]);
+  await t.press("task");
+  await t.settled("done");
+  expect(t.store.task(t.id)!.modelRef).toBe("fake:cloud@cloud");
 });
 
 test("a task keeps no AI until it may use it: one that waits for a Yes follows the main one", async () => {

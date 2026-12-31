@@ -36,7 +36,7 @@ test("a task keeps its AI when another one is chosen for the conversation, also 
   await waitFor("the task's model to be asked", () => asked().length === 1);
   const { settings } = (await d.api<{ settings: { models: object } }>("GET", "/settings")).body;
   expect((await d.api("PUT", "/settings", { ...settings, models: { ...settings.models, brain: refOf("second") } })).status).toBe(200);
-  expect((await row()).model).toMatchObject({ ref: refOf("scripted-brain"), name: "First" });
+  expect((await row()).model).toMatchObject({ ref: refOf("scripted-brain"), name: "First", local: true });
 
   d = await inst.restart();
   await waitFor("the task's model to be asked again", () => asked().length === 2);

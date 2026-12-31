@@ -10,7 +10,7 @@ import { visibleText } from "./card.js";
 import { commandTool } from "./command-tool.js";
 import { connectorTools, type ConnectorsPort } from "./connector-tools.js";
 import { continueRoute, messageRoute, refusal, stopRoute } from "./control-routes.js";
-import { ConversationTools, FAILURE_WORDS } from "./conversation-tools.js";
+import { ConversationTools, failureOf } from "./conversation-tools.js";
 import { fileTools } from "./file-tools.js";
 import { folderRemoveRoute, foldersRoute } from "./folders-route.js";
 import { Gate } from "./gate.js";
@@ -172,7 +172,7 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     },
     staysHere,
     rules: () => renderRules(deps.rules),
-    failure: (task) => (task.reason === null ? undefined : FAILURE_WORDS[task.reason]),
+    failure: (task) => (task.reason === null ? undefined : failureOf(task.reason)),
     stateLine: (task, titleChars) => `${stateLine(task, titleChars)}.`,
     ended: offer,
     now,

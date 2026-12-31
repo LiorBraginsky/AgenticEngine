@@ -1,4 +1,4 @@
-import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, type TaskFailure, type TaskMode, type TaskStatus } from "@agentic/contracts";
+import { TASK_MESSAGE_MAX_CHARS, TASK_STATUSES, type TaskFailure, type TaskModel, type TaskMode, type TaskStatus } from "@agentic/contracts";
 import { z } from "zod";
 import type { ModelToolDef } from "../models/index.js";
 import type { EngineToolPort, EngineToolResult, EngineToolTurn } from "../providers/index.js";
@@ -112,7 +112,7 @@ const STATE_WORDS: Record<TaskStatus, string> = {
 
 const OVER_LIMIT = "waiting: this month's spending limit is reached; it goes on when the user changes that in Settings, Limits, or next month";
 
-export const FAILURE_WORDS: Record<TaskFailure, string> = {
+const FAILURE_WORDS: Record<TaskFailure, string> = {
   key: "the AI connection did not accept its key or sign-in",
   credit: "the AI account needs credit",
   model: "the AI model could not do this",
@@ -120,6 +120,10 @@ export const FAILURE_WORDS: Record<TaskFailure, string> = {
   crashing: "a step kept breaking off",
   connection: "no AI is connected",
 };
+
+export const failureOf = (reason: TaskFailure): string => (reason === "connection" ? "the AI of this task is not connected" : FAILURE_WORDS[reason]);
+
+const aiOf = ({ name, service, local }: TaskModel): string => `${name}${service === null ? "" : ` from ${service}`}${local ? ", on this Mac" : ""}`;
 
 const TRIED: Record<string, string> = {
   [START]: "Tried to start a task",
@@ -136,7 +140,7 @@ export interface ConversationToolsDeps {
   mode: () => TaskMode;
   now: () => number;
   modelProblem: () => TaskFailure | undefined;
-  modelOf: (task: Task) => { name: string; service: string | null } | undefined;
+  modelOf: (task: Task) => TaskModel | undefined;
 }
 
 const shortId = (task: Task): string => task.id.slice(0, SHORT_ID);
@@ -256,7 +260,7 @@ export class ConversationTools implements EngineToolPort {
   private brief(task: Task): Record<string, unknown> {
     const { id, title, reason } = task;
     const model = this.deps.modelOf(task);
-    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: model.service === null ? `${model.name} on this Mac` : `${model.name} from ${model.service}` }), ...(reason === null ? {} : { why: FAILURE_WORDS[reason] }) };
+    return { task: id.slice(0, SHORT_ID), title: visibleText(title), state: this.stateOf(task), ...(model === undefined ? {} : { ai: aiOf(model) }), ...(reason === null ? {} : { why: failureOf(reason) }) };
   }
 
   private stateOf(task: Task): string {

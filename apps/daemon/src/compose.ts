@@ -161,7 +161,7 @@ export function startDaemon(
     connectors: new TaskConnectors(connectorStore, connectorManager),
     serverLabel: localServerLabel,
     aiName,
-    aiNames: (modelRef) => namesOf(modelRef, settingsStore.get().myModels),
+    aiNames: (modelRef) => ({ ...namesOf(modelRef, settingsStore.get().myModels), local: roleTarget("brain", envWithBrain(env, modelRef)).ref.local === true }),
     keyMissing: (modelRef) => {
       const { secret } = roleTarget("brain", envWithBrain(env, modelRef));
       return secret !== null && (opts.keyStatus ?? keychainStatus)(secret) === "missing";

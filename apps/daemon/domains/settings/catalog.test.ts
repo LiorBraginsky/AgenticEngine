@@ -113,7 +113,7 @@ test("an AI is named with the service that runs it", () => {
   ].map(aiName)).toStrictEqual(["Claude Sonnet 5.5 from Anthropic", "gemini-new from Gemini", "gpt-6.2-sol from ChatGPT", "a/b from OpenRouter", "m from studio", "m"]);
 });
 
-test("an AI has the name the person sees in My models, and its service apart; one on this Mac has no service", () => {
+test("an AI has the name the person sees in My models, and its service apart", () => {
   const own = [{ ref: "anthropic:claude-sonnet-5-5", name: "My Claude" }];
   expect(namesOf("anthropic:claude-sonnet-5-5", own)).toStrictEqual({ name: "My Claude", service: "Anthropic" });
   expect(namesOf("anthropic:claude-sonnet-5-5")).toStrictEqual({ name: "Claude Sonnet 5.5", service: "Anthropic" });

@@ -310,7 +310,7 @@ export function createTasksPanel(deps: TasksPanelDeps): TasksPanel {
     if (list.kind === "ok") reply = list.reply;
     if (one?.kind === "ok") thread = one.reply;
     if (one?.kind === "gone") return openThread(undefined);
-    if (thread?.task.status !== "failed") choices = undefined;
+    if (thread?.task.status !== "failed" && thread?.task.status !== "stopped") choices = undefined;
     const lost = list.kind === "unreachable" || one?.kind === "unreachable";
     if (lost) note = NOT_REACHED;
     else if (note === NOT_REACHED) note = undefined;

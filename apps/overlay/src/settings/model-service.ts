@@ -86,7 +86,7 @@ function keylessRow(view: SettingsView, { ref, service }: ModelRow): ServiceRow 
   if (provider?.connection === "sign-in") return { ...service, note: "Your subscription", managed: "setup", choice: provider.vendor };
   const here = { ...service, note: "On this Mac, no key needed" };
   if (parseRef(ref)?.endpoint === CUSTOM_ENDPOINT) return { ...here, managed: "setup", choice: CUSTOM_ENDPOINT };
-  return { ...here, managed: service.local === true ? "mac-models" : "servers" };
+  return { ...here, managed: "servers" };
 }
 
 export function serviceRows(view: SettingsView): ServiceRow[] {
@@ -98,7 +98,7 @@ export function serviceRows(view: SettingsView): ServiceRow[] {
   const seen = new Set(keyed.map((r) => r.name));
   const keyless: ServiceRow[] = [];
   for (const row of modelRows(view)) {
-    if (row.problem !== undefined || seen.has(row.service.name)) continue;
+    if (row.problem !== undefined || row.service.local === true || seen.has(row.service.name)) continue;
     seen.add(row.service.name);
     keyless.push(keylessRow(view, row));
   }

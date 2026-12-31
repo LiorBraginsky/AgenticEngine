@@ -70,5 +70,5 @@ export async function listProviderModels(provider: string, fetchFn?: FetchFn, re
   const listed = await listVendorModels(provider, { fetch: fetchFn, ...(resolverOpts ? { resolverOpts } : {}) });
   if (!listed.reachable) return listed;
   const names = PROVIDERS.find((p) => p.vendor === provider)?.modelNames ?? {};
-  return { reachable: true, models: listed.models.map((m) => ({ ...m, name: names[m.id] ?? m.name })) };
+  return { ...listed, models: listed.models.map((m) => ({ ...m, name: names[m.id] ?? m.name })) };
 }

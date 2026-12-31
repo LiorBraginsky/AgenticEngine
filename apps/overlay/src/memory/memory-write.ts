@@ -26,3 +26,7 @@ export function forgetFact(deps: MemoryApiDeps, factId: string): Promise<WriteRe
 export function editFact(deps: MemoryApiDeps, factId: string, replacement: string): Promise<WriteResult> {
   return post(deps, (c, o) => c.send("memory.edit", { body: { target_type: "fact", fact_id: factId, replacement, reason: "hatch-fact-edit" } }, o));
 }
+
+export function removeNowLine(deps: MemoryApiDeps, lineId: string, text: string): Promise<WriteResult> {
+  return post(deps, (c, o) => c.send("memory.now-remove", { body: { line_id: lineId, text } }, o));
+}

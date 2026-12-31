@@ -3,10 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
 import * as catalog from "./catalog.js";
+import * as changes from "./changes.js";
 import * as engineModels from "./engine-models.js";
 import * as envLayer from "./env-layer.js";
 import * as httpRoutes from "./http-routes.js";
 import * as door from "./index.js";
+import * as monthLimits from "./month-limits.js";
 import * as rules from "./rules.js";
 import * as schema from "./schema.js";
 import * as store from "./store.js";
@@ -20,18 +22,22 @@ describe("settings door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
       "EngineModelLibrary",
+      "MonthLimitsWatch",
       "RuleBook",
+      "SettingChanges",
       "SettingsStore",
       "VOICE_HELPERS",
       "VOICE_MODELS",
       "VoiceConnections",
       "VoiceModelLibrary",
+      "aiName",
       "applySettingsUnderEnv",
       "defaultSettings",
       "envBeforeSettings",
       "handleSettingsHttp",
       "localServerLabel",
       "newlyChosenModels",
+      "noLongerChosenModels",
       "parseSettings",
       "readJson",
       "relayerSettings",
@@ -46,9 +52,11 @@ describe("settings door", () => {
   test("every export is the source module's own value", () => {
     const sources = [
       catalog,
+      changes,
       engineModels,
       envLayer,
       httpRoutes,
+      monthLimits,
       rules,
       schema,
       store,

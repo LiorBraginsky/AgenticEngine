@@ -26,11 +26,11 @@ function liveFacts(store: MemoryStore): LiveFact[] {
   return store.readInjectableFacts(Number.MAX_SAFE_INTEGER).filter((f) => !erased.has(f.provenance));
 }
 
-function bothEnds(text: string): string {
+export function bothEnds(text: string): string {
   return text.length <= 2 * QUERY_END_CHARS ? text : `${text.slice(0, QUERY_END_CHARS)} ${text.slice(-QUERY_END_CHARS)}`;
 }
 
-function lastExchange(store: MemoryStore, threadId: string): string {
+export function lastExchange(store: MemoryStore, threadId: string): string {
   const rows = store.rawDb()
     .query("SELECT content FROM messages WHERE thread_id = ? ORDER BY turn_index DESC LIMIT 2")
     .all(threadId) as { content: string }[];

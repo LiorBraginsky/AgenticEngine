@@ -1,4 +1,5 @@
-import type { SessionMessage, TurnAction, TurnActionOutcome } from "../memory/index.js";
+import type { PageLine, PeriodLine, SessionMessage, TurnAction, TurnActionOutcome } from "../memory/index.js";
+import type { SpeechState } from "@agentic/contracts";
 import type { Envelope } from "@agentic/protocol";
 
 export type ReplyTextEvent =
@@ -16,6 +17,8 @@ export interface MemoryTurnSlice {
 interface SessionStateExtras {
   memoryActionSlice?: MemoryTurnSlice;
   rememberedCount?: number;
+  page?: readonly PageLine[];
+  records?: readonly PeriodLine[];
   lastingCount?: number;
 }
 
@@ -49,6 +52,7 @@ export type TurnInput = "voice" | "text";
 export interface ReplyLanguage {
   conversation: string;
   offer: string | undefined;
+  add?: string;
 }
 
 export interface AdvanceHooks {
@@ -59,6 +63,7 @@ export interface AdvanceHooks {
   turnKept?: () => Promise<boolean>;
   input?: () => Promise<TurnInput>;
   spokenFrom?: () => number | undefined;
+  speechModels?: () => SpeechState;
   language?: () => Promise<ReplyLanguage | undefined>;
 }
 

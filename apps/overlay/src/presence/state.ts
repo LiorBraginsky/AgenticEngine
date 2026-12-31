@@ -16,6 +16,9 @@ export type PresenceEvent =
   | { type: "attention" }
   | { type: "settled" };
 
+const VOICE_EVENTS: ReadonlySet<PresenceEvent["type"]> = new Set(["listen-start", "listen-stop", "speak-start", "speak-end"]);
+export const isVoiceEvent = (event: PresenceEvent): boolean => VOICE_EVENTS.has(event.type);
+
 export interface PresenceModel {
   readonly state: Exclude<PresenceState, "working">;
   readonly since: number;
@@ -78,7 +81,6 @@ export function presenceView(model: PresenceModel, now: number): PresenceView {
   return { state: model.state, label: labels[model.state], elapsedMs };
 }
 
-export function presenceStripVisible(view: PresenceView, voiceOnly: boolean, waiting: boolean): boolean {
-  const active = waiting || view.state !== "idle";
-  return active && !(voiceOnly && view.label === "");
+export function presenceStripVisible(view: PresenceView, waiting: boolean): boolean {
+  return waiting && view.label !== "";
 }

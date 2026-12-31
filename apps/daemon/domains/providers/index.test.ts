@@ -11,6 +11,7 @@ import * as memoryActionTools from "./memory-action-tools.js";
 import * as memoryBlock from "./memory-block.js";
 import * as memoryTurnSlice from "./memory-turn-slice.js";
 import * as outsideText from "./outside-text.js";
+import * as personWords from "./person-words.js";
 import * as ruleTool from "./rule-tool.js";
 import * as secondLook from "./second-look.js";
 import * as systemPrompt from "./system-prompt.js";
@@ -34,6 +35,7 @@ describe("providers door", () => {
       "composeSystemPrompt",
       "createBrainProvider",
       "createLlmAgentProvider",
+      "mayHoldPastedText",
       "renderRules",
       "serializeToolResult",
       "takeMemoryMarks",
@@ -52,6 +54,7 @@ describe("providers door", () => {
       memoryBlock,
       memoryTurnSlice,
       outsideText,
+      personWords,
       ruleTool,
       secondLook,
       systemPrompt,

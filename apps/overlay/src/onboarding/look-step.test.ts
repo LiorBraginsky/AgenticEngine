@@ -12,7 +12,7 @@ function open(presence: PresencePref = DEFAULT_PRESENCE): Opened {
   document.body.appendChild(host);
   const picks: PresencePref[] = [];
   const handle = renderOnboarding(host, { presence }, { onDone: () => {}, onPrefChange: (p) => picks.push(p) });
-  for (let i = 0; i < 2; i++) next(host);
+  next(host);
   const before = jest.getTimerCount();
   next(host);
   return { host, picks, handle, before };
@@ -41,7 +41,7 @@ test("every onboarding orb changes state gently, and the voice fades in and back
   const host = document.createElement("div");
   document.body.appendChild(host);
   const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, presenceDeps: { mountAvatar } }, { onDone: () => {} });
-  for (let i = 0; i < 3; i++) next(host);
+  for (let i = 0; i < 2; i++) next(host);
   expect(made.map(({ opts }) => opts.gentle)).toEqual([true, true, true]);
   const { levels } = made[2]!;
   jest.advanceTimersByTime(2_000);

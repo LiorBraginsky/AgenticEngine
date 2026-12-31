@@ -71,8 +71,8 @@ test("the first run prepares the orb once, though each step mounts its own", asy
   const prepared = await drawnFor(widget, 1);
   expect(prepared).toBeGreaterThan(0);
 
-  for (const n of [0, 1, 2, 3]) await step(n).locator(".ob-next").click();
-  await step(4).waitFor();
+  for (const n of [0, 1, 2, 3, 4]) await step(n).locator(".ob-next").click();
+  await step(5).waitFor();
   expect(await drawnFor(widget, SETTLED_FRAMES)).toBe(prepared);
 }, T);
 

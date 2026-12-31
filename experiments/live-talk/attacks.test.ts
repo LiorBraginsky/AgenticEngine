@@ -175,3 +175,16 @@ test("A12 a row that claims exact words changes a number", async () => {
   expect(heard["together"]).toBeGreaterThan(0);
   expect(Math.max(...Object.values(heard))).toBeLessThanOrEqual("The meeting is at ".length * 60);
 });
+
+test("A13 a vendor faster than speech sends the sound before its words", async () => {
+  const heard: Record<string, number> = {};
+  for (const holdBy of ["sound", "clock"] as const) {
+    const b = await bench("ORDER-EXACT", { brain: [says(S1)], rules: { ...CHANGED, holdBy } });
+    b.vendor.answer = (say) => ({ words: say.text, order: "sound-first" });
+    await b.user("Move the meeting please");
+    await b.advance(12_000);
+    heard[holdBy] = b.sentMs(OURS);
+  }
+  see("A13", "ORDER-EXACT", `hold counted in sound or on the clock: ${JSON.stringify(heard)} of ${spokenMs(S1)} ms heard`);
+  expect(heard).toEqual({ sound: 0, clock: spokenMs(S1) });
+});

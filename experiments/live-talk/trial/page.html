@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Проба живих моделей</title>
+<style nonce="NONCE">
+body{font:17px/1.5 -apple-system,system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 20px;color:#1c1b1a;background:#fff}
+h1{font-size:26px;margin:0 0 8px}
+button{font:inherit;padding:8px 16px;border-radius:9px;border:1px solid #c9c7c3;background:#fff;cursor:pointer}
+button.main{background:#007aff;border-color:#007aff;color:#fff}
+button[aria-pressed=true]{background:#1c1b1a;color:#fff}
+#say{font-size:28px;line-height:1.35;margin:28px 0 8px;font-weight:600}
+#note,#heard,#cost{color:#6b6966}
+.row{border-top:1px solid #e4e2de;padding:14px 0}
+.row p{margin:0 0 8px}
+.name{font-weight:600}
+.set{display:flex;gap:8px;flex-wrap:wrap}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Проба живих моделей</h1>
+<p id="note">Натисни «Почати» і дозволь мікрофон. Далі вибереш модель. Поки не вибереш, нікуди нічого не йде.</p>
+<button id="go" class="main">Почати</button> <button id="stop" hidden>Зупинити</button>
+<p id="say"></p>
+<p id="heard"></p>
+<p id="cost"></p>
+<div id="rate"></div>
+<div id="lines"></div>
+<script nonce="NONCE">
+const $ = (id) => document.getElementById(id);
+const t = location.hash.slice(1);
+history.replaceState(null, "", "/");
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+let ws, ctx, stream, at = 0, playing = new Set(), over = false;
+const worklet = `registerProcessor("mic", class extends AudioWorkletProcessor {
+  constructor() { super(); this.pos = 0; this.last = 0; this.out = []; }
+  process([[ch]]) {
+    if (!ch) return true;
+    const step = sampleRate / 16000;
+    while (this.pos < ch.length) {
+      const i = Math.floor(this.pos), a = i === 0 ? this.last : ch[i - 1], b = ch[i];
+      this.out.push(Math.max(-1, Math.min(1, a + (b - a) * (this.pos - i))) * 32767);
+      this.pos += step;
+    }
+    this.pos -= ch.length; this.last = ch[ch.length - 1];
+    if (this.out.length >= 800) { const p = Int16Array.from(this.out); this.out = []; this.port.postMessage(p.buffer, [p.buffer]); }
+    return true;
+  }
+});`;
+function play(buf) {
+  const pcm = new Int16Array(buf), b = ctx.createBuffer(1, pcm.length, 24000), ch = b.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination);
+  at = Math.max(at, ctx.currentTime + 0.04); s.start(at); at += b.duration;
+  playing.add(s); s.onended = () => playing.delete(s);
+}
+function cut() { for (const s of playing) s.stop(); playing.clear(); at = 0; }
+function finish(text) {
+  over = true;
+  $("stop").hidden = true; $("say").textContent = ""; $("heard").textContent = ""; $("note").textContent = text;
+}
+function lines(m) {
+  $("rate").replaceChildren(); $("lines").replaceChildren(); $("cost").textContent = "Разом витрачено приблизно $" + m.spent.toFixed(2) + " з $" + m.cap.toFixed(2);
+  $("note").textContent = "Вибери модель. Спершу вона прочитає 5 речень, потім ти прочитаєш уголос 6 фраз. Одна проба займає 2–3 хвилини.";
+  for (const l of m.lines) {
+    const row = el("div", "", "row"), b = el("button", l.done ? "Ще раз" : "Спробувати", l.done ? "" : "main");
+    b.onclick = () => { over = false; $("lines").replaceChildren(); $("stop").hidden = false; $("note").textContent = "Зʼєднуюсь: " + l.title + "…"; ws.send(l.id); };
+    row.append(el("p", l.title + (l.done ? " ✓" : ""), "name"), el("p", l.about + " Звук іде в: " + l.who + "."), b); $("lines").append(row);
+  }
+}
+function rate(m) {
+  const box = $("rate"), answers = {};
+  const ask = (key, title, names, clip) => {
+    const row = el("div", "", "row"); row.append(el("p", title));
+    const set = el("div", "", "set");
+    if (clip !== undefined) { const b = el("button", "▶ Послухати"); b.onclick = () => new Audio("/clip/" + clip + "?t=" + t).play(); set.append(b); }
+    for (const n of names) { const b = el("button", n); b.setAttribute("aria-pressed", "false"); b.onclick = () => { answers[key] = n; for (const o of set.querySelectorAll("[aria-pressed]")) o.setAttribute("aria-pressed", String(o === b)); }; set.append(b); }
+    row.append(set); box.append(row);
+  };
+  for (const c of m.clips) ask("clip" + c.n, c.text, ["добре", "терпимо", "погано"], c.n);
+  if (m.clips.length) { ask("voice", "Голос загалом проти теперішнього голосу Engine", ["краще", "так само", "гірше"]);
+  ask("speed", "Швидкість відповіді проти теперішньої (думання тут завжди 1.4 с)", ["швидше", "так само", "повільніше"]);
+  ask("cut", "Чи замовк, коли ти перебив", ["одразу", "із затримкою", "ні"]);
+  ask("own", "Чи говорила модель щось своє, крім тексту Engine", ["ні", "трохи", "так"]); }
+  const save = el("button", m.clips.length ? "Зберегти оцінки" : "До списку моделей", "main");
+  save.onclick = async () => { const r = await fetch("/rate?t=" + t, { method: "POST", body: JSON.stringify(answers) }); if (!r.ok) save.textContent = "Не збереглося"; };
+  box.append(save);
+}
+$("go").onclick = async () => {
+  $("go").hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    ctx = new AudioContext(); await ctx.resume();
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
+  } catch { $("go").hidden = false; $("note").textContent = "Мікрофон не відкрився. Дозволь його для цієї сторінки й натисни «Почати» ще раз. Гроші не витрачено."; return; }
+  const node = new AudioWorkletNode(ctx, "mic"); ctx.createMediaStreamSource(stream).connect(node);
+  ws = new WebSocket("ws://" + location.host + "/ws?t=" + t); ws.binaryType = "arraybuffer";
+  node.port.onmessage = (e) => { if (ws.readyState === 1 && !over) ws.send(e.data); };
+  $("stop").onclick = () => ws.send("stop");
+  ws.onclose = () => { $("lines").replaceChildren(); finish("Програму зупинено. Усе, що встигло записатися, збережено."); };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return play(e.data);
+    const m = JSON.parse(e.data);
+    if (m.type === "lines") lines(m);
+    if (m.type === "cut") cut();
+    if (m.type === "show") { $("note").textContent = m.note; $("say").textContent = m.say; $("heard").textContent = ""; }
+    if (m.type === "heard") $("heard").textContent = "Почуто: " + m.text;
+    if (m.type === "cost") $("cost").textContent = "Витрачено приблизно $" + m.usd.toFixed(2) + " з $" + m.cap.toFixed(2);
+    if (m.type === "end") { finish(m.note); rate(m); }
+  };
+};
+</script>
+</body>
+</html>

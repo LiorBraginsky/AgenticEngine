@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { VoiceServiceView } from "@agentic/contracts";
 import { createSettingsController } from "./controller.js";
 import { revisioned } from "./fixtures.test-util.js";
-import { createOneKey, type OneKey } from "./one-key-row.js";
+import { createOneKey, type BrowseModels, type OneKey } from "./one-key-row.js";
 import { EARS_ONLY, modelsView, NORTH, service, TALKING, viewWith } from "./one-key.test-util.js";
 import type { ModelState, SettingsView } from "./types.js";
 
@@ -15,7 +15,7 @@ const json = (status: number, body: unknown): Promise<Response> => Promise.resol
 const turned = (value: unknown): unknown =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, turned(v)])) : value;
 
-async function openRow({ view = viewWith(), services = [service()], states = {}, canDownload = true }: { view?: SettingsView; services?: VoiceServiceView[]; states?: Record<string, ModelState>; canDownload?: boolean } = {}) {
+async function openRow({ browse, view = viewWith(), services = [service()], states = {}, canDownload = true }: { browse?: BrowseModels; view?: SettingsView; services?: VoiceServiceView[]; states?: Record<string, ModelState>; canDownload?: boolean } = {}) {
   const engine = revisioned(view);
   const posts: { path: string; body: unknown }[] = [];
   const answers: { put?: (body: unknown) => Promise<Response> } = {};
@@ -33,7 +33,7 @@ async function openRow({ view = viewWith(), services = [service()], states = {},
   const host = document.createElement("div");
   document.body.appendChild(host);
   const oneKey: OneKey = createOneKey({ api, onModels: () => undefined, onSaved: () => c.load() });
-  const c = createSettingsController({ api, root: host, oneKey });
+  const c = createSettingsController({ api, root: host, oneKey, ...(browse === undefined ? {} : { voice: { show: () => document.createElement("div"), browse } }) });
   closers.push(() => { oneKey.destroy(); host.remove(); });
   oneKey.refresh();
   oneKey.recheck();
@@ -71,7 +71,7 @@ test("the row offers more only for a key that can do more, and opening the list 
   expect(p.engine.puts).toEqual([]);
 });
 
-test("every control has a name for a screen reader, and the data terms stand above the button", async () => {
+test("every control has a name for a screen reader, and the data terms stand folded above the button", async () => {
   const p = await openRow();
   await p.press("one-key-open");
   for (const n of p.box().querySelectorAll<HTMLElement>('[role="switch"]')) {
@@ -79,6 +79,15 @@ test("every control has a name for a screen reader, and the data terms stand abo
     expect(document.getElementById(n.getAttribute("aria-describedby") ?? "")?.textContent).not.toBe("");
   }
   expect(p.find("one-key uk")?.getAttribute("aria-label")).toBe("Speaks Ukrainian: Pokka");
+  const fold = p.find("one-key-details")!;
+  expect([fold.textContent, fold.getAttribute("aria-expanded")]).toEqual(["What is sent and data terms", "false"]);
+  expect(fold.compareDocumentPosition(p.find("one-key-apply")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  expect(p.box().querySelector('[data-note="sent"]')?.textContent).toBe("Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key.");
+  await p.press("one-key-details");
+  await p.press("one-key speaks");
+  const opened = document.getElementById(p.find("one-key-details")!.getAttribute("aria-controls") ?? "");
+  expect(opened?.hidden).toBe(false);
+  expect(opened?.textContent).toContain("With your messages go your rules, what Engine remembers about you");
   expect(p.box().querySelector('[data-note="terms"]')?.textContent).toBe("Northwind keeps recordings for 9 days. Northwind data terms");
   await p.press("one-key-terms Northwind");
   expect(p.posts.map((x) => x.body)).toEqual([{ url: "https://north.invalid/data" }]);
@@ -150,6 +159,28 @@ test("a stand-in picked in the list is saved with the yes and downloaded only af
   expect(p.posts).toEqual([{ path: "/settings/voice-models/download", body: { model: "pokka" } }]);
   expect(p.box().querySelector("[data-missing]")?.textContent).toContain("Pokka is not on this Mac yet, so the macOS voice speaks.");
   expect(p.box().querySelector("[data-missing] button")?.textContent).toBe("Download");
+});
+
+test("the list holds what is on this Mac and the voice of Easy; more models open on their own page and the list waits", async () => {
+  const states: Record<string, ModelState> = { "holos-uk": { state: "missing", bytes: 0 }, pokka: { state: "missing", bytes: 0 } };
+  const asked: string[] = [];
+  const p = await openRow({ states, browse: (kind) => asked.push(kind) });
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-option")].map((n) => n.textContent);
+  await p.press("one-key-open");
+  await p.press("one-key thinks");
+  await p.press("one-key uk");
+  expect(rows()[0]).toBe("PokkaNot downloaded yet");
+  expect(rows().join()).not.toContain("Holos");
+  expect(rows().at(-1)).toBe("Browse more models");
+  [...document.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-option")].at(-1)!.click();
+  await settle();
+  expect([asked, p.posts, p.engine.puts]).toEqual([["tts"], [], []]);
+  states["holos-uk"] = { state: "installed", bytes: 1 };
+  p.oneKey.recheck();
+  await settle();
+  expect(p.find("one-key-apply")?.textContent).toBe("Use Northwind for these 2");
+  await p.press("one-key uk");
+  expect(rows().join()).toContain("Holos");
 });
 
 test("nothing is asked to download where Engine can't download", async () => {

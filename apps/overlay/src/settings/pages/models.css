@@ -22,8 +22,8 @@
 .ok-under { margin-left: 16px; }
 .ok-sent { max-width: 72ch; margin-top: 12px; }
 .ok-sent:empty { display: none; }
-.ok-box > [data-note="terms"] { max-width: 72ch; margin-top: 6px; }
-.ok-box > [data-note="terms"] + .ok-actions { margin-top: 12px; }
+.ok-box > .ds-disclosure { max-width: 72ch; margin-top: 4px; }
+.ok-box > .ds-disclosure + .ok-actions { margin-top: 12px; }
 .key-fix { display: flex; gap: 8px; align-items: center; width: 100%; }
 .key-entry { display: flex; gap: 8px; align-items: center; width: 100%; }
 .key-entry input { flex: 1; }

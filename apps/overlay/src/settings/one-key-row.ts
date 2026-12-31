@@ -1,6 +1,6 @@
 import { openLink } from "../connectors/connectors-api.js";
 import { background } from "../lifecycle/background.js";
-import { button, controlOf, dropdown, hasOpenList } from "../ui/index.js";
+import { button, controlOf, disclosure, dropdown, hasOpenList } from "../ui/index.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { field, h, yesNo } from "./dom.js";
 import { change, type ListChange } from "./my-models.js";
@@ -12,6 +12,8 @@ import { createServices } from "./voice/services-store.js";
 
 const CHANGED_ELSEWHERE = "These settings changed meanwhile. Look at the list again.";
 
+export type BrowseModels = (kind: "stt" | "tts") => void;
+
 export interface OneKeyDeps {
   api: SettingsApiDeps;
   onSaved(): Promise<void>;
@@ -19,7 +21,7 @@ export interface OneKeyDeps {
 }
 
 export interface OneKey {
-  draw(view: SettingsView, provider: string): HTMLElement;
+  draw(view: SettingsView, provider: string, browse?: BrowseModels): HTMLElement;
   refresh(): void;
   recheck(): void;
   destroy(): void;
@@ -35,7 +37,9 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
   const boxes = new Map<string, HTMLElement>();
   const applied = new Map<string, Touched[]>();
   let view: SettingsView | undefined;
+  let browse: BrowseModels | undefined;
   let open: { provider: string; choice: Choice } | undefined;
+  let isTold = false;
   let failed: { provider: string; text: string } | undefined;
   let busy = false;
   let seen = "";
@@ -155,7 +159,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       box.disabled = busy;
       control = box;
     }
-    if (pick !== undefined) control = dropdown({ label: row.isUnder === true ? `Speaks ${title}` : title, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy, onChange: (value) => choose(provider, pickInto(choice, row, value)), onClose: () => queueMicrotask(catchUp) }).el;
+    if (pick !== undefined) control = dropdown({ ...(browse === undefined ? {} : { action: { label: "Browse more models", onSelect: () => browse?.(id === "listens" ? "stt" : "tts") } }), label: row.isUnder === true ? `Speaks ${title}` : title, name: `one-key ${id}`, value: pick.value, groups: [{ options: pick.options }], disabled: busy, onChange: (value) => choose(provider, pickInto(choice, row, value)), onClose: () => queueMicrotask(catchUp) }).el;
     const el = field(title, control, line);
     el.dataset["part"] = id;
     if (row.isUnder === true) el.classList.add("ok-under");
@@ -164,15 +168,15 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
 
   function list(provider: string, k: Known, offer: Offer, choice: Choice): Drawn {
     const { label } = offer.service;
-    const { lines, terms } = consentFor(k, offer, choice);
+    const { sent, details, terms } = consentFor(k, offer, choice);
     const count = partsOn(k.view, offer, choice).length;
-    const links = terms.map((t) => h("p", { className: "hint", attrs: { "data-note": "terms" } }, [
+    const links = terms.map((t) => h("p", { attrs: { "data-note": "terms" } }, [
       h("span", { text: `${t.text} ` }),
       button(`${t.label} data terms`, { kind: "link", inText: true, onClick: () => background(openLink(api, t.at), "settings/one-key"), attrs: { name: `one-key-terms ${t.label}` } }),
     ]));
     const rows = h("div", { attrs: { role: "group", "aria-label": `Use ${label} for more` } }, partRows(k, offer, choice).map((row) => rowOf(provider, row, choice)));
-    return { above: [rows], sent: lines.join(" "), below: [
-      ...links,
+    return { above: [rows], sent, below: [
+      ...(details.length + links.length === 0 ? [] : [disclosure({ label: "What is sent and data terms", name: "one-key-details", isOpen: isTold, onToggle: (on) => { isTold = on; } }, [...details.map((text) => h("p", { text })), ...links])]),
       h("div", { className: "ok-actions" }, [
         button(count === 0 ? `Use ${label}` : count === 1 ? `Use ${label} for this` : `Use ${label} for these ${count}`, { kind: "primary", disabled: busy || count === 0, onClick: () => apply(provider, k.view, choice), attrs: { name: "one-key-apply" } }),
         button("Not now", { disabled: busy, onClick: () => { open = undefined; failed = undefined; redraw(); focusOn(provider, "one-key-open"); }, attrs: { name: "one-key-close" } }),
@@ -193,7 +197,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       h("div", { className: "ok-line" }, [
         h("p", { className: "hint", attrs: { role: "status", "data-note": "one-key" }, text: [does, more].filter(Boolean).join(" ") }),
         h("div", { className: "ok-actions" }, [
-          more === undefined ? null : button(`Use ${label} for more`, { disabled: busy, onClick: () => { choose(provider, FIRST_CHOICE); boxes.get(provider)?.querySelector<HTMLElement>("input, button")?.focus(); }, attrs: { name: "one-key-open", "aria-expanded": "false" } }),
+          more === undefined ? null : button(`Use ${label} for more`, { disabled: busy, onClick: () => { isTold = false; choose(provider, FIRST_CHOICE); boxes.get(provider)?.querySelector<HTMLElement>("input, button")?.focus(); }, attrs: { name: "one-key-open", "aria-expanded": "false" } }),
           back,
         ]),
       ]),
@@ -219,8 +223,9 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
   }
 
   return {
-    draw(next, provider) {
+    draw(next, provider, onBrowse) {
       view = next;
+      browse = onBrowse;
       const box = h("div", { className: "sv-wide ok-box", attrs: { "data-one-key": provider } });
       boxes.set(provider, box);
       fill(provider, box);

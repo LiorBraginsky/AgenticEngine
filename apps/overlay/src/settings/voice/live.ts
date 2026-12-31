@@ -63,6 +63,7 @@ export interface VoiceLiveDeps {
 
 export interface VoiceLive {
   show(part: VoicePart, view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement;
+  browse(kind: VoiceUi["library"]): void;
   refresh(): void;
   retry(model: string): void;
   hush(): void;
@@ -214,6 +215,11 @@ export function createVoiceLive(deps: VoiceLiveDeps): VoiceLive {
       last = { view, draft, cb };
       fill(part);
       return hosts[part];
+    },
+    browse(kind) {
+      ui = { ...ui, library: kind };
+      paint();
+      deps.openLibrary();
     },
     refresh() {
       player.forget();

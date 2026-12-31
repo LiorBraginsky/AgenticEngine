@@ -1,5 +1,6 @@
 import { applyTheme, button, dsRoot, el, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
 import { dimLine } from "./dim-line/dim-line.js";
+import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
 import { notification } from "./notification/notification.js";
 
@@ -101,7 +102,7 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   const compact = dsRoot("window");
   Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
   compact.dataset["window"] = "windows";
-  compact.append(dropdowns());
+  compact.append(dropdowns(), disclosure({ label: "What is sent and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
   stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);

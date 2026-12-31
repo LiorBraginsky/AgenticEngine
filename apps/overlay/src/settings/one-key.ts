@@ -219,11 +219,19 @@ function toGet({ models }: Known, ids: readonly string[], helpers: readonly stri
 
 const helpersOf = ({ models }: Known): string[] => models?.helpers.map((x) => x.id) ?? [];
 
-function modelOption({ view, models }: Known, id: string): DropdownOption {
-  return { value: MODEL + id, label: labelOf(view, id), note: loadNote(loadOf(models, { ids: [id] })) || "On this Mac" };
+function usualNote({ models }: Known, ids: readonly string[]): string {
+  const load = loadOf(models, { ids });
+  return load.at === "missing" || load.at === "failed" ? "Not downloaded yet" : loadNote(load) || "On this Mac";
 }
 
-function standIns(k: Known, offer: Offer, part: VoicePart): DropdownOption[] {
+const modelOption = (k: Known, id: string): DropdownOption => ({ value: MODEL + id, label: labelOf(k.view, id), note: usualNote(k, [id]) });
+
+function isOnMac({ models }: Known, id: string): boolean {
+  const { at } = loadOf(models, { ids: [id] });
+  return at === "here" || at === "builtin";
+}
+
+function standIns(k: Known, offer: Offer, part: VoicePart, picked: string): DropdownOption[] {
   const { view, services } = k;
   const { voice } = view.settings;
   const languages = tableLanguages(voice);
@@ -235,9 +243,9 @@ function standIns(k: Known, offer: Offer, part: VoicePart): DropdownOption[] {
   const isApart = now === undefined && !same(local, usual) && !ranked.some((m) => same(local, [m.id]));
   return [
     ...(now === undefined ? [] : [{ value: NOW, label: now.label, note: part === "listens" ? voiceGoesTo(now.label) : speechGoesTo(now.label) }]),
-    { value: EASY, label: namesOf(view, usual), note: loadNote(loadOf(k.models, { ids: usual })) || "On this Mac" },
+    { value: EASY, label: namesOf(view, usual), note: usualNote(k, usual) },
     ...(isApart ? [{ value: NOW, label: namesOf(view, local), note: "As in Manual now" }] : []),
-    ...ranked.filter((m) => !(usual.length === 1 && usual[0] === m.id)).map((m) => modelOption(k, m.id)),
+    ...ranked.filter((m) => !(usual.length === 1 && usual[0] === m.id) && (isOnMac(k, m.id) || picked === MODEL + m.id)).map((m) => modelOption(k, m.id)),
     ...others.map((s) => ({ value: SERVICE + s.id, label: s.label, note: part === "listens" ? voiceGoesTo(s.label) : speechGoesTo(s.label) })),
   ];
 }
@@ -275,12 +283,12 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
   function lacking(part: VoicePart): PartRow {
     const line = `${service.label} ${LACKS[part]}`;
     if (change === undefined) return { id: part, title: TITLES[part], line: say(line, keepsDoing(nowName(k, part))) };
-    return { id: part, title: TITLES[part], line: say(`${line}, so this does`, ...standInNotes(part)), pick: { value: change[part], options: standIns(k, offer, part) } };
+    return { id: part, title: TITLES[part], line: say(`${line}, so this does`, ...standInNotes(part)), pick: { value: change[part], options: standIns(k, offer, part, change[part]) } };
   }
 
   function languageRow(l: VoiceLanguage, speaker: VoiceServiceView): PartRow {
     const model = speaksWith(after, l);
-    const options = rankFor(view.catalog.voiceModels, l, tableLanguages(voice)).map((m) => modelOption(k, m.id));
+    const options = rankFor(view.catalog.voiceModels, l, tableLanguages(voice)).filter((m) => isOnMac(k, m.id) || m.id === model || m.id === recommendedVoice(l)).map((m) => modelOption(k, m.id));
     const line = say(`${speaker.label}'s voice doesn't know it, so this speaks it`, speaksWith(voice, l) === model ? undefined : MANUAL_TOO, toGet(k, [model]));
     return { id: l, title: LANGUAGE_PACKS[l].english, line, isUnder: true, pick: { value: MODEL + model, options } };
   }
@@ -297,7 +305,8 @@ export function partRows(k: Known, offer: Offer, choice: Choice): PartRow[] {
 }
 
 export interface Consent {
-  lines: string[];
+  sent: string;
+  details: string[];
   terms: (ServiceTerms & { label: string })[];
 }
 
@@ -306,22 +315,24 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
   const on = partsOn(k.view, offer, choice);
-  if (on.length === 0) return { lines: ["Nothing is switched on, so nothing goes anywhere."], terms: [] };
+  if (on.length === 0) return { sent: "Nothing is switched on, so nothing goes anywhere.", details: [], terms: [] };
   const { label } = offer.service;
   const change = voiceChange(k, offer, choice);
   const another = (part: VoicePart): VoiceServiceView | undefined => k.services.find((s) => s.id !== offer.service.id && SERVICE + s.id === change?.[part]);
   const [ears, speaker] = [another("listens"), another("speaks")];
   const isMany = on.length > 1 || on[0] === "thinks" || on[0] === "remembers";
   return {
-    lines: [
+    sent: [
       `${capital(listed(on.map((p) => SENT[p])))} will go to ${label} and ${isMany ? "are" : "is"} paid with your key.`,
+      ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
+      ...(speaker === undefined ? [] : [speechGoesTo(speaker.label)]),
+    ].join(" "),
+    details: [
       ...(on.includes("thinks") ? [
         `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${offer.can.has("remembers") && !on.includes("remembers") ? ", even with Remembers off" : ""}.`,
         "Tasks and rituals use the model that thinks, so what they read goes there too.",
         ...(k.view.settings.voice.enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
       ] : []),
-      ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
-      ...(speaker === undefined ? [] : [speechGoesTo(speaker.label)]),
       ...(change !== undefined && !k.view.settings.voice.enabled ? ["Voice is off now. Listening and speaking start when Voice is on."] : []),
       "Nothing changes until you press the button.",
     ],

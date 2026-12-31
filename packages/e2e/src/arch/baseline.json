@@ -177,6 +177,7 @@
       "orchestration/docs/adr/0027-commands-run-in-a-sandbox.md": 66,
       "orchestration/docs/adr/0028-period-records-switches-and-rules.md": 52,
       "orchestration/docs/adr/0029-seeing-the-screen-and-controlling-the-mac.md": 70,
+      "orchestration/docs/adr/0030-the-model-plans-plain-code-carries-out-the-steps.md": 56,
       "orchestration/docs/adr/README.md": 24,
       "packages/voice-worker/README.md": 119
     }

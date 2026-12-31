@@ -25,6 +25,7 @@ reused, so gaps in the sequence are expected.
 | [0027](0027-commands-run-in-a-sandbox.md) | A task's commands run in the allowed folder, inside a sandbox | proposed |
 | [0028](0028-period-records-switches-and-rules.md) | Period records, two background switches, and rules as a plain file | proposed |
 | [0029](0029-seeing-the-screen-and-controlling-the-mac.md) | Seeing the screen and controlling the Mac: two separate parts, text instead of pictures, asked means allowed | proposed |
+| [0030](0030-the-model-plans-plain-code-carries-out-the-steps.md) | The model plans up to eight steps, plain code carries them out while the page stays the same | proposed |
 
 New ADRs copy the front matter and sections of the latest one. Product decisions are the owner's; an
 agent may draft an ADR as `proposed`, never mark it `accepted` itself.

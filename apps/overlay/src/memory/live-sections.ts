@@ -3,6 +3,7 @@ import { createFactsSection } from "./facts-section.js";
 import { createHistorySection, type HistoryOptions } from "./history-section.js";
 import type { MemoryApiDeps } from "./memory-api.js";
 import { createNowSection } from "./now-section.js";
+import { createRulesSection } from "./rules-section.js";
 import { downText, type Section } from "./section.js";
 import type { SectionId } from "./sections.js";
 
@@ -43,6 +44,7 @@ export function createLiveSections(deps: LiveSectionsDeps): LiveSections {
     now: createNowSection({ ...common, root: els.now, ...(deps.locale === undefined ? {} : { locale: deps.locale }) }),
     history: createHistorySection({ ...deps, ...common, root: els.history, openFact }),
     facts,
+    rules: createRulesSection({ ...common, root: els.rules }),
   };
   const here = (): Section | undefined => (current === undefined ? undefined : sections[current]);
 

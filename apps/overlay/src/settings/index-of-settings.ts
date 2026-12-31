@@ -1,3 +1,4 @@
+import { titleOf } from "../memory/sections.js";
 import { LANGUAGE_PACKS } from "../onboarding/language.js";
 import type { PageId } from "./page-list.js";
 
@@ -41,10 +42,18 @@ export const SETTINGS = [
 
   { id: "voice-downloads", name: "Download or delete a voice model", page: "voice-models", words: "remove disk space storage voice models credits licence" },
 
+  { id: "now", name: titleOf("now"), page: "memory", words: "current conversation summary keeps in mind" },
+  { id: "history", name: titleOf("history"), page: "memory", words: "conversation chat messages said log past" },
+  { id: "facts", name: titleOf("facts"), page: "memory", words: "what engine knows about me personal private privacy" },
+  { id: "rules", name: titleOf("rules"), page: "memory", words: "always never instructions habits preferences" },
   { id: "memory-facts", name: "Remember facts about me", page: "memory", words: "private privacy personal learn" },
   { id: "memory-summaries", name: "Summarise my days", page: "memory", words: "private privacy summary summarize daily diary" },
   { id: "memory-model", name: "Model for memory", page: "memory", words: "uses background remember models ai llm" },
-  { id: "rules", name: "Rules", page: "memory", words: "always never instructions habits preferences" },
+
+  { id: "now-lines", name: "Delete what Engine keeps in mind", page: "now", words: "forget remove line open questions decided" },
+  { id: "said", name: "Read what you and Engine said", page: "history", words: "conversation chat messages log past undo" },
+  { id: "known-facts", name: "Find, change or forget a fact", page: "facts", words: "delete remove edit search about me privacy" },
+  { id: "rule-list", name: "Change or remove a rule", page: "rules", words: "delete edit always never instructions" },
 
   { id: "task-mode", name: "How much Engine does alone", page: "permissions", words: "how tasks work mode manual auto bypass ask approve alone sandbox" },
   { id: "task-folders", name: "Folders tasks may use", page: "permissions", words: "always allow grant files remove revoke internet commands" },

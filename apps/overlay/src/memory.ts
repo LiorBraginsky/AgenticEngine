@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { DAEMON_HTTP_BASE, readAuthToken } from "./daemon-auth.js";
 import { createMemoryLiveness, type ShellState } from "./memory-liveness.js";
 import { createMemoryController } from "./memory/controller.js";
+import { sectionHosts } from "./memory/section-list.js";
 import { renderBanner } from "./memory/banner.js";
 import { followAppearance, showAppearance } from "./appearance/look.js";
 import { getAppearance } from "./appearance/prefs.js";
@@ -36,10 +37,12 @@ async function main(): Promise<void> {
   const back = button("Memory", { kind: "plain", tight: true, icon: "back", className: "mem-back", attrs: { id: "mem-back", "aria-label": "Back to Memory", title: "Back (Esc)" } });
   back.hidden = true;
   el("mem-title").before(back);
+  const hosts = sectionHosts();
+  el("mem-home").after(...Object.values(hosts));
   const controller = createMemoryController({
     api: { fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token },
     markers: ritualMarkers(() => rituals.view()),
-    els: { title: el("mem-title"), back, home: el("mem-home"), now: el("mem-now"), history: el("mem-history"), facts: el("mem-facts") },
+    els: { title: el("mem-title"), back, home: el("mem-home"), ...hosts },
   });
   controller.start();
 

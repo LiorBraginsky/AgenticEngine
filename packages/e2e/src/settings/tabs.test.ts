@@ -27,7 +27,7 @@ async function openSettings(e: Engine): Promise<Page> {
 
 async function show(s: Page, id: PageId): Promise<void> {
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${tabOf(id)}"]`).click();
-  if (id !== tabOf(id)) await s.locator(`[data-setting="${id}"]`).getByRole("button").click();
+  if (id !== tabOf(id)) await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
 }
 
 const SHOWN = `(() => {
@@ -100,7 +100,15 @@ const STRAY = `(() => {
 const ON_PAGE = `[...new Set([...document.querySelectorAll("#settings-main [data-setting]")].filter((n) => n.checkVisibility() && n.getBoundingClientRect().height > 0).map((n) => n.dataset.setting))]`;
 
 async function loaded(s: Page): Promise<void> {
-  for (const at of ["[data-model]", ".cx-tools", "#rules-root li", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+  for (const at of ["[data-model]", ".cx-tools", "#task-mode-root .tasks-choice", ".us-legend li", "[data-who-log]", "#installed-models-root .em-others > *", "[data-silenced]"]) await s.locator(at).first().waitFor({ state: "attached" });
+}
+
+const MEMORY = { now: "[data-line-id]", history: ".feed-row", facts: ".fact-row", rules: ".rules-row" } as const;
+async function memoryLoaded(s: Page): Promise<void> {
+  for (const id of ["now", "history", "facts", "rules"] as const) {
+    await show(s, id);
+    await s.locator(`#${id}-root ${MEMORY[id]}`).first().waitFor();
+  }
 }
 
 test("every control in Settings belongs to a setting the search knows, and every such setting is on its page", async () => {
@@ -108,6 +116,7 @@ test("every control in Settings belongs to a setting the search knows, and every
   const s = await openSettings(e);
   await show(s, "spending");
   await loaded(s);
+  await memoryLoaded(s);
   const known: string[] = SETTINGS.map((x) => x.id);
   const stray = async (): Promise<string[]> => {
     const { count, ids } = (await s.evaluate(STRAY)) as { count: number; ids: string[] };

@@ -22,6 +22,7 @@ export function createHistorySection(deps: SectionDeps & HistoryOptions & { open
   const feed = deps.feed ?? createDaemonFeed(api);
   let gen = 0;
   let covered = true;
+  root.classList.add("mem-feed");
   root.tabIndex = 0;
   root.setAttribute("aria-label", "Conversation history");
 

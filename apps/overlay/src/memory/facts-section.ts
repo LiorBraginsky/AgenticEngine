@@ -1,9 +1,11 @@
 import { background } from "../lifecycle/background.js";
+import { el, plain, textField } from "../ui/index.js";
 import { disarmForgets, isArmed } from "./actions.js";
 import { fetchFacts } from "./memory-api.js";
 import { editFact, forgetFact, type WriteResult } from "./memory-write.js";
 import { renderFacts, renderState } from "./render.js";
 import { downText, REJECTED, type Section, type SectionDeps } from "./section.js";
+import type { DistilledFactView } from "./types.js";
 
 const FACT_GONE = "That fact was changed or deleted later.";
 
@@ -16,25 +18,65 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
   let gen = 0;
   let pending: string | undefined;
   let touched: { id: string; index: number } | undefined;
+  let known: readonly DistilledFactView[] = [];
 
-  const rows = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(".fact-row")];
+  const find = textField({ value: "", type: "search", placeholder: "Find a fact", label: "Find a fact", onInput: filter });
+  find.classList.add("fact-find");
+  find.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing || find.value === "") return;
+    e.preventDefault();
+    e.stopPropagation();
+    find.value = "";
+    filter();
+  });
+  const list = el("div");
+  const none = el("p", "fact-none");
+  none.setAttribute("role", "status");
+  root.replaceChildren(find, list, none);
+  offerFind(false);
+
+  const rows = (): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(".fact-row:not([hidden])")];
   const rowOf = (factId: string): HTMLElement | undefined => rows().find((r) => r.dataset.factId === factId);
   const beingChanged = (): boolean => root.querySelector("textarea") !== null || isArmed(root);
   function touch(factId: string): void {
     touched = { id: factId, index: rows().findIndex((r) => r.dataset.factId === factId) };
   }
 
+  function offerFind(on: boolean): void {
+    const lost = !on && document.activeElement === find;
+    find.hidden = !on;
+    if (!on) none.textContent = "";
+    if (lost) { find.blur(); refocus(); }
+  }
+
+  function say(text: string): void {
+    offerFind(false);
+    renderState(list, text);
+  }
+
+  function filter(): void {
+    const typed = plain(find.value).split(/\s+/).filter((w) => w !== "");
+    const fits = new Set(known.filter((f) => typed.every((w) => plain(f.fact).includes(w))).map((f) => f.id));
+    for (const row of list.querySelectorAll<HTMLElement>(".fact-row")) {
+      row.hidden = !fits.has(row.dataset.factId ?? "");
+      if (row.hidden) disarmForgets(row);
+    }
+    none.textContent = known.length > 0 && fits.size === 0 ? `No fact with “${find.value.trim()}”.` : "";
+  }
+
   async function load(opts: { quiet?: boolean; force?: boolean } = {}): Promise<void> {
     const mine = ++gen;
-    if (opts.quiet !== true) renderState(root, "Loading…");
+    if (opts.quiet !== true) say("Loading…");
     const r = await fetchFacts(api);
     if (mine !== gen) return;
     if (opts.quiet === true && opts.force !== true && beingChanged()) return;
     const inRow = document.activeElement instanceof HTMLElement && root.contains(document.activeElement)
       ? document.activeElement.closest<HTMLElement>(".fact-row") : null;
     if (touched === undefined && inRow?.dataset.factId !== undefined) touch(inRow.dataset.factId);
-    if (r.kind !== "ok") { renderState(root, downText(r.kind)); refocusRow(); return; }
-    renderFacts(root, r.data.facts, {
+    if (r.kind !== "ok") { say(downText(r.kind)); refocusRow(); return; }
+    known = r.data.facts;
+    offerFind(known.length > 0);
+    renderFacts(list, known, {
       onForget: (factId) => { touch(factId); background(forgetFact(api, factId).then(written), "memory/facts-section"); },
       onEditFact: (factId, newText, refused) => {
         touch(factId);
@@ -46,6 +88,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
         }), "memory/facts-section");
       },
     });
+    filter();
     showPending();
     refocusRow();
   }
@@ -55,7 +98,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     touched = undefined;
     if (t === undefined || !onScreen) return;
     const row = rowOf(t.id) ?? rows()[t.index];
-    refocus(row?.querySelector<HTMLElement>("button:not([disabled])"));
+    refocus(row?.querySelector<HTMLElement>("button:not([disabled])") ?? (find.hidden ? undefined : find));
   }
 
   function showGone(): void {
@@ -63,7 +106,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     note.className = "mem-banner";
     note.setAttribute("role", "status");
     note.textContent = FACT_GONE;
-    root.prepend(note);
+    list.prepend(note);
     root.scrollTop = 0;
   }
 
@@ -89,7 +132,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
       case "unreachable":
         down(r.kind); return;
       case "bad_request":
-        renderState(root, REJECTED); refocusRow(); return;
+        say(REJECTED); refocusRow(); return;
     }
   }
 
@@ -97,6 +140,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     pointTo(factId): void { pending = factId; },
     open(): void {
       onScreen = true;
+      find.value = "";
       background(load(), "memory/facts-section");
     },
     refresh(quiet): void {
@@ -104,7 +148,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     },
     cover(text): void {
       gen++;
-      renderState(root, text);
+      say(text);
       touched = undefined;
       refocus();
     },

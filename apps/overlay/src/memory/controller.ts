@@ -1,5 +1,6 @@
 import { createLiveSections, type LiveSections, type LiveSectionsDeps } from "./live-sections.js";
-import { SECTIONS, renderHome, type SectionId } from "./sections.js";
+import { renderHome } from "./section-list.js";
+import { SECTIONS, titleOf, type SectionId } from "./sections.js";
 
 export interface MemoryControllerEls extends Record<SectionId, HTMLElement> {
   title: HTMLElement;
@@ -31,7 +32,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     els.home.hidden = view !== "home";
     for (const { id } of SECTIONS) els[id].hidden = view !== id;
     els.back.hidden = view === "home" && deps.onExit === undefined;
-    els.title.textContent = view === "home" ? "Memory" : (SECTIONS.find((s) => s.id === view)?.title ?? "Memory");
+    els.title.textContent = view === "home" ? "Memory" : titleOf(view);
     deps.onView?.(view);
   }
 
@@ -49,12 +50,12 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   }
 
   function start(): void {
-    renderHome(els.home, SECTIONS, open);
+    renderHome(els.home, open);
     els.back.addEventListener("click", () => { if (current() !== "home") home(); else deps.onExit?.(); });
     const keys: KeyTarget = deps.keys ?? document;
     keys.addEventListener("keydown", (k: KeyboardEvent) => {
       if (k.key !== "Escape") return;
-      if (k.target instanceof HTMLElement && k.target.closest("textarea, input") !== null) return;
+      if (k.target instanceof HTMLElement && k.target.closest("textarea, input:not([type=search])") !== null) return;
       if (current() === "home") {
         if (deps.onExit === undefined) return;
         k.preventDefault();

@@ -1,7 +1,7 @@
 import type { RulesReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import type { SettingsApiDeps } from "../settings/api.js";
-import { h, heading } from "../settings/dom.js";
+import { h } from "../settings/dom.js";
 import { button, textField } from "../ui/ds.js";
 import { editRule, loadRules, REFUSAL_TEXT, type RulesResult } from "./api.js";
 
@@ -11,9 +11,8 @@ export interface RulesPanel {
 
 export function mountRulesPanel(root: HTMLElement, api: SettingsApiDeps): RulesPanel {
   const list = h("ul", { className: "rules-list" });
-  const note = h("p", { className: "hint", attrs: { role: "status" } });
-  const body = h("div", { className: "card-body" }, [list, note]);
-  root.replaceChildren(heading("Rules"), body);
+  const note = h("p", { className: "hint rules-note", attrs: { role: "status" } });
+  root.replaceChildren(list, note);
   let editing = false;
   let latest = 0;
 

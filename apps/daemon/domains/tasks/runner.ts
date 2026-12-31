@@ -28,6 +28,7 @@ export interface TaskRunnerOptions {
   toolAway?: (name: string) => string | undefined;
   serverLabel?: (endpoint: string) => string | undefined;
   toolSupport?: (task: Task) => Promise<ToolSupport>;
+  keyMissing?: (modelRef: string) => boolean;
   planConsent?: () => string | undefined;
   move?: Pick<MoveConsent, "asks" | "agree" | "forget">;
   overLimit?: (task: Task) => boolean;
@@ -228,7 +229,15 @@ export class TaskRunner {
       this.tell(taskId);
       return false;
     }
-    return step === undefined ? this.askModel(taskId, signal) : this.useTool(task, step, signal);
+    const kept = this.keepModel(task);
+    return step === undefined ? this.askModel(taskId, signal) : this.useTool(kept, step, signal);
+  }
+
+  private keepModel(task: Task): Task {
+    const client = task.modelRef === null ? this.opts.model(task) : undefined;
+    if (client === undefined) return task;
+    this.log.keepModel(task.id, refKey(client.ref));
+    return this.opts.store.task(task.id) ?? task;
   }
 
   private consentOf(task: Task): PlanState {
@@ -325,7 +334,7 @@ export class TaskRunner {
   }
 
   private afterFailure(task: Task, { ref }: ModelClient, kind: ModelErrorKind, budgetChars: number, sentChars: number): boolean {
-    if (kind === "auth") return this.fail(task.id, "key");
+    if (kind === "auth") return this.fail(task.id, this.opts.keyMissing?.(refKey(ref)) === true ? "connection" : "key");
     if (kind === "no_credit") return this.fail(task.id, "credit");
     if (kind === "bad_request") return this.fail(task.id, "model");
     if (kind === "too_long") {

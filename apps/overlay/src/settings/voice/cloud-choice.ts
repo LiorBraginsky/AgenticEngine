@@ -3,7 +3,7 @@ import type { VoiceSettings } from "./choices.js";
 import type { Screen } from "./live.js";
 
 export const voiceGoesTo = (service: string): string => `Your voice goes to ${service}.`;
-export const textGoesTo = (service: string): string => `The text of answers goes to ${service}.`;
+export const textGoesTo = (service: string): string => `What Engine says aloud goes to ${service}.`;
 
 export const cloudOf = (voice: VoiceSettings): CloudVoice => voice.cloud ?? { services: [] };
 

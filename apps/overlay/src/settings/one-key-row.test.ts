@@ -186,7 +186,7 @@ test("the line about what goes out stays the same node while the parts change, s
   watch.observe(p.box(), { childList: true });
   closers.push(() => { watch.disconnect(); });
   await p.press("one-key thinks");
-  expect(said.textContent).toStartWith("Your voice and the text of answers will go to Northwind");
+  expect(said.textContent).toStartWith("Your voice and what Engine says aloud will go to Northwind");
   expect(said.isConnected).toBe(true);
   expect(removed.length).toBeGreaterThan(0);
   expect(removed.includes(said)).toBe(false);
@@ -224,6 +224,22 @@ test("a save whose answer was lost counts as saved and can be put back; so does 
   expect(p.box().querySelector('[data-note="one-key-failed"]')?.textContent).toBeUndefined();
   expect(p.engine.get()).toEqual(before);
   expect(p.line()).toBe("This key can also hear and speak for you.");
+});
+
+test("after a lost answer, Put back leaves alone what somebody else changed meanwhile", async () => {
+  const p = await openRow();
+  p.answers.put = (body) => {
+    const next = turned(body) as SettingsView["settings"];
+    next.voice.stt = "changed-elsewhere";
+    p.engine.set(next);
+    return Promise.reject(new TypeError("connection reset"));
+  };
+  await p.press("one-key-open");
+  await p.press("one-key-apply");
+  p.answers.put = undefined;
+  await p.press("one-key-back");
+  expect(p.engine.get().voice.mode).toBe("easy");
+  expect(p.engine.get().voice.stt).toBe("changed-elsewhere");
 });
 
 test("a save that never arrived is still called not saved", async () => {

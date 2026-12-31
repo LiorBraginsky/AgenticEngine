@@ -109,7 +109,7 @@ test("a part the service lacks is in the list with the model of Easy, and can be
   const other = choose({ standIn: { speaks: "service lark" } });
   expect(applied(k, other).voice).toMatchObject({ cloud: { speak: { service: "lark", voice: "l1", name: "Lina" } }, tts: { languages: { uk: "macos-say" } } });
   const { lines: said, terms } = consentFor(k, offerOf(k), other);
-  expect(said).toContain("The text of answers goes to Larkspur.");
+  expect(said).toContain("What Engine says aloud goes to Larkspur.");
   expect(terms.map((t) => t.label)).toEqual(["Northwind", "Larkspur"]);
 });
 
@@ -145,10 +145,13 @@ test("a part switched off keeps the models a person picked in Manual", () => {
 test("before the yes the list names what goes out, for the parts that are on only", () => {
   const k = known(viewWith({ enabled: false }));
   const said = (on: Choice["on"]): string => consentFor(k, offerOf(k), choose({ on })).lines.join(" ");
-  expect(said({})).toBe("Your messages, your voice and the text of answers will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Voice is off now. Listening and speaking start when Voice is on. Nothing changes until you press the button.");
+  expect(said({})).toBe("Your messages, your voice and what Engine says aloud will go to Northwind and are paid with your key. With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer, even with Remembers off. Tasks and rituals use the model that thinks, so what they read goes there too. Voice is off now. Listening and speaking start when Voice is on. Nothing changes until you press the button.");
   expect(said({ thinks: false, speaks: false })).toStartWith("Your voice will go to Northwind and is paid with your key. Voice is off now.");
   expect(said({ thinks: false, speaks: false })).not.toContain("remembers about you");
   expect(said({ remembers: true })).toContain("and what it reads to answer. Tasks and rituals");
+  const talking = known(viewWith({ enabled: true }));
+  expect(consentFor(talking, offerOf(talking), choose({ on: { listens: false } })).lines).toContain("While Engine listens, words it hears from other people or a TV can go there as text too.");
+  expect(consentFor(talking, offerOf(talking), choose({ on: { thinks: false } })).lines.join(" ")).not.toContain("a TV");
   const none = consentFor(k, offerOf(k), choose({ on: { thinks: false, listens: false, speaks: false } }));
   expect([none.lines.length, none.terms]).toEqual([1, []]);
   expect(consentFor(k, offerOf(k), FIRST_CHOICE).terms).toEqual([{ label: "Northwind", text: "Northwind keeps recordings for 9 days.", at: "https://north.invalid/data" }]);

@@ -78,7 +78,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
     redraw();
   }
 
-  function run(provider: string, edit: (next: EngineSettings, latest: SettingsView) => string | undefined, done: (saved: SettingsView) => void, focus: string[]): void {
+  function run(provider: string, edit: (next: EngineSettings, latest: SettingsView) => string | undefined, done: (saved: SettingsView, lostReply: Touched[] | undefined) => void, focus: string[]): void {
     if (busy) return;
     busy = true;
     failed = undefined;
@@ -97,7 +97,7 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       const saved = r.kind === "ok" ? r.view : await savedAnyway();
       if (saved !== undefined) {
         view = saved;
-        done(saved);
+        done(saved, r.kind === "ok" ? undefined : wanted);
       } else if (r.kind === "failed") failed = { provider, text: `Not saved. ${r.text}` };
       await onSaved();
     };
@@ -124,8 +124,8 @@ export function createOneKey({ api, onSaved, onModels }: OneKeyDeps): OneKey {
       const offer = offerFor(k, provider);
       before = latest.settings;
       return offer === undefined ? "Engine can't read this key now." : applyOffer(next, k, offer, choice);
-    }, (saved) => {
-      applied.set(provider, touchedBy(before, saved.settings));
+    }, (saved, lostReply) => {
+      applied.set(provider, lostReply ?? touchedBy(before, saved.settings));
       open = undefined;
       if (applied.get(provider)?.some((t) => t.field === "mode" || t.field === "cloud") === true) fetchMissing(known(saved));
     }, ["one-key-back", "one-key-open"]);

@@ -300,7 +300,7 @@ export interface Consent {
   terms: (ServiceTerms & { label: string })[];
 }
 
-const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens: "your voice", speaks: "the text of answers", remembers: "the talks and facts Engine remembers" };
+const SENT: Readonly<Record<Part, string>> = { thinks: "your messages", listens: "your voice", speaks: "what Engine says aloud", remembers: "the talks and facts Engine remembers" };
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
@@ -317,6 +317,7 @@ export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
       ...(on.includes("thinks") ? [
         `With your messages go your rules, what Engine remembers about you and your past days, and what it reads to answer${offer.can.has("remembers") && !on.includes("remembers") ? ", even with Remembers off" : ""}.`,
         "Tasks and rituals use the model that thinks, so what they read goes there too.",
+        ...(k.view.settings.voice.enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
       ] : []),
       ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
       ...(speaker === undefined ? [] : [textGoesTo(speaker.label)]),

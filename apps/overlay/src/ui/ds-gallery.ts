@@ -1,4 +1,5 @@
 import { applyTheme, button, dsRoot, el, group, keycaps, row, sidebar, status, textField, toggle, type Theme } from "./ds.js";
+import { barChart } from "./bar-chart/bar-chart.js";
 import { dimLine } from "./dim-line/dim-line.js";
 import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
@@ -102,7 +103,12 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   const compact = dsRoot("window");
   Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
   compact.dataset["window"] = "windows";
-  compact.append(dropdowns(), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
+  compact.append(barChart({
+    label: "Six colours",
+    series: [{ name: "One", tone: "1" }, { name: "Two", tone: "2" }, { name: "Three", tone: "3" }, { name: "Four", tone: "4" }, { name: "Five", tone: "5" }, { name: "Other", tone: "other" }],
+    columns: Array.from({ length: 7 }, (_, i) => ({ title: `Day ${i + 1}`, tick: String(i + 1), values: [6, 5, 4, 3, 2, 1].map((n) => n * (1 + (i % 3))), total: String(21 * (1 + (i % 3))) })),
+    leastStep: 1, format: String, formatTick: String,
+  }), dropdowns(), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
   stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);

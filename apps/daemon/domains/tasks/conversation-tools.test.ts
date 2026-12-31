@@ -85,7 +85,7 @@ beforeEach(() => {
     overLimit: () => overLimit,
     savePlanConsent: () => false,
     aiName: ({ model }) => model,
-    aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
+    aiNames: (ref) => ({ name: ref, service: "Fake", local: ref.startsWith("local:") }),
     keyMissing: () => false,
     saveMode: () => true,
     connectors: noConnectors,
@@ -631,6 +631,12 @@ test("hidden characters in a title and a result are made visible", async () => {
   const id = madeTask("T\u202Eitle", "x", "y\u{E0041}z");
   const read = await use("task_read", { task: id });
   expect(JSON.stringify([read, await use("task_find", {})])).not.toMatch(/[\u202E\u{E0041}]/u);
+});
+
+test("a task whose own AI is gone says that, and not that no AI is connected", async () => {
+  const { id } = store.create({ threadId: "th", title: "T", modelRef: "local:m" }, { text: "x" }, 1);
+  db.query("UPDATE tasks SET status = 'failed', reason = 'connection', ended_at = 2 WHERE id = ?").run(id);
+  expect(await use("task_read", { task: id })).toMatchObject({ ai: "local:m from Fake, on this Mac", why: "the AI of this task is not connected" });
 });
 
 test("a state with no tasks says so and shows the others", async () => {

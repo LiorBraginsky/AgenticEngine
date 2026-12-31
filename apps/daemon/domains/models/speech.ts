@@ -1,4 +1,4 @@
-import type { ServiceTerms, VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
+import type { KeyProblem, ServiceTerms, VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { FetchFn } from "@agentic/kernel";
 import { forgetResolved, resolveSecret, type ApiKeyName } from "../secrets/index.js";
 import type { ModelRef } from "./types.js";
@@ -22,12 +22,15 @@ export type LiveSocket = WebSocket & { terminate(): void };
 const HeaderSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => LiveSocket;
 export type ConnectFn = (url: string, headers: Record<string, string>) => LiveSocket;
 
+export type SpeechRefusal = (status: number, body: string) => KeyProblem | undefined;
+
 export interface SpeechCall {
   fetch: FetchFn;
   connect: ConnectFn;
   key: string | undefined;
   signal?: AbortSignal | undefined;
   custom?: CustomSpeech | undefined;
+  refusal?: SpeechRefusal | undefined;
 }
 
 export type OnPcm = (pcm: Int16Array) => void;
@@ -44,6 +47,7 @@ export interface SpeechAdapter {
   keyOptional?: true;
   starter?: { id: string; name: string };
   terms?: ServiceTerms;
+  refusal?: SpeechRefusal;
   secret(custom: CustomSpeech | undefined): ApiKeyName | null;
   hearModel?(custom: CustomSpeech | undefined): string;
   hear?(pcm: Int16Array, opts: { model: string; languages: readonly string[] }, call: SpeechCall): Promise<HeardSpeech>;
@@ -164,7 +168,7 @@ export class SpeechServices {
     const key = name === null ? undefined : (this.opts.resolveKey ?? keyInKeychain)(name);
     if (name !== null && key === undefined && !adapter.keyOptional) throw new SpeechError("no_key");
     try {
-      return await run({ fetch: this.fetch, connect: this.connect, key, signal, custom: at.custom });
+      return await run({ fetch: this.fetch, connect: this.connect, key, signal, custom: at.custom, refusal: adapter.refusal });
     } catch (err) {
       const code = faultOf(err);
       if (code === "refused" && name !== null) forgetResolved(name);

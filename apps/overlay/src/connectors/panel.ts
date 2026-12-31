@@ -307,16 +307,20 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   let catalogOpen = false;
   let catalogSeq = 0;
+  let isCatalogLate = false;
+  const catalogFocus = keepFocus(catalogList, addBtn);
 
   async function reloadCatalog(): Promise<void> {
     const seq = ++catalogSeq;
     const r = await listCatalog(api);
     if (seq !== catalogSeq) return;
+    isCatalogLate = catalogList.querySelector(".cx-catalog-form:not([hidden])") !== null;
+    if (isCatalogLate) return;
     if (r.kind !== "ok") {
       catalogList.replaceChildren(h("li", "cx-empty", describeFailure(r, { not_found: "The catalog is not available from this engine." })));
       return;
     }
-    catalogList.replaceChildren(...r.data.map(renderCatalogEntry));
+    catalogFocus.redraw(() => catalogList.replaceChildren(...r.data.map(renderCatalogEntry)));
   }
 
   catalogBtn.addEventListener("click", () => {
@@ -350,11 +354,17 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (e.added_id === null) {
       const add = h("button", "cx-btn cx-catalog-add", "Add");
       add.type = "button";
+      add.dataset.key = "add";
       const secrets = e.auth.type === "api-key" ? e.auth.secrets : [];
       const needsForm = e.params.length > 0 || secrets.length > 0;
       const submitAdd = (values: CatalogAddRequest, busy: HTMLButtonElement) => {
         busy.disabled = true;
-        background(mutate(() => addFromCatalog(api, e.id, values),
+        const send = async (): Promise<ApiResult<ConnectorView>> => {
+          const r = await addFromCatalog(api, e.id, values);
+          if (r.kind === "ok") form.hidden = true;
+          return r;
+        };
+        background(mutate(send,
           (c) => e.auth.type === "oauth" ? `Added ${c.name}. Click Sign in to connect your account.` : `Added ${c.name}.`)
           .then((r) => { if (r.kind !== "ok") busy.disabled = false; }), "connectors/panel");
       };
@@ -388,7 +398,11 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
         submit.type = "submit";
         const cancel = h("button", "cx-btn cx-catalog-cancel", "Cancel");
         cancel.type = "button";
-        cancel.addEventListener("click", () => { form.hidden = true; add.hidden = false; });
+        cancel.addEventListener("click", () => {
+          form.hidden = true;
+          add.hidden = false;
+          if (isCatalogLate) background(reloadCatalog(), "connectors/panel");
+        });
         form.append(submit, cancel);
         form.addEventListener("submit", (ev) => {
           ev.preventDefault();
@@ -415,12 +429,14 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       const addedId = e.added_id;
       const signInBtn = h("button", "cx-btn cx-signin cx-catalog-signin", "Sign in");
       signInBtn.type = "button";
+      signInBtn.dataset.key = "signin";
       signInBtn.addEventListener("click", () => { background(startSignIn(addedId, e.name, signInBtn), "connectors/panel"); });
       controls.appendChild(signInBtn);
     }
     if (isHttpUrl(e.docs_url, { httpsOnly: true })) {
       const docs = h("button", "cx-btn cx-catalog-docs", "Docs");
       docs.type = "button";
+      docs.dataset.key = "docs";
       docs.addEventListener("click", () => { background(openLink(api, e.docs_url), "connectors/panel"); });
       controls.appendChild(docs);
     }
@@ -517,7 +533,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
 
   return {
     refresh,
-    destroy: () => { destroyed = true; focus.stop();
+    destroy: () => { destroyed = true; focus.stop(); catalogFocus.stop();
       later.stop(); cancelSettle?.(); cancelSettle = undefined; root.remove(); },
   };
 }

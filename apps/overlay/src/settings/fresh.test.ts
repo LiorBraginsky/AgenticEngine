@@ -10,8 +10,8 @@ afterEach(() => {
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 
 function watched() {
-  const st = { theirs: "a", mine: "a", connected: true, held: false, saves: true, reads: 0, loads: 0, asks: 0, answers: [] as (() => void)[], waits: false };
-  const reply = (): Response => new Response(JSON.stringify({ revision: st.theirs, whoAnswers: null, voice: { enabled: true, stt: "s", tts: {} }, recentTurns: [] }));
+  const st = { up: true, theirs: "a", mine: "a", connected: true, missed: false, busy: false, said: [] as string[], saves: true, reads: 0, loads: 0, asks: 0, answers: [] as (() => void)[], waits: false };
+  const reply = (): Response => !st.up ? new Response("", { status: 503 }) : new Response(JSON.stringify({ revision: st.theirs, whoAnswers: null, voice: { enabled: true, stt: "s", tts: {} }, recentTurns: [] }));
   keepFresh({
     api: {
       baseUrl: "http://engine", token: "t",
@@ -21,9 +21,15 @@ function watched() {
       },
     },
     controller: { revision: () => st.mine, connected: () => st.connected },
-    load: async () => { st.loads += 1; if (st.saves) { st.mine = st.theirs; st.connected = true; } },
+    follow: () => {
+      st.loads += 1;
+      if (st.saves) { st.mine = st.theirs; st.connected = true; }
+      return Promise.resolve(st.saves);
+    },
     readPages: () => { st.reads += 1; },
-    isHeld: () => st.held,
+    isBusy: () => st.busy,
+    takeMissed: () => { const was = st.missed; st.missed = false; return was; },
+    tell: (state) => { st.said.push(state); },
   });
   return st;
 }
@@ -42,7 +48,7 @@ test("the pages are read again after a change made elsewhere, once", async () =>
   expect([st.loads, st.reads, st.asks]).toEqual([1, 1, 3]);
 });
 
-test("a slow answer means the pages may have missed theirs: they are read again; meanwhile nothing more is asked", async () => {
+test("a slow answer is not a missed one: nothing is read again; meanwhile nothing more is asked", async () => {
   const st = watched();
   st.waits = true;
   await tick();
@@ -51,21 +57,23 @@ test("a slow answer means the pages may have missed theirs: they are read again;
   st.waits = false;
   st.answers[0]!();
   await settle();
-  expect(st.reads).toBe(1);
   await tick();
-  expect(st.reads).toBe(1);
+  expect([st.loads, st.reads, st.asks]).toEqual([0, 0, 2]);
 });
 
-test("an open list puts it off until the list is closed", async () => {
+test("while the person is busy only the line at the bottom changes; when that ends the pages are read again, once", async () => {
   const st = watched();
-  st.held = true;
-  st.connected = false;
+  st.busy = true;
+  st.up = false;
   await tick();
-  expect(st.reads).toBe(0);
-  st.held = false;
-  st.connected = true;
+  st.up = true;
+  st.theirs = "b";
   await tick();
-  expect(st.reads).toBe(1);
+  expect([st.loads, st.reads, st.said]).toEqual([0, 0, ["unreachable", "connected"]]);
+  st.busy = false;
+  await tick();
+  await tick();
+  expect([st.loads, st.reads]).toEqual([1, 1]);
 });
 
 test("while an unsaved change keeps the page from taking the newer settings, the other panels are not read over and over", async () => {
@@ -75,4 +83,12 @@ test("while an unsaved change keeps the page from taking the newer settings, the
   await tick();
   await tick();
   expect(st.reads).toBe(0);
+});
+
+test("a page whose own answer failed is read again, once", async () => {
+  const st = watched();
+  st.missed = true;
+  await tick();
+  await tick();
+  expect(st.reads).toBe(1);
 });

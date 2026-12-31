@@ -6,6 +6,8 @@ import { background, noteBackgroundFailures } from "./lifecycle/background.js";
 import { noteEvent } from "./lifecycle/note-event.js";
 import { createSettingsController, type SettingsController } from "./settings/controller.js";
 import { keepFresh } from "./settings/fresh.js";
+import { watchBusy } from "./settings/busy.js";
+import { watchRequests } from "./settings/requests.js";
 import { mountFinder } from "./settings/finder.js";
 import { PAGE_IDS, type PageId } from "./settings/page-list.js";
 import { PAGES } from "./settings/pages/index.js";
@@ -14,7 +16,7 @@ import { connText, pageHost, render } from "./settings/render.js";
 import { createRevealer } from "./settings/reveal.js";
 import { mountTabs, mountTitle } from "./settings/tabs.js";
 import type { ConnState } from "./settings/ui-types.js";
-import { button, hasOpenList, status } from "./ui/index.js";
+import { button, status } from "./ui/index.js";
 
 noteBackgroundFailures(() => noteEvent(invoke, "background-failed"));
 
@@ -55,13 +57,18 @@ async function main(): Promise<void> {
       hooks.get(id)?.onOpen?.(item);
     },
   });
+  let conn: ConnState | undefined;
   const showConn = (c: ConnState): void => {
+    if (c === conn) return;
+    conn = c;
     tabs.footer.replaceChildren(status(connText(c), c === "connected" ? "ok" : c === "connecting" ? "off" : "bad"));
   };
   showConn("connecting");
 
   const token = await readToken();
-  const api = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token };
+  const requests = watchRequests((u, i) => fetch(u, i));
+  const isBusy = watchBusy(mainEl, requests.isSaving);
+  const api = { fetchFn: requests.fetchFn, baseUrl: DAEMON_HTTP_BASE, token };
   const ctx: PageContext = { api, head: byId("settings-head"), controller: () => controller, open: tabs.select };
   for (const id of PAGE_IDS) {
     const page = PAGES[id];
@@ -75,6 +82,7 @@ async function main(): Promise<void> {
     root,
     open: tabs.select,
     onConn: showConn,
+    isBusy,
     ...Object.assign({}, ...all.map((p) => p.controls)) as PageHooks["controls"],
     onDraft: (draft) => all.forEach((p) => p.onDraft?.(draft)),
     onSaved: (settings) => all.forEach((p) => p.onSaved?.(settings)),
@@ -88,10 +96,18 @@ async function main(): Promise<void> {
   }
 
   const openCurrent = (): void => hooks.get(tabs.current())?.onOpen?.(tabs.item(tabs.current()));
-  const load = async (): Promise<void> => {
-    await controller.load();
+  const loaded = (): void => {
     const draft = controller.draft();
     if (draft) all.forEach((p) => p.onLoaded?.(draft));
+  };
+  const load = async (): Promise<void> => {
+    await controller.load();
+    loaded();
+  };
+  const follow = async (): Promise<boolean> => {
+    const isRead = await controller.follow();
+    if (isRead) loaded();
+    return isRead;
   };
   openCurrent();
   background(load(), "settings");
@@ -104,7 +120,7 @@ async function main(): Promise<void> {
     background(load(), "settings");
     readPages();
   });
-  keepFresh({ api, controller, load, readPages, isHeld: () => hasOpenList(mainEl) });
+  keepFresh({ api, controller, follow, readPages, isBusy, takeMissed: requests.takeMissed, tell: showConn });
   window.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
     const t = e.target as HTMLElement | null;

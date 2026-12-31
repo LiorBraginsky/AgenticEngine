@@ -438,6 +438,23 @@ test("catalog: an API-key entry asks for the key (password field); the daemon's 
   expect(el.textContent).not.toContain("sk-ant-test-brave");
 });
 
+test("catalog: a refresh leaves an open form as it is; the list follows once the form is closed", async () => {
+  const d = catalogDaemon();
+  const el = mount(d);
+  await openCatalog(el);
+  q<HTMLButtonElement>(card(el, "brave-search"), ".cx-catalog-add").click();
+  const key = q<HTMLInputElement>(card(el, "brave-search"), ".cx-catalog-secret");
+  key.value = "half";
+  key.focus();
+  d.added["github"] = "github";
+  await panel!.refresh();
+  expect([key.isConnected, key.value, document.activeElement === key]).toEqual([true, "half", true]);
+  expect(q<HTMLFormElement>(card(el, "brave-search"), ".cx-catalog-form").hidden).toBe(false);
+  expect(card(el, "github").querySelector(".cx-catalog-added")).toBeNull();
+  q<HTMLButtonElement>(card(el, "brave-search"), ".cx-catalog-cancel").click();
+  await waitFor(() => card(el, "github").querySelector(".cx-catalog-added") !== null);
+});
+
 test("catalog: an engine without the catalog route says so", async () => {
   const d = fakeDaemon();
   const el = mount(d);

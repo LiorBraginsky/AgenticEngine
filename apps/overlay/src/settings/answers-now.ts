@@ -131,7 +131,7 @@ export function mountAnswersNow(el: HTMLElement, { onPress, onFix, serviceOf: se
     if (had === undefined) el.append(row);
     else had.row.replaceWith(row);
     shown.set(job, { key, row });
-    if (isFocused) (row.matches("button") ? row : row.querySelector("button"))?.focus();
+    if (isFocused) (row.matches("button") ? row : row.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   const speechOf = ({ name, model, isMixed, problem }: SpeechNow): JobNow => {

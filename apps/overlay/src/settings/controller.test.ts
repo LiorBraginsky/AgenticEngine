@@ -387,6 +387,36 @@ test("a refused change, edited again while Engine was away, is sent once Engine 
   expect(puts).toHaveLength(2);
 });
 
+test("an automatic refresh paints nothing when the person got busy while the answer was on its way, and waits", async () => {
+  const view = sampleView();
+  let isBusy = false;
+  let answer: (() => void) | undefined;
+  let reads = 0;
+  const fetchFn = (): Promise<Response> => {
+    reads += 1;
+    const reply = new Response(JSON.stringify(view), { status: 200 });
+    return reads === 1 ? Promise.resolve(reply) : new Promise((r) => { answer = () => r(reply); });
+  };
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers(), isBusy: () => isBusy });
+  await c.load();
+  view.settings.voice.replyLanguage = "uk";
+  const follow = c.follow();
+  for (let i = 0; answer === undefined && i < 50; i += 1) await Promise.resolve();
+  isBusy = true;
+  answer!();
+  expect(await follow).toBe(false);
+  expect(c.draft()!.voice.replyLanguage).not.toBe("uk");
+  expect([await c.follow(), reads]).toEqual([false, 2]);
+  isBusy = false;
+  const again = c.follow();
+  for (let i = 0; reads < 3 && i < 50; i += 1) await Promise.resolve();
+  answer!();
+  expect(await again).toBe(true);
+  expect(c.draft()!.voice.replyLanguage).toBe("uk");
+});
+
 test("a rejected merged save shows the merged settings, including the field changed elsewhere", async () => {
   let server = sampleView();
   const fetchFn = (_url: string, init?: RequestInit): Promise<Response> => {

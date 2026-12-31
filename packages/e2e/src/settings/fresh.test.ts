@@ -4,6 +4,7 @@ import type { SettingsView } from "@agentic/contracts";
 import { CLEANUP_LIMIT_MS, closeBrowser, Engine, settled, waitFor } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 import { openInner, startFull } from "./full-settings.js";
+import { CLOUD_SERVICES, fakeVoice } from "./voice-fixture.js";
 
 const T = 60_000;
 const RECHECK_MS = 3000;
@@ -57,6 +58,23 @@ async function changeSettings(e: Engine, change: (settings: SettingsView["settin
   expect((await engineApi(e, "PUT", "/settings", settings)).status).toBe(200);
 }
 
+async function darkElsewhere(e: Engine, s: Page): Promise<void> {
+  await changeSettings(e, (d) => { d.appearance = { ...d.appearance!, theme: "dark" }; });
+  for (let i = 0; i < 2; i += 1) await (await s.waitForResponse(asks("/settings/turns"))).finished();
+  await settled(s);
+}
+
+const followed = (s: Page): Promise<void> => s.locator('input[name="theme"][value="dark"]:checked').waitFor({ state: "attached" });
+const hasFollowed = async (s: Page): Promise<boolean> => (await s.locator('input[name="theme"][value="dark"]:checked').count()) > 0;
+
+async function goAndComeBack(s: Page, cut: { isOn: boolean }): Promise<void> {
+  const foot = s.locator(".st-side-status");
+  cut.isOn = true;
+  await foot.getByText("Engine unreachable").waitFor();
+  cut.isOn = false;
+  await foot.getByText("Engine connected").waitFor();
+}
+
 test("a model picked in the palette is shown as the one that answers in Settings, which is open and not touched", async () => {
   const e = (engine = await Engine.start({ llmProvider: null, settings: TWO_MODELS }));
   await e.open("widget", "widget.html");
@@ -106,10 +124,7 @@ test("a half-typed key keeps its text, selection and keyboard while Engine goes,
   cut.isOn = false;
   await foot.getByText("Engine connected").waitFor();
   expect(await now()).toEqual(["half-typed", 2, 6, 0]);
-  const read = s.waitForResponse(asks("/settings"));
-  await changeSettings(e, (d) => { d.voice.silenceMinutes = 5; });
-  await read;
-  await s.waitForResponse(asks("/settings/turns"));
+  await darkElsewhere(e, s);
   expect(await now()).toEqual(["half-typed", 2, 6, 0]);
 }, T);
 
@@ -171,4 +186,97 @@ test("a hidden Settings asks nothing; shown again it catches up at once; in quie
   asked.length = 0;
   for (let i = 0; i < 3; i += 1) await step();
   expect(asked).toEqual(Array(3).fill("/settings/turns"));
+}, T);
+
+test("a half-typed server name is not taken away or saved while Engine goes, comes back and settings change; the page follows once it is typed", async () => {
+  const e = (engine = await startRealTurns());
+  const cut = await cutOff(e);
+  const s = await openTab(e, "General");
+  await openInner(s, "advanced");
+  await s.getByRole("button", { name: "Edit: studio" }).click();
+  const name = s.locator('[name="endpoint-name-studio"]');
+  await name.fill("my-ha");
+  const servers = async (): Promise<string[]> => Object.keys((await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.endpoints);
+  const place = (): Promise<unknown> => s.evaluate("[document.activeElement.name, document.activeElement.value]");
+  await goAndComeBack(s, cut);
+  expect([await place(), await servers()]).toEqual([["endpoint-name-studio", "my-ha"], ["studio"]]);
+  await darkElsewhere(e, s);
+  expect([await place(), await servers(), await hasFollowed(s)]).toEqual([["endpoint-name-studio", "my-ha"], ["studio"], false]);
+  await s.keyboard.type("rbour");
+  await s.keyboard.press("Enter");
+  await waitFor("the whole name saved", async () => (await servers()).includes("my-harbour") || undefined);
+  await s.locator('[name="endpoint-name-my-harbour"]').evaluate((n) => { (n as unknown as { blur(): void }).blur(); });
+  await followed(s);
+}, T);
+
+test("a half-typed key in the catalogue of connectors stays, also when the window gets the focus", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "Connectors");
+  await s.getByRole("button", { name: "Add a connector" }).click();
+  await s.getByRole("button", { name: "Browse catalog…" }).click();
+  const card = s.locator('.cx-catalog-entry:has([data-auth="api-key"])').first();
+  await card.getByRole("button", { name: "Add" }).click();
+  const key = card.locator('input[type="password"]').first();
+  await key.fill("half");
+  await darkElsewhere(e, s);
+  expect([await key.inputValue(), await key.isVisible(), await hasFollowed(s)]).toEqual(["half", true, false]);
+  const again = s.waitForResponse(asks("/connectors/catalog"));
+  await s.evaluate("window.dispatchEvent(new Event('focus'))");
+  await (await again).finished();
+  await settled(s);
+  expect([await key.inputValue(), await key.isVisible()]).toEqual(["half", true]);
+}, T);
+
+test("the page stays where it was scrolled to when it follows a change", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "General");
+  await openInner(s, "advanced");
+  await s.locator('[name="provider-brain"]').focus();
+  const end = await s.evaluate("(() => { const m = document.getElementById('settings-main'); m.scrollTop = m.scrollHeight; return m.scrollTop; })()");
+  expect(end).toBeGreaterThan(200);
+  await darkElsewhere(e, s);
+  await followed(s);
+  expect(await s.evaluate("[document.getElementById('settings-main').scrollTop, document.activeElement.name]")).toEqual([end, "provider-brain"]);
+}, T);
+
+test("the form for the key of a voice service stays as typed, also without the focus", async () => {
+  const e = (engine = await startRealTurns());
+  await fakeVoice(e, { services: CLOUD_SERVICES });
+  const cut = await cutOff(e);
+  const s = await openTab(e, "Voice and language");
+  await s.locator(".v-setup label", { hasText: "Cloud" }).click();
+  await s.locator('[name="service larkspur"]').click();
+  const key = s.locator('[name="service-key"]');
+  await key.fill("half");
+  await key.evaluate((n) => { (n as unknown as { __mine: boolean }).__mine = true; (n as unknown as { blur(): void }).blur(); });
+  await goAndComeBack(s, cut);
+  await darkElsewhere(e, s);
+  expect([await key.inputValue(), await key.evaluate((n) => (n as unknown as { __mine?: boolean }).__mine), await hasFollowed(s)]).toEqual(["half", true, false]);
+  await s.locator(".v-connect").getByRole("button", { name: "Cancel" }).click();
+  await followed(s);
+}, T);
+
+test("the question before a reset stays open; the page follows once it is answered", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "General");
+  await s.locator('[data-action="reset-start"]').click();
+  await darkElsewhere(e, s);
+  expect([await s.getByText("Reset Engine?").isVisible(), await hasFollowed(s)]).toEqual([true, false]);
+  await s.locator('[data-action="reset-cancel"]').click();
+  await followed(s);
+}, T);
+
+test("a rules text not saved yet keeps the page as it is; once saved the page follows", async () => {
+  const e = (engine = await Engine.start({ settings: { version: 1 } }));
+  const s = await openTab(e, "Memory");
+  await openInner(s, "rules");
+  const text = s.getByRole("textbox", { name: "Rules" });
+  await text.fill("Never guess.");
+  await text.blur();
+  await darkElsewhere(e, s);
+  expect([await text.inputValue(), await hasFollowed(s)]).toEqual(["Never guess.", false]);
+  await s.getByRole("button", { name: "Save", exact: true }).click();
+  await s.getByText("Saved.", { exact: true }).waitFor();
+  await text.blur();
+  await followed(s);
 }, T);

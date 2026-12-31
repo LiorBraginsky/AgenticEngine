@@ -36,10 +36,12 @@ export interface SettingsControllerDeps {
   voice?: VoicePages;
   open?: (page: PageId, item?: PageItem) => void;
   models?: ModelsPages;
+  isBusy?: () => boolean;
 }
 
 export interface SettingsController {
   load(): Promise<void>;
+  follow(): Promise<boolean>;
   seeKeys(keys: KeyStatus[]): void;
   draft(): EngineSettings | null;
   revision(): string | undefined;
@@ -148,7 +150,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     if (name === null || document.activeElement === holder) return;
     const again = [...deps.root.querySelectorAll<HTMLElement & Partial<HTMLInputElement>>("[name]")].find((n) => n.getAttribute("name") === name && (n.type !== "radio" || n.checked));
     if (!again) return;
-    again.focus();
+    again.focus({ preventScroll: true });
     if (caret !== null && typeof again.setSelectionRange === "function") {
       try {
         again.setSelectionRange(caret, caret);
@@ -261,16 +263,17 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     return true;
   }
 
-  async function load(): Promise<void> {
+  async function read(isBusy: () => boolean): Promise<boolean> {
     if (ui.dirty || ui.saving || saveTimer !== null) {
       if (ui.dirty && !ui.saving && saveTimer === null && (ui.issues.length === 0 || ui.conn !== "connected")) await startSave();
-      return;
+      return false;
     }
+    if (isBusy()) return false;
     const gen = saveGen;
     const r = await loadSettings(deps.api);
-    if (ui.dirty || ui.saving || saveTimer !== null || gen !== saveGen) return;
+    if (ui.dirty || ui.saving || saveTimer !== null || gen !== saveGen || isBusy()) return false;
     if (r.kind === "ok") {
-      if (hasOpenList(deps.root) && ui.conn === "connected" && ui.issues.length === 0 && same(view, r.view)) return;
+      if (hasOpenList(deps.root) && ui.conn === "connected" && ui.issues.length === 0 && same(view, r.view)) return true;
       view = r.view;
       draft = structuredClone(r.view.settings);
       ui.issues = [];
@@ -280,6 +283,11 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       setConn(r.kind);
     }
     paint();
+    return r.kind === "ok";
+  }
+
+  async function load(): Promise<void> {
+    await read(() => false);
   }
 
   async function flush(): Promise<void> {
@@ -293,6 +301,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
 
   return {
     load,
+    follow: () => read(deps.isBusy ?? (() => false)),
     seeKeys(keys) {
       if (view === null || same(view.status.keys, keys)) return;
       view = { ...view, status: { ...view.status, keys } };

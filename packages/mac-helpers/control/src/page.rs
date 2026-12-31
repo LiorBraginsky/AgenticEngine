@@ -108,9 +108,10 @@ fn swapped_beside_the_text<'a>(before: &'a [Node], now: &'a [Node]) -> [Option<P
         let (x, y) = (n.rect.x + n.rect.w / 2.0, n.rect.y + n.rect.h / 2.0);
         (field.rect.x..=field.rect.x + field.rect.w).contains(&x) && (field.rect.y..=field.rect.y + field.rect.h).contains(&y)
     };
+    let is_beside_a_field = |n: &Node| now.iter().any(|field| takes_text(&field.role) && n.rect.y < field.rect.y + field.rect.h && field.rect.y < n.rect.y + n.rect.h);
     let is_a_hint = |n: &Node| before.iter().any(|field| takes_text(&field.role) && content(before, field).is_empty() && lies_in(n, field) && now.iter().any(|m| is_same_part(field, m) && !content(now, m).is_empty()));
     [
-        before.iter().filter(is_gone).find(|n| n.role == "AXButton" && took_its_place(n)).map(part),
+        before.iter().filter(is_gone).find(|n| n.role == "AXButton" && is_beside_a_field(n) && took_its_place(n)).map(part),
         before.iter().filter(is_gone).find(|n| n.role == "AXStaticText" && is_a_hint(n)).map(part),
     ]
 }
@@ -162,7 +163,7 @@ fn turned_off(nodes: &[Node]) -> Parts<'_> {
 
 pub fn differs(before: &[Node], now: &[Node]) -> bool {
     let marks = |node: &Node| node.marks.iter().filter(|m| **m != "focused").copied().collect::<Vec<_>>();
-    let same = |a: &Node, b: &Node| a.role == b.role && a.label == b.label && a.value == b.value && marks(a) == marks(b);
+    let same = |a: &Node, b: &Node| a.role == b.role && a.label == b.label && (a.value == b.value || a.role == "AXSlider") && marks(a) == marks(b);
     before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| same(a, b))
 }
 
@@ -525,6 +526,7 @@ mod tests {
         let seen = window("(3) Chats", "10");
         assert!(may_begin(&seen, &seen, &window("(4) Chats", "11")));
         assert!(!may_begin(&seen, &seen, &window("Mail", "10")));
+        assert!(!goes_on(&Step::Pressed, &seen, &seen, &window("(3) Chats", "11")));
     }
 
     #[test]
@@ -544,5 +546,12 @@ mod tests {
         let mut moved = typed.clone();
         moved.last_mut().expect("a button").rect.y = 300.0;
         assert!(!goes_on(&Step::Typed, &empty, &empty, &moved));
+        let named_above = |name: &str| {
+            let mut nodes = chat("People", 0..20, "");
+            let button = node(&mut nodes, 0, "AXButton", name, "");
+            nodes[button].rect.y = -100.0;
+            nodes
+        };
+        assert!(!goes_on(&Step::Typed, &named_above("Ann"), &named_above("Ann"), &named_above("Bob")));
     }
 }

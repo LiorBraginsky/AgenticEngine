@@ -168,7 +168,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 3);
+  expect(PAGE_IDS.length).toBe(TABS.length + 7);
 });
 
 test("settings.css shows one page at a time, for every page", () => {

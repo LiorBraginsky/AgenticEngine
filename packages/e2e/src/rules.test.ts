@@ -200,6 +200,7 @@ test("the rules in Settings: the empty text, a rule from the conversation, edit 
   const { e, ask } = await start({ rule: "Prices in comparisons.", quote: WORDS });
   const settings = await e.open("settings", "settings.html");
   await settings.getByRole("button", { name: "Memory", exact: true }).click();
+  await settings.locator('button[data-setting="rules"]').click();
   const rules = settings.locator("#rules-root");
   await rules.getByText("No rules yet.").waitFor();
   await ask(WORDS);

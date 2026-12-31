@@ -3,7 +3,9 @@ import { barChart } from "./bar-chart/bar-chart.js";
 import { dimLine } from "./dim-line/dim-line.js";
 import { disclosure } from "./disclosure/disclosure.js";
 import { dropdown, type DropdownOption, type DropdownOptions } from "./dropdown/dropdown.js";
+import { icon } from "./icon/icon.js";
 import { notification } from "./notification/notification.js";
+import { pressRow } from "./press-row/press-row.js";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: "gear" },
@@ -46,6 +48,15 @@ function dropdowns(): HTMLElement {
     dropdownRow("Small, with icons", { label: "Input", size: "small", value: "voice", groups: [{ options: [{ value: "voice", label: "Voice", lead: "mic" }, { value: "typing", label: "Typing", lead: "keyboard" }] }] }),
     dropdownRow("Disabled", { label: "Server", disabled: true, value: "none", groups: [{ options: [{ value: "none", label: "No servers" }] }] }),
   ]);
+}
+
+function listIn(title: string, density: "compact" | "roomy"): HTMLElement {
+  const list = group({ title }, [
+    pressRow({ title: "Opens a page", sub: "What is on it", aside: icon("next", 14) }),
+    pressRow({ title: "Opens another", aside: icon("next", 14) }),
+  ]);
+  list.dataset["density"] = density;
+  return list;
 }
 
 function h(tag: string, className: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
@@ -101,14 +112,14 @@ export function mountDsGallery(root: HTMLElement, theme: Theme): void {
   glass.append(notification("Polish added", { onLeave: () => undefined }), passedOver.el, el("p", "ds-group-foot", ["Notes stay on this Mac. ", button("About this setting", { kind: "link", inText: true })]));
 
   const compact = dsRoot("window");
-  Object.assign(compact.style, { width: "380px", padding: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
+  Object.assign(compact.style, { width: "380px", padding: "20px", display: "flex", flexDirection: "column", gap: "20px", boxSizing: "border-box", borderRadius: "var(--ds-radius-window)", boxShadow: "var(--ds-shadow)" });
   compact.dataset["window"] = "windows";
   compact.append(barChart({
     label: "Six colours",
     series: [{ name: "One", tone: "1" }, { name: "Two", tone: "2" }, { name: "Three", tone: "3" }, { name: "Four", tone: "4" }, { name: "Five", tone: "5" }, { name: "Other", tone: "other" }],
     columns: Array.from({ length: 7 }, (_, i) => ({ title: `Day ${i + 1}`, tick: String(i + 1), values: [6, 5, 4, 3, 2, 1].map((n) => n * (1 + (i % 3))), total: String(21 * (1 + (i % 3))) })),
     leastStep: 1, format: String, formatTick: String,
-  }), dropdowns(), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
+  }), dropdowns(), listIn("List in a panel", "compact"), listIn("List in Settings", "roomy"), disclosure({ label: "What else is sent, and data terms", isOpen: true }, ["Your messages go to the service you chose. It keeps them for 30 days."]));
 
   stage.append(win, h("div", "", { display: "flex", flexDirection: "column", gap: "24px" }));
   stage.lastElementChild?.append(compact, glass);

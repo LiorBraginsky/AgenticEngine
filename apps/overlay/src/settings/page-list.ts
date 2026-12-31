@@ -1,3 +1,5 @@
+import { SECTIONS } from "../memory/sections.js";
+
 export const TABS = [
   { id: "general", label: "General", icon: "gear" },
   { id: "look", label: "Look", icon: "palette" },
@@ -14,6 +16,7 @@ const INNER = [
   { id: "advanced", label: "Advanced", inside: "general" },
   { id: "voice-models", label: "All voice models", inside: "voice", alsoFrom: "models" },
   { id: "limits", label: "Limits for each kind of work", inside: "spending" },
+  ...SECTIONS.map(({ id, title }) => ({ id, label: title, inside: "memory" as const })),
 ] as const satisfies readonly { id: string; label: string; inside: TabId; alsoFrom?: TabId }[];
 export type InnerId = (typeof INNER)[number]["id"];
 export type PageId = TabId | InnerId;

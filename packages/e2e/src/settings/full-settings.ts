@@ -1,4 +1,4 @@
-import type { ConnectorView, EngineModelsView, EngineSettings, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageDayRow, UsageDaysReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
+import type { ConnectorView, ConversationReply, EngineModelsView, EngineSettings, FactsReply, NowReply, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageDayRow, UsageDaysReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
 import { monthName } from "@agentic/contracts";
 import type { Route } from "playwright-core";
 import { Engine } from "../harness.js";
@@ -23,6 +23,24 @@ const CONNECTORS: ConnectorView[] = [
   },
   { id: "calendar", name: "Calendar", enabled: true, source: "manual", status: "needs_auth", transport: { type: "http", url: "https://calendar.invalid/mcp" }, tools: [] },
 ];
+
+const line = (n: number, section: NowReply["lines"][number]["section"], text: string): NowReply["lines"][number] => ({ id: `00000000-0000-4000-8000-00000000000${n}`, section, text, day: "2026-12-24" });
+const NOW: NowReply = { on: true, lines: [line(1, "topic", "Choosing a train to Lviv"), line(2, "decided", "Leave in the morning"), line(3, "open", "Which seats are left?")] };
+
+const FACTS: FactsReply = {
+  facts: ["Works as a designer.", "Sister's birthday is on 4 March.", "Prefers trains to planes.", "Drinks coffee without sugar."].map((fact, i) => ({
+    id: `10000000-0000-4000-8000-00000000000${i}`, fact, provenance: "chat", scope: "global", expiry: null, confidence: 1, authored_by: i === 2 ? "human" : "machine",
+  })),
+};
+
+const said = (n: number, role: "user" | "assistant", content: string): ConversationReply["messages"][number] => ({ id: `20000000-0000-4000-8000-00000000000${n}`, role, content, created_at: Date.UTC(2026, 11, 24, 9, 40 + n) });
+const HISTORY: ConversationReply = {
+  messages: [
+    { ...said(4, "assistant", "The first carriage has the most left."), actions: [{ kind: "recalled", text: "Prefers trains to planes.", fact_id: "10000000-0000-4000-8000-000000000002" }] },
+    said(3, "user", "Which seats are still free?"), said(2, "assistant", "The morning one is cheaper by 12 euros."), said(1, "user", "Compare the two train tickets"),
+  ],
+  next_before: null,
+};
 
 const PROACTIVE: ProactiveStatus = {
   level: "once",
@@ -124,6 +142,9 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
     const local = own.models.find((m) => m.recommended) ?? own.models[0];
     const answers: Record<string, unknown> = {
       "/connectors": { connectors: CONNECTORS },
+      "/memory/now": NOW,
+      "/memory/facts": FACTS,
+      "/memory/conversation": HISTORY,
       "/proactive/status": PROACTIVE,
       "/settings/rules": { rules: ["Always include prices.", "Answer in two sentences unless I ask for more."], unused: 0, notices: [] },
       "/settings/turns": turns(names),

@@ -24,6 +24,17 @@ export function disarmForgets(root: HTMLElement): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>(".act-forget.armed")) disarmForget(b);
 }
 
+export function forgetRefused(btn: HTMLButtonElement, words: Element, text: string): void {
+  btn.disabled = false;
+  disarmForget(btn);
+  words.querySelector(".forget-refused")?.remove();
+  const note = document.createElement("div");
+  note.className = "fact-meta forget-refused";
+  note.setAttribute("role", "status");
+  words.append(note);
+  note.textContent = text;
+}
+
 export function buildForgetControl(onConfirm: () => void, labels: ConfirmLabels = FORGET): HTMLButtonElement {
   const btn = button(labels.ask, { kind: "danger", size: "small", className: "act-forget" });
   btn.dataset.ask = labels.ask;

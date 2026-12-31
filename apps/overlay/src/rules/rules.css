@@ -1,0 +1,7 @@
+.rules-list { margin: 0; padding: 0 var(--ds-list-inset); list-style: none; border-radius: var(--ds-list-radius); background: var(--ds-list-fill); box-shadow: var(--ds-list-edge); }
+.rules-row { display: flex; align-items: center; gap: var(--ds-space-2); min-height: var(--ds-row-min); padding: 9px 0; border-top: var(--ds-press-line) solid var(--ds-line); }
+.rules-row:first-child { border-top: 0; }
+.rules-row > :first-child { flex: 1; min-width: 0; max-width: none; }
+.rules-text { font: 400 var(--ds-text-body)/1.35 var(--ds-font); color: var(--ds-text); overflow-wrap: anywhere; }
+.rules-note { margin: 0; font: 400 var(--ds-text-body)/1.45 var(--ds-font); color: var(--ds-text-2); }
+.rules-list:not([hidden]) + .rules-note { margin-top: var(--ds-space-3); }

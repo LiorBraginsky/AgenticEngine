@@ -28,7 +28,7 @@ async function openSettings(e: Engine): Promise<Page> {
 
 async function show(s: Page, id: PageId): Promise<void> {
   await s.locator(`#settings-sidebar .ds-side-item[data-id="${tabOf(id)}"]`).click();
-  if (id !== tabOf(id)) await s.locator(`[data-setting="${id}"]`).getByRole("button").click();
+  if (id !== tabOf(id)) await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
 }
 
 const replyLanguage = async (e: Engine): Promise<string> => (await engineApi<SettingsView>(e, "GET", "/settings")).body.settings.voice.replyLanguage;

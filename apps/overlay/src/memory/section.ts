@@ -19,6 +19,5 @@ export interface SectionDeps {
 
 const LOCKED = "🔒 Token rejected — the engine did not accept this token.";
 const DOWN = "Daemon unreachable — is the engine running?";
-export const REJECTED = "Action rejected by the engine — please refresh and retry.";
 
 export const downText = (state: ShellState): string => (state === "unauthorized" ? LOCKED : DOWN);

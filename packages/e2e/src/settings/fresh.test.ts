@@ -280,3 +280,15 @@ test("a rules text not saved yet keeps the page as it is; once saved the page fo
   await text.blur();
   await followed(s);
 }, T);
+
+test("the question before a connector is deleted stays open; the page follows once it is taken back", async () => {
+  const e = (engine = await startRealTurns());
+  const s = await openTab(e, "Connectors");
+  await s.getByRole("button", { name: "Open Notes" }).click();
+  await s.locator('[data-id="notes"] .cx-delete').click();
+  await darkElsewhere(e, s);
+  expect([await s.getByRole("button", { name: "Confirm delete" }).isVisible(), await hasFollowed(s)]).toEqual([true, false]);
+  await s.locator(".cx-title").first().click();
+  await s.locator('[data-id="notes"]').getByRole("button", { name: "Delete", exact: true }).waitFor();
+  await followed(s);
+}, T);

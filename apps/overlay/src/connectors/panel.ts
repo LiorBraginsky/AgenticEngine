@@ -32,6 +32,8 @@ export function summarize(connectors: ConnectorView[]): string {
   return parts.join(" · ");
 }
 
+const isAsking = (el: Element): boolean => hasOpenList(el) || el.querySelector("[data-question]") !== null;
+
 const MAX_SETTLE_RELISTS = 10;
 
 export interface ConnectorsPanel {
@@ -152,7 +154,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
   let saving = 0;
   let unsaved = false;
   let saves: Promise<void> = Promise.resolve();
-  const later = heldDraw(list, () => saving > 0 || hasOpenList(list), drawAll);
+  const later = heldDraw(list, () => saving > 0 || isAsking(list), drawAll);
   async function reload(keepRows = false): Promise<"listed" | "failed" | "superseded"> {
     const seq = ++listSeq;
     const rowsThen = rowSeq;
@@ -229,7 +231,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (row === undefined) return;
     rowSeq++;
     shown = shown.map((x) => (x.id === v.id ? v : x));
-    if (saving > 0 || later.pressed() || hasOpenList(row)) later.hold();
+    if (saving > 0 || later.pressed() || isAsking(row)) later.hold();
     else focus.redraw(() => row.replaceWith(renderConnector(v)));
     settleCount = 0;
     afterRender();
@@ -249,7 +251,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
     if (destroyed) return;
     const news = JSON.stringify(connectors) !== JSON.stringify(shown);
     shown = connectors;
-    if (saving === 0 && !later.pressed() && !hasOpenList(list)) drawAll();
+    if (saving === 0 && !later.pressed() && !isAsking(list)) drawAll();
     else if (news) later.hold();
     afterRender();
   }
@@ -297,7 +299,7 @@ export function mountConnectorsPanel(el: HTMLElement, deps: ConnectorsPanelDeps)
       open: opened.has(c.id),
       ...(c.source === "claude-desktop" ? { importedFrom: "Claude Desktop" } : {}),
       onOpen: (open) => { if (open) opened.add(c.id); else opened.delete(c.id); },
-      onListClosed: later.listClosed,
+      onClosed: later.closed,
       patch: (patch) => save(c, patch),
       signIn: (btn) => background(startSignIn(c.id, c.name, btn), "connectors/panel"),
       check: (btn) => background(checkAgain(c, btn), "connectors/panel"),

@@ -696,3 +696,17 @@ test("a failed re-list clears the summary with the list", async () => {
   expect(q(el, ".cx-summary").textContent).toBe("");
   expect(el.querySelectorAll(".cx-connector").length).toBe(0);
 });
+
+test("Confirm delete stays when the list is read again; a press elsewhere takes it back and the list follows", async () => {
+  const d = fakeDaemon();
+  const el = mount(d);
+  await waitFor(() => el.querySelectorAll(".cx-connector").length === 2);
+  const del = (): HTMLButtonElement => q(el, '.cx-connector[data-id="files"] .cx-delete');
+  del().click();
+  d.state.connectors = [{ ...weather, name: "Storms" }, files];
+  await panel!.refresh();
+  expect([del().textContent, el.textContent!.includes("Storms")]).toEqual(["Confirm delete", false]);
+  for (const type of ["pointerdown", "pointerup"]) q(el, ".cx-title").dispatchEvent(new window.Event(type, { bubbles: true }));
+  await waitFor(() => el.textContent!.includes("Storms"));
+  expect(del().textContent).toBe("Delete");
+});

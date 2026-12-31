@@ -38,6 +38,7 @@ function createMemory(ctx: PageContext): Memory {
     },
     isHidden: () => document.hidden,
   });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) sections.dropQuestions(); });
   return { hosts, sections, liveness };
 }
 

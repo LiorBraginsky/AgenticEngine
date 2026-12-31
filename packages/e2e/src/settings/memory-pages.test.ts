@@ -202,6 +202,27 @@ test("Rules in Settings: Back in the middle of an edit ends it, and the page sho
   expect(await s.getByRole("textbox", { name: "Rule" }).count()).toBe(0);
 }, T);
 
+test("hiding the window drops an open question, in Settings and in the Memory window", async () => {
+  const e = (engine = await startFull());
+  const kept = await keep(e, ["Prefers tea"]);
+  const s = await openMemory(e);
+  const memory = await e.open("memory", "memory.html");
+  const show = (p: Page, on: boolean): Promise<void> => p.evaluate(`(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: ${String(!on)} });
+    document.dispatchEvent(new Event("visibilitychange"));
+  })()`);
+  for (const p of [s, memory]) {
+    await p.locator(".mem-section", { hasText: "Facts" }).click();
+    await p.locator(".act-forget").click();
+    expect(await p.locator(".act-forget.armed").count()).toBe(1);
+    await show(p, false);
+    expect(await p.locator(".act-forget.armed").count()).toBe(0);
+    await show(p, true);
+    expect(await p.locator(".act-forget").innerText()).toBe("Forget fact");
+  }
+  expect(kept.posts).toEqual([]);
+}, T);
+
 test("a long word without spaces in Find does not widen the page", async () => {
   const e = (engine = await startFull());
   const s = await openMemory(e);

@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   liveness.start();
   const shown = (): void => { showAppearance(getAppearance(localStorage)); liveness.checkNow(); controller.onShown(); };
   window.addEventListener("focus", shown);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) shown(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) controller.dropQuestions(); else shown(); });
 }
 
 background(main(), "memory");

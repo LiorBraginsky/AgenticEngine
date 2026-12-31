@@ -139,11 +139,7 @@ const READ = "GET /settings/turns";
 const WRITE = ["GET /settings", "PUT /settings"];
 
 async function until(what: string, ok: () => boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (ok()) return;
-    await new Promise<void>((r) => setTimeout(r, 0));
-  }
-  throw new Error(`${what}: not reached`);
+  for (const end = Date.now() + 4_000; !ok(); await new Promise<void>((r) => setTimeout(r, 0))) if (Date.now() > end) throw new Error(`${what}: not reached`);
 }
 
 function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>, downloadSize: () => Promise<DownloadSize> = () => Promise.resolve({ mb: 0, checking: false })) {

@@ -1,0 +1,186 @@
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn area(&self) -> f64 {
+        self.w.max(0.0) * self.h.max(0.0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !(self.w >= 1.0 && self.h >= 1.0)
+    }
+
+    pub fn meet(&self, other: &Rect) -> Option<Rect> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let w = (self.x + self.w).min(other.x + other.w) - x;
+        let h = (self.y + self.h).min(other.y + other.h) - y;
+        let r = Rect { x, y, w, h };
+        (!r.is_empty()).then_some(r)
+    }
+
+    pub fn join(&self, other: &Rect) -> Rect {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Rect { x, y, w: (self.x + self.w).max(other.x + other.w) - x, h: (self.y + self.h).max(other.y + other.h) - y }
+    }
+
+    pub fn grow(&self, by: f64) -> Rect {
+        Rect { x: self.x - by, y: self.y - by, w: self.w + 2.0 * by, h: self.h + 2.0 * by }
+    }
+
+    pub fn close_to(&self, other: &Rect, by: f64) -> bool {
+        [(self.x, other.x), (self.y, other.y), (self.w, other.w), (self.h, other.h)].iter().all(|(a, b)| (a - b).abs() <= by)
+    }
+
+    pub fn flipped(&self, primary_height: f64) -> Rect {
+        Rect { y: primary_height - self.y - self.h, ..*self }
+    }
+}
+
+pub fn union(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
+    rects.into_iter().reduce(|a, b| a.join(&b))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+pub fn edges(screen: &Rect, wide: f64) -> [(Side, Rect); 4] {
+    [
+        (Side::Bottom, Rect { h: wide, ..*screen }),
+        (Side::Top, Rect { y: screen.y + screen.h - wide, h: wide, ..*screen }),
+        (Side::Left, Rect { w: wide, ..*screen }),
+        (Side::Right, Rect { x: screen.x + screen.w - wide, w: wide, ..*screen }),
+    ]
+}
+
+pub struct Leaf {
+    pub rect: Rect,
+    pub says_something: bool,
+}
+
+const MUTE_SHARE: f64 = 0.3;
+
+pub fn is_blind(window: &Rect, leaves: &[Leaf]) -> bool {
+    let whole = window.area();
+    !leaves.iter().any(|l| l.says_something) || leaves.iter().any(|l| !l.says_something && l.rect.area() > whole * MUTE_SHARE)
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Paragraph {
+    pub start: usize,
+    pub len: usize,
+    pub text: String,
+}
+
+pub fn paragraphs(text: &str, start: usize) -> Vec<Paragraph> {
+    let mut at = start;
+    let mut out = Vec::new();
+    for line in text.split(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        let len = line.encode_utf16().count();
+        if !line.trim().is_empty() {
+            out.push(Paragraph { start: at, len, text: line.trim().to_string() });
+        }
+        at += len + 1;
+    }
+    out
+}
+
+pub fn same_page(before: &str, now: &str) -> bool {
+    let page = |address: &str| address.split('#').next().unwrap_or_default().to_string();
+    page(before) == page(now)
+}
+
+pub fn shortened(text: &str, max: usize) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn the_light_at_the_edge_covers_only_thin_strips() {
+        let screen = r(100.0, 50.0, 1500.0, 1000.0);
+        let strips = edges(&screen, 26.0);
+        assert!(strips.iter().all(|(_, s)| s.meet(&screen) == Some(*s)));
+        assert_eq!(strips.iter().map(|(_, s)| *s).reduce(|a, b| a.join(&b)), Some(screen));
+        assert!(strips.iter().map(|(_, s)| s.area()).sum::<f64>() < screen.area() * 0.1);
+        assert_eq!(strips[1], (Side::Top, r(100.0, 1024.0, 1500.0, 26.0)));
+        assert_eq!(strips[3], (Side::Right, r(1574.0, 50.0, 26.0, 1000.0)));
+    }
+
+    #[test]
+    fn only_the_part_inside_counts() {
+        assert_eq!(r(0.0, 0.0, 10.0, 10.0).meet(&r(5.0, 5.0, 10.0, 10.0)), Some(r(5.0, 5.0, 5.0, 5.0)));
+        assert_eq!(r(0.0, 0.0, 10.0, 10.0).meet(&r(10.0, 0.0, 5.0, 5.0)), None);
+        assert_eq!(r(0.0, 0.0, f64::NAN, 10.0).meet(&r(0.0, 0.0, 0.5, 5.0)), None);
+    }
+
+    #[test]
+    fn one_frame_holds_all_parts_of_a_block() {
+        assert_eq!(union([r(0.0, 0.0, 10.0, 10.0), r(20.0, 5.0, 10.0, 10.0)]), Some(r(0.0, 0.0, 30.0, 15.0)));
+        assert_eq!(union([]), None);
+    }
+
+    #[test]
+    fn flips_to_the_window_system_that_counts_from_the_bottom() {
+        assert_eq!(r(5.0, 100.0, 50.0, 20.0).flipped(900.0), r(5.0, 780.0, 50.0, 20.0));
+        assert_eq!(r(5.0, -200.0, 50.0, 20.0).flipped(900.0), r(5.0, 1080.0, 50.0, 20.0));
+    }
+
+    #[test]
+    fn a_big_silent_area_means_the_window_is_not_really_seen() {
+        let window = r(0.0, 0.0, 100.0, 100.0);
+        let said = Leaf { rect: r(0.0, 0.0, 100.0, 10.0), says_something: true };
+        assert!(is_blind(&window, &[]));
+        assert!(!is_blind(&window, &[Leaf { rect: r(0.0, 0.0, 100.0, 10.0), says_something: true }]));
+        assert!(is_blind(&window, &[said, Leaf { rect: r(0.0, 10.0, 100.0, 90.0), says_something: false }]));
+    }
+
+    #[test]
+    fn paragraphs_keep_their_place_in_utf16_units() {
+        let found = paragraphs("Привіт 👋\n\n  Друга  \r\nend", 5);
+        assert_eq!(
+            found,
+            vec![
+                Paragraph { start: 5, len: 9, text: "Привіт 👋".into() },
+                Paragraph { start: 16, len: 9, text: "Друга".into() },
+                Paragraph { start: 27, len: 3, text: "end".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_jump_inside_a_page_is_not_another_page() {
+        assert!(same_page("https://a.test/doc", "https://a.test/doc#part-2"));
+        assert!(!same_page("https://a.test/doc", "https://a.test/other"));
+        assert!(!same_page("https://a.test/watch?v=1", "https://a.test/watch?v=2"));
+    }
+
+    #[test]
+    fn long_text_is_cut_on_a_whole_letter() {
+        assert_eq!(shortened("  їжак і кіт ", 4), "їжак…");
+        assert_eq!(shortened("кіт", 4), "кіт");
+    }
+}

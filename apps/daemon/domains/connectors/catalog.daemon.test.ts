@@ -8,7 +8,7 @@ import { buildAppCsp } from "../../../../apps/overlay/src/apps/app-csp.js";
 import type { ModelEvent } from "../models/index.js";
 import { DONE, startConnectorDaemon, waitFor } from "../../src/test-daemon.test-util.js";
 import { CATALOG } from "./catalog.js";
-import { APP_MIME, appFromResource } from "./connector-plane.js";
+import { APP_MIME, appFromResource } from "./results.js";
 import { CHECKLIST_URI, ENGINE_EXAMPLES_SERVER_PATH, FOCUS_TIMER_URI, NOTES_URI, WEATHER_URI } from "./examples/engine-examples-server.js";
 import { ConnectorManager, type ConnectorManagerOpts } from "./manager.js";
 import { createMemoryConnectorSecrets } from "./secrets.js";

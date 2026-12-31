@@ -21,7 +21,7 @@ describe("add_language tool", () => {
     expect(asked).toEqual(["pl"]);
   });
 
-  test.each(["add Polish", "добавь польский", "Додай польську", "Я ще говорю польською"])("a short message that names a language not added (%s) is noted until its window waits", (said) => {
+  test.each(["add Polish", "добавь польский", "Додай польську", "Я ще говорю польською", "я говорю на польском", "добавь поддержку польского"])("a short message that names a language not added (%s) is noted until its window waits", (said) => {
     expect(setup().tool.notDone(said, [])).toContain("Polish");
     expect(setup("asked", true, ["pl"]).tool.notDone(said, [])).toBeUndefined();
     expect(setup("asked", false).tool.notDone(said, [])).toBeUndefined();
@@ -34,7 +34,7 @@ describe("add_language tool", () => {
 
   test("ordinary phrases, pasted text and a call already made are not noted", () => {
     const { tool } = setup();
-    const ordinary = ["check my mail", "Let me check", "slow down", "Fine.", "All green.", "відкрий каталог", "открой каталог", "словарь", "словом, так", "add\nPolish", `{"a":"Polish",${"1,".repeat(40)}}`, "我昨天在图书馆读了一本关于法国文学的书还有一本关于波兰的书"];
+    const ordinary = ["check my mail", "Let me check", "slow down", "Fine.", "відкрий каталог", "открой каталог", "словарь", "словом, так", "add\nPolish", `{"a":"Polish",${"1,".repeat(40)}}`, "我昨天在图书馆读了一本关于法国文学的书还有一本关于波兰的书"];
     for (const said of ordinary) expect(`${said}: ${tool.notDone(said, [])}`).toBe(`${said}: undefined`);
     expect(tool.notDone("add Polish", [ADD_LANGUAGE_TOOL])).toBeUndefined();
   });

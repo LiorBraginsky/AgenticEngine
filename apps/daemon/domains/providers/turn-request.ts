@@ -20,7 +20,7 @@ export class TurnRequest {
   rounds = 0;
   readonly steps: ModelMessage[] = [];
   private readonly history: HistoryCut;
-  private askedAgain = false;
+  askedAgain = false;
   private firstReply: ModelAnswer | undefined;
 
   constructor(private readonly parts: TurnParts, budget: HistoryBudget) {

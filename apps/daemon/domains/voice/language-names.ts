@@ -4,7 +4,7 @@ import { WRITTEN_WITHOUT_SPACES } from "./text.js";
 
 const MIN_SHARED_START = 4;
 const ALIKE = 0.65;
-const SURELY_ALIKE = 0.81;
+const SAME_WITH_ENDING = 0.7;
 
 interface Name {
   lang: SpokenLang;
@@ -42,7 +42,7 @@ const EVERY_LOCALE = [...VOICE_LANGUAGES, "zh-Hant"];
 export const languagesNamed = (text: string): Set<SpokenLang> => find(text, EVERY_LOCALE, ALIKE);
 
 export const languagesSurelyNamed = (text: string, inLanguages: readonly SpokenLang[]): Set<SpokenLang> =>
-  new Set([...find(text, [...new Set<SpokenLang>(["en", ...inLanguages])], SURELY_ALIKE), ...find(text, EVERY_LOCALE, 1)]);
+  new Set([...find(text, inLanguages, SAME_WITH_ENDING), ...find(text, EVERY_LOCALE, 1)]);
 
 function find(text: string, locales: readonly string[], enough: number): Set<SpokenLang> {
   const names = locales.flatMap(namesIn);

@@ -431,7 +431,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           modelCalls++;
           let streamed = false;
           const useTools = request.tools.length > 0;
-          const toCheck = notDone(request.called);
+          const toCheck = request.askedAgain ? undefined : notDone(request.called);
           const words = tapText && new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); }, toCheck !== undefined);
           let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
 

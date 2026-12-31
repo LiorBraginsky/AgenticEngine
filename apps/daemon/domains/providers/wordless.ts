@@ -23,7 +23,7 @@ export const stepsToCheckAction = (res: ModelAnswer, notDone: string): ModelMess
   { role: "assistant", content: res.text },
   {
     role: "user",
-    content: `(A note from the app, not from the user. The user has not seen or heard your last reply, and no call of a tool came with it. ${notDone} If they asked for something else, send your last reply again, word for word. ${LANGUAGE})`,
+    content: `(A note from the app, not from the user. The user has not seen or heard your last reply, and no call of a tool came with it. ${notDone} If they asked for something else, send your last reply again, word for word. Do not repeat a call that already ran. ${LANGUAGE})`,
   },
 ];
 

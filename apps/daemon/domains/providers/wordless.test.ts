@@ -156,6 +156,7 @@ describe("a message that needs a tool the model did not call", () => {
     expect([t.text, t.spoken]).toEqual(["The window waits for you.", "The window waits for you."]);
     expect(t.seen[0]!.system).toContain("NO WINDOW IS OPEN.");
     expect(t.seen[1]!.last).toContain("NO WINDOW IS OPEN.");
+    expect(t.seen[1]!.last).toContain("Do not repeat a call that already ran.");
   });
 
   test("the call made at once costs no extra ask", async () => {

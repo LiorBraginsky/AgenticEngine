@@ -11,7 +11,7 @@ its own language.
 - `F5.mute`: while muted, speech makes no `user_turn`.
 - `F13.mic-burgundy`: with voice off, the palette's mic has `data-voice="off"`, is drawn burgundy, and says `Voice is off: turn it on in Settings`.
 - `F13.click`: a click on the off mic shows `off: turn voice on in Settings` and opens no voice socket or microphone.
-- `F13.hotkey`: the voice hotkey event, while voice is off, brings the orb, which says `Voice is off.` with one button, `Turn voice on`, and starts nothing by itself. The offer stays 10 s.
+- `F13.hotkey`: the voice hotkey event, while voice is off, brings the orb, which says `Voice is off.` (and the size, such as `2.6 GB download.`, when voice models are not on this Mac) with one button, `Turn voice on`, and starts nothing by itself. The offer stays 10 s.
 - `F13.no-implied`: changing the `Call the orb` shortcut, or the pill's place, leaves voice off.
 - `F13.turn-on`: a press on the orb's `Turn voice on` writes the switch and starts the talk.
 - `F15.goodbye`: the brain calls `end_conversation`, the goodbye is spoken, the daemon sends `voice_end {reason:"user_asked"}`, and the overlay hides its voice window.

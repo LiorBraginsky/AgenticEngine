@@ -71,7 +71,7 @@ const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
 })).app;
 
 function showOffer(surface: OfferSurface): void {
-  if (params.get("detail") === VOICE_DISABLED) createLinger({ over: () => {}, turnVoiceOn: () => Promise.resolve(false), startVoice: () => {} }).offer(surface);
+  if (params.get("detail") === VOICE_DISABLED) createLinger({ over: () => {}, turnVoiceOn: () => Promise.resolve(false), downloadSize: () => Promise.resolve({ mb: Number(params.get("mb") ?? 0), checking: false }), startVoice: () => {} }).offer(surface);
 }
 
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];

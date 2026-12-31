@@ -5,7 +5,8 @@ import { engineVoiceOn } from "../auto-enable.js";
 import { mountVoice, VOICE_OFF_NAME, type MountedVoice } from "../mount.js";
 import { mountQuickVoice, type QuickVoice } from "../quick-voice-mount.js";
 import { ERROR_LINGER_MS, EV_PANEL_SHOWN, EV_VOICE_HOTKEY } from "../quick-voice.js";
-import { OFFER_LINGER_MS, turnVoiceOn } from "../voice-off.js";
+import { OFFER_LINGER_MS, SIZE_RECHECK_MS, turnVoiceOn } from "../voice-off.js";
+import type { DownloadSize } from "../voice-missing.js";
 import type { PillPosition } from "../../appearance/prefs.js";
 import { COMPANION_FULL_HEIGHT, type CompanionMenuEntry, type CompanionMenuId } from "../companion.js";
 
@@ -20,6 +21,7 @@ let deliver: (event: string) => void;
 let shellAnswers: Record<string, unknown>;
 let daemonSays: (message: object) => void;
 let placedAt: { x: number; y: number }[];
+let rechecks: (() => void)[];
 let lingers: { fn: () => void; ms: number; id: unknown }[];
 
 class FakeSocket {
@@ -57,9 +59,11 @@ beforeEach(() => {
   sockets = [];
   settingsCalls = [];
   lingers = [];
+  rechecks = [];
   placedAt = [];
   const realTimeout = setTimeout;
   g["setTimeout"] = (fn: () => void, ms: number, ...rest: unknown[]) => {
+    if (ms === SIZE_RECHECK_MS) return rechecks.push(fn);
     const id = realTimeout(fn, ms, ...rest);
     if (ms === ERROR_LINGER_MS || ms === OFFER_LINGER_MS) lingers.push({ fn, ms, id });
     return id;
@@ -142,7 +146,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`${what}: not reached`);
 }
 
-function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>) {
+function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>, downloadSize: () => Promise<DownloadSize> = () => Promise.resolve({ mb: 0, checking: false })) {
   const button = document.createElement("button");
   button.title = "Voice (Alt+V)";
   button.setAttribute("aria-label", "Voice");
@@ -168,6 +172,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
     menu: (entries, pick) => { menu.entries = entries; menu.pick = pick; },
     voice: () => voice,
     turnVoiceOn: () => turnVoiceOn(engine(st)),
+    downloadSize,
     pref: { mode: look, character: "ember" },
     onCollapsed: () => {},
     onExpanded: () => {},
@@ -373,6 +378,61 @@ for (const look of LOOKS) {
       expect(settingsCalls).toEqual([READ, "GET /settings", READ]);
       m.voice.stop();
     });
+  });
+}
+
+for (const look of LOOKS) {
+  test(`the models are not on this Mac, look ${look}: the offer names the size before the press, and a late answer changes no failure`, async () => {
+    const sizes: ((size: DownloadSize) => void)[] = [];
+    const m = mount(false, look, "top-right", undefined, () => new Promise((resolve) => sizes.push(resolve)));
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    const offer = await offered(look);
+    expect(said(offer)).toEqual(OFFERED);
+    sizes[0]!({ mb: 2634, checking: false });
+    await until("the size", () => offerOf(look)?.text !== "Voice is off.");
+    expect(said(offerOf(look))).toEqual(["Voice is off. 2.6 GB download.", "Turn voice on", false]);
+    expect(offerOf(look)!.button).toBe(offer.button);
+    expect([settingsCalls, sockets]).toEqual([[READ], []]);
+    lingerEnds();
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    m.st.refuses = true;
+    (await offered(look)).button.click();
+    await until("the failure said", () => offerOf(look)?.button.textContent === "Try again");
+    sizes[1]!({ mb: 2634, checking: false });
+    await muteRead();
+    expect(offerOf(look)?.text).toBe("Could not turn voice on.");
+  });
+}
+
+for (const look of LOOKS) {
+  test(`the engine is still checking what is on this Mac, look ${look}: the size is asked again until it knows, and a closed offer stays closed`, async () => {
+    const sizes: ((size: DownloadSize) => void)[] = [];
+    mount(false, look, "top-right", undefined, () => new Promise((resolve) => sizes.push(resolve)));
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    await offered(look);
+    sizes[0]!({ mb: 0, checking: true });
+    await until("the first recheck", () => rechecks.length === 1);
+    expect(said(offerOf(look))).toEqual(OFFERED);
+    rechecks[0]!();
+    sizes[1]!({ mb: 2184, checking: true });
+    await until("the second recheck", () => rechecks.length === 2);
+    expect(offerOf(look)?.text).toBe("Voice is off. 2.2 GB download.");
+    rechecks[1]!();
+    sizes[2]!({ mb: 2634, checking: false });
+    await until("the full size", () => offerOf(look)?.text === "Voice is off. 2.6 GB download.");
+    expect([rechecks.length, sizes.length]).toEqual([2, 3]);
+    lingerEnds();
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    await offered(look);
+    lingerEnds();
+    sizes[3]!({ mb: 2634, checking: true });
+    await muteRead();
+    expect(offerOf(look)).toBeUndefined();
+    expect(rechecks).toHaveLength(2);
   });
 }
 

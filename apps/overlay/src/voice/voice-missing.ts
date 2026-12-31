@@ -1,22 +1,27 @@
+import { VOICE_LIBRARIES } from "@agentic/contracts";
 import { chosenModels } from "../onboarding/voice-choice.js";
 import { loadSettings, loadVoiceModels, type SettingsApiDeps } from "../settings/api.js";
 import { loadOf, progressText, type Load } from "../settings/voice/load.js";
+import type { DownloadSize } from "./voice-off.js";
 
 export const MODEL_MISSING = "model_missing";
 
-async function chosenLoad(api: SettingsApiDeps): Promise<Load> {
+async function chosenLoad(api: SettingsApiDeps): Promise<{ load: Load; checking: boolean }> {
   const [settings, models] = await Promise.all([loadSettings(api), loadVoiceModels(api)]);
-  if (settings.kind !== "ok" || models.kind !== "ok" || !models.view.canDownload) return { at: "unknown" };
-  return loadOf(models.view, { ids: chosenModels(settings.view.settings.voice), helpers: models.view.helpers.map((h) => h.id) });
+  if (settings.kind !== "ok" || models.kind !== "ok" || !models.view.canDownload) return { load: { at: "unknown" }, checking: false };
+  return {
+    load: loadOf(models.view, { ids: chosenModels(settings.view.settings.voice), helpers: models.view.helpers.map((h) => h.id) }),
+    checking: models.view.states[VOICE_LIBRARIES.id]?.state === "queued",
+  };
 }
 
-export async function downloadMb(api: SettingsApiDeps): Promise<number> {
-  const load = await chosenLoad(api);
-  if (load.at === "going") return load.total - load.have;
-  return load.at === "missing" || load.at === "failed" ? load.mb : 0;
+export async function downloadSize(api: SettingsApiDeps): Promise<DownloadSize> {
+  const { load, checking } = await chosenLoad(api);
+  if (load.at === "going") return { mb: load.total - load.have, checking };
+  return { mb: load.at === "missing" || load.at === "failed" ? load.mb : 0, checking };
 }
 
 export async function downloadWords(api: SettingsApiDeps): Promise<string | undefined> {
-  const load = await chosenLoad(api);
+  const { load } = await chosenLoad(api);
   return load.at === "going" ? `My voice is still downloading: ${progressText(load.have, load.total)}.` : undefined;
 }

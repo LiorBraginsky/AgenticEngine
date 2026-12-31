@@ -59,7 +59,7 @@ import { background } from "../lifecycle/background.js";
 
 const PALETTE = { width: 750, height: 474 };
 
-export interface QuickVoiceOptions extends Pick<LingerDeps, "turnVoiceOn" | "downloadMb"> {
+export interface QuickVoiceOptions extends Pick<LingerDeps, "turnVoiceOn" | "downloadSize"> {
   voice(): MountedVoice | undefined;
   pref: PresencePref;
   onCollapsed(): void;
@@ -144,7 +144,7 @@ export function mountQuickVoice(opts: QuickVoiceOptions): QuickVoice {
   let mode: QuickVoiceMode = "off";
   let cmode: CompanionMode = "off";
   let summonGen = 0;
-  const lingering = createLinger({ over: endFromPill, turnVoiceOn: () => opts.turnVoiceOn(), downloadMb: () => opts.downloadMb(), startVoice: () => hotkey() });
+  const lingering = createLinger({ over: endFromPill, turnVoiceOn: () => opts.turnVoiceOn(), downloadSize: () => opts.downloadSize(), startVoice: () => hotkey() });
   const serial = createSerial();
   const queue = (job: () => Promise<void>): void => {
     void serial(job).catch(() => {});

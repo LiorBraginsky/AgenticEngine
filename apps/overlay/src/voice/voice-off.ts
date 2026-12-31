@@ -7,6 +7,7 @@ import { VOICE_DISABLED } from "./auto-enable.js";
 import { pillLabel } from "./quick-voice.js";
 
 export const OFFER_LINGER_MS = 10_000;
+export const SIZE_RECHECK_MS = 1_000;
 
 export async function turnVoiceOn(api: SettingsApiDeps): Promise<boolean> {
   const { kind } = await updateSettings(api, ({ settings }) => (settings.voice.enabled ? null : withVoiceOn(settings)));
@@ -18,6 +19,11 @@ export interface VoiceOffer {
   button: HTMLButtonElement;
 }
 
+export interface DownloadSize {
+  mb: number;
+  checking: boolean;
+}
+
 export interface OfferSurface {
   setOffer(offer: VoiceOffer | null): void;
 }
@@ -25,7 +31,7 @@ export interface OfferSurface {
 export interface LingerDeps {
   over(): void;
   turnVoiceOn(): Promise<boolean>;
-  downloadMb(): Promise<number>;
+  downloadSize(): Promise<DownloadSize>;
   startVoice(): void;
 }
 
@@ -38,6 +44,7 @@ export interface Linger {
 
 export function createLinger(deps: LingerDeps): Linger {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
   let up: { surface: OfferSurface } | undefined;
   const start = (ms: number): void => {
     clearTimeout(timer);
@@ -46,6 +53,7 @@ export function createLinger(deps: LingerDeps): Linger {
   const dropOffer = (): void => {
     const was = up;
     up = undefined;
+    clearTimeout(recheck);
     was?.surface.setOffer(null);
   };
   return {
@@ -75,9 +83,13 @@ export function createLinger(deps: LingerDeps): Linger {
       up = mine;
       surface.setOffer({ text: off, button: act });
       start(OFFER_LINGER_MS);
-      background(deps.downloadMb().then((mb) => {
-        if (up === mine && first && mb > 0) surface.setOffer({ text: `${off} ${formatSize(mb)} download.`, button: act });
-      }), "voice/voice-off");
+      const nameSize = async (): Promise<void> => {
+        const { mb, checking } = await deps.downloadSize();
+        if (up !== mine || !first) return;
+        if (mb > 0) surface.setOffer({ text: `${off} ${formatSize(mb)} download.`, button: act });
+        if (checking) recheck = setTimeout(() => background(nameSize(), "voice/voice-off"), SIZE_RECHECK_MS);
+      };
+      background(nameSize(), "voice/voice-off");
     },
     dropOffer,
     end() {

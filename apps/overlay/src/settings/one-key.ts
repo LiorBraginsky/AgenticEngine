@@ -5,7 +5,7 @@ import type { DropdownOption } from "../ui/index.js";
 import { BRAIN_VAR, modelName, myModels, providerOf, talkingRef, talkWith } from "./my-models.js";
 import type { EngineSettings, SettingsView, VoiceLanguage, VoiceModelsView } from "./types.js";
 import { listed, neededModels, pickListening, speaksWith, tableLanguages, type VoiceSettings } from "./voice/choices.js";
-import { canHear, canSpeak, cloudOf, connect, hearWith, isConnected, speakWith, textGoesTo, voiceGoesTo } from "./voice/cloud-choice.js";
+import { canHear, canSpeak, cloudOf, connect, hearWith, isConnected, speakWith, voiceGoesTo } from "./voice/cloud-choice.js";
 import { loadNote, loadOf } from "./voice/load.js";
 
 const PARTS = ["thinks", "listens", "speaks", "remembers"] as const;
@@ -43,6 +43,7 @@ const DOES: Readonly<Record<VoicePart, (voice: VoiceSettings, s: VoiceServiceVie
   listens: canHear,
   speaks: (voice, s) => canSpeak(voice, s) && s.starter !== undefined,
 };
+const speechGoesTo = (service: string): string => `What Engine says aloud goes to ${service}.`;
 const CLOUD_PART = { listens: "hear", speaks: "speak" } as const;
 
 function serviceNow(voice: VoiceSettings, services: readonly VoiceServiceView[], part: VoicePart): VoiceServiceView | undefined {
@@ -233,11 +234,11 @@ function standIns(k: Known, offer: Offer, part: VoicePart): DropdownOption[] {
   const others = services.filter((s) => s.id !== offer.service.id && s.id !== now?.id && isConnected(voice, s) && DOES[part](voice, s));
   const isApart = now === undefined && !same(local, usual) && !ranked.some((m) => same(local, [m.id]));
   return [
-    ...(now === undefined ? [] : [{ value: NOW, label: now.label, note: part === "listens" ? voiceGoesTo(now.label) : textGoesTo(now.label) }]),
+    ...(now === undefined ? [] : [{ value: NOW, label: now.label, note: part === "listens" ? voiceGoesTo(now.label) : speechGoesTo(now.label) }]),
     { value: EASY, label: namesOf(view, usual), note: loadNote(loadOf(k.models, { ids: usual })) || "On this Mac" },
     ...(isApart ? [{ value: NOW, label: namesOf(view, local), note: "As in Manual now" }] : []),
     ...ranked.filter((m) => !(usual.length === 1 && usual[0] === m.id)).map((m) => modelOption(k, m.id)),
-    ...others.map((s) => ({ value: SERVICE + s.id, label: s.label, note: part === "listens" ? voiceGoesTo(s.label) : textGoesTo(s.label) })),
+    ...others.map((s) => ({ value: SERVICE + s.id, label: s.label, note: part === "listens" ? voiceGoesTo(s.label) : speechGoesTo(s.label) })),
   ];
 }
 
@@ -320,7 +321,7 @@ export function consentFor(k: Known, offer: Offer, choice: Choice): Consent {
         ...(k.view.settings.voice.enabled ? ["While Engine listens, words it hears from other people or a TV can go there as text too."] : []),
       ] : []),
       ...(ears === undefined ? [] : [voiceGoesTo(ears.label)]),
-      ...(speaker === undefined ? [] : [textGoesTo(speaker.label)]),
+      ...(speaker === undefined ? [] : [speechGoesTo(speaker.label)]),
       ...(change !== undefined && !k.view.settings.voice.enabled ? ["Voice is off now. Listening and speaking start when Voice is on."] : []),
       "Nothing changes until you press the button.",
     ],

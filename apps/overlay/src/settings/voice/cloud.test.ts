@@ -91,13 +91,13 @@ test("choosing who hears and who speaks says to whom the voice and the text go, 
   expect(p.pickRow("north").textContent).toContain("Your voice goes to Northwind.");
   await p.click("pick north");
   await p.click("menu cloud-speak");
-  expect(p.openList()?.querySelector(".dd-group-name")?.textContent).toBe("What Engine says aloud goes to Northwind.");
+  expect(p.openList()?.querySelector(".dd-group-name")?.textContent).toBe("The text of answers goes to Northwind.");
   await p.click("pick north v1");
   await p.c.flush();
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" }, speak: { service: "north", voice: "v1", name: "Ada" } });
   expect(hint(p, "listens-with")).toBe("Your voice goes to Northwind.");
   expect(p.main().textContent).not.toContain("press the button on its card");
-  expect(hint(p, "speaks-with")).toBe("What Engine says aloud goes to Northwind.");
+  expect(hint(p, "speaks-with")).toBe("The text of answers goes to Northwind.");
   await p.choose("cloud-speak", "local");
   expect(p.voice().cloud).toEqual({ services: ["north"], hear: { service: "north" } });
 });
@@ -353,7 +353,7 @@ test("voices are awaited, asked for page by page, and each service says where th
   expect(p.openList()?.textContent).toContain("Loading voices…");
   await settle();
   expect(picks(p)).toEqual(["north v1", "north v2", "more north", "own own-1", "local"]);
-  expect([...(p.openList()?.querySelectorAll(".dd-group-name") ?? [])].map((n) => n.textContent)).toEqual(["Northwind", "Fernsound", "Custom provider"].map((x) => `What Engine says aloud goes to ${x}.`));
+  expect([...(p.openList()?.querySelectorAll(".dd-group-name") ?? [])].map((n) => n.textContent)).toEqual(["Northwind", "Fernsound", "Custom provider"].map((x) => `The text of answers goes to ${x}.`));
   expect(p.openList()?.textContent).toContain("Fernsound does not list its voices.");
   p.pickRow("more north").click();
   expect([p.pickRow("more north").textContent, p.pickRow("more north").getAttribute("aria-disabled")]).toEqual(["Loading…", "true"]);

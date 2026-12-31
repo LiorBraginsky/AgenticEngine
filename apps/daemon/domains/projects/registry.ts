@@ -50,21 +50,26 @@ function squash(s: string): string {
 export interface RegistryOptions {
   dataDir: string;
   home: string;
-  discover: () => Sighting[];
+  discover: () => Iterable<Sighting> | AsyncIterable<Sighting>;
   seeds: () => { path: string; source: ProjectSource }[];
   now?: () => number;
   log?: (line: string) => void;
+  lookWaitMs?: number;
 }
 
 export type FindResult = { ok: true; project: Project } | { ok: false; error: string; candidates: { name: string; id: string }[] };
 
 const KEPT_SOURCES: ProjectSource[] = ["engine", "settings"];
 const SAVE_DELAY_MS = 2000;
+const LOOK_WAIT_MS = 2000;
+export const STILL_LOOKING = "Engine is still looking through the project folders: a macOS window may be asking to open one, and only the user can answer there.";
 
 export class ProjectRegistry {
   private readonly file: string;
   private readonly projects = new Map<string, Project>();
   private refreshedAt = -Infinity;
+  private looking = false;
+  private lookWait: Promise<void> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -76,19 +81,40 @@ export class ProjectRegistry {
     this.load();
   }
 
-  refresh(force = false): void {
+  get stillLooking(): boolean {
+    return this.looking;
+  }
+
+  refresh(force = false): Promise<void> {
     const now = this.now();
-    if (!force && now - this.refreshedAt < REFRESH_MS) return;
-    this.refreshedAt = now;
-    let sightings: Sighting[] = [];
+    if (!this.looking && (force || now - this.refreshedAt >= REFRESH_MS)) {
+      this.refreshedAt = now;
+      this.lookWait = this.waitBriefly(this.look());
+    }
+    return this.lookWait;
+  }
+
+  private async look(): Promise<void> {
+    this.looking = true;
     try {
-      sightings = this.opts.discover();
+      for (const s of this.opts.seeds()) this.merge({ path: s.path, source: s.source, at: 0 });
+      for await (const s of this.opts.discover()) this.merge(s);
     } catch (err) {
       this.log(`[projects] discovery failed: ${(err as Error).message}`);
+    } finally {
+      this.looking = false;
     }
-    for (const s of this.opts.seeds()) sightings.push({ path: s.path, source: s.source, at: 0 });
-    for (const s of sightings) this.merge(s);
     this.save();
+  }
+
+  private async waitBriefly(work: Promise<void>): Promise<void> {
+    const limit = Promise.withResolvers<void>();
+    const timer = setTimeout(limit.resolve, this.opts.lookWaitMs ?? LOOK_WAIT_MS);
+    try {
+      await Promise.race([work, limit.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   list(query?: string, limit = 20): Project[] {
@@ -115,7 +141,7 @@ export class ProjectRegistry {
       if (hits.length > 1)
         return { ok: false, error: "More than one project matches. Ask the user which one, then use its id.", candidates: hits.slice(0, 8).map((p) => ({ name: label(p, hits), id: p.id })) };
     }
-    return { ok: false, error: "No project with that name. List the projects and ask the user.", candidates: [] };
+    return { ok: false, error: this.looking ? `No project with that name yet. ${STILL_LOOKING}` : "No project with that name. List the projects and ask the user.", candidates: [] };
   }
 
   ensure(path: string, source: ProjectSource): Project | undefined {

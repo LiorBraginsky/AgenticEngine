@@ -1,4 +1,4 @@
-import type { TaskRow } from "@agentic/contracts";
+import type { TaskModel, TaskRow } from "@agentic/contracts";
 import { el } from "../ui/ds.js";
 import { GROUPS, groupOf, groupTitle, taskRow, type FoldedGroups, type GroupId } from "./list.js";
 
@@ -19,6 +19,7 @@ export function keepEqual(parent: HTMLElement, next: readonly (Node | null)[]): 
 export interface PanelListDeps {
   folded: FoldedGroups;
   now(): number;
+  markOf(model: TaskModel): Element;
   onOpen(task: TaskRow): void;
   onSelect(taskId: string): void;
   onFold(): void;
@@ -37,7 +38,7 @@ interface GroupView {
   rows: HTMLElement;
 }
 
-export function createPanelList({ folded, now, onOpen, onSelect, onFold }: PanelListDeps): PanelList {
+export function createPanelList({ folded, now, markOf, onOpen, onSelect, onFold }: PanelListDeps): PanelList {
   const element = el("div", "tk-panel-list");
 
   const groups = new Map<GroupId, GroupView>(GROUPS.map((id) => {
@@ -60,7 +61,7 @@ export function createPanelList({ folded, now, onOpen, onSelect, onFold }: Panel
   const isOpen = (id: GroupId, searching: boolean): boolean => searching || !folded.has(id);
 
   function rowOf(task: TaskRow, selected: boolean): HTMLElement {
-    const row = taskRow(task, { now: now(), onOpen });
+    const row = taskRow(task, { now: now(), markOf, onOpen });
     row.tabIndex = -1;
     row.id = rowId(task.id);
     row.setAttribute("role", "option");

@@ -3,7 +3,7 @@ import type { TaskAnswerRequest, TaskRow } from "@agentic/contracts";
 import type { TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
 import { taskOfWindow } from "./events.js";
-import { asking, idOf, NOW, task } from "./fixtures.test-util.js";
+import { aisOf, asking, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups } from "./list.js";
 import { keptInside } from "./shell.js";
 import { offerTaskMenu } from "./task-menu.js";
@@ -40,6 +40,7 @@ async function opened(row: TaskRow, reach = true) {
       message: (id, text) => act("message", id, text),
       resume: (id) => act("continue", id),
     },
+    ais: aisOf(),
     folded: foldedGroups({ getItem: () => null, setItem: () => {} }),
     otherAis: async () => [],
     openLink: () => {},

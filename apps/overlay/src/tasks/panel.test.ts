@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { TaskAnswerRequest, TaskRow, TaskViewReply } from "@agentic/contracts";
 import type { AnswerResult, TaskLoad, TasksLoad } from "./api.js";
 import { SETTLE_MS } from "./card.js";
-import { asking, card, idOf, NOW, task } from "./fixtures.test-util.js";
+import { aisOf, asking, card, THREE, idOf, NOW, task } from "./fixtures.test-util.js";
 import { foldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
 import { createTasksPanel } from "./panel.js";
@@ -10,7 +10,7 @@ import { createTasksPanel } from "./panel.js";
 afterEach(() => document.body.replaceChildren());
 const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewReply> = {}) {
+async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewReply> = {}, settings?: unknown) {
   const t = {
     view,
     at: NOW,
@@ -49,6 +49,7 @@ async function opened(tasks: TaskRow[], taskId?: string, view: Partial<TaskViewR
       message: async (id, text) => { const worked = act("message", id, text); await t.onTheWay; return worked; },
       resume: (id, model) => act("continue", id, model),
     },
+    ais: aisOf(settings),
     folded: foldedGroups({ getItem: () => t.saved, setItem: (_, v) => { t.saved = v; } }),
     otherAis: async () => t.ais,
     openLink: () => {},
@@ -396,4 +397,52 @@ test("the plan question in a task: Not now goes back to the list and sends nothi
   t.at += SETTLE_MS;
   await t.press("Allow");
   expect(t.calls).toStrictEqual([["answer", waiting.id, { n: 1, hash: "plan", answer: "always" }]]);
+});
+
+const SETTINGS = {
+  settings: { agent: "llm", endpoints: {}, models: { brain: "aa:one", fast: null, memory: null }, myModels: [{ ref: "aa:one", name: "One" }, { ref: "bb:two", name: "Two" }, { ref: THREE.ref, name: THREE.name }] },
+  status: { keys: [{ provider: "aa", state: "present" }, { provider: "bb", state: "missing" }, { provider: "cc", state: "present" }] },
+  catalog: { providers: ["aa", "bb", "cc"].map((vendor) => ({ vendor, label: vendor, keyProvider: vendor, connection: "api-key", suggestedModels: [] })) },
+};
+const menu = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(".tk-ai .dd-option")];
+
+test("a running task shows its AI, and another of the person's AIs can take over", async () => {
+  const { t } = await opened([task(1, { model: THREE }), task(2, { model: THREE })], idOf(1), {}, SETTINGS);
+  expect(document.querySelector(".tk-ai")?.textContent).toContain("Three");
+  expect(menu().map((o) => [o.querySelector(".dd-label")?.textContent, o.querySelector(".dd-aside")?.textContent, o.getAttribute("aria-disabled")])).toEqual([["One", "Answers you", null], ["Two", "No key", "true"], ["Three", "2 tasks now", null]]);
+  expect(t.text()).toContain("The new model gets everything this task has read so far.");
+  document.querySelector<HTMLElement>(".tk-ai .dd-trigger")!.click();
+  menu()[1]!.click();
+  menu()[0]!.click();
+  await flush();
+  expect(t.calls).toStrictEqual([["continue", idOf(1), "aa:one"]]);
+});
+
+test("the menu knows what changed in Settings when the task is opened or its window comes back", async () => {
+  const live = structuredClone(SETTINGS);
+  await opened([task(1, { model: THREE })], idOf(1), {}, live);
+  const two = () => menu()[1]!.getAttribute("aria-disabled");
+  expect(two()).toBe("true");
+  live.status.keys[1]!.state = "present";
+  window.dispatchEvent(new window.Event("focus"));
+  await flush();
+  expect(two()).toBeNull();
+});
+
+test("after a choice the person writes to the task again, not into the menu", async () => {
+  const { t } = await opened([task(1, { model: THREE })], idOf(1), {}, SETTINGS);
+  document.querySelector<HTMLElement>(".tk-ai .dd-trigger")!.click();
+  menu()[0]!.click();
+  await flush();
+  expect(t.events).toContain("focus");
+});
+
+test("a change of the AI that did not work says so and keeps the first", async () => {
+  const { t } = await opened([task(1, { model: THREE })], idOf(1), {}, SETTINGS);
+  t.works = false;
+  document.querySelector<HTMLElement>(".tk-ai .dd-trigger")!.click();
+  menu()[0]!.click();
+  await flush();
+  expect(document.querySelector(".tk-ai [role=alert]")?.textContent).toBe("That didn’t work. Try again.");
+  expect(document.querySelector(".tk-ai .dd-value")?.textContent).toBe("Three");
 });

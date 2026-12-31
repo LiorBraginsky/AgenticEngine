@@ -23,6 +23,18 @@ button.tk-row { width: calc(100% + 16px); margin: 0 -8px; }
 .tk-row[data-status="failed"] .tk-mark { color: var(--ds-bad); }
 .tk-row[data-status="done"] .tk-mark { color: var(--ds-ok); }
 
+.tk-ai-mark { position: relative; display: flex; }
+.tk-ai-mark > svg { width: 18px; height: 18px; }
+.tk-row:is([data-status="waiting"], [data-status="failed"], [data-status="done"]) .tk-ai-mark::after {
+  content: ""; position: absolute; right: -3px; bottom: -2px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--tk-dot); box-shadow: 0 0 0 1.5px var(--ds-win);
+}
+.tk-row[data-status="waiting"] { --tk-dot: var(--ds-warn); }
+.tk-row[data-status="failed"] { --tk-dot: var(--ds-bad); }
+.tk-row[data-status="done"] { --tk-dot: var(--ds-ok); }
+.tk-ai { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
+.tk-ai > .tk-note { margin: 0; font-size: var(--ds-text-small); }
+
 .tk-title { margin: 10px 0 4px; font: 600 var(--ds-text-heading)/1.3 var(--ds-font); overflow-wrap: anywhere; }
 .tk-empty .tk-title { font-weight: 500; }
 .tk-line, .tk-note, .tk-said { margin: 0 0 var(--ds-space-2); overflow-wrap: anywhere; }

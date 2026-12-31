@@ -541,6 +541,64 @@ test("Continue with another AI forgets the budget learned from the first", async
   expect(await t.settled(id)).toMatchObject({ status: "done", contextChars: null });
 });
 
+const byModel = (replies: Reply[], over: Parameters<typeof setup>[1] = {}) => {
+  const asked: (string | null)[] = [];
+  const t = setup(replies, { ...over, model: (task) => ({ ...t.client, stream: (req, signal) => { asked.push(task.modelRef); return t.client.stream(req, signal); } }) });
+  return { ...t, asked };
+};
+
+test("another AI chosen during a model call takes over at once; the first one's answer is dropped", async () => {
+  const called = gate();
+  const late = gate();
+  const t = byModel([
+    async function* () {
+      called.open();
+      await late.opened;
+      yield* text("too late");
+    },
+    text("the report"),
+  ]);
+  const id = t.start();
+  await called.opened;
+  expect(t.runner.useModel(id, "v:other")).toBe(true);
+  expect(t.store.task(id)).toMatchObject({ status: "working", modelRef: "v:other" });
+  late.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.asked).toStrictEqual(["fake:m", "v:other"]);
+});
+
+test("another AI chosen during an action lets the action finish and reads its result", async () => {
+  const running = gate();
+  const finish = gate();
+  const send = tool("send", async () => { running.open(); await finish.opened; return { text: "sent" }; }, { afterCrash: "leave" });
+  const t = byModel([call("send"), text("the report")], { tools: () => [send] });
+  const id = t.start();
+  await running.opened;
+  t.runner.useModel(id, "v:other");
+  finish.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.output(id, 3)).toBe("sent");
+  expect(t.asked).toStrictEqual(["fake:m", "v:other"]);
+});
+
+test("another AI chosen for a done task or one that asks starts nothing by itself; the next work is its", async () => {
+  const t = byModel([text("the report"), text("more"), call("read"), text("read it")], { tools: () => [asking()] });
+  const done = t.start();
+  await t.settled(done);
+  expect(t.runner.useModel(done, "v:other")).toBe(true);
+  expect(t.store.task(done)).toMatchObject({ status: "done", modelRef: "v:other" });
+  t.runner.message(done, { text: "more" });
+  await t.settled(done);
+
+  const waits = t.start();
+  await t.settled(waits);
+  t.runner.useModel(waits, "v:other");
+  expect(t.store.task(waits)?.status).toBe("waiting");
+  t.answer(waits, 3, "once");
+  await t.settled(waits);
+  expect(t.asked).toStrictEqual(["fake:m", "v:other", "fake:m", "v:other"]);
+});
+
 test("a local model that read far less than was sent fails the task as context; unknown usage does not", async () => {
   const cut = setup([text("nonsense")], { local: true });
   expect(await cut.settled(cut.start("b".repeat(5_000)))).toMatchObject({ status: "failed", reason: "context", result: null });

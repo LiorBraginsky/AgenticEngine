@@ -278,6 +278,17 @@ test("an AI picked for this very task needs no second question; Continue alone d
   expect(t.sent).toStrictEqual(["home", "cloud"]);
 });
 
+test("a task that waits for a Yes to one service goes on at once with the AI the person picks instead", async () => {
+  const t = twoModels([say("one"), say("two")]);
+  await t.settled("done");
+  t.chooseForOldTask("cloud");
+  await t.post("tasks.message", { text: "more" });
+  await t.settled("waiting");
+  expect(await t.post("tasks.continue", { model: "fake:other" })).toBe(200);
+  await t.settled("done");
+  expect(t.sent).toStrictEqual(["home", "other"]);
+});
+
 test("a task that never used a model on this Mac is not asked, also through an added server", async () => {
   const t = twoModels([use("web_search"), use("web_search"), say("one")], "router");
   await t.settled("done");

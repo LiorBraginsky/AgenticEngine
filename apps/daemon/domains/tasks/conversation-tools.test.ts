@@ -170,6 +170,13 @@ const ended = async (id: string): Promise<void> => {
     await new Promise((r) => setTimeout(r, 2));
   }
 };
+const until = async (met: () => boolean): Promise<void> => {
+  const end = Date.now() + 4_000;
+  while (!met()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+};
 const toldOf = async (messages: number): Promise<void> => {
   const end = Date.now() + 4_000;
   while (said.length < messages) {
@@ -253,6 +260,22 @@ test.each([["the named AI", "fake:one", "fake:one"], ["the one the card showed",
   await ended(task!.id);
   expect(models.at(-1)).toBe(runs);
   expect(store.task(task!.id)!.modelRef).toBe(runs);
+});
+
+test.each(["waits", "was stopped"])("a start card answers only for the AI it named: another one picked while the task %s makes it a new card", async (when) => {
+  await use("task_start", { title: "A", brief: "Do a." }, { ...own(), untrustedSeen: true });
+  const [task] = store.tasks(["waiting"], 5);
+  const cardNow = async () => TaskViewReply.parse((await post("tasks.view", task!.id))[1]).task.card!;
+  const old = await cardNow();
+  if (when === "was stopped") await post("tasks.stop", task!.id);
+  expect((await post("tasks.continue", task!.id, { model: "fake:other" }))[0]).toBe(200);
+  answer = () => "ready";
+  await until(() => store.task(task!.id)!.status === "waiting");
+  expect(await post("tasks.answer", task!.id, { n: 1, hash: old.hash, answer: "once" })).toStrictEqual([409, { error: "changed" }]);
+  expect(requests).toBeEmpty();
+  expect((await post("tasks.answer", task!.id, { n: 1, hash: (await cardNow()).hash, answer: "once" }))[0]).toBe(200);
+  await ended(task!.id);
+  expect(models.at(-1)).toBe("fake:other");
 });
 
 test("with one AI only, or no tools, the prompt lists none", () => {

@@ -2,9 +2,13 @@ import { VOICE_LIBRARIES } from "@agentic/contracts";
 import { chosenModels } from "../onboarding/voice-choice.js";
 import { loadSettings, loadVoiceModels, type SettingsApiDeps } from "../settings/api.js";
 import { loadOf, progressText, type Load } from "../settings/voice/load.js";
-import type { DownloadSize } from "./voice-off.js";
 
 export const MODEL_MISSING = "model_missing";
+
+export interface DownloadSize {
+  mb: number;
+  checking: boolean;
+}
 
 async function chosenLoad(api: SettingsApiDeps): Promise<{ load: Load; checking: boolean }> {
   const [settings, models] = await Promise.all([loadSettings(api), loadVoiceModels(api)]);

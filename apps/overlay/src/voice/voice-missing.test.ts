@@ -3,8 +3,7 @@ import { VOICE_LIBRARIES, VOICE_MODELS } from "@agentic/contracts";
 import type { SettingsApiDeps } from "../settings/api.js";
 import type { ModelState } from "../settings/types.js";
 import { sampleView } from "../settings/fixtures.test-util.js";
-import type { DownloadSize } from "./voice-off.js";
-import { downloadSize, downloadWords } from "./voice-missing.js";
+import { downloadSize, downloadWords, type DownloadSize } from "./voice-missing.js";
 
 const EAR = "whisper-large-v3-turbo";
 const MB = 1_000_000;

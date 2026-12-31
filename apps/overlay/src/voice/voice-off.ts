@@ -5,6 +5,7 @@ import { background } from "../lifecycle/background.js";
 import { button } from "../ui/index.js";
 import { VOICE_DISABLED } from "./auto-enable.js";
 import { pillLabel } from "./quick-voice.js";
+import type { DownloadSize } from "./voice-missing.js";
 
 export const OFFER_LINGER_MS = 10_000;
 export const SIZE_RECHECK_MS = 1_000;
@@ -17,11 +18,6 @@ export async function turnVoiceOn(api: SettingsApiDeps): Promise<boolean> {
 export interface VoiceOffer {
   text: string;
   button: HTMLButtonElement;
-}
-
-export interface DownloadSize {
-  mb: number;
-  checking: boolean;
 }
 
 export interface OfferSurface {

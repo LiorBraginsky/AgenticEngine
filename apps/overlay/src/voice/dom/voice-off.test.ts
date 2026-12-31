@@ -5,7 +5,8 @@ import { engineVoiceOn } from "../auto-enable.js";
 import { mountVoice, VOICE_OFF_NAME, type MountedVoice } from "../mount.js";
 import { mountQuickVoice, type QuickVoice } from "../quick-voice-mount.js";
 import { ERROR_LINGER_MS, EV_PANEL_SHOWN, EV_VOICE_HOTKEY } from "../quick-voice.js";
-import { OFFER_LINGER_MS, SIZE_RECHECK_MS, turnVoiceOn, type DownloadSize } from "../voice-off.js";
+import { OFFER_LINGER_MS, SIZE_RECHECK_MS, turnVoiceOn } from "../voice-off.js";
+import type { DownloadSize } from "../voice-missing.js";
 import type { PillPosition } from "../../appearance/prefs.js";
 import { COMPANION_FULL_HEIGHT, type CompanionMenuEntry, type CompanionMenuId } from "../companion.js";
 

@@ -39,7 +39,7 @@ export interface TasksDeps {
   db: Database;
   home: string;
   dataDir: string;
-  rules: () => readonly string[];
+  rules: () => string;
   mode: () => TaskMode;
   saveMode: ModeRouteDeps["save"];
   model: (modelRef: string | null, taskId?: string) => ModelClient | undefined;

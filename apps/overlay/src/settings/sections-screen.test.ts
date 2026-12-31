@@ -8,7 +8,7 @@ function mount(seeScreen?: boolean) {
   const edits: EngineSettings[] = [];
   const el = screenSection(draft, {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined,
   });
   document.body.appendChild(el);
   return { edits, input: el.querySelector<HTMLInputElement>('input[name="see-screen"]')! };

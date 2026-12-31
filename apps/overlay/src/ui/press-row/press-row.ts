@@ -1,4 +1,5 @@
 import { el } from "../dom/dom.js";
+import { icon } from "../icon/icon.js";
 
 export interface PressRowOptions {
   title: Node | string;
@@ -6,13 +7,13 @@ export interface PressRowOptions {
   mark?: boolean;
   lead?: Node | null;
   aside?: Node | string | null;
-  look?: "line" | "bare" | "tile";
+  look?: "line" | "bare" | "tile" | "door";
   onClick?: () => void;
   className?: string;
   attrs?: Readonly<Record<string, string>>;
 }
 
-const LOOKS = { line: "", bare: "ds-press-bare", tile: "ds-press-tile" } as const;
+const LOOKS = { line: "", bare: "ds-press-bare", tile: "ds-press-tile", door: "ds-press-door" } as const;
 
 function part(name: string, child: Node | string | null | undefined): HTMLElement | null {
   return child === undefined || child === null || child === "" ? null : el("span", `ds-press-${name}`, [child]);
@@ -24,6 +25,7 @@ export function pressRow({ title, sub, mark = false, lead, aside, look = "line",
     part("lead", lead),
     el("span", "ds-press-text", [part("title", title), part("sub", sub)]),
     part("aside", aside),
+    look === "door" ? icon("next", 16) : null,
   ]);
   row.type = "button";
   for (const [name, value] of Object.entries(attrs)) row.setAttribute(name, value);

@@ -1,5 +1,6 @@
-import type { ConnectorView, EngineModelsView, EngineSettings, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
-import type { Route } from "playwright-core";
+import type { ConnectorView, ConversationReply, EngineModelsView, EngineSettings, FactsReply, NowReply, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageDayRow, UsageDaysReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
+import { monthName } from "@agentic/contracts";
+import type { Page, Route } from "playwright-core";
 import { Engine } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 
@@ -22,6 +23,24 @@ const CONNECTORS: ConnectorView[] = [
   },
   { id: "calendar", name: "Calendar", enabled: true, source: "manual", status: "needs_auth", transport: { type: "http", url: "https://calendar.invalid/mcp" }, tools: [] },
 ];
+
+const line = (n: number, section: NowReply["lines"][number]["section"], text: string): NowReply["lines"][number] => ({ id: `00000000-0000-4000-8000-00000000000${n}`, section, text, day: "2026-12-24" });
+const NOW: NowReply = { on: true, lines: [line(1, "topic", "Choosing a train to Lviv"), line(2, "decided", "Leave in the morning"), line(3, "open", "Which seats are left?")] };
+
+const FACTS: FactsReply = {
+  facts: ["Works as a designer.", "Sister's birthday is on 4 March.", "Prefers trains to planes.", "Drinks coffee without sugar."].map((fact, i) => ({
+    id: `10000000-0000-4000-8000-00000000000${i}`, fact, provenance: "chat", scope: "global", expiry: null, confidence: 1, authored_by: i === 2 ? "human" : "machine",
+  })),
+};
+
+const said = (n: number, role: "user" | "assistant", content: string): ConversationReply["messages"][number] => ({ id: `20000000-0000-4000-8000-00000000000${n}`, role, content, created_at: Date.UTC(2026, 11, 24, 9, 40 + n) });
+const HISTORY: ConversationReply = {
+  messages: [
+    { ...said(4, "assistant", "The first carriage has the most left."), actions: [{ kind: "recalled", text: "Prefers trains to planes.", fact_id: "10000000-0000-4000-8000-000000000002" }] },
+    said(3, "user", "Which seats are still free?"), said(2, "assistant", "The morning one is cheaper by 12 euros."), said(1, "user", "Compare the two train tickets"),
+  ],
+  next_before: null,
+};
 
 const PROACTIVE: ProactiveStatus = {
   level: "once",
@@ -46,7 +65,19 @@ const turns = ({ house, ears, voices }: Names): TurnsView => ({
   ],
 });
 
-const usage = ({ paid, local }: Names): UsageReply => {
+function everyDay(row: UsageRow, now = new Date()): UsageDayRow[] {
+  const days = now.getDate();
+  const share = (n: number | null, i: number): number => Math.floor(((n ?? 0) * (i + 1)) / days) - Math.floor(((n ?? 0) * i) / days);
+  return Array.from({ length: days }, (_, i) => ({
+    ...row,
+    day: `${monthName(now)}-${String(i + 1).padStart(2, "0")}`,
+    calls: share(row.calls, i),
+    tokens: { input: share(row.tokens.input, i), output: share(row.tokens.output, i), cacheRead: share(row.tokens.cacheRead, i), cacheWrite: share(row.tokens.cacheWrite, i), unknownCalls: 0 },
+    cost: { usd: (row.cost.usd ?? 0) / days, unknownCalls: 0 },
+  })).filter((r) => r.calls > 0 || r.cost.usd > 0);
+}
+
+const usage = ({ paid, local }: Names): UsageDaysReply => {
   const [big = "", small = big] = paid.suggestedModels;
   const row = (model: string, provider: string, activity: UsageRow["activity"], calls: number, [input, output, cacheRead]: [number, number, number], usd: number): UsageRow => ({
     model, provider, activity, billing: usd === 0 ? "local" : "metered", calls, endpoint: usd === 0 ? "house" : null,
@@ -59,7 +90,7 @@ const usage = ({ paid, local }: Names): UsageReply => {
       row(big, paid.vendor, "conversation", 96, [188240, 21930, 640220], 0.79),
       row(small, paid.vendor, "memory", 104, [331904, 40118, 0], 0.05),
       row("house-mini", local.vendor, "conversation", 12, [38120, 4410, 0], 0),
-    ],
+    ].flatMap((r) => everyDay(r)),
   };
 };
 
@@ -102,6 +133,13 @@ const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
   status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
 });
 
+export async function openInner(s: Page, id: string): Promise<void> {
+  if (id === "connect") await s.locator("[data-action=connect]").click();
+  else if (id === "service" || id === "service-key") await s.locator("[data-item]:visible").first().click();
+  else await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
+  if (id === "service-key") await s.locator("[data-action=change-key]").click();
+}
+
 export async function startFull(settings: Record<string, unknown> = {}): Promise<Engine> {
   const e = await Engine.start({ settings: { version: 1, ...settings } });
   try {
@@ -111,8 +149,11 @@ export async function startFull(settings: Record<string, unknown> = {}): Promise
     const local = own.models.find((m) => m.recommended) ?? own.models[0];
     const answers: Record<string, unknown> = {
       "/connectors": { connectors: CONNECTORS },
+      "/memory/now": NOW,
+      "/memory/facts": FACTS,
+      "/memory/conversation": HISTORY,
       "/proactive/status": PROACTIVE,
-      "/settings/rules": { rules: ["Always include prices.", "Answer in two sentences unless I ask for more."], unused: 0, notices: [] },
+      "/settings/rules": { text: "- Always include prices.\n- Answer in two sentences unless I ask for more.\n", unused: 0, notices: [] },
       "/settings/turns": turns(names),
       "/settings/usage": usage(names),
       "/settings/voice-models": { ...voice, canDownload: true, inUse: [names.voices.en], states: { ...voice.states, [names.voices.en]: { state: "installed", bytes: 330_000_000 }, [names.voices.uk]: { state: "installed", bytes: 80_000_000 }, [names.unused]: { state: "installed", bytes: 90_000_000 } } },

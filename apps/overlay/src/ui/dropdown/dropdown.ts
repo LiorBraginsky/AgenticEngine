@@ -2,6 +2,8 @@ import { el, icon } from "../ds.js";
 import { groupNode, listControl, listId, plain, setAttrs, type ListRow } from "./list-control.js";
 import { rowNode, type Lead } from "./rows.js";
 
+export { plain };
+
 const SEARCH_FROM = 12;
 
 export interface DropdownOption<T extends string = string> {

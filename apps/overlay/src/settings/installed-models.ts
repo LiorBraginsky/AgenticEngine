@@ -15,8 +15,6 @@ export interface InstalledModelsDeps {
 export interface InstalledModels {
   refresh(): Promise<void>;
   recheck(): void;
-  inUse(local: boolean): void;
-  open(): void;
   close(): void;
   destroy(): void;
 }
@@ -32,8 +30,6 @@ function useOf({ states, usedBytes }: EngineModelsView): MacUse {
 export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps): InstalledModels {
   let run = 0;
   let view: EngineModelsView | undefined;
-  let local = false;
-  let opened = false;
   let offering = false;
   const others = h("div", { className: "em-others", attrs: { "data-panel": "other-apps" } });
   const sum = h("p", { className: "hint" });
@@ -50,7 +46,6 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
     sum.hidden = sum.textContent === "";
     more.textContent = offering ? "Hide the others" : kept ? "Download another" : "Download a model";
     more.hidden = view?.canDownload !== true;
-    el.hidden = !(local || opened);
   };
   const panel: EngineModelsPanel = mountEngineModelsPanel({
     api: deps.api,
@@ -68,7 +63,6 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
     panel.offer(on);
     sync();
   };
-  el.hidden = true;
   el.replaceChildren(heading("Models on this Mac", more), h("div", { className: "card-body" }, [sum, panel.el, others]));
 
   async function listOthers(): Promise<void> {
@@ -101,18 +95,7 @@ export function mountInstalledModels(el: HTMLElement, deps: InstalledModelsDeps)
       await listOthers();
     },
     recheck: panel.refresh,
-    inUse(now) {
-      local = now;
-      sync();
-    },
-    open() {
-      opened = true;
-      sync();
-    },
-    close() {
-      opened = false;
-      offer(false);
-    },
+    close: () => offer(false),
     destroy() {
       run++;
       panel.destroy();

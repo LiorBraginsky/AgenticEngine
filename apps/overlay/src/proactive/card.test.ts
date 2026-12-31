@@ -124,7 +124,7 @@ test("a card about a task opens that task", async () => {
   expect([t.actions, t.events]).toEqual([[action], ["opened"]]);
 });
 
-test("the news about a reached limit leads to the Limits page", async () => {
+test("the news about a reached limit leads to the limit in Settings", async () => {
   const t = harness();
   renderProactiveCard(t.host, item({ text: "You reached your $10 limit for tasks this month.", trigger: { kind: "limit", label: "Tasks this month" }, action: { kind: "open_limits" } }), t.h);
   expect([t.host.querySelector(".proactive-kind")?.textContent, btn(t.host, "action")?.textContent]).toStrictEqual(["Limit · Tasks this month", "Open Limits"]);
@@ -147,7 +147,7 @@ test("a limit that holds work asks: go on this month, or open Limits", async () 
   renderProactiveCard(failed.host, news, failed.h);
   btn(failed.host, "action")?.click();
   await until(() => failed.host.querySelector<HTMLElement>(".proactive-note")?.hidden === false, "the note");
-  expect([failed.closed(), failed.host.querySelector(".proactive-note")?.textContent]).toStrictEqual([0, "Couldn't save that. Try Settings → Spending → Limits."]);
+  expect([failed.closed(), failed.host.querySelector(".proactive-note")?.textContent]).toStrictEqual([0, "Couldn't save that. Try Settings → Spending."]);
 });
 
 test("the speech buttons say they only stop speaking, and are there only where they change something", () => {

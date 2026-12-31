@@ -16,7 +16,7 @@ function mount(memory: MemorySwitches) {
   const edits: EngineSettings[] = [];
   const cb: Callbacks = {
     edit: (m) => { const d = structuredClone(draft); m(d); edits.push(d); },
-    undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined,
+    undo: () => undefined, discard: () => undefined, copy: () => undefined,
   };
   const el = memorySection(view, draft, cb)!;
   document.body.appendChild(el);

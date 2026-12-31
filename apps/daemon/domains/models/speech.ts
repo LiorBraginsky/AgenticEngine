@@ -1,4 +1,4 @@
-import type { VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
+import type { ServiceTerms, VoiceSampleReply, VoiceServiceReason, VoiceServiceVoicesReply } from "@agentic/contracts";
 import type { FetchFn } from "@agentic/kernel";
 import { forgetResolved, resolveSecret, type ApiKeyName } from "../secrets/index.js";
 import type { ModelRef } from "./types.js";
@@ -42,6 +42,8 @@ export interface SpeechAdapter {
   keyPage?: string;
   custom?: true;
   keyOptional?: true;
+  starter?: { id: string; name: string };
+  terms?: ServiceTerms;
   secret(custom: CustomSpeech | undefined): ApiKeyName | null;
   hearModel?(custom: CustomSpeech | undefined): string;
   hear?(pcm: Int16Array, opts: { model: string }, call: SpeechCall): Promise<HeardSpeech>;

@@ -1,4 +1,4 @@
-import { hostEnv, isDirectory, listFolder, pathEntry, pathExists, readText, realPath } from "@agentic/kernel";
+import { hostEnv, isDirectory, listFolder, pathEntry, readTextAsync, realPath } from "@agentic/kernel";
 import { delimiter, isAbsolute, join } from "node:path";
 import { isUnder } from "./places.js";
 
@@ -17,14 +17,20 @@ function identityIn(text: string): { name?: string; email?: string } {
   return found;
 }
 
-export function gitIdentity(home: string): string {
-  const found = IDENTITY_FILES.map((name) => join(home, name)).flatMap((path) => {
-    try {
-      return pathExists(path) ? [identityIn(readText(path))] : [];
-    } catch {
-      return [];
-    }
-  });
+const IDENTITY_WAIT_MS = 1_000;
+const reading = new Map<string, Promise<string>>();
+
+function readOnce(path: string): Promise<string> {
+  const read = reading.get(path) ?? readTextAsync(path).finally(() => reading.delete(path));
+  reading.set(path, read);
+  return read;
+}
+
+export async function gitIdentity(home: string, read = readOnce, waitMs = IDENTITY_WAIT_MS): Promise<string> {
+  const late = Promise.withResolvers<object>();
+  const timer = setTimeout(() => late.resolve({}), waitMs);
+  const found = await Promise.all(IDENTITY_FILES.map((name) => Promise.race([read(join(home, name)).then(identityIn, () => ({})), late.promise])));
+  clearTimeout(timer);
   const { name, email }: { name?: string; email?: string } = Object.assign({}, ...found);
   const lines = [name === undefined ? [] : [`\tname = "${name}"`], email === undefined ? [] : [`\temail = "${email}"`]].flat();
   return lines.length === 0 ? "" : `[user]\n${lines.join("\n")}\n`;

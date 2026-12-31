@@ -2,8 +2,8 @@ import { button, pressRow } from "../ui/index.js";
 import { background } from "../lifecycle/background.js";
 import { loadSettings, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
-import { h, heading, row, setting, yesNo } from "./dom.js";
-import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem } from "./answers-now.js";
+import { h, heading, refill, row, setting, yesNo } from "./dom.js";
+import { answersNow, checkLocalModel, type AnswersNow, type LocalProblem, type TroubleOf } from "./answers-now.js";
 import { connectedBy, modelRows, serviceMark, type ModelRow } from "./model-service.js";
 import { allowTools, asksForTools, listModel, switchModel, type ListChange } from "./my-models.js";
 import { createAddScreen, type AddScreen } from "./my-models-add.js";
@@ -14,11 +14,12 @@ export interface MyModelsDeps {
   api: SettingsApiDeps;
   onSaved(): void;
   onAnswer(now: AnswersNow): void;
+  troubleOf?: TroubleOf;
 }
 
 export interface MyModelsPanel {
   refresh(): Promise<void>;
-  empty(): boolean;
+  redraw(): void;
 }
 
 export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPanel {
@@ -29,6 +30,9 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   let failed: string | undefined;
   let local: LocalProblem | undefined;
   let checks = 0;
+  let shown = "";
+  const head = heading(nameOf("my-models"), button("Add a model", { kind: "link", className: "link", onClick: openAdd, attrs: { "data-action": "add" } }));
+  const part = setting("my-models", h("div", { className: "mm-part" }));
 
   function look(next: SettingsView): void {
     view = next;
@@ -154,22 +158,21 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
   function draw(): void {
     if (view === undefined) return;
     const v = view;
-    const now = answersNow(v, local);
+    const now = answersNow(v, local, deps.troubleOf);
     deps.onAnswer(now);
     if (adding !== undefined) {
       if (el.firstChild !== adding.el) el.replaceChildren(adding.el);
       return;
     }
-    const focus = focused();
     const rows = modelRows(v);
     el.hidden = rows.length === 0;
     if (rows.length === 0) return el.replaceChildren();
-    el.replaceChildren(setting("my-models", h("div", { className: "mm-part" }, [
-      heading(nameOf("my-models"), button("Add a model", { kind: "link", className: "link", onClick: openAdd, attrs: { "data-action": "add" } })),
-      list(v, rows, now),
-      note(),
-      ...toolsRow(v, rows.find((r) => r.inUse)),
-    ])));
+    if (el.firstChild !== part) el.replaceChildren(part);
+    const next = JSON.stringify([rows.map((r) => [r, connectedBy(v, r.ref)]), now.ok, asksForTools(v), busy, failed]);
+    if (next === shown) return;
+    shown = next;
+    const focus = focused();
+    refill(part, [head, list(v, rows, now), note(), ...toolsRow(v, rows.find((r) => r.inUse))].filter((n) => n !== null));
     if (focus !== undefined) focusOn(focus);
   }
 
@@ -181,6 +184,6 @@ export function mountMyModels(el: HTMLElement, deps: MyModelsDeps): MyModelsPane
       look(r.view);
       draw();
     },
-    empty: () => view !== undefined && modelRows(view).length === 0,
+    redraw: draw,
   };
 }

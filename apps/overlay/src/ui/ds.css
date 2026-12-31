@@ -4,6 +4,9 @@
 @import "./button/button.css";
 @import "./field/field.css";
 @import "./press-row/press-row.css";
+@import "./job-band/job-band.css";
+@import "./letter-mark/letter-mark.css";
+@import "./page-title/page-title.css";
 @import "./chip/chip.css";
 @import "./shortcut-tile/shortcut-tile.css";
 @import "./palette-picture/palette-picture.css";
@@ -108,7 +111,7 @@
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   font: 400 var(--ds-text-small)/1 var(--ds-font); color: var(--ds-text-2);
 }
-.ds-status::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--ds-text-3); }
+.ds-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 4px; background: var(--ds-text-3); }
 .ds-status[data-kind="ok"]::before { background: var(--ds-ok); }
 .ds-status[data-kind="warn"]::before { background: var(--ds-warn); }
 .ds-status[data-kind="bad"]::before { background: var(--ds-bad); }

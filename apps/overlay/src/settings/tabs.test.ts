@@ -6,13 +6,25 @@ import { findSettings } from "./search.js";
 import { mountTabs, mountTitle } from "./tabs.js";
 import { createSettingsController } from "./controller.js";
 import { sampleView } from "./fixtures.test-util.js";
+import { openModels, type ModelsHarness } from "./service-page.test-util.js";
 import { voiceLive } from "./voice/voice-page.test-util.js";
 
 let host: HTMLElement | null = null;
+let drawn: ModelsHarness | null = null;
 afterEach(() => {
   host?.remove();
   host = null;
+  drawn?.close();
+  drawn = null;
 });
+
+async function draw(): Promise<HTMLElement> {
+  const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
+  const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
+  const proactive = { status: () => Promise.resolve(null), unmute: () => Promise.resolve(true), restore: () => Promise.resolve(true) };
+  drawn = await openModels(api, { voice: voiceLive(api), proactive });
+  return drawn.root;
+}
 
 function page() {
   host = document.createElement("div");
@@ -54,12 +66,7 @@ const CARDS: readonly (readonly [PageId, readonly string[]])[] = [
 ];
 
 test("every form card sits on its own page; nothing in the form is a Save/Revert bar", async () => {
-  const { main, side, root, keys } = page();
-  mountTabs(side, main, { keyTarget: keys as unknown as Window });
-  const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
-  const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
-  const c = createSettingsController({ api, voice: voiceLive(api), root });
-  await c.load();
+  const root = await draw();
   const sections = (id: PageId) => [...root.querySelectorAll<HTMLElement>(`.st-page[data-tab="${id}"] section[data-section]`)].map((x) => x.dataset["section"] ?? "");
   expect(PAGE_IDS.map((id) => [id, sections(id)] as const).filter(([, found]) => found.length > 0)).toEqual(CARDS.map(([id, found]) => [id, [...found]]));
   expect(root.querySelector("[data-action=save], [data-action=revert]")).toBeNull();
@@ -140,20 +147,50 @@ test("Limits opens inside Spending: the sidebar shows Spending, and Back leads t
   expect([tabs.current(), left]).toEqual(["spending", ["limits"]]);
 });
 
-test("All voice models opened from Models goes back to Models, and from anywhere else to Voice and language", () => {
+test("All voice models opened from a service goes back to that service, and from anywhere else to Voice and language", () => {
   const { main, side, keys } = page();
   const back = document.createElement("button");
   const show = mountTitle(document.createElement("h1"), back, (id) => tabs.select(id));
   const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: show });
   const wayBack = (from: PageId): string => {
-    tabs.select(from);
+    tabs.select(from, from === "service" ? { id: "north", label: "Northwind" } : undefined);
     tabs.select("voice-models");
     tabs.select("voice-models");
     const said = back.textContent ?? "";
     back.click();
     return `${said} ${tabs.current()}`;
   };
-  expect([wayBack("models"), wayBack("voice"), wayBack("general")]).toEqual(["Models models", "Voice and language voice", "Voice and language voice"]);
+  expect([wayBack("service"), wayBack("voice"), wayBack("general")]).toEqual(["Northwind service", "Voice and language voice", "Voice and language voice"]);
+});
+
+test("a page about one service is named after it, changes with the service, and each Back leads one step up the way it was opened", () => {
+  const { main, side, keys } = page();
+  const title = document.createElement("h1");
+  const back = document.createElement("button");
+  const opened: string[] = [];
+  const show = mountTitle(title, back, (id) => tabs.select(id));
+  const tabs = mountTabs(side, main, { keyTarget: keys as unknown as Window, onChange: (id, from, item) => { show(id, from, item); opened.push([id, item?.id].filter((t) => t !== undefined).join(" ")); } });
+  const north = { id: "north", label: "Northwind" };
+  const lark = { id: "lark", label: "Larkspur" };
+  const ways = (): string[] => {
+    const seen: string[] = [];
+    while (!back.hidden) {
+      seen.push(`${title.textContent} < ${back.textContent}`);
+      back.click();
+    }
+    return seen;
+  };
+  tabs.select("models");
+  tabs.select("service", north);
+  tabs.select("service", lark);
+  tabs.select("service-key", lark);
+  expect(ways()).toEqual(["Larkspur < Larkspur", "Larkspur < Models"]);
+  expect(opened).toEqual(["general", "models", "service north", "service lark", "service-key lark", "service lark", "models"]);
+  tabs.select("connect");
+  tabs.select("service", north);
+  tabs.select("voice-models");
+  expect(ways()).toEqual(["All voice models < Northwind", "Northwind < Connect a service", "Connect a service < Models"]);
+  expect(item(side, "models").getAttribute("aria-current")).toBe("page");
 });
 
 test("a remembered page opens first; an id from before the pages were regrouped opens the page that holds its settings now", () => {
@@ -168,7 +205,7 @@ test("a remembered page opens first; an id from before the pages were regrouped 
 
 test("page ids are unique", () => {
   expect(new Set(PAGE_IDS).size).toBe(PAGE_IDS.length);
-  expect(PAGE_IDS.length).toBe(TABS.length + 7);
+  expect(PAGE_IDS.length).toBe(TABS.length + 10);
 });
 
 test("settings.css shows one page at a time, for every page", () => {
@@ -178,19 +215,15 @@ test("settings.css shows one page at a time, for every page", () => {
 });
 
 test("each moved setting is drawn on the page the search leads to", async () => {
-  const { main, side, root, keys } = page();
-  mountTabs(side, main, { keyTarget: keys as unknown as Window });
-  const fetchFn = () => Promise.resolve(new Response(JSON.stringify(sampleView()), { status: 200 }));
-  const api = { fetchFn, baseUrl: "http://127.0.0.1:7777", token: "T", timeoutMs: 1000 };
-  const proactive = { status: () => Promise.resolve(null), unmute: () => Promise.resolve(true), restore: () => Promise.resolve(true) };
-  await createSettingsController({ api, voice: voiceLive(api), proactive, root }).load();
+  const root = await draw();
   const moved = {
     "microphone-silence": "voice", "speak-first": "voice", "quiet-hours": "voice", "private-place": "voice", "speak-first-now": "voice",
     "memory-model": "memory", prepare: "permissions", "connected-apps": "permissions",
+    services: "models", connect: "models", "mac-models": "models", "service-list": "connect",
   };
   for (const [id, at] of Object.entries(moved)) {
-    const drawn = [...root.querySelectorAll<HTMLElement>(`[data-setting="${id}"]`)].map((n) => n.closest<HTMLElement>(".st-page")?.dataset["tab"]);
-    expect({ id, drawn, listed: SETTINGS.find((x) => x.id === id)?.page }).toEqual({ id, drawn: [at], listed: at as PageId });
+    const drawn = new Set([...root.querySelectorAll<HTMLElement>(`[data-setting="${id}"]`)].map((n) => n.closest<HTMLElement>(".st-page")?.dataset["tab"]));
+    expect([id, [...drawn], SETTINGS.find((x) => x.id === id)?.page]).toEqual([id, [at], at as PageId]);
   }
 });
 
@@ -210,7 +243,7 @@ test("search: every typed word starts a word of the setting, without case or acc
   const leads = {
     dark: "theme", hotkey: "open-engine", key: "services", microphone: "listens-with", private: "private-place", sound: "speaks-with", delete: "reset", cost: "usage-models",
     "SPÉAK  fírst now": "speak-first-now", "model memory": "memory-model", "adv log": "activity-log", "Українська": "speaks-with",
-    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "services",
+    "Model per role": "role-models", "Who answers you": "activity-log", "Memory uses": "memory-model", "Add a language": "speaks-with", "Connect a service": "connect",
   };
   for (const [typed, id] of Object.entries(leads)) expect({ typed, ids: ids(typed) }).toEqual({ typed, ids: expect.arrayContaining([id]) as unknown as string[] });
   const oldPages = {

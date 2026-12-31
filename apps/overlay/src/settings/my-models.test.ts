@@ -3,7 +3,7 @@ import { answersNow } from "./answers-now.js";
 import { mergeEdits } from "./merge.js";
 import { allowTools, forgetTools, listModel, myModels, rememberWith, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
 import { sampleView } from "./fixtures.test-util.js";
-import { connectedBy, modelRows, serviceRows } from "./model-service.js";
+import { connectedBy, connectRows, KEY_PROBLEMS, modelRows, OWN_SERVER, serviceRows } from "./model-service.js";
 import { A, B, DEFAULT, LOCAL, OURS, ROUTER, fakeEngine, routerView } from "./my-models.test-util.js";
 import type { EngineSettings, SettingsView } from "./types.js";
 
@@ -176,9 +176,19 @@ test("another address under the same server name takes the tools away from its m
   expect(same.myModels?.[0]).toEqual({ ref: A, name: "A" });
 });
 
-test("services and keys: every key once, no row of its own for an app on this Mac, and what is not connected at the end", () => {
+test("services: every connected one once, no row of its own for an app on this Mac; what is not connected waits on Connect a service", () => {
   const v = routerView({ ...brain(LOCAL), myModels: [{ ref: LOCAL, name: "qwen" }] });
-  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Google", "Not connected"]]);
+  expect(serviceRows(v).map((s) => [s.name, s.key?.state])).toEqual([["Claude", "present"], ["Router", "present"]]);
+  expect(connectRows(v).map((s) => [s.name, s.note])).toEqual([["ChatGPT", "API key"], [OWN_SERVER, "Any OpenAI-compatible server"]]);
+  v.status.keys = v.status.keys.map((k) => ({ ...k, state: "missing" as const }));
+  expect([serviceRows(v), connectRows(v).map((s) => s.name)]).toEqual([[], ["Claude", "ChatGPT", "Router", OWN_SERVER]]);
+});
+
+test("a key the Keychain refuses is still a connected service; a server of your own without its key is listed with that problem", () => {
+  const v = routerView(brain(A), "denied");
+  v.settings.endpoints["studio"] = { baseUrl: "https://studio.example/v1", profile: "generic" };
+  v.status.keys.push({ name: "STUDIO", label: "studio", provider: "compat:studio", setCommand: "", state: "missing" });
+  expect(serviceRows(v).map((s) => [s.id, KEY_PROBLEMS[s.key?.state ?? "present"]])).toStrictEqual([["anthropic", undefined], ["compat:router", "Keychain denied access"], ["compat:studio", "No key"]]);
 });
 
 test("one ChatGPT, two ways: a model by key and a model by subscription say which one they use", () => {
@@ -188,7 +198,10 @@ test("one ChatGPT, two ways: a model by key and a model by subscription say whic
   v.settings = { ...v.settings, agent: "llm", models: { brain: "openai:gpt-a", fast: null, memory: null }, myModels: [{ ref: "openai:gpt-a", name: "A" }, { ref: "chatgpt:gpt-a", name: "A" }] };
   expect(modelRows(v).map((r) => r.service.name)).toEqual(["ChatGPT · API key", "ChatGPT · Subscription"]);
   expect(modelRows(v).map((r) => connectedBy(v, r.ref))).toEqual(["ChatGPT, with your API key", "ChatGPT, in your subscription"]);
-  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["ChatGPT · API key", "API key in the Mac Keychain"], ["ChatGPT · Subscription", "Your subscription"], ["Google", "Not connected"]]);
+  expect(serviceRows(v).map((s) => [s.id, s.name])).toEqual([["anthropic", "Claude"], ["openai", "ChatGPT"]]);
+  v.status.keys = v.status.keys.filter((k) => k.provider !== "openai");
+  v.settings = { ...v.settings, models: { brain: "chatgpt:gpt-a", fast: null, memory: null }, myModels: [{ ref: "chatgpt:gpt-a", name: "A" }] };
+  expect(serviceRows(v).map((s) => [s.id, s.name])).toEqual([["anthropic", "Claude"], ["chatgpt", "ChatGPT"]]);
 });
 
 test("while the saved choice of model cannot be read, none counts as chosen and picking the default one names it", async () => {
@@ -198,7 +211,7 @@ test("while the saved choice of model cannot be read, none counts as chosen and 
     return v;
   };
   expect(modelRows(lost()).map((r) => r.inUse)).toStrictEqual([false, false]);
-  expect(answersNow(lost())).toMatchObject({ ok: false, title: "No model yet", line: "choose again" });
+  expect(answersNow(lost())).toMatchObject({ ok: false, title: "No model yet", problem: "choose again" });
   const e = fakeEngine(lost());
   expect((await switchModel(e.api, DEFAULT)).kind).toBe("ok");
   expect(e.puts.map((p) => p.models)).toEqual([{ brain: DEFAULT, fast: DEFAULT, memory: null }]);

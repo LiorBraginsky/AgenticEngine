@@ -9,7 +9,7 @@ export interface SetupButton {
 
 export interface SetupFields {
   line(label: string, input: HTMLInputElement): HTMLElement;
-  key(input: HTMLInputElement): HTMLElement;
+  key(input: HTMLInputElement, action: HTMLButtonElement | null): HTMLElement;
   yes(name: string, label: string, checked: boolean): { row: HTMLElement; box: HTMLInputElement };
   button(text: string, opts: SetupButton): HTMLButtonElement;
   input(opts: FieldOptions): HTMLInputElement;
@@ -19,7 +19,7 @@ const HOOKS = { primary: "", normal: "secondary", link: "link" } as const;
 
 const IN_SETTINGS: SetupFields = {
   line: (label, input) => field(label, input, undefined, true),
-  key: (input) => field("API key", input, undefined, true),
+  key: (input, action) => field("API key", h("div", { className: "key-entry" }, [input, action]), undefined, true),
   yes(name, label, checked) {
     const box = yesNo(name, checked);
     return { row: field(label, box), box };

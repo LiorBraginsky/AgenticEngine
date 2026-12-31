@@ -1,0 +1,178 @@
+import { voiceMode, type SpeechModel, type VoiceMode, type VoiceServiceView } from "@agentic/contracts";
+import { CUSTOM_ENDPOINT } from "./custom-server.js";
+import { pageOf, serviceAt, type Service } from "./model-service.js";
+import { BRAIN_VAR, defaultRef, isChosen, keyOf, modelName, myModels, problemOf, providerOf, talkingRef } from "./my-models.js";
+import { applyOffer, consentFor, FIRST_CHOICE, isForced, MEMORY_VAR, offerFor, PARTS, rememberingNow, thinkingNow, type Choice, type Consent, type Known, type Offer, type Part } from "./one-key.js";
+import { testAgent, type TroubleOf } from "./answers-now.js";
+import { parseRef } from "./refs.js";
+import type { KeyTrouble } from "./remote-models.js";
+import { addServer, SERVER_TAKEN, serverOf } from "./setup-servers.js";
+import type { EngineSettings, SettingsView } from "./types.js";
+import { listed } from "./voice/choices.js";
+import { SETUPS } from "./voice/setup.js";
+
+const TROUBLES: Readonly<Record<KeyTrouble["kind"], string>> = { key_refused: "its key was refused", no_credit: "its account has no credit left" };
+const NOT_READ = "Engine can't read this key now.";
+
+const isVoice = (part: Part): boolean => part === "listens" || part === "speaks";
+
+const hasChat = (view: SettingsView, s: VoiceServiceView): boolean => view.catalog.providers.some((p) => p.keyProvider !== undefined && p.keyProvider === s.keyProvider);
+
+export const voiceServices = ({ view, services }: Known): VoiceServiceView[] => services.filter((s) => s.custom !== true && !hasChat(view, s));
+
+export function named(view: SettingsView, services: readonly VoiceServiceView[]): VoiceServiceView[] {
+  return services.map((s) => (hasChat(view, s) && s.keyProvider !== undefined ? { ...s, label: serviceAt(view, s.keyProvider).name } : s));
+}
+
+export function speechService(view: SettingsView, services: readonly VoiceServiceView[], { via }: SpeechModel): Service {
+  if (via === undefined) return { name: "On this Mac", local: true };
+  const provider = services.find((s) => s.label === via)?.keyProvider;
+  return provider !== undefined && view.catalog.providers.some((p) => p.keyProvider === provider) ? serviceAt(view, provider) : { name: via };
+}
+
+function thinkingOffer(view: SettingsView, provider: string): Offer | undefined {
+  if (!view.status.keys.some((k) => k.provider === provider && k.state === "present")) return undefined;
+  const isOurs = (ref: string | null): boolean => ref !== null && keyOf(view, ref)?.provider === provider;
+  const chat = view.catalog.providers.find((p) => p.keyProvider === provider && p.connection === "api-key" && p.comingSoon !== true);
+  const [first] = chat?.suggestedModels ?? [];
+  const suggested = chat === undefined || first === undefined ? undefined : `${chat.vendor}:${first}${chat.endpoint === undefined ? "" : `@${chat.endpoint.name}`}`;
+  const mine = myModels(view).filter((m) => isOurs(m.ref));
+  const model = mine.find((m) => m.ref === talkingRef(view)) ?? mine[0] ?? (suggested === undefined ? undefined : { ref: suggested, name: modelName(view, suggested) });
+  if (model === undefined) return undefined;
+  const does = (part: Part): boolean => isOurs(part === "thinks" ? thinkingNow(view) : rememberingNow(view));
+  const parts = [["thinks", BRAIN_VAR], ["remembers", MEMORY_VAR]] as const;
+  return {
+    service: { id: provider, label: serviceAt(view, provider).name, hears: false, speaks: false, listsVoices: false, key: "present", connected: false, keyProvider: provider },
+    model,
+    uses: new Set(parts.flatMap(([part]) => (does(part) ? [part] : []))),
+    can: new Set(parts.flatMap(([part, forced]) => (does(part) || isForced(view, forced) ? [] : [part]))),
+  };
+}
+
+export const offerOf = (k: Known, provider: string): Offer | undefined => offerFor(k, provider) ?? thinkingOffer(k.view, provider);
+
+export const partsOf = ({ service }: Offer): Part[] => PARTS.filter((p) => !isVoice(p) || service.hears || service.speaks);
+
+export function applyService(next: EngineSettings, k: Known, provider: string, choice: Choice): string | undefined {
+  if (!addServer(next, serverOf(provider, k.view))) return SERVER_TAKEN;
+  const ready = { ...k, view: { ...k.view, settings: structuredClone(next) } };
+  const offer = offerOf(ready, provider);
+  return offer === undefined ? NOT_READ : applyOffer(next, ready, offer, choice);
+}
+
+const nameIn = (view: SettingsView, ref: string): string => myModels(view).find((m) => m.ref === ref)?.name ?? modelName(view, ref);
+
+export function movesOf(k: Known, provider: string, choice: Choice): string[] {
+  const { view } = k;
+  const { settings } = view;
+  const next = structuredClone(settings);
+  if (applyService(next, k, provider, choice) !== undefined) return [];
+  const setups = [settings, next].map((s): VoiceMode => voiceMode(s.voice));
+  const [was = "easy", will = "easy"] = setups;
+  const added = (next.myModels ?? []).filter((m) => !myModels(view).some((had) => had.ref === m.ref));
+  const kept = next.models.memory;
+  return [
+    ...(was === will ? [] : [`Voice setup moves from ${SETUPS[was].label} to ${SETUPS[will].label}.`]),
+    ...(settings.models.memory === null && kept !== null && kept === talkingRef(view) ? [`Memory stays with ${nameIn(view, kept)}. Its setting changes from Same as talking to ${nameIn(view, kept)}.`] : []),
+    ...added.map((m) => `${m.name} joins My models.`),
+  ];
+}
+
+export function answersInstead(view: SettingsView): string {
+  const now = thinkingNow(view);
+  const talks = now === null || !isChosen(view) ? "The model you choose will answer you." : `The model you choose will answer you instead of ${nameIn(view, now)}.`;
+  return view.settings.models.memory === null ? `${talks} Memory follows it.` : talks;
+}
+
+const isWithKey = (view: SettingsView, id: string, ref: string | null): boolean => ref !== null && keyOf(view, ref)?.provider === id;
+
+function whyMute(view: SettingsView, ref: string, troubleOf: TroubleOf): string | undefined {
+  const key = keyOf(view, ref);
+  if (key?.state === "missing") return "it has no key";
+  if (problemOf(view, ref) !== undefined) return "its service is not connected";
+  if (key === undefined) return undefined;
+  if (key.state !== "present") return "Engine can't read its key";
+  const trouble = troubleOf(key.provider);
+  return trouble === undefined ? undefined : TROUBLES[trouble];
+}
+
+export function answersAfter(view: SettingsView, id: string, { isUnchecked, troubleOf }: { isUnchecked: boolean; troubleOf: TroubleOf }): string {
+  const now = thinkingNow(view);
+  if (now === null || !isChosen(view)) return "";
+  const name = nameIn(view, now);
+  const why = whyMute(view, now, troubleOf);
+  const isOther = keyOf(view, now)?.provider !== id && parseRef(now)?.vendor !== id;
+  if (why !== undefined) return `${name} is ${isOther ? "still " : ""}set to answer you, but ${why}. Nothing answers you until you ${why === TROUBLES.no_credit ? "add credit or " : ""}switch the model.`;
+  if (isOther) return `${name} stays the model that answers you.`;
+  return `${name} ${isUnchecked ? "is set to answer you" : "answers you now"}.`;
+}
+
+export interface Before {
+  lines: string[];
+  terms: Consent["terms"];
+}
+
+export function beforeKey(k: Known, id: string, troubleOf: TroubleOf): Before {
+  const { view } = k;
+  const now = thinkingNow(view);
+  if (now !== null && isChosen(view) && !isWithKey(view, id, now)) {
+    const why = whyMute(view, now, troubleOf);
+    const line = why === undefined
+      ? `${nameIn(view, now)} stays the model that answers you. Connecting changes nothing else.`
+      : `${nameIn(view, now)} is set to answer you, but ${why}, so nothing answers you now. Connecting does not switch the model. You can do that next.`;
+    return { lines: [line], terms: [] };
+  }
+  const free = { ...view.settings, agent: "llm" as const, models: { ...view.settings.models, brain: null } };
+  const keys = view.status.keys.map((key) => (key.provider === id ? { ...key, state: "present" as const } : key));
+  const ready = { ...k, view: { ...view, settings: free, status: { ...view.status, keys, running: { ...view.status.running, brain: { ref: null, error: "" } } } } };
+  const offer = offerOf(ready, id);
+  if (offer === undefined) return { lines: ["Then you choose the model that answers you."], terms: [] };
+  const { sent, details, terms } = consentFor(ready, offer, { ...FIRST_CHOICE, on: { thinks: true, listens: false, speaks: false, remembers: view.settings.models.memory === null } });
+  const name = now !== null && isWithKey(view, id, now) ? nameIn(view, now) : offer.model.name;
+  return { lines: [`${name} will answer you. ${sent}`, ...details], terms };
+}
+
+export function keyToFix(view: SettingsView, troubleOf: TroubleOf): string | undefined {
+  if (testAgent(view) !== undefined) return undefined;
+  const now = thinkingNow(view);
+  const ref = now ?? defaultRef(view);
+  const key = ref === null ? undefined : keyOf(view, ref);
+  if (ref === null || key === undefined || (now === null && key.state === "missing")) return undefined;
+  const canCheck = providerOf(view, ref)?.account !== undefined;
+  return key.state !== "present" || !canCheck || troubleOf(key.provider) === "key_refused" ? pageOf(view, { ref }) : undefined;
+}
+
+function isOurs(view: SettingsView, id: string, ref: string | null): boolean {
+  if (ref === null) return false;
+  if (id === CUSTOM_ENDPOINT) return parseRef(ref)?.endpoint === CUSTOM_ENDPOINT;
+  return keyOf(view, ref)?.provider === id || (providerOf(view, ref)?.connection === "sign-in" && serviceAt(view, id).name === serviceAt(view, providerOf(view, ref)?.vendor ?? "").name);
+}
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+function usedParts(k: Known, id: string): Part[] {
+  const { view } = k;
+  const voice = offerFor(k, id)?.uses;
+  return PARTS.filter((part) => (isVoice(part) ? voice?.has(part) === true : isOurs(view, id, part === "thinks" ? thinkingNow(view) : rememberingNow(view))));
+}
+
+export function doesLine(k: Known, id: string): string {
+  const { settings } = k.view;
+  const parts = usedParts(k, id).filter((p) => p !== "remembers" || settings.models.memory !== null);
+  const waits = settings.voice.enabled ? [] : parts.filter(isVoice);
+  const said = [listed(parts.filter((p) => !waits.includes(p))), waits.length === 0 ? "" : `${listed(waits)} when Voice is on`];
+  return said.filter((t) => t !== "").map(capital).join(". ") || "Connected, not used now";
+}
+
+const SENT: Readonly<Record<Part, string>> = { thinks: "your messages, your rules and what Engine remembers", listens: "your voice", speaks: "what Engine says aloud", remembers: "the talks and facts Engine remembers" };
+
+export function sentNow(k: Known, id: string): string {
+  const parts = usedParts(k, id).filter((p, _at, all) => p !== "remembers" || !all.includes("thinks"));
+  if (parts.length === 0) return "Nothing now. Engine does not use this service.";
+  return `${capital(parts.map((p) => SENT[p]).join(", and "))}.`;
+}
+
+export const termsOf = ({ services }: Known, id: string): Consent["terms"][number] | undefined => {
+  const service = services.find((s) => s.keyProvider === id && s.custom !== true);
+  return service?.terms === undefined ? undefined : { ...service.terms, label: service.label };
+};

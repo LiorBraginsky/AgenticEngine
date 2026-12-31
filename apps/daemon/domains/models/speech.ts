@@ -6,7 +6,7 @@ import type { ModelRef } from "./types.js";
 export type SpeechFault = VoiceServiceReason;
 
 export class SpeechError extends Error {
-  constructor(readonly code: SpeechFault) {
+  constructor(readonly code: SpeechFault, readonly status?: number) {
     super(code);
     this.name = "SpeechError";
   }
@@ -46,7 +46,7 @@ export interface SpeechAdapter {
   terms?: ServiceTerms;
   secret(custom: CustomSpeech | undefined): ApiKeyName | null;
   hearModel?(custom: CustomSpeech | undefined): string;
-  hear?(pcm: Int16Array, opts: { model: string }, call: SpeechCall): Promise<HeardSpeech>;
+  hear?(pcm: Int16Array, opts: { model: string; languages: readonly string[] }, call: SpeechCall): Promise<HeardSpeech>;
   speakModel?(custom: CustomSpeech | undefined): string;
   speak?(text: string, opts: { model: string; voice: string; lang: string; speed: number }, onPcm: OnPcm, call: SpeechCall): Promise<void>;
   speaks?(lang: string, opts: { model: string; voice: string }): boolean;
@@ -100,15 +100,16 @@ export class SpeechServices {
     this.connect = opts.connect ?? ((url, headers) => new HeaderSocket(url, { headers }));
   }
 
-  hearing(id: string, choice: { model?: string | undefined }, at: SpeechConnection): CloudHearing | undefined {
+  hearing(id: string, choice: { model?: string | undefined; languages?: readonly string[] }, at: SpeechConnection): CloudHearing | undefined {
     const adapter = this.find(id);
     if (!adapter?.hear || !adapter.hearModel) return undefined;
     const model = choice.model ?? adapter.hearModel(at.custom);
+    const { languages = [] } = choice;
     return {
       id: speechName(id),
       label: adapter.label,
       model,
-      hear: (pcm, signal) => this.paid(adapter, model, at, signal, (call) => adapter.hear?.(pcm, { model }, call) ?? failed()),
+      hear: (pcm, signal) => this.paid(adapter, model, at, signal, (call) => adapter.hear?.(pcm, { model, languages }, call) ?? failed()),
     };
   }
 

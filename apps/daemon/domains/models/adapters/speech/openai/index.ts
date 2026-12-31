@@ -1,5 +1,22 @@
-import type { SpeechAdapter } from "../../../speech.js";
+import { SpeechError, type HeardSpeech, type SpeechAdapter, type SpeechCall } from "../../../speech.js";
 import { transcribe } from "../audio-api.js";
+
+const API = "https://api.openai.com/v1";
+const refusedHints = new Set<string>();
+
+// https://developers.openai.com/api/docs/guides/speech-to-text#supported-languages
+async function hear(pcm: Int16Array, { model, languages }: { model: string; languages: readonly string[] }, call: SpeechCall): Promise<HeardSpeech> {
+  const hints = [model, ...languages].join();
+  if (languages.length === 0 || refusedHints.has(hints)) return transcribe(API, pcm, model, call);
+  try {
+    return await transcribe(API, pcm, model, call, languages);
+  } catch (err) {
+    if (!(err instanceof SpeechError) || err.status !== 400) throw err;
+    const heard = await transcribe(API, pcm, model, call);
+    refusedHints.add(hints);
+    return heard;
+  }
+}
 
 // https://developers.openai.com/api/docs/guides/speech-to-text
 // Hearing only: its speech models shut down on 2027-01-06 (https://developers.openai.com/api/docs/deprecations)
@@ -11,5 +28,5 @@ export const openaiSpeech: SpeechAdapter = {
   terms: { text: "OpenAI does not keep your recordings. It does not train on them unless you chose to share data with it.", at: "https://developers.openai.com/api/docs/guides/your-data" },
   secret: () => "OPENAI_API_KEY",
   hearModel: () => "gpt-transcribe",
-  hear: (pcm, { model }, call) => transcribe("https://api.openai.com/v1", pcm, model, call),
+  hear,
 };

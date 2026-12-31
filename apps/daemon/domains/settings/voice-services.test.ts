@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkReply, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
+import { addLanguage, checkReply, type SettingsView, type VoiceServiceView } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { ModelLedger, SPEECH_ADAPTERS, SpeechServices, type SpeechAdapter } from "../models/index.js";
 import { speechSecretName } from "../secrets/index.js";
@@ -73,4 +73,33 @@ test("a service that needs no key names no key provider", () => {
   expect(custom).toMatchObject({ key: "present", connected: true });
   expect(custom).not.toHaveProperty("keyProvider");
   expect(listed(connections([fake]), "fake")?.keyProvider).toBe("speech:fake");
+});
+
+test("only the default language is no hint; a language added in Settings reaches the next phrase", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "voice-hints-"));
+  closers.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new SettingsStore(dir);
+  const settings = defaultSettings();
+  settings.voice.mode = "cloud";
+  settings.voice.cloud = { services: ["openai"], hear: { service: "openai" } };
+  expect(store.save(settings)).toMatchObject({ ok: true });
+  const hints: unknown[][] = [];
+  const db = new Database(":memory:");
+  closers.push(() => db.close());
+  const connections = new VoiceConnections({
+    speech: new SpeechServices({
+      adapters: SPEECH_ADAPTERS,
+      ledger: new ModelLedger(db),
+      resolveKey: () => "k-1",
+      fetch: (_url, init) => (hints.push((init?.body as FormData).getAll("languages[]")), Promise.resolve(Response.json({ text: "hi" }))),
+    }),
+    settings: () => store.get(),
+    keyStatus: () => "present",
+  });
+  const phrase = () => connections.hearing()?.hear(new Int16Array([1]));
+  await phrase();
+  addLanguage(settings.voice, "uk");
+  expect(store.save(settings)).toMatchObject({ ok: true });
+  await phrase();
+  expect(hints).toEqual([[], ["uk", "en"]]);
 });

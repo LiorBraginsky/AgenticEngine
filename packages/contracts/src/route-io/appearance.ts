@@ -47,8 +47,14 @@ export interface AppearancePref {
   color: ColorPref;
 }
 
-const GRAY_BELOW = 0.06;
-export const isGray = (dot: ColorDot): boolean => dot.s < GRAY_BELOW;
+export interface Oklch {
+  l: number;
+  c: number;
+  h: number;
+}
+
+export const isGrayDot = (dot: ColorDot): boolean => dot.s < 0.06;
+export const accentTone = (dot: ColorDot, dark: boolean): Oklch => (dark ? { l: 0.82, c: 0.12 * dot.s, h: dot.h } : { l: 0.46, c: 0.13 * dot.s, h: dot.h });
 export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
 
 const graphiteDot = (): ColorDot => ({ h: 255, s: 0 });

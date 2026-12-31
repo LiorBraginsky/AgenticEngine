@@ -18,7 +18,6 @@ import { TurnRequest } from "./turn-request.js";
 import { FromFirstWord } from "./wordless.js";
 import { ConnectorOffers } from "./offered-connectors.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
-import { personWords } from "./person-words.js";
 import { composeSystemPrompt, renderRules, type AutomaticFacts } from "./system-prompt.js";
 import { renderReplyLanguage, renderThisTurn } from "./this-turn.js";
 import { renderToday, systemClock, type Clock } from "./today.js";
@@ -32,8 +31,9 @@ import {
   type MemoryActionPort,
   type MemoryActionResult,
   type MemoryActionTurnContext,
-  SEARCH_FAILED,
 } from "../memory/index.js";
+import { actionInputText, dispatchSearch, dispatchTool, inPersonWords, searchDebugFields } from "./memory-calls.js";
+import { ReadAhead } from "./read-ahead.js";
 import { TurnRecord } from "./turn-record.js";
 import { MEMORY_ACTION_TOOLS, buildMemoryToolsParam, serializeToolResult } from "./memory-action-tools.js";
 import { CHOOSE_MODEL_AGAIN, complete, type ModelClient, type ModelMessage, type ModelToolCall } from "../models/index.js";
@@ -86,88 +86,6 @@ export const EMPTY_REPLY_FALLBACK_TEXT =
 
 export const MEMORY_CORRECTION_TEXT =
   "That did not go the way I just said. Please check it in the Memory window.";
-
-function inPersonWords(input: unknown, turn: EngineToolTurn): unknown {
-  if (!turn.untrustedSeen && turn.outsideBefore === false && turn.said) return input;
-  const { quote, ...rest } = (input ?? {}) as Record<string, unknown>;
-  const theirs = typeof quote === "string" ? personWords(turn.said ?? "", quote) : undefined;
-  return theirs === undefined ? undefined : { ...rest, fact: theirs };
-}
-
-function dispatchTool(
-  name: string,
-  input: unknown,
-  port: MemoryActionPort,
-  ctx: MemoryActionTurnContext,
-): MemoryActionResult {
-  const i = (input ?? {}) as Record<string, unknown>;
-  try {
-    if (name === "memory_forget") {
-      if (typeof i["ordinal"] !== "number" || !Number.isInteger(i["ordinal"])) {
-        return { ok: false, code: "not_in_view", message: "I couldn't tell which listed item to forget — give me its number." };
-      }
-      if (typeof i["expected_text"] !== "string") {
-        return { ok: false, code: "stale_target", message: "I need the exact current text of that fact to safely forget it." };
-      }
-      const reason = typeof i["reason"] === "string" ? i["reason"] : undefined;
-      return port.forget(ctx, { ordinal: i["ordinal"], expected_text: i["expected_text"], reason });
-    }
-    if (name === "memory_remember") {
-      if (typeof i["fact"] !== "string") {
-        return { ok: false, code: "rejected_by_scan", message: "I couldn't read the note text to remember." };
-      }
-      if (i["replaces_ordinal"] !== undefined && (typeof i["replaces_ordinal"] !== "number" || !Number.isInteger(i["replaces_ordinal"]))) {
-        return { ok: false, code: "not_in_view", message: "I couldn't tell which listed item to replace." };
-      }
-      if (i["expected_text"] !== undefined && typeof i["expected_text"] !== "string") {
-        return { ok: false, code: "stale_target", message: "I need the exact current text of the fact I'm replacing." };
-      }
-      return port.remember(ctx, {
-        fact: i["fact"],
-        replaces_ordinal: i["replaces_ordinal"] as number | undefined,
-        expected_text: i["expected_text"] as string | undefined,
-      });
-    }
-    return { ok: false, code: "not_in_view", message: "Unknown memory tool." };
-  } catch (err) {
-    console.error(
-      "[llm-agent-provider] memory tool threw (should not happen):",
-      err instanceof Error ? err.message : err,
-    );
-    const code = name === "memory_remember" ? "rejected_by_scan" : "stale_target";
-    return { ok: false, code, message: "That memory action couldn't be completed." };
-  }
-}
-
-async function dispatchSearch(input: unknown, port: MemoryActionPort, ctx: MemoryActionTurnContext): Promise<MemoryActionResult> {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const query = typeof i["query"] === "string" ? i["query"] : undefined;
-  const asked = i["when"] === undefined || i["when"] === null ? "" : String(i["when"]).trim();
-  const when = asked === "" ? undefined : asked;
-  if (query === undefined && when === undefined) return { ok: false, code: "nothing_to_search", message: "Give `query`, `when` or both." };
-  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
-  try {
-    return await port.search(ctx, { scope, ...(query !== undefined ? { query } : {}), ...(when !== undefined ? { when } : {}) });
-  } catch (err) {
-    console.error(
-      "[llm-agent-provider] memory tool threw (should not happen):",
-      err instanceof Error ? err.message : err,
-    );
-    return SEARCH_FAILED;
-  }
-}
-
-function actionInputText(name: string, input: unknown): string {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const src = name === "memory_remember" ? i["fact"] : i["expected_text"];
-  return typeof src === "string" ? src : "";
-}
-
-function searchDebugFields(input: unknown): { scope: string; query: string } {
-  const i = (input ?? {}) as Record<string, unknown>;
-  const scope = i["scope"] === "facts" || i["scope"] === "archive" || i["scope"] === "all" ? i["scope"] : "all";
-  return { scope, query: typeof i["query"] === "string" ? i["query"] : "" };
-}
 
 const ENGINE_MEMORY_TOOLS = new Set(["memory_remember", "memory_forget"]);
 
@@ -378,8 +296,9 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
         ? { threadId: slice?.threadId ?? "", ordinalMap: slice?.ordinalMap ?? new Map(), actionsUsed: 0, searchesUsed: 0 }
         : undefined;
 
-      const asked = spoken ? { ...userMessage, content: withSpokenOutcome(userMessage.content, spoken) } : userMessage;
-      const request = new TurnRequest({ systemText: systemPromptText, fixedSystemChars: fixedSystemText.length, lastingSystemChars: lastingSystemText.length, conversation, asked, offered, memoryTools, engineTools }, historyBudget);
+      const past = conversation.map((m) => (m.role === "assistant" ? { ...m, content: enginePort?.withoutMarks?.(m.content) ?? m.content } : m));
+      const ahead = new ReadAhead(await enginePort?.readAhead?.(engineTurn), spoken ? withSpokenOutcome(userMessage.content, spoken) : userMessage.content, sawOutsideText);
+      const request = new TurnRequest({ systemText: systemPromptText, fixedSystemChars: fixedSystemText.length, lastingSystemChars: lastingSystemText.length, conversation: past, asked: ahead.question, offered, memoryTools, engineTools }, historyBudget);
       let replyText = "";
       const record = new TurnRecord(turnCtx?.ordinalMap ?? new Map(), connectorTurn);
       if (spoken && spoken.kind !== "declined") record.noteApproved(spoken.approval.connectorName, spoken.approval.toolName, spoken.kind === "ran");
@@ -471,6 +390,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
               ? { type: "round_end", toolUse: false }
               : { type: "round_end", toolUse: true, tools: res.toolCalls.filter((tu) => !unsaved.includes(tu)).map((tu) => tu.name), ...(unsaved.length > 0 ? { unsaved: true as const } : {}) },
           );
+          if (ahead.mustRepeatWithout(lastRound ? [] : res.toolCalls, onlyReads)) continue;
           const settled = await settleHeld();
           if (settled === "taken back") {
             tapText?.({ type: "done" });
@@ -563,6 +483,7 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
       tapText?.({ type: "done" });
       if (!(await kept())) return takenBack();
 
+      replyText = enginePort?.finishReply?.(replyText, engineTurn) ?? replyText;
       const marked = takeMemoryMarks(replyText, facts.length);
       const ordinalMap = state?.memoryActionSlice?.ordinalMap;
       const recalled = (marked.used ? markedOrdinals(replyText, facts.length) : []).flatMap((n) => {

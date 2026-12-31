@@ -1,5 +1,6 @@
 export { createBrainProvider } from "./brain-provider.js";
 export type { EngineToolPort, EngineToolResult, EngineToolTurn } from "./engine-tools.js";
+export { SESSION_END_CLOSED_BY_REQUEST } from "./engine-tools.js";
 export { buildInjector } from "./injector.js";
 export { createLlmAgentProvider, EMPTY_REPLY_FALLBACK_TEXT } from "./llm-agent-provider.js";
 export { MEMORY_ACTION_TOOLS_PARAM, serializeToolResult } from "./memory-action-tools.js";

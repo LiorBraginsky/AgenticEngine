@@ -12,3 +12,10 @@ export function inTurns(messages: readonly Pick<SessionMessage, "role" | "conten
   }
   return turns[0]?.role === "assistant" ? [{ role: "user", content: ENGINE_SPOKE_FIRST }, ...turns] : turns;
 }
+
+export function takeUnanswered(turns: ModelMessage[], asked: string): string {
+  const last = turns.at(-1);
+  if (last?.role !== "user") return asked;
+  turns.pop();
+  return `${last.content}\n\n${asked}`;
+}

@@ -1,12 +1,24 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const TOOLS: &str = include_str!("../tools.json");
+pub const CHECKED: &str = "press_checked";
 const MAX_TYPED: usize = 4000;
 const MAX_PAGES: u32 = 5;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Look {
+    pub app: String,
+    pub window: String,
+    pub page: String,
+    pub role: String,
+    pub name: String,
+    pub around: Vec<String>,
+}
 
 pub struct Answered {
     pub result: Result<String, Failed>,
     pub on: Option<String>,
+    pub look: Option<Look>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -45,6 +57,7 @@ pub enum Call {
     CloseWindow { app: String, window: Option<String> },
     OpenApp { app: String },
     Press(Target),
+    PressChecked(Target),
     PressFinal(Target),
     PressEnter(Target),
     PressEnterFinal { app: String, name: String, element: String, text: String },
@@ -85,7 +98,7 @@ mod tests {
             let arguments: serde_json::Map<String, serde_json::Value> = required.iter().filter_map(|k| k.as_str()).map(|k| (k.to_string(), sample(k))).collect();
             Call::parse(&json!({ "name": tool["name"], "arguments": arguments })).unwrap_or_else(|e| panic!("{}: {e}", tool["name"]));
         }
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
     }
 
     #[test]
@@ -95,6 +108,13 @@ mod tests {
         assert_eq!(harmless, ["list_windows", "read_window"]);
         let asks: Vec<&str> = tools.iter().filter(|t| t["annotations"]["destructiveHint"] == true).filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(asks, ["press_final", "press_enter_final"]);
+    }
+
+    #[test]
+    fn the_press_after_a_second_look_is_never_offered_to_the_model() {
+        let tools: Vec<serde_json::Value> = serde_json::from_str(TOOLS).expect("json");
+        let hidden: Vec<&str> = tools.iter().filter(|t| t["_meta"]["ui"]["visibility"] == json!([])).filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(hidden, [CHECKED]);
     }
 
     #[test]

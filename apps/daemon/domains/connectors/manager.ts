@@ -266,7 +266,7 @@ export class ConnectorManager implements ConnectorToolPort {
   }
 
   view(rec: ConnectorRecord): ConnectorView {
-    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).map((t) => ({
+    const tools: ConnectorToolView[] = (this.cachedTools(rec.id) ?? []).filter((t) => !t.hidden).map((t) => ({
       name: t.name,
       ...(t.title !== undefined ? { title: t.title } : {}),
       ...(t.description !== undefined ? { description: t.description } : {}),

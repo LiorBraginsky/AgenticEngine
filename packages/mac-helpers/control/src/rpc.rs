@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use crate::calls::{Answered, Call, Failed, TOOLS};
+use crate::calls::{Answered, Call, Failed, CHECKED, TOOLS};
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -19,12 +19,16 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
         "ping" => json!({}),
         "tools/list" => json!({ "tools": serde_json::from_str::<Value>(TOOLS).unwrap_or_default() }),
         "tools/call" => {
-            let Answered { result, on } = Call::parse(&params).map_or_else(|why| Answered { result: Err(Failed::new("bad_arguments", why)), on: None }, act);
+            let Answered { result, on, look } = Call::parse(&params).map_or_else(|why| Answered { result: Err(Failed::new("bad_arguments", why)), on: None, look: None }, act);
             let (text, code) = match result {
                 Ok(text) => (text, None),
                 Err(Failed { code, why }) => (why, Some(code)),
             };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": code.is_some(), "_meta": { "engine": { "code": code, "on": on } } })
+            let engine = match look {
+                Some(look) => json!({ "code": code, "on": on, "look": look, "then": CHECKED }),
+                None => json!({ "code": code, "on": on }),
+            };
+            json!({ "content": [{ "type": "text", "text": text }], "isError": code.is_some(), "_meta": { "engine": engine } })
         }
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unknown method" } })),
     };
@@ -34,12 +38,13 @@ pub fn answer(line: &str, act: &mut dyn FnMut(Call) -> Answered) -> Option<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calls::Look;
 
     fn ask(request: Value) -> Option<Value> {
         answer(&request.to_string(), &mut |call| match call {
-            Call::ListWindows(_) => Answered { result: Ok("Notes".into()), on: None },
-            Call::Press(_) => Answered { result: Ok("Pressed.".into()), on: Some("AXButton in page".into()) },
-            _ => Answered { result: Err(Failed::new("not_found", "no")), on: None },
+            Call::ListWindows(_) => Answered { result: Ok("Notes".into()), on: None, look: None },
+            Call::Press(_) => Answered { result: Ok("Pressed.".into()), on: Some("AXButton in page".into()), look: None },
+            _ => Answered { result: Err(Failed::new("not_found", "no")), on: None, look: None },
         })
     }
 
@@ -64,5 +69,13 @@ mod tests {
         assert_eq!(failed["result"]["_meta"]["engine"]["code"], "bad_arguments");
         let missing = ask(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "read_window" } })).expect("an answer");
         assert_eq!(missing["result"]["_meta"]["engine"]["code"], "not_found");
+    }
+    #[test]
+    fn a_second_look_is_asked_for_in_the_words_the_daemon_knows() {
+        let look = Look { app: "Safari".into(), window: "Shop".into(), page: "https://shop.example/basket".into(), role: "AXButton".into(), name: "Buy now".into(), around: vec!["Total: 40 EUR".into()] };
+        let press = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "press", "arguments": { "app": "Safari", "name": "Buy now", "element": "1-2" } } });
+        let asked = answer(&press.to_string(), &mut |_| Answered { result: Err(Failed::new("second_look", "Nothing was pressed.")), on: Some("AXButton in page".into()), look: Some(look.clone()) }).expect("an answer");
+        let known: Value = serde_json::from_str(include_str!("../fixtures/second-look.json")).expect("json");
+        assert_eq!(asked["result"], known);
     }
 }

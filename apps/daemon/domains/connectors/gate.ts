@@ -1,13 +1,15 @@
 import { basename } from "node:path";
+import { SecondLookAsked, type PressLook } from "@agentic/contracts";
 import { PendingApprovals, type PendingApproval } from "./approvals.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
-import { buildCatalogConnector, type CatalogEntry } from "./catalog.js";
+import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
 import { howItWent, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";
 
 const ANSWER_KEPT_MS = 60_000;
+const CHECKED_PRESS_NEEDS_MS = 9_000;
 
 export interface ConnectorGateOpts {
   store: ConnectorStore;
@@ -19,6 +21,7 @@ export interface ConnectorGateOpts {
 export class ConnectorGate implements ApprovalGatePort {
   readonly pending: PendingApprovals;
   readonly work: Work;
+  canBeTakenBack: ((look: PressLook) => Promise<boolean>) | undefined;
   private readonly answered = new Map<string, { answer: AnsweredApproval; at: number }>();
 
   constructor(private readonly o: ConnectorGateOpts) {
@@ -45,9 +48,24 @@ export class ConnectorGate implements ApprovalGatePort {
 
   private act(call: ApprovedCall, deadlineMs: number): Promise<ApprovedCallOutcome> {
     if (call.kind === "work" && call.threadId !== undefined) this.work.allow(call.threadId, call.connectorId, call.connectorInstance);
-    return this.work.during(call.threadId, call.connectorId, () =>
-      this.o.connectors.callChecked(call.connectorId, call.toolName, call.arguments, { allowAsk: true, deadlineMs, instance: call.connectorInstance ?? null }),
-    );
+    const until = this.o.now() + deadlineMs;
+    const send = (toolName: string): Promise<ApprovedCallOutcome> =>
+      this.o.connectors.callChecked(call.connectorId, toolName, call.arguments, { allowAsk: true, deadlineMs: until - this.o.now(), instance: call.connectorInstance ?? null });
+    return this.work.during(call.threadId, call.connectorId, async () => {
+      const { turn } = this.work;
+      const first = await send(call.toolName);
+      const asked = first.ok && this.isWholeWork(call.connectorId) ? SecondLookAsked.safeParse(first.result).data?._meta.engine : undefined;
+      if (!asked) return first;
+      const startedAt = this.o.now();
+      const safe = (await this.canBeTakenBack?.(asked.look)) === true;
+      console.log(`[connectors] ${call.connectorId}/${call.toolName} second look: ${safe ? "can be taken back" : "asks the person"} ${this.o.now() - startedAt} ms`);
+      return safe && this.work.turn === turn && until - this.o.now() >= CHECKED_PRESS_NEEDS_MS ? send(asked.then) : first;
+    });
+  }
+
+  private isWholeWork(connectorId: string): boolean {
+    const record = this.o.store.get(connectorId);
+    return record !== undefined && entryOf(record, this.o.catalog)?.whole_work !== undefined;
   }
 
   offers(): ConnectorOffer[] {

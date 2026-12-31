@@ -13,6 +13,7 @@ import * as memoryTurnSlice from "./memory-turn-slice.js";
 import * as outsideText from "./outside-text.js";
 import * as personWords from "./person-words.js";
 import * as ruleTool from "./rule-tool.js";
+import * as secondLook from "./second-look.js";
 import * as systemPrompt from "./system-prompt.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -30,6 +31,7 @@ describe("providers door", () => {
       "SESSION_END_CLOSED_BY_REQUEST",
       "buildInjector",
       "buildOrdinalMap",
+      "canBeTakenBack",
       "composeSystemPrompt",
       "createBrainProvider",
       "createLlmAgentProvider",
@@ -54,6 +56,7 @@ describe("providers door", () => {
       outsideText,
       personWords,
       ruleTool,
+      secondLook,
       systemPrompt,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);

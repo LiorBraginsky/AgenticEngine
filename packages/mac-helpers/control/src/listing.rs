@@ -13,6 +13,10 @@ const PAGE: &str = "AXWebArea";
 const CHOOSES: [&str; 11] = ["AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXRow", "AXCell"];
 const QUESTIONS: [&str; 3] = ["AXSheet", "AXSystemDialog", "AXApplicationAlertDialog"];
 const ROOTS: [&str; 3] = ["AXWindow", "AXSheet", "AXApplication"];
+const TOGGLES: [&str; 2] = ["AXToggle", "AXToggleButton"];
+const NEAR_BEFORE: usize = 40;
+const NEAR_AFTER: usize = 20;
+const ENOUGH: usize = 8;
 const QUIET: [&str; 9] = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXLayoutItem", "AXUnknown", "AXGenericElement", "AXCell", "AXRow"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +162,52 @@ pub fn may_send(pressed: &Kind, above: &[Kind], around: &Around) -> bool {
     (is_button && (asked || !whole || (around.at_cursor && is_in_page(above)))) || (around.written && !is_text)
 }
 
+pub fn needs_second_look(pressed: &Kind, above: &[Kind], link: Option<&str>, pressable: bool) -> bool {
+    let Some(page) = above.iter().position(|k| k.role == PAGE) else { return false };
+    if pressed.role != "AXMenuItem" && !TOGGLES.contains(&pressed.subrole.as_str()) && CHOOSES.contains(&pressed.role.as_str()) {
+        return false;
+    }
+    let first = std::iter::once(pressed).chain(&above[..page]).find(|k| ["AXButton", "AXLink"].contains(&k.role.as_str()));
+    match first {
+        Some(k) if k.role == "AXLink" => !link.is_some_and(|to| (to.starts_with("https://") || to.starts_with("http://")) && !to.contains('#')),
+        Some(_) => true,
+        None => pressed.role != "AXStaticText" || pressable,
+    }
+}
+
+fn words_in(nodes: &[Node], children: &[Vec<usize>], top: usize) -> Vec<(usize, String)> {
+    let mut words = Vec::new();
+    let mut stack = vec![top];
+    while let Some(n) = stack.pop() {
+        words.push((n, own(&nodes[n])));
+        stack.extend(children[n].iter().rev());
+    }
+    words
+}
+
+pub fn around(nodes: &[Node], n: usize) -> Vec<String> {
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for (at, node) in nodes.iter().enumerate() {
+        if let Some(p) = node.parent {
+            children[p].push(at);
+        }
+    }
+    let above: Vec<usize> = std::iter::successors(nodes[n].parent, |p| nodes[*p].parent).collect();
+    let mut near = words_in(nodes, &children, n);
+    for (at, p) in above.iter().enumerate() {
+        let wider = words_in(nodes, &children, *p);
+        let place = wider.iter().position(|(m, _)| *m == n).unwrap_or(0);
+        near = wider.into_iter().enumerate().filter(|(w, (m, _))| (place.saturating_sub(NEAR_BEFORE)..place + NEAR_AFTER).contains(w) || above[..=at].contains(m)).map(|(_, w)| w).collect();
+        if near.iter().filter(|(_, w)| !w.is_empty()).count() > ENOUGH {
+            near.extend(above[at + 1..].iter().map(|p| (*p, own(&nodes[*p]))));
+            break;
+        }
+    }
+    let mut words: Vec<String> = near.into_iter().filter(|(m, w)| *m != n && !w.is_empty()).map(|(_, w)| w).collect();
+    words.dedup();
+    words
+}
+
 pub fn only_goes_to_the_web(typed: &str) -> bool {
     let typed = typed.trim();
     if typed.is_empty() || has_hidden(typed) || typed.starts_with(['/', '\\', '~', '.', '%']) {
@@ -246,6 +296,62 @@ mod tests {
         );
         assert_eq!(element_id("7-2"), Some((7, 2)));
         assert_eq!(element_id("s2"), None);
+    }
+
+    #[test]
+    fn in_a_page_what_may_do_something_gets_a_second_look_and_what_only_leads_somewhere_does_not() {
+        let kinds = |roles: &[&str]| roles.iter().map(|r| Kind { role: (*r).into(), subrole: String::new() }).collect::<Vec<_>>();
+        let page = ["AXGroup", "AXWebArea", "AXWindow"];
+        for (role, above, link, pressable, expected) in [
+            ("AXButton", &page[..], None, true, true),
+            ("AXMenuItem", &page[..], None, true, true),
+            ("AXGroup", &page[..], None, true, true),
+            ("AXStaticText", &page[..], None, true, true),
+            ("AXStaticText", &page[..], None, false, false),
+            ("AXCheckBox", &page[..], None, true, false),
+            ("AXLink", &page[..], Some("https://shop.example/shoes"), true, false),
+            ("AXLink", &page[..], Some("https://shop.example/#"), true, true),
+            ("AXLink", &page[..], Some("javascript:buy()"), true, true),
+            ("AXLink", &page[..], None, true, true),
+            ("AXStaticText", &["AXLink", "AXWebArea", "AXWindow"][..], Some("https://shop.example/shoes"), true, false),
+            ("AXStaticText", &["AXButton", "AXLink", "AXWebArea"][..], Some("https://shop.example/shoes"), true, true),
+            ("AXButton", &["AXToolbar", "AXWindow"][..], None, true, false),
+        ] {
+            assert_eq!(needs_second_look(&kinds(&[role])[0], &kinds(above), link, pressable), expected, "{role} in {above:?} to {link:?}");
+        }
+        for subrole in ["AXToggle", "AXToggleButton"] {
+            let follow = Kind { role: "AXCheckBox".into(), subrole: subrole.into() };
+            assert!(needs_second_look(&follow, &kinds(&page), None, true), "{subrole}");
+        }
+    }
+
+    #[test]
+    fn a_second_look_gets_the_words_next_to_the_button_and_not_those_as_deep_elsewhere() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Shop", ""), node(1, Some(0), "AXWebArea", "Basket", "")];
+        nodes.extend((2..12).map(|n| node(n, Some(1), "AXGroup", "", "")));
+        nodes.push(node(12, Some(1), "AXGroup", "Danger", ""));
+        for n in 13..43 {
+            nodes.push(node(n, Some(2 + (n - 13) % 10), "AXStaticText", "", &format!("far {n}")));
+        }
+        nodes.push(node(43, Some(12), "AXStaticText", "", "Delete this repository?"));
+        nodes.push(node(44, Some(12), "AXButton", "Yes", ""));
+        nodes.extend((45..55).map(|n| node(n, Some(12), "AXStaticText", "", &format!("near {n}"))));
+        let words = around(&nodes, 44);
+        assert_eq!(&words[..3], ["Danger", "Delete this repository?", "near 45"]);
+        assert_eq!(&words[words.len() - 2..], ["Basket", "Shop"]);
+        assert!(!words.iter().any(|w| w.starts_with("far") || w == "Yes"), "{words:?}");
+        assert_eq!(around(&mail(), 2), ["New message", "Send now", "To"]);
+    }
+
+    #[test]
+    fn a_second_look_keeps_what_every_part_around_the_button_is_called() {
+        let mut nodes = vec![node(0, None, "AXWindow", "Drive", ""), node(1, Some(0), "AXWebArea", "My files", ""), node(2, Some(1), "AXGroup", "Delete these files for ever?", ""), node(3, Some(2), "AXGroup", "Files", "")];
+        nodes.extend((4..60).map(|n| node(n, Some(3), "AXStaticText", "", &format!("file {n}"))));
+        nodes.push(node(60, Some(2), "AXButton", "Continue", ""));
+        let words = around(&nodes, 60);
+        for name in ["Delete these files for ever?", "My files", "Drive", "file 59"] {
+            assert!(words.iter().any(|w| w == name), "{name} in {words:?}");
+        }
     }
 
     #[test]

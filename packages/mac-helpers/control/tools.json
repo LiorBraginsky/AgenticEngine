@@ -78,6 +78,23 @@
     "_meta": { "engine": { "conversationOnly": true } }
   },
   {
+    "name": "press_checked",
+    "title": "Press after a second look",
+    "description": "Engine itself calls this after it has checked that a press can be taken back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 },
+        "element": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["app", "name", "element"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false },
+    "_meta": { "engine": { "conversationOnly": true }, "ui": { "visibility": [] } }
+  },
+  {
     "name": "press_final",
     "title": "Press something that cannot be taken back",
     "description": "Like press, but for a press that sends, publishes, pays, buys, deletes, or cannot be taken back. If you are not sure which one it is, use this one.",

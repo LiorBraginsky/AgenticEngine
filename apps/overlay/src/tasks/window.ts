@@ -1,6 +1,7 @@
 import type { TaskMode, TaskRow, TasksReply } from "@agentic/contracts";
 import { background } from "../lifecycle/background.js";
 import { button, el, iconButton } from "../ui/index.js";
+import type { TaskAis } from "./ais.js";
 import type { TasksApi } from "./api.js";
 import { SETTLE_MS, type TaskCardView } from "./card.js";
 import { cardKey, createCardDesk } from "./card-desk.js";
@@ -20,6 +21,7 @@ export interface TasksWindowDeps {
   api: Pick<TasksApi, "load" | "answer" | "stop">;
   shell: TasksShell;
   folded: FoldedGroups;
+  ais: TaskAis;
   onOpen?(taskId: string | undefined): void;
   onAnswered?(): void;
   now?: () => number;
@@ -43,7 +45,7 @@ const SCROLL_FOR_MORE = "Scroll to see all of it.";
 
 const tasksCount = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
 
-export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered, ...deps }: TasksWindowDeps): TasksWindow {
+export function createTasksWindow({ root, api, shell, folded, ais, onOpen, onAnswered, ...deps }: TasksWindowDeps): TasksWindow {
   const now = deps.now ?? Date.now;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((t: unknown): void => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -116,7 +118,7 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
 
   function paintList(): void {
     const tasks = reply?.tasks ?? [];
-    const list = reply === undefined && !off ? null : renderTaskList({ tasks, now: now(), folded, onOpen: (t) => onOpen?.(t.id) });
+    const list = reply === undefined && !off ? null : renderTaskList({ tasks, now: now(), folded, markOf: ais.mark, onOpen: (t) => onOpen?.(t.id) });
     const left = tasks.filter((t) => isActive(t) && notStopped.includes(t.id)).length;
     const note = !reached ? NOT_REACHED : left > 0 ? `Couldn’t stop ${tasksCount(left)}. Try again.` : undefined;
     const body = el("div", undefined, [note === undefined ? null : el("p", "tk-said", [note]), list]);
@@ -233,6 +235,7 @@ export function createTasksWindow({ root, api, shell, folded, onOpen, onAnswered
       for (const key of offered) if (!live.has(key)) offered.delete(key);
       settleScreen();
     } else if (screen.kind === "list") paintList();
+    background(ais.learn(reply?.tasks ?? []).then((learnt) => { if (learnt && screen.kind === "list") paintList(); }), "tasks/window");
   }
 
   async function tick(): Promise<void> {

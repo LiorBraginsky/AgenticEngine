@@ -1,5 +1,6 @@
 import { background } from "../lifecycle/background.js";
 import { button, el, freeText, iconButton } from "../ui/index.js";
+import type { TaskAis } from "./ais.js";
 import type { TasksApi } from "./api.js";
 import type { FoldedGroups } from "./list.js";
 import type { AiChoice } from "./other-ais.js";
@@ -11,6 +12,7 @@ export interface TaskWindowDeps {
   taskId: string;
   api: TasksApi;
   folded: FoldedGroups;
+  ais: TaskAis;
   otherAis(): Promise<AiChoice[] | undefined>;
   openLink(url: string): void;
   copy(text: string): void;

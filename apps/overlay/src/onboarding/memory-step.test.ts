@@ -1,14 +1,18 @@
-import { expect, test } from "bun:test";
-import { renderOnboarding, type OnboardingResult } from "./onboarding.js";
+import { afterEach, expect, test } from "bun:test";
+import { renderOnboarding, type OnboardingHandle, type OnboardingResult } from "./onboarding.js";
 import { MEMORY_SWITCHES, memoryUnanswered, parseMemoryAnswer, withMemoryAnswer } from "./memory-step.js";
 import type { EngineSettings } from "../settings/types.js";
 import { DEFAULT_PRESENCE } from "../presence/prefs.js";
+
+const opened: OnboardingHandle[] = [];
+afterEach(() => { for (const h of opened.splice(0)) h.destroy(); });
 
 function open(only?: "memory") {
   const host = document.createElement("div");
   document.body.appendChild(host);
   let done: OnboardingResult | undefined;
   const handle = renderOnboarding(host, { presence: DEFAULT_PRESENCE, ...(only ? { only } : {}) }, { onDone: (r) => { done = r; } });
+  opened.push(handle);
   const click = (sel: string): void => host.querySelector<HTMLElement>(sel)!.click();
   const shown = (): boolean[] => [...host.querySelectorAll<HTMLInputElement>(".ds-switch")].map((s) => s.checked);
   const toMemory = (): void => { for (let i = 0; i < 5; i++) click(".ob-next"); };

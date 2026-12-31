@@ -46,6 +46,7 @@ export function httpsSources(urls: readonly string[]): URL[] {
 
 export interface ThreadOptions {
   reply: TaskViewReply;
+  ai?: HTMLElement | undefined;
   box: HTMLElement | undefined;
   folded: FoldedGroups;
   openLink(url: string): void;
@@ -88,12 +89,13 @@ function engineText(text: string): HTMLElement {
   return selectable("tk-result", text);
 }
 
-export function renderThread({ reply: { task, result, steps, sources }, box, folded, openLink }: ThreadOptions): (HTMLElement | null)[] {
+export function renderThread({ reply: { task, result, steps, sources }, ai, box, folded, openLink }: ThreadOptions): (HTMLElement | null)[] {
   const parts = partsOf(steps);
   const done = task.status === "done" ? result : null;
   const help = helpText(task);
   return [
     freeText(el("h2", "tk-title", [lineText(task.title)])),
+    ai ?? null,
     ...parts.flatMap(({ said, refused, tools, answer }, i) => [
       said === null ? null : selectable("tk-you", said),
       refused ? el("p", "tk-note tk-not-added", ["Not added: you didn’t allow it."]) : null,

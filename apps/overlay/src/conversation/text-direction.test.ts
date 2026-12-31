@@ -55,7 +55,7 @@ test("a task takes its direction from the text in the list, in its thread, on it
   });
   const question = renderTaskCard({ task: { ...asking(1), title: HEBREW }, card: card(), mode: "auto", now: () => NOW, onOpen: () => {}, onAnswer: () => {} });
   const marker = markerRow({ key: "t", at: NOW, text: HEBREW, task: { status: "done", line: "Ready", open: () => {} } }, NOW);
-  const all = directions(box(taskRow(row, { now: NOW, onOpen: () => {} }), ...thread, question.el, marker));
+  const all = directions(box(taskRow(row, { now: NOW, markOf: () => document.createElement("i"), onOpen: () => {} }), ...thread, question.el, marker));
   expect(all).toHaveLength(8);
   expect(new Set(all)).toEqual(new Set(["auto"]));
 });

@@ -13,3 +13,7 @@ test("a conversation that Engine began still starts with a user message", () => 
   expect(turns.map((t) => t.role)).toStrictEqual(["user", "assistant", "user"]);
   expect(turns[1]).toStrictEqual(engine("The report is ready."));
 });
+
+test("a message that was never answered goes with the next one, so two user messages never stand in a row", () => {
+  expect(inTurns([user("hi"), engine("hello"), user("open it"), user("are you there?")])).toStrictEqual([user("hi"), engine("hello"), user("open it\n\nare you there?")]);
+});

@@ -487,6 +487,13 @@ test.each([
   expect(await t.settled(id)).toMatchObject({ status: "done", modelRef: "v:other", reason: null });
 });
 
+test("a service whose key is not there is not connected, which is not a refused key", async () => {
+  const asked: string[] = [];
+  const t = setup([failure("auth")], { keyMissing: (ref) => asked.push(ref) > 0 });
+  expect(await t.settled(t.start())).toMatchObject({ status: "failed", reason: "connection", modelRef: "fake:m" });
+  expect(asked).toStrictEqual(["fake:m"]);
+});
+
 test("a model that tasks must not use gets no request and fails the task as model", async () => {
   const t = setup([text("the report")], {
     model: (task) => new ModelLedger(t.db).record({ ...t.client, taskRefusal: "tasks can't use this model" }, { activity: "task", taskId: task.id }),
@@ -532,6 +539,64 @@ test("Continue with another AI forgets the budget learned from the first", async
   t.db.query("UPDATE tasks SET context_chars = 5000 WHERE id = ?").run(id);
   t.runner.resume(id, "v:other");
   expect(await t.settled(id)).toMatchObject({ status: "done", contextChars: null });
+});
+
+const byModel = (replies: Reply[], over: Parameters<typeof setup>[1] = {}) => {
+  const asked: (string | null)[] = [];
+  const t = setup(replies, { ...over, model: (task) => ({ ...t.client, stream: (req, signal) => { asked.push(task.modelRef); return t.client.stream(req, signal); } }) });
+  return { ...t, asked };
+};
+
+test("another AI chosen during a model call takes over at once; the first one's answer is dropped", async () => {
+  const called = gate();
+  const late = gate();
+  const t = byModel([
+    async function* () {
+      called.open();
+      await late.opened;
+      yield* text("too late");
+    },
+    text("the report"),
+  ]);
+  const id = t.start();
+  await called.opened;
+  expect(t.runner.useModel(id, "v:other")).toBe(true);
+  expect(t.store.task(id)).toMatchObject({ status: "working", modelRef: "v:other" });
+  late.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.asked).toStrictEqual(["fake:m", "v:other"]);
+});
+
+test("another AI chosen during an action lets the action finish and reads its result", async () => {
+  const running = gate();
+  const finish = gate();
+  const send = tool("send", async () => { running.open(); await finish.opened; return { text: "sent" }; }, { afterCrash: "leave" });
+  const t = byModel([call("send"), text("the report")], { tools: () => [send] });
+  const id = t.start();
+  await running.opened;
+  t.runner.useModel(id, "v:other");
+  finish.open();
+  expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
+  expect(t.output(id, 3)).toBe("sent");
+  expect(t.asked).toStrictEqual(["fake:m", "v:other"]);
+});
+
+test("another AI chosen for a done task or one that asks starts nothing by itself; the next work is its", async () => {
+  const t = byModel([text("the report"), text("more"), call("read"), text("read it")], { tools: () => [asking()] });
+  const done = t.start();
+  await t.settled(done);
+  expect(t.runner.useModel(done, "v:other")).toBe(true);
+  expect(t.store.task(done)).toMatchObject({ status: "done", modelRef: "v:other" });
+  t.runner.message(done, { text: "more" });
+  await t.settled(done);
+
+  const waits = t.start();
+  await t.settled(waits);
+  t.runner.useModel(waits, "v:other");
+  expect(t.store.task(waits)?.status).toBe("waiting");
+  t.answer(waits, 3, "once");
+  await t.settled(waits);
+  expect(t.asked).toStrictEqual(["fake:m", "v:other", "fake:m", "v:other"]);
 });
 
 test("a local model that read far less than was sent fails the task as context; unknown usage does not", async () => {
@@ -1013,6 +1078,7 @@ test("a task over the month's limit waits without asking the model, says why, an
   naps[0]!();
   await until(() => naps.length === 2);
   expect([t.requests.length, t.runner.pausedBy(id), t.store.task(id)?.status, t.store.task(id)?.retryAt]).toStrictEqual([0, "limit", "working", null]);
+  expect(t.store.task(id)!.modelRef).toBeNull();
   over = false;
   t.runner.limitChanged();
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });

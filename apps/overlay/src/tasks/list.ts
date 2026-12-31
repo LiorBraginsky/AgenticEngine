@@ -1,4 +1,4 @@
-import type { TaskCard, TaskRow } from "@agentic/contracts";
+import type { TaskCard, TaskModel, TaskRow } from "@agentic/contracts";
 import { el, freeText, pressRow } from "../ui/index.js";
 import { agoText, lineOf, lineText } from "./words.js";
 
@@ -58,15 +58,16 @@ export interface TaskListOptions {
   tasks: readonly TaskRow[];
   now: number;
   folded: FoldedGroups;
+  markOf(model: TaskModel): Element;
   onOpen(task: TaskRow): void;
 }
 
-export function taskRow(task: TaskRow, { now, onOpen }: Pick<TaskListOptions, "now" | "onOpen">): HTMLElement {
-  const mark = el("span", "tk-mark", [MARKS[task.status]]);
+export function taskRow(task: TaskRow, { now, markOf, onOpen }: Pick<TaskListOptions, "now" | "markOf" | "onOpen">): HTMLElement {
+  const mark = task.model === undefined ? el("span", "tk-mark", [MARKS[task.status]]) : el("span", "tk-ai-mark", [markOf(task.model)]);
   mark.setAttribute("aria-hidden", "true");
   return pressRow({
     title: freeText(el("span", "tk-name", [lineText(task.title)])),
-    sub: lineOf(task),
+    sub: [...(task.model === undefined ? [] : [lineText(task.model.name)]), lineOf(task)].join(" · "),
     lead: mark,
     aside: agoText(task.endedAt ?? task.updatedAt, now),
     look: "tile",

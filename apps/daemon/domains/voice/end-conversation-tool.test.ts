@@ -64,13 +64,17 @@ describe("end_conversation tool", () => {
     expect(v.calls).toEqual(["c1"]);
   });
 
-  test("refused after outside text in the turn or with arguments: nothing ends, nothing closes", async () => {
+  test("closes on request also when the turn read outside text", async () => {
+    const t = turn(true);
+    expect(JSON.parse((await new EndConversationTool(voice(false)).call(END_CONVERSATION_TOOL, {}, t)).content).ok).toBe(true);
+    expect(t.closeWindow).toBe(true);
+  });
+
+  test("refused with arguments: nothing ends, nothing closes", async () => {
     const v = voice();
-    const tool = new EndConversationTool(v);
-    for (const [input, t] of [[{}, turn(true)], [{ now: true }, turn()]] as const) {
-      expect(JSON.parse((await tool.call(END_CONVERSATION_TOOL, input, t)).content).ok).toBe(false);
-      expect(t.closeWindow).toBeUndefined();
-    }
+    const t = turn();
+    expect(JSON.parse((await new EndConversationTool(v).call(END_CONVERSATION_TOOL, { now: true }, t)).content).ok).toBe(false);
+    expect(t.closeWindow).toBeUndefined();
     expect(v.calls).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
-import type { TaskAnswer, TaskAsk, TaskCard, TaskRow } from "@agentic/contracts";
+import type { SettingsView, TaskAnswer, TaskAsk, TaskCard, TaskModel, TaskRow } from "@agentic/contracts";
+import { taskAis, type TaskAis } from "./ais.js";
 
 export const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -22,6 +23,9 @@ export function task(n: number, over: Partial<TaskRow> = {}): TaskRow {
     ...over,
   };
 }
+
+export const THREE: TaskModel = { ref: "cc:three", name: "Three", service: "Cedar", local: false };
+export const aisOf = (view?: unknown): TaskAis => taskAis(async () => view as SettingsView | undefined);
 
 export const FILE_ASK: Extract<TaskAsk, { kind: "file" }> = {
   kind: "file",

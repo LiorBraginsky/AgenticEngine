@@ -1,4 +1,4 @@
-import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskRow, TaskStepLine } from "@agentic/contracts";
+import type { TaskAnswer, TaskAsk, TaskFailure, TaskMode, TaskModel, TaskRow, TaskStepLine } from "@agentic/contracts";
 
 const HIDDEN_IN_NAME = /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const HIDDEN_IN_TEXT = /(?![\n\t\u200D\uFE0F])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
@@ -69,6 +69,15 @@ const FAILED: Readonly<Record<TaskFailure, string>> = {
   connection: "its AI is no longer connected",
 };
 
+function failedWords({ reason, model }: TaskRow): string {
+  if (reason === null) return "something went wrong";
+  const service = lineText(model?.service ?? "");
+  if (service === "") return FAILED[reason];
+  if (reason === "key") return `${service} refused the key`;
+  if (reason === "credit") return `your ${service} account needs credit`;
+  return reason === "connection" ? `${service} is not connected` : FAILED[reason];
+}
+
 const MAX_TARGET = 60;
 
 interface ToolWords {
@@ -109,7 +118,7 @@ export function lineOf(task: TaskRow): string {
   const withCost = (words: string, ended: boolean): string => [words, costText(task.cost, ended)].filter((s) => s !== undefined).join(" · ");
   switch (task.status) {
     case "waiting": return withCost(task.card === null ? "Waiting for you" : wants(task.card.ask), false);
-    case "failed": return `Didn't finish: ${task.reason === null ? "something went wrong" : FAILED[task.reason]}`;
+    case "failed": return `Didn't finish: ${failedWords(task)}`;
     case "done": return withCost("Ready", true);
     case "stopped": return withCost("Stopped", true);
     case "working":
@@ -135,19 +144,25 @@ export interface CardWords {
   notes: string[];
 }
 
+const modelText = ({ name, service, local }: TaskModel): string => nameText(`${name}${local ? " on this Mac" : service === null ? "" : ` from ${service}`}`);
+
 const OTHERS_SEE = "Others may see files saved here.";
 
-export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
+export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode, model?: TaskModel): CardWords {
   const always = answers.includes("always");
   const unasked = mode === "manual" ? "" : ", without asking";
   switch (ask.kind) {
     case "start":
       return {
         title: ask.starts === "task" ? "Do this in the background?" : "Add this to the task?",
-        lines: ask.folder === null ? [] : [`In ${nameText(ask.folder)}`],
+        lines: [...(model === undefined ? [] : [`With ${modelText(model)}`]), ...(ask.folder === null ? [] : [`In ${nameText(ask.folder)}`])],
         code: { text: blockText(ask.text), truncated: false },
         forTask: ask.starts === "message",
-        notes: ["This came up after Engine read a web page or mail, so please check it."],
+        notes: [
+          ask.starts === "task" && model?.local === false
+            ? "Please check it. Engine asks after it has read a web page or mail, or before a task goes to an AI outside this Mac."
+            : "This came up after Engine read a web page or mail, so please check it.",
+        ],
       };
     case "file": {
       const folder = parentOf(ask.path);
@@ -247,10 +262,19 @@ const HELP: Readonly<Record<TaskFailure, string>> = {
   connection: "This task’s AI is no longer connected. Connect it in Settings, or try another AI.",
 };
 
+function failedHelp({ reason, model }: TaskRow): string {
+  if (reason === null) return "Something went wrong. Continue to try again.";
+  const service = lineText(model?.service ?? "");
+  if (service === "") return HELP[reason];
+  if (reason === "key") return `${service} refused the key. Check it in Settings, then continue, or try another AI.`;
+  if (reason === "credit") return `Your ${service} account needs credit. Add credit there, then continue, or try another AI.`;
+  return reason === "connection" ? `${service} is not connected. Connect it in Settings, or try another AI.` : HELP[reason];
+}
+
 export const fileWords = (opens: boolean): string => (opens ? "Open file" : "Show in Finder");
 
 export function helpText(task: TaskRow): string | undefined {
-  if (task.status === "failed") return task.reason === null ? "Something went wrong. Continue to try again." : HELP[task.reason];
+  if (task.status === "failed") return failedHelp(task);
   if (task.status !== "working") return undefined;
   if (task.pausedBy === "offline") return "No internet. It goes on by itself when you are back online.";
   if (task.pausedBy === "away") return `Can’t reach ${whom(task)}. Engine tries again by itself.`;

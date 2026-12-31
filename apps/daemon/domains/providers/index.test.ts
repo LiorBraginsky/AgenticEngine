@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as askedFor from "./asked-for.js";
 import * as brainProvider from "./brain-provider.js";
 import * as door from "./index.js";
+import * as engineTools from "./engine-tools.js";
 import * as injector from "./injector.js";
 import * as llmAgentProvider from "./llm-agent-provider.js";
 import * as memoryActionTools from "./memory-action-tools.js";
@@ -12,6 +14,7 @@ import * as memoryTurnSlice from "./memory-turn-slice.js";
 import * as outsideText from "./outside-text.js";
 import * as personWords from "./person-words.js";
 import * as ruleTool from "./rule-tool.js";
+import * as secondLook from "./second-look.js";
 import * as systemPrompt from "./system-prompt.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -26,8 +29,11 @@ describe("providers door", () => {
       "OutsideText",
       "REMEMBERED_LABEL",
       "RuleTool",
+      "SESSION_END_CLOSED_BY_REQUEST",
+      "askedFor",
       "buildInjector",
       "buildOrdinalMap",
+      "canBeTakenBack",
       "composeSystemPrompt",
       "createBrainProvider",
       "createLlmAgentProvider",
@@ -35,6 +41,7 @@ describe("providers door", () => {
       "renderRules",
       "serializeToolResult",
       "takeMemoryMarks",
+      "whatItDoes",
       "withRememberedIndex",
       "withoutMemoryMarks",
     ]);
@@ -42,7 +49,9 @@ describe("providers door", () => {
 
   test("every export is the source module's own value", () => {
     const sources = [
+      askedFor,
       brainProvider,
+      engineTools,
       injector,
       llmAgentProvider,
       memoryActionTools,
@@ -51,6 +60,7 @@ describe("providers door", () => {
       outsideText,
       personWords,
       ruleTool,
+      secondLook,
       systemPrompt,
     ];
     expect(doorMismatches(door, sources)).toEqual([]);

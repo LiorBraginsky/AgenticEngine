@@ -15,6 +15,7 @@ import { renderActionSection } from "./action-record.js";
 import { problemOf } from "./answer-problem.js";
 import { HistoryBudget } from "./history-cut.js";
 import { TurnRequest } from "./turn-request.js";
+import { FromFirstWord } from "./wordless.js";
 import { ConnectorOffers } from "./offered-connectors.js";
 import { OutsideText, type OutsideTurn } from "./outside-text.js";
 import { personWords } from "./person-words.js";
@@ -429,19 +430,16 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           modelCalls++;
           let streamed = false;
           const useTools = request.tools.length > 0;
-          const res = await complete(
-            model,
-            request.toModel(requestTools),
-            phraseWentOn.signal,
-            tapText
-              ? (delta) => { streamed = true; tapText({ type: "delta", text: delta }); }
-              : undefined,
-          );
+          const words = tapText && new FromFirstWord((text) => { streamed = true; tapText({ type: "delta", text }); });
+          let res = await complete(model, request.toModel(requestTools), phraseWentOn.signal, words && ((delta) => words.add(delta)));
 
           if (phraseWentOn.signal.aborted) {
             tapText?.({ type: "done" });
             return takenBack();
           }
+          const first = res.ok ? undefined : request.insteadOfFailedSecondAsk(streamed);
+          if (first) words?.goBackTo(first.text);
+          res = first ?? res;
           if (!res.ok && !streamed && (res.kind === "too_long" || res.kind === "bad_request") && request.sendLess(res.kind)) continue;
           if (!res.ok) {
             console.error(`[${opts.id}] model error:`, res.kind, res.detail);
@@ -462,6 +460,8 @@ export function createLlmAgentProvider(opts: LlmAgentProviderOptions): AgentProv
           }
 
           request.accepted();
+          if (request.askAgain(res, spoken !== undefined && spoken.kind !== "declined")) continue;
+          words?.flush();
           const lastRound = !useTools || !requestTools || res.stopReason !== "tool_use" || res.toolCalls.length === 0;
           const unsaved = res.toolCalls.filter(switchedOff);
           tapText?.(

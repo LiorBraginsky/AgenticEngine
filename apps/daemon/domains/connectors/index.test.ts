@@ -13,6 +13,7 @@ import * as door from "./index.js";
 import * as manager from "./manager.js";
 import * as naming from "./naming.js";
 import * as oauth from "./oauth.js";
+import * as plan from "./plan.js";
 import * as secrets from "./secrets.js";
 import * as store from "./store.js";
 import * as taskConnectors from "./task-connectors.js";
@@ -51,6 +52,7 @@ describe("connectors door", () => {
       "openLinkMacOS",
       "refusal",
       "runEngineExamplesServer",
+      "stepsTold",
       "withSpokenOutcome",
     ]);
   });
@@ -67,6 +69,7 @@ describe("connectors door", () => {
       manager,
       naming,
       oauth,
+      plan,
       secrets,
       store,
       taskConnectors,

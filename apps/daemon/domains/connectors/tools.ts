@@ -1,3 +1,4 @@
+import { StepMark, type StepPlace } from "@agentic/contracts";
 import { z } from "zod";
 import { chosenPolicy, isConversationOnly, type ConnectorRecord, type Policy } from "./types.js";
 
@@ -12,6 +13,8 @@ export interface ConnectorTool {
   modelVisible: boolean;
   hidden?: true;
   conversationOnly?: true;
+  step?: StepPlace;
+  runsSteps?: true;
 }
 
 const RawTool = z
@@ -51,6 +54,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
     const schema = t.data.inputSchema && t.data.inputSchema["type"] === "object" ? t.data.inputSchema : { type: "object", properties: {} };
     const appUri = appUriFromMeta(t.data._meta);
     const title = t.data.title ?? t.data.annotations?.title;
+    const step = StepMark.safeParse(t.data._meta?.["engine"]).data?.step;
     out.push({
       name: t.data.name,
       ...(title !== undefined ? { title } : {}),
@@ -62,6 +66,7 @@ export function parseTools(raw: unknown[]): ConnectorTool[] {
       modelVisible: visibility === undefined || visibility.includes("model"),
       ...(visibility?.length === 0 ? { hidden: true as const } : {}),
       ...(isConversationOnly(t.data._meta?.["engine"]) ? { conversationOnly: true as const } : {}),
+      ...(step ? { step } : {}),
     });
   }
   return out;

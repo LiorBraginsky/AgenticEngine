@@ -275,7 +275,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     const offer = main.locator("#companion").getByRole("button", { name: "Turn voice on" });
     await offer.waitFor();
     const said = (await main.locator("#companion .cp-words").innerText()).trim();
-    ctx.check("the orb comes and offers one button, Turn voice on", said === "Voice is off." && (await main.locator("#companion button").count()) === 1, said);
+    ctx.check("the orb comes and offers one button, Turn voice on", said === "Voice is off." && (await main.locator("#companion .ds-btn-primary").count()) === 1, said);
     ctx.check("the voice hotkey opened no voice socket and no mic", voiceFrames() === 0 && (await micOpened()) === 0, { voiceFrames: voiceFrames(), micOpened: await micOpened() });
     await ctx.shot(main, "2-after-voice-hotkey");
     await main.reload();
@@ -312,10 +312,28 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await main.getByPlaceholder("Ask Engine anything…").waitFor();
     await settled(main);
     await shellEvent(main, "voice-hotkey");
+    await offer.waitFor();
+    await shellEvent(main, "voice-hotkey");
+    await offer.waitFor({ state: "detached" });
+    const tuckedOn = (side: string) => until(`the orb at the ${side} edge`, async () => ((await main.locator("#companion").getAttribute("data-tucked")) === side ? true : undefined));
+    await tuckedOn("left");
+    ctx.check("the voice hotkey pressed again hides the offer, and voice stays off", !voiceOn() && voiceFrames() === 0);
+    await tab(s, "Look");
+    await s.getByRole("button", { name: "Top right" }).click();
+    await tuckedOn("right");
+    const x = (h.engine.callsOf("plugin:window|set_position").filter((c) => c.from === "main" && c.args["label"] === "main").at(-1)?.args["value"] as { Logical?: { x: number } } | undefined)?.Logical?.x;
+    ctx.check("another place chosen in Settings moves the orb that waits at the edge", x !== undefined && x > 0, x);
+    await shellEvent(main, "voice-hotkey");
+    await offer.waitFor();
+    await ctx.shot(main, "5-offer-with-its-cross");
+    await main.locator("#companion").getByRole("button", { name: "Close" }).click();
+    await offer.waitFor({ state: "detached" });
+    ctx.check("the cross hides the offer, and voice stays off", !voiceOn() && voiceFrames() === 0);
+    await shellEvent(main, "voice-hotkey");
     await offer.click();
     await until("the talk started", () => (voiceFrames() > 0 ? true : undefined));
     ctx.check("the orb's Turn voice on turns voice on and starts the talk", voiceOn() && (await main.locator("#companion").isVisible()) && (await offer.count()) === 0, settingsOf(h.engine).voice);
-    await ctx.shot(main, "5-turned-on-from-the-orb");
+    await ctx.shot(main, "6-turned-on-from-the-orb");
     ctx.note("the voice hotkey being bound while voice is off is the Mac shell's (hotkeys.rs): see the manual checklist");
   });
 }

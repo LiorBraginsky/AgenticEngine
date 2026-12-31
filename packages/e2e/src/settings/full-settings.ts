@@ -1,6 +1,6 @@
 import type { ConnectorView, ConversationReply, EngineModelsView, EngineSettings, FactsReply, NowReply, ProactiveStatus, ProviderEntry, SettingsView, TurnsView, UsageDayRow, UsageDaysReply, UsageRow, VoiceLanguage, VoiceModelsView } from "@agentic/contracts";
 import { monthName } from "@agentic/contracts";
-import type { Route } from "playwright-core";
+import type { Page, Route } from "playwright-core";
 import { Engine } from "../harness.js";
 import { engineApi } from "../verify/instances.js";
 
@@ -132,6 +132,13 @@ const withKeys = (view: SettingsView, { paid }: Names): SettingsView => ({
   keyEntry: true,
   status: { ...view.status, runningAgent: "llm", overriddenByEnv: [], keys: view.status.keys.map((k) => ([paid.keyProvider, "compat:studio"].includes(k.provider) ? { ...k, state: "present" } : k)) },
 });
+
+export async function openInner(s: Page, id: string): Promise<void> {
+  if (id === "connect") await s.locator("[data-action=connect]").click();
+  else if (id === "service" || id === "service-key") await s.locator("[data-item]:visible").first().click();
+  else await s.locator(`button[data-setting="${id}"], [data-setting="${id}"] button`).click();
+  if (id === "service-key") await s.locator("[data-action=change-key]").click();
+}
 
 export async function startFull(settings: Record<string, unknown> = {}): Promise<Engine> {
   const e = await Engine.start({ settings: { version: 1, ...settings } });

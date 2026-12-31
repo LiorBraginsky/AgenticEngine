@@ -434,18 +434,20 @@ describe("background failures", () => {
 });
 
 describe("settings: model", () => {
-  test("a key the engine already has is offered, not asked for again", async () => {
+  test("a service whose key the engine already has stands in the list, is not asked for a key and not offered again", async () => {
     const e = await start({ savedAnthropicKey: true });
     const s = await e.open("settings", "settings.html");
     await s.getByText("Engine connected").waitFor();
     await tab(s, "Models");
-    await s.getByRole("button", { name: "Connect a service" }).click();
-    await s.locator('[data-choice="anthropic"]').click();
-    await s.locator('[data-note="key-saved"]').waitFor();
+    const row = s.locator('[data-item="anthropic"]:visible');
+    await row.click();
+    await s.locator('[data-key="ANTHROPIC_API_KEY"]').getByText("In the macOS Keychain").waitFor();
     await e.shot(s, "settings-saved-key");
-    await s.locator('[data-action="use-saved-key"]').click();
-    await s.getByText("Engine thinks with Claude (Anthropic).").waitFor();
-    await waitFor("the brain saved as the cloud model", () => settingsJson(e).agent === "llm" || undefined);
+    expect(await s.locator('[name="setup-key"], code').count()).toBe(0);
+    await s.locator("#settings-back").click();
+    await s.locator("[data-action=connect]").click();
+    await s.locator("[data-item]:visible").first().waitFor();
+    expect(await row.count()).toBe(0);
   }, T);
 });
 

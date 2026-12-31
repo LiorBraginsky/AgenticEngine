@@ -47,7 +47,6 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
   test(`a button in Settings answers the pointer with the quiet tone of the window: ${name}`, async () => {
     const e = (engine = await startFull({ appearance }));
     const s = await openPage(e, "models");
-    await s.locator('[data-service="studio"] [data-action="change-key"]').click();
     const tone = await s.locator(".st-shell").evaluate((el) => {
       const page = globalThis as unknown as { document: { createElement(tag: string): { style: { color: string }; remove(): void } }; getComputedStyle(e: unknown): { color: string } };
       const probe = page.document.createElement("i");
@@ -57,7 +56,13 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
       probe.remove();
       return color;
     });
-    for (const at of [s.locator('[data-service="studio"] [data-action="change-key"]'), s.locator('[data-action="store-key"]')]) {
+    const quiet = { studio: '[data-action="change-key"]', "On this Mac": '#installed-models-root [data-action="engine-download"]' };
+    for (const [service, button] of Object.entries(quiet)) {
+      await s.locator('#settings-sidebar .ds-side-item[data-id="models"]').click();
+      await s.locator(`[data-service="${service}"]:visible`).click();
+      if (service !== "studio") await s.getByRole("button", { name: "Download another" }).click();
+      const at = s.locator(button).first();
+      await at.waitFor();
       await away(s);
       const rest = await lookOf(at);
       expect(rest.layer).toBe("none");
@@ -70,9 +75,11 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
 test("a button that is only words gets a line under the pointer, on every page alike", async () => {
   const e = (engine = await startFull());
   const s = await openPage(e, "models");
-  await s.getByRole("button", { name: "Manage: On this Mac" }).click();
-  await s.getByRole("button", { name: "Download another" }).click();
   for (const name of ["Add a model", "Connect a service", "Hide the others", "Browse all models"]) {
+    if (name === "Hide the others") {
+      await s.locator('[data-service="On this Mac"]').click();
+      await s.getByRole("button", { name: "Download another" }).click();
+    }
     const at = s.getByRole("button", { name, exact: true });
     await away(s);
     expect({ name, line: (await lookOf(at)).line }).toEqual({ name, line: "none" });

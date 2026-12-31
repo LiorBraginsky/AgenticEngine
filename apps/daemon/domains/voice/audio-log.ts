@@ -31,3 +31,10 @@ export class AudioLog {
     this.chunks = [];
   }
 }
+
+export function joinedAfterGap(before: Int16Array, audio: Int16Array, gap: number, max: number): Int16Array {
+  const out = new Int16Array(before.length + gap + audio.length);
+  out.set(before, 0);
+  out.set(audio, before.length + gap);
+  return out.length > max ? out.slice(out.length - max) : out;
+}

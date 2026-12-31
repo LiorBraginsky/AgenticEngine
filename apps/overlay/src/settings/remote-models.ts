@@ -1,4 +1,4 @@
-import type { RemoteModelEntry } from "@agentic/contracts";
+import { DataRetention, KeyProblem, type RemoteModelEntry } from "@agentic/contracts";
 import { clientOf, timeoutOf, type SettingsApiDeps } from "./api.js";
 import { TOOLS_WARNING } from "./custom-server.js";
 import { h } from "./dom.js";
@@ -25,12 +25,47 @@ function entry(m: unknown): RemoteModel | undefined {
   };
 }
 
-export async function fetchRemoteModels(api: SettingsApiDeps, endpoint: string): Promise<RemoteModel[] | null> {
-  const sent = await clientOf(api).send("settings.remote-models", { query: { endpoint } }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
+export interface KeyTrouble {
+  kind: KeyProblem;
+  otherKey?: string;
+}
+
+export interface ServiceState {
+  retention: DataRetention | undefined;
+  trouble: KeyTrouble | undefined;
+}
+
+export const NOTHING_KNOWN: ServiceState = { retention: undefined, trouble: undefined };
+
+export interface ServiceModels extends ServiceState {
+  models: RemoteModel[];
+}
+
+type ListSource = { endpoint: string } | { provider: string };
+
+async function askForList(api: SettingsApiDeps, from: ListSource): Promise<{ models: unknown[]; retention?: unknown; trouble?: KeyTrouble } | null> {
+  const sent = await clientOf(api).send("settings.remote-models", { query: from }, { timeoutMs: Math.max(15_000, timeoutOf(api).timeoutMs ?? 0), read: (res): Promise<unknown> => (res.ok ? res.json() : Promise.resolve(undefined)) });
   if (sent.kind !== "response" || !sent.ok) return null;
-  const body = sent.value as { reachable?: unknown; models?: unknown } | undefined;
+  const body = sent.value as { reachable?: unknown; models?: unknown; retention?: unknown; reason?: unknown; otherKey?: unknown } | undefined;
+  const kind = body?.reachable === false ? KeyProblem.safeParse(body.reason).data : undefined;
+  if (kind !== undefined) return { models: [], trouble: { kind, ...(typeof body?.otherKey === "string" ? { otherKey: body.otherKey } : {}) } };
   if (body?.reachable !== true || !Array.isArray(body.models)) return null;
-  return body.models.flatMap((m: unknown) => entry(m) ?? []);
+  return { models: body.models, retention: body.retention };
+}
+
+export async function fetchServiceModels(api: SettingsApiDeps, from: ListSource): Promise<ServiceModels | null> {
+  const list = await askForList(api, from);
+  return list && { models: list.models.flatMap((m) => entry(m) ?? []), retention: DataRetention.safeParse(list.retention).data, trouble: list.trouble };
+}
+
+export async function fetchRemoteModels(api: SettingsApiDeps, from: ListSource): Promise<RemoteModel[] | null> {
+  const list = await fetchServiceModels(api, from);
+  return list === null || list.trouble !== undefined ? null : list.models;
+}
+
+export async function fetchServiceState(api: SettingsApiDeps, provider: string): Promise<ServiceState> {
+  const list = await fetchServiceModels(api, { provider });
+  return { retention: list?.retention, trouble: list?.trouble };
 }
 
 export interface RemotePickerOptions {
@@ -39,7 +74,7 @@ export interface RemotePickerOptions {
   suggested: readonly string[];
   selected?: string | undefined;
   inUse?: string | undefined;
-  tools?: boolean;
+  tools: boolean | undefined;
   hint: string;
   onResize?: () => void;
 }
@@ -48,13 +83,14 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
   const { row: check, box } = o.fields.yes("remote-tools", "This model can use Engine's tools", o.tools === true);
   const warning = h("p", { className: "warn", attrs: { "data-note": "tools-warning" }, text: TOOLS_WARNING });
   const free = h("p", { className: "hint", attrs: { "data-note": "free" }, text: "Free models may keep what you send them." });
+  const asksForTools = (id: string): boolean => o.tools !== undefined && !o.suggested.includes(id);
   const sync = (id: string): void => {
-    const ourPick = o.suggested.includes(id);
-    check.hidden = ourPick;
-    warning.hidden = ourPick || !box.checked;
+    check.hidden = !asksForTools(id);
+    warning.hidden = !asksForTools(id) || !box.checked;
     free.hidden = o.models.find((m) => m.id === id)?.free !== true;
   };
   const list: ModelList = modelList({
+    fields: o.fields,
     models: o.models,
     suggested: o.suggested,
     selected: o.selected,
@@ -72,6 +108,6 @@ export function remoteModelPicker(o: RemotePickerOptions): { nodes: Node[]; pick
   sync(list.value());
   return {
     nodes: [h("p", { className: "hint", text: o.hint }), ...list.nodes, check, warning, free],
-    picked: () => ({ model: list.value(), tools: o.suggested.includes(list.value()) ? undefined : box.checked }),
+    picked: () => ({ model: list.value(), tools: asksForTools(list.value()) ? box.checked : undefined }),
   };
 }

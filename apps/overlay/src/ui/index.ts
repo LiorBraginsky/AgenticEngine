@@ -1,8 +1,16 @@
 export {
-  applyTheme, button, dsRoot, el, freeText, group, icon, keycaps, row, segments, sidebar, status, textField, toggle,
+  applyTheme, button, dsRoot, el, freeText, group, icon, iconButton, keycaps, radio, row, segments, sidebar, status, textArea, textField, toggle,
   type ButtonKind, type ButtonOptions, type FieldOptions, type GroupOptions, type IconName, type RowOptions, type Segment, type Segments,
   type Sidebar, type SidebarItem, type SidebarOptions, type StatusKind, type SwitchOptions, type Theme,
 } from "./ds.js";
 export { controlOf, dropdown, hasOpenList, type Dropdown, type DropdownGroup, type DropdownOption, type DropdownOptions, type SavingDropdownOptions } from "./dropdown/dropdown.js";
 export { pickList, type PickContent, type PickGroup, type PickList, type PickListOptions, type PickRow, type PickTrigger } from "./dropdown/pick-list.js";
 export { actionList, type ActionList, type ActionListOptions, type ActionRow } from "./dropdown/action-list.js";
+export { dimLine, type DimLine } from "./dim-line/dim-line.js";
+export { disclosure, type DisclosureOptions } from "./disclosure/disclosure.js";
+export { pressRow, type PressRowOptions } from "./press-row/press-row.js";
+export { chip, type ChipOptions } from "./chip/chip.js";
+export { notification, NOTIFICATION_MS, type NotificationOptions } from "./notification/notification.js";
+export { badge, type BadgeOptions } from "./badge/badge.js";
+export { shortcutTile, type ShortcutTile, type ShortcutTileOptions } from "./shortcut-tile/shortcut-tile.js";
+export { palettePicture } from "./palette-picture/palette-picture.js";

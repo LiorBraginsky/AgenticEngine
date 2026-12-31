@@ -1,5 +1,5 @@
 import { mountPresence } from "./presence/render.js";
-import { BUSY_AFTER_MS, initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
+import { BUSY_AFTER_MS, initialPresence, presenceStripVisible, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import type { PresencePref } from "./presence/prefs.js";
 import { renderConversation, type Turn } from "./widgets/conversation.js";
 import { OFFLINE_TITLE, renderStatus } from "./widgets/status.js";
@@ -8,14 +8,16 @@ import type { VoiceModelsApi } from "./onboarding/voice-load.js";
 import type { ModelState, VoiceModelsView } from "./settings/types.js";
 import type { SettingsApiDeps } from "./settings/api.js";
 import { renderOnboarding } from "./onboarding/onboarding.js";
-import { parseUsage } from "./onboarding/usage.js";
 import { mountApp } from "./apps/app-host.js";
 import { createPalette } from "./palette/palette.js";
 import type { CaptionEvent } from "./voice/captions.js";
 import { createPillView, WAVE_BARS } from "./voice/pill-view.js";
+import { pillSize } from "./voice/pill-place.js";
 import { createCompanionView } from "./voice/companion-view.js";
 import { ORB_ABOVE, ORB_WINDOW } from "./palette/corner-orb.js";
 import { companionSize } from "./voice/companion.js";
+import { VOICE_DISABLED } from "./voice/auto-enable.js";
+import { createLinger, type OfferSurface } from "./voice/voice-off.js";
 import type { VoiceIndicatorState } from "./voice/voice-controller.js";
 import { mountDsGallery } from "./ui/ds-gallery.js";
 import { mountAvatarGallery } from "./presence/avatar/gallery.js";
@@ -68,6 +70,10 @@ const APPROVAL_APP: AppPayload = ShowAppArgs.parse(approvalCardArgs({
   arguments: { title: "Weekly plan", parent: "Work" },
 })).app;
 
+function showOffer(surface: OfferSurface): void {
+  if (params.get("detail") === VOICE_DISABLED) createLinger({ over: () => {}, turnVoiceOn: () => Promise.resolve(false), downloadSize: () => Promise.resolve({ mb: Number(params.get("mb") ?? 0), checking: false }), startVoice: () => {} }).offer(surface);
+}
+
 const PILL_STATES: readonly VoiceIndicatorState[] = ["loading", "listening", "hearing", "thinking", "speaking", "muted", "error"];
 
 if (params.get("view") === "ds") {
@@ -83,6 +89,9 @@ if (params.get("view") === "ds") {
   const raw = params.get("state") ?? "listening";
   const state = PILL_STATES.find((s) => s === raw) ?? "listening";
   pill.setState(state, params.get("detail") ?? undefined);
+  showOffer(pill);
+  const style = params.get("style");
+  if (style === "compact") { pill.el.dataset["style"] = style; frame.style.height = `${pillSize(style).height}px`; }
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
@@ -94,6 +103,8 @@ if (params.get("view") === "ds") {
     muted: [{ type: "user", text: "What's on my plate this afternoon?" }],
   };
   for (const ev of script[state] ?? []) pill.caption(ev);
+  const skipped = params.get("skipped");
+  if (skipped !== null) pill.caption({ type: "skipped", turnId: "t1", text: skipped });
   if (state === "hearing" || state === "speaking") {
     for (let i = 0; i < WAVE_BARS; i++) pill.setLevel(0.5 + 0.45 * Math.sin(i * 1.7) * Math.cos(i * 0.6), i * 1000);
   }
@@ -114,6 +125,7 @@ if (params.get("view") === "ds") {
     onBubble: (shown) => { frame.style.height = `${companionSize(shown).height}px`; },
   });
   view.setState(state, params.get("detail") ?? undefined);
+  showOffer(view);
   const script: Record<string, CaptionEvent[]> = {
     hearing: [{ type: "partial", text: "what's on my plate this", draft: 10 }],
     thinking: [{ type: "user", text: "What's on my plate this afternoon?" }, { type: "activity", text: "Using Calendar…" }],
@@ -189,7 +201,7 @@ if (params.get("view") === "ds") {
     const view = presenceView(m, now);
     presence.update(view);
     strip.classList.toggle("as-card", asCard);
-    strip.hidden = !(asCard || view.state !== "idle") || (pref.mode === "voice-only" && view.label === "");
+    strip.hidden = !presenceStripVisible(view, asCard);
   };
   const convo: Turn[] = [
     { role: "user", text: "What's on my plate this afternoon?" },
@@ -242,10 +254,9 @@ if (params.get("view") === "ds") {
     default: {
       const m = /^onboarding-(\d)$/.exec(state);
       show(undefined);
-      const usage = parseUsage(params.get("usage"));
       renderOnboarding(
         content,
-        { presence: pref, ...(usage ? { usage } : {}), voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
+        { presence: pref, voiceModels: galleryVoiceModels(params.get("dl") ?? "mixed"), thinking: { api: () => Promise.resolve(galleryEngine()) } },
         { onDone: () => {} },
       );
       const steps = m === null ? 0 : Number(m[1]);

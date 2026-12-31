@@ -106,3 +106,21 @@ test("a chosen window colour is stored by a PUT and read back after a restart; a
     await i.dispose();
   }
 }, 60_000);
+
+test("an unreadable choice of model leaves no model running, also after another setting is saved and Engine restarts", async () => {
+  const i = new Installation({ settings: { ...OLDER_INSTALL, models: { brain: 5 } } });
+  type View = { settings: object; status: { running: { brain: { ref: string | null; error: string | null } } } };
+  try {
+    const d = await i.start();
+    const first = (await d.api<View>("GET", "/settings")).body;
+    expect(first.status.running.brain.ref).toBeNull();
+    expect(first.status.running.brain.error).toContain("Choose a model again");
+    expect((await d.api("PUT", "/settings", { ...first.settings, usage: "keyboard" })).status).toBe(200);
+    await i.stop();
+    const again = (await (await i.start()).api<View>("GET", "/settings")).body;
+    expect(again.settings).toMatchObject({ usage: "keyboard", appearance: { theme: "dark" } });
+    expect(again.status.running.brain.ref).toBeNull();
+  } finally {
+    await i.dispose();
+  }
+}, 60_000);

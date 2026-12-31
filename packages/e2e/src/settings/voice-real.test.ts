@@ -109,7 +109,7 @@ test("Manual with a voice of its own, then Cloud through a custom provider, then
   await control(`menu speaker en ${english}`).click();
   const [sample] = await Promise.all([page.waitForResponse((r) => r.url().includes("/settings/voice-sample")), control("listen Polish, male").click()]);
   expect(await sample.json()).toMatchObject({ ok: true, type: "audio/mpeg" });
-  await control("pick pl").click();
+  await page.locator('[data-pick="pl"]').click();
   await page.locator('[data-setting="speaking-speed"] label', { hasText: "Slow" }).click();
   const manual = { ...start, mode: "manual" as const, speakers: { [english]: "pl" }, speed: "slow" as const };
   await waitFor("Manual in the file", () => (Bun.deepEquals(file(), manual) ? true : undefined));
@@ -122,7 +122,7 @@ test("Manual with a voice of its own, then Cloud through a custom provider, then
   await control("service-save").click();
   await page.locator('[data-service="custom"][data-connected="true"]').waitFor();
   await control("menu cloud-hear").click();
-  await control("pick custom").click();
+  await page.locator('[data-pick="custom"]').click();
   await page.getByText("Your voice goes to Custom provider.").waitFor();
   const chosen = { services: ["custom"], custom: { baseUrl: ADDRESS, hearModel: "ear-1" }, hear: { service: "custom" } };
   await waitFor("Cloud in the file", () => (Bun.deepEquals(file(), { ...manual, mode: "cloud", cloud: chosen }) ? true : undefined));

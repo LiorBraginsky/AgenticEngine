@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
+import { CHATGPT_OAUTH_ACCOUNT, keychainItem } from "../models/index.js";
 import { changedSettingKeys, handleSettingsHttp, parseIfMatch } from "./http-routes.js";
 import type { EngineSettings } from "./schema.js";
 import { SettingsStore } from "./store.js";
@@ -38,6 +39,16 @@ const get = async () => (await (await fetch(url(), { headers: auth() })).json())
 const put = (body: unknown, ifMatch?: string) =>
   fetch(url(), { method: "PUT", headers: { ...auth(), ...(ifMatch === undefined ? {} : { "if-match": ifMatch }) }, body: JSON.stringify(body) });
 const onDisk = () => readFileSync(join(dataDir, "settings.json"), "utf8");
+
+test("the subscription becomes a choice once its sign-in is in the Keychain", async () => {
+  const soon = async (): Promise<boolean | undefined> => {
+    const view = (await (await fetch(url(), { headers: auth() })).json()) as { catalog: { providers: { connection: string; comingSoon?: boolean }[] } };
+    return view.catalog.providers.find((p) => p.connection === "sign-in")?.comingSoon;
+  };
+  expect(await soon()).toBe(true);
+  expect(await keychainItem(CHATGPT_OAUTH_ACCOUNT).write("saved")).toEqual({ ok: true });
+  expect(await soon()).toBe(false);
+});
 
 test("GET carries the revision in the body and as the ETag; it changes only with the content", async () => {
   const res = await fetch(url(), { headers: auth() });
@@ -206,6 +217,13 @@ test("a settings save can neither give nor drop the consent to use a plan, and a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a settings save sets limits but not what the person was already told", async () => {
+  const { settings } = await get();
+  expect((await put({ ...settings, limits: { usd: { task: 5 }, told: { month: "2026-12", usd: { task: 5 } } } })).status).toBe(200);
+  expect((await get()).settings).toMatchObject({ limits: { usd: { task: 5 } } });
+  expect(onDisk()).not.toContain("told");
 });
 
 test("a general save does not change how tasks work", async () => {

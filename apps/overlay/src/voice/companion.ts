@@ -93,6 +93,12 @@ export function companionRect(m: MonitorLike, pill: PillPref, bubble: boolean): 
   return { ...r, height: companionSize(bubble).height };
 }
 
+export function roomForBubble(m: MonitorLike, at: { x: number; y: number }): { x: number; y: number } {
+  const sf = m.scaleFactor > 0 ? m.scaleFactor : 1;
+  const bottom = (m.workArea.position.y + m.workArea.size.height) / sf;
+  return { x: at.x, y: Math.min(at.y, Math.floor(bottom - COMPANION_FULL_HEIGHT)) };
+}
+
 const ORB_CENTRE_Y = 112;
 const ORB_CLEARANCE = 12;
 
@@ -116,10 +122,10 @@ export function tuckedRect(m: MonitorLike, x: number, y: number): Rect & { side:
   return { x: Math.round(atX), y: Math.round(clampY), width: COMPANION_WIDTH, height: COMPANION_BARE_HEIGHT, side };
 }
 
-export function placesOn(m: MonitorLike, pill: PillPref): { out: { x: number; y: number }; tucked: { x: number; y: number } } {
+export function placesOn(m: MonitorLike, pill: PillPref): { out: { x: number; y: number }; tucked: { x: number; y: number }; side: TuckSide } {
   const out = companionRect(m, pill, false);
   const tucked = tuckedRect(m, out.x, out.y);
-  return { out: { x: out.x, y: out.y }, tucked: { x: tucked.x, y: tucked.y } };
+  return { out: { x: out.x, y: out.y }, tucked: { x: tucked.x, y: tucked.y }, side: tucked.side };
 }
 
 export const GLIDE_MS = 420;
@@ -166,6 +172,8 @@ export function bubbleText(
   if (last === undefined || !words) return "";
   if (state === "idle") return "";
   if (state === "listening") return last.kind === "user" && last.live ? last.text : "";
+  if (state === "hearing") return last.kind === "user" ? last.text : "";
+  if (state === "thinking") return last.kind === "engine" ? "" : last.text;
   return last.text;
 }
 

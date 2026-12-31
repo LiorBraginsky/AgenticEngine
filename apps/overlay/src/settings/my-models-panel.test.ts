@@ -238,3 +238,20 @@ test("after Done, a later save that worked does not hide the one that failed", a
   expect(puts).toBe(2);
   expect(q('[data-note="failed"]').textContent).toContain("unreachable");
 });
+
+test("Add a model: a model the service has and we never heard of is offered, under All models, with its price unknown", async () => {
+  const e = fakeEngine(two());
+  const [service = "", ours = ""] = DEFAULT.split(/:(.*)/);
+  e.vendor = { reachable: true, models: [{ id: "brand-new", name: "Brand New", free: false }, { id: ours, name: "Our pick", free: false, inPrice: 2, outPrice: 10 }] };
+  await mount(e);
+  await click('[data-action="add"]');
+  const fresh = q(row(`${service}:brand-new`));
+  expect(fresh.textContent).toContain("Brand New");
+  expect(fresh.textContent).toContain("Price unknown");
+  expect(q(row(DEFAULT)).textContent).toContain("$2 in · $10 out");
+  const order = [...host.querySelectorAll(".ml-group, .ml-row")].map((n) => (n instanceof HTMLElement ? n.dataset["model"] ?? n.textContent : ""));
+  const at = (what: string): number => order.findIndex((o) => o?.startsWith(what));
+  expect(at("Suggested")).toBeLessThan(at(DEFAULT));
+  expect(at("All models")).toBeGreaterThan(at(DEFAULT));
+  expect(at(`${service}:brand-new`)).toBeGreaterThan(at("All models"));
+});

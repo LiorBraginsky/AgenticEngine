@@ -15,8 +15,11 @@ export function defaultRef(view: SettingsView): string | null {
   return p === undefined || first === undefined ? null : `${p.vendor}:${first}`;
 }
 
+export const modelUnchosen = (view: SettingsView): boolean => view.settings.models.brain === null && view.status.running.brain.error !== null;
+
 export function talkingRef(view: SettingsView, s: EngineSettings = view.settings): string | null {
-  return s.agent === "mock" ? null : (s.models.brain ?? defaultRef(view));
+  if (s.agent === "mock") return null;
+  return s.models.brain ?? (modelUnchosen(view) ? null : defaultRef(view));
 }
 
 export function providerOf(view: SettingsView, ref: string): ProviderEntry | undefined {
@@ -65,7 +68,8 @@ export function myModels(view: SettingsView): MyModel[] {
 }
 
 export function useModels(next: EngineSettings, models: EngineSettings["models"], before: SettingsView, names: ReadonlyMap<string, string>): string | undefined {
-  next.models = models;
+  const named = models.brain === null && modelUnchosen(before) ? defaultRef(before) : null;
+  next.models = named === null ? models : { ...models, brain: named, fast: named };
   const ref = talkingRef(before, next);
   const list = myModels(before);
   if (ref === null) return undefined;
@@ -160,7 +164,7 @@ export function asksForTools(view: SettingsView): { server: string; on: boolean 
 
 export type ListChange = { kind: "ok"; view: SettingsView } | { kind: "failed"; text: string };
 
-async function change(api: SettingsApiDeps, edit: (next: EngineSettings, latest: SettingsView) => string | undefined): Promise<ListChange> {
+export async function change(api: SettingsApiDeps, edit: (next: EngineSettings, latest: SettingsView) => string | undefined): Promise<ListChange> {
   let refused: string | undefined;
   const r = await updateSettings(api, (latest) => {
     const next = structuredClone(latest.settings);
@@ -182,20 +186,23 @@ function connect(next: EngineSettings, latest: SettingsView, ref: string): strin
   return addServer(next, missing) ? undefined : SERVER_TAKEN;
 }
 
+export function talkWith(next: EngineSettings, latest: SettingsView, entry: MyModel): string | undefined {
+  const refused = connect(next, latest, entry.ref);
+  if (refused !== undefined) return refused;
+  const server = remoteServer(next, entry.ref);
+  if (server !== undefined && (server.tools === true) !== (entry.tools === true)) server.tools = entry.tools === true;
+  const brain = entry.ref === defaultRef(latest) && !modelUnchosen(latest) ? null : entry.ref;
+  next.agent = "llm";
+  next.models = { brain, fast: brain, memory: next.models.memory };
+  const list = myModels(latest);
+  return keep(next, list.some((m) => m.ref === entry.ref) ? list : [...list, entry]);
+}
+
 export function switchModel(api: SettingsApiDeps, ref: string): Promise<ListChange> {
   return change(api, (next, latest) => {
-    const list = myModels(latest);
-    const entry = list.find((m) => m.ref === ref);
+    const entry = myModels(latest).find((m) => m.ref === ref);
     if (entry === undefined) return "This model is no longer in your list.";
-    if (ref === talkingRef(latest)) return undefined;
-    const refused = connect(next, latest, ref);
-    if (refused !== undefined) return refused;
-    const server = remoteServer(next, ref);
-    if (server !== undefined && (server.tools === true) !== (entry.tools === true)) server.tools = entry.tools === true;
-    const brain = ref === defaultRef(latest) ? null : ref;
-    next.agent = "llm";
-    next.models = { brain, fast: brain, memory: next.models.memory };
-    return keep(next, list);
+    return ref === talkingRef(latest) ? undefined : talkWith(next, latest, entry);
   });
 }
 

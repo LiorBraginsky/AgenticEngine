@@ -160,8 +160,8 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
   const gate = new WriteGate(portStore, scanner);
   const port = new MemoryActionPort(portStore, gate, scanner);
 
+  let firstCallSystem: { text: string; cache_control?: unknown }[] | undefined;
   let firstCallMessages: Array<{ role: string; content: unknown }> | undefined;
-  let firstCallSystem: unknown;
   const scriptedClient = makeScriptedClient(
     [
       {
@@ -173,7 +173,7 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
     (callIndex, params) => {
       if (callIndex === 0) {
         firstCallMessages = params.messages;
-        firstCallSystem = params.system;
+        firstCallSystem = params.system as typeof firstCallSystem;
       }
     },
   );
@@ -195,9 +195,10 @@ test("FIX 2: with-facts case -- fact 1 reaches the model's remembered section an
     expect(envelopes.some((e) => e.type === "session_end")).toBe(true);
 
     expect(firstCallMessages).toBeDefined();
-    expect(JSON.stringify(firstCallSystem)).toContain(`## ${MEMORY_SECTION_HEADING}`);
-    expect(JSON.stringify(firstCallSystem)).toContain("\\n1. favourite colour: blue");
-    const contents = (firstCallMessages ?? []).flatMap((m) =>
+    const lasting = firstCallSystem?.find((b) => b.text.startsWith(`## ${MEMORY_SECTION_HEADING}`));
+    expect(lasting?.cache_control).toEqual({ type: "ephemeral" });
+    expect(lasting?.text).toContain("\n1. favourite colour: blue");
+    const contents = (firstCallMessages ?? []).filter((m) => m.role !== "system").flatMap((m) =>
       typeof m.content === "string" ? [m.content] : (m.content as Array<{ type: string; text?: string }>).map((b) => b.text),
     );
     expect(contents.some((t) => (t?.includes("[remembered]") || t?.includes("blue")) ?? false)).toBe(false);

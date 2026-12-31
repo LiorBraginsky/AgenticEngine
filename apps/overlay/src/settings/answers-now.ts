@@ -1,8 +1,11 @@
+import { button } from "../ui/index.js";
+import type { SpeechState } from "@agentic/contracts";
 import { h } from "./dom.js";
+import { speechParts } from "./speech-now.js";
 import { ENGINE_LOCAL_SERVER, fetchLocalModels, type LocalModels } from "./local-servers.js";
 import type { SettingsApiDeps } from "./api.js";
 import { connectedBy, serviceMark, serviceOf, type Service } from "./model-service.js";
-import { BRAIN_VAR, keyOf, modelName, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
+import { BRAIN_VAR, keyOf, modelName, modelUnchosen, myModels, problemOf, switchNote, talkingRef } from "./my-models.js";
 import { parseRef } from "./refs.js";
 import type { SettingsView } from "./types.js";
 
@@ -49,7 +52,7 @@ export function answersNow(view: SettingsView, local?: LocalProblem): AnswersNow
   if (test !== undefined) return test;
   const forced = view.status.overriddenByEnv.includes(BRAIN_VAR) ? view.status.running.brain.ref : null;
   const ref = forced ?? talkingRef(view);
-  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", line: "Connect a service first.", fix: "connect" };
+  if (ref === null || (forced === null && myModels(view).length === 0)) return { ok: false, title: "No model yet", line: modelUnchosen(view) ? (switchNote(view) ?? "") : "Connect a service first.", fix: "connect" };
   const about = { title: myModels(view).find((m) => m.ref === ref)?.name ?? modelName(view, ref), service: serviceOf(view, ref) };
   const why = forced !== null ? { line: switchNote(view) ?? "" } : whyNot(view, ref, local);
   return why !== undefined ? { ok: false, ...about, ...why } : { ok: true, ...about, line: `Answers you now. ${connectedBy(view, ref)}.` };
@@ -74,14 +77,28 @@ export async function checkLocalModel(api: SettingsApiDeps, view: SettingsView):
   return problem === undefined ? undefined : { ref, ...problem };
 }
 
-export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string) => void): (now: AnswersNow) => void {
+export interface AnswersBand {
+  show(now: AnswersNow): void;
+  hear(speech: SpeechState | undefined): void;
+}
+
+export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string) => void): AnswersBand {
   const mark = h("div", { className: "an-mark", attrs: { "aria-hidden": "true" } });
   const said = h("div", { className: "an-text", attrs: { role: "status" } });
   const press = h("div", { className: "an-fix" });
-  el.append(mark, said, press);
+  const voice = h("div", { className: "an-voice" });
+  el.append(mark, said, press, voice);
   el.hidden = true;
   let shown = "";
-  return (now) => {
+  let heard = "";
+  const hear = (speech: SpeechState | undefined): void => {
+    const parts = speechParts(speech);
+    const next = JSON.stringify(parts);
+    if (next === heard) return;
+    heard = next;
+    voice.replaceChildren(...parts.map((p) => h("div", {}, [h("p", { className: "an-line", text: p.does }), h("p", { className: "an-model", text: p.name })])));
+  };
+  const show = (now: AnswersNow): void => {
     const next = JSON.stringify(now);
     if (next === shown) return;
     shown = next;
@@ -91,8 +108,7 @@ export function mountAnswersNow(el: HTMLElement, onFix: (fix: Fix, key?: string)
     said.replaceChildren(h("p", { className: "an-title", text: now.title }), h("p", { className: "an-line", text: now.line }));
     const { fix } = now;
     if (fix === undefined) return press.replaceChildren();
-    const button = h("button", { className: "secondary", text: FIX_TEXT[fix], attrs: { type: "button", "data-fix": fix } });
-    button.addEventListener("click", () => onFix(fix, now.key));
-    press.replaceChildren(button);
+    press.replaceChildren(button(FIX_TEXT[fix], { onClick: () => onFix(fix, now.key), attrs: { "data-fix": fix } }));
   };
+  return { show, hear };
 }

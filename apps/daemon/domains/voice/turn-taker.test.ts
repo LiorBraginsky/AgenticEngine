@@ -11,7 +11,7 @@ class FakeWorker implements TurnWorker {
   vadResets = 0;
   sttAudio: number[] = [];
   sttAsked: { caption?: boolean; lang?: SpokenLang }[] = [];
-  sttQueue: { text: string; lang: string }[] = [];
+  sttQueue: { text: string; lang: string; foreign?: SpokenLang }[] = [];
   sendsAudioAway = false;
   private leftover = new Int16Array(0);
 
@@ -42,7 +42,7 @@ class FakeWorker implements TurnWorker {
   }
 }
 
-type Turn = { turnId: string; text: string; lang: SpokenLang; startedAt?: number };
+type Turn = { turnId: string; text: string; lang: SpokenLang; foreign?: SpokenLang; startedAt?: number };
 
 function setup(opts: { bargeIn?: boolean; interim?: boolean; prior?: string } = {}) {
   const worker = new FakeWorker();
@@ -269,6 +269,24 @@ describe("TurnTaker — ending a turn", () => {
     expect(total).toBeLessThan(65 + 0.3 + 1.5);
   });
 
+  test("the language that is not added stays with a phrase that goes on after a pause, and with one heard in parts", async () => {
+    const t = setup();
+    t.worker.turnProb = 0.95;
+    t.worker.sttQueue = [{ text: "first half of it", lang: "uk", foreign: "ru" }, { text: "the whole of it now", lang: "uk", foreign: "ru" }];
+    await t.say(0.9, 1.0);
+    await t.silence(0.5);
+    await t.say(0.9, 1.0);
+    await t.silence(1.5);
+    expect(t.retracted).toEqual(["t1"]);
+    expect(t.turns.map((x) => x.foreign)).toEqual(["ru", "ru"]);
+
+    const long = setup();
+    long.worker.sttQueue = [{ text: "a long first part", lang: "uk", foreign: "ru" }, { text: "", lang: "uk" }];
+    await long.say(0.9, 35);
+    await long.silence(1.5);
+    expect(long.turns.map((x) => [x.text, x.foreign])).toEqual([["a long first part", "ru"]]);
+  });
+
   test("a long turn keeps the moment the user began it", async () => {
     const t = setup();
     await t.silence(1.0);
@@ -450,7 +468,7 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.barges()).toBe(1);
   });
 
-  test("speech within 3 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
+  test("speech within 2 s of a turn end, before its reply speaks → retract and merge the audio", async () => {
     const t = setup();
     t.worker.turnProb = 0.95;
     await t.say(0.9, 0.6);
@@ -503,21 +521,21 @@ describe("TurnTaker — barge-in and retraction", () => {
     expect(t.turns).toHaveLength(1);
   });
 
-  test("speech 3 s or more after a turn end while its reply is pending → barge_in, reply superseded", async () => {
+  test("speech 2 s or more after a turn end while its reply is pending → barge_in, reply superseded", async () => {
     const t = setup();
     t.worker.turnProb = 0.95;
     await t.say(0.9, 0.6);
     await t.silence(0.3);
     const first = t.turns[0]!.turnId;
     expect(t.taker.state).toBe("thinking");
-    t.advance(3000);
+    t.advance(2000);
     await t.say(0.9, 0.3);
     expect(t.barges()).toBe(1);
     expect(t.retracted).toEqual([]);
     expect(t.taker.beginReply(first)).toBe(false);
   });
 
-  test("the reply already speaks: speech within 3 s still continues the turn (echo guard 0.45 s), the reply stops", async () => {
+  test("the reply already speaks: speech within 2 s still continues the turn (echo guard 0.45 s), the reply stops", async () => {
     const t = setup();
     const id = await turnAndSpeak(t);
     await t.say(0.9, 0.3);
@@ -872,7 +890,7 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.say(0.9, 0.6);
     await t.silence(0.3);
     const id = t.turns[0]!.turnId;
-    await t.silence(2.5);
+    await t.silence(1.5);
     expect(t.kept).toEqual([]);
     await t.silence(0.6);
     expect(t.kept).toEqual([id]);
@@ -887,7 +905,7 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.say(0.9, 0.6);
     await t.silence(0.3);
     const id = t.turns[0]!.turnId;
-    await t.silence(2.6);
+    await t.silence(1.6);
     await t.say(0.9, 0.13);
     t.advance(500);
     t.taker.tick();
@@ -904,7 +922,7 @@ describe("TurnTaker — continuation window (a pause inside a phrase)", () => {
     await t.silence(0.3);
     const id = t.turns[0]!.turnId;
     t.taker.endReply(id);
-    await t.silence(3.1);
+    await t.silence(2.1);
     await t.say(0.9, 0.6);
     await t.silence(0.3);
     expect(t.retracted).toEqual([]);

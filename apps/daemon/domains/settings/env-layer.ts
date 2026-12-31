@@ -1,4 +1,4 @@
-import { endpointBaseUrlVar, endpointProfileVar, endpointToolsVar } from "../models/index.js";
+import { endpointBaseUrlVar, endpointProfileVar, endpointToolsVar, MODEL_CHOICE_UNREAD } from "../models/index.js";
 import type { EngineSettings } from "./schema.js";
 
 const ROLE_VARS = {
@@ -7,12 +7,13 @@ const ROLE_VARS = {
   memory: "AGENTIC_MODEL_MEMORY",
 } as const;
 
-export function settingsToEnv(s: EngineSettings): Record<string, string> {
+export function settingsToEnv(s: EngineSettings, modelsUnread = false): Record<string, string> {
   const out: Record<string, string> = {};
   out["LLM_PROVIDER"] = s.agent === "mock" ? "mock" : "llm";
   for (const [role, name] of Object.entries(ROLE_VARS) as [keyof typeof ROLE_VARS, string][]) {
     const ref = s.models[role];
     if (ref !== null) out[name] = ref;
+    else if (modelsUnread && role !== "memory") out[name] = MODEL_CHOICE_UNREAD;
   }
   if (s.voice.enabled) out["AGENTIC_VOICE"] = "1";
   for (const [name, ep] of Object.entries(s.endpoints)) {
@@ -28,7 +29,7 @@ export interface LayerResult {
   overriddenByEnv: string[];
 }
 
-export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, string | undefined>): LayerResult {
+export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, string | undefined>, modelsUnread = false): LayerResult {
   const applied: string[] = [];
   const overriddenByEnv: string[] = [];
   const isSet = (k: string): boolean => env[k] !== undefined && env[k] !== "";
@@ -37,7 +38,7 @@ export function applySettingsUnderEnv(s: EngineSettings, env: Record<string, str
     const pair = [endpointBaseUrlVar(name), endpointProfileVar(name), endpointToolsVar(name)];
     if (pair.some(isSet)) for (const k of pair) envOwned.add(k);
   }
-  for (const [k, v] of Object.entries(settingsToEnv(s))) {
+  for (const [k, v] of Object.entries(settingsToEnv(s, modelsUnread))) {
     const cur = env[k];
     if (envOwned.has(k)) {
       overriddenByEnv.push(k);
@@ -62,10 +63,11 @@ export function relayerSettings(
   prev: EngineSettings,
   base: Record<string, string | undefined>,
   env: Record<string, string | undefined>,
+  modelsUnread = false,
 ): string[] {
   const target = { ...base };
-  applySettingsUnderEnv(next, target);
-  const names = new Set([...Object.keys(settingsToEnv(prev)), ...Object.keys(settingsToEnv(next))]);
+  applySettingsUnderEnv(next, target, modelsUnread);
+  const names = new Set([ROLE_VARS.brain, ROLE_VARS.fast, ...Object.keys(settingsToEnv(prev)), ...Object.keys(settingsToEnv(next))]);
   const changed: string[] = [];
   for (const k of names) {
     const v = target[k];

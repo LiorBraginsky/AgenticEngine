@@ -1,6 +1,6 @@
+import { fillFor, isGray } from "@agentic/contracts";
 import type { ColorDot, ColorPref, PanelKind, PanelPref, WindowFill, WindowKind } from "@agentic/contracts";
 
-const GRAY_BELOW = 0.06;
 const FULL_FROM = 0.3;
 const GRAY_STRENGTH = 0.3125;
 const KEYS = [[315, 255], [405, 385], [495, 455], [585, 510], [675, 615]] as const;
@@ -58,8 +58,7 @@ function mixed(colors: readonly string[]): string {
 
 export const swatch = (dots: readonly ColorDot[]): string => mixed(dots.map((d) => oklch(0.74, 0.15 * d.s, d.h)));
 
-export const isGray = (dot: ColorDot): boolean => dot.s < GRAY_BELOW;
-export const fillFor = (color: ColorPref, kind: WindowKind): WindowFill => color.fills[color.same ? "windows" : kind];
+export { fillFor, isGray };
 
 export function panelKind(color: ColorPref, kind: WindowKind): PanelKind {
   if (kind === "cards" || kind === "pill") return "off";

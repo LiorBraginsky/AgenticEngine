@@ -128,7 +128,7 @@ export class MemoryStore {
   private readonly forgotten: ForgottenFacts;
   private readonly threadsDir: string;
   private writeObserver?: () => void;
-  private factRanker: FactCandidateRanker | null = null;
+  private ranker: FactCandidateRanker | null = null;
   private mixedModelWarned = new Set<string>();
 
   constructor(opts: MemoryStoreOptions) {
@@ -148,7 +148,8 @@ export class MemoryStore {
     this.writeObserver = fn;
   }
 
-  setFactRanker(ranker: FactCandidateRanker | null): void { this.factRanker = ranker; }
+  get factRanker(): FactCandidateRanker | null { return this.ranker; }
+  setFactRanker(ranker: FactCandidateRanker | null): void { this.ranker = ranker; }
 
   private notifyWrite(): void {
     this.writeObserver?.();
@@ -193,6 +194,11 @@ export class MemoryStore {
     this.mirrorCommitted(threadId, mirrorLines);
     this.notifyWrite();
     return ids;
+  }
+
+  countMessages(threadId: string): number {
+    const row = this.db.query("SELECT count(*) AS n FROM messages WHERE thread_id = ?").get(threadId) as { n: number };
+    return row.n;
   }
 
   readThreadTail(threadId: string, limit: number): SessionMessage[] {
@@ -705,6 +711,10 @@ export class MemoryStore {
     return forgotten;
   }
 
+  purgeErasedText(): void {
+    this.erasedText.purgeSoon();
+  }
+
   deleteFactById(id: string): boolean {
     const deleted = this.db.query("DELETE FROM distilled_facts WHERE id = ? RETURNING id").all(id).length > 0;
     if (deleted) this.erasedText.purgeSoon();
@@ -806,6 +816,18 @@ export class MemoryStore {
     );
   }
 
+  threadsToDistill(saidSince: number): string[] {
+    const rows = this.db
+      .query(
+        `SELECT s.thread_id AS id FROM thread_distill_state s JOIN threads t ON t.thread_id = s.thread_id
+           WHERE s.distilled_through < s.marker AND t.status != 'forgotten'
+             AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.created_at >= ?)
+           ORDER BY t.created_at`,
+      )
+      .all(saidSince) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   readThreadDistillState(threadId: string): ThreadDistillState {
     if (!this._hasDistilledThroughTurnColumn()) {
       const row = this.db.query("SELECT marker, distilled_through FROM thread_distill_state WHERE thread_id = ?").get(threadId) as { marker: number; distilled_through: number } | null;
@@ -894,10 +916,10 @@ export class MemoryStore {
     ).all(modelId, REDACTION_MARKER, limit) as { id: string; content: string }[];
   }
 
-  upsertFactEmbedding(factId: string, modelId: string, dims: number, vector: Uint8Array): "written" | "skipped" {
+  upsertFactEmbedding(factId: string, modelId: string, dims: number, vector: Uint8Array, madeFrom?: string): "written" | "skipped" {
     const tx = this.db.transaction((): "written" | "skipped" => {
-      const exists = this.db.query("SELECT 1 FROM distilled_facts WHERE id = ?").get(factId);
-      if (exists === null) return "skipped";
+      const row = this.db.query("SELECT fact FROM distilled_facts WHERE id = ?").get(factId) as { fact: string } | null;
+      if (row === null || (madeFrom !== undefined && row.fact !== madeFrom)) return "skipped";
       this.db.query(
         "INSERT OR REPLACE INTO fact_embeddings (fact_id, model_id, dims, vector, created_at) VALUES (?, ?, ?, ?, ?)",
       ).run(factId, modelId, dims, vector, Date.now());
@@ -906,11 +928,11 @@ export class MemoryStore {
     return tx();
   }
 
-  upsertMessageEmbedding(messageId: string, modelId: string, dims: number, vector: Uint8Array): "written" | "skipped" {
+  upsertMessageEmbedding(messageId: string, modelId: string, dims: number, vector: Uint8Array, madeFrom?: string): "written" | "skipped" {
     const tx = this.db.transaction((): "written" | "skipped" => {
       const row = this.db.query("SELECT content FROM messages WHERE id = ?").get(messageId) as { content: string } | null;
       if (row === null) return "skipped";
-      if (row.content === REDACTION_MARKER) return "skipped";
+      if (row.content === REDACTION_MARKER || (madeFrom !== undefined && row.content !== madeFrom)) return "skipped";
       const tombstoned = this.db
         .query("SELECT 1 FROM mutations WHERE target_message_id = ? AND kind = 'tombstone' LIMIT 1")
         .get(messageId);

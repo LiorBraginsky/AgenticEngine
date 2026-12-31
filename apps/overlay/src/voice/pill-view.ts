@@ -5,6 +5,8 @@ import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from
 import { createLiveWords, type LiveWords } from "./live-words.js";
 import type { VoiceIndicatorState } from "./voice-controller.js";
 import { pillLabel } from "./quick-voice.js";
+import type { OfferSurface, VoiceOffer } from "./voice-off.js";
+import { dimLine } from "../ui/index.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -23,7 +25,7 @@ export const FLAT_WAVE: readonly number[] = Array.from({ length: WAVE_BARS }, ()
 
 const STATUS_STATES = new Set<VoiceIndicatorState>(["loading", "muted", "error", "idle"]);
 
-export interface PillView {
+export interface PillView extends OfferSurface {
   readonly el: HTMLElement;
   readonly presence: PresenceHandle;
   setState(state: VoiceIndicatorState, detail?: string): void;
@@ -31,7 +33,7 @@ export interface PillView {
   setLevel(level: number, now?: number): void;
 }
 
-export function createPillView(host: HTMLElement, pref: PresencePref, onStop: () => void): PillView {
+export function createPillView(host: HTMLElement, pref: PresencePref, onStop: () => void, onAnswer: (turnId: string) => void = () => {}): PillView {
   const el = document.createElement("div");
   el.id = "voice-pill";
   el.dataset["window"] = "pill" satisfies WindowKind;
@@ -70,11 +72,17 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
 
   const text = document.createElement("div");
   text.className = "vp-text";
-  text.setAttribute("role", "log");
-  text.setAttribute("aria-live", "polite");
+  const log = document.createElement("div");
+  log.className = "vp-log";
+  log.setAttribute("role", "log");
+  log.setAttribute("aria-live", "polite");
   const status = document.createElement("span");
   status.className = "vp-status";
-  text.appendChild(status);
+  log.appendChild(status);
+  const skipped = dimLine("Answer", () => {
+    if (captions.skipped !== undefined) onAnswer(captions.skipped.turnId);
+  });
+  text.append(log, skipped.el);
 
   el.append(top, text);
   host.appendChild(el);
@@ -82,6 +90,8 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   let captions: Captions = EMPTY_CAPTIONS;
   let state: VoiceIndicatorState = "idle";
   let detail: string | undefined;
+  let offer: VoiceOffer | null = null;
+  let onlySkipped = false;
   const nodes = new Map<number, { node: HTMLElement; words: LiveWords }>();
   let heights: number[] = [...FLAT_WAVE];
   let lastStep = 0;
@@ -91,11 +101,12 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
   };
 
   const render = (): void => {
-    el.dataset["state"] = state;
+    el.dataset["state"] = offer === null ? state : "offer";
     const seen = new Set<number>();
     const n = captions.lines.length;
-    const showStatus = STATUS_STATES.has(state) || n === 0;
-    const offset = showStatus ? 1 : 0;
+    const { skipped: phrase } = captions;
+    const showStatus = STATUS_STATES.has(state) || (n === 0 && phrase === undefined);
+    const offset = showStatus || phrase !== undefined ? 1 : 0;
     captions.lines.forEach((line, i) => {
       seen.add(line.id);
       let entry = nodes.get(line.id);
@@ -112,7 +123,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
       node.dataset["age"] = String(n - 1 - i + offset);
       if (line.live) node.setAttribute("aria-hidden", "true");
       else node.removeAttribute("aria-hidden");
-      if (node.parentNode !== text) text.insertBefore(node, status);
+      if (node.parentNode !== log) log.insertBefore(node, status);
     });
     for (const [id, { node }] of nodes) {
       if (!seen.has(id)) {
@@ -121,7 +132,11 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
       }
     }
     status.hidden = !showStatus;
-    status.textContent = showStatus ? pillLabel(state, detail) : "";
+    status.textContent = showStatus ? (offer?.text ?? pillLabel(state, detail)) : "";
+    if (onlySkipped) status.setAttribute("aria-hidden", "true");
+    else status.removeAttribute("aria-hidden");
+    skipped.el.hidden = phrase === undefined;
+    if (phrase !== undefined) skipped.set(phrase.text);
   };
 
   paintWave();
@@ -133,6 +148,7 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
     setState(next, d) {
       state = next;
       detail = d;
+      if (STATUS_STATES.has(next)) onlySkipped = false;
       captions = reduceCaptions(captions, { type: "state", state: next });
       if (next !== "hearing" && next !== "speaking" && next !== "listening") {
         heights = [...FLAT_WAVE];
@@ -140,8 +156,18 @@ export function createPillView(host: HTMLElement, pref: PresencePref, onStop: ()
       }
       render();
     },
+    setOffer(next) {
+      if (next?.button !== offer?.button) {
+        offer?.button.remove();
+        if (next !== null) top.insertBefore(next.button, stop);
+      }
+      offer = next;
+      if (next === null) [state, detail] = ["idle", undefined];
+      render();
+    },
     caption(ev) {
       captions = reduceCaptions(captions, ev);
+      if (ev.type !== "partial" && ev.type !== "skip_over") onlySkipped = ev.type === "skipped";
       render();
     },
     setLevel(level, now = performance.now()) {

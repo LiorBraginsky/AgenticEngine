@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as addLanguage from "./add-language.js";
+import * as addLanguageTool from "./add-language-tool.js";
 import * as endConversationTool from "./end-conversation-tool.js";
 import * as hub from "./hub.js";
 import * as door from "./index.js";
@@ -18,12 +20,15 @@ describe("voice door", () => {
   test("exports exactly these run-time names", () => {
     expect(exportNames(door)).toEqual([
       "ANNOUNCE_BUSY",
+      "AddLanguageTool",
       "DEFAULT_WORKER_SCRIPT",
       "EndConversationTool",
       "MAX_SPOKEN_SENTENCES",
       "ReplyTap",
       "VoiceHub",
+      "askToAddLanguage",
       "identifyLang",
+      "languageChangeKey",
       "liveVoiceHubs",
       "speakableSentences",
       "speakableText",
@@ -35,6 +40,8 @@ describe("voice door", () => {
 
   test("every export is the source module's own value", () => {
     const sources = [
+      addLanguage,
+      addLanguageTool,
       endConversationTool,
       hub,
       replyTap,

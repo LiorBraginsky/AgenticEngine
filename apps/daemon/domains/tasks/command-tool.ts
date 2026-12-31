@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { BypassDoor, BypassStart } from "./bypass-door.js";
 import { Output, readInto } from "./command-output.js";
 import { allowedFor, foldersGiven, type Action } from "./decide.js";
+import type { Refused } from "./gate.js";
 import { allGrants } from "./grants.js";
 import { placeId } from "./file-tools.js";
 import { placeOf } from "./places.js";
@@ -192,7 +193,7 @@ const ABOUT_BYPASS =
 export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskTool {
   const { store, home, work, servers, mode, bypass, toolFolders, silentMs = SILENT_MS, now: clock = Date.now, answerMs = ANSWER_MS } = deps;
 
-  const prepared = (step: TaskStep): { action: Extract<Action, { kind: "command" }>; target: string } | { refused: string } => {
+  const prepared = (step: TaskStep): { action: Extract<Action, { kind: "command" }>; target: string } | Refused => {
     const asPerson = mode() === "bypass";
     if (!asPerson && !opened.ok) return { refused: closed(opened.problem) };
     const call: CommandCall | undefined = readCall(CommandCall, step);
@@ -202,7 +203,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
     const raw = call.cwd ?? (given.length === 1 ? given[0] : undefined);
     if (raw === undefined) return { refused: NO_FOLDER };
     const cwd = placeOf(raw, home);
-    if (cwd?.isFolder !== true) return { refused: "There is no such folder. Give the full path of a folder in cwd." };
+    if (cwd?.isFolder !== true) return { refused: "There is no such folder. Give the full path of a folder in cwd.", ...(cwd ? { place: cwd } : {}) };
     return { action: { kind: "command", argv: call.argv, cwd, internet: call.internet === true, ...(call.keepRunning === true ? { keepRunning: true } : {}) }, target: asPerson ? `${AS_PERSON}${placeId(cwd)}` : placeId(cwd) };
   };
 

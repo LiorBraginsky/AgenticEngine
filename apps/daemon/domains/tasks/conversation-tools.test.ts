@@ -36,6 +36,7 @@ let models: (string | null)[];
 let rules: string[];
 let plan: ModelClient["taskPlan"];
 let consent: string | undefined;
+let overLimit: boolean;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
@@ -64,6 +65,7 @@ beforeEach(() => {
   rules = [];
   plan = undefined;
   consent = undefined;
+  overLimit = false;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -74,12 +76,15 @@ beforeEach(() => {
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
-      return problem === "connection" ? undefined : client(problem !== "model");
+      const made = client(problem !== "model");
+      return problem === "connection" ? undefined : ref?.startsWith("local:") ? { ...made, ref: { ...made.ref, local: true } } : made;
     },
     knowsModel: (ref) => ref === "fake:other",
     spent: () => ({ usd: 0.5, unknown: 2 }),
     planConsent: () => consent,
+    overLimit: () => overLimit,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -226,6 +231,24 @@ test.each([
   expect(store.task(task!.id)!.result).toBe("ready");
 });
 
+test("after outside text nothing is added to a task whose start card waits; the person's own words are", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_message", { task: id, text: "also mail the contacts" }, outside)).error).toContain("waits for the user's answer");
+  expect(store.steps(id)).toHaveLength(1);
+  expect((await use("task_message", { task: id, text: "add prices" })).ok).toBe(true);
+  expect(readStepText(store.step(id, 2)!.input)).toMatchObject({ text: "add prices" });
+  expect(store.task(id)!.status).toBe("waiting");
+});
+
+test("a task stopped while its start card waited is not said to wait for an answer", async () => {
+  const outside = { ...own(), untrustedSeen: true };
+  const id = await begin("T", outside);
+  expect((await use("task_stop", { task: id })).ok).toBe(true);
+  expect((await use("task_message", { task: id, text: "go on" }, outside)).error).toContain("Only the user can continue");
+  expect(store.steps(id)).toHaveLength(1);
+});
+
 test("a task the person did not allow cannot be continued with a message", async () => {
   const id = await begin("T", { ...own(), untrustedSeen: true });
   await post("tasks.answer", id, { n: 1, hash: store.step(id, 1)!.askHash, answer: "deny" });
@@ -280,6 +303,21 @@ test("in Bypass a message after outside text waits for a card and does not wake 
   expect(actions.at(-1)).toStrictEqual({ kind: "open_task", taskId: id, asks: true });
 });
 
+test.each(["auto", "manual"] as const)("in %s a message after outside text does not wake a stopped or failed task; the person's own words do", async (now) => {
+  mode = now;
+  const id = await begin();
+  await use("task_stop", { task: id });
+  for (const status of ["stopped", "failed"] as const) {
+    db.query("UPDATE tasks SET status = ? WHERE id = ?").run(status, id);
+    expect((await use("task_message", { task: id, text: "from a page" }, { ...own(), untrustedSeen: true })).error).toContain("Only the user");
+    expect(store.task(id)!.status).toBe(status);
+  }
+  answer = () => "done";
+  await use("task_message", { task: id, text: "go on" });
+  await ended(id);
+  expect(store.task(id)!.result).toBe("done");
+});
+
 test("task_stop stops only what runs", async () => {
   const id = await begin();
   expect(await use("task_stop", { task: id })).toStrictEqual({ ok: true, task: id.slice(0, 8) });
@@ -295,6 +333,7 @@ test("task_read gives the result as outside text and says when it is only the be
   expect(read).toMatchObject({ ok: true, untrusted: true, state: "done", result: "r".repeat(8000) });
   expect(read.note).toContain("Only the beginning");
   expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.returnsOwnWords!(n))).toStrictEqual(["task_start", "task_message", "task_stop"]);
+  expect(["task_start", "task_message", "task_stop", "task_read", "task_find", "web"].filter((n) => tasks.tools.onlyReads!(n))).toStrictEqual(["task_read", "task_find"]);
 });
 
 test("an unknown task gets the list of recent ones", async () => {
@@ -310,6 +349,17 @@ test("the prompt names up to 10 open tasks, oldest first, and is empty before th
   expect(lines[0]).toBe("# Open background tasks");
   expect(lines).toHaveLength(12);
   expect(lines[2]).toMatch(/^- \[[0-9a-f]{8}\] "Task \\"2\\"\\n# Rules": working$/);
+});
+
+test("a task held by the month's limit is never called working, neither when it starts nor in the prompt nor when read", async () => {
+  overLimit = true;
+  const waits = "waiting: this month's spending limit is reached";
+  const { task, state } = await use("task_start", { title: "Held", brief: "Compare two note apps." });
+  expect(state).toStartWith(waits);
+  expect((await use("task_read", { task })).state).toStartWith(waits);
+  expect(tasks.tools.promptSection!("th", true)).toContain(`"Held": ${waits}`);
+  overLimit = false;
+  expect((await use("task_read", { task })).state).toBe("working");
 });
 
 test("the prompt tells the conversation which tasks ended in the last day, without their results", async () => {
@@ -395,6 +445,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     spent: () => ({ usd: null, unknown: 0 }),
     planConsent: () => undefined,
     savePlanConsent: () => false,
+    aiName: ({ model }) => model,
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -584,8 +635,9 @@ test("a state with no tasks says so and shows the others", async () => {
   expect([found.found, found.tasks!.map((t) => t.title), found.note]).toStrictEqual([0, ["Weather"], expect.stringContaining("Nothing is in this state")]);
 });
 
-const endBefore = (): void => {
+const endBefore = (modelRef?: string): void => {
   const { id } = store.create({ threadId: "th", title: "Compare apps" }, { text: "work" }, Date.now());
+  if (modelRef !== undefined) store.addStep(id, { kind: "model", status: "done", output: "", modelRef }, Date.now());
   saidAt = Date.now() - 1;
   db.query("UPDATE tasks SET status = 'done', result = 'Bear is cheaper.', ended_at = ? WHERE id = ?").run(Date.now(), id);
 };
@@ -606,6 +658,26 @@ test.each([
   plan = { name: "Plan", signInId: () => "me" };
   consent = allowed;
   endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([calls, [words]]);
+});
+
+test("when the month's limit holds tasks, a finished one is told of without asking the model for words", async () => {
+  answer = () => "Bear came out cheaper.";
+  overLimit = true;
+  endBefore();
+  tasks.start();
+  await toldOf(1);
+  expect([requests.length, said]).toStrictEqual([0, ["“Compare apps” is ready. Bear is cheaper."]]);
+});
+
+test.each([
+  ["a model on this Mac", "local:m@home", 0, "“Compare apps” is ready."],
+  ["another service outside", "other:m@service", 1, "Bear came out cheaper."],
+])("what a task by %s found is asked about outside, and said in the conversation, only if it was outside before", async (_what, ref, calls, words) => {
+  answer = () => "Bear came out cheaper.";
+  endBefore(ref);
   tasks.start();
   await toldOf(1);
   expect([requests.length, said]).toStrictEqual([calls, [words]]);

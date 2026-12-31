@@ -69,3 +69,42 @@ test("a blip while the Engine speaks (back to speaking, no user_turn) removes it
   ]);
   expect(view(c)).toEqual(["engine:Two things."]);
 });
+
+describe("a phrase that was not said to Engine", () => {
+  const talk: Ev[] = [{ type: "user", text: "Plans?" }, { type: "engine", text: "Two things." }];
+  const skip = (turnId: string, text: string): Ev => ({ type: "skipped", turnId, text });
+  const seen = (c: Captions) => [...view(c), ...(c.skipped ? [`skipped:${c.skipped.text}`] : [])];
+
+  test("takes the place of the words being heard, then of the phrase skipped before it; the conversation stays", () => {
+    const one = run([...talk, { type: "partial", text: "They had been" }, skip("t1", "They had been waiting.")]);
+    expect(seen(one)).toEqual(["user:Plans?", "engine:Two things.", "skipped:They had been waiting."]);
+    const two = run([skip("t2", "Since morning.")], one);
+    expect(seen(two)).toEqual(["user:Plans?", "engine:Two things.", "skipped:Since morning."]);
+    expect(two.skipped?.turnId).toBe("t2");
+  });
+
+  test("pushes no line of a full conversation out", () => {
+    const full = run(Array.from({ length: MAX_CAPTION_LINES }, (_, i) => ({ type: "engine" as const, text: `s${i}` })));
+    expect(run([skip("t1", "Alone?"), { type: "skip_over" }], full).lines).toEqual(full.lines);
+  });
+
+  test("stays while the voice only changes its state between talking ones", () => {
+    const states = (["listening", "hearing", "thinking", "speaking"] as const).map((state) => ({ type: "state" as const, state }));
+    expect(seen(run([skip("t1", "Alone?"), ...states]))).toEqual(["skipped:Alone?"]);
+  });
+
+  const leaves: [string, Ev, string[]][] = [
+    ["its time is over", { type: "skip_over" }, []],
+    ["the user starts to speak", { type: "partial", text: "And" }, ["user*:And"]],
+    ["the user said something", { type: "user", text: "And today?" }, ["user:And today?"]],
+    ["Engine speaks", { type: "engine", text: "One more." }, ["engine:One more."]],
+    ["Engine works", { type: "activity", text: "Using Calendar…" }, ["activity:Using Calendar…"]],
+    ["the microphone is muted", { type: "state", state: "muted" }, []],
+    ["the voice fails", { type: "state", state: "error" }, []],
+    ["the voice stops", { type: "state", state: "idle" }, []],
+    ["a new talk begins", { type: "reset" }, []],
+  ];
+  for (const [when, ev, left] of leaves) {
+    test(`leaves when ${when}`, () => expect(seen(run([skip("t1", "Alone?"), ev]))).toEqual(left));
+  }
+});

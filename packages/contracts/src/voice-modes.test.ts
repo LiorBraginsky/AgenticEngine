@@ -45,6 +45,16 @@ test("English is always among the added languages", () => {
 });
 
 test("a chosen built-in voice is used, and a model without voices has none", () => {
-  expect(speakerOf({ speakers: { many: "anna" } }, "many")).toBe("anna");
-  expect(speakerOf({}, "macos-say")).toBeUndefined();
+  expect(speakerOf(voice({}, { speakers: { many: "anna" } }), "many")).toBe("anna");
+  expect(speakerOf(voice({}), "macos-say")).toBeUndefined();
+});
+
+test("until someone chooses, a model speaks with a voice made for a language the person speaks", () => {
+  expect(speakerOf(voice({}), "pokka")).toBe("en-us-f");
+  expect(speakerOf(voice({ uk: "pokka", pl: "pokka" }), "pokka")).toBe("uk");
+  expect(speakerOf(voice({ pl: "pokka" }), "pokka")).toBe("pl");
+  expect(speakerOf(voice({ ja: "macos-say" }), "pokka")).toBe("en-us-f");
+  expect(speakerOf(voice({ ru: "qwen3-tts-ru" }), "qwen3-tts-ru")).toBe("serena");
+  expect(speakerOf(voice({ de: "qwen3-tts-ru", ja: "qwen3-tts-ru" }), "qwen3-tts-ru")).toBe("ono_anna");
+  expect(speakerOf(voice({ pl: "pokka" }, { speakers: { pokka: "en-gb-m" } }), "pokka")).toBe("en-gb-m");
 });

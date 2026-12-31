@@ -45,6 +45,7 @@ class FakePlayer implements SpeechPlayerLike {
   flushes = 0;
   closed = false;
   pending = 0;
+  ducks: boolean[] = [];
   counters: PlaybackCounters | undefined;
   takeCounters(): PlaybackCounters | undefined {
     const c = this.counters;
@@ -59,6 +60,9 @@ class FakePlayer implements SpeechPlayerLike {
   }
   flush(): void {
     this.flushes += 1;
+  }
+  duck(on: boolean): void {
+    this.ducks.push(on);
   }
   close(): void {
     this.closed = true;
@@ -282,6 +286,19 @@ test("speech audio is played; barge_in flushes, reports playback_stopped, drops 
   t.server({ type: "speak_started", turn_id: "t2", lang: "uk" });
   audio([5]);
   expect(t.players[0]!.chunks).toEqual([[1, 2], [5]]);
+});
+
+test("the daemon lowers the volume and brings it back; a new reply always starts at full volume", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "duck", on: true });
+  t.server({ type: "duck", on: false });
+  expect(t.players[0]!.ducks).toEqual([true, false]);
+  t.server({ type: "duck", on: true });
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  expect(t.players[0]!.ducks.at(-1)).toBe(false);
+  expect(t.players[0]!.flushes).toBe(0);
 });
 
 test("hush: playback stops now, the daemon is told, in-transit audio and captions of that reply are dropped; the session stays", () => {
@@ -822,4 +839,78 @@ test("a question that could not be asked in time is not asked in a later convers
   } finally {
     setSystemTime();
   }
+});
+
+const skipped = (id: string, text = `said ${id}`) => ({ type: "turn_skipped", turn_id: id, text });
+const shownSkip = (id: string, text = `said ${id}`): CaptionEvent => ({ type: "skipped", turnId: id, text });
+
+function listening() {
+  const t = setup();
+  t.ctl.start("en");
+  t.fake.fire("open");
+  t.server({ type: "voice_state", state: "listening" });
+  t.captions.length = 0;
+  return { ...t, answers: () => t.fake.json().filter((m) => m?.type === "answer_skipped") };
+}
+
+test("a skipped phrase is shown and never reaches the brain; Answer sends its id once and makes it the user's line", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  expect(t.captions).toEqual([shownSkip("t1")]);
+  expect(t.brainCalls).toEqual([]);
+  t.ctl.answerSkipped("t1");
+  t.ctl.answerSkipped("t1");
+  expect(t.answers()).toEqual([{ type: "answer_skipped", turn_id: "t1" }]);
+  t.fire(6_000);
+  expect(t.captions).toEqual([shownSkip("t1"), { type: "user", text: "said t1" }]);
+});
+
+test("the turn that Answer opened goes to the brain without a second line of the same words", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  t.ctl.answerSkipped("t1");
+  t.server(turn("t1"));
+  expect(t.brainCalls).toEqual(["said t1"]);
+  t.server(turn("t2"));
+  expect(t.captions).toEqual([shownSkip("t1"), { type: "user", text: "said t1" }, { type: "user", text: "said t2" }]);
+});
+
+test("of two phrases skipped in a row only the last can be answered, and each gets its own 6 s", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  t.fire(4_000);
+  t.server(skipped("t2"));
+  t.ctl.answerSkipped("t1");
+  expect(t.answers()).toEqual([]);
+  t.fire(5_999);
+  expect(t.captions).toEqual([shownSkip("t1"), shownSkip("t2")]);
+  t.fire(1);
+  expect(t.captions.at(-1)).toEqual({ type: "skip_over" });
+  t.ctl.answerSkipped("t2");
+  expect(t.answers()).toEqual([]);
+});
+
+const ends: [string, (t: ReturnType<typeof listening>) => void][] = [
+  ["stop", (t) => t.ctl.stop()],
+  ["mute", (t) => t.ctl.setMuted(true)],
+  ["the end of the talk", (t) => t.server({ type: "voice_end", reason: "user_asked" })],
+];
+for (const [name, end] of ends) {
+  test(`${name} takes a skipped phrase away, and one that comes later is not shown`, () => {
+    const t = listening();
+    t.server(skipped("t1"));
+    end(t);
+    t.ctl.answerSkipped("t1");
+    t.server(skipped("t2"));
+    expect(t.captions).toEqual([shownSkip("t1"), { type: "skip_over" }]);
+    expect(t.answers()).toEqual([]);
+  });
+}
+
+test("stop leaves no timer of a skipped phrase behind", () => {
+  const t = listening();
+  t.server(skipped("t1"));
+  expect(t.pendingTimers()).toBe(1);
+  t.ctl.stop();
+  expect(t.pendingTimers()).toBe(0);
 });

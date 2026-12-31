@@ -29,7 +29,7 @@ function captureOutput(): { text(): string; restore(): void } {
 
 const DONE: ModelEvent = { type: "done", stopReason: "end", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } };
 
-function model(reply: string | "error" | "hang") {
+function model(reply: string | "error" | "hang", done: ModelEvent = DONE) {
   const requests: ModelRequest[] = [];
   const client: ModelClient = {
     ref: { provider: "fake", model: "m" },
@@ -46,7 +46,7 @@ function model(reply: string | "error" | "hang") {
         return;
       }
       yield { type: "text", delta: reply };
-      yield DONE;
+      yield done;
     },
   };
   return { client, requests };
@@ -116,6 +116,11 @@ test("tools are declared only when Claude Code is installed", () => {
   expect(setup({ available: false }).tool.tools()).toEqual([]);
 });
 
+test("only asking how Claude Code is doing counts as reading; handing it a task does not", () => {
+  const { tool } = setup();
+  expect(tool.tools().map((t) => t.name).filter((n) => tool.onlyReads(n))).toStrictEqual(["claude_code_status"]);
+});
+
 test("a task starts at once; the report is summarized by the same model in the user's language and said politely", async () => {
   const { tool, tasks, said } = setup({ lang: "uk" });
   const m = model("Готово: тести знову зелені.");
@@ -183,6 +188,13 @@ test("a failed or slow summary falls back to the report's own first sentences", 
     await until(() => said[0], `fallback after ${reply}`);
     expect(said[0]!.text).toBe("Fixed it. Tests pass. Also renamed a file.");
   }
+});
+
+test("a summary the model did not finish is not said: the report's own first sentences are", async () => {
+  const { tool, tasks, said } = setup();
+  await tool.call("claude_code", { task: "fix it" }, turn(model("It fixed the bug and then", { ...DONE, stopReason: "max_tokens" }).client));
+  tasks[0]!.done({ ok: true, text: "Fixed it. Tests pass." });
+  expect((await until(() => said[0], "spoken report")).text).toBe("Fixed it. Tests pass.");
 });
 
 test("the report waits while Engine is busy or a permission question waits, then is said", async () => {

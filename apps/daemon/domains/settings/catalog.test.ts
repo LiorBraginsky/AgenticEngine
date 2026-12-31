@@ -1,11 +1,17 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS } from "../models/index.js";
+import { DEFAULT_ROLE_MODELS, endpointBaseUrlVar, parseBaseUrl, roleTarget, SUPPORTED_PROVIDERS, withCostRecording, type ModelClient } from "../models/index.js";
 import { compatSecretName, secretNameForProvider } from "../secrets/index.js";
-import { localServerLabel, PROVIDERS } from "./catalog.js";
+import { aiName, localServerLabel, PROVIDERS } from "./catalog.js";
 
-test("every selectable catalogue vendor is one the model layer can build, and vice versa", () => {
-  const selectable = [...new Set(PROVIDERS.filter((p) => !p.comingSoon).map((p) => p.vendor))].sort();
-  expect(selectable).toEqual([...SUPPORTED_PROVIDERS].sort());
+test("a choice that has no sign-in button yet is marked as coming soon", () => {
+  const signIn = PROVIDERS.filter((p) => p.connection === "sign-in").map((p) => [p.vendor, p.comingSoon]);
+  expect(signIn).toEqual([["chatgpt", true]]);
+  expect(PROVIDERS.filter((p) => p.comingSoon).map((p) => p.vendor)).toEqual(["chatgpt"]);
+});
+
+test("every catalogue vendor is one the model layer can build, and vice versa", () => {
+  const vendors = [...new Set(PROVIDERS.map((p) => p.vendor))].sort();
+  expect(vendors).toEqual([...SUPPORTED_PROVIDERS].sort());
 });
 
 test("every key provider has its own key name, and the key route's provider argument resolves to a Keychain account", () => {
@@ -75,4 +81,34 @@ test("every suggested model a key provider offers has a name to show", () => {
 
 test("the first key provider without a server of its own is the default brain's, as the list of my models assumes", () => {
   expect(PROVIDERS.find((p) => p.connection === "api-key" && p.endpoint === undefined)?.vendor).toBe(DEFAULT_ROLE_MODELS.brain.provider);
+});
+
+test("every model we suggest from a service with a price list of its own has a price", async () => {
+  const unpriced: string[] = [];
+  const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const p of PROVIDERS.filter((e) => e.connection === "api-key" && e.endpoint === undefined)) {
+    for (const model of p.suggestedModels) {
+      const client: ModelClient = {
+        ref: { provider: p.vendor, model },
+        capabilities: { tools: true, streaming: true, promptCaching: false },
+        async *stream() {
+          yield { type: "done", stopReason: "end", usage };
+        },
+      };
+      const priced = withCostRecording(client, "brain", (r) => (r.estUsd === null ? unpriced.push(model) : undefined));
+      await Array.fromAsync(priced.stream({ system: "", messages: [], maxTokens: 1 }));
+    }
+  }
+  expect(unpriced).toStrictEqual([]);
+});
+
+test("an AI is named with the service that runs it", () => {
+  expect([
+    { provider: "anthropic", model: "claude-sonnet-5-5" },
+    { provider: "google", model: "gemini-new" },
+    { provider: "chatgpt", model: "gpt-6.2-sol" },
+    { provider: "openai-compat", model: "a/b", endpoint: "openrouter" },
+    { provider: "openai-compat", model: "m", endpoint: "studio" },
+    { provider: "openai-compat", model: "m" },
+  ].map(aiName)).toStrictEqual(["Claude Sonnet 5.5 from Anthropic", "gemini-new from Gemini", "gpt-6.2-sol from ChatGPT", "a/b from OpenRouter", "m from studio", "m"]);
 });

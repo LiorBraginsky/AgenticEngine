@@ -56,6 +56,7 @@ function wants(ask: TaskAsk): string {
     case "change": return `Wants to ${CHANGES[ask.action].toLowerCase()} a file`;
     case "command": return "Wants to run a command";
     case "plan": return `Wants to use your ${nameText(ask.plan)} plan`;
+    case "move": return `Wants to go on with ${nameText(ask.to)}`;
   }
 }
 
@@ -114,6 +115,7 @@ export function lineOf(task: TaskRow): string {
     case "working":
       if (task.pausedBy === "offline") return withCost("Paused: no internet", false);
       if (task.pausedBy === "away") return withCost(`Paused: can’t reach ${whom(task)}`, false);
+      if (task.pausedBy === "limit") return withCost("Paused: this month’s limit is reached", false);
       if (task.pausedBy === "busy") return withCost("Paused: the AI is busy", false);
       return withCost(task.retryAt === null ? (task.doing === null ? "Working" : toolText(task.doing, "now")) : "Paused: trying again soon", false);
   }
@@ -137,6 +139,7 @@ const OTHERS_SEE = "Others may see files saved here.";
 
 export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: TaskMode): CardWords {
   const always = answers.includes("always");
+  const unasked = mode === "manual" ? "" : ", without asking";
   switch (ask.kind) {
     case "start":
       return {
@@ -155,7 +158,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.cloud ? [OTHERS_SEE] : []),
-          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there, without asking.`] : []),
+          ...(always ? [`“Always allow” lets tasks read, change and delete anything in ${baseName(folder)} and run commands there${unasked}.`] : []),
         ],
       };
     }
@@ -166,6 +169,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           "It can read, change and delete anything there and run commands. Engine keeps no copy.",
+          ...(always ? [`“Always allow” lets every later task do the same in ${baseName(ask.path)}${unasked}.`] : []),
           ...(mode === "manual" ? ["In Manual, each change and command still asks."] : []),
           ...(ask.cloud ? [OTHERS_SEE] : []),
         ],
@@ -175,7 +179,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         title: `Let commands in ${baseName(ask.folder)} use the internet?`,
         lines: placeOf(ask.folder),
         forTask: true,
-        notes: ["They could send this folder’s contents anywhere.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
+        notes: ["They could send out this folder and anything else this task can read.", ...(ask.lasting ? ["Engine remembers this for the folder."] : [])],
       };
     case "connector":
       return {
@@ -183,7 +187,7 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         lines: [],
         code: { text: blockText(ask.input.text), truncated: ask.input.truncated },
         forTask: true,
-        notes: always ? ["“Always allow” lets tasks use this tool without asking."] : [],
+        notes: always ? ["“Always allow” lets Engine use this tool without asking, in tasks and in conversations."] : [],
       };
     case "change":
       return {
@@ -201,13 +205,22 @@ export function cardWords(ask: TaskAsk, answers: readonly TaskAnswer[], mode: Ta
         forTask: true,
         notes: [
           ...(ask.keepRunning ? ["It keeps running until the task ends or you stop it."] : []),
-          ...(ask.internet ? ["It can use the internet and could send this folder’s contents anywhere."] : []),
+          ...(ask.internet ? ["It can use the internet and could send out this folder and anything else this task can read."] : []),
         ],
       };
     case "plan":
       return { title: `Let tasks use your ${nameText(ask.plan)} plan in the background?`, lines: [], forTask: false, notes: [] };
+    case "move":
+      return {
+        title: `Go on with ${nameText(ask.to)}?`,
+        lines: [],
+        forTask: true,
+        notes: ["This task used a model on this Mac. Now what it has read, files included, would leave the Mac.", "To keep it here, choose the local model again in Settings."],
+      };
   }
 }
+
+export const canWait = (ask: TaskAsk): boolean => ask.kind === "plan" || ask.kind === "move";
 
 const ORDER: readonly TaskAnswer[] = ["deny", "always", "task", "once"];
 const LABELS: Readonly<Record<TaskAnswer, string>> = { deny: "Deny", always: "Always allow", task: "Allow for this task", once: "Allow once" };
@@ -218,7 +231,7 @@ export function answerButtons(ask: TaskAsk, answers: readonly TaskAnswer[]): { a
       const verb = ask.starts === "task" ? "start" : "add";
       return answer === "deny" ? `Don’t ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
     }
-    if (ask.kind === "plan") return answer === "deny" ? "Not now" : "Allow";
+    if (canWait(ask)) return answer === "deny" ? "Not now" : "Allow";
     if (ask.kind === "internet" && answer !== "deny") return "Allow";
     return LABELS[answer];
   };
@@ -241,6 +254,7 @@ export function helpText(task: TaskRow): string | undefined {
   if (task.status !== "working") return undefined;
   if (task.pausedBy === "offline") return "No internet. It goes on by itself when you are back online.";
   if (task.pausedBy === "away") return `Can’t reach ${whom(task)}. Engine tries again by itself.`;
+  if (task.pausedBy === "limit") return "This month’s limit is reached. Raise it or let it go on in Settings, Limits.";
   if (task.pausedBy === "busy") return "The AI is busy. The task goes on by itself.";
   return task.retryAt === null ? undefined : "The AI did not answer. Engine tries again by itself.";
 }

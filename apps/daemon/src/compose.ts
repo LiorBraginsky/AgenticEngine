@@ -1,13 +1,14 @@
 import { defaultSignalSource, proactiveRoutes, Proactivity, type ProactivityPort, type SignalSource, speakFirstVoice } from "../domains/proactivity/index.js";
+import type { NowReply } from "@agentic/contracts";
 import { background, createRouter, openSandbox, serve, TokenStore, Upgrade } from "@agentic/kernel";
 import { type AgentProvider, buildInjector, createBrainProvider, type EngineToolPort, OutsideText, RuleTool } from "../domains/providers/index.js";
-import { buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, Hatch, HybridRanker, IdleConsolidator, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, registerDistiller, RuleBasedScanner, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
+import { BLOCK_CHARS_MAX, buildEmbeddingProvider, buildMemoryProvider, ConsolidationHook, ConversationPages, createSummaryModel, currentConversationId, DayRecords, type DayRecordsOptions, EmbeddingDrain, type EmbeddingProvider, EngineSays, FactsBlocks, Hatch, HybridRanker, IdleConsolidator, lastRepliesToSpeech, LOCAL_BLOCK_CHARS_MAX, MemoryActionPort, memoryIdleMsFromEnv, type MemoryProvider, memoryRoutes, MemoryStore, PageForgetter, PageKeeper, type PageLine, registerDistiller, recordSearch, RuleBasedScanner, type SummariesSetting, SwappableMemoryProvider, ThreadLifecycle, WriteGate } from "../domains/memory/index.js";
 import { NO_PROACTIVITY, PrepWorker, RitualScheduler, ritualsRoutes, RitualTools, SqliteRitualStore } from "../domains/rituals/index.js";
-import { BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices } from "../domains/models/index.js";
+import { billingOf, BrainToolDetector, createRoleModelClient, type ModelClient, ModelLedger, type ModelRef, ModelServer, parseModelRef, roleTarget, SPEECH_ADAPTERS, SpeechServices, subscriptionSignedIn } from "../domains/models/index.js";
 import { ConnectorManager, ConnectorStore, connectorsRoutes, createKeychainConnectorSecrets, ENGINE_EXAMPLES_FLAG, openLinkMacOS, type OpenLinkFn, runEngineExamplesServer, TaskConnectors } from "../domains/connectors/index.js";
-import { applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, EngineModelLibrary, localServerLabel, relayerSettings, voicePlan, RuleBook, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
+import { aiName, applySettingsUnderEnv, envBeforeSettings, type KeyState, type LayerResult, newlyChosenModels, noLongerChosenModels, EngineModelLibrary, localServerLabel, MonthLimitsWatch, relayerSettings, voicePlan, RuleBook, SettingChanges, SettingsStore, VoiceConnections, voiceModelsNeeded, settingsRoutes, uvDownloader, uvLibraries, VoiceModelLibrary } from "../domains/settings/index.js";
 import { createSecretStore, resolveSecret, type ApiKeyName, type SetResult } from "../domains/secrets/index.js";
-import { DEFAULT_WORKER_SCRIPT, EndConversationTool, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
+import { askToAddLanguage, AddLanguageTool, DEFAULT_WORKER_SCRIPT, EndConversationTool, languageChangeKey, type LanguageWindow, ReplyTap, VoiceHub, voiceHubOptionsFromEnv, voiceSample } from "../domains/voice/index.js";
 import { APPROVE_SERVER_FLAG, ClaudeCodeBridge, runApproveServer } from "../domains/bridge/index.js";
 import { type EngineTools, externalAgentSockets, NO_QUESTION_WAITING, wireExternalAgents } from "./features.js";
 import { createTasks, type Tasks } from "../domains/tasks/index.js";
@@ -23,10 +24,12 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, parseDaemonPort, speakerOf } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
+
+const LAST_REPLIES = 5;
 
 const envWithBrain = (env: Record<string, string | undefined>, modelRef: string | null): Record<string, string | undefined> =>
   modelRef === null ? env : { ...env, AGENTIC_MODEL_BRAIN: modelRef };
@@ -70,11 +73,15 @@ export function startDaemon(
   const store = new MemoryStore({ dataDir });
   const ledger = new ModelLedger(store.rawDb());
   const scanner = new RuleBasedScanner();
-  const gate = new WriteGate(store, scanner);
   const embedding = embeddingProvider ?? buildEmbeddingProvider({ dataDir });
+  const pages = ConversationPages.open(store.rawDb(), () => store.purgeErasedText());
+  const pageForgetter = pages === null ? undefined : new PageForgetter({ pages, store, embedding, setting: () => summariesSetting() });
+  const gate = new WriteGate(store, scanner, (factId, fact) => background(pageForgetter?.forget(factId, fact), "memory"));
   const embeddingDrain = new EmbeddingDrain(store, embedding);
   store.setWriteObserver(() => embeddingDrain.kick());
+  store.periodRecords?.onSaved(() => embeddingDrain.kick());
   embeddingDrain.kick();
+  embedding?.onReady?.(() => embeddingDrain.kick());
   background(embedding?.warmup?.(), "embedding");
   const factRanker = new HybridRanker(store, embedding);
   store.setFactRanker(factRanker);
@@ -94,6 +101,7 @@ export function startDaemon(
   const ritualsNow = opts.ritualsNow ?? Date.now;
   const speakFirstRef: { port?: ProactivityPort } = {};
   const proactivity = (): ProactivityPort => opts.proactivity ?? speakFirstRef.port ?? NO_PROACTIVITY;
+  const brainRef = (): ModelRef => opts.brainModel?.ref ?? roleTarget("brain", env).ref;
   const prepWorker = new PrepWorker({
     store: ritualStore,
     model: () => {
@@ -105,6 +113,7 @@ export function startDaemon(
       }
     },
     permission: () => settingsStore.get().proactivity.prepare,
+    waits: () => tasksWait(brainRef()),
     proactivity,
     now: ritualsNow,
   });
@@ -121,6 +130,7 @@ export function startDaemon(
     onRemoved: (text) => store.recordForgottenFact(text),
   });
   const ruleTool = new RuleTool(ruleBook);
+  const settingChanges = new SettingChanges();
   const outsideText = new OutsideText();
   const conversation = (): string => currentConversationId(store) ?? store.createThread();
   const currentConversation = (): string | null => currentConversationId(store);
@@ -146,9 +156,11 @@ export function startDaemon(
     knowsModel: (modelRef) => parseModelRef(modelRef).ok && roleTarget("brain", envWithBrain(env, modelRef)).configError === undefined,
     spent: (taskId) => ledger.spentOnTask(taskId),
     planConsent: () => settingsStore.get().planConsent,
+    overLimit: ({ ref }) => tasksWait(ref),
     savePlanConsent: (signInId) => settingsStore.save({ ...settingsStore.get(), planConsent: signInId }).ok,
     connectors: new TaskConnectors(connectorStore, connectorManager),
     serverLabel: localServerLabel,
+    aiName,
     toolSupport: (modelRef) => toolDetector?.supportOf(envWithBrain(env, modelRef)) ?? Promise.resolve("no"),
     proactivity,
     says: new EngineSays(store, gate),
@@ -160,6 +172,7 @@ export function startDaemon(
     ...(engineTools.projects && engineTools.claudeCode?.tools().length ? [engineTools.projects] : []),
     ...(engineTools.claudeCode ? [engineTools.claudeCode] : []),
     ...(engineTools.endConversation ? [engineTools.endConversation] : []),
+    ...(engineTools.addLanguage ? [engineTools.addLanguage] : []),
     ...(tasks ? [tasks.tools] : []),
     ritualTools,
     ruleTool,
@@ -171,6 +184,8 @@ export function startDaemon(
       enginePlanes().find((p) => p.handles(name))?.call(name, input, turn) ??
       Promise.resolve({ content: JSON.stringify({ ok: false, error: "not ready" }) }),
     returnsOwnWords: (name) => enginePlanes().some((p) => p.returnsOwnWords?.(name) === true),
+    notDone: (said, called) => enginePlanes().map((p) => p.notDone?.(said, called)).find((note) => note !== undefined),
+    onlyReads: (name) => enginePlanes().some((p) => p.onlyReads?.(name) === true),
     promptSection: (threadId, tools) =>
       [tasks?.tools, ritualTools].map((p) => p?.promptSection?.(threadId, tools) ?? "").filter((s) => s !== "").join("\n\n"),
   };
@@ -198,10 +213,38 @@ export function startDaemon(
   let memoryActionsActive = activeProvider.supportsMemoryActions === true;
   const memProvider = new SwappableMemoryProvider(memoryProvider ?? buildMemoryProvider({ env, ledger }));
   const hook = new ConsolidationHook(store);
-  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on");
-  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle);
+  const { whenIdle } = registerDistiller(hook, store, memProvider, scanner, () => settingsStore.get().memory.facts === "on", () => memoryWaits());
+  const summariesSetting = (): SummariesSetting => {
+    const { summaries, since } = settingsStore.get().memory;
+    return { on: summaries === "on", since };
+  };
+  const memoryModel = (): ModelClient => ledger.record(summaryModel(), { activity: "memory" });
+  const pageKeeper = pages === null ? undefined : new PageKeeper({
+    pages,
+    scanner,
+    setting: summariesSetting,
+    ...(pageForgetter ? { forgetter: pageForgetter } : {}),
+    ...opts.dayRecords,
+    waits: () => memoryWaits(),
+    model: memoryModel,
+  });
+  const localBrain = (): boolean => roleTarget("brain", env).ref.local === true;
+  const lifecycle = new ThreadLifecycle(store, gate, memProvider, whenIdle, undefined, new FactsBlocks(() => (localBrain() ? LOCAL_BLOCK_CHARS_MAX : BLOCK_CHARS_MAX)), (threadId) => pageKeeper?.forTurn(threadId), recordSearch({ store, embedding, setting: () => ({ ...summariesSetting(), ...(localBrain() ? { on: false } : {}) }) }));
 
-  const memoryDeps = { hatch, store, tokenStore, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
+  const currentLines = (): readonly PageLine[] => {
+    const thread = currentConversation();
+    return thread === null ? [] : (pages?.read(thread)?.lines ?? []);
+  };
+  const now = {
+    read: (): NowReply => {
+      const { on } = summariesSetting();
+      const lines = on ? currentLines() : [];
+      return { on, lines: lines.map(({ id, section, text, day }) => ({ id, section, text, day })) };
+    },
+    remove: (lineId: string, text: string): boolean =>
+      currentLines().some((l) => l.id === lineId && l.text === text) && pages !== null && pages.removeLines([lineId]) > 0,
+  };
+  const memoryDeps = { hatch, store, tokenStore, now, recalledFacts: (id: string) => lifecycle.recalledFacts(id), rememberedFacts: (id: string) => lifecycle.rememberedFacts(id) };
   const settingsStore = opts.settings ?? new SettingsStore(dataDir);
   const secretStore = createSecretStore();
   const bootLayer = opts.bootLayer ?? { applied: [], overriddenByEnv: [] };
@@ -235,10 +278,15 @@ export function startDaemon(
     voiceServices,
     settings: settingsStore,
     rules: ruleBook,
+    changes: settingChanges,
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => ledger.usage(from),
+    usage: (from: number) => {
+      const usage = ledger.usage(from);
+      return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
+    },
+    speechModels: () => voiceHub.speechModels(),
     voiceEnabled: () => voiceHub.enabled,
     voiceHealth: () => voiceHub.voiceHealth(),
     retryVoice: (model: string) => {
@@ -249,6 +297,7 @@ export function startDaemon(
     },
     tokenStore,
     keyStatus,
+    signedIn: subscriptionSignedIn,
     bootLayer,
     appliedSettings: () => appliedSettings,
     env,
@@ -263,18 +312,53 @@ export function startDaemon(
 
   const replyTap = new ReplyTap();
   const voiceOpts = voiceHubOptionsFromEnv(env);
+  const brainThatAnswers = (): ModelClient | undefined => {
+    if (activeProvider.id === "mock" || (!opts.brainModel && (provider || roleTarget("brain", env).configError !== undefined))) return undefined;
+    try {
+      return ledger.record(opts.brainModel ?? createRoleModelClient("brain", { env }), { activity: "conversation" });
+    } catch (err) {
+      console.error("[voice] no AI model to ask who a phrase is for:", err instanceof Error ? err.message : "non-Error thrown");
+      return undefined;
+    }
+  };
+  const languageWindow: LanguageWindow = {
+    ask: (lang) => askToAddLanguage(lang, {
+      voice: () => settingsStore.get().voice,
+      save: (voice) => settingsStore.save({ ...settingsStore.get(), voice }).ok,
+      cloudHears: () => voiceHub.plan.cloudHears === true,
+      absent: (model) => voiceModels.canDownload && voiceModels.absent([model]).length > 0,
+      fetch: (model) => {
+        if (!voiceModels.request(model)) return;
+        voiceHub.warmAfter(voiceModels.settled());
+        background(voiceHub.fetchingTold(model, voiceModels.settled()), "voice");
+      },
+      propose: (change) => settingChanges.propose(change),
+    }),
+    waits: (lang) => settingChanges.waits(languageChangeKey(lang)),
+    close: (lang) => settingChanges.withdraw(languageChangeKey(lang)),
+  };
   const claudeCodeBridge = externalAgentsOn ? new ClaudeCodeBridge() : undefined;
   const voiceHub = new VoiceHub({
     ...voiceOpts,
     replies: replyTap,
     ...(claudeCodeBridge ? { bridge: claudeCodeBridge } : {}),
     trace,
+    card: {
+      waiting: (startedAt) => {
+        const thread = currentConversation();
+        return thread !== null && connectorManager.approvals.pending.waitsForWords(thread, startedAt);
+      },
+      isAnswer: (text) => connectorManager.approvals.pending.isAnswer(text),
+    },
     ...(voiceModels.canDownload && (opts.voiceModels || voiceOpts.workerCommand === undefined) ? { absent: (ids: readonly string[]) => voiceModels.absent(ids) } : {}),
     cloud: voiceServices,
+    brain: brainThatAnswers,
     lastWords: () => {
       const thread = currentConversation();
       return thread === null ? undefined : store.readThreadTail(thread, 6).findLast((m) => m.role === "user")?.content;
     },
+    lastReplies: () => lastRepliesToSpeech(store, LAST_REPLIES),
+    languageWindow,
     settings: () => {
       const v = settingsStore.get().voice;
       const plan = voicePlan(v);
@@ -286,40 +370,82 @@ export function startDaemon(
           return voice === undefined ? [] : [[model, voice]];
         }),
       );
-      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
+      return { ...plan, tts, speakers, added: addedLanguages(v), replyLang: v.replyLanguage, speed: v.speed, silenceMinutes: v.silenceMinutes, ...(voiceServices.hearing() ? { cloudHears: true } : {}) };
     },
   });
   const external = claudeCodeBridge
     ? wireExternalAgents({ bridge: claudeCodeBridge, voiceHub, dataDir, env, settingsFolder: () => settingsStore.get().claudeCode.folder, engineTools })
     : undefined;
   engineTools.endConversation = new EndConversationTool(voiceHub);
+  engineTools.addLanguage = new AddLanguageTool({
+    get enabled() { return voiceHub.enabled; },
+    added: () => addedLanguages(settingsStore.get().voice),
+    window: languageWindow,
+  });
   const speakFirst = new Proactivity({
     settings: settingsStore,
     signals: opts.signals ?? defaultSignalSource(process.platform),
     voice: speakFirstVoice(voiceHub, external?.approvals ?? NO_QUESTION_WAITING),
   });
   speakFirstRef.port = speakFirst.port;
+  const paid = (ref: ModelRef): boolean => billingOf(ref) === "metered";
+  const tasksWait = (ref: ModelRef): boolean => paid(ref) && limits.waits("task");
+  const summaryModel = (): ModelClient => opts.dayRecords?.model?.() ?? createSummaryModel(env);
+  const memoryWaits = (): boolean => limits.waits("memory") && paid(summaryModel().ref);
+  const groupPaid = (group: HeldGroup): boolean => {
+    if (group === "task") return [brainRef(), ...(tasks?.workingModels() ?? [])].some(paid);
+    const { facts, summaries } = settingsStore.get().memory;
+    return (facts === "on" || summaries === "on") && paid(summaryModel().ref);
+  };
+  const limits = new MonthLimitsWatch({
+    settings: settingsStore,
+    usage: (from) => ledger.usage(from),
+    paid: groupPaid,
+    tell: async ({ id, label, text, action }) => (await proactivity().offer({ trigger: { kind: "limit", id, label }, text, action })).delivered !== "dropped",
+    free: (group) => {
+      if (group === "task") return kickPrep();
+      const monthAgo = new Date();
+      const waited = store.threadsToDistill(new Date(monthAgo.getFullYear(), monthAgo.getMonth() - 1, 1).getTime());
+      background(trackPending(pendingDismisses, hook.consolidate(waited)), "limits");
+      if (dayRecords) background(dayRecords.kick(), "limits");
+    },
+  });
+  ledger.onCounted(() => limits.check());
   const proactiveDeps = { proactivity: speakFirst };
   opts.onProactivity?.(speakFirst);
   if (voiceHub.enabled && voiceOpts.prewarm) background(voiceHub.prewarm(), "voice");
+  const fetchVoicePrints = async (): Promise<void> => {
+    if (!voiceModels.canDownload || voiceOpts.workerCommand !== undefined) return;
+    await voiceModels.settled();
+    if (!voiceHub.enabled || voiceModels.absent([VOICE_PRINTS.id]).length === 0) return;
+    if (voiceModels.request(VOICE_PRINTS.id)) voiceHub.warmAfter(voiceModels.settled());
+  };
+  background(fetchVoicePrints(), "voice-models");
 
   const baseEnv = envBeforeSettings(env, bootLayer);
   let rebuildPending = false;
   const unsubscribeFacts = settingsStore.subscribe((next, prev) => {
     if (next.memory.facts === "on" && prev.memory.facts !== "on") store.startDistillingFromNow();
+    if (next.memory.summaries !== prev.memory.summaries) pageKeeper?.settingChanged();
   });
   const unsubscribeSettings = settingsStore.subscribe((next, prev) => {
     tasks?.modeChanged();
     if (JSON.stringify(next.voice.cloud) !== JSON.stringify(prev.voice.cloud)) voiceHub.retryCloud();
+    const resumed = voiceModels.choicesChanged(noLongerChosenModels(next, prev), voiceModelsNeeded(next));
     const turnedOn = next.voice.enabled && !prev.voice.enabled;
     const chosen = turnedOn ? voiceModelsNeeded(next) : newlyChosenModels(next, prev);
     if (chosen.length > 0 && voiceModels.canDownload) {
       for (const id of chosen) voiceModels.request(id);
       console.log(`[voice-models] chosen in Settings, fetching if missing: ${chosen.join(", ")}`);
-      voiceHub.warmAfter(voiceModels.settled());
     }
-    const changed = relayerSettings(next, prev, baseEnv, env);
+    if (resumed.length > 0 || (chosen.length > 0 && voiceModels.canDownload)) voiceHub.warmAfter(voiceModels.settled());
+    const changed = relayerSettings(next, prev, baseEnv, env, settingsStore.modelsUnread());
     voiceHub.setEnabled(env["AGENTIC_VOICE"] === "1");
+    if (addedLanguages(next.voice).join() !== addedLanguages(prev.voice).join()) {
+      for (const lang of addedLanguages(next.voice)) settingChanges.withdraw(languageChangeKey(lang));
+      background(voiceHub.languagesChanged(), "voice");
+    }
+    if (turnedOn) background(fetchVoicePrints(), "voice-models");
     if (rebuildPending || changed.some((k) => k !== "AGENTIC_VOICE")) {
       rebuildPending = true;
       rebuildModels();
@@ -330,9 +456,10 @@ export function startDaemon(
     tasks?.settingsChanged();
     if (changed.length > 0) console.log(`[settings] applied without a restart: ${changed.join(", ")}`);
   });
+  const unsubscribeLimits = settingsStore.subscribe(() => limits.check());
   const pendingDismisses = new Set<Promise<unknown>>();
   const idleConsolidator = new IdleConsolidator(memoryIdleMsFromEnv(env), (threadId) =>
-    trackPending(pendingDismisses, hook.consolidate([threadId])),
+    trackPending(pendingDismisses, Promise.all([hook.consolidate([threadId]), pageKeeper?.quiet(threadId)]).then(() => {})),
   );
 
   const router = createRouter<SocketData>(
@@ -369,6 +496,7 @@ export function startDaemon(
       external,
       lifecycle,
       idleConsolidator,
+      ...(pageKeeper ? { pageKeeper } : {}),
       hook,
       pendingDismisses,
       toolDetector,
@@ -384,18 +512,18 @@ export function startDaemon(
   const dayRecords = store.periodRecords && new DayRecords({
     records: store.periodRecords,
     scanner,
-    setting: () => {
-      const { summaries, since } = settingsStore.get().memory;
-      return { on: summaries === "on", since };
-    },
+    setting: summariesSetting,
     endedTasks,
     ...opts.dayRecords,
-    model: () => ledger.record(opts.dayRecords?.model?.() ?? createSummaryModel(env), { activity: "memory" }),
+    waits: memoryWaits,
+    model: memoryModel,
   });
   dayRecords?.start();
+  pageKeeper?.settingChanged();
   ritualStore.requeueInterruptedPreps();
   ritualScheduler.start();
   tasks?.start();
+  limits.start();
   kickPrep();
   const rawStop = server.stop.bind(server);
   server.stop = async (closeActiveConnections?: boolean): Promise<void> => {
@@ -404,9 +532,12 @@ export function startDaemon(
     ritualScheduler.stop();
     const prepDone = prepWorker.stop();
     const dayRecordsDone = dayRecords?.stop();
+    const pageDone = pageKeeper?.stop();
     unsubscribeFacts();
     const tasksDone = tasks?.stop();
     unsubscribeSettings();
+    unsubscribeLimits();
+    limits.stop();
     toolDetector?.stop();
     external?.stop();
     speakFirst.stop();
@@ -418,6 +549,7 @@ export function startDaemon(
     await settlePending(pendingDismisses);
     await prepDone;
     await dayRecordsDone;
+    await pageDone;
     await tasksDone;
     await downloadsDone;
     ritualStore.close();
@@ -441,7 +573,7 @@ export function main(): void {
     });
     installCrashHandlers();
     const settings = new SettingsStore(dataDir);
-    const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env);
+    const bootLayer = applySettingsUnderEnv(settings.get(), Bun.env, settings.modelsUnread());
     if (bootLayer.overriddenByEnv.length > 0) {
       console.log(`[settings] environment overrides settings for: ${bootLayer.overriddenByEnv.join(", ")}`);
     }

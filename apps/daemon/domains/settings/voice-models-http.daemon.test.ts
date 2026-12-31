@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TokenStore } from "@agentic/kernel";
-import type { HfSource } from "./catalog.js";
+import { VOICE_MODELS, type HfSource } from "./catalog.js";
 import { handleSettingsHttp } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
 import { repoDir, VoiceModelLibrary } from "./voice-models.js";
@@ -72,9 +72,9 @@ test("GET lists every model and helper with its state and the ids in use", async
   const d = repoDir(cache, "mlx-community/Kokoro-82M-bf16");
   mkdirSync(join(d, "blobs"), { recursive: true });
   mkdirSync(join(d, "refs"), { recursive: true });
-  mkdirSync(join(d, "snapshots", "abcdef1"), { recursive: true });
+  mkdirSync(join(d, "snapshots", "abcdef1", "voices"), { recursive: true });
   writeFileSync(join(d, "blobs", "x"), "weights");
-  symlinkSync(join(d, "blobs", "x"), join(d, "snapshots", "abcdef1", "model.safetensors"));
+  for (const f of VOICE_MODELS.find((m) => m.id === "kokoro-en")!.source!.required!) symlinkSync(join(d, "blobs", "x"), join(d, "snapshots", "abcdef1", f));
   writeFileSync(join(d, "refs", "main"), "abcdef1");
 
   const res = await fetch(base(), { headers: { ...auth(), origin: "tauri://localhost" } });

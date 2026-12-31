@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answersNow } from "./answers-now.js";
 import { mergeEdits } from "./merge.js";
 import { allowTools, chooseMemoryModel, forgetTools, listModel, myModels, renameServer, setServer, switchModel, useModels, type ListChange } from "./my-models.js";
 import { sampleView } from "./fixtures.test-util.js";
@@ -165,9 +166,9 @@ test("another address under the same server name takes the tools away from its m
   expect(same.myModels?.[0]).toEqual({ ref: A, name: "A" });
 });
 
-test("services and keys: every key once, the servers that need none, and what is not connected at the end", () => {
+test("services and keys: every key once, no row of its own for an app on this Mac, and what is not connected at the end", () => {
   const v = routerView({ ...brain(LOCAL), myModels: [{ ref: LOCAL, name: "qwen" }] });
-  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Local app", "On this Mac, no key needed"], ["Google", "Not connected"]]);
+  expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["Router", "API key in the Mac Keychain"], ["Google", "Not connected"]]);
 });
 
 test("one ChatGPT, two ways: a model by key and a model by subscription say which one they use", () => {
@@ -178,4 +179,20 @@ test("one ChatGPT, two ways: a model by key and a model by subscription say whic
   expect(modelRows(v).map((r) => r.service.name)).toEqual(["ChatGPT · API key", "ChatGPT · Subscription"]);
   expect(modelRows(v).map((r) => connectedBy(v, r.ref))).toEqual(["ChatGPT, with your API key", "ChatGPT, in your subscription"]);
   expect(serviceRows(v).map((s) => [s.name, s.note])).toEqual([["Claude", "API key in the Mac Keychain"], ["ChatGPT · API key", "API key in the Mac Keychain"], ["ChatGPT · Subscription", "Your subscription"], ["Google", "Not connected"]]);
+});
+
+test("while the saved choice of model cannot be read, none counts as chosen and picking the default one names it", async () => {
+  const lost = (): SettingsView => {
+    const v = routerView({ ...brain(null), myModels: [{ ref: DEFAULT, name: "Sonnet" }, { ref: A, name: "A" }] });
+    v.status.running.brain = { ref: null, error: "choose again" };
+    return v;
+  };
+  expect(modelRows(lost()).map((r) => r.inUse)).toStrictEqual([false, false]);
+  expect(answersNow(lost())).toMatchObject({ ok: false, title: "No model yet", line: "choose again" });
+  const e = fakeEngine(lost());
+  expect((await switchModel(e.api, DEFAULT)).kind).toBe("ok");
+  expect(e.puts.map((p) => p.models)).toEqual([{ brain: DEFAULT, fast: DEFAULT, memory: null }]);
+  const next = structuredClone(lost().settings);
+  useModels(next, { brain: null, fast: null, memory: null }, lost(), new Map());
+  expect(next.models).toEqual({ brain: DEFAULT, fast: DEFAULT, memory: null });
 });

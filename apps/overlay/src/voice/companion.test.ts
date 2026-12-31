@@ -198,6 +198,13 @@ describe("the bubble shows the words of whoever is talking, and nothing else", (
     expect(bubbleText("hearing", undefined, after({ type: "user", text: "What's on my plate?" }))).toBe("What's on my plate?");
   });
 
+  test("the user starts to talk: the Engine's last sentence does not come back while their words are not there yet", () => {
+    const c = after({ type: "user", text: "Open Notes" }, { type: "engine", text: "Shall I open it?" });
+    expect(bubbleText("hearing", undefined, c)).toBe("");
+    expect(bubbleText("thinking", undefined, c)).toBe("");
+    expect(bubbleText("hearing", undefined, reduceCaptions(c, { type: "partial", text: "yes" }))).toBe("yes");
+  });
+
   test("the phrase is over: the bubble is gone until someone talks again", () => {
     const c = after({ type: "user", text: "What's on my plate?" }, { type: "engine", text: "Two things." });
     expect(bubbleText("listening", undefined, c)).toBe("");

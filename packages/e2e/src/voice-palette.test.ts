@@ -357,6 +357,33 @@ test("a spoken turn answered in the pill leaves the memory question on screen", 
   expect(await card.locator(".onboarding-card").count()).toBe(1);
 }, T);
 
+test("the card of a finished task stays still through a voice talk, and leaves when it is closed", async () => {
+  const taskId = "11111111-1111-4111-8111-000000000001";
+  const item = { id: "22222222-2222-4222-8222-000000000001", seq: 1, createdAt: new Date().toISOString(), text: "Saved the table.", trigger: { kind: "task", label: "Background tasks" }, action: { kind: "open_task", taskId }, state: "card", canSay: false, why: "You gave Engine this task." };
+  const { e, main, widget } = await talking();
+  await e.context.route((u) => u.pathname === "/proactive", (route) => route.fulfill({ json: { epoch: "one", items: [item] } }));
+  const card = widget.locator(".proactive-card");
+  await card.waitFor({ timeout: 30_000 });
+  await waitFor("main told the card is on screen", () => e.calls.some((c) => c.args["event"] === "proactive-shown") || undefined);
+  const mark = e.calls.length;
+  const window = (): string[] => e.calls.slice(mark).flatMap((c) => {
+    if (c.args["label"] === "widget" && /\|(show|hide)$/.test(c.cmd)) return [c.cmd.split("|")[1]!];
+    return c.args["event"] === "proactive-drop" ? ["drop"] : [];
+  });
+  for (const nth of [1, 2]) {
+    const before = asked;
+    await say(main);
+    await waitFor(`phrase ${nth} at the model`, () => asked > before || undefined, 30_000);
+    await waitFor(`answer ${nth} said`, async () => (await main.locator("#companion").getAttribute("data-state")) === "speaking" || undefined, 30_000);
+    await waitFor("Engine listening again", async () => (await main.locator("#companion").getAttribute("data-state")) === "listening" || undefined, 30_000);
+    await settled(main);
+    expect([nth, window(), await card.count()]).toEqual([nth, [], 1]);
+  }
+  await card.getByRole("button", { name: /close|dismiss/i }).click();
+  await waitFor("the window hidden", () => window().length > 0 || undefined);
+  expect(window()).toEqual(["hide"]);
+}, T);
+
 test("a voice that did not load: one card in the conversation, the reason in Settings, and Try again brings the voice back", async () => {
   const dir = mkdtempSync(join(tmpdir(), "voice-fallback-"));
   const mended = join(dir, "mended");

@@ -129,7 +129,7 @@ test("words longer than Engine says aloud also stay as a card", async () => {
 test("the conversation learns of the words at once, before the pause", async () => {
   refusal = ANNOUNCE_BUSY;
   let queued = false;
-  void p.offer(ended(), () => { queued = true; });
+  void p.offer(ended(), undefined, () => { queued = true; });
   await settle();
   expect(queued).toBe(true);
   expect(p.list(null, 0).items.map((i) => i.state)).toEqual(["spoken"]);

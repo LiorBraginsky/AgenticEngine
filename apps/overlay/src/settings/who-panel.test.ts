@@ -92,6 +92,17 @@ test("labels", () => {
   expect(entryText({ at: "", kind: "answered", agent: "llm", model: "anthropic:x", ok: false, ms: 10, error: "provider_failure" }, (i) => i).bad).toBe(true);
 });
 
+test("a service this window has no name for is called what the catalogue calls it", () => {
+  const providers = [
+    { vendor: "xai", label: "xAI (Grok)", name: "Grok", connection: "api-key" as const, suggestedModels: [] },
+    { vendor: "plain", label: "Plain AI", connection: "api-key" as const, suggestedModels: [] },
+    { vendor: "google", label: "Google (Gemini)", name: "Gemini", connection: "api-key" as const, suggestedModels: [] },
+  ];
+  expect(["xai:grok-4.7", "plain:p", "google:g", "other:o"].map((ref) => brainLabel(ref, providers))).toEqual(["grok-4.7 (Grok)", "p (Plain AI)", "g (Google)", "o (other)"]);
+  expect(answererText({ agent: "llm", brain: "xai:grok-4.7" }, providers).text).toBe("grok-4.7 (Grok)");
+  expect(entryText({ at: "", kind: "answered", agent: "llm", model: "xai:grok-4.7", ok: true, ms: 1000 }, (i) => i, providers).text).toBe("Answered by grok-4.7 (Grok) in 1.0 s");
+});
+
 test("the reply is checked: unknown or broken entries are dropped, a null voice map is refused", async () => {
   const { parseTurnsView } = await import("./api.js");
   const v = parseTurnsView({

@@ -4,6 +4,7 @@ export type TraceEntry =
   | { kind: "routed"; to: "claude-code" }
   | { kind: "spoke"; tts: string; lang: string; fallback?: string }
   | { kind: "played"; ms: number; gaps: number; gapMs: number; stalls: number; stallMs: number; pageLateMs: number; sampleRate: number; mic: boolean }
+  | { kind: "unheard"; why: "short" | "engine-busy" | "faint" | "not-an-answer" | "no-words"; ms: number }
   | { kind: "voice-warning"; message: string };
 
 export interface TraceSink {

@@ -23,7 +23,7 @@ function scriptedModel(): ModelClient {
       const asked = users[users.length - 1]?.content ?? "";
       const last = req.messages[req.messages.length - 1]!;
       const fact = asked.includes("swap:") ? undefined : /remember: ([^.]+)\./.exec(asked)?.[1];
-      const ordinal = /^(\d+)\. likes oolong tea$/m.exec(req.system ?? "")?.[1];
+      const ordinal = /^(\d+)\. likes oolong tea \[saved [\d-]+\]$/m.exec(req.system ?? "")?.[1];
       if (asked.includes("forget the tea") && ordinal !== undefined && last.role !== "tool") {
         yield { type: "tool_call", call: { id: `f${Math.random()}`, name: "memory_forget", input: { ordinal: Number(ordinal), expected_text: "likes oolong tea" } } };
         yield { type: "done", stopReason: "tool_use", usage };
@@ -31,7 +31,7 @@ function scriptedModel(): ModelClient {
       }
       const swap = /swap: ([^<]+) <- ([^.]+)\./.exec(asked);
       if (swap && last.role !== "tool") {
-        const ord = [...(req.system ?? "").matchAll(/^(\d+)\. (.+)$/gm)].find((m) => m[2] === swap[2]!.trim())?.[1];
+        const ord = [...(req.system ?? "").matchAll(/^(\d+)\. (.+) \[saved [\d-]+\]$/gm)].find((m) => m[2] === swap[2]!.trim())?.[1];
         yield { type: "tool_call", call: { id: `s${Math.random()}`, name: "memory_remember", input: { fact: swap[1]!.trim(), replaces_ordinal: Number(ord), expected_text: swap[2]!.trim() } } };
         yield { type: "done", stopReason: "tool_use", usage };
         return;
@@ -43,7 +43,7 @@ function scriptedModel(): ModelClient {
       }
       const shown = [...(req.system ?? "").matchAll(/^(\d+)\. /gm)].length;
       const named = /recall: (.+)$/.exec(asked)?.[1];
-      const namedAt = named === undefined ? undefined : [...(req.system ?? "").matchAll(/^(\d+)\. (.+)$/gm)].find((m) => m[2] === named)?.[1];
+      const namedAt = named === undefined ? undefined : [...(req.system ?? "").matchAll(/^(\d+)\. (.+) \[saved [\d-]+\]$/gm)].find((m) => m[2] === named)?.[1];
       const forged = (namedAt === undefined ? undefined : `⟦${namedAt}⟧`) ?? /marks: (.+)$/.exec(asked)?.[1]?.replaceAll("NEXT", String(shown + 1)).replaceAll("TEA", ordinal ?? "TEA");
       const mark = forged !== undefined ? ` ${forged}` : asked.includes("mark") && ordinal !== undefined ? ` ⟦${ordinal}⟧` : "";
       yield { type: "text", delta: `Done.${mark}` };

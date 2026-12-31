@@ -15,6 +15,7 @@ function setup(over: { load?: () => Promise<void>; hear?: CloudHearing["hear"]; 
     vad: () => Promise.resolve([]),
     vadReset: () => Promise.resolve(),
     turn: () => Promise.resolve(1),
+    voices: () => Promise.resolve([]),
     stt: () => (log.push("local heard"), Promise.resolve({ text: "local", lang: "en" })),
     tts: (text, _lang, onChunk, speed, voiceOf) => (log.push(`local says ${text}${speed ? ` ${speed}` : ""}${voiceOf ? ` as ${voiceOf}` : ""}`), onChunk(PCM), { done: Promise.resolve(), cancel: () => log.push("local cancelled") }),
     onEvent: () => () => undefined,
@@ -77,6 +78,12 @@ describe("hearing", () => {
     expect(t.log).toEqual([]);
     error.mockRestore();
   });
+});
+
+test("whose voice it is stays on this computer, also while a service hears", async () => {
+  const t = setup({ hear: () => Promise.reject(new Error("the service got the sound")) });
+  t.local.voices = (pcm) => Promise.resolve([Float32Array.of(pcm.length)]);
+  expect(await t.worker.voices(PCM)).toEqual([Float32Array.of(PCM.length)]);
 });
 
 describe("speaking", () => {

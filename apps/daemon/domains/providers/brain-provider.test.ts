@@ -1,3 +1,4 @@
+import { renderReplyLanguage, renderThisTurn } from "./this-turn.js";
 import { test, expect, describe, spyOn } from "bun:test";
 import { fakeAnthropicFetch } from "../../../../test-setup/model-fakes/fake-anthropic-fetch.js";
 import { parseEnvelope } from "@agentic/protocol";
@@ -153,7 +154,10 @@ describe("happy path: session_start", () => {
     expect(Array.isArray(sysBlocks)).toBe(true);
     expect(sysBlocks[0]!.text).toStartWith(`${COMPOSED_SYSTEM_PROMPT}\n\nToday is `);
     expect(sysBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(p.messages as unknown).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+    expect(p.messages as unknown).toEqual([
+      { role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] },
+      { role: "system", content: [{ type: "text", text: `${renderReplyLanguage(undefined)}\n\n${renderThisTurn({ provider: "anthropic", model: "claude-sonnet-5-5" }, undefined)}` }] },
+    ]);
     expect(p.max_tokens).toBe(512);
   });
 
@@ -262,7 +266,7 @@ describe("API error: stub rejects with AuthenticationError", () => {
     const errEnd = result!.outbound[1]!;
     expect(errEnd.type).toBe("session_end");
     if (errEnd.type === "session_end") {
-      expect(errEnd.reason).toBe("error");
+      expect(errEnd.reason).toBe("key");
     }
 
     for (const env of result!.outbound) {
@@ -311,7 +315,7 @@ describe("missing/empty apiKey", () => {
     const errEnd = result!.outbound[1]!;
     expect(errEnd.type).toBe("session_end");
     if (errEnd.type === "session_end") {
-      expect(errEnd.reason).toBe("error");
+      expect(errEnd.reason).toBe("key");
     }
 
     for (const env of result!.outbound) {

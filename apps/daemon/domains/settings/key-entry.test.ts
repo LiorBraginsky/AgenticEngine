@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleSettingsHttp, type SettingsHttpDeps } from "./http-routes.js";
 import { SettingsStore } from "./store.js";
+import type { SettingsView } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
-import type { ApiKeyName } from "../secrets/index.js";
+import { createSecretStore, forgetResolved, KEYCHAIN_SERVICE, modelSecretName, testKeychain, type ApiKeyName } from "../secrets/index.js";
 import type { SetResult } from "../secrets/index.js";
 
 const SECRET = "sk-ant-test-0123456789abcdef";
@@ -47,6 +48,18 @@ function setup(writer?: (n: ApiKeyName, v: string) => Promise<SetResult>) {
   return { deps, stored, post, token: tokenStore.token() };
 }
 
+test("the subscription is coming soon, but someone who signed in before can still choose it", async () => {
+  const { deps, token } = setup();
+  const soon = async (signedIn: boolean): Promise<boolean | undefined> => {
+    const req = new Request("http://127.0.0.1:7777/settings", { headers: { host: "127.0.0.1:7777", authorization: `Bearer ${token}` } });
+    const res = await handleSettingsHttp(req, 7777, { ...deps, signedIn: () => signedIn });
+    const view = (await res.json()) as { catalog: { providers: { connection: string; comingSoon?: boolean }[] } };
+    return view.catalog.providers.find((p) => p.connection === "sign-in")?.comingSoon;
+  };
+  expect(await soon(false)).toBe(true);
+  expect(await soon(true)).toBe(false);
+});
+
 test("stores the key under the provider's account and reports it present, without echoing it", async () => {
   const { post, stored } = setup();
   const res = await post({ provider: "openai", value: SECRET });
@@ -68,6 +81,24 @@ test("compat:<name> maps to COMPAT_<NAME>_API_KEY, only for an endpoint in setti
   expect(s).toBe(true);
   expect((await post({ provider: "compat:deep-seek", value: SECRET })).status).toBe(200);
   expect(stored.has("COMPAT_DEEP_SEEK_API_KEY")).toBe(true);
+});
+
+test("a key for Grok lands in the Keychain under its own account, and its row says that the data condition can be changed", async () => {
+  const account = modelSecretName("xai");
+  const { post } = setup((n, v) => createSecretStore().set(n, v));
+  const res = await post({ provider: "model:xai", value: SECRET });
+  try {
+    expect(testKeychain()?.get(KEYCHAIN_SERVICE, "MODEL_XAI_API_KEY")).toEqual({ ok: true, value: SECRET });
+  } finally {
+    await testKeychain()?.delete(KEYCHAIN_SERVICE, account);
+    forgetResolved(account);
+  }
+  expect(res.status).toBe(200);
+  const view = (await res.json()) as SettingsView;
+  expect(view.status.keys).toContainEqual(expect.objectContaining({ name: account, provider: "model:xai", label: "Grok" }));
+  expect(view.catalog.providers.filter((p) => p.dataCondition !== undefined)).toEqual([
+    expect.objectContaining({ vendor: "xai", name: "Grok", keyProvider: "model:xai", connection: "api-key", dataCondition: { company: "xAI", setting: "Zero Data Retention", keptDays: 30, changeIn: "xAI Console", changeAt: "https://console.x.ai/team/default/settings/team" } }),
+  ]);
 });
 
 test("no token → 401 and nothing is written; a foreign Origin → 403", async () => {

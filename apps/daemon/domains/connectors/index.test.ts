@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { doorMismatches, doorSelfImports, exportNames } from "../../../../packages/e2e/src/arch/door-check.js";
+import * as answers from "./answers.js";
 import * as approvalCard from "./approval-card.js";
 import * as approvals from "./approvals.js";
 import * as connectorPlane from "./connector-plane.js";
 import * as engineExamplesServer from "./examples/engine-examples-server.js";
+import * as fittingTools from "./fitting-tools.js";
 import * as httpRoutes from "./http-routes.js";
 import * as door from "./index.js";
 import * as manager from "./manager.js";
@@ -23,6 +25,7 @@ describe("connectors door", () => {
     expect(exportNames(door)).toEqual([
       "APPROVAL_CARD_HTML",
       "CONNECTOR_CALLS_MAX_PER_TURN",
+      "CONNECTOR_SHARE",
       "CONNECTOR_TURN_BUDGET_MS",
       "ConnectorManager",
       "ConnectorOAuthProvider",
@@ -37,6 +40,8 @@ describe("connectors door", () => {
       "connectorsRoutes",
       "createKeychainConnectorSecrets",
       "createMemoryConnectorSecrets",
+      "fittingTools",
+      "hiddenToolNames",
       "isCompiledModulePath",
       "oauthAccount",
       "openLinkMacOS",
@@ -49,10 +54,12 @@ describe("connectors door", () => {
 
   test("every export is the source module's own value", () => {
     const sources = [
+      answers,
       approvalCard,
       approvals,
       connectorPlane,
       engineExamplesServer,
+      fittingTools,
       httpRoutes,
       manager,
       naming,

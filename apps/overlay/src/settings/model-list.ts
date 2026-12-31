@@ -1,4 +1,6 @@
+import { chip, pressRow } from "../ui/index.js";
 import { h, select } from "./dom.js";
+import { setupFields, type SetupFields } from "./setup-fields.js";
 
 export interface ListModel {
   id: string;
@@ -8,6 +10,7 @@ export interface ListModel {
   free?: boolean;
   maker?: string;
   contextTokens?: number;
+  priced?: boolean;
   inPrice?: number;
   outPrice?: number;
   images?: boolean;
@@ -61,7 +64,7 @@ export function modelFacts(m: ListModel): string {
 
 export function modelPrice(m: ListModel): string {
   if (m.free === true) return "Free";
-  return m.inPrice === undefined || m.outPrice === undefined ? "" : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
+  return m.inPrice === undefined || m.outPrice === undefined ? (m.priced === false ? "Price unknown" : "") : `${usd(m.inPrice)} in · ${usd(m.outPrice)} out`;
 }
 
 export interface ModelList {
@@ -78,6 +81,7 @@ export interface ManyModels {
 }
 
 export interface ModelListOptions {
+  fields?: SetupFields;
   many?: ManyModels;
   models: readonly ListModel[];
   suggested?: readonly string[];
@@ -129,17 +133,19 @@ export function modelList(o: ModelListOptions): ModelList {
   const row = (m: ListModel): HTMLElement => {
     const facts = modelFacts(m);
     const price = modelPrice(m);
-    const b = h("button", { className: "ml-row", attrs: { type: "button", role: many !== undefined ? "checkbox" : "radio", "data-model": m.id } }, [
-      h("span", { className: "ml-mark" }),
-      many !== undefined ? h("span", { className: "ml-logo" }, [many.mark(m.id)]) : null,
-      h("span", { className: "ml-text" }, [h("span", { className: "ml-name", text: m.name }), facts !== "" ? h("span", { className: "ml-facts", text: facts }) : null]),
-      price !== "" ? h("span", { className: "ml-price", text: price }) : null,
-    ]);
-    b.addEventListener("click", () => {
-      if (many === undefined) pick(m.id);
-      else if (!many.locked(m.id)) many.flip(m.id);
+    return pressRow({
+      title: h("span", { className: "ml-name", text: m.name }),
+      ...(facts !== "" ? { sub: h("span", { className: "ml-facts", text: facts }) } : {}),
+      mark: true,
+      lead: many?.mark(m.id) ?? null,
+      aside: price,
+      className: "ml-row",
+      attrs: { role: many !== undefined ? "checkbox" : "radio", "data-model": m.id },
+      onClick: () => {
+        if (many === undefined) pick(m.id);
+        else if (!many.locked(m.id)) many.flip(m.id);
+      },
     });
-    return b;
   };
 
   const draw = (): void => {
@@ -174,23 +180,15 @@ export function modelList(o: ModelListOptions): ModelList {
     draw();
     box.scrollTop = 0;
   };
-  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, set);
+  const tools = o.models.length < SEARCH_FROM ? [] : filterBar(o.models, o.fields ?? setupFields(false), set);
   draw();
   return { nodes: [h("div", { className: "ml-pick" }, [...tools, box, hiddenPick])], value: () => picked, refresh: mark };
 }
 
-function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilter>) => void): Node[] {
-  const search = h("input", { attrs: { type: "search", name: "model-search", placeholder: `Search ${models.length} models`, "aria-label": "Search models", autocomplete: "off", spellcheck: "false" } });
-  search.addEventListener("input", () => set({ text: search.value }));
-  const chip = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement => {
-    const b = h("button", { className: "ml-chip", text, title, attrs: { type: "button", "aria-pressed": "false", "data-filter": key } });
-    b.addEventListener("click", () => {
-      const on = b.getAttribute("aria-pressed") !== "true";
-      b.setAttribute("aria-pressed", String(on));
-      set({ [key]: on });
-    });
-    return b;
-  };
+function filterBar(models: readonly ListModel[], fields: SetupFields, set: (change: Partial<ModelFilter>) => void): Node[] {
+  const search = fields.input({ value: "", type: "search", name: "model-search", placeholder: `Search ${models.length} models`, label: "Search models", attrs: { autocomplete: "off", spellcheck: "false" }, onInput: (text) => set({ text }) });
+  const only = (key: "free" | "cheap" | "images", text: string, title: string): HTMLElement =>
+    chip(text, { title, className: "ml-chip", attrs: { "data-filter": key }, onChange: (on) => set({ [key]: on }) });
   const count = new Map<string, number>();
   for (const m of models) if (m.maker !== undefined) count.set(m.maker, (count.get(m.maker) ?? 0) + 1);
   const makers = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -213,9 +211,9 @@ function filterBar(models: readonly ListModel[], set: (change: Partial<ModelFilt
   return [
     search,
     h("div", { className: "ml-filters" }, [
-      chip("free", "Free", "Models that cost nothing"),
-      chip("cheap", "Up to $1", "At most $1 per million tokens you send"),
-      chip("images", "Sees images", "Models that can look at a picture"),
+      only("free", "Free", "Models that cost nothing"),
+      only("cheap", "Up to $1", "At most $1 per million tokens you send"),
+      only("images", "Sees images", "Models that can look at a picture"),
       makers.length > 1 ? maker : null,
       sort,
     ]),

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { VOICE_HELPERS, VOICE_MODELS, type HfSource } from "./catalog.js";
 import {
   downloadArgv,
@@ -10,6 +10,7 @@ import {
   hfCacheRoot,
   isInstalled,
   newlyChosenModels,
+  noLongerChosenModels,
   snapshotComplete,
   repoDir,
   uvDownloader,
@@ -31,6 +32,17 @@ afterEach(() => {
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
+const requiredFiles = (repo: string): string[] =>
+  ([...VOICE_MODELS, ...VOICE_HELPERS].find((m) => m.source?.repo === repo)?.source?.required ?? []).map((f) => f.replaceAll("*", "safetensors"));
+
+function putFiles(repo: string, sha: string, files: readonly string[]): void {
+  for (const f of files) {
+    const at = join(repoDir(dir, repo), "snapshots", sha, f);
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, "x");
+  }
+}
+
 function fakeRepo(cache: string, repo: string, opts: { incomplete?: boolean; ref?: string; files?: boolean } = {}): void {
   const d = repoDir(cache, repo);
   mkdirSync(join(d, "blobs"), { recursive: true });
@@ -38,6 +50,7 @@ function fakeRepo(cache: string, repo: string, opts: { incomplete?: boolean; ref
   mkdirSync(join(d, "snapshots", SHA, "mlx"), { recursive: true });
   writeFileSync(join(d, "blobs", "aaa"), "x".repeat(1000));
   if (opts.files !== false) symlinkSync(join(d, "blobs", "aaa"), join(d, "snapshots", SHA, "mlx", "model.safetensors"));
+  if (opts.files !== false) putFiles(repo, SHA, requiredFiles(repo));
   if (opts.incomplete) writeFileSync(join(d, "blobs", "bbb.incomplete"), "y".repeat(500));
   writeFileSync(join(d, "refs", "main"), `${opts.ref ?? SHA}\n`);
 }
@@ -68,6 +81,66 @@ test("not installed: absent, partial, empty snapshot, or a ref that is not a has
   expect(isInstalled(dir, { repo: "org/empty" }).installed).toBe(false);
   fakeRepo(dir, "org/evil", { ref: "../../../etc" });
   expect(isInstalled(dir, { repo: "org/evil" }).installed).toBe(false);
+});
+
+test("an update cut half way does not take the whole older copy away: it is used again, as the hub library will find it", () => {
+  const repo = VOICE_MODELS.find((m) => m.id === "holos-uk")!.source!;
+  fakeRepo(dir, repo.repo, { ref: "f".repeat(40) });
+  const at = repoDir(dir, repo.repo);
+  for (const f of ["config.json", "voices.npz"]) writeFileSync(join(at, "snapshots", SHA, "mlx", f), "x");
+  mkdirSync(join(at, "snapshots", "f".repeat(40), "mlx"), { recursive: true });
+  writeFileSync(join(at, "snapshots", "f".repeat(40), "mlx", "config.json"), "new");
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  expect(lib.absent(["holos-uk"])).toEqual([]);
+  expect(readFileSync(join(at, "refs", "main"), "utf8")).toBe(SHA);
+
+  writeFileSync(join(at, "refs", "main"), "f".repeat(40));
+  rmSync(join(at, "snapshots", SHA), { recursive: true });
+  expect(lib.absent(["holos-uk"])).toEqual(["holos-uk"]);
+  expect(readFileSync(join(at, "refs", "main"), "utf8")).toBe("f".repeat(40));
+});
+
+test("weights alone, or one voice of many, are not a whole model: the older whole copy is used, and with none the model reads as missing", () => {
+  const cut = "f".repeat(40);
+  const whole = [...VOICE_MODELS, ...VOICE_HELPERS].filter((m) => m.source !== undefined && !m.source.include);
+  expect(whole.map((m) => m.id)).toEqual(["whisper-large-v3-turbo", "kokoro-en", "qwen3-tts-ru", "zonos3-mini", "silero-vad", "smart-turn-v3"]);
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  for (const { id, source } of whole) {
+    const { repo } = source!;
+    const files = requiredFiles(repo);
+    fakeRepo(dir, repo, { ref: cut });
+    putFiles(repo, cut, id === "kokoro-en" ? files.filter((f) => !f.startsWith("voices/") || f === "voices/af_heart.safetensors") : files.filter((f) => f !== "config.json"));
+    const main = join(repoDir(dir, repo), "refs", "main");
+    expect([id, lib.state(id).state, readFileSync(main, "utf8")]).toEqual([id, "installed", SHA]);
+
+    writeFileSync(main, cut);
+    rmSync(join(repoDir(dir, repo), "snapshots", SHA), { recursive: true });
+    expect([id, lib.state(id).state]).toEqual([id, "missing"]);
+    putFiles(repo, cut, files);
+    expect([id, lib.state(id).state]).toEqual([id, "installed"]);
+  }
+});
+
+test("a download cut half way over a whole older copy gives that copy back once it has ended, not while it runs", async () => {
+  const next = "f".repeat(40);
+  const repo = "mlx-community/silero-vad";
+  fakeRepo(dir, repo, { ref: next });
+  putFiles(repo, next, ["model.safetensors"]);
+  const main = join(repoDir(dir, repo), "refs", "main");
+  rmSync(join(repoDir(dir, repo), "snapshots", SHA, "config.json"));
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("silero-vad");
+  await until(() => d.calls.length === 1);
+  putFiles(repo, SHA, ["config.json"]);
+  expect(lib.state("silero-vad").state).toBe("downloading");
+  expect(lib.absent(["silero-vad"])).toEqual(["silero-vad"]);
+  expect(readFileSync(main, "utf8").trim()).toBe(next);
+  lib.stop("silero-vad");
+  await lib.settled();
+  expect(lib.state("silero-vad").state).toBe("installed");
+  expect(readFileSync(main, "utf8")).toBe(SHA);
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).absent(["silero-vad"])).toEqual([]);
 });
 
 test("refs/main that walks to a real folder of weights outside the cache is not followed", () => {
@@ -326,6 +399,109 @@ test("the models in use follow the mode; switching the mode downloads nothing by
   expect(newlyChosenModels(ownEars, manual)).toEqual(["whisper-large-v3-turbo", ...VOICE_HELPERS.map((h) => h.id)]);
 });
 
+test("noLongerChosenModels: a model nothing uses after the change; none while a language still has it, or when only the mode changes", () => {
+  const first = defaultSettings();
+  first.voice.mode = "manual";
+  first.voice.stt = "whisper-large-v3-turbo";
+  first.voice.tts.languages = { en: "kokoro-en", uk: "pokka" };
+  const picked = structuredClone(first);
+  picked.voice.tts.languages.en = "zonos3-mini";
+  picked.voice.stt = "parakeet-tdt-0.6b-v3";
+  expect(noLongerChosenModels(picked, first).sort()).toEqual(["kokoro-en", "whisper-large-v3-turbo"]);
+
+  const shared = structuredClone(picked);
+  shared.voice.tts.languages.uk = "zonos3-mini";
+  const oneLeft = structuredClone(shared);
+  oneLeft.voice.tts.languages.en = "pokka";
+  expect(noLongerChosenModels(oneLeft, shared)).toEqual([]);
+
+  const easy = structuredClone(picked);
+  easy.voice.mode = "easy";
+  expect(noLongerChosenModels(easy, picked)).toEqual([]);
+  const noMode = structuredClone(picked);
+  delete noMode.voice.mode;
+  expect(noLongerChosenModels(picked, noMode)).toEqual([]);
+
+  const faster = structuredClone(picked);
+  faster.voice.speed = "fast";
+  expect(noLongerChosenModels(faster, picked)).toEqual([]);
+});
+
+function sharedWeights(repos: readonly string[], opts: { refs?: boolean } = {}): string {
+  const hash = "ab".repeat(32);
+  const blob = join(dir, "blobs", "ab", hash);
+  mkdirSync(dirname(blob), { recursive: true });
+  writeFileSync(join(dir, "blobs", ".huggingface-shared-blobs"), "1\n");
+  writeFileSync(blob, "w".repeat(1000));
+  for (const repo of repos) {
+    fakeRepo(dir, repo);
+    symlinkSync(join("..", "..", "blobs", "ab", hash), join(repoDir(dir, repo), "blobs", "etag"));
+  }
+  if (opts.refs !== false) writeFileSync(`${blob}.refs`, repos.map((r) => `models--${r.replace("/", "--")}/blobs/etag\n`).join(""));
+  return blob;
+}
+
+test("deleting a model frees its weights in the shared store of the hub library, once no other model links to them", () => {
+  const [kokoro, other] = ["mlx-community/Kokoro-82M-bf16", "someone/else"];
+  const blob = sharedWeights([kokoro, other]);
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } });
+  expect(lib.remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+
+  fakeRepo(dir, kokoro);
+  symlinkSync(join("..", "..", "blobs", "ab", "ab".repeat(32)), join(repoDir(dir, kokoro), "blobs", "etag"));
+  rmSync(repoDir(dir, other), { recursive: true });
+  expect(lib.remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(false);
+  expect(existsSync(`${blob}.refs`)).toBe(false);
+});
+
+test("deleting a model keeps shared weights when nothing says who uses them, and never follows a link out of the store", () => {
+  const kokoro = "mlx-community/Kokoro-82M-bf16";
+  const blob = sharedWeights([kokoro], { refs: false });
+  const outside = join(dir, "ab".repeat(32));
+  writeFileSync(outside, "mine");
+  writeFileSync(`${outside}.refs`, "");
+  symlinkSync(outside, join(repoDir(dir, kokoro), "blobs", "elsewhere"));
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+  expect(existsSync(outside)).toBe(true);
+});
+
+test.each(["models--someone--else", "datasets--someone--else"])("deleting a model keeps weights that %s links to, though the store's own list has lost it", (folder) => {
+  const kokoro = "mlx-community/Kokoro-82M-bf16";
+  const blob = sharedWeights([kokoro]);
+  const link = join(dir, folder, "blobs", "etag");
+  mkdirSync(dirname(link), { recursive: true });
+  symlinkSync(join("..", "..", "blobs", "ab", "ab".repeat(32)), link);
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+  expect(existsSync(link)).toBe(true);
+});
+
+test("deleting a model keeps shared weights while it cannot be told whether another model links to them", () => {
+  const kokoro = "mlx-community/Kokoro-82M-bf16";
+  const blob = sharedWeights([kokoro]);
+  writeFileSync(join(dir, "models--no--folder"), "");
+  writeFileSync(`${blob}.refs`, "models--no--folder/blobs/etag\n");
+  expect(new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir } }).remove("kokoro-en")).toEqual({ ok: true });
+  expect(existsSync(blob)).toBe(true);
+});
+
+test("a download cut short by another choice goes on once the model is needed again; one that was not running is not started", async () => {
+  const d = manualDownloader();
+  const lib = new VoiceModelLibrary({ env: { HF_HUB_CACHE: dir }, downloader: d });
+  lib.request("kokoro-en");
+  await until(() => d.calls.length === 1);
+  expect(lib.choicesChanged(["kokoro-en", "holos-uk"], [])).toEqual([]);
+  expect(lib.state("kokoro-en").state).toBe("missing");
+  expect(lib.choicesChanged([], ["kokoro-en", "holos-uk"])).toEqual(["kokoro-en"]);
+  await until(() => d.calls.length === 2);
+  expect(lib.state("kokoro-en").state).toBe("downloading");
+  expect(lib.state("holos-uk").state).toBe("missing");
+  await lib.close();
+});
+
 const LIBRARIES = "voice-libraries";
 
 function fakeLibraries(ready = false) {
@@ -532,7 +708,7 @@ function hubLikeDownloader(): VoiceModelDownloader & { runs: number; finish: () 
         signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true });
         finish = () => {
           renameSync(part, join(at, "blobs", "big"));
-          writeFileSync(join(at, "snapshots", SHA, "model.safetensors"), "w");
+          putFiles(source.repo, SHA, requiredFiles(source.repo));
           resolve();
         };
       });

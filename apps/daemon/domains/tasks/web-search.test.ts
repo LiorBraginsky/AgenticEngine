@@ -92,6 +92,14 @@ test("a failed search says what went wrong and gives no addresses", async () => 
   }
 });
 
+test("one refused search is not told as an AI that can't search", async () => {
+  const output = await search(provider([{ type: "error", kind: "bad_request", detail: "x" }]).client, { query: "eclipse" });
+  expect(output.text).toContain("refused this search");
+  expect(output.text).toContain("other words");
+  expect(output.text).not.toContain("This AI can't search the web");
+  expect(output.urls).toBeUndefined();
+});
+
 test("a call without a usable query costs nothing", async () => {
   const { client, asked } = provider(FOUND);
   for (const input of [null, {}, { query: "eclipse", folder: "/x" }, { query: "  " }, { query: 7 }, { query: "x".repeat(1001) }]) {

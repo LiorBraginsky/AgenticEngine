@@ -1,3 +1,4 @@
+export { resolveSpokenApproval, withSpokenOutcome } from "./answers.js";
 export { APPROVAL_CARD_HTML, approvalCardApp } from "./approval-card.js";
 export { PendingApprovals } from "./approvals.js";
 export {
@@ -6,11 +7,10 @@ export {
   ConnectorTurn,
   ConnectorTurnBudget,
   refusal,
-  resolveSpokenApproval,
-  withSpokenOutcome,
 } from "./connector-plane.js";
 export type { ApprovalGatePort, ConnectorToolPort, ConnectorToolSet } from "./connector-plane.js";
 export { ENGINE_EXAMPLES_FLAG, isCompiledModulePath, runEngineExamplesServer } from "./examples/engine-examples-server.js";
+export { CONNECTOR_SHARE, fittingTools, hiddenToolNames } from "./fitting-tools.js";
 export { connectorsRoutes, openLinkMacOS } from "./http-routes.js";
 export type { OpenLinkFn } from "./http-routes.js";
 export { ConnectorManager } from "./manager.js";

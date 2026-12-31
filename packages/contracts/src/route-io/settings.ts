@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ReplyLanguage, SpeechSpeed, VoiceHelper, VoiceLanguage, VoiceModel } from "../voice-catalog.js";
+import type { MonthLimits } from "../limits.js";
 import type { VoiceModeSettings } from "../voice-modes.js";
 import type { AppearancePref, PillPosition, PillStyle, Theme } from "./appearance.js";
 
@@ -53,6 +54,7 @@ export interface EngineSettings {
   usage?: UsageMode;
   claudeCode?: { folder: string | null };
   memory?: MemorySwitches & { since: number | null };
+  limits?: MonthLimits;
   tasks?: { mode: "manual" | "auto" };
   proactivity: {
     prepare: Permission;
@@ -85,6 +87,19 @@ const VoiceFallbackView = z.object({
 });
 export type VoiceFallbackView = z.infer<typeof VoiceFallbackView>;
 
+export interface SpeechModel {
+  name: string;
+  via?: string;
+}
+
+export interface SpeechModels {
+  hears?: SpeechModel | undefined;
+  hearsAgain: { lang: string; model: SpeechModel }[];
+  speaks: { langs: string[]; model?: SpeechModel | undefined; insteadOf?: SpeechModel }[];
+}
+
+export type SpeechState = SpeechModels | "off" | "failed";
+
 export interface VoiceModelsView {
   canDownload: boolean;
   inUse: string[];
@@ -94,6 +109,7 @@ export interface VoiceModelsView {
   usedBytes?: number;
   fallbacks?: VoiceFallbackView[];
   loadedVoices?: string[];
+  speech?: SpeechState;
 }
 
 export interface EngineModelEntry {
@@ -125,6 +141,23 @@ export interface EngineModelsView {
   usedBytes?: number;
 }
 
+export const DataCondition = z.object({
+  company: z.string().min(1),
+  setting: z.string().min(1),
+  keptDays: z.number().int().positive(),
+  changeIn: z.string().min(1),
+  changeAt: z.url({ protocol: /^https$/ }),
+});
+export type DataCondition = z.infer<typeof DataCondition>;
+
+export const ServiceAccount = z.object({
+  company: z.string().min(1),
+  place: z.string().min(1),
+  keysAt: z.url({ protocol: /^https$/ }),
+  creditAt: z.url({ protocol: /^https$/ }).optional(),
+});
+export type ServiceAccount = z.infer<typeof ServiceAccount>;
+
 export interface ProviderEntry {
   vendor: string;
   label: string;
@@ -137,6 +170,8 @@ export interface ProviderEntry {
   suggestedModels: string[];
   modelNames?: Record<string, string>;
   comingSoon?: boolean;
+  dataCondition?: DataCondition;
+  account?: ServiceAccount;
 }
 
 export interface LocalServerEntry {
@@ -207,6 +242,8 @@ export interface KeyRequest { provider: string; value: string }
 export interface VoiceModelRequest { model: string }
 export interface LocalModelsQuery { endpoint: string }
 
+export type RemoteModelsQuery = { endpoint: string } | { provider: string };
+
 export interface RemoteModelEntry {
   id: string;
   name: string;
@@ -219,13 +256,22 @@ export interface RemoteModelEntry {
   created?: number;
 }
 
+export const DataRetention = z.enum(["kept", "not_kept"]);
+export type DataRetention = z.infer<typeof DataRetention>;
+
+export const KeyProblem = z.enum(["key_refused", "no_credit"]);
+export type KeyProblem = z.infer<typeof KeyProblem>;
+
 export type RemoteModelsReply =
-  | { reachable: true; models: RemoteModelEntry[] }
-  | { reachable: false; reason: string };
+  | { reachable: true; models: RemoteModelEntry[]; retention?: DataRetention }
+  | { reachable: false; reason: string; otherKey?: string };
 
 export const VOICE_SERVICE_REASONS = ["no_key", "refused", "offline", "limit", "not_downloaded", "unavailable", "failed"] as const;
 export type VoiceServiceReason = (typeof VOICE_SERVICE_REASONS)[number];
 const Reason = z.enum(VOICE_SERVICE_REASONS);
+
+const ServiceTerms = z.object({ text: z.string().min(1), at: z.url({ protocol: /^https$/ }) });
+export type ServiceTerms = z.infer<typeof ServiceTerms>;
 
 export const VoiceServiceView = z.object({
   id: z.string(),
@@ -238,6 +284,9 @@ export const VoiceServiceView = z.object({
   custom: z.literal(true).optional(),
   key: z.enum(["present", "missing", "denied", "unavailable"]),
   connected: z.boolean(),
+  keyProvider: z.string().optional(),
+  starter: z.object({ id: z.string(), name: z.string(), languages: z.array(z.string()) }).optional(),
+  terms: ServiceTerms.optional(),
 });
 export type VoiceServiceView = z.infer<typeof VoiceServiceView>;
 

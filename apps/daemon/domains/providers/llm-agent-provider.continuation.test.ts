@@ -153,3 +153,67 @@ test("the person goes on while the model is still answering: that call is stoppe
     expect(events.at(-1)).toBe("done");
   }
 });
+
+test("a tool that only reads starts before the window ends, and its answer is spoken; one that changes something still waits", async () => {
+  const calls: string[] = [];
+  const port: EngineToolPort = {
+    tools: () => ["look", "remind"].map((name) => ({ name, description: "d", inputSchema: { type: "object" } })),
+    handles: (n) => n === "look" || n === "remind",
+    onlyReads: (n) => n === "look",
+    call: async (name) => {
+      calls.push(name);
+      return { content: '{"ok":true}' };
+    },
+  };
+  const model = scriptedModel([
+    [CALL("a", "look", {}), DONE("tool_use")],
+    [TEXT("Here it is."), CALL("b", "look", {}), CALL("c", "remind", {}), DONE("tool_use")],
+    [TEXT("Done."), DONE("end")],
+  ]);
+  const g = gate();
+  const said: string[] = [];
+  const done = createLlmAgentProvider({ id: "llm", model, engineToolPort: port }).advance(undefined, START, {
+    turnKept: g.turnKept,
+    onReplyText: (ev) => ev.type === "delta" && said.push(ev.text),
+  });
+  await settle();
+  expect(calls).toStrictEqual(["look"]);
+  expect(said).toStrictEqual(["Here it is."]);
+  g.decide(true);
+  expect((await done).ok).toBe(true);
+  expect(calls).toStrictEqual(["look", "look", "remind"]);
+});
+
+test("the person goes on while a tool that only reads is still at work: the turn ends at once and what it found is dropped", async () => {
+  let find: (r: { content: string; untrusted: boolean }) => void = () => undefined;
+  const port: EngineToolPort = {
+    tools: () => [{ name: "look", description: "d", inputSchema: { type: "object" } }],
+    handles: (n) => n === "look",
+    onlyReads: () => true,
+    call: () => new Promise((r) => (find = r)),
+  };
+  let asked = 0;
+  const model: ModelClient = {
+    ...scriptedModel([]),
+    async *stream() {
+      asked++;
+      yield CALL("a", "look", {});
+      yield DONE("tool_use");
+    },
+  };
+  const g = gate();
+  const events: string[] = [];
+  const done = createLlmAgentProvider({ id: "llm", model, engineToolPort: port }).advance({ phase: "done", session_id: "old", messages: PRIOR }, START, {
+    turnKept: g.turnKept,
+    onReplyText: (ev) => events.push(ev.type),
+  });
+  await settle();
+  g.decide(false);
+  const r = await done;
+  find({ content: "late", untrusted: true });
+  await settle();
+  expect(asked).toBe(1);
+  expect(r.nextState.messages).toStrictEqual(PRIOR);
+  expect(r.outbound.at(-1)).toMatchObject({ type: "session_end", reason: "cancelled" });
+  expect(events.at(-1)).toBe("done");
+});

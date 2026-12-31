@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseServerMessage, type ServerMessage } from "@agentic/voice-wire";
+import type { HfSource } from "@agentic/contracts";
 import { TokenStore } from "@agentic/kernel";
 import { VoiceModelLibrary } from "../settings/index.js";
 import { liveVoiceHubs, type VoiceHub } from "./hub.js";
@@ -23,13 +24,15 @@ const arrived = new Promise<void>((r) => {
   arrive = r;
 });
 
-function putOnDisk(repo: string): void {
+function putOnDisk({ repo, include = [], required = include }: HfSource): void {
   const at = join(dataDir, "hub", `models--${repo.replace("/", "--")}`);
   const sha = "0123456789abcdef0123456789abcdef01234567";
-  for (const sub of ["refs", `snapshots/${sha}/mlx`, `snapshots/${sha}/pokka-q8/assets`, `snapshots/${sha}/pokka-q8/voices/presets`]) mkdirSync(join(at, sub), { recursive: true });
+  mkdirSync(join(at, "refs"), { recursive: true });
   writeFileSync(join(at, "refs", "main"), sha);
-  const pokka = ["config.json", "frontend-pin.json", "model.safetensors", "tokenizer-v5.json", "assets/en_us.json.gz", "voices/voices.json", "voices/ATTRIBUTION.md", "voices/presets/uk.safetensors"].map((f) => `pokka-q8/${f}`);
-  for (const f of ["model.safetensors", "mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz", ...pokka]) writeFileSync(join(at, "snapshots", sha, f), "x");
+  for (const f of ["mlx/config.json", "mlx/model.safetensors", "mlx/voices.npz", ...required.map((r) => r.replaceAll("*", "safetensors"))]) {
+    mkdirSync(dirname(join(at, "snapshots", sha, f)), { recursive: true });
+    writeFileSync(join(at, "snapshots", sha, f), "x");
+  }
 }
 
 beforeAll(async () => {
@@ -54,7 +57,7 @@ beforeAll(async () => {
         await new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(new Error("stopped")), { once: true })).finally(() => ended.push(source.repo));
       }
       await arrived;
-      putOnDisk(source.repo);
+      putOnDisk(source);
     } },
   });
   daemon = startDaemon(0, undefined, undefined, null, {

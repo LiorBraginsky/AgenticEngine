@@ -84,6 +84,22 @@ test("every turn gets its own session id, and its frames carry that id and the c
   expect(await turn("c-1")).not.toBe(await turn("c-2"));
 });
 
+test.each([
+  ["auth", false, "key"],
+  ["no_credit", false, "credit"],
+  ["rate_limit", false, "busy"],
+  ["unavailable", false, "unreachable"],
+  ["unavailable", true, "local_unreachable"],
+  ["bad_request", false, "refused"],
+  ["too_long", false, "too_long"],
+] as const)("a turn that failed with %s (local: %p) ends with the reason %s and none of the service's words", async (kind, local, reason) => {
+  const { client } = scriptedModel([[{ type: "error", kind, detail: "words of the service" }]], false);
+  const model: ModelClient = { ...client, ref: { ...client.ref, local } };
+  const r = await createLlmAgentProvider({ id: "llm", model }).advance(undefined, START);
+  expect(r.outbound.at(-1)).toMatchObject({ type: "session_end", reason });
+  expect(JSON.stringify(r.outbound)).not.toContain("words of the service");
+});
+
 test("a model error becomes provider_failure with [session_ack, session_end{error}]", async () => {
   const { client } = scriptedModel([[{ type: "error", kind: "rate_limit", detail: "rate limited" }]], true);
   const r = await createLlmAgentProvider({ id: "llm", model: client }).advance(undefined, START);
@@ -118,6 +134,21 @@ test("remembered facts go to the system prompt as a numbered section, not as use
     "what do I like?",
   ]);
   if (r.ok) expect(r.nextState.messages[0]).toEqual({ role: "user", content: "[remembered] likes tea" });
+});
+
+test("lasting facts stand right after the fixed instructions, and the rest of the list goes on at the end with the next numbers", async () => {
+  const { client, requests } = scriptedModel([[{ type: "text", delta: "Tea." }, DONE("end")]], false);
+  const remembered = ["likes tea", "lives in Kyiv", "bought a boat"].map((f) => ({ role: "user" as const, content: `[remembered] ${f}` }));
+  await createLlmAgentProvider({ id: "llm", model: client }).advance(
+    { phase: "done", session_id: "", messages: remembered, rememberedCount: 3, lastingCount: 2 },
+    { ...START, text: "what do I like?" },
+  );
+  const { system, fixedSystemChars, lastingSystemChars } = requests[0]!;
+  const lasting = system.slice(fixedSystemChars, lastingSystemChars);
+  expect(lasting).toStartWith("\n\n## What you remember about this user\n");
+  expect(lasting).toEndWith("\n1. likes tea\n2. lives in Kyiv");
+  expect(system.slice(lastingSystemChars)).toEndWith("\n3. bought a boat");
+  expect(system.match(/⟦2⟧/g)).toHaveLength(1);
 });
 
 test("no remembered facts leaves the system prompt without a section", async () => {

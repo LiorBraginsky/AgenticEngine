@@ -1,7 +1,7 @@
 import { ProactiveAction } from "@agentic/contracts";
 import { z } from "zod";
 
-export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task"] as const;
+export const TRIGGER_KINDS = ["ritual", "reminder", "handoff", "task", "limit"] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 const Action = z.custom<ProactiveAction>((v) => ProactiveAction.safeParse(v).success);
@@ -39,6 +39,12 @@ export interface Delivery {
   reason: string;
 }
 
+export interface CardWatch {
+  seen(): void;
+  gone(): void;
+  wanted(): boolean;
+}
+
 export interface ProactivityPort {
-  offer(offer: ProactiveOffer): Promise<Delivery>;
+  offer(offer: ProactiveOffer, watch?: CardWatch): Promise<Delivery>;
 }

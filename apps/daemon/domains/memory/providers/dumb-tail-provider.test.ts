@@ -100,7 +100,7 @@ test("retrieve returns persisted facts as '[remembered] ...' prefixed messages",
   );
   const t = store.createThread();
   const slice = await provider.retrieve(store, t);
-  expect(slice.messages).toEqual([{ role: "user", content: "[remembered] deploy is yeet.sh" }]);
+  expect(slice.messages).toEqual([{ role: "user", content: "[remembered] deploy is yeet.sh", saved: expect.stringMatching(/^\d{4}-\d{2}$/) }]);
   store.close();
 });
 

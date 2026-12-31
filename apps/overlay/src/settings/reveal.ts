@@ -24,13 +24,13 @@ function show(row: HTMLElement): void {
   setTimeout(() => { delete row.dataset["found"]; }, MARK_MS);
 }
 
-export function createRevealer(main: HTMLElement, title: HTMLElement): (id: SettingId) => void {
+export function createRevealer(main: HTMLElement, title: HTMLElement): (id: SettingId, own?: HTMLElement) => void {
   let stop = (): void => {};
 
-  return (id) => {
+  return (id, own) => {
     stop();
     const find = (): boolean => {
-      const row = [...main.querySelectorAll<HTMLElement>(`[data-setting="${id}"]`)].find(onScreen);
+      const row = (own === undefined ? [...main.querySelectorAll<HTMLElement>(`[data-setting="${id}"]`)] : [own]).find(onScreen);
       if (row !== undefined) show(row);
       return row !== undefined;
     };

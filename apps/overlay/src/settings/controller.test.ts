@@ -271,7 +271,7 @@ test("the reply-language note says input is never locked", async () => {
 test("each language row lists only voices that speak that language", async () => {
   const { root: r } = await loaded();
   q<HTMLElement>(r, '[name="menu speak en"]').click();
-  const ids = [...r.querySelectorAll<HTMLElement>("[data-popover] .v-scroll [data-pick]")].map((o) => o.dataset["pick"]);
+  const ids = [...r.querySelectorAll<HTMLElement>(".dd-panel[data-open] .dd-list:not(.dd-pinned) [data-pick]")].map((o) => o.dataset["pick"]);
   expect(ids).toEqual(["kokoro-en", "zonos3-mini", "macos-say"]);
 });
 
@@ -450,7 +450,7 @@ test("the Voice section turns voice conversation on in the draft (off by default
 test("Shortcuts: with voice off the Talk row says so, and its button turns voice on and saves it", async () => {
   const s = await loaded();
   expect(s.c.draft()!.voice.enabled).toBe(false);
-  expect(q(s.root, "[data-hotkey-off=voice] .hint").textContent).toBe("Off while voice is off.");
+  expect(q(s.root, "[data-hotkey-off=voice] .hint").textContent).toBe("Voice is off.");
   q<HTMLButtonElement>(s.root, "[data-voice-on=voice]").click();
   expect(s.c.draft()!.voice.enabled).toBe(true);
   expect(s.root.querySelector("[data-hotkey-off=voice]")).toBeNull();

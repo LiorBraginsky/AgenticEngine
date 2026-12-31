@@ -1,6 +1,9 @@
 import { APICallError, RetryError, ToolChoiceViolationError, jsonSchema, streamText, tool, type LanguageModel, type LanguageModelUsage, type ModelMessage as AiMessage, type ToolSet } from "ai";
+import { cachedRequest } from "./cached-request.js";
+import { logRefusal } from "./refusal-log.js";
 import { findStallError } from "./stall-watch.js";
 import { SourceList, type SearchReport, type VendorSearch } from "./web-search.js";
+import { UNKNOWN_USAGE } from "../types.js";
 import type {
   ModelCapabilities,
   ModelClient,
@@ -22,7 +25,8 @@ export interface AiSdkVendor {
   capabilities: ModelCapabilities;
   model(): { ok: true; model: LanguageModel } | { ok: false; kind: ModelErrorKind; detail: string };
   providerOptions?: ProviderOptions;
-  systemCacheOptions?: ProviderOptions;
+  cacheOptions?: ProviderOptions;
+  systemInMessages?: boolean;
   classifyError(err: unknown): { kind: ModelErrorKind; detail: string };
   onKeyRefused?: () => void;
   maxRetries?: number;
@@ -31,7 +35,7 @@ export interface AiSdkVendor {
   reasoning?: "none" | "minimal" | "low" | "medium" | "high";
   replayToolCallMetadata?: boolean;
   outputHeadroomTokens?: number;
-  chargedUsd?(rawUsage: unknown): number | undefined;
+  chargedUsd?(rawUsage: unknown): number | null | undefined;
   search?: VendorSearch;
   taskRefusal?: string;
   taskPlan?: TaskPlan;
@@ -132,6 +136,7 @@ function classify(vendor: AiSdkVendor, err: unknown): { kind: ModelErrorKind; de
   const stall = findStallError(err);
   if (stall) return { kind: "unavailable", detail: stall.message };
   const classified = vendor.classifyError(err);
+  logRefusal(vendor.ref.provider, unwrapRetry(err), classified.kind);
   if (classified.kind === "auth") vendor.onKeyRefused?.();
   return classified;
 }
@@ -154,7 +159,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         yield { type: "error", kind: built.kind, detail: built.detail };
         return;
       }
-      const useCache = req.cacheSystem === true && vendor.systemCacheOptions !== undefined;
+      const cache = vendor.cacheOptions;
+      const messages = toAiMessages(req.messages, vendor.replayToolCallMetadata === true);
       const deadline = AbortSignal.timeout(vendor.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
       const forcedFinal = req.toolChoice === "none";
       const sendTools = !search && (req.tools?.length ?? 0) > 0 && !(forcedFinal && vendor.forcedFinal === "drop_tools");
@@ -162,10 +168,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
       try {
         const result = streamText({
           model: built.model,
-          instructions: useCache
-            ? { role: "system", content: req.system, providerOptions: vendor.systemCacheOptions as never }
-            : req.system,
-          messages: toAiMessages(req.messages, vendor.replayToolCallMetadata === true),
+          ...(cache ? cachedRequest(req, messages, cache, vendor.systemInMessages === true) : { instructions: req.system, messages }),
           ...(sendTools ? { tools: toAiTools(req.tools ?? []) } : {}),
           ...(sendTools && req.toolChoice === "none" ? { toolChoice: "none" as const } : {}),
           ...(search?.tools ? { tools: search.tools } : {}),
@@ -181,7 +184,8 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
         let toolCallSeen = false;
         let textSoFar = false;
         let newTextBlock = false;
-        let chargedUsd: number | undefined;
+        let chargedUsd: number | null | undefined;
+        let reported = false;
         const sources = new SourceList();
         const searchResults: unknown[] = [];
         let searchFailure: { error: unknown } | undefined;
@@ -240,6 +244,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                 : { type: "error", ...classify(vendor, part.error) };
               return;
             case "finish-step":
+              reported = part.usage.raw !== undefined;
               chargedUsd = vendor.chargedUsd?.(part.usage.raw);
               if (!search) break;
               report = search.report({ usage: part.usage.raw, metadata: part.providerMetadata, toolResults: searchResults });
@@ -263,7 +268,7 @@ export function createAiSdkClient(vendor: AiSdkVendor): ModelClient {
                       ? "tool_use"
                       : toStopReason(part.finishReason),
                 usage: {
-                  ...toUsage(part.totalUsage),
+                  ...(reported ? toUsage(part.totalUsage) : UNKNOWN_USAGE),
                   ...(chargedUsd !== undefined ? { chargedUsd } : {}),
                   ...(search ? { searches: report.searches, searchUsd: report.usd } : {}),
                 },

@@ -12,15 +12,12 @@ import {
   capUtf8,
   httpsOrigins,
   wrapConnectorResult,
-  resolveSpokenApproval,
   type ApprovalGatePort,
   type ConnectorToolPort,
   type ConnectorToolSet,
   ConnectorTurnBudget,
-  SPOKEN_BLOCK_END,
-  SPOKEN_BLOCK_START,
-  withSpokenOutcome,
 } from "./connector-plane.js";
+import { resolveSpokenApproval, SPOKEN_BLOCK_END, SPOKEN_BLOCK_START, withSpokenOutcome } from "./answers.js";
 import type { Policy } from "./types.js";
 import { CARD_NOTICE_MS, PendingApprovals, SPOKEN_WINDOW_MS } from "./approvals.js";
 import { APPROVAL_CARD_HTML, APPROVAL_CARD_TITLE } from "./approval-card.js";
@@ -578,6 +575,23 @@ test("words whose speech began before the card was shown never answer it, howeve
     expect(g.runs).toHaveLength(0);
     expect(g.gate.pending.forThread("t1")).toHaveLength(1);
   }
+});
+
+test("a card waits for words only while a spoken answer to it would count", async () => {
+  let t = 1_000_000;
+  const pending = new PendingApprovals(() => t);
+  const ask = (threadId: string) => pending.create({ threadId, connectorId: "mail", connectorName: "Mail", toolName: "send", arguments: {} });
+  const { id } = ask("t1");
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(false);
+  pending.markShown(id);
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS - 1)).toBe(false);
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(true);
+  expect(pending.waitsForWords("t2", t + CARD_NOTICE_MS)).toBe(false);
+  t += SPOKEN_WINDOW_MS;
+  expect(pending.waitsForWords("t1", t)).toBe(false);
+  pending.markShown(ask("t1").id);
+  pending.takeSpoken("t1", false);
+  expect(pending.waitsForWords("t1", t + CARD_NOTICE_MS)).toBe(false);
 });
 
 test("a yes counts only from the moment a person could have noticed the card", async () => {

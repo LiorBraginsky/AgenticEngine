@@ -91,6 +91,9 @@ function allowedFolder(place: Place, grants: readonly Grant[], given: readonly G
 
 export const allowedFor = (place: Place, grants: readonly Grant[], steps: readonly TaskStep[]): Scope | undefined => allowedFolder(place, grants, permissionsOf(steps))?.folder;
 
+export const fileAllowed = (place: Place, given: readonly Given[]): boolean =>
+  given.some((g) => g.kind === "file" && g.scope.path === place.path && g.scope.ino === place.folders[0]?.ino);
+
 export const foldersGiven = (steps: readonly TaskStep[]): string[] => [...new Set(permissionsOf(steps).flatMap((g) => (g.kind === "folder" ? [g.scope.path] : [])))];
 
 const hasRun = (s: TaskStep): boolean => {
@@ -151,7 +154,7 @@ function decideWrite(action: Extract<Action, { kind: "write" }>, mode: TaskMode,
   if (isClosedFile(place.path, home)) return refuse("closed");
   const given = permissionsOf(s.steps);
   const parent = place.folders[0];
-  if (change !== "delete" && given.some((g) => g.kind === "file" && g.scope.path === place.path && g.scope.ino === parent?.ino)) return RUN;
+  if (change !== "delete" && fileAllowed(place, given)) return RUN;
   const allowed = allowedFolder(place, s.grants, given);
   if (allowed === undefined) {
     if (parent?.path !== dirname(place.path) || change === "delete") return askFolder(parent, home);

@@ -16,6 +16,7 @@ export class WriteGate {
   constructor(
     private readonly store: MemoryStore,
     private readonly scanner: MemoryScanner,
+    private readonly onForgotten?: (factId: string, fact: string) => void,
   ) {
     this.repairMirrors();
   }
@@ -86,7 +87,7 @@ export class WriteGate {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- reason kept for API symmetry with forgetFact; argsIgnorePattern not configured
   forgetFactById(factId: string, ctx: WriteContext, reason?: string): void {
     const db = this.store.rawDb();
-    const row = db.query("SELECT authored_by FROM distilled_facts WHERE id = ?").get(factId) as { authored_by: string } | null;
+    const row = db.query("SELECT authored_by, fact FROM distilled_facts WHERE id = ?").get(factId) as { authored_by: string; fact: string } | null;
     if (!row) {
       memDebug("forget", {
         route: "forgetFactById",
@@ -107,6 +108,7 @@ export class WriteGate {
       return;
     }
     this.store.forgetFactById(factId);
+    this.onForgotten?.(factId, row.fact);
     memDebug("forget", {
       route: "forgetFactById",
       target: { factId },

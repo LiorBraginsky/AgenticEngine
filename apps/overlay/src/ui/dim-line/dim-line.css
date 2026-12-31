@@ -1,0 +1,10 @@
+.ds-dim {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  color: var(--ds-text-2);
+  animation: ds-dim var(--ds-med) var(--ds-ease);
+}
+.ds-dim[hidden] { display: none; }
+.ds-dim > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-dim > .ds-btn { padding: 0 10px; background: var(--ds-sel); font-weight: 400; }
+.ds-dim > .ds-btn:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+@keyframes ds-dim { from { color: var(--ds-text); } }

@@ -1,4 +1,4 @@
-import { MAX_VOICE_SERVICES, VOICE_LANGUAGES, VOICE_MODES, VOICE_MODELS, type VoiceLanguage } from "@agentic/contracts";
+import { MAX_VOICE_SERVICES, SILENCE_MINUTES, type SilenceMinutes, VOICE_LANGUAGES, VOICE_MODES, VOICE_MODELS, type VoiceLanguage } from "@agentic/contracts";
 import { z } from "zod";
 import { parseBaseUrl } from "../models/index.js";
 
@@ -46,6 +46,7 @@ export const VoiceFields = {
   listen: Listen.optional(),
   speakers: Speakers.optional(),
   cloud: Cloud.optional(),
+  silenceMinutes: z.custom<SilenceMinutes>((v) => SILENCE_MINUTES.some((m) => m === v), "1, 2, 5, 10 or never").optional(),
 };
 
 type Json = Record<string, unknown>;

@@ -23,7 +23,7 @@ import {
   type NewConnector,
   type OpenLinkRequest,
 } from "./connectors.js";
-import { ConversationReply, FactsReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, type ThreadsReply } from "./memory.js";
+import { ConversationReply, FactsReply, MEMORY_TIMEOUT_MS, type ConversationQuery, type EditRequest, type ForgetRequest, type HatchView, NowReply, type NowRemoveRequest, type ThreadsReply } from "./memory.js";
 import {
   Outbox,
   PROACTIVE_TIMEOUT_MS,
@@ -51,6 +51,7 @@ import {
   type EngineSettings,
   type KeyRequest,
   type LocalModelsQuery,
+  type RemoteModelsQuery,
   type LocalModelsReply,
   VoiceSampleReply,
   VoiceServicesReply,
@@ -68,6 +69,8 @@ import {
   type VoiceModelsView,
 } from "./settings.js";
 import {
+  AllowedFoldersReply,
+  type FolderRemoveRequest,
   TaskReply,
   TasksReply,
   TASKS_TIMEOUT_MS,
@@ -123,6 +126,8 @@ export interface RouteTypes {
   "memory.edit": { request: EditRequest; reply: undefined };
   "memory.conversation": { request: ConversationQuery; reply: ConversationReply };
   "memory.facts": { request: undefined; reply: FactsReply };
+  "memory.now": { request: undefined; reply: NowReply };
+  "memory.now-remove": { request: NowRemoveRequest; reply: undefined };
 
   "rituals.view": { request: undefined; reply: RitualsView };
   "rituals.create": { request: RitualCreateRequest; reply: unknown };
@@ -144,7 +149,7 @@ export interface RouteTypes {
   "settings.voice-services-voices": { request: VoiceServiceVoicesQuery; reply: VoiceServiceVoicesReply };
   "settings.voice-sample": { request: VoiceSampleQuery; reply: VoiceSampleReply };
   "settings.local-models": { request: LocalModelsQuery; reply: LocalModelsReply };
-  "settings.remote-models": { request: LocalModelsQuery; reply: RemoteModelsReply };
+  "settings.remote-models": { request: RemoteModelsQuery; reply: RemoteModelsReply };
   "settings.engine-models": { request: undefined; reply: EngineModelsView };
   "settings.engine-models-download": { request: VoiceModelRequest; reply: EngineModelsView };
   "settings.engine-models-remove": { request: VoiceModelRequest; reply: EngineModelsView };
@@ -165,6 +170,8 @@ export interface RouteTypes {
 
   "tasks.list": { request: undefined; reply: TasksReply };
   "tasks.mode": { request: TaskModeRequest; reply: TaskModeReply };
+  "tasks.folders": { request: undefined; reply: AllowedFoldersReply };
+  "tasks.folders-remove": { request: FolderRemoveRequest; reply: AllowedFoldersReply };
   "tasks.view": { request: undefined; reply: TaskViewReply };
   "tasks.answer": { request: TaskAnswerRequest; reply: TaskReply };
   "tasks.stop": { request: EmptyRequest; reply: TaskReply };
@@ -208,6 +215,8 @@ export const ROUTE_IO = Object.freeze({
   "memory.edit": memory({ 204: null }, "json"),
   "memory.conversation": memory({ 200: ConversationReply }, "query"),
   "memory.facts": memory({ 200: FactsReply }),
+  "memory.now": memory({ 200: NowReply }),
+  "memory.now-remove": memory({ 204: null }, "json"),
 
   "rituals.view": rituals({ "2xx": RitualsViewSchema }, "none"),
   "rituals.create": { request: "json", reply: { 200: unchecked }, timeoutMs: null, client: false },
@@ -250,6 +259,8 @@ export const ROUTE_IO = Object.freeze({
 
   "tasks.list": tasks({ 200: TasksReply }, "none"),
   "tasks.mode": tasks({ 200: TaskModeReply }),
+  "tasks.folders": tasks({ 200: AllowedFoldersReply }, "none"),
+  "tasks.folders-remove": tasks({ 200: AllowedFoldersReply }),
   "tasks.view": tasks({ 200: TaskViewReply }, "none"),
   "tasks.answer": tasks({ 200: TaskReply }),
   "tasks.stop": tasks({ 200: TaskReply }),

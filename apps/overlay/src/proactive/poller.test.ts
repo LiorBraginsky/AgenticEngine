@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OutboxItem } from "./api.js";
-import { canShowCard, MAX_WAIT_MS, POLL_MS, ProactivePoller, type CardStage } from "./poller.js";
+import { canShowCard, LASTING_MS, MAX_WAIT_MS, POLL_MS, ProactivePoller, type CardStage } from "./poller.js";
 
 async function until(cond: () => boolean, what: string, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
@@ -10,12 +10,12 @@ async function until(cond: () => boolean, what: string, ms = 2000): Promise<void
   }
 }
 
-const item = (seq: number): OutboxItem => ({
+const item = (seq: number, kind: OutboxItem["trigger"]["kind"] = "reminder"): OutboxItem => ({
   id: `11111111-1111-4111-8111-${String(seq).padStart(12, "0")}`,
   seq,
   createdAt: "2026-12-10T12:00:00.000Z",
   text: `item ${seq}`,
-  trigger: { kind: "reminder", label: "r" },
+  trigger: { kind, label: "r" },
   state: "card",
   canSay: false,
   why: "w",
@@ -65,15 +65,43 @@ test("follows the cursor, sends the token only as a header, re-arms every POLL_M
   t.poller.stop();
 });
 
-test("waits while a turn is on screen; drops what waited too long", async () => {
-  const t = setup([{ epoch: "e1", items: [item(1)] }]);
+const CREATED = Date.parse(item(0).createdAt);
+for (const [kind, limit] of [["handoff", MAX_WAIT_MS], ["task", MAX_WAIT_MS], ["reminder", LASTING_MS], ["ritual", LASTING_MS]] as const) {
+  test(`waits while a turn is on screen; a ${kind} card is dropped after ${limit / 60_000} minutes, not before`, async () => {
+    for (const [waited, shown] of [[limit, [1]], [limit + 1, []]] as const) {
+      const t = setup([{ epoch: "e1", items: [item(1, kind)] }]);
+      t.setNow(CREATED);
+      t.setFree(false);
+      await t.poller.tick();
+      expect(t.shown).toEqual([]);
+      t.setNow(CREATED + waited);
+      t.setFree(true);
+      t.poller.drain();
+      expect(t.shown).toEqual([...shown]);
+    }
+  });
+}
+
+test("a waiting card the daemon no longer has is not shown", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1), item(2)] }, { epoch: "e1", items: [item(2)] }]);
   t.setFree(false);
   await t.poller.tick();
-  expect(t.shown).toEqual([]);
-  t.setNow(MAX_WAIT_MS + 1);
+  await t.poller.tick();
+  expect(t.urls[1]).toBe("http://127.0.0.1:7777/proactive?after=0&epoch=e1");
   t.setFree(true);
   t.poller.drain();
-  expect(t.shown).toEqual([]);
+  t.poller.drain();
+  expect(t.shown).toEqual([2]);
+});
+
+test("a reminder waits behind as many cards as the daemon keeps", async () => {
+  const items = Array.from({ length: 20 }, (_, i) => item(i + 1));
+  const t = setup([{ epoch: "e1", items }]);
+  t.setFree(false);
+  await t.poller.tick();
+  t.setFree(true);
+  items.forEach(() => t.poller.drain());
+  expect(t.shown).toEqual(items.map((i) => i.seq));
 });
 
 test("a restarted daemon (new epoch) resets the cursor; odd replies are ignored", async () => {
@@ -96,16 +124,28 @@ test("requeue: a card the window could not take comes back first on the next dra
   expect(t.shown).toEqual([1, 1, 2]);
 });
 
-test("requeue keeps the first arrival time: a card that keeps failing still expires", async () => {
+test("requeue while the outbox is being asked: the card is not lost", async () => {
   const t = setup([{ epoch: "e1", items: [item(1)] }]);
+  await t.poller.tick();
+  t.setFree(false);
+  const asking = t.poller.tick();
+  t.poller.requeue(item(1));
+  await asking;
+  t.setFree(true);
+  t.poller.drain();
+  expect(t.shown).toEqual([1, 1]);
+});
+
+test("requeue keeps the first arrival time: a card that keeps failing still expires", async () => {
+  const t = setup([{ epoch: "e1", items: [item(1, "handoff")] }]);
   await t.poller.tick();
   expect(t.shown).toEqual([1]);
   t.setNow(MAX_WAIT_MS - 1);
-  t.poller.requeue(item(1));
+  t.poller.requeue(item(1, "handoff"));
   t.poller.drain();
   expect(t.shown).toEqual([1, 1]);
   t.setNow(MAX_WAIT_MS + 1);
-  t.poller.requeue(item(1));
+  t.poller.requeue(item(1, "handoff"));
   t.poller.drain();
   expect(t.shown).toEqual([1, 1]);
 });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { PLATFORM_KINDS, type Coverage, type Graph, type PlatformKind } from "./graph.js";
 import type { Layout } from "./layout.js";
 
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17" | "R18";
 
 export const RULE_NAMES: Record<RuleId, string> = {
   R1: "door",
@@ -22,6 +22,7 @@ export const RULE_NAMES: Record<RuleId, string> = {
   R15: "schema mirror",
   R16: "manifest",
   R17: "comments",
+  R18: "design system",
 };
 
 export const MAX_SOURCE_LINES = 600;
@@ -50,6 +51,7 @@ export const BaselineSchema = z.object({
   R13: sortedKeys,
   R14: sortedKeys,
   R15: sortedKeys,
+  R18: z.record(z.string(), z.number().int().positive()),
 }).strict();
 export type Baseline = z.infer<typeof BaselineSchema>;
 
@@ -297,15 +299,18 @@ export function r7Coverage(coverage: Coverage, baseline: Coverage): Violation[] 
         key,
         message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, below the baseline ${baseline[key]}; make the check cover the missing files again.`,
       });
-    } else if (coverage[key] > baseline[key] + COVERAGE_SLACK) {
-      out.push({
-        rule: "R7",
-        key: `${key} above`,
-        message: `R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, more than ${COVERAGE_SLACK} above the baseline ${baseline[key]}; raise the R7 baseline to ${coverage[key]}.`,
-      });
     }
   }
   return out;
+}
+
+export function r7Warnings(coverage: Coverage, baseline: Coverage): string[] {
+  return (Object.keys(COVERAGE_LABELS) as (keyof Coverage)[])
+    .filter((key) => coverage[key] > baseline[key] + COVERAGE_SLACK)
+    .map(
+      (key) =>
+        `warning: R7 coverage counter: ${COVERAGE_LABELS[key]} matches ${coverage[key]} files, more than ${COVERAGE_SLACK} above the baseline ${baseline[key]}; this fails nothing, raise the R7 baseline to ${coverage[key]} when you next change it.`,
+    );
 }
 
 export function r8ComputedImport(graph: Graph): Violation[] {
@@ -448,7 +453,7 @@ function staleLocation(rule: RuleId, key: string): string {
   return `"${key}" in ${rule}`;
 }
 
-export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16" | "R17">): string[] {
+export function baselineKeys(baseline: Baseline, rule: Exclude<RuleId, "R7" | "R16" | "R17" | "R18">): string[] {
   if (rule === "R4") return PLATFORM_KINDS.flatMap((kind) => baseline.R4[kind].map((file) => `${kind} ${file}`));
   if (rule === "R5") return Object.keys(baseline.R5);
   if (rule === "R6") return baseline.R6.outside;

@@ -80,7 +80,7 @@ Proposed decisions:
 2. **One default model per stage, others downloadable in settings** (the owner, 2026-12-09: "one
    good model", with a model picker like SuperWhisper):
    - voice detection: Silero VAD; end of turn: Smart Turn v3 at 0.9, waiting 0.8-1.2 s of silence
-     when it is unsure, and joining a turn the user continues within 2.5 s;
+     when it is unsure, and joining a turn the user continues within 2 s;
    - speech-to-text: Parakeet TDT 0.6B v3 fine-tuned for Ukrainian (CC-BY-4.0), which also handles
      English and English words inside Ukrainian. Whisper large-v3-turbo is the optional download
      for Russian speakers (better Russian, about 0.6 s slower);
@@ -100,8 +100,8 @@ Proposed decisions:
    Amended 2026-12-25 (the owner): Easy is a ready local set; Manual picks the listening model and voice per language (one with its own listening model is heard twice, first by the chosen model that knows most of the added languages); a language not in the table is spoken by the voice of the conversation if it knows it, else by the macOS voice; Cloud listens and speaks through services with the user's own key. In Cloud, turn detection stays local. Audio leaves only when a service is chosen to listen, when a phrase ends, without live captions; a phrase over 30 s leaves in parts while the user still speaks, and one continued after a pause is sent again. Everything Engine says aloud leaves only when one is chosen to speak. A spoken answer to a permission request or card counts the same whether a service or this Mac heard it. Easy speaks with one multilingual voice, Pokka, in every language it knows, added or not, and with the macOS voice in the rest. It is also the recommended voice in Manual. A saved Easy setup moves to it, a saved Manual choice stays. This replaces the voice per language of decision 3 and the English default voice above.
    Nothing falls back to the cloud; a cloud voice that fails before its first sound is replaced by the local one, with the reason. The realtime tier of decision 3 stays unbuilt.
 4. **One assistant character in every language**: same register, same address form, same
-   behaviour; the reply language is fixed per session while the input language is never locked
-   (mixed Ukrainian, Russian and English must be understood).
+   behaviour; the reply language is fixed per session while the input language is never locked (mixed Ukrainian, Russian and English must be understood).
+   Amended 2026-12-30 (the owner): the user may speak any language, but a local listening model that can be told the language hears only the languages the user added. After three whole phrases in a row in a language that is not added, Engine asks aloud, once per voice conversation for each language, whether to add it, and a window with the button opens with the question. Asking for it ("add Polish") opens the same window. Only the button adds the language; no settings change asked for by voice applies by itself. Standing rules and rituals are the exception: they are saved at once. The open conversation hears the language from the next phrase. Mixed speech and single words never trigger the question. This replaces "never locked" above.
 5. **Every stage sits behind a small interface** (audio in, events or text or audio out), with the
    model choice in configuration, so any model can be replaced and measured with the same phrase
    set and latency probe.

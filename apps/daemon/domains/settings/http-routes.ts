@@ -1,17 +1,18 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { UsageReply, VoiceFallbackView } from "@agentic/contracts";
-import { type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
-import { compatSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
-import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, PROVIDERS, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
+import type { SpeechState, UsageReply, VoiceFallbackView } from "@agentic/contracts";
+import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
+import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
+import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
 import { PERMISSION_LEVELS, type EngineSettings } from "./schema.js";
 import { settingsToEnv, type LayerResult } from "./env-layer.js";
 import type { SettingsStore } from "./store.js";
 import { voiceModelsInUse, type VoiceModelLibrary } from "./voice-models.js";
 import { listLocalModels, type FetchFn } from "./local-models.js";
-import { listRemoteModels } from "./remote-models.js";
+import { listProviderModels, listRemoteModels } from "./remote-models.js";
 import { engineModelsRoutes } from "./engine-models-routes.js";
 import type { EngineModelLibrary } from "./engine-models.js";
 import type { RuleBook } from "./rules.js";
+import type { SettingChanges } from "./changes.js";
 import { rulesRoutes } from "./rules-routes.js";
 import { voiceServicesRoutes, type VoiceServicesDeps } from "./voice-services-routes.js";
 
@@ -21,6 +22,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   settings: SettingsStore;
   tokenStore: TokenVerifier;
   keyStatus: (name: ApiKeyName) => KeyState;
+  signedIn?: () => boolean;
   bootLayer: LayerResult;
   appliedSettings: () => EngineSettings;
   env: Record<string, string | undefined>;
@@ -29,12 +31,14 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   voiceModels?: VoiceModelLibrary;
   whoAnswers?: () => { agent: string; brain: string | null };
   recentTurns?: () => readonly TimedEntry[];
+  speechModels?: () => SpeechState;
   voiceEnabled?: () => boolean;
   voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
   retryVoice?: (model: string) => boolean;
   usage?: (from: number) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
+  changes?: SettingChanges;
   remoteFetch?: FetchFn;
   localFetch?: FetchFn;
 }
@@ -63,10 +67,13 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
       "settings.voice-models-remove": (req) => removeRoute(req, deps),
       ...voiceServicesRoutes(deps),
       "settings.local-models": async (_req, { url }) => Response.json(await listLocalModels(deps.settings.get(), url.searchParams.get("endpoint") ?? "", deps.localFetch)),
-      "settings.remote-models": async (_req, { url }) => Response.json(await listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)),
+      "settings.remote-models": async (_req, { url }) => {
+        const provider = url.searchParams.get("provider");
+        return Response.json(await (provider !== null ? listProviderModels(provider, deps.remoteFetch) : listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)));
+      },
       "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
       "settings.turns": () => turnsRoute(deps),
-      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), readJson: (r) => readJson(r) }),
+      ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson: (r) => readJson(r) }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
     },
     fallback: (_req, { url }) => {
@@ -189,7 +196,7 @@ function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
-function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "voiceHealth">) {
+function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "settings" | "speechModels" | "voiceHealth">) {
   const health = deps.voiceHealth?.() ?? { fallbacks: [], loaded: [] };
   return {
     canDownload: lib.canDownload,
@@ -200,6 +207,7 @@ function voiceModelsView(lib: VoiceModelLibrary, deps: Pick<SettingsHttpDeps, "s
     usedBytes: lib.usedBytes(),
     fallbacks: health.fallbacks,
     loadedVoices: health.loaded,
+    ...(deps.speechModels ? { speech: deps.speechModels() } : {}),
   };
 }
 
@@ -251,21 +259,22 @@ function keepDaemonOwned(body: unknown, current: EngineSettings): unknown {
   const own = { silenced: current.proactivity.silenced, mutedUntil: current.proactivity.mutedUntil };
   const p = (body as Record<string, unknown>)["proactivity"];
   if (p !== undefined && (p === null || typeof p !== "object" || Array.isArray(p))) return body;
-  return { ...body, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
+  const limits = (body as Record<string, unknown>)["limits"];
+  const told = limits === null || typeof limits !== "object" ? {} : { limits: { ...limits, told: current.limits?.told } };
+  return { ...body, ...told, planConsent: current.planConsent, tasks: current.tasks, proactivity: { ...(p ?? {}), ...own } };
 }
 
 function keysFor(s: EngineSettings): { name: ApiKeyName; label: string; provider: string; setCommand: string }[] {
   const cmd = "bun run --cwd apps/daemon keychain-set";
-  const row = (name: ApiKeyName, label: string, provider: string) => ({ name, label, provider, setCommand: `${cmd} ${provider}` });
-  const keys = [
-    row("ANTHROPIC_API_KEY", "Anthropic", "anthropic"),
-    row("OPENAI_API_KEY", "OpenAI", "openai"),
-    row("GOOGLE_API_KEY", "Google", "google"),
-  ];
+  const row = (name: ApiKeyName, label: string) => {
+    const provider = providerForSecretName(name);
+    return { name, label, provider, setCommand: `${cmd} ${provider}` };
+  };
+  const keys = CHAT_CONNECTIONS.flatMap(({ access }) => (access.kind === "key" ? [row(access.secret, access.label)] : []));
   for (const [name, ep] of Object.entries(s.endpoints)) {
     const u = parseBaseUrl(ep.baseUrl);
     if (u.ok && u.value.loopback) continue;
-    keys.push(row(compatSecretName(name), name, `compat:${name}`));
+    keys.push(row(compatSecretName(name), name));
   }
   return keys;
 }
@@ -309,7 +318,7 @@ function view(deps: SettingsHttpDeps) {
     },
     keyEntry: deps.setKey !== undefined,
     catalog: {
-      providers: PROVIDERS,
+      providers: providersFor(deps.signedIn?.() === true),
       localServers: deps.engineModels?.canDownload === true ? [ENGINE_SERVER, ...LOCAL_SERVERS] : LOCAL_SERVERS,
       voiceModels: VOICE_MODELS,
       replyLanguages: REPLY_LANGUAGES,

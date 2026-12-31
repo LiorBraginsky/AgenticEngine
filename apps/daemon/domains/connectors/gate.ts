@@ -5,7 +5,8 @@ import { PendingApprovals, type PendingApproval, type SendPlace } from "./approv
 import { Texts, type AskedFor, type Judged, type UserWords, type Written } from "./asked.js";
 import { answerOf, type AnsweredApproval } from "./answers.js";
 import { buildCatalogConnector, entryOf, type CatalogEntry } from "./catalog.js";
-import { howItWent, resultText, type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { type ApprovalGatePort, type ApprovedCall, type ApprovedCallOutcome, type ConnectorOffer } from "./connector-plane.js";
+import { howItWent, resultText } from "./results.js";
 import type { ConnectorManager } from "./manager.js";
 import type { ConnectorStore } from "./store.js";
 import { Work } from "./work.js";

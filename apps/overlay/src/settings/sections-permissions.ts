@@ -1,4 +1,5 @@
-import { choice, h, row } from "./dom.js";
+import { segments } from "../ui/index.js";
+import { h, row } from "./dom.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 import { openButton } from "./open-button.js";
 import type { EngineSettings, Permission, SettingsView } from "./types.js";
@@ -8,7 +9,9 @@ const PERMISSION_LABELS: Record<Permission, string> = { never: "Never", once: "A
 
 export function permissionRow(key: "prepare" | "speakFirst", id: SettingId, hint: string, offered: readonly Permission[], shown: Permission, cb: Callbacks): HTMLElement {
   const levels = offered.map((l) => ({ value: l, label: PERMISSION_LABELS[l] }));
-  return row(id, choice(key, nameOf(id), levels, shown, (v) => cb.edit((d) => { d.proactivity[key] = v; })), hint);
+  const picks = segments(nameOf(id), levels, (v) => cb.edit((d) => { d.proactivity[key] = v; }), key);
+  picks.show(shown);
+  return row(id, picks.el, hint);
 }
 
 export function appsAndBackgroundSection(view: SettingsView, draft: EngineSettings, cb: Callbacks): HTMLElement {

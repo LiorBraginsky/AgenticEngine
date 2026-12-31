@@ -1,5 +1,6 @@
 import { DEFAULT_SILENCE_MINUTES, SILENCE_MINUTES } from "@agentic/contracts";
-import { choice, h, row, section, select, textInput, yesNo } from "./dom.js";
+import { dropdown } from "../ui/index.js";
+import { choice, h, row, section, textInput, yesNo } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { permissionRow } from "./sections-permissions.js";
 import type { EngineSettings, PresenceMode, SettingsView } from "./types.js";
@@ -26,13 +27,13 @@ export function presenceRow(view: SettingsView, draft: EngineSettings, cb: Callb
 const silenceLabel = (m: (typeof SILENCE_MINUTES)[number]): string => (m === "never" ? "Never" : m === 1 ? "1 minute" : `${m} minutes`);
 
 export function listeningSection(draft: EngineSettings, cb: Callbacks): HTMLElement {
-  const silence = select({
+  const silence = dropdown({
     label: nameOf("microphone-silence"),
     name: "microphone-silence",
-    options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })),
+    groups: [{ options: SILENCE_MINUTES.map((m) => ({ value: String(m), label: silenceLabel(m) })) }],
     value: String(draft.voice.silenceMinutes ?? DEFAULT_SILENCE_MINUTES),
     onChange: (value) => cb.edit((d) => { d.voice.silenceMinutes = SILENCE_MINUTES.find((m) => String(m) === value); }),
-  });
+  }).el;
   return section("listening", "When it listens and speaks", [row("microphone-silence", silence, "Not while Engine works or speaks.")]);
 }
 

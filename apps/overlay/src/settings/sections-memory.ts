@@ -1,5 +1,6 @@
 import { MEMORY_SWITCHES } from "../onboarding/memory-step.js";
-import { row, section, select, yesNo } from "./dom.js";
+import { dropdown } from "../ui/index.js";
+import { row, section, yesNo } from "./dom.js";
 import { nameOf } from "./index-of-settings.js";
 import { modelRows } from "./model-service.js";
 import { modelName, rememberWith } from "./my-models.js";
@@ -16,13 +17,14 @@ function modelRow(view: SettingsView, cb: Callbacks): HTMLElement | null {
     label: `${m.name} · ${m.service.name}`,
     ...(m.problem === undefined ? {} : { note: m.problem, disabled: m.ref !== now }),
   }));
-  const pick = select({
+  const pick = dropdown({
     label: nameOf("memory-model"),
     name: "memory-model",
-    options: [{ value: "", label: "Same as talking" }, ...options, ...extra],
+    groups: [{ options: [{ value: "", label: "Same as talking" }, ...options, ...extra] }],
     value: now ?? "",
     onChange: (ref) => cb.edit((d) => rememberWith(d, view, ref === "" ? null : ref)),
-  });
+  }).el;
+  pick.classList.add("st-list");
   return row("memory-model", pick, "Writes down what to remember, if you turned that on.");
 }
 

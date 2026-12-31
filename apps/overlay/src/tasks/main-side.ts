@@ -5,7 +5,8 @@ import { background } from "../lifecycle/background.js";
 import type { FeedMarkers } from "../conversation/feed-markers.js";
 import type { Palette, PaletteDeps } from "../palette/palette.js";
 import type { OutboxItem } from "../proactive/api.js";
-import { loadSettings } from "../settings/api.js";
+import { settingsView } from "../settings/api.js";
+import { taskAis } from "./ais.js";
 import { createTasksApi } from "./api.js";
 import { EV_OPEN_TASK, EV_SHOW_TASKS, EV_TASKS_CHANGED, openedTask, TASKS_LABEL } from "./events.js";
 import { markerKey, taskMarkers } from "./feed-markers.js";
@@ -36,9 +37,10 @@ export function tasksInPalette(api: Parameters<typeof createTasksApi>[0], { pale
   const panel = createTasksPanel({
     api: tasksApi,
     folded: foldedGroups(localStorage),
+    ais: taskAis(() => settingsView(api)),
     otherAis: async () => {
-      const loaded = await loadSettings(api);
-      return loaded.kind === "ok" ? otherAis(loaded.view) : undefined;
+      const view = await settingsView(api);
+      return view === undefined ? undefined : otherAis(view);
     },
     openLink: (url) => background(openLink(api, url), "tasks/main-side"),
     openSettings: () => background(leave().then(() => invoke("open_window", { label: "settings" })), "tasks/main-side"),

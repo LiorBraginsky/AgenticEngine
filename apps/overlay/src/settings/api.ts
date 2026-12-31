@@ -64,6 +64,11 @@ export async function loadSettings(deps: SettingsApiDeps): Promise<LoadResult> {
   return toView(res);
 }
 
+export async function settingsView(deps: SettingsApiDeps): Promise<SettingsView | undefined> {
+  const loaded = await loadSettings(deps);
+  return loaded.kind === "ok" ? loaded.view : undefined;
+}
+
 export async function saveSettings(deps: SettingsApiDeps, settings: EngineSettings, ifRevision?: string): Promise<SaveResult> {
   const res = reached(
     await clientOf(deps).send(

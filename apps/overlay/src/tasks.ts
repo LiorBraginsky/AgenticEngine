@@ -7,6 +7,8 @@ import { DAEMON_HTTP_BASE } from "./daemon-auth.js";
 import { activeMonitor } from "./lifecycle/active-monitor.js";
 import { background } from "./lifecycle/background.js";
 import { makeWindowDraggable } from "./lifecycle/drag-window.js";
+import { settingsView } from "./settings/api.js";
+import { taskAis } from "./tasks/ais.js";
 import { createTasksApi } from "./tasks/api.js";
 import { EV_OPEN_TASK, EV_SHOW_TASKS, EV_TASKS_CHANGED } from "./tasks/events.js";
 import { foldedGroups } from "./tasks/list.js";
@@ -55,12 +57,13 @@ const openInPalette = (taskId: string | undefined): void => background(emitTo("m
 offerTaskMenu(host, taskMenu({ palette: openInPalette, window: (task) => background(invoke("open_task_window", { task }), "tasks") }));
 
 async function main(root: HTMLElement): Promise<void> {
-  const token = await tokenWhenReady();
+  const api = { fetchFn: (u: string, i?: RequestInit) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token: await tokenWhenReady() };
   const tasks = createTasksWindow({
     root,
-    api: createTasksApi({ fetchFn: (u, i) => fetch(u, i), baseUrl: DAEMON_HTTP_BASE, token }),
+    api: createTasksApi(api),
     shell,
     folded: foldedGroups(localStorage),
+    ais: taskAis(() => settingsView(api)),
     onOpen: openInPalette,
     onAnswered: () => background(emit(EV_TASKS_CHANGED), "tasks"),
   });

@@ -401,3 +401,40 @@ test("the card about a finished task has Engine's own words, with the rare actio
   await waitFor("the file asked for", () => state.sent.length > 0 || undefined);
   expect(state.sent).toEqual([{ path: "open-file", body: {} }]);
 }, T);
+
+test("each task shows the AI that does it, and a running one can go on with another from its own page", async () => {
+  const mine = [{ ref: "anthropic:claude-sonnet-5-5", name: "Claude Sonnet 5.5" }, { ref: "google:gemini-3.8-flash", name: "Gemini 3.8 Flash" }, { ref: "xai:grok-4.7", name: "Grok 4.7" }, { ref: "openai:gpt-6.2-sol", name: "GPT-6.2 Sol" }];
+  const { e, page, state } = await palettePage(async (engine) => void await engine.context.route((u) => u.pathname === "/settings", async (route) => {
+    const res = await route.fetch({ url: `http://127.0.0.1:${engine.port}/settings` });
+    const view = (await res.json()) as { settings: { models: object }; status: { keys: { provider: string }[] } };
+    const keys = view.status.keys.map((k) => ({ ...k, state: k.provider === "openai" ? "missing" : "present" }));
+    await route.fulfill({ response: res, json: { ...view, settings: { ...view.settings, agent: "llm", models: { ...view.settings.models, brain: mine[0]!.ref }, myModels: mine }, status: { ...view.status, keys } } });
+  }));
+  const ai = (n: number, service: string): NonNullable<TaskRow["model"]> => ({ ...mine[n]!, service, local: false });
+  const [gemini, grok] = [ai(1, "Gemini"), ai(2, "Grok")];
+  state.rows = () => [
+    row(ID, "Compare three note apps", { status: "waiting", card: CARD, model: ai(0, "Claude") }),
+    row(OTHER, "Plan the trip to Lviv", { doing: { tool: "read_page", target: "train times" }, model: state.sent.length === 0 ? grok : gemini }),
+    row(FAILED, "Summarise my mail", { status: "failed", reason: "credit", endedAt: at, model: ai(3, "ChatGPT") }),
+    row("11111111-1111-4111-8111-000000000004", "Sort the photos folder", { status: "done", endedAt: at, model: { ref: "openai-compat:gemma@ollama", name: "Gemma 4 E4B", service: null, local: true } }),
+  ];
+  await focusWindow(page);
+  await page.getByRole("option", { name: /^Tasks/ }).click();
+  await page.getByText("Grok 4.7 · Reading train times").waitFor();
+  await page.getByText("Didn't finish: your ChatGPT account needs credit").waitFor();
+  await waitFor("the logos", async () => (await page.locator(".tk-ai-mark path[fill=currentColor]").count()) === 3 || undefined);
+  await e.shot(page, "palette-tasks-ai");
+
+  await page.getByText("Plan the trip to Lviv").click();
+  const menu = page.getByRole("combobox", { name: "Model: Grok 4.7" });
+  await menu.click();
+  await page.getByText("The new model gets everything this task has read so far.").waitFor();
+  await e.shot(page, "palette-task-ai-menu");
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Add something to this task…").waitFor();
+  await menu.click();
+  await page.getByRole("option", { name: /Gemini 3\.8 Flash/ }).click();
+  await page.getByRole("combobox", { name: "Model: Gemini 3.8 Flash" }).waitFor();
+  expect(state.sent).toEqual([{ path: "continue", body: { model: "google:gemini-3.8-flash" } }]);
+  await e.shot(page, "palette-task-ai");
+}, T);

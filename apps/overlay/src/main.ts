@@ -25,6 +25,7 @@ import { mountVoice, type MountedVoice } from "./voice/mount.js";
 import { engineVoiceOn } from "./voice/auto-enable.js";
 import { mountQuickVoice, type QuickVoice } from "./voice/quick-voice-mount.js";
 import { turnVoiceOn } from "./voice/voice-off.js";
+import { downloadWords } from "./voice/voice-missing.js";
 import { initialPresence, presenceView, reducePresence, type PresenceEvent } from "./presence/state.js";
 import { isContent, isPassing, type RenderMode } from "./widgets/dismiss-policy.js";
 import { answerInline, outcomeInline, shownInPill } from "./palette/routing.js";
@@ -526,7 +527,7 @@ voiceRef.current = mountVoice({
   },
   onStateChange: (state, detail, active) => quick?.voiceState(state, detail, active),
   onCaption: (ev) => quick?.caption(ev),
-  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
+  onLevel: pushPaletteLevel, voiceOn: () => engineVoiceOn(settingsApi), downloadWords: () => downloadWords(settingsApi), onFallback: (model) => background(ruleNotes.voiceFallback(model), "main"),
 });
 let appearance: AppearancePref = getAppearance(localStorage);
 let appearanceGen = 0;

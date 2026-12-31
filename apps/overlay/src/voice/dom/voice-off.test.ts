@@ -142,7 +142,7 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`${what}: not reached`);
 }
 
-function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right") {
+function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: PillPosition = "top-right", downloadWords?: () => Promise<string | undefined>) {
   const button = document.createElement("button");
   button.title = "Voice (Alt+V)";
   button.setAttribute("aria-label", "Voice");
@@ -151,6 +151,7 @@ function mount(on: EngineVoice, look: "orb" | "voice-only" = "orb", position: Pi
   const ref: { quick?: QuickVoice } = {};
   const st: EngineState = { on, answers: 0, refuses: false, arrives: Promise.resolve(), saved: Promise.resolve() };
   const voice: MountedVoice = mountVoice({
+    ...(downloadWords !== undefined ? { downloadWords } : {}),
     button,
     label,
     token: "t",
@@ -386,6 +387,32 @@ test("any other error keeps its words, its colour and its 4 seconds, with no but
   expect(lingers.map((l) => l.ms)).toEqual([ERROR_LINGER_MS]);
   expect(document.querySelector(".ds-btn-primary")).toBeNull();
 });
+
+for (const look of LOOKS) {
+  test(`called while the voice downloads, look ${look}: it says how much is here, and a late answer changes no newer words`, async () => {
+    const answers: ((words: string | undefined) => void)[] = [];
+    const m = mount(true, look, "top-right", () => new Promise((resolve) => answers.push(resolve)));
+    const said = (): string | null | undefined => document.querySelector(SURFACES[look].words)?.textContent;
+    await muteRead();
+    deliver(EV_VOICE_HOTKEY);
+    await until("the session started", () => sockets.length === 1);
+    daemonSays({ type: "voice_error", code: "model_missing", message: "m is not downloaded" });
+    daemonSays({ type: "voice_state", state: "error", detail: "model_missing" });
+    expect(said()).toBe("Voice models are not on this Mac yet: see Settings → Voice");
+    answers[0]!("My voice is still downloading: 1.0 of 1.6 GB.");
+    await until("the progress said", () => said() === "My voice is still downloading: 1.0 of 1.6 GB.");
+    expect(lingers.map((l) => l.ms)).toEqual([ERROR_LINGER_MS]);
+    deliver(EV_VOICE_HOTKEY);
+    await until("the session started again", () => sockets.length === 2);
+    daemonSays({ type: "voice_state", state: "error", detail: "model_missing" });
+    m.voice.start();
+    await until("a newer session", () => sockets.length === 3);
+    answers[1]!("My voice is still downloading: 1.2 of 1.6 GB.");
+    await muteRead();
+    expect(m.label.textContent).not.toContain("downloading");
+    m.voice.stop();
+  });
+}
 
 test("voice off: the companion's menu cannot turn voice on (mute and stop are greyed, and picking mute starts nothing)", async () => {
   const m = mount(false);

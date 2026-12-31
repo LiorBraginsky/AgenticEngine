@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, placeOf } from "./places.js";
+import { inCloudFolder, inDataDir, isClosedFile, isClosedFolder, placeOf, systemAsksAbout } from "./places.js";
 
 let home: string;
 beforeEach(() => {
@@ -84,4 +84,15 @@ test("a visible file right in the home folder is open though the folder is not",
 test("only folders shared through a cloud are cloud folders", () => {
   const h = "/Users/p";
   expect([`${h}/Library/CloudStorage/Box`, `${h}/Library/Mobile Documents/com~apple~CloudDocs/a.md`, `${h}/Library/CloudStorage`, `${h}/Documents`].map((p) => inCloudFolder(p, h))).toStrictEqual([true, true, false, false]);
+});
+
+test("a home written in other letters is as closed as the home itself, and the folders the system guards are known through a link to home", () => {
+  const other = home.toUpperCase();
+  expect([other, join(other, ".ssh"), join(other, "LIBRARY"), join(other, "demo")].map((p) => isClosedFolder(p, home))).toStrictEqual([true, true, true, false]);
+  symlinkSync(home, `${home}-link`);
+  try {
+    expect([at("Documents", "a"), at("documents"), "/Volumes/Disk", at("demo")].map((p) => systemAsksAbout(p, `${home}-link`))).toStrictEqual([true, true, true, false]);
+  } finally {
+    rmSync(`${home}-link`);
+  }
 });

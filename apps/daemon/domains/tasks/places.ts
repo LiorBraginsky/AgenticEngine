@@ -56,6 +56,7 @@ export function placeOf(raw: string, home: string): Place | undefined {
   const exists = base === asked;
   if (!exists && entry.kind !== "folder") return undefined;
   const path = exists ? real : join(real, relative(base, asked));
+  if (path.startsWith("/.")) return undefined;
   const folders: Folder[] = [];
   for (let at = entry.kind === "folder" ? real : dirname(real); ; at = dirname(at)) {
     const folder = pathEntry(at);
@@ -74,7 +75,12 @@ export function folderShown(raw: string, home: string): string | undefined {
 
 const ASKED_ABOUT = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"];
 
-export const systemAsksAbout = (path: string, home: string): boolean => isUnder(path, "/Volumes") || ASKED_ABOUT.some((name) => isUnder(path, join(home, name)));
+const isUnderAnyCase = (path: string, folder: string): boolean => isUnder(path.toLowerCase(), folder.toLowerCase());
+
+export function systemAsksAbout(path: string, home: string): boolean {
+  const real = realPath(home) ?? home;
+  return isUnderAnyCase(path, "/Volumes") || ASKED_ABOUT.some((name) => isUnderAnyCase(path, join(real, name)));
+}
 
 export const foldersStand = (place: Place): boolean => place.folders.every(({ path, ino }) => pathEntry(path)?.ino === ino);
 
@@ -83,9 +89,9 @@ export function inCloudFolder(path: string, home: string): boolean {
 }
 
 export function isClosedFolder(path: string, home: string): boolean {
-  if (isUnder(home, path)) return true;
-  if (isUnder(path, home)) {
-    const first = relative(home, path).split(sep)[0] ?? "";
+  if (isUnderAnyCase(home, path)) return true;
+  if (isUnderAnyCase(path, home)) {
+    const first = path.slice(home.length + 1).split(sep)[0] ?? "";
     return first.startsWith(".") || (first.toLowerCase() === "library" && !inCloudFolder(path, home));
   }
   const lower = path.toLowerCase();

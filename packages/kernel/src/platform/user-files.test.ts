@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deleteUserFile, listFolder, listUserFolder, readUserFile, replaceUserFile, userFileFacts } from "./user-files.js";
@@ -70,6 +70,10 @@ test("a folder lists names in order with their kinds and does not follow links",
 test("a file that changed or appeared since it was looked at is neither replaced nor deleted", async () => {
   writeFileSync(at("a"), "one");
   const before = seen("a")!;
+  const { atime, mtime } = statSync(at("a"));
+  writeFileSync(at("a"), "two");
+  utimesSync(at("a"), atime, mtime);
+  expect(deleteUserFile(at("a"), before)).toBe(false);
   writeFileSync(at("a"), "someone else");
   expect(await replaceUserFile(at("a"), "x", { mode: undefined, seen: before })).toBe(false);
   expect(await replaceUserFile(at("a"), "x", { mode: undefined, seen: undefined })).toBe(false);

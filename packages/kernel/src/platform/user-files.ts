@@ -4,21 +4,27 @@ import { mkdir, open, readdir } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import { background } from "./background.js";
 import { pathEntry, realPath, type PathEntry } from "./files.js";
+import { homeDir } from "./host.js";
 
 export interface UserFileFacts {
   mode: number;
   size: number;
   stamp: string;
-  changedAt: string;
 }
 
 export type UserFile = ({ bytes: Uint8Array } & UserFileFacts) | { problem: "missing" | "not_a_file" | "too_large" | "moved" };
 
-const FOLDER_DEPTH = 3;
+const DEPTH = 3;
 const lastIn = new Map<string, Promise<unknown>>();
 
+function topFolder(path: string): string {
+  const home = realPath(homeDir()) ?? homeDir();
+  const depth = path.startsWith(home + sep) ? home.split(sep).length : DEPTH;
+  return path.split(sep).slice(0, depth + 1).join(sep);
+}
+
 async function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
-  const folder = path.split(sep).slice(0, FOLDER_DEPTH + 1).join(sep);
+  const folder = topFolder(path);
   const turn = (lastIn.get(folder) ?? Promise.resolve()).then(work);
   const settled = turn.then(() => undefined, () => undefined);
   lastIn.set(folder, settled);
@@ -29,7 +35,7 @@ async function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-const factsOf = (s: BigIntStats): UserFileFacts => ({ mode: Number(s.mode) & 0o777, size: Number(s.size), stamp: `${s.ino}:${s.size}:${s.mtimeNs}`, changedAt: String(s.ctimeNs) });
+const factsOf = (s: BigIntStats): UserFileFacts => ({ mode: Number(s.mode) & 0o777, size: Number(s.size), stamp: `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` });
 
 export function userFileFacts(path: string): UserFileFacts | undefined {
   const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });

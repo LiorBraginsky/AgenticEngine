@@ -18,8 +18,15 @@ function identityIn(text: string): { name?: string; email?: string } {
 }
 
 const IDENTITY_WAIT_MS = 1_000;
+const reading = new Map<string, Promise<string>>();
 
-export async function gitIdentity(home: string, read = readTextAsync, waitMs = IDENTITY_WAIT_MS): Promise<string> {
+function readOnce(path: string): Promise<string> {
+  const read = reading.get(path) ?? readTextAsync(path).finally(() => reading.delete(path));
+  reading.set(path, read);
+  return read;
+}
+
+export async function gitIdentity(home: string, read = readOnce, waitMs = IDENTITY_WAIT_MS): Promise<string> {
   const late = Promise.withResolvers<object>();
   const timer = setTimeout(() => late.resolve({}), waitMs);
   const found = await Promise.all(IDENTITY_FILES.map((name) => Promise.race([read(join(home, name)).then(identityIn, () => ({})), late.promise])));

@@ -1,23 +1,28 @@
 use super::*;
-use crate::page::{differs, goes_on, is_where_it_was, step_of, Step};
+use crate::page::{differs, goes_on, may_begin, same_part, step_of, Step};
 
 const SETTLED_WITHIN: Duration = Duration::from_millis(1500);
 
+pub(super) struct Left {
+    reading: u64,
+    nodes: Vec<Node>,
+}
+
 struct Begun {
     reading: u64,
-    pid: i32,
     step: Step,
     element: Element,
     value: Option<String>,
-    before: Option<Vec<Node>>,
+    before: Vec<Node>,
 }
 
 impl Hands {
     pub(super) fn step(&mut self, call: Call) -> Result<String, Failed> {
+        let left = self.left.take();
         let target = match &call {
-            Call::Press(target) | Call::PressChecked(target) => target.clone(),
-            Call::TypeText { app, name, element, .. } => Target { app: app.clone(), name: name.clone(), element: element.clone() },
-            _ => {
+            Call::Press(target) | Call::PressChecked(target) | Call::PressFinal(target) | Call::PressEnter(target) => target.clone(),
+            Call::PressEnterFinal { app, name, element, .. } | Call::LookFinal { app, name, element, .. } | Call::PressSamePlace { app, name, element, .. } | Call::TypeText { app, name, element, .. } | Call::Scroll { app, name, element, .. } => Target { app: app.clone(), name: name.clone(), element: element.clone() },
+            Call::ListWindows(_) | Call::ReadWindow(_) | Call::SwitchTo { .. } | Call::CloseWindow { .. } | Call::OpenApp { .. } | Call::InPlan(_) => {
                 let done = self.done(call);
                 self.same_page = done.is_ok().then_some(false);
                 return done;
@@ -27,67 +32,79 @@ impl Hands {
             return self.done(call);
         }
         let held_in = self.held_in(&target.element);
-        let begun = match self.begin(&target, matches!(call, Call::TypeText { .. })) {
+        let begun = match self.begin(&target, &call, left) {
             Ok(begun) => begun,
             Err(why) => return self.told(Err(why), held_in),
         };
+        let only_looks = matches!(call, Call::LookFinal { .. });
         let done = self.carry_out(call);
-        let sure = matches!(done, Ok(Did::Acted(..)));
+        if only_looks && done.is_ok() {
+            self.same_page = Some(true);
+            self.left = Some(Left { reading: begun.reading, nodes: begun.before });
+            return self.told(done, held_in);
+        }
         if let Ok(Did::Acted(what, _)) = &done {
-            if self.stays(&begun) {
+            if let Some(nodes) = self.stays(&begun) {
                 self.same_page = Some(true);
+                self.left = Some(Left { reading: begun.reading, nodes });
                 return Ok((*what).to_string());
             }
         }
-        if sure || matches!(done, Ok(Did::Unsure(..))) {
-            self.same_page = Some(false);
-        }
+        self.same_page = done.is_ok().then_some(false);
         self.told(done, held_in)
     }
 
-    fn begin(&mut self, target: &Target, types: bool) -> Result<Begun, Failed> {
-        let held = self.held(target)?;
-        if !is_where_it_was(&held.node.role, &held.node.rect, &self.rect(&held)?) {
+    fn begin(&mut self, target: &Target, call: &Call, left: Option<Left>) -> Result<Begun, Failed> {
+        let (id, n) = element_id(&target.element).ok_or_else(changed)?;
+        let before = self.page_now(id).ok_or_else(changed)?;
+        let seen = self.readings.iter().find(|r| r.id == id).ok_or_else(changed)?;
+        let last = left.as_ref().filter(|left| left.reading == id).map_or(&seen.nodes, |left| &left.nodes);
+        if !may_begin(&seen.nodes, last, &before) {
             return Err(changed());
         }
-        let step = if types { Step::Typed } else { held.element.lineage().map_or(Step::Leads, |line| step_of(&line.own, &line.above)) };
-        let reading = element_id(&target.element).ok_or_else(changed)?.0;
-        let mut begun = Begun { reading, pid: held.sight.front.pid, value: held.element.text("AXValue"), element: held.element.clone(), step, before: None };
-        if begun.step == Step::Pressed {
-            begun.before = self.page_now(&begun);
+        let now = seen.nodes.get(n).and_then(|node| same_part(node, &before)).ok_or_else(changed)?;
+        self.is_on_now = !now.marks.contains(&"disabled");
+        if !self.is_on_now {
+            return failed("turned_off", TURNED_OFF);
         }
-        Ok(begun)
+        let held = self.held(target)?;
+        let step = match call {
+            Call::TypeText { .. } => Step::Typed,
+            Call::Press(_) | Call::PressChecked(_) => held.element.lineage().map_or(Step::Leads, |line| step_of(&line.own, &line.above)),
+            _ => Step::Leads,
+        };
+        Ok(Begun { reading: id, value: held.element.text("AXValue"), element: held.element.clone(), step, before })
     }
 
-    fn stays(&mut self, begun: &Begun) -> bool {
+    fn stays(&mut self, begun: &Begun) -> Option<Vec<Node>> {
         if begun.step == Step::Leads {
-            return false;
+            return None;
         }
         let since = Instant::now();
         sleep(SETTLE);
-        let Some(mut last) = self.page_now(begun) else { return false };
+        let mut last = self.page_now(begun.reading)?;
         while since.elapsed() < SETTLED_WITHIN {
             sleep(SETTLE);
-            let Some(now) = self.page_now(begun) else { return false };
+            let now = self.page_now(begun.reading)?;
             let settled = !differs(&last, &now);
             last = now;
             if !settled || (begun.step == Step::Set && begun.element.text("AXValue") == begun.value) {
                 continue;
             }
-            let Some(seen) = self.readings.iter().find(|r| r.id == begun.reading) else { return false };
-            if goes_on(&begun.step, &seen.nodes, begun.before.as_deref(), &last) {
-                return true;
+            let seen = self.readings.iter().find(|r| r.id == begun.reading)?;
+            if goes_on(&begun.step, &seen.nodes, &begun.before, &last) {
+                return Some(last);
             }
-            if begun.before.as_ref().map_or(true, |before| differs(before, &last)) {
-                return false;
+            if differs(&begun.before, &last) {
+                return None;
             }
         }
-        false
+        None
     }
 
-    fn page_now(&mut self, begun: &Begun) -> Option<Vec<Node>> {
+    fn page_now(&mut self, reading: u64) -> Option<Vec<Node>> {
         let (now, _) = self.see().ok()?;
-        let seen = self.readings.iter().find(|r| r.id == begun.reading)?;
-        (now.sight.front.pid == begun.pid && !now.blind && now.sight.shows_the_same_page(&seen.sight)).then_some(now.nodes)
+        let seen = self.readings.iter().find(|r| r.id == reading)?;
+        (now.whole && seen.whole && now.sight.shows_the_same_page(&seen.sight)).then_some(now.nodes)
     }
 }

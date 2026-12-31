@@ -23,6 +23,7 @@ use crate::listing::{best_match, change, element_id, is_in_page, is_own_field, i
 mod planned;
 mod sending;
 
+const TURNED_OFF: &str = "Nothing was done. This element is turned off in the app right now.";
 const KEEP: usize = 4;
 const COME_FORWARD: Duration = Duration::from_millis(1500);
 const OPEN_FOR: Duration = Duration::from_secs(5);
@@ -76,7 +77,6 @@ struct Reading {
     nodes: Vec<Node>,
     names: Vec<Name>,
     whole: bool,
-    blind: bool,
 }
 
 pub struct Hands {
@@ -91,6 +91,8 @@ pub struct Hands {
     holds: RefCell<Option<String>>,
     asked_at: Instant,
     same_page: Option<bool>,
+    left: Option<planned::Left>,
+    is_on_now: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -189,7 +191,7 @@ impl Hands {
     pub fn new() -> Self {
         Element::whole_screen();
         let ignored = std::iter::successors(Some(std::process::id() as i32), |pid| parent_of(*pid)).collect();
-        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None }
+        Hands { ignored, readings: VecDeque::new(), last: 0, written: RefCell::new(Drafts::new()), on: RefCell::default(), look: RefCell::default(), looked: RefCell::default(), lines: RefCell::default(), holds: RefCell::default(), asked_at: Instant::now(), same_page: None, left: None, is_on_now: false }
     }
 
     pub fn act(&mut self, call: Call, asked_at: Instant) -> Answered {
@@ -199,7 +201,13 @@ impl Hands {
         self.lines.take();
         self.holds.take();
         self.same_page = None;
-        let result = if let Call::InPlan(step) = call { self.step(*step) } else { self.done(call) };
+        self.is_on_now = false;
+        let result = if let Call::InPlan(step) = call {
+            self.step(*step)
+        } else {
+            self.left = None;
+            self.done(call)
+        };
         Answered { result, on: self.on.take(), look: self.look.take(), lines: self.lines.take(), holds: self.holds.take(), same_page: self.same_page }
     }
 
@@ -314,7 +322,7 @@ impl Hands {
         let typed = nodes.iter().find(|node| node.marks.contains(&"focused") && takes_text(&node.role)).and_then(|node| Some((node.n, sight.element(node.n)?.text("AXValue")?)));
         let whole = typed.filter(|(_, v)| (LISTED_CHARS + 1..=MAX_SHOWN).contains(&v.chars().count())).map(|(n, v)| format!("\nThe whole text in {}-{n}: {v:?}", self.last)).unwrap_or_default();
         let out = format!("App {:?}, window {:?}. Each line: element id, kind, name, value.\n{text}{whole}{limits}", window.app, window.title);
-        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial), blind }, out))
+        Ok((Reading { id: self.last, app: window.app, sight, nodes, names, whole: !(blind || partial) }, out))
     }
 
     fn keep(&mut self, reading: Reading) {
@@ -426,8 +434,8 @@ impl Hands {
             return failed("name_mismatch", format!("Nothing was done. The element {} is {:?} in the app {:?}. If it is the one you mean, give exactly these names; otherwise take another id.", target.element.trim(), name.text, reading.app));
         }
         allowed(reading.sight.front.pid)?;
-        if node.marks.contains(&"disabled") {
-            return failed("turned_off", "Nothing was done. This element is turned off in the app right now.");
+        if node.marks.contains(&"disabled") && !self.is_on_now {
+            return failed("turned_off", TURNED_OFF);
         }
         self.check_same(reading, name)?;
         let there = || reading.sight.is_in_front(&self.ignored);

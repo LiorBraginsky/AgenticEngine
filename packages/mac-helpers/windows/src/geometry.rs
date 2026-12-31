@@ -113,8 +113,7 @@ pub fn same_page(before: &str, now: &str) -> bool {
 pub fn without_count(title: &str) -> &str {
     let is_count = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '+');
     let title = title.trim();
-    let front = title.strip_prefix('(').and_then(|t| t.split_once(')')).filter(|(count, _)| is_count(count)).map_or(title, |(_, rest)| rest.trim_start());
-    front.strip_suffix(')').and_then(|t| t.rsplit_once('(')).filter(|(_, count)| is_count(count)).map_or(front, |(rest, _)| rest.trim_end())
+    title.strip_prefix('(').and_then(|t| t.split_once(')')).filter(|(count, _)| is_count(count)).map_or(title, |(_, rest)| rest.trim_start())
 }
 
 fn is_hidden(c: char) -> bool {
@@ -225,10 +224,10 @@ mod tests {
 
     #[test]
     fn a_count_of_new_messages_does_not_make_another_title() {
-        for title in ["Inbox", "(3) Inbox", "Inbox (12)", "(99+) Inbox"] {
+        for title in ["Inbox", "(3) Inbox", "(99+) Inbox"] {
             assert_eq!(without_count(title), "Inbox", "{title}");
         }
-        for title in ["Order 12", "(draft) Inbox", "Inbox (old)", "()"] {
+        for title in ["Order 12", "Report (2)", "(draft) Inbox", "Inbox (old)", "()"] {
             assert_eq!(without_count(title), title);
         }
     }

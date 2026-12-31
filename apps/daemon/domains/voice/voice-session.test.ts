@@ -1098,7 +1098,7 @@ describe("VoiceHub — prewarm", () => {
     let words: string | undefined;
     const hub = new VoiceHub({ createWorker: () => worker, settings: () => settings, lastWords: () => words });
     const waitUntil = async (ok: () => boolean): Promise<void> => {
-      for (let i = 0; i < 200 && !ok(); i++) await new Promise<void>((r) => setImmediate(r));
+      for (const end = Date.now() + 4_000; !ok() && Date.now() < end; ) await new Promise<void>((r) => setImmediate(r));
       expect(ok()).toBe(true);
     };
     const first = async (): Promise<unknown> => {

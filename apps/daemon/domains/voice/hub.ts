@@ -331,7 +331,7 @@ export class VoiceHub {
   private acquireWorker(session: VoiceSession): VoiceWorker {
     if (this.stopped) throw new Error("voice hub stopped");
     if (this.opts.enabled === false) {
-      throw new VoiceWorkerError("voice_disabled", "voice is off: turn it on in Settings → Voice (or start the daemon with AGENTIC_VOICE=1)");
+      throw new VoiceWorkerError("voice_disabled", "voice is off: turn it on in Settings → Voice and language (or start the daemon with AGENTIC_VOICE=1)");
     }
     this.clearIdle();
     const prev = this.vadOwner;

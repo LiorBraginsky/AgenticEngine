@@ -1,20 +1,28 @@
 import type { SpokenLang } from "@agentic/voice-wire";
-import { identifyLang, ownScriptText, readableBy, wordsOf } from "./text.js";
+import { hasLetters, identifyLang, isWholePhrase, openingLang, ownScriptText, readableBy, wordsOf } from "./text.js";
 
-const TURNS_KEPT = 8;
-const WHOLE_PHRASE_WORDS = 3;
+const TURNS_KEPT = 24;
 const PHRASES_IN_A_ROW = 2;
+const FOREIGN_IN_A_ROW = 3;
 const ANSWERS_EARLY_MS = 1_000;
 
 interface HeardTurn {
   id: string;
   lang: SpokenLang;
+  foreign: SpokenLang | undefined;
   whole: boolean;
+}
+
+interface Offer {
+  turn: string;
+  lang: SpokenLang;
+  heardAt: number | undefined;
 }
 
 export interface TurnLanguage {
   conversation: SpokenLang;
   offer: SpokenLang | undefined;
+  add?: SpokenLang;
 }
 
 export class ReplyLanguages {
@@ -29,6 +37,13 @@ export class ReplyLanguages {
 
   get lead(): SpokenLang | undefined {
     return this.wholeIn ?? this.held;
+  }
+
+  next(sentence: string, { previous, ahead, tail, known }: { previous: SpokenLang | undefined; ahead: readonly string[]; tail: boolean; known: readonly SpokenLang[] }): SpokenLang {
+    const user = this.lead;
+    const lang = (tail ? previous : undefined) ?? (previous ? undefined : openingLang(sentence, ahead, known)) ?? identifyLang(sentence, [hasLetters(sentence) ? user : previous, user, previous, ...known]);
+    this.add(sentence, lang);
+    return lang;
   }
 
   add(sentence: string, lang: SpokenLang): void {
@@ -64,8 +79,10 @@ export class ConversationLanguage {
   private state: Held = { langs: [], change: undefined };
   private settled = false;
   private turns: HeardTurn[] = [];
-  private offer: { turn: string; lang: SpokenLang; heardAt: number | undefined } | undefined;
+  private offer: Offer | undefined;
+  private answered: { turn: string; offer: Offer } | undefined;
   private readonly offered = new Set<SpokenLang>();
+  private readonly askedToAdd = new Map<SpokenLang, string>();
   private before: { turn: string; state: Held } | undefined;
 
   get current(): SpokenLang | undefined {
@@ -74,6 +91,10 @@ export class ConversationLanguage {
 
   get known(): readonly SpokenLang[] {
     return this.state.langs;
+  }
+
+  get offeredToAdd(): readonly SpokenLang[] {
+    return [...this.askedToAdd.keys()];
   }
 
   goOnFrom(lastReplies: readonly string[], added: readonly SpokenLang[]): void {
@@ -87,42 +108,59 @@ export class ConversationLanguage {
     this.settled = true;
   }
 
-  heard(turn: { turnId: string; lang: SpokenLang; text: string; startedAt: number }, answered = true): void {
-    const { turnId: id, lang } = turn;
-    if (this.offer?.heardAt !== undefined && turn.startedAt >= this.offer.heardAt - ANSWERS_EARLY_MS) this.offered.add(this.offer.lang);
+  heard(turn: { turnId: string; lang: SpokenLang; foreign?: SpokenLang; text: string; startedAt: number }, answered = true): void {
+    const { turnId: id, lang, foreign } = turn;
+    const { offer } = this;
+    this.answered = offer?.heardAt !== undefined && turn.startedAt >= offer.heardAt - ANSWERS_EARLY_MS ? { turn: id, offer } : undefined;
+    if (this.answered) this.offered.add(this.answered.offer.lang);
     this.offer = undefined;
     this.before = { turn: id, state: this.state };
-    this.turns = [...this.turns, { id, lang, whole: wordsOf(turn.text).length >= WHOLE_PHRASE_WORDS }].slice(-TURNS_KEPT);
+    this.turns = [...this.turns, { id, lang, foreign, whole: isWholePhrase(turn.text) }].slice(-TURNS_KEPT);
     if (!this.settled) return this.moveTo(lang);
     this.noteOther(lang);
     this.weighChange(lang);
     if (!answered && this.goesOnIn(id) === lang) this.moveTo(lang);
   }
 
-  retracted(id: string): void {
+  retracted(id: string): SpokenLang | undefined {
     this.turns = this.turns.filter((t) => t.id !== id);
     if (this.before?.turn === id) this.state = this.before.state;
+    if (this.answered?.turn === id) this.offer = this.answered.offer;
+    else if (this.offer?.turn === id) this.offer = undefined;
+    const unasked = [...this.askedToAdd].find(([, turn]) => turn === id)?.[0];
+    if (unasked !== undefined) this.askedToAdd.delete(unasked);
+    return unasked;
   }
 
   reply(id: string, added: readonly SpokenLang[]): ReplyLanguages {
-    return new ReplyLanguages(this.current, this.turns.find((t) => t.id === id)?.lang, [...this.known, ...added]);
+    return new ReplyLanguages(this.current, this.turnOf(id)?.lang, [...this.known, ...added]);
   }
 
-  ofTurn(id: string): TurnLanguage | undefined {
+  ofTurn(id: string, added?: readonly SpokenLang[]): TurnLanguage | undefined {
     const conversation = this.current;
     if (conversation === undefined) return undefined;
+    const add = this.inARow(id, FOREIGN_IN_A_ROW, (t) => t.foreign);
+    if (add !== undefined && (this.askedToAdd.get(add) ?? id) === id && added?.includes(add) !== true) {
+      this.askedToAdd.set(add, id);
+      return { conversation, offer: undefined, add };
+    }
     const lang = this.goesOnIn(id);
-    const offer = lang === undefined || lang === conversation || this.offered.has(lang) ? undefined : lang;
+    const offer = lang === undefined || lang === conversation || added?.includes(lang) === false || this.offered.has(lang) ? undefined : lang;
     if (offer !== undefined) this.offer = { turn: id, lang: offer, heardAt: undefined };
     return { conversation, offer };
   }
 
+  nowAdded(added: readonly SpokenLang[]): void {
+    this.turns = this.turns.map((t) => (t.foreign !== undefined && added.includes(t.foreign) ? { ...t, foreign: undefined } : t));
+    for (const lang of added) this.askedToAdd.delete(lang);
+  }
+
   replied(id: string, reply: ReplyLanguages, heardAt: number | undefined): void {
-    const turn = this.turns.find((t) => t.id === id);
+    if (this.offer?.turn === id) this.offer.heardAt = heardAt;
+    const turn = this.turnOf(id);
     const held = this.current;
     if (turn === undefined || held === undefined) return;
     this.before = undefined;
-    if (this.offer?.turn === id) this.offer.heardAt = heardAt;
     const to = reply.goesOnIn(!this.settled);
     if (to !== undefined && to !== held) {
       if (turn.lang === to) this.agreeOn(to);
@@ -149,10 +187,20 @@ export class ConversationLanguage {
     else this.state = { ...this.state, change: { ...change, refused: change.refused + 1 } };
   }
 
+  private turnOf(id: string): HeardTurn | undefined {
+    return this.turns.find((t) => t.id === id);
+  }
+
   private goesOnIn(id: string): SpokenLang | undefined {
-    const last = this.turns.filter((t) => t.whole).slice(-PHRASES_IN_A_ROW);
+    return this.inARow(id, PHRASES_IN_A_ROW, (t) => t.foreign ?? t.lang);
+  }
+
+  private inARow(id: string, count: number, langOf: (t: HeardTurn) => SpokenLang | undefined): SpokenLang | undefined {
+    const last = this.turns.filter((t) => t.whole).slice(-count);
     const newest = last.at(-1);
-    return last.length === PHRASES_IN_A_ROW && newest?.id === id && last.every((t) => t.lang === newest.lang) ? newest.lang : undefined;
+    if (last.length < count || newest?.id !== id) return undefined;
+    const lang = langOf(newest);
+    return last.every((t) => langOf(t) === lang) ? lang : undefined;
   }
 
   private agreeOn(lang: SpokenLang): void {
@@ -173,7 +221,7 @@ export class ConversationLanguage {
 export function languageOfReplies(newestFirst: readonly string[], added: readonly SpokenLang[]): SpokenLang | undefined {
   const count = new Map<SpokenLang, number>();
   for (const text of newestFirst) {
-    if (wordsOf(ownScriptText(text)).length < WHOLE_PHRASE_WORDS) continue;
+    if (!isWholePhrase(ownScriptText(text))) continue;
     const lang = identifyLang(text, added);
     count.set(lang, (count.get(lang) ?? 0) + 1);
   }

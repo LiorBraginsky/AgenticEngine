@@ -1,5 +1,4 @@
-import type { RemoteModelEntry } from "@agentic/contracts";
-import type { ApiKeyName } from "../secrets/index.js";
+import type { DataRetention, KeyProblem, RemoteModelEntry } from "@agentic/contracts";
 export type ModelRole = "brain" | "fast" | "memory";
 
 export interface ModelRef {
@@ -58,7 +57,7 @@ export interface ModelUsage {
   outputTokens: number | null;
   cacheReadTokens: number | null;
   cacheWriteTokens: number | null;
-  chargedUsd?: number;
+  chargedUsd?: number | null;
   searches?: number | null;
   searchUsd?: number | null;
 }
@@ -94,11 +93,13 @@ export type ModelResult =
 
 export const UNKNOWN_USAGE: ModelUsage = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };
 
-export type VendorModel = Omit<RemoteModelEntry, "free" | "inPrice" | "outPrice">;
+export type VendorModel = Omit<RemoteModelEntry, "free">;
 
 export interface VendorModelList {
-  secret: ApiKeyName;
   url: string;
   headers(key: string): Record<string, string>;
   read(body: unknown): VendorModel[] | undefined;
+  retention?(headers: Headers): DataRetention | undefined;
+  refusal(status: number, body: string): KeyProblem | undefined;
+  otherKeys?: Readonly<Record<string, string>>;
 }

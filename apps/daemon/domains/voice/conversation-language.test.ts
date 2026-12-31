@@ -203,3 +203,106 @@ test("before the first reply the conversation is in the language last heard", ()
   language.heard({ turnId: "b", lang: "uk", text: WHOLE, startedAt: 0 });
   expect(language.current).toBe("uk");
 });
+
+const ADDED: SpokenLang[] = ["en", "uk"];
+
+function askingTalk(added: SpokenLang[] = [...ADDED]) {
+  const language = new ConversationLanguage();
+  let n = 0;
+  let now = 0;
+  const say = (foreign?: SpokenLang, text = WHOLE, lang: SpokenLang = "uk") => {
+    const id = `t${++n}`;
+    language.heard({ turnId: id, lang, text, startedAt: (now += 10_000), ...(foreign ? { foreign } : {}) });
+    return { id, told: language.ofTurn(id, added) };
+  };
+  const answer = (id: string, playsFor: number | undefined = 5_000) => {
+    const reply = language.reply(id, added);
+    reply.add(SENTENCES.uk!, "uk");
+    language.replied(id, reply, playsFor === undefined ? undefined : now + playsFor);
+  };
+  const asks = (foreign?: SpokenLang, text?: string) => {
+    const { id, told } = say(foreign, text);
+    answer(id);
+    return told?.add;
+  };
+  answer(say().id);
+  return { language, added, say, answer, asks };
+}
+
+test("three whole phrases in a row in a language that is not added make Engine ask, two do not", () => {
+  const { say } = askingTalk();
+  expect(say("ru").told).toStrictEqual({ conversation: "uk", offer: undefined });
+  expect(say("ru").told).toStrictEqual({ conversation: "uk", offer: undefined });
+  expect(say("ru").told).toStrictEqual({ conversation: "uk", offer: undefined, add: "ru" });
+});
+
+test("a mixed phrase breaks the row, a word or two neither breaks nor extends it", () => {
+  const { asks } = askingTalk();
+  expect([asks("ru"), asks("ru"), asks(), asks("ru"), asks("ru")]).toStrictEqual([undefined, undefined, undefined, undefined, undefined]);
+  for (let i = 0; i < 10; i++) expect(asks(i % 2 ? "ru" : undefined, "ok then")).toBeUndefined();
+  expect(asks("ru")).toBe("ru");
+});
+
+test("two languages are counted and refused apart", () => {
+  const { asks } = askingTalk();
+  expect([asks("ru"), asks("ru"), asks("pl"), asks("ru"), asks("ru"), asks("ru")]).toStrictEqual([undefined, undefined, undefined, undefined, undefined, "ru"]);
+  expect([asks("pl"), asks("pl"), asks("pl"), asks("ru"), asks("ru"), asks("ru")]).toStrictEqual([undefined, undefined, "pl", undefined, undefined, undefined]);
+});
+
+test("asked once, answered or not, heard to the end or not, Engine does not ask about that language again, and tells the ear so", () => {
+  const { language, say, answer, asks } = askingTalk();
+  asks("ru");
+  asks("ru");
+  expect(language.offeredToAdd).toEqual([]);
+  const asking = say("ru");
+  expect(asking.told?.add).toBe("ru");
+  expect(language.ofTurn(asking.id, ADDED)?.add).toBe("ru");
+  answer(asking.id, 60_000);
+  language.cut(0);
+  expect(language.offeredToAdd).toEqual(["ru"]);
+  expect([asks("ru"), asks("ru"), asks("ru"), asks("ru")]).toStrictEqual([undefined, undefined, undefined, undefined]);
+});
+
+test("a phrase taken back leaves the row and takes its question with it", () => {
+  const { language, say } = askingTalk();
+  say("ru");
+  expect(language.retracted(say("ru").id)).toBeUndefined();
+  expect(say("ru").told?.add).toBeUndefined();
+  const asking = say("ru");
+  expect(asking.told?.add).toBe("ru");
+  expect(language.retracted(asking.id)).toBe("ru");
+  expect(say("ru").told?.add).toBe("ru");
+});
+
+test("once a language is added its row and its question are over", () => {
+  const { language, added, say, answer, asks } = askingTalk();
+  asks("ru");
+  asks("ru");
+  const asking = say("ru");
+  added.push("ru");
+  language.nowAdded(added);
+  answer(asking.id);
+  added.pop();
+  expect([asks("ru"), asks("ru"), asks("ru")]).toStrictEqual([undefined, undefined, "ru"]);
+});
+
+test("a phrase still heard as foreign after its language was added asks nothing", () => {
+  const { added, asks } = askingTalk();
+  asks("ru");
+  asks("ru");
+  added.push("ru");
+  expect(asks("ru")).toBeUndefined();
+});
+
+test("never both questions in one reply, and going on in a language is offered only when it is added", () => {
+  const { say } = askingTalk(["en", "uk", "pl"]);
+  const told = [say("ru", WHOLE, "ru"), say("ru", WHOLE, "ru"), say("ru", WHOLE, "ru"), say(undefined, WHOLE, "de"), say(undefined, WHOLE, "de")].map((s) => [s.told?.offer, s.told?.add]);
+  expect(told).toStrictEqual([[undefined, undefined], [undefined, undefined], [undefined, "ru"], [undefined, undefined], [undefined, undefined]]);
+  say(undefined, WHOLE, "pl");
+  expect(say(undefined, WHOLE, "pl").told).toStrictEqual({ conversation: "uk", offer: "pl" });
+});
+
+test("words heard as an added language while another one was spoken do not offer to go on in it", () => {
+  const { say } = askingTalk();
+  expect([say("ru", WHOLE, "en"), say("ru", WHOLE, "en")].map((s) => s.told?.offer)).toStrictEqual([undefined, undefined]);
+});

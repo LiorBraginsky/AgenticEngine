@@ -169,6 +169,10 @@ export class Engine {
       context.setDefaultTimeout(10_000);
       const engine = new Engine(proc, scratch, home, dataDir, port, token, dist, context, log, opts);
       await engine.wire();
+      if (opts.savedAnthropicKey === true) {
+        await context.route((u) => u.host === OVERLAY_DAEMON && u.pathname === "/settings/remote-models" && u.searchParams.get("provider") === "anthropic", (route) =>
+          route.fulfill({ json: { reachable: false, reason: "unreachable" }, headers: { "access-control-allow-origin": "*" } }));
+      }
       return engine;
     } catch (e) {
       await context?.close().catch(() => {});

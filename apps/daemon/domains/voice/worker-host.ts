@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { SpokenLang } from "@agentic/voice-wire";
 import { VOICE_HELPERS, VOICE_MODELS, VOICE_PRINTS, type SpeechSpeed } from "@agentic/contracts";
 import { base64ToPcm, pcmToBase64, WorkerEventLine, WorkerReplyLine, type WorkerReply } from "./worker-protocol.js";
-import { hearAgain, type Heard, type ListenModels } from "./listening.js";
+import { foreignByText, hearAgain, type Heard, type ListenModels, type ListenOptions } from "./listening.js";
 import { spawnWorker } from "./worker-process.js";
 import { background, hostEnv, which } from "@agentic/kernel";
 
@@ -27,6 +27,9 @@ export class VoiceWorkerError extends Error {
   }
 }
 
+const FATAL = new Set(["worker_crashed", "worker_stopped", "worker_unavailable"]);
+export const isFatal = (err: unknown): err is VoiceWorkerError => err instanceof VoiceWorkerError && FATAL.has(err.code);
+
 export interface LoadConfig {
   stt: string;
   tts: Readonly<Partial<Record<SpokenLang, string>>>;
@@ -36,6 +39,8 @@ export interface LoadConfig {
   speakers?: Readonly<Record<string, string>>;
   speakFirst?: readonly SpokenLang[];
 }
+
+export type RunningModels = Pick<LoadConfig, "listen" | "tts"> & { stt?: string };
 
 export type WorkerEvent =
   | { ev: "ready" }
@@ -56,11 +61,12 @@ export interface VoiceWorker {
   vadReset(): Promise<void>;
   turn(pcm: Int16Array): Promise<number>;
   voices(pcm: Int16Array): Promise<Float32Array[]>;
-  stt(pcm: Int16Array, prior: string, opts?: { caption?: boolean; lang?: SpokenLang }): Promise<Heard>;
+  stt(pcm: Int16Array, prior: string, opts?: ListenOptions): Promise<Heard>;
   warm?(lang: SpokenLang): void;
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream;
   onEvent(listener: (ev: WorkerEvent) => void): () => void;
   readonly sendsAudioAway?: boolean;
+  running?(): RunningModels | "failed" | undefined;
   hearsWith?(): string | undefined;
   speaksWith?(lang?: SpokenLang): string | undefined;
   retryCloud?(): void;
@@ -123,6 +129,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
   private readonly now: () => number;
   private readonly absent: AbsentModels | undefined;
   private ears: { listen: ListenModels; added: readonly SpokenLang[] } = { listen: {}, added: [] };
+  private inUse: { stt?: string; ears: readonly string[]; tts: LoadConfig["tts"] } | "failed" | undefined;
+  private readonly deafEars = new Set<string>();
   private readonly stoodIn = new Set<string>();
   private plan: { key: string; tts: LoadConfig["tts"]; rest: Record<string, unknown> } | undefined;
   private readonly spokenBy = new Map<string, string>();
@@ -178,6 +186,12 @@ export class ProcessVoiceWorker implements VoiceWorker {
     return true;
   }
 
+  running(): RunningModels | "failed" | undefined {
+    if (this.dead || this.inUse === undefined || this.inUse === "failed") return this.dead ? undefined : this.inUse;
+    const { ears, ...rest } = this.inUse;
+    return { ...rest, listen: Object.fromEntries(Object.entries(this.ears.listen).filter(([, model]) => ears.includes(model) && !this.deafEars.has(model))) };
+  }
+
   get exited(): boolean {
     return this.dead;
   }
@@ -225,6 +239,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
     this.plan = { key, tts: cfg.tts, rest: { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), added, speakers, prints, ...(ears.length > 0 ? { listen: ears } : {}) } };
     const promise = this.load(this.plan, first).then(
       (degraded) => {
+        this.inUse = { ...(cfg.cloudHears ? {} : { stt: cfg.stt }), ears, tts: cfg.tts };
         if (!degraded) {
           this.loadedKey = key;
           this.degraded = undefined;
@@ -233,6 +248,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
         if (this.loading?.key === key) this.loading = undefined;
       },
       (err: unknown) => {
+        this.inUse ??= "failed";
         if (this.loading?.key === key) this.loading = undefined;
         throw err;
       },
@@ -305,17 +321,18 @@ export class ProcessVoiceWorker implements VoiceWorker {
     }
   }
 
-  async stt(pcm: Int16Array, prior: string, opts: { caption?: boolean; lang?: SpokenLang } = {}): Promise<Heard> {
+  async stt(pcm: Int16Array, prior: string, opts: ListenOptions = {}): Promise<Heard> {
     const audio = pcmToBase64(pcm);
+    const offered = !opts.caption && opts.offered?.length ? { offered: opts.offered } : {};
     const hear = async (body: { prior: string; model?: string; lang?: SpokenLang; caption?: true }): Promise<Heard> => {
-      const r = await this.simple("stt", { pcm: audio, ...body });
-      return { text: r.text ?? "", lang: r.lang ?? "" };
+      const r = await this.simple("stt", { pcm: audio, ...body, ...offered });
+      return { text: r.text ?? "", lang: r.lang ?? "", ...(r.foreign ? { foreign: r.foreign } : {}) };
     };
     const first = await hear({ prior, ...(opts.lang ? { lang: opts.lang } : {}), ...(opts.caption ? { caption: true } : {}) });
     if (opts.caption) return first;
     const { listen, added } = this.ears;
     const last = SpokenLang.safeParse(prior);
-    return hearAgain(first, {
+    const heard = await hearAgain(first, {
       listen,
       known: last.success ? [last.data, ...added] : added,
       hear: (model, lang) => hear({ prior: lang, model }).catch((err: unknown) => {
@@ -324,6 +341,7 @@ export class ProcessVoiceWorker implements VoiceWorker {
         return first;
       }),
     });
+    return foreignByText(heard, added);
   }
 
   tts(text: string, lang: SpokenLang, onChunk: (pcm: Int16Array) => void, speed?: SpeechSpeed, voiceOf?: SpokenLang): TtsStream {
@@ -503,6 +521,8 @@ export class ProcessVoiceWorker implements VoiceWorker {
         this.repair = undefined;
         this.sentBeforeReady = [];
       }
+      if (ev.data.ev === "loaded") this.deafEars.delete(ev.data.model);
+      if (ev.data.ev === "warning" && ev.data.model !== undefined && ev.data.lang === undefined) this.deafEars.add(ev.data.model);
       if (ev.data.ev === "fatal") {
         console.error("[voice-worker] fatal:", ev.data.message);
         this.failAll(new VoiceWorkerError("worker_crashed", `voice worker fatal: ${ev.data.message}`));

@@ -37,7 +37,13 @@ export interface SearchHit {
 export type MemoryActionResult =
   | { ok: true; action: "forget" | "remember" | "reassert"; factId?: string; message: string }
   | { ok: true; action: "search"; results: SearchHit[] }
-  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "switched_off"; message: string };
+  | { ok: false; code: "not_in_view" | "stale_target" | "refused_human_fact" | "rejected_by_scan" | "cap_exceeded" | "duplicate" | "bad_date" | "nothing_to_search" | "needs_quote" | "switched_off" | "search_failed"; message: string };
+
+export const SEARCH_FAILED: MemoryActionResult = {
+  ok: false,
+  code: "search_failed",
+  message: "The search itself failed, so it is unknown whether this is in memory. Tell the user the search did not work, not that you do not have it.",
+};
 
 type WriteActionResult = Exclude<MemoryActionResult, { action: "search" }>;
 
@@ -333,7 +339,7 @@ export class MemoryActionPort {
       return { ok: true, action: "search", results };
     } catch (err) {
       console.error("[memory-action-port] search threw (should not happen):", err instanceof Error ? err.message : err);
-      return { ok: true, action: "search", results: [] };
+      return SEARCH_FAILED;
     }
   }
 

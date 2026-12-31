@@ -47,11 +47,13 @@ export function mountRuleNotes(deps: RuleHostDeps): { check(): Promise<void>; vo
     async check() {
       const r = await loadRules(deps.api);
       if (r.kind !== "ok") return;
-      const fresh = r.view.notices.filter((n) => !shown.has(n.id));
-      if (fresh.length === 0) return;
+      const fresh = r.view.notices.filter((n) => n.kind === "change" || !shown.has(n.id));
       for (const n of fresh) shown.add(n.id);
-      if (deps.paletteOpen()) inPalette.add(fresh);
-      else await showInWidget(EV_RULE_NOTES, { notices: fresh }).catch(() => {});
+      const here = deps.paletteOpen() ? fresh : [];
+      const there = deps.paletteOpen() ? [] : fresh;
+      inPalette.add(here);
+      if (there.length > 0) await showInWidget(EV_RULE_NOTES, { notices: there }).catch(() => {});
+      else if (cardsInWidget) await emitTo(WIDGET_LABEL, EV_RULE_NOTES, { notices: there }).catch(() => {});
     },
   };
 }

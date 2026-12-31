@@ -33,6 +33,13 @@ function find(said: readonly Word[], target: string): [from: number, to: number]
   return undefined;
 }
 
+const TYPED_MAX_CHARS = 400;
+
+export function mayHoldPastedText(message: string): boolean {
+  const said = message.trim();
+  return said.length > TYPED_MAX_CHARS || /[\n\r\u2028\u2029]/u.test(said);
+}
+
 export function personWords(message: string, quote: string): string | undefined {
   const said = words(message);
   const at = letters(quote) === "" ? undefined : find(said, letters(quote));

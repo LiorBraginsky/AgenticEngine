@@ -1,0 +1,6 @@
+{
+  "id": "anthropic",
+  "kind": "model-connection",
+  "summary": "Answers through Anthropic with the person's own API key.",
+  "uses": []
+}

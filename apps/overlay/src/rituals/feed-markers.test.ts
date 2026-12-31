@@ -100,7 +100,7 @@ test("palette: after a Start the label shows while the opening turn is in flight
 
 test("Memory History shows the same label at the same place", async () => {
   const conv = fakeConversation(history(10, NOW), 30);
-  const els = { title: host(), back: host(), home: host(), history: host(), facts: host() };
+  const els = { title: host(), back: host(), home: host(), now: host(), history: host(), facts: host() };
   const c = createMemoryController({
     api: { fetchFn: () => Promise.resolve(Response.json({ facts: [] })), baseUrl: "http://127.0.0.1:7777", token: "t" },
     els,

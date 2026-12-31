@@ -45,6 +45,7 @@ class FakePlayer implements SpeechPlayerLike {
   flushes = 0;
   closed = false;
   pending = 0;
+  ducks: boolean[] = [];
   counters: PlaybackCounters | undefined;
   takeCounters(): PlaybackCounters | undefined {
     const c = this.counters;
@@ -59,6 +60,9 @@ class FakePlayer implements SpeechPlayerLike {
   }
   flush(): void {
     this.flushes += 1;
+  }
+  duck(on: boolean): void {
+    this.ducks.push(on);
   }
   close(): void {
     this.closed = true;
@@ -282,6 +286,19 @@ test("speech audio is played; barge_in flushes, reports playback_stopped, drops 
   t.server({ type: "speak_started", turn_id: "t2", lang: "uk" });
   audio([5]);
   expect(t.players[0]!.chunks).toEqual([[1, 2], [5]]);
+});
+
+test("the daemon lowers the volume and brings it back; a new reply always starts at full volume", () => {
+  const t = setup();
+  t.ctl.start("auto");
+  t.fake.fire("open");
+  t.server({ type: "duck", on: true });
+  t.server({ type: "duck", on: false });
+  expect(t.players[0]!.ducks).toEqual([true, false]);
+  t.server({ type: "duck", on: true });
+  t.server({ type: "speak_started", turn_id: "t2", lang: "en" });
+  expect(t.players[0]!.ducks.at(-1)).toBe(false);
+  expect(t.players[0]!.flushes).toBe(0);
 });
 
 test("hush: playback stops now, the daemon is told, in-transit audio and captions of that reply are dropped; the session stays", () => {

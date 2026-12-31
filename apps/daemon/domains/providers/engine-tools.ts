@@ -29,5 +29,6 @@ export interface EngineToolPort {
   call(name: string, input: unknown, turn: EngineToolTurn): Promise<EngineToolResult>;
   onlyReads?(name: string): boolean;
   promptSection?(threadId: string | undefined, tools: boolean): string;
+  notDone?(said: string, called: readonly string[]): string | undefined;
 }
 

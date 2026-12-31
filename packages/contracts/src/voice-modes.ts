@@ -1,3 +1,4 @@
+import type { SilenceMinutes } from "./limits.js";
 import { DEFAULT_STT, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, VOICE_MODELS, onceRecommendedVoice, recommendedVoice, type VoiceLanguage, type VoiceModel } from "./voice-catalog.js";
 
 export const VOICE_MODES = ["easy", "manual", "cloud"] as const;
@@ -36,6 +37,7 @@ export interface VoiceModeSettings {
   listen?: Partial<Record<VoiceLanguage, string>> | undefined;
   speakers?: Record<string, string> | undefined;
   cloud?: CloudVoice | undefined;
+  silenceMinutes?: SilenceMinutes | undefined;
 }
 
 export interface VoiceChoices extends VoiceModeSettings {
@@ -62,6 +64,22 @@ export function hearsFirst(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">):
 export function hearsAtLast(voice: Pick<VoiceChoices, "stt" | "listen" | "tts">, lang: VoiceLanguage): string {
   const own = listensWith(voice, lang);
   return modelKnows(own, lang) ? own : hearsFirst(voice);
+}
+
+export function setListening(voice: VoiceChoices, chosen: (l: VoiceLanguage) => string): void {
+  const rows = addedLanguages(voice).map((l) => [l, chosen(l)] as const);
+  voice.stt = hearsFirst({ ...voice, listen: Object.fromEntries(rows) });
+  const listen = Object.fromEntries(rows.filter(([, model]) => model !== voice.stt));
+  if (Object.keys(listen).length === 0) delete voice.listen;
+  else voice.listen = listen;
+}
+
+export function addLanguage(voice: VoiceChoices, lang: VoiceLanguage): void {
+  const before = structuredClone(voice);
+  const used = [hearsFirst(before), ...addedLanguages(before).map((l) => listensWith(before, l))];
+  const ears = used.find((id) => modelKnows(id, lang)) ?? hearsFirst(before);
+  voice.tts.languages[lang] = recommendedVoice(lang);
+  setListening(voice, (l) => (l === lang ? ears : listensWith(before, l)));
 }
 
 export function voiceMode(voice: VoiceChoices): VoiceMode {

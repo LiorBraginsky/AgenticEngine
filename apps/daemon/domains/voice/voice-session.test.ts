@@ -564,6 +564,14 @@ describe("VoiceSession — reply language", () => {
     expect(t.worker.ttsVoices).toEqual(["uk"]);
   });
 
+  test("auto: a sentence of numbers alone is said in the language of the reply around it", async () => {
+    const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added: ["en", "uk", "de"] });
+    t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await t.flush();
+    expect(await exchange(t, { text: "Порахуй до десяти", lang: "uk" }, "1, 2, 3, 4, 5. Готово, це все.")).toEqual(["uk", "uk"]);
+    expect(await exchange(t, { text: "Порахуй німецькою", lang: "uk" }, "Natürlich, ich zähle jetzt. 1, 2, 3, 4, 5.")).toEqual(["de", "de"]);
+  });
+
   test("auto: an announcement (not an answer to the user) never changes the user's language", async () => {
     const t = setup();
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
@@ -778,6 +786,77 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     expect(tap.size).toBe(0);
   });
 
+  async function openedInUkrainian(tap: ReplyTap, added: SpokenLang[] = ["en", "uk"]) {
+    const t = await openedInRussian(tap, added, { text: "Привіт, що в мене сьогодні за плани?", lang: "uk" });
+    const say = async (...texts: string[]) => {
+      for (const text of texts) {
+        tap.publish("o1", { type: "delta", text });
+        await tick();
+      }
+    };
+    const finish = async (text: string) => {
+      tap.publish("o1", { type: "round_end", toolUse: false });
+      tap.publish("o1", { type: "done" });
+      t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text }));
+      for (let i = 0; i < 4; i++) {
+        t.worker.finishTts();
+        await tick();
+      }
+      expect(t.out.at(-1)).toEqual({ type: "speak_done", turn_id: t.id });
+    };
+    return { ...t, say, finish };
+  }
+
+  test("a long first sentence is heard from its first part while the rest is written; both parts have one voice and nothing is said twice", async () => {
+    const t = await openedInUkrainian(new ReplyTap());
+    const [opening, rest] = ["Завтра у Львові буде сонячно й тепло,", "open air concert, Visual Studio Code meetup."];
+    await t.say(`${opening} `);
+    expect(t.worker.ttsTexts).toEqual([opening]);
+    await t.say(rest);
+    await t.finish(`${opening} ${rest}`);
+    expect(t.worker.ttsTexts).toEqual([opening, rest]);
+    expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+  });
+
+  test("the rest of a started sentence that only the final text brings keeps its voice", async () => {
+    const t = await openedInUkrainian(new ReplyTap());
+    await t.say("Завтра у Львові буде сонячно й тепло, o");
+    t.session.handleText(JSON.stringify({ type: "speak", turn_id: t.id, text: "Завтра у Львові буде сонячно й тепло, open air concert." }));
+    t.worker.finishTts();
+    await tick();
+    expect(t.worker.ttsTexts).toEqual(["Завтра у Львові буде сонячно й тепло,", "open air concert."]);
+    expect(t.worker.ttsLangs).toEqual(["uk", "uk"]);
+  });
+
+  test("a sentence that opens with foreign names waits, and is read in the language of the conversation", async () => {
+    const t = await openedInUkrainian(new ReplyTap());
+    const text = "Visual Studio Code, Docker Desktop, GitHub Copilot — це програми, які ти відкривав сьогодні.";
+    await t.say(...text.split(/(?<= )/));
+    expect(t.worker.ttsTexts).toEqual([]);
+    await t.finish(text);
+    expect(t.worker.ttsTexts).toEqual([text]);
+    expect(t.worker.ttsLangs).toEqual(["uk"]);
+  });
+
+  test("a sentence whose first part fits two languages waits, and is read in the one it is written in", async () => {
+    const t = await openedInUkrainian(new ReplyTap(), ["en", "uk", "ru"]);
+    const text = "Хорошо, завтра утром в городе тепло, но вечером мы ждём дождь.";
+    await t.say(...text.split(/(?<= )/));
+    await t.finish(text);
+    expect(new Set(t.worker.ttsLangs)).toEqual(new Set(["ru"]));
+  });
+
+  test("a sentence started in a dropped round does not lend its voice to the next one", async () => {
+    const tap = new ReplyTap();
+    const t = await openedInUkrainian(tap);
+    await t.say("Добре, я запамʼятаю, що ти любиш зелений чай, і ");
+    expect(t.worker.ttsTexts).toHaveLength(1);
+    tap.publish("o1", { type: "round_end", toolUse: true, tools: ["memory_remember"] });
+    await t.say("The meeting is moved to Friday at noon.");
+    await t.finish("The meeting is moved to Friday at noon.");
+    expect(t.worker.ttsLangs).toEqual(["uk", "en"]);
+  });
+
   test("a speed chosen in the middle of a reply is heard from its next sentence, without another load", async () => {
     const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, speed: "slow" };
     const t = setup(undefined, settings);
@@ -793,11 +872,11 @@ describe("VoiceSession — speaking the reply while it streams (turn_link)", () 
     t.worker.finishTts();
   });
 
-  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"]) {
+  async function openedInRussian(tap: ReplyTap, added: SpokenLang[] = ["en", "pl", "uk"], heard: { text: string; lang: SpokenLang } = { text: "Джень добрый.", lang: "ru" }) {
     const t = setup(undefined, { ...DEFAULT_VOICE_SETTINGS, added }, tap);
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
     await t.flush();
-    t.worker.heard = { text: "Джень добрый.", lang: "ru" };
+    t.worker.heard = heard;
     t.mic(9000, 16);
     t.mic(0, 10);
     await t.flush();
@@ -2493,8 +2572,8 @@ describe("VoiceSession: silence ends the talk", () => {
   afterEach(() => jest.useRealTimers());
 
   const MIN = 60_000;
-  const started = async (bridge?: BridgeLink) => {
-    const t = setup(undefined, DEFAULT_VOICE_SETTINGS, new ReplyTap(), { now: () => Date.now(), ...(bridge ? { bridge } : {}) });
+  const started = async (bridge?: BridgeLink, settings: VoiceSettings = DEFAULT_VOICE_SETTINGS) => {
+    const t = setup(undefined, settings, new ReplyTap(), { now: () => Date.now(), ...(bridge ? { bridge } : {}) });
     t.session.handleText(JSON.stringify({ type: "voice_start", reply_lang: "en" }));
     await t.flush();
     return t;
@@ -2524,6 +2603,19 @@ describe("VoiceSession: silence ends the talk", () => {
     const calls = t.worker.vadCalls;
     t.mic(9000, 16);
     expect(t.worker.vadCalls).toBe(calls);
+  });
+
+  test("the person picks the minutes, also in the middle of a talk; with never it stays on", async () => {
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, silenceMinutes: 5 };
+    const t = await started(undefined, settings);
+    jest.advanceTimersByTime(5 * MIN - 1);
+    expect(ended(t)).toBe(false);
+    settings.silenceMinutes = "never";
+    jest.advanceTimersByTime(60 * MIN);
+    expect(ended(t)).toBe(false);
+    settings.silenceMinutes = 1;
+    jest.advanceTimersByTime(MIN);
+    expect(ended(t)).toBe(true);
   });
 
   test("the two minutes count from the end of the answer", async () => {
@@ -2701,5 +2793,109 @@ describe("VoiceSession: silence ends the talk", () => {
     expect(ended(t)).toBe(false);
     jest.advanceTimersByTime(1);
     expect(ended(t)).toBe(true);
+  });
+});
+
+describe("VoiceHub: the added languages change", () => {
+  async function talk(absent: (ids: readonly string[]) => readonly string[] = () => []) {
+    const worker = new FakeWorker();
+    const settings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS, tts: { ...DEFAULT_VOICE_SETTINGS.tts, en: "pokka" }, added: ["en"] };
+    const hub = new VoiceHub({ createWorker: () => worker, idleMs: 0, settings: () => settings, absent });
+    const sent: ServerMessage[] = [];
+    const ws = { data: {}, send: (d: string | Uint8Array) => (typeof d === "string" && sent.push(JSON.parse(d) as ServerMessage), 1) };
+    const until = async (ok: () => boolean) => {
+      const deadline = Date.now() + 2000;
+      while (!ok() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
+      expect(ok()).toBe(true);
+    };
+    hub.message(ws, JSON.stringify({ type: "voice_start", reply_lang: "auto" }));
+    await until(() => sent.some((m) => m.type === "voice_state" && m.state === "listening"));
+    const turns = () => sent.filter((m) => m.type === "user_turn");
+    const hear = async (text: string, lang: string) => {
+      const before = turns().length;
+      worker.heard = { text, lang };
+      hub.message(ws, new Uint8Array(new Int16Array(16 * VAD_FRAME).fill(9000).buffer));
+      hub.message(ws, new Uint8Array(new Int16Array(30 * VAD_FRAME).buffer));
+      await until(() => turns().length > before);
+    };
+    const answer = async (text: string) => {
+      const [spoken, done] = [worker.ttsTexts.length, sent.filter((m) => m.type === "speak_done").length];
+      hub.message(ws, JSON.stringify({ type: "speak", turn_id: (turns().at(-1) as { turn_id: string }).turn_id, text }));
+      await until(() => worker.ttsTexts.length > spoken);
+      worker.chunk(240);
+      worker.finishTts();
+      await until(() => sent.filter((m) => m.type === "speak_done").length > done);
+    };
+    const cards = () => sent.filter((m) => m.type === "voice_fallback");
+    const change = (added: SpokenLang[], tts: VoiceSettings["tts"] = settings.tts) => Object.assign(settings, { added, tts });
+    return { worker, hub, sent, hear, answer, cards, change, stop: () => (hub.close(ws), hub.stop()) };
+  }
+
+  test("the open talk hears the new language at once and speaks it with its own voice, no longer with the English one", async () => {
+    const t = await talk();
+    try {
+      await t.hear("Jaka jutro będzie pogoda w Krakowie?", "pl");
+      await t.answer("Jutro w Krakowie będzie słonecznie i ciepło.");
+      t.change(["en", "pl"], { ...t.worker.loads[0]!.tts, pl: "pokka" });
+      await t.hub.languagesChanged();
+      expect(t.worker.loads.map((l) => l.added)).toEqual([["en"], ["en", "pl"]]);
+      await t.hear("A pojutrze, czy będzie padał deszcz?", "pl");
+      await t.answer("Pojutrze w Krakowie będzie padał deszcz.");
+      expect([t.worker.ttsLangs, t.worker.ttsVoices]).toEqual([["pl", "pl"], ["en", "pl"]]);
+    } finally {
+      t.stop();
+    }
+  });
+
+  test("a load that fails is logged, and the talk goes on", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const t = await talk();
+    try {
+      t.worker.ensureLoaded = () => Promise.reject(new VoiceWorkerError("model_missing", "whisper-large-v3-turbo is not downloaded"));
+      t.change(["en", "pl"]);
+      await t.hub.languagesChanged();
+      expect(error.mock.calls.flat()).toContain("whisper-large-v3-turbo is not downloaded");
+      await t.hear("hello again", "en");
+      await t.answer("Hello there.");
+      expect(t.sent.filter((m) => m.type === "voice_error" || (m.type === "voice_state" && m.state === "error"))).toEqual([]);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
+  });
+
+  test("without a worker nothing is loaded", async () => {
+    let built = 0;
+    const hub = new VoiceHub({ createWorker: () => (built++, new FakeWorker()) });
+    await hub.languagesChanged();
+    hub.stop();
+    expect(built).toBe(0);
+  });
+
+  test.each([["arrives", false, 0], ["fails", true, 1]] as const)("a download Engine has just told about shows no card while it runs; when it %s: %p", async (_, stillAbsent, shown) => {
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    let missing = true;
+    const t = await talk((ids) => (missing ? ids.filter((id) => id === "pokka") : []));
+    const { promise, resolve } = Promise.withResolvers<void>();
+    try {
+      t.change(["en", "pl"], { ...t.worker.loads[0]!.tts, pl: "pokka" });
+      const told = t.hub.fetchingTold("pokka", promise);
+      t.worker.emit({ ev: "warning", message: "pokka is not downloaded; using macos-say for pl", model: "pokka", lang: "pl", fallback: "macos-say" });
+      await t.hub.languagesChanged();
+      const say = async () => {
+        await t.hear("Jaka jutro będzie pogoda w Krakowie?", "pl");
+        await t.answer("Jutro w Krakowie będzie słonecznie i ciepło.");
+      };
+      await say();
+      expect(t.cards()).toHaveLength(0);
+      missing = stillAbsent;
+      resolve();
+      await told;
+      await say();
+      expect(t.cards()).toHaveLength(shown);
+    } finally {
+      t.stop();
+      error.mockRestore();
+    }
   });
 });

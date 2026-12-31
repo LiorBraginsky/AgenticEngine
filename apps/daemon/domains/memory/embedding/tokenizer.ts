@@ -23,18 +23,20 @@ export function truncateEncoding(ids: WordPieceIds, maxPositions = MODEL_MAX_POS
   };
 }
 
-export class XlmRobertaTokenizer {
+export class TextTokenizer {
   private constructor(private readonly tokenizer: PreTrainedTokenizer) {}
 
-  static async fromFile(tokenizerJsonPath: string): Promise<XlmRobertaTokenizer> {
+  static async fromFile(tokenizerJsonPath: string): Promise<TextTokenizer> {
     const tokenizerJSON: unknown = JSON.parse(readText(tokenizerJsonPath));
     if (!isTokenizerFile(tokenizerJSON)) throw new Error("tokenizer.json has no model section");
+    const split = tokenizerJSON.pre_tokenizer as { type?: string; prepend_scheme?: string; add_prefix_space?: boolean } | null;
+    if (split?.type === "Metaspace" && split.prepend_scheme === "always") split.add_prefix_space = true;
     const tokenizer = TokenizerLoader.fromPreTrained({ tokenizerJSON, tokenizerConfig: {} });
-    return new XlmRobertaTokenizer(tokenizer);
+    return new TextTokenizer(tokenizer);
   }
 
   encode(text: string): WordPieceIds {
-    const encoded = this.tokenizer(text) as { input_ids: number[]; attention_mask: number[] };
+    const encoded = this.tokenizer(text.replace(/\s+/gu, " ").trim()) as { input_ids: number[]; attention_mask: number[] };
     return truncateEncoding({ inputIds: encoded.input_ids, attentionMask: encoded.attention_mask });
   }
 }

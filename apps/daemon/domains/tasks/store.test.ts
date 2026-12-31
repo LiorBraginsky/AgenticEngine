@@ -157,7 +157,7 @@ describe("tasks and steps", () => {
     expect(store.tasks([], 10)).toEqual([]);
   });
 
-  test("tasks that ended in a period, the end not included, in the order they ended; an open one and one the person refused are not among them", () => {
+  test("tasks that ended in a period, the end not included, in the order they ended; an open one and one the person refused or never allowed are not among them", () => {
     const store = open();
     const end = (title: string, status: string, at: number | null): string => {
       const { id } = store.create({ threadId: "th", title }, { text: "brief" }, NOW);
@@ -170,6 +170,7 @@ describe("tasks and steps", () => {
     end("before", "stopped", NOW - 1);
     end("open", "working", null);
     db.query("UPDATE task_steps SET answer = 'deny' WHERE task_id = ? AND n = 1").run(end("refused", "stopped", NOW + 1));
+    db.query("UPDATE task_steps SET status = 'waiting' WHERE task_id = ? AND n = 1").run(end("never allowed", "stopped", NOW + 1));
     expect(store.endedBetween(NOW, NOW + 10)).toStrictEqual([
       { title: "first", state: "done", endedAt: NOW },
       { title: "late", state: "failed", endedAt: NOW + 9 },

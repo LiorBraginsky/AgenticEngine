@@ -48,6 +48,8 @@ export const HTTP_ROUTES = [
   { id: "memory.edit", surface: "memory", method: "POST", path: "/memory/edit", auth: "token" },
   { id: "memory.conversation", surface: "memory", method: "GET", path: "/memory/conversation", auth: "token" },
   { id: "memory.facts", surface: "memory", method: "GET", path: "/memory/facts", auth: "token" },
+  { id: "memory.now", surface: "memory", method: "GET", path: "/memory/now", auth: "token" },
+  { id: "memory.now-remove", surface: "memory", method: "POST", path: "/memory/now/remove", auth: "token" },
 
   { id: "rituals.view", surface: "rituals", method: "GET", path: "/rituals", auth: "token" },
   { id: "rituals.create", surface: "rituals", method: "POST", path: "/rituals", auth: "token" },
@@ -90,6 +92,8 @@ export const HTTP_ROUTES = [
 
   { id: "tasks.list", surface: "tasks", method: "GET", path: "/tasks", auth: "token" },
   { id: "tasks.mode", surface: "tasks", method: "POST", path: "/tasks/mode", auth: "token" },
+  { id: "tasks.folders", surface: "tasks", method: "GET", path: "/tasks/folders", auth: "token" },
+  { id: "tasks.folders-remove", surface: "tasks", method: "POST", path: "/tasks/folders/remove", auth: "token" },
   { id: "tasks.view", surface: "tasks", method: "GET", path: "/tasks/:id", params: UUID_PARAM, auth: "token" },
   { id: "tasks.answer", surface: "tasks", method: "POST", path: "/tasks/:id/answer", params: UUID_PARAM, auth: "token" },
   { id: "tasks.stop", surface: "tasks", method: "POST", path: "/tasks/:id/stop", params: UUID_PARAM, auth: "token" },
@@ -153,7 +157,7 @@ const SURFACE_POLICIES = {
     cors: true,
     preflight: { methods: "GET, POST, OPTIONS", headers: CORS_HEADERS },
     refusals: { host: FORBIDDEN_HOST, origin: FORBIDDEN_ORIGIN, token: UNAUTHORIZED },
-    refusalLog: { line: "[memory-http] read rejected:", detail: "path", routes: ["memory.threads", "memory.thread", "memory.conversation", "memory.facts"] },
+    refusalLog: { line: "[memory-http] read rejected:", detail: "path", routes: ["memory.threads", "memory.thread", "memory.conversation", "memory.facts", "memory.now"] },
     quirks: {},
   },
   rituals: {

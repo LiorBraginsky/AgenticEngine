@@ -86,7 +86,7 @@ function selectable(look: string, text: string): HTMLElement {
 }
 
 function engineText(text: string): HTMLElement {
-  return selectable("tk-result", text.replace(/```[^]*?(?:```|$)|`([^`\n]+)`/g, (code: string, inline?: string) => inline ?? code));
+  return selectable("tk-result", text.replace(/(`{2,}|~{3,})[^]*?(?:\1|$)|`([^`\n]+)`/g, (code: string, _fence?: string, inline?: string) => inline ?? code));
 }
 
 export function renderThread({ reply: { task, result, steps, sources }, ai, box, folded, openLink }: ThreadOptions): (HTMLElement | null)[] {

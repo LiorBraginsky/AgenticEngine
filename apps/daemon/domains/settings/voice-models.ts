@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { addedLanguages, isKeptLocal } from "@agentic/contracts";
 import { background, homeDir, startProcessGroup, tempDir, type ProcessGroup } from "@agentic/kernel";
 import { VOICE_HELPERS, VOICE_LIBRARIES, VOICE_MODELS, VOICE_PRINTS, usesCloud, voicePlan, type HfSource, type VoiceHelper } from "./catalog.js";
 import type { EngineSettings } from "./schema.js";
@@ -7,7 +8,8 @@ import type { EngineSettings } from "./schema.js";
 export function voiceModelsInUse(s: EngineSettings): string[] {
   const plan = voicePlan(s.voice);
   const ears = usesCloud(s.voice, "hear") ? [] : [plan.stt, ...Object.values(plan.listen)];
-  return [...new Set([...ears, ...(usesCloud(s.voice, "speak") ? [] : Object.values(plan.tts))])];
+  const mouths = usesCloud(s.voice, "speak") ? addedLanguages(s.voice).filter((l) => isKeptLocal(s.voice, l)).map((l) => plan.tts[l]) : Object.values(plan.tts);
+  return [...new Set([...ears, ...mouths])];
 }
 
 export function newlyChosenModels(next: EngineSettings, prev: EngineSettings): string[] {

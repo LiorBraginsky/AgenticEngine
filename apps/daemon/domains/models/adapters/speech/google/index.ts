@@ -72,7 +72,7 @@ function soundOf({ data, mime_type, sample_rate }: NonNullable<SpokenEvent["delt
 export const googleSpeech: SpeechAdapter = {
   id: "google",
   label: "Google",
-  note: "It does not speak Ukrainian, Finnish, Lithuanian, Slovenian, Swedish or Thai; those keep Engine's own voices.",
+  note: "It does not list Ukrainian, Finnish, Lithuanian, Slovenian, Swedish or Thai for its voices. Its voice speaks those too; how well differs.",
   keyPage: "https://aistudio.google.com/api-keys",
   starter: { id: "Kore", name: "Kore" },
   terms: {
@@ -91,7 +91,7 @@ export const googleSpeech: SpeechAdapter = {
     return { text: said.map((c) => (c.type === "text" ? c.text ?? "" : "")).join(""), lang: onlyLanguage(words.map((w) => w.language_code)) };
   },
   speakModel: () => "gemini-3.8-flash-lite-tts",
-  speaks: (lang) => SPOKEN.has(lang),
+  lists: (lang) => SPOKEN.has(lang),
   speak(text, { model, voice, speed }, onPcm, call) {
     const style = speed === 1 ? {} : { annotations: [{ type: "speech_metadata", style: speed < 1 ? "speaking slowly" : "speaking rapidly" }] };
     const body = {

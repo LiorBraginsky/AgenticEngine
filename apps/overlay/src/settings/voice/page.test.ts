@@ -4,7 +4,7 @@ import { listOn } from "../../ui/dropdown/dropdown.test-util.js";
 import { DEFAULT_STT, recommendedVoice, VOICE_MODELS } from "@agentic/contracts";
 import type { ModelState } from "../types.js";
 import { voiceName } from "./speaker-rows.js";
-import { closePages, HELPER, openVoice, picks, settle } from "./voice-page.test-util.js";
+import { closePages, HELPER, json, openVoice, picks, settle } from "./voice-page.test-util.js";
 
 afterEach(closePages);
 
@@ -209,6 +209,27 @@ test("models nothing uses are named in one row, and only a confirmed Delete remo
   await settle();
   expect(p.posts.map((x) => x.body)).toEqual([{ model: "parakeet-tdt-0.6b-v3" }, { model: "holos-uk" }]);
   expect(p.posts.every((x) => x.path.endsWith("remove"))).toBe(true);
+});
+
+test("of several unused models, the one Engine refused to delete keeps its reason in the row until the next action on it", async () => {
+  let isRefused = true;
+  const states = { ...ready, "holos-uk": here(540), "parakeet-tdt-0.6b-v3": here(2500) };
+  const p = await openVoice({ states, answer: (path, body) => (isRefused && path.endsWith("/remove") && JSON.stringify(body).includes("parakeet") ? json(409, { error: "busy", detail: "The model is still in use." }) : undefined) });
+  const said = (): string[] => [...p.main().querySelectorAll(".error:not([hidden])")].map((x) => `${x.closest("[data-setting]")?.getAttribute("data-setting") ?? ""}: ${x.textContent ?? ""}`);
+  const press = async (): Promise<void> => {
+    await p.click("load unused");
+    answer("Delete");
+    await settle();
+  };
+  p.set({ ...ready, "parakeet-tdt-0.6b-v3": here(2500) });
+  await press();
+  expect(said()).toEqual(["voice-unused: Parakeet TDT 0.6B v3 (multilingual): The model is still in use."]);
+  p.live.refresh();
+  await settle();
+  expect(said()).toEqual(["voice-unused: Parakeet TDT 0.6B v3 (multilingual): The model is still in use."]);
+  isRefused = false;
+  await press();
+  expect(said()).toEqual([]);
 });
 
 test("a model the Engine still counts as used is never named as unused", async () => {

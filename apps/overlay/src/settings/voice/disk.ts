@@ -4,13 +4,14 @@ import { nameOf } from "../index-of-settings.js";
 import type { Screen } from "./live.js";
 import type { VoiceModelsView } from "../types.js";
 import { keptModels, listed, type VoiceSettings } from "./choices.js";
-import { loadControl } from "./load-control.js";
+import { loadControl, refusalOf } from "./load-control.js";
 import { labelOf } from "./models-text.js";
 
-export function modelsProblem(s: Screen): HTMLElement {
-  return s.island(() => s.models.note(), () => {
-    const p = h("p", { className: "error v-problem", attrs: { role: "status", "data-note": "voice-problem" }, text: s.models.note() });
-    p.hidden = s.models.note() === "";
+export function modelsProblem(s: Screen, rows: () => readonly string[] = () => []): HTMLElement {
+  const read = (): string => (rows().some((id) => s.models.failed(id) === s.models.note()) ? "" : s.models.note());
+  return s.island(read, () => {
+    const p = h("p", { className: "error v-problem", attrs: { role: "status", "data-note": "voice-problem" }, text: read() });
+    p.hidden = read() === "";
     return p;
   });
 }
@@ -29,6 +30,7 @@ export function unused(s: Screen): HTMLElement {
       const now = ids();
       const what = listed(now.map((id) => labelOf(s, id)));
       const row = setting("voice-unused", field(nameOf("voice-unused"), loadControl(s, { key: "unused", look: "row", what, ids: now }), `${what}. Nothing you chose uses ${now.length === 1 ? "it" : "them"}.`));
+      row.append(...now.map((id) => refusalOf(s, id, `${labelOf(s, id)}: `)));
       row.hidden = now.length === 0;
       return row;
     },

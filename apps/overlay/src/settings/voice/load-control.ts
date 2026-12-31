@@ -26,6 +26,15 @@ export function modelNote(s: Pick<Screen, "models" | "island">, m: Pick<VoiceMod
   return s.island(read, () => h("span", { text: read() }));
 }
 
+export function refusalOf(s: Pick<Screen, "models" | "island">, id: string, whose = ""): HTMLElement {
+  const read = (): string => (s.models.failed(id) === "" ? "" : `${whose}${s.models.failed(id)}`);
+  return s.island(read, () => {
+    const p = h("p", { className: "error v-refusal", attrs: { role: "alert", "data-note": "failed" }, text: read() });
+    p.hidden = read() === "";
+    return p;
+  });
+}
+
 const run = (work: Promise<void>): void => background(work, "settings/voice/load-control");
 
 interface Act {

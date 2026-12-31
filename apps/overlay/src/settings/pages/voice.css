@@ -70,6 +70,7 @@
 .v-model-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .v-model-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; max-width: 100%; }
 .v-model-end .v-state { font-size: var(--ds-text-ctl); }
+.v-refusal { flex: 1 0 100%; margin: 0 0 8px; }
 
 @media (max-width: 820px) {
   .v-table-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }

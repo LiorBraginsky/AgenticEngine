@@ -118,12 +118,14 @@ export function mountMonthLimit(host: HTMLElement, kinds: HTMLElement, { edit, n
     const spend = read?.kind === "ok" ? spendOf(read.usage.rows) : undefined;
     const paid = (read?.kind === "ok" ? read.usage.paid : undefined) ?? HELD_GROUPS;
     const own = limits ?? { usd: {} };
-    const nothing = spend !== undefined && spend.usd.total === 0 && spend.unknownCalls === 0 && own.usd.total === undefined;
+    const isUnknown = spend !== undefined && spend.usd.total === 0 && spend.unknownCalls > 0;
+    const nothing = spend !== undefined && spend.usd.total === 0 && !isUnknown && own.usd.total === undefined;
     if (read === undefined) total.textContent = "Counting…";
     else if (read.kind !== "ok") total.textContent = NO_ANSWER[read.kind];
+    else if (isUnknown) total.textContent = `The cost in ${monthOf(at)} is not known`;
     else total.textContent = nothing ? `Nothing spent in ${monthOf(at)}` : `${spentText(spend?.usd.total ?? 0, own.usd.total, "")} in ${monthOf(at)}`;
     who.hidden = spend === undefined;
-    part.show(spend?.usd.total, own, monthName(at), paid);
+    part.show(isUnknown ? undefined : spend?.usd.total, own, monthName(at), paid);
     kinds.textContent = kindsText(own, spend?.usd, monthName(at), paid);
   }
   paint();

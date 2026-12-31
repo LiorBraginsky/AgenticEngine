@@ -77,6 +77,15 @@ test("Spending says when Engine cannot count, never zero", () => {
   expect(b.says()).toStrictEqual(["The engine is not reachable."]);
 });
 
+test("a month whose every price is unknown says that its cost is not known, not that it is zero", () => {
+  const b = band();
+  b.set({ usd: { total: 20 } });
+  b.count([paid("task", null, 3)]);
+  expect([b.says(), b.bar(), b.held()]).toStrictEqual([["The cost in December is not known", "Paid by your keys. Models on this Mac are free"], "hidden", []]);
+  b.count([paid("task", null, 3), paid("memory", 0.5)]);
+  expect([b.says()[0], b.bar()]).toStrictEqual(["About $0.50 of $20 in December", "2.5%"]);
+});
+
 test("over the month's limit the paid work waits, and one press lets it go on this month", () => {
   const b = band();
   b.set({ usd: { total: 1 } });

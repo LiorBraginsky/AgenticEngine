@@ -9,6 +9,7 @@ import { SETTINGS, type SettingId } from "../index-of-settings.js";
 import type { OfferPlace } from "../get-models.js";
 import { mountInstalledModels, stopsThinking, voiceHere } from "../installed-models.js";
 import { NOTHING_HERE } from "../mac-row.js";
+import { findsOf } from "../models-finds.js";
 import { keyItem, LOCAL, serviceItem } from "../model-service.js";
 import { mountMyModels } from "../my-models-panel.js";
 import { createOneKey, type BrowseModels } from "../one-key-row.js";
@@ -195,6 +196,11 @@ export const models: SettingsPage = {
       },
       onLoaded: () => { if (isKeyAsked) openKeyToFix(); },
       onFocus: refresh,
+      finds: () => (view === undefined ? [] : findsOf({
+        known: oneKey.known(view), thinking: installed.view(),
+        go: (to, item, at) => { open(to, item); if (at !== undefined) reveal(at); },
+        browse,
+      })),
     };
   },
 };

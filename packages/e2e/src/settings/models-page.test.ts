@@ -90,6 +90,25 @@ test("Delete of a download asks in a window over the page: Escape keeps the mode
   expect(removed).toEqual([{ model: id }]);
 }, T);
 
+test("search finds services and models by name, and each leads to its own page", async () => {
+  const e = (engine = await startFull());
+  const s = await modelsPage(e);
+  const { catalog } = (await engineApi<SettingsView>(e, "GET", "/settings")).body;
+  const own = (await engineApi<EngineModelsView>(e, "GET", "/settings/engine-models")).body.models;
+  const here = own.find((m) => m.recommended) ?? own[0]!;
+  const elsewhere = own.find((m) => m.id !== here.id)!;
+  const paid = catalog.providers.find((p) => p.connection === "api-key" && p.keyProvider !== undefined && p.name !== undefined && p.endpoint === undefined)!;
+  const ears = catalog.voiceModels.find((m) => m.stage === "stt" && m.sizeMb > 0 && m.isDefault)!;
+  const lead = { [paid.name!]: paid.name!, "House model": "Thinks", [here.name]: "On this Mac", [elsewhere.name]: "Get more models", [ears.label]: "All voice models" };
+  for (const [typed, title] of Object.entries(lead)) {
+    await s.locator('#settings-sidebar .ds-side-item[data-id="look"]').click();
+    await s.getByPlaceholder("Find a setting").fill(typed.toUpperCase());
+    const found = s.getByRole("option").filter({ hasText: typed }).first();
+    await found.click();
+    expect({ typed, title: await s.getByRole("heading", { level: 1 }).innerText() }).toEqual({ typed, title });
+  }
+}, T);
+
 test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {
   const e = (engine = await startFull());
   const { promise: read, resolve: hasRead } = Promise.withResolvers<undefined>();

@@ -1,12 +1,11 @@
-import { loadSettings, MAX_WRITES, saveSettings, storeKey, type SettingsApiDeps } from "./api.js";
+import { loadSettings, MAX_WRITES, saveSettings, type SettingsApiDeps } from "./api.js";
 import { whenNotRecording } from "../hotkeys/recorder.js";
 import { render, updateToast } from "./render.js";
 import { controlOf, hasOpenList } from "../ui/index.js";
-import type { RetentionWatch } from "./data-retention.js";
-import type { MacRow } from "./mac-row.js";
-import type { OneKey } from "./one-key-row.js";
-import type { EngineSettings, SettingsView } from "./types.js";
-import type { ConnState, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
+import type { PageId } from "./page-list.js";
+import type { PageItem } from "./tabs.js";
+import type { EngineSettings, KeyStatus, SettingsView } from "./types.js";
+import type { ConnState, ModelsPages, ProactiveSettingsApi, UiState, VoicePages } from "./ui-types.js";
 import { mergeEdits } from "./merge.js";
 import { background } from "../lifecycle/background.js";
 
@@ -35,13 +34,13 @@ export interface SettingsControllerDeps {
   timers?: Timers;
   proactive?: ProactiveSettingsApi;
   voice?: VoicePages;
-  retention?: RetentionWatch;
-  mac?: MacRow;
-  oneKey?: OneKey;
+  open?: (page: PageId, item?: PageItem) => void;
+  models?: ModelsPages;
 }
 
 export interface SettingsController {
   load(): Promise<void>;
+  seeKeys(keys: KeyStatus[]): void;
   draft(): EngineSettings | null;
   unsaved(): boolean;
   edit(mutate: (draft: EngineSettings) => void): void;
@@ -59,7 +58,7 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
   const timers = deps.timers ?? realTimers;
   let view: SettingsView | null = null;
   let draft: EngineSettings | null = null;
-  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} };
+  const ui: UiState = { conn: "connecting", saving: false, dirty: false, issues: [], toast: null, hotkeyNotes: {} };
   const undoStack: UndoEntry[] = [];
   let saveTimer: unknown = null;
   let toastTimer: unknown = null;
@@ -123,13 +122,9 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
       showToast(null);
       paint();
     },
-    storeKey(name: string, provider: string, value: string): void {
-      background(doStoreKey(name, provider, value), "settings/controller");
-    },
     ...(deps.voice ? { voice: deps.voice } : {}),
-    ...(deps.retention ? { retention: deps.retention } : {}),
-    ...(deps.mac ? { mac: deps.mac } : {}),
-    ...(deps.oneKey ? { oneKey: deps.oneKey } : {}),
+    ...(deps.open ? { open: deps.open } : {}),
+    ...(deps.models ? { models: deps.models } : {}),
     ...(deps.proactive ? { proactive: { ...deps.proactive, reload: () => background(load(), "settings/controller") } } : {}),
     copy(text: string): void {
       const fn = deps.copy ?? ((t: string) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.resolve()));
@@ -262,24 +257,6 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
     return true;
   }
 
-  async function doStoreKey(name: string, provider: string, value: string): Promise<void> {
-    ui.keyNotes[name] = "Saving…";
-    paint();
-    const r = await storeKey(deps.api, provider, value);
-    if (r.kind !== "not-stored") deps.retention?.keyChanged(provider);
-    if (r.kind === "ok") {
-      if (view) view = { ...view, status: { ...view.status, keys: r.view.status.keys } };
-      ui.keyNotes[name] = "Saved to the Keychain.";
-      if (view) deps.onSaved?.(structuredClone(view.settings));
-    } else if (r.kind === "not-stored") {
-      ui.keyNotes[name] = `Not saved: ${r.detail}`;
-    } else {
-      ui.keyNotes[name] = "Not saved: the engine is not reachable.";
-      setConn(r.kind);
-    }
-    paint();
-  }
-
   async function load(): Promise<void> {
     if (ui.dirty || ui.saving || saveTimer !== null) {
       if (ui.dirty && !ui.saving && saveTimer === null && ui.issues.length === 0) await startSave();
@@ -312,6 +289,11 @@ export function createSettingsController(deps: SettingsControllerDeps): Settings
 
   return {
     load,
+    seeKeys(keys) {
+      if (view === null || same(view.status.keys, keys)) return;
+      view = { ...view, status: { ...view.status, keys } };
+      paint();
+    },
     draft: () => draft,
     unsaved: isDirty,
     edit: (mutate) => cb.edit(mutate),

@@ -1,18 +1,15 @@
-import { background } from "../../lifecycle/background.js";
-import { mountRulesPanel } from "../../rules/settings-panel.js";
+import { sectionRow } from "../../memory/section-list.js";
+import { SECTIONS } from "../../memory/sections.js";
 import { setting } from "../dom.js";
 import { memorySection } from "../sections-memory.js";
 import { panelRoot, type SettingsPage } from "./page.js";
 
 export const memory: SettingsPage = {
-  cards: (_view, draft, _ui, cb) => [memorySection(draft, cb)],
-  mount(host, { api }) {
-    const root = setting("rules", panelRoot("rules-root", "Rules"));
-    root.hidden = true;
-    host.append(root);
-    const rules = mountRulesPanel(root, api);
-    const refresh = (): void => background(rules.refresh(), "settings");
-    refresh();
-    return { onFocus: refresh };
+  cards: (view, draft, _ui, cb) => [memorySection(view, draft, cb)],
+  mount(host, { open }) {
+    const ways = panelRoot("memory-sections", "What is in memory", "mem-ways");
+    ways.append(...SECTIONS.map((s) => setting(s.id, sectionRow(s, open))));
+    host.prepend(ways);
+    return {};
   },
 };

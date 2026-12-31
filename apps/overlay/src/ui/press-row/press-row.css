@@ -6,17 +6,20 @@
   background: transparent; color: var(--ds-text); box-shadow: none;
   font: 400 var(--ds-text-body)/1.2 var(--ds-font); text-align: left; white-space: normal; cursor: default;
 }
-:root button.ds-press:first-child:not(.ds-press-bare, .ds-press-tile) { border-top-width: 0; }
+:root button.ds-press:first-child:not(.ds-press-bare, .ds-press-tile, .ds-press-door) { border-top-width: 0; }
 :root button.ds-press[hidden] { display: none; }
+:root button.ds-press-door { min-height: 60px; }
+.ds-press-door > .ds-press-lead { justify-content: center; width: 24px; }
+.ds-press-door > .ds-icon:last-child { color: var(--ds-text-3); }
 :root button.ds-press-bare { flex: 1; min-width: 0; border-top: 0; }
 :root button.ds-press-tile {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 10px; min-height: 0; padding: 7px 8px;
   border-top: 0; border-radius: var(--ds-radius-item); line-height: 1.4;
 }
-:root .ds-group-body > button.ds-press { position: relative; min-height: var(--ds-row-min); padding: 7px 12px; border-top: 0; line-height: 1.3; }
+:root .ds-group-body > button.ds-press { position: relative; min-height: var(--ds-row-min); padding: 7px var(--ds-list-inset); border-top: 0; line-height: 1.3; }
 .ds-group-body > .ds-press + .ds-press::before {
-  content: ""; position: absolute; top: 0; left: 12px; right: 0;
-  height: 0.5px; background: var(--ds-line);
+  content: ""; position: absolute; top: 0; left: var(--ds-list-inset); right: 0;
+  height: var(--ds-press-line); background: var(--ds-line);
 }
 .ds-group-body > .ds-press > .ds-press-text { gap: 2px; }
 .ds-group-body > .ds-press .ds-press-sub { font: 400 var(--ds-text-caption)/1.35 var(--ds-font); }
@@ -33,6 +36,7 @@
 .ds-press-title { min-width: 0; font-weight: var(--ds-press-name); overflow-wrap: anywhere; }
 .ds-press-tile .ds-press-title { font-weight: 500; }
 .ds-press-sub { min-width: 0; color: var(--ds-text-2); font-size: var(--ds-text-small); overflow-wrap: anywhere; }
+.ds-press-sub > .ds-status { align-items: baseline; white-space: normal; line-height: 1.35; }
 .ds-press-aside { flex: none; display: flex; color: var(--ds-text-2); font-size: var(--ds-text-small); font-variant-numeric: tabular-nums; }
 .ds-press-lead { flex: none; display: flex; justify-content: flex-start; width: 18px; }
 

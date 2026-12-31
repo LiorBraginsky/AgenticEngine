@@ -81,7 +81,7 @@ function localMinutes(now: number): number {
 const TASK_WHY = "You gave Engine this task. It tells you aloud only while a voice conversation is open and the microphone is on.";
 
 const LEVEL_WHY: Record<EngineSettings["proactivity"]["speakFirst"], string> = {
-  never: "Speak first is off (Settings → Tasks)",
+  never: "Speak first is off (Settings → Voice and language)",
   once: "Speak first is set to ask each time",
   armed: "Speak first is on for your triggers",
 };

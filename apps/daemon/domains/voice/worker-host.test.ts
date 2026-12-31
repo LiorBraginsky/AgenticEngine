@@ -182,6 +182,7 @@ describe("ProcessVoiceWorker", () => {
       gone.add(id);
       const err = await w.ensureLoaded(CFG).catch((e: unknown) => e);
       expect((err as VoiceWorkerError).code).toBe("model_missing");
+      expect((err as VoiceWorkerError).message).toEndWith("download it in Settings → Voice and language");
     }
   });
 

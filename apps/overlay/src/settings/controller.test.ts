@@ -253,16 +253,6 @@ test("presence offers only Orb and Voice only: no character picker (characters r
   expect(opts).toEqual(["orb", "voice-only"]);
 });
 
-test("keys can't be typed here (not macOS): a missing key shows its Terminal command with Copy; a present key does not", async () => {
-  const { root: r, copied } = await loaded();
-  const google = q<HTMLElement>(r, '[data-key="GOOGLE_API_KEY"]');
-  expect(google.querySelector("code")?.textContent).toBe("bun run --cwd apps/daemon keychain-set google");
-  expect(r.querySelector('[data-action="change-key"], [name="key-GOOGLE_API_KEY"]')).toBeNull();
-  google.querySelector("button")!.click();
-  expect(copied).toEqual(["bun run --cwd apps/daemon keychain-set google"]);
-  expect(q<HTMLElement>(r, '[data-key="ANTHROPIC_API_KEY"]').querySelector("code")).toBeNull();
-});
-
 test("the reply-language note says input is never locked", async () => {
   const { root: r } = await loaded();
   expect(q<HTMLElement>(r, '[data-setting="reply-language"] .hint').textContent).toBe(REPLY_LANGUAGE_NOTE);
@@ -308,42 +298,6 @@ test("restart note appears when the engine says a restart is required", async ()
   await s.c.load();
   expect(s.root.querySelector('[data-note="restart"]')).not.toBeNull();
 });
-
-test("key entry: the value goes only in the POST body, the input is cleared, the row turns present", async () => {
-  const view = sampleView();
-  view.keyEntry = true;
-  const posts: { url: string; body: string; auth: string }[] = [];
-  const fetchFn = (url: string, init?: RequestInit): Promise<Response> => {
-    if (init?.method === "POST") {
-      const headers = init.headers as Record<string, string>;
-      posts.push({ url, body: String(init.body), auth: headers["Authorization"] ?? "" });
-      const keys = view.status.keys.map((k) => (k.name === "GOOGLE_API_KEY" ? { ...k, state: "present" as const } : k));
-      return Promise.resolve(new Response(JSON.stringify({ ...view, status: { ...view.status, keys } }), { status: 200 }));
-    }
-    return Promise.resolve(new Response(JSON.stringify(view), { status: 200 }));
-  };
-  root = document.createElement("div");
-  document.body.appendChild(root);
-  const c = createSettingsController({ ...withVoice({ fetchFn, baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000 }), root, timers: fakeTimers() });
-  await c.load();
-  listOn(root, "replyLanguage").pick("Ukrainian");
-  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=change-key]').click();
-  const input = q<HTMLInputElement>(root, '[name="key-GOOGLE_API_KEY"]');
-  expect(input.type).toBe("password");
-  input.value = "AIza-test-key";
-  q<HTMLButtonElement>(root, '[data-key="GOOGLE_API_KEY"] [data-action=store-key]').click();
-  expect(input.value).toBe("");
-  for (const end = Date.now() + 4_000; Date.now() < end && !root.textContent?.includes("Saved to the Keychain."); ) await new Promise((res) => setTimeout(res, 0));
-  expect(root.textContent).toContain("Saved to the Keychain.");
-  expect(posts).toHaveLength(1);
-  expect(posts[0]!.url).toBe("http://127.0.0.1:7777/settings/key");
-  expect(JSON.parse(posts[0]!.body)).toEqual({ provider: "google", value: "AIza-test-key" });
-  expect(posts[0]!.auth).toBe("Bearer TOK");
-  expect(q(root, '[data-key="GOOGLE_API_KEY"] .key-state').textContent).toBe("API key in the Mac Keychain");
-  expect(c.draft()!.voice.replyLanguage).toBe("uk");
-  expect(root.textContent).not.toContain("AIza-test-key");
-});
-
 
 test("Save keeps a presence change made elsewhere while another field was being edited; onSaved gets the saved copy", async () => {
   let server = sampleView();

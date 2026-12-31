@@ -1,67 +1,140 @@
 import { afterEach, expect, test } from "bun:test";
+import { NOTHING_HERE, type MacUse } from "./mac-row.js";
 import { A, LOCAL, routerView } from "./my-models.test-util.js";
-import { createMacRow } from "./mac-row.js";
-import { servicesSection } from "./services-list.js";
+import type { Known } from "./one-key.js";
+import { LARK } from "./one-key.test-util.js";
+import type { KeyTrouble } from "./remote-models.js";
+import { createConnectList, createServicesList, type ServicesList } from "./services-list.js";
 import type { SettingsView } from "./types.js";
-import type { UiState } from "./ui-types.js";
 
 const host = document.createElement("div");
-let stored: string[][] = [];
-let ui: UiState;
-let view: SettingsView;
 afterEach(() => host.remove());
 
-const cb = { edit: () => {}, undo: () => {}, discard: () => {}, copy: () => {}, storeKey: (...args: string[]) => { stored.push(args); }, mac: createMacRow() };
-const paint = (): void => host.replaceChildren(servicesSection(view, ui, cb));
+let went: string[];
+let mac: MacUse;
+let troubles: Record<string, KeyTrouble["kind"]>;
+const deps = {
+  known: (view: SettingsView): Known => ({ view, services: [LARK], models: null }),
+  open: (page: string, item?: { id: string; label: string }): void => { went.push([page, item?.id, item?.label].filter((t) => t !== undefined).join(" ")); },
+  reveal: (id: string): void => { went.push(`setting ${id}`); },
+};
 
-function show(): void {
-  view = routerView({ models: { brain: A, fast: null, memory: null }, myModels: [{ ref: A, name: "A" }, { ref: LOCAL, name: "Local" }] });
-  view.keyEntry = true;
-  ui = { conn: "connected", saving: false, dirty: false, issues: [], toast: null, keyNotes: {}, hotkeyNotes: {} };
-  stored = [];
-  document.body.appendChild(host);
-  paint();
+const withChatKey = (view: SettingsView): SettingsView => {
+  view.status.keys.push({ name: "OPENAI", label: "OpenAI", provider: "openai", setCommand: "", state: "missing" });
+  return view;
+};
+const chosen = (): SettingsView => withChatKey(routerView({ models: { brain: A, fast: null, memory: null }, myModels: [{ ref: A, name: "A" }, { ref: LOCAL, name: "Local" }] }));
+
+function show(view: SettingsView = chosen()): ServicesList {
+  went = [];
+  mac = NOTHING_HERE;
+  troubles = {};
+  const list = createServicesList({ ...deps, mac: () => mac, troubleOf: (provider) => troubles[provider] });
+  document.body.append(host);
+  host.replaceChildren(list.draw(view));
+  return list;
 }
 
-const button = (service: string): HTMLButtonElement => host.querySelector<HTMLButtonElement>(`[data-service="${service}"] button`)!;
-const input = (): HTMLInputElement | null => host.querySelector<HTMLInputElement>("input");
+const doors = (): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>("[data-item]")];
+const said = (): (string | null | undefined)[][] => doors().map((d) => [d.querySelector(".ds-press-title")?.textContent, d.querySelector(".ds-press-sub")?.textContent]);
+const warned = (): (string | undefined)[] => doors().filter((d) => d.querySelector('.ds-status[data-kind="warn"]') !== null).map((d) => d.dataset["service"]);
 
-test("one list: every service and every key once, each with one button", () => {
+test("one list: every connected service once, with what it does now, and this Mac last; a press opens its own page", () => {
   show();
-  const rows = [...host.querySelectorAll<HTMLElement>("[data-service]")];
-  expect(rows.map((r) => [r.dataset["service"], [...r.querySelectorAll("button")].map((b) => b.textContent)])).toEqual([
-    ["Claude", ["Change key"]], ["Router", ["Change key"]], ["Google", ["Connect"]], ["On this Mac", ["Manage"]],
+  expect(said()).toEqual([["Claude", "Connected, not used now"], ["Router", "Thinks"], ["On this Mac", "Free and private. No key needed"]]);
+  expect(host.querySelectorAll("input, code").length).toBe(0);
+  for (const door of doors()) door.click();
+  expect(went).toEqual(["service anthropic Claude", "service compat:router Router", "service local On this Mac"]);
+});
+
+test("a service with something wrong says what in its row, as a warning; the others do not", () => {
+  const view = chosen();
+  const list = show(view);
+  expect(warned()).toEqual([]);
+  troubles = { anthropic: "key_refused" };
+  list.refresh();
+  expect([said()[0], warned()]).toEqual([["Claude", "Key refused"], ["Claude"]]);
+  troubles = { anthropic: "no_credit" };
+  list.refresh();
+  expect(said()[0]).toEqual(["Claude", "No credit"]);
+  view.status.keys[0]!.state = "denied";
+  list.refresh();
+  expect([said()[0], warned()]).toEqual([["Claude", "Keychain denied access"], ["Claude"]]);
+});
+
+test("this Mac says what its models take, also after they changed", () => {
+  const list = show();
+  mac = { ...NOTHING_HERE, bytes: 3.2e9 };
+  list.refresh();
+  expect(said().at(-1)).toEqual(["On this Mac", "Downloaded models take 3.2 GB"]);
+  mac = { ...NOTHING_HERE, downloading: true };
+  list.refresh();
+  expect(said().at(-1)).toEqual(["On this Mac", "Downloading a model"]);
+});
+
+test("a repaint with nothing new leaves the rows as they are", () => {
+  const list = show();
+  const before = doors();
+  before[1]!.focus();
+  list.draw(chosen());
+  list.refresh();
+  expect(doors().every((d, i) => d === before[i])).toBe(true);
+  expect(document.activeElement === before[1]).toBe(true);
+});
+
+test("Connect a service stays under the pointer when a row under it changes", () => {
+  const list = show();
+  const button = host.querySelector<HTMLButtonElement>('[data-action="connect"]')!;
+  button.focus();
+  mac = { ...NOTHING_HERE, bytes: 3.2e9 };
+  list.refresh();
+  expect(said().at(-1)?.[1]).toBe("Downloaded models take 3.2 GB");
+  expect(host.querySelector('[data-action="connect"]') === button).toBe(true);
+  expect(document.activeElement === button).toBe(true);
+});
+
+test("the services to connect are drawn again only when they changed", () => {
+  const draw = createConnectList(deps);
+  const [first] = draw(chosen());
+  expect(draw(chosen())[0] === first).toBe(true);
+  const signIn = chosen();
+  signIn.catalog.providers = signIn.catalog.providers.map((p) => (p.connection === "sign-in" ? { ...p, comingSoon: false } : p));
+  expect(draw(signIn)[0]?.textContent).toContain("Subscription or API key");
+});
+
+test("a server added by hand that a model uses is listed, and leads to the servers in Advanced", () => {
+  const view = routerView({ endpoints: { mine: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" } } });
+  const own = A.replace("@router", "@mine");
+  view.settings.models = { brain: own, fast: null, memory: null };
+  view.settings.myModels = [{ ref: own, name: "Own" }];
+  show(view);
+  const row = doors().find((d) => d.dataset["service"] === "mine")!;
+  expect(row.querySelector(".ds-press-sub")?.textContent).toBe("In Advanced");
+  row.click();
+  expect(went).toEqual(["setting servers"]);
+});
+
+test("Connect a service is a page: it lists only what is not connected, and says ChatGPT takes an API key while signing in does not work", () => {
+  show();
+  host.querySelector<HTMLButtonElement>('[data-action="connect"]')!.click();
+  expect(went).toEqual(["connect"]);
+  const groups = (view: SettingsView): (string | null | undefined)[][] => {
+    host.replaceChildren(...createConnectList(deps)(view));
+    return [...host.children].map((c) => [c.querySelector("h2")?.textContent, ...[...c.querySelectorAll("button")].map((b) => `${b.querySelector(".ds-press-title")?.textContent}: ${b.querySelector(".ds-press-sub")?.textContent}`)]);
+  };
+  expect(groups(chosen())).toStrictEqual([
+    [undefined, "ChatGPT: API key"],
+    ["Only for voice", "Larkspur: Connect them on Voice and language"],
+    ["Something else", "Your own server: Any OpenAI-compatible server"],
   ]);
-  expect(rows.flatMap((r) => r.dataset["key"] ?? [])).toHaveLength(view.status.keys.length);
-  expect(host.querySelector("code")).toBeNull();
+  const signIn = chosen();
+  signIn.catalog.providers = signIn.catalog.providers.map((p) => (p.connection === "sign-in" ? { ...p, comingSoon: false } : p));
+  expect(groups(signIn)[0]).toStrictEqual([undefined, "ChatGPT: Subscription or API key"]);
 });
 
-test("Change key opens a field in that row; the key goes out once and never stays on the page", () => {
+test("each service to connect opens its page; the ones only for voice lead to Voice", () => {
   show();
-  button("Router").click();
-  expect(input()?.closest<HTMLElement>("[data-service]")?.dataset["service"]).toBe("Router");
-  expect([input()?.type, document.activeElement === input()]).toEqual(["password", true]);
-  input()!.value = "  not a real one  ";
-  input()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter" }) as unknown as Event);
-  expect(stored).toEqual([["ROUTER", "compat:router", "not a real one"]]);
-  expect(input()).toBeNull();
-  expect(document.activeElement).toBe(button("Router"));
-});
-
-test("a repaint keeps what is being typed; another row, Cancel and Escape close it; an empty field asks for a key", () => {
-  show();
-  button("Router").click();
-  input()!.value = "half";
-  paint();
-  expect(input()?.value).toBe("half");
-  button("Google").click();
-  expect([host.querySelectorAll("input").length, input()?.name, input()?.value]).toEqual([1, "key-GOOGLE_API_KEY", ""]);
-  host.querySelector<HTMLButtonElement>('[data-action="store-key"]')!.click();
-  expect([stored, host.querySelector('[data-note="key"]')?.textContent, input()?.name]).toEqual([[], "Paste a key first.", "key-GOOGLE_API_KEY"]);
-  input()!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }) as unknown as Event);
-  expect([input(), document.activeElement === button("Google")]).toEqual([null, true]);
-  button("Google").click();
-  expect(button("Google").textContent).toBe("Cancel");
-  button("Google").click();
-  expect(input()).toBeNull();
+  host.replaceChildren(...createConnectList(deps)(withChatKey(routerView({}, "missing"))));
+  for (const b of host.querySelectorAll("button")) b.click();
+  expect(went).toEqual(["service openai ChatGPT", "service compat:router Router", "setting voice-setup", "service custom Your own server"]);
 });

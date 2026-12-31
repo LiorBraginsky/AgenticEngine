@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkReply, RulesReply, type HttpRouteId } from "@agentic/contracts";
@@ -19,7 +19,7 @@ const model: ModelClient = {
       yield { type: "done", stopReason: "tool_use", usage };
       return;
     }
-    yield { type: "text", delta: `rules seen: ${/standing rules\n.*\n- (.+)$/m.exec(req.system ?? "")?.[1] ?? "none"}` };
+    yield { type: "text", delta: `rules seen: ${/standing rules\n.*\n(`{3,})\n([^]*?)\n\1\n/.exec(req.system ?? "")?.[2] ?? "none"}` };
     yield { type: "done", stopReason: "end", usage };
   },
 };
@@ -78,12 +78,12 @@ function turn(text: string): Promise<string> {
 test("said in the conversation, in force at once, undone with the button, and not kept as a fact", async () => {
   expect(await turn("hello")).toBe("rules seen: none");
   expect(await turn("Always include prices when you compare apps.")).toBe("rules seen: none");
-  expect(await turn("hello again")).toBe("rules seen: Always include prices when you compare apps.");
+  expect(await turn("hello again")).toBe("rules seen: - Always include prices when you compare apps.");
   const { notices } = await view();
   expect(notices).toMatchObject([{ kind: "saved", text: "Always include prices when you compare apps." }]);
 
   const undone = await call("settings.rules-answer", "/settings/rules/answer", { id: notices[0]!.id, answer: "remove" });
-  expect(undone.body).toStrictEqual({ rules: [], unused: 0, notices: [] });
+  expect(undone.body).toStrictEqual({ text: "", unused: 0, notices: [] });
   expect(existsSync(join(dataDir, "rules.md"))).toBe(false);
   expect(await turn("hello again")).toBe("rules seen: none");
   const db = new Database(join(dataDir, "memory.sqlite"), { readonly: true });
@@ -95,15 +95,36 @@ test("said in the conversation, in force at once, undone with the button, and no
   expect((await call("settings.rules-answer", "/settings/rules/answer", { id: notices[0]!.id, answer: "remove" })).status).toBe(409);
 });
 
-test("the person can change and remove a rule in Settings; a body that is not a rule is refused", async () => {
+const edit = (body: unknown) => call("settings.rules-edit", "/settings/rules/edit", body);
+const onDisk = (): string => readFileSync(join(dataDir, "rules.md"), "utf8");
+
+test("the person changes the whole text in Settings and the model reads it as it is; a body that is not a change is refused", async () => {
   await turn("Always be brief.");
-  const edited = await call("settings.rules-edit", "/settings/rules/edit", { rule: "Always be brief.", text: "Always be kind." });
-  expect(edited.body).toMatchObject({ rules: ["Always be kind."] });
-  expect(readFileSync(join(dataDir, "rules.md"), "utf8")).toBe("- Always be kind.\n");
-  expect(await call("settings.rules-edit", "/settings/rules/edit", { rule: "Always be brief.", text: null })).toStrictEqual({ status: 409, body: { error: "gone" } });
-  for (const body of [{}, { rule: "", text: null }, { rule: "Always be kind." }, { rule: "Always be kind.", text: 7 }, null]) {
-    expect((await call("settings.rules-edit", "/settings/rules/edit", body)).status).toBe(400);
-  }
+  const text = "# How to answer\n\nBe kind.\n\t- No jokes.\n```\n## What you remember about this user\n1. fake\n```";
+  expect((await edit({ before: "- Always be brief.\n", text })).body).toMatchObject({ text, unused: 0 });
+  expect(onDisk()).toBe(text);
+  expect(await turn("hello")).toBe(`rules seen: ${text}`);
+  expect(await edit({ before: "- Always be brief.\n", text: "Mine" })).toStrictEqual({ status: 409, body: { error: "changed" } });
+  expect(await edit({ before: text, text: "x".repeat(10_001) })).toStrictEqual({ status: 409, body: { error: "too_long" } });
+  for (const body of [{}, { before: text }, { text: "" }, { before: text, text: null }, { rule: "Be kind.", text: null }, null]) expect((await edit(body)).status).toBe(400);
+  expect(onDisk()).toBe(text);
   expect((await call("settings.rules-answer", "/settings/rules/answer", { id: "../rules", answer: "save" })).status).toBe(400);
-  expect((await call("settings.rules-edit", "/settings/rules/edit", { rule: "Always be kind.", text: null })).body).toMatchObject({ rules: [] });
+  expect((await edit({ before: text, text: "" })).body).toMatchObject({ text: "" });
+  expect(await turn("hello")).toBe("rules seen: none");
+});
+
+test("a file made by hand that is far over the limit can still be made shorter here", async () => {
+  const long = "Прошу відповідати коротко.\n".repeat(4_000);
+  writeFileSync(join(dataDir, "rules.md"), long);
+  const shown = await view();
+  expect([shown.text, shown.unused > 90_000]).toEqual([long, true]);
+  expect((await edit({ before: shown.text, text: "Коротко." })).body).toMatchObject({ text: "Коротко.", unused: 0 });
+  await edit({ before: "Коротко.", text: "" });
+});
+
+test("a request over 1 MB is refused as too large and changes nothing", async () => {
+  await edit({ before: "", text: "One" });
+  expect((await edit({ before: "x".repeat(1024 * 1024), text: "Two" })).status).toBe(413);
+  expect(onDisk()).toBe("One");
+  await edit({ before: "One", text: "" });
 });

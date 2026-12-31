@@ -299,7 +299,7 @@ export async function f13VoiceOff(run: Run, ctx: FlowCtx): Promise<void> {
     await tab(s, "Look");
     await s.getByRole("button", { name: "Bottom left" }).click();
     await until("pill position saved", () => ((settingsOf(h.engine).appearance as { pill?: { position?: string } } | undefined)?.pill?.position === "bottom-left" ? true : undefined));
-    await tab(s, "Voice");
+    await tab(s, "Voice and language");
     await ctx.shot(s, "4-settings-voice-tab");
     const view = await engineApi<{ settings: { voice: { enabled: boolean } } }>(h.engine, "GET", "/settings");
     ctx.check("after changing the Talk shortcut and the pill's place, voice is still off", !voiceOn() && view.body.settings.voice.enabled === false, settingsOf(h.engine).voice);

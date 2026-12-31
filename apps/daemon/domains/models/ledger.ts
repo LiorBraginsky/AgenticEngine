@@ -1,4 +1,4 @@
-import type { ModelActivity, UsageReply, UsageRow } from "@agentic/contracts";
+import type { ModelActivity, UsageDaysReply, UsageReply, UsageRow } from "@agentic/contracts";
 import type { Database } from "@agentic/kernel";
 import { billingOf, estimateUsd } from "./cost.js";
 import { UNKNOWN_USAGE, type ModelClient, type ModelRef, type ModelUsage } from "./types.js";
@@ -36,8 +36,11 @@ CREATE INDEX IF NOT EXISTS idx_model_calls_time ON model_calls(started_at);
 CREATE INDEX IF NOT EXISTS idx_model_calls_task ON model_calls(task_id) WHERE task_id IS NOT NULL;
 `;
 
-const USAGE_SQL = `
-SELECT provider, model, endpoint, activity, billing,
+const LOCAL_DAY = "date(started_at / 1000, 'unixepoch', 'localtime')";
+const USAGE_KEYS = "provider, model, endpoint, activity, billing";
+
+const usageSql = (keys: string, columns = keys): string => `
+SELECT ${columns},
   count(*) AS calls,
   sum(input_tokens) AS input,
   sum(output_tokens) AS output,
@@ -48,9 +51,11 @@ SELECT provider, model, endpoint, activity, billing,
   sum(est_usd IS NULL AND billing = 'metered') AS unknownCost
 FROM model_calls
 WHERE started_at >= ?
-GROUP BY provider, model, endpoint, activity, billing
-ORDER BY provider, model, endpoint, activity, billing
+GROUP BY ${keys}
+ORDER BY ${keys}
 `;
+const USAGE_SQL = usageSql(USAGE_KEYS);
+const USAGE_BY_DAY_SQL = usageSql(`day, ${USAGE_KEYS}`, `${LOCAL_DAY} AS day, ${USAGE_KEYS}`);
 
 type UsageSums = Pick<UsageRow, "provider" | "model" | "endpoint" | "activity" | "billing" | "calls"> & {
   input: number | null;
@@ -62,13 +67,11 @@ type UsageSums = Pick<UsageRow, "provider" | "model" | "endpoint" | "activity" |
   unknownCost: number;
 };
 
-function usageRow({ input, output, cacheRead, cacheWrite, unknownTokens, usd, unknownCost, ...of }: UsageSums): UsageRow {
-  return {
-    ...of,
-    tokens: { input, output, cacheRead, cacheWrite, unknownCalls: unknownTokens },
-    cost: { usd, unknownCalls: unknownCost },
-  };
-}
+const usageRow = <T extends UsageSums>({ input, output, cacheRead, cacheWrite, unknownTokens, usd, unknownCost, ...of }: T) => ({
+  ...of,
+  tokens: { input, output, cacheRead, cacheWrite, unknownCalls: unknownTokens },
+  cost: { usd, unknownCalls: unknownCost },
+});
 
 function prepare(db: Database): boolean {
   return db
@@ -129,9 +132,16 @@ export class ModelLedger {
 
   usage(from: number): UsageReply | undefined {
     if (!this.on) return undefined;
-    const { since } = this.db.query("SELECT min(started_at) AS since FROM model_calls").get() as { since: number | null };
-    const rows = this.db.query(USAGE_SQL).all(from) as UsageSums[];
-    return { since, rows: rows.map(usageRow) };
+    return { since: this.since(), rows: (this.db.query(USAGE_SQL).all(from) as UsageSums[]).map(usageRow) };
+  }
+
+  usageByDay(from: number): UsageDaysReply | undefined {
+    if (!this.on) return undefined;
+    return { since: this.since(), rows: (this.db.query(USAGE_BY_DAY_SQL).all(from) as (UsageSums & { day: string })[]).map(usageRow) };
+  }
+
+  private since(): number | null {
+    return (this.db.query("SELECT min(started_at) AS since FROM model_calls").get() as { since: number | null }).since;
   }
 
   record(client: ModelClient, caller: ModelCaller): ModelClient {

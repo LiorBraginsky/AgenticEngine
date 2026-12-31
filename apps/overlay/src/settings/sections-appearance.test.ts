@@ -30,7 +30,7 @@ function mount(settings: EngineSettings) {
     m(draft);
     paint();
   };
-  const cb: Callbacks = { edit, undo: () => undefined, discard: () => undefined, copy: () => undefined, storeKey: () => undefined };
+  const cb: Callbacks = { edit, undo: () => undefined, discard: () => undefined, copy: () => undefined };
   const page = host = document.createElement("div");
   const cards = document.createElement("div");
   page.append(cards);

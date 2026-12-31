@@ -37,6 +37,9 @@ let rules: string[];
 let plan: ModelClient["taskPlan"];
 let consent: string | undefined;
 let overLimit: boolean;
+let mine: string[];
+let noKey: string[];
+let mainRef: string | undefined;
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const client = (tools: boolean): ModelClient => ({
@@ -66,6 +69,9 @@ beforeEach(() => {
   plan = undefined;
   consent = undefined;
   overLimit = false;
+  mine = [];
+  noKey = [];
+  mainRef = undefined;
   problem = undefined;
   answer = undefined;
   tasks = createTasks({
@@ -76,7 +82,8 @@ beforeEach(() => {
     mode: () => mode,
     model: (ref, taskId) => {
       if (taskId !== undefined) models.push(ref);
-      const made = client(problem !== "model");
+      const plain = client(problem !== "model");
+      const made = ref === null && mainRef !== undefined ? { ...plain, ref: { ...plain.ref, model: mainRef } } : plain;
       return problem === "connection" ? undefined : ref?.startsWith("local:") ? { ...made, ref: { ...made.ref, local: true } } : made;
     },
     knowsModel: (ref) => ref === "fake:other",
@@ -86,7 +93,8 @@ beforeEach(() => {
     savePlanConsent: () => false,
     aiName: ({ model }) => model,
     aiNames: (ref) => ({ name: ref, service: "Fake", local: ref.startsWith("local:") }),
-    keyMissing: () => false,
+    keyMissing: (ref) => noKey.includes(ref),
+    myModels: () => mine.map((ref) => ({ ref })),
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,
@@ -128,6 +136,8 @@ interface Answer {
   result?: string;
   note?: string;
   error?: string;
+  ai?: string;
+  models?: { id: string; model: string }[];
   recent?: { task: string; title: string; state: string }[];
   tasks?: Found[];
   found?: number;
@@ -179,10 +189,76 @@ test("a task starts at once from the person's own words, with their addresses an
   const turn = own("Compare the two on notes.example/list, save it in ~/Reports");
   const started = await use("task_start", { title: " Compare ", brief: "Compare them.", folder: "~/Reports" }, turn);
   const [task] = store.tasks(["working"], 5);
-  expect(started).toStrictEqual({ ok: true, task: task!.id.slice(0, 8), state: "working" });
+  expect(started).toStrictEqual({ ok: true, task: task!.id.slice(0, 8), state: "working", ai: "fake:m from Fake" });
   expect(task).toMatchObject({ title: "Compare", threadId: "th", modelRef: "fake:m" });
   expect(readStepText(store.step(task!.id, 1)!.input)).toStrictEqual({ text: "Compare them.\n\nFolder: ~/Reports", urls: ["https://notes.example/list"] });
   expect(turn.used.has("task_start")).toBe(true);
+});
+
+test("several tasks start on the AIs the person named, by id or by name, and the prompt lists what there is", async () => {
+  mine = ["fake:one", "local:two"];
+  expect(tasks.tools.promptSection!("th", true)).toContain('1. [fake:m] "fake:m from Fake"\n2. [fake:one] "fake:one from Fake"\n3. [local:two] "local:two from Fake, on this Mac"');
+  expect(await use("task_start", { title: "A", brief: "Do a.", model: "fake:one" })).toMatchObject({ ok: true, ai: "fake:one from Fake" });
+  expect(await use("task_start", { title: "B", brief: "Do b.", model: " LOCAL:Two " })).toMatchObject({ ok: true, ai: "local:two from Fake, on this Mac" });
+  expect(await use("task_start", { title: "C", brief: "Do c.", model: "" })).toMatchObject({ ok: true, ai: "fake:m from Fake" });
+  const refs = Object.fromEntries(store.tasks(["working"], 5).map((t) => [t.title, t.modelRef]));
+  expect(refs).toStrictEqual({ A: "fake:one", B: "local:two", C: "fake:m" });
+});
+
+test("an AI that is not on the list or not ready starts nothing, and Engine gets what to ask", async () => {
+  mine = ["fake:one"];
+  noKey = ["fake:one"];
+  const start = (model: string) => use("task_start", { title: "A", brief: "Do a.", model });
+  const unknown = await start("Mistral");
+  expect(unknown).toMatchObject({ ok: false, models: [{ id: "fake:m" }, { id: "fake:one" }] });
+  expect(unknown.error).toContain("not one of the user's AI models");
+  const keyless = await start("fake:one");
+  expect(keyless.error).toContain("has no key");
+  expect(keyless.models).toStrictEqual([{ id: "fake:m", model: "fake:m from Fake" }]);
+  noKey = [];
+  problem = "model";
+  expect((await start("fake:one")).error).toContain("cannot use tools");
+  problem = "connection";
+  expect((await start("fake:one")).error).toContain("not connected");
+  expect(store.tasks(["working", "waiting", "stopped", "failed"], 5)).toBeEmpty();
+  expect(requests).toBeEmpty();
+});
+
+test("a sign-in that is gone starts nothing", async () => {
+  mine = ["fake:one"];
+  plan = { name: "Plan", signInId: () => undefined };
+  expect((await use("task_start", { title: "A", brief: "Do a.", model: "fake:one" })).error).toContain("not connected");
+  expect(requests).toBeEmpty();
+});
+
+test("a task on another AI than the local one of the conversation waits on a card, unless the person named that AI", async () => {
+  mine = ["fake:one", "local:two"];
+  const local = client(true);
+  const start = (said: string, model: string) => use("task_start", { title: "A", brief: "Do a.", model }, { ...own(said), model: { ...local, ref: { ...local.ref, local: true } } });
+  expect(await start("Compare them", "fake:one")).toMatchObject({ ok: true, state: "waiting for the user's answer on its card", ai: "fake:one from Fake" });
+  expect(requests).toBeEmpty();
+  expect(await start("Compare them on Fake one, please", "fake:one")).toMatchObject({ state: "working" });
+  expect(await start("Compare them", "local:two")).toMatchObject({ state: "working" });
+});
+
+test.each([["the named AI", "fake:one", "fake:one"], ["the one the card showed", undefined, "fake:m"]])("a start card holds %s, whatever the main one is when the person answers", async (_what, model, runs) => {
+  mine = ["fake:one"];
+  await use("task_start", { title: "A", brief: "Do a.", ...(model === undefined ? {} : { model }) }, { ...own(), untrustedSeen: true });
+  const [task] = store.tasks(["waiting"], 5);
+  const { card, model: shown } = TaskViewReply.parse((await post("tasks.view", task!.id))[1]).task;
+  expect(shown!.ref).toBe(runs);
+  answer = () => "ready";
+  mainRef = "other";
+  expect((await post("tasks.answer", task!.id, { n: 1, hash: card!.hash, answer: "once" }))[0]).toBe(200);
+  await ended(task!.id);
+  expect(models.at(-1)).toBe(runs);
+  expect(store.task(task!.id)!.modelRef).toBe(runs);
+});
+
+test("with one AI only, or no tools, the prompt lists none", () => {
+  expect(tasks.tools.promptSection!("th", true)).not.toContain("AI models for tasks");
+  mine = ["fake:one"];
+  expect(tasks.tools.promptSection!("th", false)).not.toContain("AI models for tasks");
 });
 
 test("the task's model gets the task prompt with the date, the brief and the task's tools, and nothing of the conversation", async () => {
@@ -450,6 +526,7 @@ test("a database of a newer Engine leaves the feature off and untouched", () => 
     aiName: ({ model }) => model,
     aiNames: (ref) => ({ name: ref, service: "Fake", local: false }),
     keyMissing: () => false,
+    myModels: () => [],
     saveMode: () => true,
     connectors: noConnectors,
     serverLabel: () => undefined,

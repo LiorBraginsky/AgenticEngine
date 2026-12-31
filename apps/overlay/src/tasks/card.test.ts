@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TaskAnswer } from "@agentic/contracts";
+import type { TaskAnswer, TaskModel } from "@agentic/contracts";
 import { renderTaskCard, SETTLE_MS } from "./card.js";
 import { card, FILE_ASK, NOW, task } from "./fixtures.test-util.js";
 
@@ -38,6 +38,14 @@ test("the half second starts again once the window is on screen, and after an an
   t.pass(SETTLE_MS);
   t.press("once");
   expect(t.answers).toEqual(["once", "once"]);
+});
+
+test("a task that asks to start says which AI would do it", () => {
+  const c = card({ kind: "start", starts: "task", text: "Compare them.", folder: null });
+  const text = (model?: TaskModel) => renderTaskCard({ task: task(1, { card: c, ...(model ? { model } : {}) }), card: c, mode: "auto", now: () => NOW, onAnswer: () => {} }).el.textContent;
+  expect(text({ ref: "a:b", name: "Grok 4", service: "xAI", local: false })).toContain("With Grok 4 from xAI");
+  expect(text({ ref: "a:c", name: "Gemma", service: null, local: true })).toContain("With Gemma on this Mac");
+  expect(text()).not.toContain("With ");
 });
 
 test("the model's and the file's words are text, never markup, and hidden characters show", () => {

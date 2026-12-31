@@ -30,7 +30,7 @@ function exactText({ text, truncated }: { text: string; truncated: boolean }): N
 }
 
 export function renderTaskCard({ task, card, mode, note, onOpen, now, onAnswer }: TaskCardOptions): TaskCardView {
-  const words = cardWords(card.ask, card.answers, mode);
+  const words = cardWords(card.ask, card.answers, mode, task.model);
   let shownAt = now();
   let sent = false;
 

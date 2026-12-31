@@ -139,3 +139,11 @@ describe("card words", () => {
     expect([words(ask).notes, words({ ...ask, keepRunning: true }).notes]).toStrictEqual([[], ["It keeps running until the task ends or you stop it."]]);
   });
 });
+
+test("a start card names the AI, and says why it asks when that AI is outside this Mac", () => {
+  const ask: TaskAsk = { kind: "start", starts: "task", text: "Go", folder: "/work" };
+  const shown = cardWords(ask, ["deny", "once"], "auto", { ref: "a:b", name: "Grok 4", service: "xAI", local: false });
+  expect(shown.lines).toEqual(["With Grok 4 from xAI", "In /work"]);
+  expect(shown.notes[0]).toContain("outside this Mac");
+  expect(cardWords(ask, ["deny", "once"], "auto", { ref: "a:c", name: "Gemma", service: null, local: true }).notes[0]).toContain("This came up after");
+});

@@ -1,4 +1,4 @@
-import type { TaskMode } from "@agentic/contracts";
+import type { TaskMode, TaskModel } from "@agentic/contracts";
 import { background, realPath, type Database, type HttpSurfaceBinding, type SandboxOpened } from "@agentic/kernel";
 import { CONNECTOR_SHARE, fittingTools, type TaskConnectors } from "../connectors/index.js";
 import { LOCAL_BUDGET_CHARS, type ModelClient, type ModelRef, type ToolSupport } from "../models/index.js";
@@ -21,6 +21,7 @@ import { modeRoute, type ModeRouteDeps } from "./mode-route.js";
 import { pageTool, type PageNet } from "./page-tool.js";
 import { placeOf } from "./places.js";
 import { gitIdentity, toolFoldersOf } from "./person-tools.js";
+import { refKey } from "./model-answer.js";
 import { MoveConsent } from "./move-consent.js";
 import { type EngineSaysPort, TaskNews } from "./news.js";
 import { answerPlan, planState } from "./plan-consent.js";
@@ -30,7 +31,7 @@ import { readStepText } from "./texts.js";
 import { taskPrompt } from "./task-prompt.js";
 import { TaskServers } from "./task-servers.js";
 import { TaskWork } from "./task-work.js";
-import { type AiNames, cut, listRoute, taskModel, taskRow, viewRoute } from "./view-routes.js";
+import { type AiNames, cut, listRoute, shownModel, taskModel, taskRow, viewRoute } from "./view-routes.js";
 import { webSearchTool } from "./web-search.js";
 import { openFileRoute, openWrittenMacOS, type OpenWritten } from "./written-file.js";
 
@@ -48,6 +49,7 @@ export interface TasksDeps {
   aiName: (ref: ModelRef) => string;
   aiNames: (modelRef: string) => AiNames;
   keyMissing: (modelRef: string) => boolean;
+  myModels: () => readonly { ref: string }[];
   overLimit?: (client: ModelClient) => boolean;
   savePlanConsent: (signInId: string) => boolean;
   connectors: ConnectorsPort & Pick<TaskConnectors, "allow" | "away">;
@@ -177,6 +179,13 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
     ended: offer,
     now,
   });
+  const models = (): TaskModel[] => {
+    const main = deps.model(null);
+    const stored = deps.myModels().map((m) => m.ref);
+    const now = main === undefined ? [] : [refKey(main.ref)];
+    const refs = new Set(now.some((ref) => stored.includes(ref)) ? stored : [...now, ...stored]);
+    return [...refs].map((ref) => shownModel(deps, ref));
+  };
   const control = { store, runner, row, knowsModel: deps.knowsModel };
 
   return {
@@ -187,6 +196,11 @@ export function createTasks(deps: TasksDeps): Tasks | undefined {
       mode,
       now,
       modelOf: (task) => taskModel(view, task),
+      named: { models, client: (ref) => deps.model(ref), keyMissing: deps.keyMissing, toolSupport: deps.toolSupport },
+      mainRef: () => {
+        const main = deps.model(null);
+        return main === undefined ? undefined : refKey(main.ref);
+      },
       modelProblem: () => {
         const model = deps.model(null);
         return model === undefined ? "connection" : model.capabilities.tools ? undefined : "model";

@@ -187,7 +187,7 @@ const TOOLS_ON: Record<string, ToolShape> = {
     enums: { state: ["working", "waiting", "done", "failed", "stopped"] },
     closed: false,
   },
-  task_start: { args: { title: "string", brief: "string", folder: "string" }, required: ["title", "brief"], enums: {}, closed: false },
+  task_start: { args: { title: "string", brief: "string", folder: "string", model: "string" }, required: ["title", "brief"], enums: {}, closed: false },
   task_stop: { args: { task: "string" }, required: ["task"], enums: {}, closed: false },
 };
 

@@ -101,8 +101,9 @@ export function answersAfter(view: SettingsView, id: string, { isUnchecked, trou
   if (now === null || !isChosen(view)) return "";
   const name = nameIn(view, now);
   const why = whyMute(view, now, troubleOf);
-  if (why !== undefined) return `${name} is still set to answer you, but ${why}. Nothing answers you until you switch the model.`;
-  if (keyOf(view, now)?.provider !== id && parseRef(now)?.vendor !== id) return `${name} stays the model that answers you.`;
+  const isOther = keyOf(view, now)?.provider !== id && parseRef(now)?.vendor !== id;
+  if (why !== undefined) return `${name} is ${isOther ? "still " : ""}set to answer you, but ${why}. Nothing answers you until you ${why === TROUBLES.no_credit ? "add credit or " : ""}switch the model.`;
+  if (isOther) return `${name} stays the model that answers you.`;
   return `${name} ${isUnchecked ? "is set to answer you" : "answers you now"}.`;
 }
 

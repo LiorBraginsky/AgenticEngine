@@ -45,6 +45,14 @@ interface At {
   id: string;
 }
 
+interface Done {
+  id: string;
+  choice: string;
+  isChange: boolean;
+  isUnchecked: boolean;
+  trouble: KeyTrouble["kind"] | undefined;
+}
+
 export function createServicePage({ api, oneKey, retention, macModels, managesMac, open: openPage, onKeys, onSaved }: ServicePageDeps): ServicePage {
   const bodies: Readonly<Record<ServicePart, HTMLElement>> = { service: h("div", { className: "st-page" }), "service-key": h("div", { className: "st-page" }) };
   const form = h("section", { className: "card sp-form" });
@@ -56,7 +64,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
   let isWaiting = false;
   let isSettingUpMac = false;
   let hasMacList = false;
-  let done: { id: string; text: string; isUnchecked: boolean } | undefined;
+  let done: Done | undefined;
 
   function once(name: string, state: unknown, make: () => HTMLElement): HTMLElement {
     const key = JSON.stringify(state);
@@ -99,17 +107,30 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     const { id, part } = at;
     const isHere = id === choice || optionFor(view, id)?.ways?.some((w) => w.choice === choice) === true;
     if (!isHere || !hasKey(view, id)) return;
-    const isUnchecked = setup.unchecked() === choice;
     const isChange = part === "service-key";
-    const saved = isUnchecked ? `The key is saved, but Engine could not check it with ${serviceAt(view, id).name} just now.` : isChange ? "New key saved." : "Connected.";
-    done = { id, isUnchecked, text: isChange ? saved : `${saved} ${answersAfter(view, choice, { isUnchecked, troubleOf })}`.trim() };
+    done = { id, choice, isChange, isUnchecked: setup.unchecked() === choice, trouble: setup.troubleOf(choice) };
     if (isChange) openPage("service", serviceItem(view, id));
     else draw();
     bodies.service.querySelector<HTMLElement>('[data-note="connected"]')?.focus();
   }
 
-  const doneNote = (id: string): HTMLElement | null =>
-    done?.id !== id ? null : once("done", done, () => h("p", { className: done?.isUnchecked === true ? "warn" : "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" }, text: `${done?.isUnchecked === true ? "" : "✓ "}${done?.text ?? ""}` }));
+  function doneText(v: SettingsView, now: Done): string {
+    const { id, choice, isChange, isUnchecked } = now;
+    const saved = isUnchecked ? `The key is saved, but Engine could not check it with ${serviceAt(v, id).name} just now.` : isChange ? "✓ New key saved." : "✓ Connected.";
+    if (isChange) return saved;
+    if (troubleOf(choice) !== undefined) now.trouble = undefined;
+    const known = (provider: string): KeyTrouble["kind"] | undefined => troubleOf(provider) ?? (provider === choice ? now.trouble : undefined);
+    return `${saved} ${answersAfter(v, choice, { isUnchecked, troubleOf: known })}`.trim();
+  }
+
+  function doneNote(v: SettingsView, id: string): HTMLElement | null {
+    if (done?.id !== id) return null;
+    const { choice, isChange, isUnchecked } = done;
+    const note = once("done", [id, choice, isChange, isUnchecked], () => h("p", { className: isUnchecked ? "warn" : "vm-ok", attrs: { role: "status", tabindex: "-1", "data-note": "connected" } }));
+    const text = doneText(v, done);
+    if (note.textContent !== text) note.textContent = text;
+    return note;
+  }
 
   const planBlock = (way: SetupWay, name: string): HTMLElement => once("plan", [way, name], () => {
     const press = way.inUse || way.disabled ? h("span", { className: "hint", text: way.inUse ? "In use" : "Soon" }) : button("Sign in", { onClick: () => setup.open(way.choice), attrs: { name: "sign-in" } });
@@ -194,7 +215,7 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
     const isEditing = hasForm(v, now) || (screen !== "choose" && screen !== "done");
     if (id === LOCAL && !isSettingUpMac) return [macModels];
     if (part === "service-key" || isEditing) return formParts(v, now);
-    return [doneNote(id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
+    return [doneNote(v, id), ...(hasKey(v, id) ? connectedParts(v, id) : formParts(v, now))];
   }
 
   const isUntouched = (): boolean => setup.screen() === "key" && form.querySelector('[data-note="key"]') === null && form.querySelector("input")?.value === "";

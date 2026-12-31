@@ -32,13 +32,16 @@ afterEach(() => m.close());
 async function openService(id: string, view: SettingsView, { managesMac = false }: { managesMac?: boolean } = {}) {
   const engine = revisioned(view);
   const sent: { path: string; body: string }[] = [];
-  const answers: { list: unknown; key?: () => Promise<Response>; put?: () => Promise<Response> } = { list: { reachable: true, models: [{ id: "one", name: "Acme One", free: false }, { id: "two", name: "Acme Two", free: false }] } };
+  const answers: { list: unknown; late?: ((list: unknown) => void)[]; key?: () => Promise<Response>; put?: () => Promise<Response> } = { list: { reachable: true, models: [{ id: "one", name: "Acme One", free: false }, { id: "two", name: "Acme Two", free: false }] } };
   const api = {
     baseUrl: "http://127.0.0.1:7777", token: "TOK", timeoutMs: 1000,
     fetchFn: (url: string, init?: RequestInit): Promise<Response> => {
       const { pathname, search } = new URL(url);
       if (init?.method !== undefined && init.method !== "GET") sent.push({ path: pathname + search, body: typeof init.body === "string" ? init.body : "" });
-      if (pathname === "/settings/remote-models") return json(answers.list);
+      if (pathname === "/settings/remote-models") {
+        const { late } = answers;
+        return late === undefined ? json(answers.list) : new Promise<Response>((done) => late.push((list) => done(new Response(JSON.stringify(list)))));
+      }
       if (pathname === "/settings/local-models") return json({ reachable: true, models: ["qwen3:8b"] });
       if (pathname === "/settings/voice-services") return json({ services: [] });
       if (pathname === "/settings/key") {
@@ -215,6 +218,28 @@ test("a first key saved while its service can't be reached is not told as workin
   await save();
   expect(engine.get().models.brain).toBe("acme:one");
   expect(text('[data-note="connected"]')).toBe("The key is saved, but Engine could not check it with Acme just now. Acme One is set to answer you.");
+});
+
+const NO_CREDIT = { reachable: false, reason: "no_credit" };
+const WORKS = { reachable: true, models: [{ id: "one", name: "Acme One", free: false }] };
+const NOTHING_ANSWERS = "✓ Connected. Acme One is set to answer you, but its account has no credit left. Nothing answers you until you add credit or switch the model.";
+
+test.each([
+  ["the page's own check is late", [1, 0], NO_CREDIT, [NOTHING_ANSWERS, NOTHING_ANSWERS]],
+  ["the setup's check is late", [0, 1], NO_CREDIT, [undefined, NOTHING_ANSWERS]],
+  ["only the late check finds it", [1, 0], WORKS, ["✓ Connected. Acme One answers you now.", NOTHING_ANSWERS]],
+] as const)("a first key without credit is never told as answering once a check says so: %s", async (_name, [first, second], early, said) => {
+  const { answers } = await openService(ACME, viewWith({ hasModel: false }));
+  const late: ((list: unknown) => void)[] = [];
+  answers.late = late;
+  await save();
+  expect(late.length).toBe(2);
+  late[first]!(early);
+  await tick();
+  expect(text('[data-note="connected"]')).toBe(said[0]);
+  late[second]!(NO_CREDIT);
+  await tick();
+  expect([text('[data-note="connected"]'), text("[data-key] .ds-status")]).toEqual([said[1], "No credit"]);
 });
 
 test.each([["one more key", false], ["a changed key", true]])("%s saved while its service can't be reached says it was not checked", async (_name, hasKey) => {

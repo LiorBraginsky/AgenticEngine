@@ -1,6 +1,6 @@
 import { mountEngineModelsPanel, type EngineModelsPanel } from "./engine-models-panel.js";
 import { addServer, checkOf, listOf, SERVER_TAKEN, serverOf } from "./setup-servers.js";
-import { fetchServiceModels, remoteModelPicker, type ServiceModels } from "./remote-models.js";
+import { fetchServiceModels, remoteModelPicker, type KeyTrouble, type ServiceModels } from "./remote-models.js";
 import { ENGINE_LOCAL_SERVER, findLocalModels, localModelPicker, localProblem, USABLE_MODEL_ID, type LocalFound } from "./local-servers.js";
 import { isChosen, modelUnchosen, setServer, useModels } from "./my-models.js";
 import { failure, modelInUse, nameInUse, notStored, suggestedModels } from "./setup-models.js";
@@ -97,6 +97,7 @@ export interface ProviderSetup {
   canSubmit(): boolean;
   busy(): boolean;
   unchecked(): SetupChoice | null;
+  troubleOf(choice: SetupChoice): KeyTrouble["kind"] | undefined;
   modelName(): string;
   refresh(): void;
   see(view: SettingsView): void;
@@ -175,6 +176,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
   let main: (() => void) | null = null;
   let inside: SetupChoice | null = null;
   let unchecked: SetupChoice | null = null;
+  let troubled: { choice: SetupChoice; kind: KeyTrouble["kind"] } | null = null;
   const names = new Map<string, string>();
   const setView = (v: SettingsView): void => {
     view = v;
@@ -308,6 +310,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
       if (mine !== run) return;
     }
     unchecked = check !== undefined && listed === null ? vendor : null;
+    troubled = listed?.trouble === undefined ? null : { choice: vendor, kind: listed.trouble.kind };
     if (listed?.trouble?.kind === "key_refused") return go({ kind: "key", vendor, error: refusedText(accountOf(view, vendor)?.company ?? labelOf(vendor), listed.trouble, "here") });
     if (keepsModel) return connected(vendor);
     const short = suggestedModels(view, vendor);
@@ -570,6 +573,7 @@ export function mountProviderSetup(el: HTMLElement, deps: ProviderSetupDeps): Pr
     canSubmit: () => main !== null && !busy,
     busy: () => busy,
     unchecked: () => unchecked,
+    troubleOf: (choice) => (troubled?.choice === choice ? troubled.kind : undefined),
     modelName: () => nameInUse(view, usedChoice(view), names),
     back() {
       if (busy || inside === null || screen.kind === "ways") return false;

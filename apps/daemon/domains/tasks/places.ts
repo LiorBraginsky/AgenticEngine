@@ -1,5 +1,5 @@
 import { pathEntry, realPath } from "@agentic/kernel";
-import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 
 export interface Folder {
   path: string;
@@ -64,6 +64,12 @@ export function placeOf(raw: string, home: string): Place | undefined {
     if (dirname(at) === at) break;
   }
   return { path, exists, isFolder: exists && entry.kind === "folder", folders };
+}
+
+export function folderShown(raw: string, home: string): string | undefined {
+  const path = normalize(raw === "~" || raw.startsWith("~/") ? join(home, raw.slice(1)) : raw);
+  const inside = path.startsWith("/Volumes/") ? path.slice("/Volumes/".length) : isUnder(path, home) ? relative(home, path) : basename(dirname(path));
+  return inside.split(sep)[0] || undefined;
 }
 
 export function inCloudFolder(path: string, home: string): boolean {

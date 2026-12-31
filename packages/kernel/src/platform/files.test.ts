@@ -140,3 +140,17 @@ test.if(process.getuid?.() !== 0)("removing a folder also takes folders that wer
   removeFolder(join(root, "gone"));
   expect(readdirSync(root)).toEqual([]);
 });
+
+test("a path is checked without opening anything", () => {
+  const d = realPath(tempDir())!;
+  mkdirSync(join(d, "folder"));
+  symlinkSync(join(d, "folder"), join(d, "link"));
+  const child = `
+    import { openSync } from "node:fs";
+    import { pathEntry, realPath } from ${JSON.stringify(join(import.meta.dir, "files.ts"))};
+    const [path] = process.argv.slice(-1);
+    try { for (;;) openSync("/dev/null", "r"); } catch (err) { if (err.code !== "EMFILE") throw err; }
+    process.stdout.write(JSON.stringify([realPath(path), pathEntry(path).kind]));`;
+  const { stdout, stderr } = Bun.spawnSync(["sh", "-c", 'ulimit -n 256 && exec "$@"', "sh", process.execPath, "-e", child, join(d, "link")]);
+  expect({ out: stdout.toString(), err: stderr.toString() }).toStrictEqual({ out: JSON.stringify([join(d, "folder"), "link"]), err: "" });
+});

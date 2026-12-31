@@ -241,7 +241,7 @@ export function commandTool(opened: SandboxOpened, deps: CommandToolDeps): TaskT
         if (asPerson) return bypass.start(command, cwd.path, how.env);
         return opened.ok ? opened.sandbox.runSandboxed(command, how) : { ok: false, why: "cannot_start" };
       };
-      const job = work.make(step.taskId, step.n);
+      const job = await work.make(step.taskId, step.n);
       const { home: jobHome, tmp } = job;
       const port = servers.portOf(step.taskId);
       const options: SandboxOptions = { work: folder.path, cwd: cwd.path, home: jobHome, tmp, toolFolders: toolFolders(), internet, ...(port === undefined ? {} : { port }) };

@@ -389,8 +389,8 @@ describe("a server that keeps running", () => {
     const child = { pid: 1, exited: Promise.resolve(4), signalCode: null, stdout: quiet(), stderr: quiet() };
     door = { ok: true, sandbox: { runSandboxed: () => ({ ok: true, group: { process: child, stop: () => Promise.resolve(true) } as never }) } };
     class SlowToMark extends TaskWork {
-      override make(taskId: string, n: number): Job {
-        const job = super.make(taskId, n);
+      override async make(taskId: string, n: number): Promise<Job> {
+        const job = await super.make(taskId, n);
         const mark = async (): Promise<void> => {
           await new Promise((resolve) => setImmediate(resolve));
           writeFileSync(join(job.home, "..", "run.json"), "{}");
@@ -401,7 +401,7 @@ describe("a server that keeps running", () => {
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo, keepRunning: true }) }, 1)!;
     const tool = commandTool(door, { store, home, work: new SlowToMark(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
-    const prepared = tool.prepare(store.step(id, n)!);
+    const prepared = await tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
     expect(text).toBe("Exit code 4.\nIt wrote nothing.");
@@ -413,7 +413,7 @@ describe("a server that keeps running", () => {
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: sh("sleep 60"), cwd: demo, keepRunning: true }) }, 1)!;
     const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers, ...byMode(), toolFolders: () => [], silentMs: 50, answerMs: 400 });
-    const prepared = tool.prepare(store.step(id, n)!);
+    const prepared = await tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
     expect(text).toMatch(/^Running on port \d+\.\nNothing answers on this port yet\./);
@@ -499,7 +499,7 @@ describe("Bypass", () => {
       const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: from, input: JSON.stringify({ argv: sh("echo x > ran"), cwd: demo }) }, 1)!;
       const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
       mode = from;
-      const prepared = tool.prepare(store.step(id, n)!);
+      const prepared = await tool.prepare(store.step(id, n)!);
       if ("refused" in prepared) throw new Error(prepared.refused);
       mode = to;
       const { text } = await tool.run(store.step(id, n)!, { ...prepared, maxChars: 1_000, signal: new AbortController().signal });
@@ -527,7 +527,7 @@ describe("the tool alone", () => {
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv, cwd: demo }) }, 1)!;
     const step: TaskStep = store.step(id, n)!;
     const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [], silentMs, now });
-    const prepared = tool.prepare(step);
+    const prepared = await tool.prepare(step);
     if ("refused" in prepared) return prepared.refused;
     return (await tool.run(step, { ...prepared, maxChars, signal: new AbortController().signal })).text;
   };
@@ -564,7 +564,7 @@ describe("the tool alone", () => {
     const { id } = store.create({ threadId: "th", title: "T" }, { text: "work" }, 1);
     const n = store.addStep(id, { kind: "tool", status: "queued", name: "run_command", callId: "c", input: JSON.stringify({ argv: ["/bin/echo"], cwd: demo }) }, 1)!;
     const tool = commandTool(door, { store, home, work: new TaskWork(data, () => ""), servers: new TaskServers(), ...byMode(), toolFolders: () => [] });
-    const prepared = tool.prepare(store.step(id, n)!);
+    const prepared = await tool.prepare(store.step(id, n)!);
     if ("refused" in prepared) throw new Error(prepared.refused);
     const how = { ...prepared, maxChars: 1_000, signal: new AbortController().signal };
     db.exec("DELETE FROM grants");
@@ -606,10 +606,10 @@ test("tool folders are the bin folders in the person's home, never Engine's own,
   expect(toolFoldersOf(home, data, path)).toStrictEqual([join(home, "own/bin"), join(home, ".tool/bin")]);
 });
 
-test("the name for git comes from the person's settings, and a strange value is left out", () => {
-  expect(gitIdentity(home)).toBe("");
+test("the name for git comes from the person's settings, and a strange value is left out", async () => {
+  expect(await gitIdentity(home)).toBe("");
   writeFileSync(join(home, ".gitconfig"), '[user "x"]\nname = Other\n[USER]\n  Name = Ann Example\n  email = "a\\"b"\n');
-  expect(gitIdentity(home)).toBe('[user]\n\tname = "Ann Example"\n');
+  expect(await gitIdentity(home)).toBe('[user]\n\tname = "Ann Example"\n');
 });
 
 describe.if(process.platform === "darwin")("under the real sandbox of this Mac", () => {

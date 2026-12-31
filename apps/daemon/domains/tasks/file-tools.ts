@@ -1,9 +1,12 @@
-import { deleteUserFile, listFolder, readUserFile, replaceUserFile, type UserFile } from "@agentic/kernel";
+import type { TaskMode } from "@agentic/contracts";
+import { deleteUserFile, listUserFolder, readUserFile, replaceUserFile, userFileFacts, type UserFile } from "@agentic/kernel";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { lineDiff } from "./diff.js";
-import type { Refused } from "./gate.js";
-import { placeOf, type Place } from "./places.js";
+import { allowedFor } from "./decide.js";
+import type { Prepared, Refused } from "./gate.js";
+import { allGrants } from "./grants.js";
+import { folderShown, placeOf, type Place } from "./places.js";
 import type { TaskStep, TaskStore } from "./store.js";
 import { readStepText, type StepText } from "./texts.js";
 import { BAD_CALL, part, readCall, withFailuresInWords, type TaskTool } from "./tool.js";
@@ -22,6 +25,7 @@ const WriteCall = z.union([
 ]);
 type WriteCall = z.infer<typeof WriteCall>;
 
+const READ_ONLY = "This file is marked as read-only.";
 const NO_PLACE = { refused: "There is no such place. Give a full path; a link that leads nowhere cannot be used." } as const;
 const PROBLEMS: Record<Extract<UserFile, { problem: string }>["problem"], string> = {
   missing: "There is no such file.",
@@ -31,6 +35,8 @@ const PROBLEMS: Record<Extract<UserFile, { problem: string }>["problem"], string
 };
 const CHANGED = "The file changed after this step was prepared, so nothing was written. Read it again.";
 const NOT_TEXT = "This is not a text file.";
+const READ_FIRST = "Read the file first, then change it.";
+const NOT_OPENED = "[not opened yet]";
 
 const pathField = { type: "string", description: "Full path, or a path that starts with ~/" };
 const offsetField = { type: "integer", description: "Where to go on, when an earlier result was cut." };
@@ -59,10 +65,18 @@ interface Change {
   before: string | undefined;
   after: string | undefined;
   mode: number | undefined;
+  seen: string | undefined;
+  opened: boolean;
   target: string;
 }
 
-function changeOf(call: WriteCall, home: string, maybeDone: boolean): Change | Refused {
+interface Looking {
+  home: string;
+  maybeDone: boolean;
+  mayOpen: (place: Place) => boolean;
+}
+
+async function changeOf(call: WriteCall, { home, maybeDone, mayOpen }: Looking): Promise<Change | Refused> {
   if ("content" in call) {
     if (call.content.length > WRITE_CHARS_MAX) {
       return { refused: `One call writes at most ${WRITE_CHARS_MAX} characters. Write the first part, then add the rest with append.` };
@@ -74,12 +88,13 @@ function changeOf(call: WriteCall, home: string, maybeDone: boolean): Change | R
   if (place.path.toLowerCase().split("/").includes(".git")) return { refused: "Files of git itself are not written directly. Use git commands." };
   const no = (refused: string): Refused => ({ refused, place });
   if (place.isFolder) return no(PROBLEMS.not_a_file);
-  const file = place.exists ? readUserFile(place.path, FILE_BYTES_MAX) : undefined;
+  if (place.exists && !mayOpen(place)) return unopenedChange(call, place);
+  const file = place.exists ? await readUserFile(place.path, FILE_BYTES_MAX) : undefined;
   if (file !== undefined && "problem" in file) return no(PROBLEMS[file.problem]);
-  if (file !== undefined && (file.mode & 0o200) === 0) return no("This file is marked as read-only.");
+  if (file !== undefined && (file.mode & 0o200) === 0) return no(READ_ONLY);
   const target = sha(JSON.stringify([placeId(place), file === undefined ? null : sha(file.bytes)]));
   const before = file === undefined ? undefined : decoded(file.bytes);
-  const change = { place, before, mode: file?.mode, target };
+  const change = { place, before, mode: file?.mode, seen: file?.stamp, opened: true, target };
   if ("delete" in call) return file === undefined && !maybeDone ? no(PROBLEMS.missing) : { ...change, after: undefined };
   if ("find" in call) {
     if (file === undefined) return no(PROBLEMS.missing);
@@ -94,9 +109,21 @@ function changeOf(call: WriteCall, home: string, maybeDone: boolean): Change | R
   return { ...change, after: (before ?? "") + call.content };
 }
 
+function unopenedChange(call: WriteCall, place: Place): Change | Refused {
+  const no = (refused: string): Refused => ({ refused, place });
+  const facts = userFileFacts(place.path);
+  if (facts === undefined) return no(PROBLEMS.not_a_file);
+  if (facts.size > FILE_BYTES_MAX) return no(PROBLEMS.too_large);
+  if ((facts.mode & 0o200) === 0) return no(READ_ONLY);
+  const change = { place, before: undefined, mode: facts.mode, seen: facts.stamp, opened: false, target: sha(JSON.stringify([placeId(place), facts])) };
+  if ("delete" in call) return { ...change, after: undefined };
+  return "find" in call || call.append === true ? no(READ_FIRST) : { ...change, after: call.content };
+}
+
 export interface FileToolsDeps {
   store: TaskStore;
   home: string;
+  mode: () => TaskMode;
 }
 
 function listTool(home: string): TaskTool {
@@ -118,7 +145,7 @@ function listTool(home: string): TaskTool {
       if (call === undefined || action.kind !== "list") return { text: BAD_CALL.refused };
       const { place } = action;
       if (!place.isFolder) return { text: place.exists ? "This is not a folder." : "There is no such folder." };
-      const entries = listFolder(place.path);
+      const entries = await listUserFolder(place.path);
       if (!samePlace(call.path, place, home)) return { text: PROBLEMS.moved };
       const lines = entries.map((e) => (e.kind === "file" ? `${e.name} (${e.bytes} bytes)` : e.kind === "folder" ? `${e.name}/` : `${e.name} (${e.kind})`));
       return { text: lines.length === 0 ? "The folder is empty." : part(lines.join("\n"), call.offset ?? 0, maxChars) };
@@ -144,7 +171,7 @@ function readTool(home: string): TaskTool {
       const call = readCall(ReadCall, step);
       if (call === undefined || action.kind !== "read") return { text: BAD_CALL.refused };
       if (!samePlace(call.path, action.place, home)) return { text: PROBLEMS.moved };
-      const file = readUserFile(action.place.path, FILE_BYTES_MAX);
+      const file = await readUserFile(action.place.path, FILE_BYTES_MAX);
       if ("problem" in file) return { text: PROBLEMS[file.problem] };
       const text = decoded(file.bytes);
       if (text === undefined) return { text: NOT_TEXT };
@@ -155,15 +182,16 @@ function readTool(home: string): TaskTool {
 
 export const didWrite = (output: string): boolean => /^(Saved |Deleted |Done\.$)/.test(output);
 
-function writeTool(home: string): TaskTool {
-  const prepare: TaskTool["prepare"] = (step) => {
+function writeTool({ store, home, mode }: FileToolsDeps): TaskTool {
+  const folderAllowed = (step: TaskStep) => (place: Place): boolean => mode() === "bypass" || allowedFor(place, allGrants(store.db), store.steps(step.taskId)) !== undefined;
+  const prepare = async (step: TaskStep): Promise<Prepared | Refused> => {
     const call = readCall(WriteCall, step);
     if (call === undefined) return BAD_CALL;
-    const change = changeOf(call, home, step.status === "started");
+    const change = await changeOf(call, { home, maybeDone: step.status === "started", mayOpen: folderAllowed(step) });
     if ("refused" in change) return change;
-    const { place, before, after, target } = change;
+    const { place, before, after, opened, target } = change;
     const kind = after === undefined ? "delete" : place.exists ? "change" : "create";
-    const shownBefore = before ?? (place.exists ? "[not a text file]" : "");
+    const shownBefore = before ?? (place.exists ? (opened ? "[not a text file]" : NOT_OPENED) : "");
     return {
       action: { kind: "write", place, content: cardText(after ?? ""), diff: cardText(lineDiff(shownBefore, after ?? "")), change: kind },
       target,
@@ -189,20 +217,21 @@ function writeTool(home: string): TaskTool {
     },
     afterCrash: "check",
     prepare,
-    run: async (step, { target }) => {
+    run: async (step, { target, signal }) => {
       const call = readCall(WriteCall, step);
       if (call === undefined) return { text: BAD_CALL.refused };
-      const change = changeOf(call, home, false);
+      const change = await changeOf(call, { home, maybeDone: false, mayOpen: folderAllowed(step) });
       if ("refused" in change) return { text: change.refused };
       if (change.target !== target) return { text: CHANGED };
-      const { path } = change.place;
-      if (change.after === undefined) return { text: deleteUserFile(path) ? `Deleted ${path}` : CHANGED };
-      return { text: replaceUserFile(path, change.after, change.mode) ? `Saved ${path}` : CHANGED };
+      const { place: { path }, mode, seen } = change;
+      if (signal.aborted) return { text: CHANGED };
+      if (change.after === undefined) return { text: seen !== undefined && deleteUserFile(path, seen) ? `Deleted ${path}` : CHANGED };
+      return { text: (await replaceUserFile(path, change.after, { mode, seen, signal })) ? `Saved ${path}` : CHANGED };
     },
-    finished: (step) => {
+    finished: async (step) => {
       const call = readCall(WriteCall, step);
       if (call === undefined) return false;
-      const change = changeOf(call, home, true);
+      const change = await changeOf(call, { home, maybeDone: true, mayOpen: () => true });
       if ("refused" in change || "find" in call || ("append" in call && call.append === true)) return false;
       return change.before === change.after && change.place.exists === (change.after !== undefined);
     },
@@ -232,6 +261,13 @@ function resultTool(store: TaskStore): TaskTool {
   };
 }
 
-export function fileTools({ store, home }: FileToolsDeps): TaskTool[] {
-  return [listTool(home), readTool(home), writeTool(home), resultTool(store)].map(withFailuresInWords);
+const PathCall = z.object({ path: z.string() });
+
+export function fileTools(deps: FileToolsDeps): TaskTool[] {
+  const opensFolder = (step: TaskStep): string | undefined => {
+    const call = readCall(PathCall, step);
+    return call === undefined ? undefined : folderShown(call.path, deps.home);
+  };
+  const opening = [listTool(deps.home), readTool(deps.home), writeTool(deps)].map((tool) => ({ ...tool, opensFolder }));
+  return [...opening, resultTool(deps.store)].map(withFailuresInWords);
 }

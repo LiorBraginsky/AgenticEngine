@@ -62,7 +62,7 @@ export class RunLog {
     return next.n === null ? undefined : this.store.step(taskId, next.n);
   }
 
-  begin(taskId: string, n: number, tool: TaskTool | undefined, now: number): Begun {
+  begin(taskId: string, n: number, tool: (Pick<TaskTool, "afterCrash"> & { prepare: Prepare }) | undefined, now: number): Begun {
     return this.whileWorking<Begun>(taskId, { do: "left" }, () => {
       this.db.query("UPDATE tasks SET retry_at = NULL WHERE id = ?").run(taskId);
       const step = this.store.step(taskId, n)!;
@@ -75,14 +75,14 @@ export class RunLog {
           this.end(taskId, "failed", "crashing", now);
           return { do: "left" };
         }
-        const again = this.gate.startAgain(taskId, n, safely(tool.prepare), now);
+        const again = this.gate.startAgain(taskId, n, tool.prepare, now);
         return again.do === "run" ? again : { do: "closed" };
       }
       if (step.kind === "user" && step.status === "queued") {
         const text = readStepText(step.input)?.text ?? "";
         return { do: this.gate.start(taskId, n, afterOutsideText(step.n === 1 ? "task" : "message", text, null), now).do === "waiting" ? "left" : "closed" };
       }
-      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now. If it belongs to a connected service, that service was removed, turned off or could not be reached.` }) : safely(tool.prepare);
+      const prepare = tool === undefined ? () => ({ refused: `There is no tool named ${step.name} now. If it belongs to a connected service, that service was removed, turned off or could not be reached.` }) : tool.prepare;
       const started = this.gate.start(taskId, n, prepare, now);
       if (started.do === "not_ready") throw new Error("the next step cannot start");
       if (started.do === "waiting") return { do: "left" };
@@ -273,15 +273,5 @@ const callKey = (step: TaskStep): string => JSON.stringify([step.name, step.inpu
 const afterOutsideText =
   (starts: "task" | "message", text: string, folder: string | null): Prepare =>
   () => ({ action: { kind: "start", starts, text, folder, outsideText: true }, target: "" });
-
-const safely =
-  (prepare: Prepare): Prepare =>
-  (step) => {
-    try {
-      return prepare(step);
-    } catch (err) {
-      return { refused: couldNot(err) };
-    }
-  };
 
 export const couldNot = (err: unknown): string => `This did not work: ${err instanceof Error ? err.message : "unknown error"}`;

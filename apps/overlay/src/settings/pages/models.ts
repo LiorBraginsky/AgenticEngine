@@ -52,7 +52,12 @@ export const models: SettingsPage = {
     const retention = watchRetention(api);
     const troubleOf: TroubleOf = (provider) => retention.stateOf(provider).trouble?.kind;
 
-    const installed = mountInstalledModels(macRoot, { api, onUse: (use) => { macUse = use; services.refresh(); } });
+    const installed = mountInstalledModels(macRoot, { api, onUse: (use) => {
+      const isFirst = macUse === NOTHING_HERE;
+      macUse = use;
+      services.refresh();
+      if (isFirst) page.macRead();
+    } });
     const oneKey = createOneKey({
       api,
       onModels: (heard) => { speech = heard.speech; band.hear(speech); },

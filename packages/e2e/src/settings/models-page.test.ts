@@ -59,6 +59,22 @@ test("the band on top follows one click on another model, and the row of this Ma
   await waitFor("the row focused again", async () => (await mac.evaluate((n) => n === n.ownerDocument.activeElement)) || undefined);
 }, T);
 
+test("the page of this Mac, opened before Engine has read what is here, lists the models once it has", async () => {
+  const e = (engine = await startFull());
+  const { promise: read, resolve: hasRead } = Promise.withResolvers<undefined>();
+  await e.context.route((u) => u.pathname === "/settings/engine-models", async (route) => {
+    await read;
+    await route.fallback();
+  });
+  const s = await modelsPage(e);
+  await s.locator('[data-service="On this Mac"]').click();
+  await s.locator("#settings-title").getByText("On this Mac").waitFor();
+  const here = s.locator("#installed-models-root .em-row[data-model]");
+  expect(await here.count()).toBe(0);
+  hasRead(undefined);
+  await here.first().waitFor();
+}, T);
+
 test("Change key is its own page: it saves through the key route, the page never keeps the key, and it leads back to the service", async () => {
   const e = (engine = await startFull());
   const bodies: unknown[] = [];

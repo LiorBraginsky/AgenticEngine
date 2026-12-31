@@ -37,6 +37,7 @@ export interface ServicePage {
   open(part: ServicePart, item?: PageItem): void;
   leave(part: ServicePart): void;
   refresh(): void;
+  macRead(): void;
   current(): string | undefined;
 }
 
@@ -263,6 +264,9 @@ export function createServicePage({ api, oneKey, retention, macModels, managesMa
       bodies[part].replaceChildren();
     },
     refresh: draw,
+    macRead() {
+      if (at?.id === LOCAL && isSettingUpMac) start();
+    },
     current: () => at?.id,
   };
 }

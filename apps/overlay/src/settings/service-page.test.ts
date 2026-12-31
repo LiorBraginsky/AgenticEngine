@@ -29,7 +29,7 @@ function viewWith({ hasModel = true, hasKey = false }: { hasModel?: boolean; has
 let m: ModelsHarness;
 afterEach(() => m.close());
 
-async function openService(id: string, view: SettingsView, { managesMac = false }: { managesMac?: boolean } = {}) {
+async function openService(id: string, view: SettingsView, { managesMac = false }: { managesMac?: boolean | (() => boolean) } = {}) {
   const engine = revisioned(view);
   const sent: { path: string; body: string }[] = [];
   const answers: { list: unknown; late?: ((list: unknown) => void)[]; key?: () => Promise<Response>; put?: () => Promise<Response> } = { list: { reachable: true, models: [{ id: "one", name: "Acme One", free: false }, { id: "two", name: "Acme Two", free: false }] } };
@@ -272,4 +272,14 @@ test.each([
   if (isUsed) view.settings.myModels = [{ ref: "openai-compat:qwen3:8b@ollama", name: "Local" }];
   await openService("local", view, { managesMac });
   expect([m.macModels.isConnected, find('[data-action="use-local"]') !== null]).toEqual([...parts]);
+});
+
+test("this Mac opened before its models are read lists them once they are", async () => {
+  let isRead = false;
+  await openService("local", viewWith(), { managesMac: () => isRead });
+  expect(m.macModels.isConnected).toBe(false);
+  isRead = true;
+  m.page.macRead();
+  await tick();
+  expect([m.macModels.isConnected, find('[data-action="use-local"]') !== null]).toEqual([true, true]);
 });

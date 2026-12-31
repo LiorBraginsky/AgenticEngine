@@ -58,7 +58,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     const typed = plain(find.value).split(/\s+/).filter((w) => w !== "");
     const fits = new Set(known.filter((f) => typed.every((w) => plain(f.fact).includes(w))).map((f) => f.id));
     for (const row of list.querySelectorAll<HTMLElement>(".fact-row")) {
-      row.hidden = !fits.has(row.dataset.factId ?? "");
+      row.hidden = !fits.has(row.dataset.factId ?? "") && row.querySelector("textarea") === null;
       if (row.hidden) disarmForgets(row);
     }
     none.textContent = known.length > 0 && fits.size === 0 ? `No fact with “${find.value.trim()}”.` : "";

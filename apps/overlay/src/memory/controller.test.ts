@@ -858,3 +858,18 @@ test("Rules: leaving in the middle of an edit ends it, and opening reads the rul
   expect(els.rules.querySelectorAll("input")).toHaveLength(0);
   expect([...els.rules.querySelectorAll(".rules-text")].map((e) => e.textContent)).toEqual(["Always include prices.", "Answer in two sentences.", "No jokes."]);
 });
+
+test("Facts: Find keeps a fact that is being edited in sight", async () => {
+  const { els } = make(daemon());
+  section(els, "facts").click();
+  await settle();
+  const find = els.facts.querySelector<HTMLInputElement>("input[type=search]")!;
+  els.facts.querySelector<HTMLButtonElement>('[data-fact-id="F1"] .act-edit')!.click();
+  els.facts.querySelector("textarea")!.value = "Prefers gre";
+  type(find, "kyiv");
+  expect(shownFacts(els)).toEqual(["Prefers tea", "Lives in Kyiv"]);
+  expect(els.facts.querySelector("textarea")!.value).toBe("Prefers gre");
+  [...els.facts.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+  type(find, "kyi");
+  expect(shownFacts(els)).toEqual(["Lives in Kyiv"]);
+});

@@ -10,6 +10,7 @@ function mount() {
   let doubles = 0;
   let menus = 0;
   let micOns = 0;
+  let closes = 0;
   const waits: number[] = [];
   const bubbles: boolean[] = [];
   const pending = new Map<number, () => void>();
@@ -24,6 +25,7 @@ function mount() {
     onOrbDoubleClick: () => doubles++,
     onMenu: () => menus++,
     onMicOn: () => micOns++,
+    onClose: () => closes++,
     timers: {
       set: (fn, ms) => { waits.push(ms); pending.set(nextTimer, fn); return nextTimer++; },
       clear: (id) => { pending.delete(id as number); },
@@ -39,7 +41,7 @@ function mount() {
     target.dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true, button: 0, screenX: from[0], screenY: from[1] }));
     target.dispatchEvent(new w.MouseEvent("click", { bubbles: true, screenX: to[0], screenY: to[1] }));
   };
-  return { host, v, bubble, orb, text, press, elapse, clicks: () => clicks, doubles: () => doubles, menus: () => menus, micOns: () => micOns, waits, bubbles };
+  return { host, v, bubble, orb, text, press, elapse, clicks: () => clicks, doubles: () => doubles, menus: () => menus, micOns: () => micOns, closes: () => closes, waits, bubbles };
 }
 
 test("a large orb and a bubble, and nothing else: no wave, no dots, no buttons", () => {
@@ -224,4 +226,17 @@ test("a click on the orb still waiting for a second one is dropped by a press on
   t.press(t.bubble.querySelector("button")!, [100, 100], [100, 100]);
   t.elapse();
   expect([t.clicks(), t.micOns()]).toEqual([0, 1]);
+});
+
+test("the cross comes and goes with the offer, and a press on it drops a click on the orb still waiting for a second one", () => {
+  const t = mount();
+  const cross = () => t.bubble.querySelector<HTMLButtonElement>("button[aria-label='Close']");
+  expect(cross()).toBeNull();
+  t.v.setOffer({ text: "Voice is off.", button: document.createElement("button") });
+  t.press(t.orb, [100, 100], [100, 100]);
+  t.press(cross()!, [100, 100], [100, 100]);
+  t.elapse();
+  expect([t.clicks(), t.closes()]).toEqual([0, 1]);
+  t.v.setOffer(null);
+  expect(cross()).toBeNull();
 });

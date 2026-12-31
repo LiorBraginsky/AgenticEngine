@@ -33,7 +33,7 @@ test("writing keeps the mode, makes missing folders and leaves no temporary file
   expect(replaceUserFile(at("a.sh"), "new", statSync(at("a.sh")).mode & 0o777)).toBe(true);
   expect([readFileSync(at("a.sh"), "utf8"), statSync(at("a.sh")).mode & 0o777]).toStrictEqual(["new", 0o777]);
   expect(replaceUserFile(at("x", "y", "z".repeat(255)), "deep", undefined)).toBe(true);
-  expect([readdirSync(dir), readdirSync(at("x", "y"))]).toStrictEqual([["a.sh", "x"], ["z".repeat(255)]]);
+  expect([readdirSync(dir).sort(), readdirSync(at("x", "y"))]).toStrictEqual([["a.sh", "x"], ["z".repeat(255)]]);
 });
 
 test("writing does not touch another file that is a hard link to the same data", () => {

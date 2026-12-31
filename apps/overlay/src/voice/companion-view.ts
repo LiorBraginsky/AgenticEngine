@@ -1,7 +1,7 @@
 import type { WindowKind } from "@agentic/contracts";
 import { mountPresence, type PresenceDeps, type PresenceHandle } from "../presence/render.js";
 import type { PresencePref } from "../presence/prefs.js";
-import { icon } from "../ui/ds.js";
+import { icon, iconButton } from "../ui/index.js";
 import { DRAG_SLOP } from "../lifecycle/drag-window.js";
 import { EMPTY_CAPTIONS, reduceCaptions, type CaptionEvent, type Captions } from "./captions.js";
 import { bubbleText, DOUBLE_CLICK_MS, type TuckSide } from "./companion.js";
@@ -15,6 +15,7 @@ export interface CompanionViewOptions {
   onOrbClick(): void;
   onOrbDoubleClick?(): void;
   onMicOn?(): void;
+  onClose?(): void;
   onMenu?(): void;
   timers?: { set(fn: () => void, ms: number): unknown; clear(id: unknown): void };
   onBubble?(shown: boolean): void;
@@ -74,6 +75,14 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
   micOff.addEventListener("click", () => {
     dropPendingClick();
     opts.onMicOn?.();
+  });
+  const close = iconButton("x", "Close", {
+    size: "small",
+    className: "cp-dismiss",
+    onClick: () => {
+      dropPendingClick();
+      opts.onClose?.();
+    },
   });
   let press: { x: number; y: number } | null = null;
   el.addEventListener("pointerdown", (e) => {
@@ -138,6 +147,8 @@ export function createCompanionView(host: HTMLElement, pref: PresencePref, opts:
       action?.remove();
       if (wanted !== null) bubble.appendChild(wanted);
       action = wanted;
+      if (wanted !== null && wanted !== micOff) bubble.appendChild(close);
+      else close.remove();
     }
     const last = captions.lines.at(-1);
     if (last?.kind === "user" && last.text === text) {

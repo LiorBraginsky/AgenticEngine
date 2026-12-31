@@ -1,12 +1,13 @@
 import { background } from "../lifecycle/background.js";
 import { el, plain, textField } from "../ui/index.js";
-import { disarmForgets, isArmed } from "./actions.js";
+import { disarmForgets, forgetRefused, isArmed } from "./actions.js";
 import { fetchFacts } from "./memory-api.js";
 import { editFact, forgetFact, type WriteResult } from "./memory-write.js";
 import { renderFacts, renderState } from "./render.js";
-import { downText, REJECTED, type Section, type SectionDeps } from "./section.js";
+import { downText, type Section, type SectionDeps } from "./section.js";
 import type { DistilledFactView } from "./types.js";
 
+const NOT_FORGOTTEN = "Engine did not forget this. It is still in the list.";
 const FACT_GONE = "That fact was changed or deleted later.";
 
 export interface FactsSection extends Section {
@@ -77,7 +78,7 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     known = r.data.facts;
     offerFind(known.length > 0);
     renderFacts(list, known, {
-      onForget: (factId) => { touch(factId); background(forgetFact(api, factId).then(written), "memory/facts-section"); },
+      onForget: (factId) => { touch(factId); background(forgetFact(api, factId).then((w) => { if (w.kind === "bad_request") notForgotten(factId); else written(w); }), "memory/facts-section"); },
       onEditFact: (factId, newText, refused) => {
         touch(factId);
         background(editFact(api, factId, newText).then((w) => {
@@ -122,7 +123,17 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
     row.focus({ preventScroll: true });
   }
 
-  function written(r: WriteResult): void {
+  function notForgotten(factId: string): void {
+    touched = undefined;
+    const row = [...list.querySelectorAll<HTMLElement>(".fact-row")].find((r) => r.dataset.factId === factId);
+    const words = row?.querySelector(".fact-words");
+    const forget = row?.querySelector<HTMLButtonElement>(".act-forget");
+    if (!onScreen || !words || !forget) return;
+    forgetRefused(forget, words, NOT_FORGOTTEN);
+    refocus(forget);
+  }
+
+  function written(r: Exclude<WriteResult, { kind: "bad_request" }>): void {
     if (!onScreen) return;
     switch (r.kind) {
       case "ok":
@@ -131,8 +142,6 @@ export function createFactsSection({ api, root, refocus, down }: SectionDeps): F
       case "unauthorized":
       case "unreachable":
         down(r.kind); return;
-      case "bad_request":
-        say(REJECTED); refocusRow(); return;
     }
   }
 

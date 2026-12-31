@@ -1,10 +1,12 @@
 import { background } from "../lifecycle/background.js";
-import { disarmForgets, isArmed } from "./actions.js";
+import { disarmForgets, forgetRefused, isArmed } from "./actions.js";
 import { fetchNow } from "./memory-api.js";
 import { removeNowLine } from "./memory-write.js";
 import { renderNow } from "./now-view.js";
 import { renderState } from "./render.js";
-import { downText, REJECTED, type Section, type SectionDeps } from "./section.js";
+import { downText, type Section, type SectionDeps } from "./section.js";
+
+const NOT_DELETED = "Engine did not delete this. It is still in the list.";
 
 export function createNowSection(deps: SectionDeps & { locale?: string | readonly string[] }): Section {
   const { api, root, refocus } = deps;
@@ -35,8 +37,17 @@ export function createNowSection(deps: SectionDeps & { locale?: string | readonl
     const r = await removeNowLine(api, lineId, text);
     if (!onScreen) return;
     if (r.kind === "ok" || r.kind === "stale") await load({ quiet: true, index });
-    else if (r.kind === "bad_request") { renderState(root, REJECTED); refocus(); }
+    else if (r.kind === "bad_request") notDeleted(lineId);
     else deps.down(r.kind);
+  }
+
+  function notDeleted(lineId: string): void {
+    const line = lines().find((l) => l.dataset.lineId === lineId);
+    const words = line?.querySelector(".ds-row-text");
+    const forget = line?.querySelector<HTMLButtonElement>(".act-forget");
+    if (!words || !forget) return;
+    forgetRefused(forget, words, NOT_DELETED);
+    refocus(forget);
   }
 
   return {

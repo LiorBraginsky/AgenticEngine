@@ -377,7 +377,7 @@ test("Facts writes: unauthorized locks (then recovers on 'connected'), bad_reque
   d.postStatus = 400;
   forgetFirst();
   await settle();
-  expect(els.facts.textContent).toBe("Action rejected by the engine — please refresh and retry.");
+  expect([...els.facts.querySelectorAll(".fact-row")].map((r) => r.querySelector('[role="status"]')?.textContent)).toStrictEqual(["Engine did not forget this. It is still in the list.", undefined]);
 
   c.home();
   section(els, "facts").click();
@@ -872,4 +872,31 @@ test("Facts: Find keeps a fact that is being edited in sight", async () => {
   [...els.facts.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
   type(find, "kyi");
   expect(shownFacts(els)).toEqual(["Lives in Kyiv"]);
+});
+
+test("a forget that Engine refuses keeps the list, says so at that line, and can be tried again", async () => {
+  const d = daemon();
+  d.now = page();
+  const { c, els } = make(d);
+  for (const [at, rows, said] of [
+    ["facts", ".fact-row", "Engine did not forget this. It is still in the list."],
+    ["now", "[data-line-id]", "Engine did not delete this. It is still in the list."],
+  ] as const) {
+    c.open(at);
+    await settle();
+    const before = els[at].querySelectorAll(rows).length;
+    const row = els[at].querySelector<HTMLElement>(rows)!;
+    const forget = row.querySelector<HTMLButtonElement>(".act-forget")!;
+    const ask = forget.textContent;
+    const twice = async (): Promise<void> => { forget.click(); forget.click(); await settle(); };
+    d.postStatus = 400;
+    await twice();
+    await twice();
+    expect(els[at].querySelectorAll(rows)).toHaveLength(before);
+    expect([...row.querySelectorAll('[role="status"]')].map((n) => n.textContent)).toEqual([said]);
+    expect([forget.textContent, forget.disabled, c.asking()]).toEqual([ask, false, false]);
+    d.postStatus = undefined;
+    await twice();
+    expect(els[at].querySelectorAll(rows)).toHaveLength(before - 1);
+  }
 });

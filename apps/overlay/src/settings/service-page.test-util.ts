@@ -7,7 +7,7 @@ import { createOneKey, type BrowseModels, type OneKey } from "./one-key-row.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import { createServicePage, type ServicePage } from "./service-page.js";
-import { connectList, createServicesList } from "./services-list.js";
+import { createConnectList, createServicesList } from "./services-list.js";
 import type { SettingsView } from "./types.js";
 
 export interface ModelsHarness {
@@ -40,6 +40,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
   const oneKey = createOneKey({ api, onModels: () => undefined, onChange: tell, onSaved: () => controller.load() });
   const page = createServicePage({ api, oneKey, retention, macModels, managesMac: () => managesMac, open: go, onKeys: (keys) => controller.seeKeys(keys), onSaved: () => { void controller.load(); } });
   const deps = { known: oneKey.known, open: go, reveal: (id: string) => { went.push(id); } };
+  const connectList = createConnectList(deps);
   const list = createServicesList({ ...deps, mac: () => NOTHING_HERE, troubleOf: (provider) => retention.stateOf(provider).trouble?.kind });
   function tell(): void {
     list.refresh();
@@ -63,7 +64,7 @@ export async function openModels(api: SettingsApiDeps, { browse, voice, proactiv
     models: {
       show(part, next, cb) {
         view = next;
-        if (part === "connect") return connectList(next, deps);
+        if (part === "connect") return connectList(next);
         if (part !== "models") return [page.show(part, next, cb)];
         retention.seen(next);
         return [list.draw(next)];

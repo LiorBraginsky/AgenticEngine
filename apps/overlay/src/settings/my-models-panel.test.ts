@@ -48,6 +48,22 @@ test("one click talks with another model; the one in use has no Remove", async (
   expect(calls).toEqual(["saved"]);
 });
 
+test("an answer that changes nothing leaves the list as it is; one that changes a row leaves Add a model focused", async () => {
+  const e = fakeEngine(two());
+  await mount(e);
+  const [add, ours] = [q('[data-action="add"]'), q(row(OURS))];
+  add.focus();
+  panel.redraw();
+  await panel.refresh();
+  await flush();
+  expect(q(row(OURS)) === ours).toBe(true);
+  expect(document.activeElement === add).toBe(true);
+  e.view.settings.myModels![1]!.name = "Renamed";
+  await panel.refresh();
+  expect(q(row(OURS)).textContent).toContain("Renamed");
+  expect(document.activeElement === add).toBe(true);
+});
+
 test("a switch that was not saved says so and stays on the old model", async () => {
   const e = fakeEngine(two());
   await mount(e);

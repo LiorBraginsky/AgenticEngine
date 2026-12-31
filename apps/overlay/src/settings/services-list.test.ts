@@ -4,7 +4,7 @@ import { A, LOCAL, routerView } from "./my-models.test-util.js";
 import type { Known } from "./one-key.js";
 import { LARK } from "./one-key.test-util.js";
 import type { KeyTrouble } from "./remote-models.js";
-import { connectList, createServicesList, type ServicesList } from "./services-list.js";
+import { createConnectList, createServicesList, type ServicesList } from "./services-list.js";
 import type { SettingsView } from "./types.js";
 
 const host = document.createElement("div");
@@ -82,6 +82,26 @@ test("a repaint with nothing new leaves the rows as they are", () => {
   expect(document.activeElement === before[1]).toBe(true);
 });
 
+test("Connect a service stays under the pointer when a row under it changes", () => {
+  const list = show();
+  const button = host.querySelector<HTMLButtonElement>('[data-action="connect"]')!;
+  button.focus();
+  mac = { ...NOTHING_HERE, bytes: 3.2e9 };
+  list.refresh();
+  expect(said().at(-1)?.[1]).toBe("Downloaded models take 3.2 GB");
+  expect(host.querySelector('[data-action="connect"]') === button).toBe(true);
+  expect(document.activeElement === button).toBe(true);
+});
+
+test("the services to connect are drawn again only when they changed", () => {
+  const draw = createConnectList(deps);
+  const [first] = draw(chosen());
+  expect(draw(chosen())[0] === first).toBe(true);
+  const signIn = chosen();
+  signIn.catalog.providers = signIn.catalog.providers.map((p) => (p.connection === "sign-in" ? { ...p, comingSoon: false } : p));
+  expect(draw(signIn)[0]?.textContent).toContain("Subscription or API key");
+});
+
 test("a server added by hand that a model uses is listed, and leads to the servers in Advanced", () => {
   const view = routerView({ endpoints: { mine: { baseUrl: "http://127.0.0.1:9000/v1", profile: "generic" } } });
   const own = A.replace("@router", "@mine");
@@ -99,7 +119,7 @@ test("Connect a service is a page: it lists only what is not connected, and says
   host.querySelector<HTMLButtonElement>('[data-action="connect"]')!.click();
   expect(went).toEqual(["connect"]);
   const groups = (view: SettingsView): (string | null | undefined)[][] => {
-    host.replaceChildren(...connectList(view, deps));
+    host.replaceChildren(...createConnectList(deps)(view));
     return [...host.children].map((c) => [c.querySelector("h2")?.textContent, ...[...c.querySelectorAll("button")].map((b) => `${b.querySelector(".ds-press-title")?.textContent}: ${b.querySelector(".ds-press-sub")?.textContent}`)]);
   };
   expect(groups(chosen())).toStrictEqual([
@@ -114,7 +134,7 @@ test("Connect a service is a page: it lists only what is not connected, and says
 
 test("each service to connect opens its page; the ones only for voice lead to Voice", () => {
   show();
-  host.replaceChildren(...connectList(withChatKey(routerView({}, "missing")), deps));
+  host.replaceChildren(...createConnectList(deps)(withChatKey(routerView({}, "missing"))));
   for (const b of host.querySelectorAll("button")) b.click();
   expect(went).toEqual(["service openai ChatGPT", "service compat:router Router", "setting voice-setup", "service custom Your own server"]);
 });

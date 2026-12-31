@@ -13,7 +13,7 @@ import { mountMyModels } from "../my-models-panel.js";
 import { createOneKey } from "../one-key-row.js";
 import { keyToFix, speechService } from "../service-offer.js";
 import { createServicePage } from "../service-page.js";
-import { connectList, createServicesList } from "../services-list.js";
+import { createConnectList, createServicesList } from "../services-list.js";
 import { createRevealer } from "../reveal.js";
 import type { SettingsView } from "../types.js";
 import type { ModelsPages } from "../ui-types.js";
@@ -103,8 +103,9 @@ export const models: SettingsPage = {
     const mine = mountMyModels(mineRoot, { api, onSaved: load, onAnswer: band.show, troubleOf });
 
     const refreshMine = (): void => background(mine.refresh(), "settings");
+    const connectList = createConnectList(list);
     const connectBox = h("div", { className: "st-page" });
-    const drawConnect = (): void => { if (view !== undefined) refill(connectBox, connectList(view, list)); };
+    const drawConnect = (): void => { if (view !== undefined) refill(connectBox, connectList(view)); };
 
     function tell(): void {
       drawConnect();

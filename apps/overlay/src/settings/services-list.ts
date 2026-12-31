@@ -5,7 +5,7 @@ import { block, h, heading, refill, setting } from "./dom.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 import type { Known } from "./one-key.js";
 import { macLine, type MacUse } from "./mac-row.js";
-import { connectRows, KEY_PROBLEMS, LOCAL, serviceItem, serviceMark, serviceRows, usesLocal, type Service, type ServiceRow } from "./model-service.js";
+import { connectRows, KEY_PROBLEMS, LOCAL, serviceItem, serviceMark, serviceRows, usesLocal, type ConnectRow, type Service, type ServiceRow } from "./model-service.js";
 import type { PageId } from "./page-list.js";
 import type { PageItem } from "./tabs.js";
 import type { KeyTrouble } from "./remote-models.js";
@@ -44,7 +44,9 @@ function door({ id, service, sub, isProblem = false, onClick }: DoorOptions): HT
 }
 
 export function createServicesList({ known, troubleOf, mac, open, reveal }: ServicesDeps): ServicesList {
-  const box = setting("services", h("section", { className: "card", attrs: { "data-section": "services" } }));
+  const connect = setting("connect", button(nameOf("connect"), { kind: "link", className: "link", onClick: () => open("connect"), attrs: { name: "connect", "data-action": "connect" } }));
+  const body = h("div", { className: "card-body" });
+  const box = setting("services", h("section", { className: "card", attrs: { "data-section": "services" } }, [heading(nameOf("services"), connect), body]));
   let view: SettingsView | undefined;
   let shown = "";
 
@@ -64,14 +66,13 @@ export function createServicesList({ known, troubleOf, mac, open, reveal }: Serv
     if (next === shown) return;
     shown = next;
     const local = door({ id: LOCAL, service: { name: nameOf("mac-models"), local: true }, sub: macSub, onClick: () => open("service", serviceItem(v, LOCAL)) });
-    const connect = setting("connect", button(nameOf("connect"), { kind: "link", className: "link", onClick: () => open("connect"), attrs: { name: "connect", "data-action": "connect" } }));
-    refill(box, [heading(nameOf("services"), connect), h("div", { className: "card-body" }, [
+    refill(body, [
       ...rows.map(({ row, sub, isProblem }) => door({
         id: row.id, service: row, sub, isProblem,
         onClick: () => (row.at === "servers" ? reveal("servers") : open("service", serviceItem(v, row.id))),
       })),
       setting("mac-models", local),
-    ])]);
+    ]);
   }
 
   return {
@@ -86,11 +87,22 @@ export function createServicesList({ known, troubleOf, mac, open, reveal }: Serv
   };
 }
 
-export function connectList(view: SettingsView, { known, open, reveal }: Pick<ServicesDeps, "known" | "open" | "reveal">): HTMLElement[] {
-  const rows = connectRows(view);
+export function createConnectList({ known, open, reveal }: Pick<ServicesDeps, "known" | "open" | "reveal">): (view: SettingsView) => HTMLElement[] {
+  let shown = "";
+  let parts: HTMLElement[] = [];
+  return (view) => {
+    const rows = connectRows(view);
+    const voiceOnly = listed(voiceServices(known(view)).map((s) => s.label));
+    const next = JSON.stringify([rows, voiceOnly]);
+    if (next !== shown) parts = connectParts(view, rows, voiceOnly, { open, reveal });
+    shown = next;
+    return parts;
+  };
+}
+
+function connectParts(view: SettingsView, rows: readonly ConnectRow[], voiceOnly: string, { open, reveal }: Pick<ServicesDeps, "open" | "reveal">): HTMLElement[] {
   const doors = (isOwn: boolean): HTMLElement[] =>
     rows.filter((r) => (r.id === CUSTOM_ENDPOINT) === isOwn).map((r) => door({ id: r.id, service: r, sub: r.note, onClick: () => open("service", serviceItem(view, r.id)) }));
-  const voiceOnly = listed(voiceServices(known(view)).map((s) => s.label));
   const voice = pressRow({ title: voiceOnly, sub: "Connect them on Voice and language", look: "door", lead: icon("wave", ROW_MARK), onClick: () => reveal("voice-setup"), attrs: { name: "voice-services" } });
   const part = (title: string, children: readonly HTMLElement[]): HTMLElement | null => (children.length === 0 ? null : block(title, [...children]));
   const services = doors(false);

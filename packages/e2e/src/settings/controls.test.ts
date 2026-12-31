@@ -43,6 +43,13 @@ async function openPage(e: Engine, id: string): Promise<Page> {
   return s;
 }
 
+async function openMac(s: Page): Promise<void> {
+  const mac = s.locator('[data-service="On this Mac"]:visible');
+  await mac.getByText("Downloaded models take").waitFor();
+  await mac.click();
+  await s.getByRole("button", { name: "Download another" }).click();
+}
+
 for (const [name, appearance] of Object.entries(LOOKS)) {
   test(`a button in Settings answers the pointer with the quiet tone of the window: ${name}`, async () => {
     const e = (engine = await startFull({ appearance }));
@@ -59,8 +66,10 @@ for (const [name, appearance] of Object.entries(LOOKS)) {
     const quiet = { studio: '[data-action="change-key"]', "On this Mac": '#installed-models-root [data-action="engine-download"]' };
     for (const [service, button] of Object.entries(quiet)) {
       await s.locator('#settings-sidebar .ds-side-item[data-id="models"]').click();
-      await s.locator(`[data-service="${service}"]:visible`).click();
-      if (service !== "studio") await s.getByRole("button", { name: "Download another" }).click();
+      if (service === "studio") {
+        await s.locator('[data-service="studio"]:visible').click();
+        await s.getByText("What studio does for you").waitFor();
+      } else await openMac(s);
       const at = s.locator(button).first();
       await at.waitFor();
       await away(s);
@@ -76,10 +85,7 @@ test("a button that is only words gets a line under the pointer, on every page a
   const e = (engine = await startFull());
   const s = await openPage(e, "models");
   for (const name of ["Add a model", "Connect a service", "Hide the others", "Browse all models"]) {
-    if (name === "Hide the others") {
-      await s.locator('[data-service="On this Mac"]').click();
-      await s.getByRole("button", { name: "Download another" }).click();
-    }
+    if (name === "Hide the others") await openMac(s);
     const at = s.getByRole("button", { name, exact: true });
     await away(s);
     expect({ name, line: (await lookOf(at)).line }).toEqual({ name, line: "none" });

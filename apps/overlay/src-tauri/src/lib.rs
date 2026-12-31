@@ -81,7 +81,7 @@ fn palette_hotkey_hides(pill: bool, visible: bool, focused: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, reopening_shows_palette, Rect};
+    use super::{centered_in, monitor_at_cursor, palette_hotkey_hides, rect_in_points, titled_window_on_screen, Rect};
 
     #[test]
     fn a_focused_pill_is_expanded_not_hidden() {
@@ -97,11 +97,12 @@ mod tests {
     }
 
     #[test]
-    fn opening_the_running_app_shows_the_palette_unless_a_titled_window_is_on_screen() {
-        assert!(reopening_shows_palette([].into_iter()));
-        assert!(reopening_shows_palette(["orb", "widget"].into_iter()));
-        assert!(!reopening_shows_palette(["orb", "settings"].into_iter()));
-        assert!(!reopening_shows_palette(["memory"].into_iter()));
+    fn opening_the_running_app_brings_settings_or_memory_forward_only_when_one_is_on_screen() {
+        assert_eq!(titled_window_on_screen(|_| false), None);
+        assert_eq!(titled_window_on_screen(|label| label == "orb" || label == "widget"), None);
+        assert_eq!(titled_window_on_screen(|label| label == "memory"), Some("memory"));
+        assert_eq!(titled_window_on_screen(|label| label == "orb" || label == "settings"), Some("settings"));
+        assert!(["settings", "memory"].into_iter().all(crate::title_bar::has_title_bar));
     }
 
     fn two_monitors() -> Vec<Rect> {
@@ -195,16 +196,18 @@ fn show_palette(app: &tauri::AppHandle) {
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn reopening_shows_palette<'a>(mut on_screen: impl Iterator<Item = &'a str>) -> bool {
-    !on_screen.any(title_bar::has_title_bar)
+fn titled_window_on_screen(is_on_screen: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ["settings", "memory"].into_iter().find(|label| is_on_screen(label))
 }
 
 #[cfg(target_os = "macos")]
 fn reopen(app: &tauri::AppHandle) {
-    let windows = app.webview_windows();
-    let on_screen = windows.iter().filter(|(_, win)| win.is_visible().unwrap_or(false)).map(|(label, _)| label.as_str());
-    if reopening_shows_palette(on_screen) {
-        show_palette(app);
+    let visible = |label: &str| app.get_webview_window(label).is_some_and(|win| win.is_visible().unwrap_or(false));
+    match titled_window_on_screen(visible).and_then(|label| app.get_webview_window(label)) {
+        Some(win) => {
+            let _ = win.set_focus();
+        }
+        None => show_palette(app),
     }
 }
 

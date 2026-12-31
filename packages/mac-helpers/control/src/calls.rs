@@ -24,11 +24,12 @@ pub struct Answered {
     pub lines: Vec<Line>,
     pub holds: Option<String>,
     pub same_page: Option<bool>,
+    pub went_out: bool,
 }
 
 impl Answered {
     pub fn only(result: Result<String, Failed>) -> Self {
-        Answered { result, on: None, look: None, lines: Vec::new(), holds: None, same_page: None }
+        Answered { result, on: None, look: None, lines: Vec::new(), holds: None, same_page: None, went_out: false }
     }
 }
 

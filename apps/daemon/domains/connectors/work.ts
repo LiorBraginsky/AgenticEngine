@@ -1,3 +1,5 @@
+import type { WorkPlace } from "@agentic/contracts";
+
 export const WORK_IDLE_MS = 5 * 60_000;
 export const WORK_CALLS_MAX = 25;
 export const WORK_BUDGET_MS = 180_000;
@@ -15,6 +17,7 @@ const keyOf = (threadId: string, connectorId: string): string => JSON.stringify(
 
 export class Work {
   onChange: ((state: WorkState) => void) | undefined;
+  onPlace: ((rect: WorkPlace) => void) | undefined;
   onStop: (() => void) | undefined;
   onEnd: ((connectorIds: string[]) => void) | undefined;
   private readonly grants = new Map<string, Grant>();
@@ -22,6 +25,7 @@ export class Work {
   private stops = 0;
   private said = 0;
   private began = 0;
+  private stopped = false;
   private told: WorkState = "off";
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -45,6 +49,7 @@ export class Work {
     const key = threadId === undefined ? undefined : keyOf(threadId, connectorId);
     const old = key === undefined ? undefined : this.grants.get(key);
     if (key !== undefined && old && this.now() - old.usedAt >= WORK_IDLE_MS) this.grants.delete(key);
+    if (this.acting.size === 0) this.stopped = false;
     this.acting.set(connectorId, (this.acting.get(connectorId) ?? 0) + 1);
     this.tell();
     try {
@@ -75,6 +80,10 @@ export class Work {
     return this.began;
   }
 
+  worksAt(rect: WorkPlace): void {
+    if (this.acting.size > 0 && !this.stopped) this.onPlace?.(rect);
+  }
+
   speechBegan(): void {
     this.began++;
   }
@@ -86,6 +95,8 @@ export class Work {
   end(): void {
     this.said++;
     this.stops++;
+    this.stopped = true;
+    this.onPlace?.(null);
     this.onStop?.();
     const used = new Set([...this.acting.keys(), ...[...this.grants.values()].map((g) => g.connectorId)]);
     this.grants.clear();

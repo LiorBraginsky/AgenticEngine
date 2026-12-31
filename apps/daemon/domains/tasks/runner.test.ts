@@ -1,4 +1,4 @@
-import { afterEach, expect, test, spyOn } from "bun:test";
+import { afterEach, describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1083,4 +1083,35 @@ test("a task over the month's limit waits without asking the model, says why, an
   t.runner.limitChanged();
   expect(await t.settled(id)).toMatchObject({ status: "done", result: "the report" });
   expect([t.runner.pausedBy(id), t.requests.length, naps.length]).toStrictEqual([null, 2, 2]);
+});
+
+describe("while the system holds back a folder", () => {
+  const held = (over: Partial<TaskTool>): TaskTool => ({ ...tool("open", says("content")), opensFolder: () => "Documents", ...over });
+  const never = (): Promise<never> => new Promise(() => undefined);
+
+  test.each([
+    ["is looked at", held({ prepare: never })],
+    ["is worked in", held({ run: never })],
+  ])("when it %s, the task says so, other tasks go on and Stop works", async (_when, stuck) => {
+    const t = setup([call("open"), call("read"), text("done")], { tools: () => [stuck, read], folderWaitMs: 1 });
+    const waiting = t.start();
+    await until(() => t.runner.pausedBy(waiting) === "files");
+    expect([t.runner.awayFrom(waiting), t.store.task(waiting)!.status]).toStrictEqual(["Documents", "working"]);
+    const other = t.start();
+    expect((await t.settled(other)).status).toBe("done");
+    expect(t.runner.stop(waiting)).toBe(true);
+    await until(() => t.runner.pausedBy(waiting) === null);
+    await t.runner.close();
+  });
+
+  test("it goes on by itself once the folder opens", async () => {
+    const opened = gate();
+    const slow = held({ prepare: async () => { await opened.opened; return { action: { kind: "search" }, target: "" }; } });
+    const t = setup([call("open"), text("done")], { tools: () => [slow], folderWaitMs: 1 });
+    const id = t.start();
+    await until(() => t.runner.pausedBy(id) === "files");
+    opened.open();
+    expect((await t.settled(id)).status).toBe("done");
+    expect([t.runner.pausedBy(id), t.runner.awayFrom(id)]).toStrictEqual([null, undefined]);
+  });
 });

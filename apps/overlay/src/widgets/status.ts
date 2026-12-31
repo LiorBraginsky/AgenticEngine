@@ -9,6 +9,8 @@ export interface OfflineAction {
   onLayoutChange?: () => void;
 }
 
+export const OPEN_SETTINGS = "Open Settings";
+
 export const OFFLINE_TITLE = "Engine isn't running";
 export const OFFLINE_HINT = "I'll reconnect on my own. You can also restart it.";
 
@@ -25,7 +27,7 @@ export function restartMessage(outcome: RestartOutcome): string {
   }
 }
 
-export function renderStatus(host: HTMLElement, variant: StatusVariant, message: string, offline?: OfflineAction): void {
+export function renderStatus(host: HTMLElement, variant: StatusVariant, message: string, offline?: OfflineAction, openSettings?: () => void): void {
   host.replaceChildren();
 
   const card = document.createElement("div");
@@ -71,6 +73,13 @@ export function renderStatus(host: HTMLElement, variant: StatusVariant, message:
     actions.className = "status-actions";
     actions.appendChild(btn);
     body.append(hint, actions);
+  }
+
+  if (openSettings !== undefined) {
+    const actions = document.createElement("span");
+    actions.className = "status-actions";
+    actions.appendChild(button(OPEN_SETTINGS, { onClick: openSettings }));
+    body.appendChild(actions);
   }
 
   statusEl.append(dot, body);

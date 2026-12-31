@@ -1,6 +1,6 @@
-import type { VoiceSampleReply, VoiceServiceView, VoiceServiceVoicesReply } from "@agentic/contracts";
-import type { CloudHearing, CloudSpeaking, SpeechServices } from "../models/index.js";
-import type { ApiKeyName } from "../secrets/index.js";
+import { addedLanguages, DEFAULT_VOICE_LANGUAGE, VOICE_LANGUAGES, type VoiceLanguage, type VoiceSampleReply, type VoiceServiceView, type VoiceServiceVoicesReply } from "@agentic/contracts";
+import type { CloudHearing, CloudSpeaking, SpeechAdapter, SpeechServices } from "../models/index.js";
+import { providerForSecretName, type ApiKeyName } from "../secrets/index.js";
 import type { KeyState } from "./http-routes.js";
 import type { EngineSettings } from "./schema.js";
 import type { VoiceServices } from "./voice-services-routes.js";
@@ -29,6 +29,9 @@ export class VoiceConnections implements VoiceServices {
       ...(a.custom ? { custom: true as const } : {}),
       key: this.keyOf(a.id),
       connected: services.includes(a.id),
+      ...this.keyProviderOf(a.id),
+      ...this.starterOf(a),
+      ...(a.terms ? { terms: a.terms } : {}),
     }));
   }
 
@@ -46,12 +49,17 @@ export class VoiceConnections implements VoiceServices {
 
   hearing(): CloudHearing | undefined {
     const { services = [], hear } = this.cloud();
-    return this.isOn() && hear && services.includes(hear.service) ? this.deps.speech.hearing(hear.service, hear, this.at()) : undefined;
+    return this.isOn() && hear && services.includes(hear.service) ? this.deps.speech.hearing(hear.service, { ...hear, languages: this.expected() }, this.at()) : undefined;
   }
 
   speaking(): CloudSpeaking | undefined {
     const { services = [], speak } = this.cloud();
     return this.isOn() && speak && services.includes(speak.service) ? this.deps.speech.speaking(speak.service, speak, this.at()) : undefined;
+  }
+
+  private expected(): VoiceLanguage[] {
+    const added = addedLanguages(this.deps.settings().voice);
+    return added.some((l) => l !== DEFAULT_VOICE_LANGUAGE) ? added : [];
   }
 
   private isOn(): boolean {
@@ -70,6 +78,16 @@ export class VoiceConnections implements VoiceServices {
   private secretOf(id: string): ApiKeyName | undefined {
     const adapter = this.deps.speech.adapters.find((a) => a.id === id);
     return adapter?.secret(this.at().custom) ?? undefined;
+  }
+
+  private keyProviderOf(id: string): Pick<VoiceServiceView, "keyProvider"> {
+    const name = this.secretOf(id);
+    return name === undefined ? {} : { keyProvider: providerForSecretName(name) };
+  }
+
+  private starterOf({ id, starter }: SpeechAdapter): Pick<VoiceServiceView, "starter"> {
+    const speaking = starter && this.deps.speech.speaking(id, { voice: starter.id }, this.at());
+    return speaking ? { starter: { ...starter, languages: VOICE_LANGUAGES.filter((lang) => speaking.speaks(lang)) } } : {};
   }
 
   private keyOf(id: string): KeyState {

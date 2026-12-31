@@ -1,22 +1,25 @@
 import { loadEngineModels, removeEngineModel, requestEngineDownload, type EngineModelsResult, type SettingsApiDeps } from "./api.js";
 import { mountCatalogBrowser } from "./catalog-browser.js";
+import { badge } from "../ui/index.js";
 import { h } from "./dom.js";
+import { setupFields, type SetupFields } from "./setup-fields.js";
 import type { EngineModelEntry, EngineModelState, EngineModelsView } from "./types.js";
 import { background } from "../lifecycle/background.js";
 
 export interface EngineModelsPanelDeps {
   api: SettingsApiDeps;
+  fields?: SetupFields;
   onInstalled: () => void;
   onResize?: () => void;
   onView?: (view: EngineModelsView) => void;
   manage?: boolean;
-  intro?: string;
   schedule?: (run: () => void) => () => void;
 }
 
 export interface EngineModelsPanel {
   el: HTMLElement;
   refresh(): void;
+  offer(on: boolean): void;
   destroy(): void;
 }
 
@@ -31,12 +34,17 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   let cancel: (() => void) | null = null;
   let destroyed = false;
   let browsing = false;
-  const browser = mountCatalogBrowser({ api: deps.api, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
-  const browseButton = h("button", { className: "link", text: "Browse all models", attrs: { type: "button", "data-action": "browse-models" } });
-  browseButton.addEventListener("click", () => {
-    browsing = !browsing;
-    draw();
-    if (browsing) background(browser.search(""), "settings/engine-models-panel");
+  let offering = deps.manage !== true;
+  const fields = deps.fields ?? setupFields(false);
+  const browser = mountCatalogBrowser({ api: deps.api, fields, onAdded: (r) => take(r.view), ...(deps.onResize ? { onResize: deps.onResize } : {}) });
+  const browseButton = fields.button("Browse all models", {
+    kind: "link",
+    onClick: () => {
+      browsing = !browsing;
+      draw();
+      if (browsing) background(browser.search(""), "settings/engine-models-panel");
+    },
+    attrs: { "data-action": "browse-models" },
   });
 
   const busy = (v: EngineModelsView): boolean => Object.values(v.states).some((s) => s.state === "queued" || s.state === "downloading");
@@ -46,7 +54,7 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
     view = next;
     deps.onView?.(next);
     const finished = before !== null && next.models.some((m) => before.states[m.id]?.state === "downloading" && next.states[m.id]?.state === "installed");
-    draw();
+    if (JSON.stringify(before) !== JSON.stringify(next)) draw();
     if (finished) deps.onInstalled();
     cancel?.();
     cancel = busy(next) ? schedule(() => background(load(), "settings/engine-models-panel")) : null;
@@ -62,7 +70,10 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   const remove = (id: string): Promise<void> => act(removeEngineModel(deps.api, id));
 
   async function act(pending: Promise<EngineModelsResult>): Promise<void> {
-    error = null;
+    if (error !== null) {
+      error = null;
+      draw();
+    }
     const r = await pending;
     if (destroyed) return;
     if (r.kind === "ok") take(r.view);
@@ -85,19 +96,15 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       const inUse = view?.inUse.includes(m.file.replace(/\.gguf$/, "")) === true;
       status.push(h("span", { className: "vm-ok", text: inUse && deps.manage === true ? "✓ In use" : "✓ In Engine" }));
       if (deps.manage === true && !inUse) {
-        const b = h("button", { className: "secondary", text: "Remove", attrs: { type: "button", "data-action": "engine-remove", "data-model": m.id } });
-        b.addEventListener("click", () => background(remove(m.id), "settings/engine-models-panel"));
-        status.push(b);
+        status.push(fields.button("Remove", { kind: "normal", onClick: () => background(remove(m.id), "settings/engine-models-panel"), attrs: { "data-action": "engine-remove", "data-model": m.id } }));
       }
     } else {
       if (st?.state === "failed") status.push(h("span", { className: "error", attrs: { "data-note": "failed" }, text: st.detail }));
-      const b = h("button", { className: "secondary", text: st?.state === "failed" ? "Try again" : "Download", attrs: { type: "button", "data-action": "engine-download", "data-model": m.id } });
-      b.addEventListener("click", () => background(download(m.id), "settings/engine-models-panel"));
-      status.push(b);
+      status.push(fields.button(st?.state === "failed" ? "Try again" : "Download", { kind: "normal", onClick: () => background(download(m.id), "settings/engine-models-panel"), attrs: { "data-action": "engine-download", "data-model": m.id } }));
     }
     return h("div", { className: "em-row", attrs: { "data-model": m.id, "data-state": st?.state ?? "missing" } }, [
       h("span", { className: "em-name", text: m.name }),
-      m.recommended ? h("span", { className: "em-badge", text: "Recommended" }) : null,
+      m.recommended ? badge("Recommended", { tone: "accent", className: "em-badge" }) : null,
       h("span", { className: "hint", text: `${m.note} ${facts}.` }),
       h("div", { className: "row" }, status),
     ]);
@@ -110,13 +117,14 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
       return;
     }
     const v = view;
+    const shown = v.models.filter((m) => offering || (v.states[m.id]?.state ?? "missing") !== "missing");
     browseButton.textContent = browsing ? "Hide the catalogue" : "Browse all models";
     el.replaceChildren(...[
-      h("p", { className: "hint", text: deps.intro ?? "Engine can also run a model itself. It downloads once and stays on this Mac." }),
-      ...v.models.map((m) => row(m, v.states[m.id])),
+      deps.manage === true ? null : h("p", { className: "hint", text: "Engine can also run a model itself. It downloads once and stays on this Mac." }),
+      ...shown.map((m) => row(m, v.states[m.id])),
       error !== null ? h("p", { className: "error", attrs: { "data-note": "engine-models" }, text: error }) : null,
-      browseButton,
-      browsing ? browser.el : null,
+      offering ? browseButton : null,
+      offering && browsing ? browser.el : null,
     ].filter((n): n is HTMLElement => n !== null));
     deps.onResize?.();
   }
@@ -124,6 +132,10 @@ export function mountEngineModelsPanel(deps: EngineModelsPanelDeps): EngineModel
   return {
     el,
     refresh: () => background(load(), "settings/engine-models-panel"),
+    offer(on): void {
+      offering = on;
+      draw();
+    },
     destroy(): void {
       destroyed = true;
       cancel?.();

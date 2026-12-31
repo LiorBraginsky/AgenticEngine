@@ -34,11 +34,8 @@ export interface CustomFormState {
 export function customServerForm(d: CustomFormState, submitTo: (form: CustomForm, key: HTMLInputElement) => void, actions: (submit: () => void) => Node | null): Node[] {
   const ep = d.view?.settings.endpoints[CUSTOM_ENDPOINT];
   const start: CustomForm = d.form ?? { baseUrl: ep?.baseUrl ?? "", model: d.savedModel, tools: ep?.tools === true };
-  const input = (name: string, type: string, value: string, placeholder: string): HTMLInputElement => {
-    const i = h("input", { attrs: { type, name, autocomplete: "off", spellcheck: "false", placeholder } });
-    i.value = value;
-    return i;
-  };
+  const input = (name: string, type: "url" | "text" | "password", value: string, placeholder: string): HTMLInputElement =>
+    d.fields.input({ name, type, value, placeholder, attrs: { autocomplete: "off", spellcheck: "false" } });
   const url = input("custom-url", "url", start.baseUrl, "https://… or http://127.0.0.1:1234/v1");
   const model = input("custom-model", "text", start.model, "Model id, as the server names it");
   const key = input("custom-key", "password", "", d.keySaved ? "Key saved. Paste a new one to replace it" : "API key (not needed on this Mac)");

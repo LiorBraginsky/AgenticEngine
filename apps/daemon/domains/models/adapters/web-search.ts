@@ -25,6 +25,7 @@ export interface VendorSearch {
 const MAX_SOURCES = 50;
 const MAX_URL_CHARS = 2048;
 const MAX_TITLE_CHARS = 300;
+const BARE_NUMBER = /^\d+$/;
 
 export class SourceList {
   private readonly seen = new Set<string>();
@@ -39,7 +40,7 @@ export class SourceList {
     if (this.seen.size >= MAX_SOURCES || parsed.href.length > MAX_URL_CHARS || this.seen.has(parsed.href)) return undefined;
     this.seen.add(parsed.href);
     const shown = title?.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS);
-    return { url: parsed.href, ...(shown ? { title: shown } : {}) };
+    return { url: parsed.href, ...(shown && title !== url && !BARE_NUMBER.test(shown) ? { title: shown } : {}) };
   }
 }
 

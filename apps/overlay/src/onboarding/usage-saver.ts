@@ -4,14 +4,15 @@ import { noteEvent } from "../lifecycle/note-event.js";
 import { loadSettings, requestVoiceDownload, stopVoiceModel, type createSerial, type SettingsApiDeps } from "../settings/api.js";
 import { fetchChosen } from "./voice-choice.js";
 import { choiceFromPayload, EV_USAGE_CHOSEN, persistUsage, writeEngineUsage } from "./usage.js";
+import { answerShortcutChecks } from "./shortcut-check.js";
 import { background } from "../lifecycle/background.js";
 
 const warnNotSaved = (): void => {
-  console.warn("onboarding: main way, shortcuts and voice models were not saved");
+  console.warn("onboarding: voice, shortcuts and voice models were not saved");
   noteEvent(invoke, "onboarding-picks-not-saved");
 };
 
-export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof createSerial>): () => Promise<unknown> {
+export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof createSerial>): void {
   let latest = 0;
   let stored: Promise<unknown> = Promise.resolve();
   background(listen<unknown>(EV_USAGE_CHOSEN, (event) => {
@@ -42,5 +43,5 @@ export function saveChosenUsage(api: SettingsApiDeps, write: ReturnType<typeof c
       () => { if (generation === latest) warnNotSaved(); },
     );
   }), "onboarding/usage-saver");
-  return () => stored;
+  answerShortcutChecks(() => stored.then(() => invoke("apply_hotkeys")));
 }

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { A, LOCAL, routerView } from "./my-models.test-util.js";
+import { createMacRow } from "./mac-row.js";
 import { servicesSection } from "./services-list.js";
 import type { SettingsView } from "./types.js";
 import type { UiState } from "./ui-types.js";
@@ -10,7 +11,7 @@ let ui: UiState;
 let view: SettingsView;
 afterEach(() => host.remove());
 
-const cb = { edit: () => {}, undo: () => {}, discard: () => {}, copy: () => {}, storeKey: (...args: string[]) => { stored.push(args); } };
+const cb = { edit: () => {}, undo: () => {}, discard: () => {}, copy: () => {}, storeKey: (...args: string[]) => { stored.push(args); }, mac: createMacRow() };
 const paint = (): void => host.replaceChildren(servicesSection(view, ui, cb));
 
 function show(): void {
@@ -29,7 +30,7 @@ test("one list: every service and every key once, each with one button", () => {
   show();
   const rows = [...host.querySelectorAll<HTMLElement>("[data-service]")];
   expect(rows.map((r) => [r.dataset["service"], [...r.querySelectorAll("button")].map((b) => b.textContent)])).toEqual([
-    ["Claude", ["Change key"]], ["Router", ["Change key"]], ["Local app", ["Manage"]], ["Google", ["Connect"]],
+    ["Claude", ["Change key"]], ["Router", ["Change key"]], ["Google", ["Connect"]], ["On this Mac", ["Manage"]],
   ]);
   expect(rows.flatMap((r) => r.dataset["key"] ?? [])).toHaveLength(view.status.keys.length);
   expect(host.querySelector("code")).toBeNull();

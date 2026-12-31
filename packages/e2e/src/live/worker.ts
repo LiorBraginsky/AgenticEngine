@@ -74,7 +74,7 @@ export class VoiceWorker {
   }
 
   async load(stt: string, tts: Record<"uk" | "en" | "ru", string>): Promise<{ degraded: boolean }> {
-    const r = await this.request({ op: "load", stt, tts }, 600_000);
+    const r = await this.request({ op: "load", stt, tts, added: Object.keys(tts) }, 600_000);
     return { degraded: r.degraded === true };
   }
 

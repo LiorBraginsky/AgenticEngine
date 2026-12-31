@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
 import { VOICE_MODELS, VOICE_PRINTS } from "@agentic/contracts";
+import { loadLangStats } from "./text.js";
 import { ProcessVoiceWorker, VoiceWorkerError, WORKER_TIMEOUTS_MS, repairCommandFor, resolveWorkerScript, type LoadConfig, type WorkerEvent } from "./worker-host.js";
 
 const FAKE_WORKER = resolve(import.meta.dir, "../../../../packages/voice-worker/voice_worker.py");
@@ -81,6 +82,40 @@ describe("ProcessVoiceWorker", () => {
     const w = spawn(["python3", "-c", script]);
     expect((await w.stt(new Int16Array(160), "", { caption: true })).text).toBe("True");
     expect((await w.stt(new Int16Array(160), "")).text).toBe("None");
+  });
+
+  test("the worker is told which languages were offered and its word on a language that is not added comes back; captions do neither", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  print(json.dumps({'id': m['id'], 'text': str(m.get('offered')), 'lang': 'en', 'foreign': m['prior']}), flush=True)",
+    ].join("\n");
+    const w = spawn(["python3", "-c", script]);
+    const pcm = new Int16Array(160);
+    expect(await w.stt(pcm, "ru", { offered: ["pl", "de"] })).toEqual({ text: "['pl', 'de']", lang: "en", foreign: "ru" });
+    expect((await w.stt(pcm, "ru", { offered: [] })).text).toBe("None");
+    expect((await w.stt(pcm, "ru", { caption: true, offered: ["pl"] })).text).toBe("None");
+    expect(await w.stt(pcm, "not a language")).toEqual({ text: "None", lang: "en" });
+  });
+
+  test("an ear that names no language: the words of a phrase tell one that is not added, a caption's words never do", async () => {
+    const script = [
+      "import sys, json",
+      "for line in sys.stdin:",
+      "  m = json.loads(line)",
+      "  text = 'Какая завтра будет погода в городе?' if m.get('prior') == 'ru' else 'Мені надо подивитися, що там на работе получилось.'",
+      "  print(json.dumps({'id': m['id'], 'ok': True} if m['op'] == 'load' else {'id': m['id'], 'text': text, 'lang': ''}), flush=True)",
+    ].join("\n");
+    await loadLangStats();
+    const w = spawn(["python3", "-c", script]);
+    const pcm = new Int16Array(160);
+    await w.ensureLoaded({ ...CFG, added: ["en", "uk"] });
+    expect((await w.stt(pcm, "ru")).foreign).toBe("ru");
+    expect((await w.stt(pcm, "uk")).foreign).toBeUndefined();
+    expect((await w.stt(pcm, "ru", { caption: true })).foreign).toBeUndefined();
+    await w.ensureLoaded({ ...CFG, added: ["en", "uk", "ru"] });
+    expect((await w.stt(pcm, "ru")).foreign).toBeUndefined();
   });
 
   test("while a cloud service listens, no local listening model is loaded or needed; it loads when the choice goes back", async () => {

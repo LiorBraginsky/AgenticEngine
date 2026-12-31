@@ -12,7 +12,7 @@ const DEFAULT_LEG_K_FACTS = 20;
 const DEFAULT_LEG_K_ARCHIVE = 50;
 const DEFAULT_RRF_K = 60;
 
-function cosine(a: Float32Array, b: Float32Array): number {
+export function cosine(a: Float32Array, b: Float32Array): number {
   let dot = 0, na = 0, nb = 0;
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) { dot += a[i]! * b[i]!; na += a[i]! * a[i]!; nb += b[i]! * b[i]!; }

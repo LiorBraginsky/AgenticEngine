@@ -1,4 +1,4 @@
-import { controlOf, dropdown, segments, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
+import { controlOf, dropdown, segments, textField, toggle, type DropdownOption, type DropdownOptions, type Segment } from "../ui/index.js";
 import { nameOf, type SettingId } from "./index-of-settings.js";
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -25,11 +25,8 @@ export function select<T extends string>({ options, ...rest }: SelectOptions<T>)
   return box;
 }
 
-export function textInput(name: string, value: string, onInput: (v: string) => void, type = "text"): HTMLInputElement {
-  const i = h("input", { attrs: { name, type } });
-  i.value = value;
-  i.addEventListener("input", () => onInput(i.value));
-  return i;
+export function textInput(name: string, value: string, onInput: (v: string) => void, type: "text" | "time" = "text"): HTMLInputElement {
+  return textField({ name, value, onInput, type });
 }
 
 let rows = 0;

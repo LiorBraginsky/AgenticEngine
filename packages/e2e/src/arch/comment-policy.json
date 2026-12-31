@@ -7,7 +7,6 @@
     "apps/overlay/src/presence/avatar/glsl.ts",
     "apps/overlay/src/presence/avatar/lines.ts",
     "apps/overlay/src/presence/avatar/orb.ts",
-    "apps/overlay/src/presence/gl-orb.ts",
     "packages/contracts/src/approval-card.ts",
     "packages/e2e/src/mic-shim.ts"
   ],

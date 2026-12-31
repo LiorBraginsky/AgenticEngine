@@ -10,7 +10,7 @@ use objc2_core_graphics::{kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGW
 
 use crate::accessibility::{as_element, as_elements, is_allowed, names, Element};
 use crate::closed::Closed;
-use crate::geometry::{is_blind, paragraphs, real_window, same_page, shortened, union, Leaf, Rect};
+use crate::geometry::{is_blind, paragraphs, real_window, same_page, shortened, union, without_count, Leaf, Rect};
 use crate::window::{takes_text, Node, Unseen, Window};
 
 const MAX_NODES: usize = 1500;
@@ -376,6 +376,11 @@ impl Sight {
         }
         let mine = |f: &Front| (f.pid, f.number) == (self.front.pid, self.front.number);
         of_others(ignored).first().is_some_and(mine) || front(ignored).is_some_and(|f| mine(&f))
+    }
+
+    pub fn shows_the_same_page(&self, other: &Sight) -> bool {
+        let address = |sight: &Sight| sight.parts.iter().find_map(|p| p.page.as_ref()).map(|page| page.address.clone());
+        (self.front.pid, self.front.number) == (other.front.pid, other.front.number) && without_count(&self.title) == without_count(&other.title) && address(self) == address(other)
     }
 
     pub fn window(&self) -> &Element {

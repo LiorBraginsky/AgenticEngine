@@ -110,6 +110,13 @@ pub fn same_page(before: &str, now: &str) -> bool {
     page(before) == page(now)
 }
 
+pub fn without_count(title: &str) -> &str {
+    let is_count = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '+');
+    let title = title.trim();
+    let front = title.strip_prefix('(').and_then(|t| t.split_once(')')).filter(|(count, _)| is_count(count)).map_or(title, |(_, rest)| rest.trim_start());
+    front.strip_suffix(')').and_then(|t| t.rsplit_once('(')).filter(|(_, count)| is_count(count)).map_or(front, |(rest, _)| rest.trim_end())
+}
+
 fn is_hidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
@@ -214,6 +221,16 @@ mod tests {
         assert!(same_page("https://a.test/doc", "https://a.test/doc#part-2"));
         assert!(!same_page("https://a.test/doc", "https://a.test/other"));
         assert!(!same_page("https://a.test/watch?v=1", "https://a.test/watch?v=2"));
+    }
+
+    #[test]
+    fn a_count_of_new_messages_does_not_make_another_title() {
+        for title in ["Inbox", "(3) Inbox", "Inbox (12)", "(99+) Inbox"] {
+            assert_eq!(without_count(title), "Inbox", "{title}");
+        }
+        for title in ["Order 12", "(draft) Inbox", "Inbox (old)", "()"] {
+            assert_eq!(without_count(title), title);
+        }
     }
 
     #[test]

@@ -28,7 +28,7 @@ export function requestFailed(err: unknown): Response {
 }
 
 export { DAEMON_PORT } from "@agentic/contracts";
-import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, VOICE_PRINTS } from "@agentic/contracts";
+import { addedLanguages, DAEMON_PORT, HELD_GROUPS, type HeldGroup, parseDaemonPort, speakerOf, type UsageQuery, VOICE_PRINTS } from "@agentic/contracts";
 
 import { openDataDir } from "@agentic/kernel";
 import { createSocketHandlers, type SocketData } from "./conversation-socket.js";
@@ -280,8 +280,8 @@ export function startDaemon(
     engineModels,
     whoAnswers: () => ({ agent: activeProvider.id, brain: providerModel.get(activeProvider) ?? null }),
     recentTurns: () => trace.recent(),
-    usage: (from: number) => {
-      const usage = ledger.usage(from);
+    usage: (from: number, by?: UsageQuery["by"]) => {
+      const usage = by === "day" ? ledger.usageByDay(from) : ledger.usage(from);
       return usage && { ...usage, paid: HELD_GROUPS.filter(groupPaid) };
     },
     speechModels: () => voiceHub.speechModels(),

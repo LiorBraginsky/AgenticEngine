@@ -1,5 +1,5 @@
 import { createSurfaceRouter, readJsonBody, registerSecret, type HttpSurfaceBinding, type TimedEntry, type TokenVerifier } from "@agentic/kernel";
-import type { SpeechState, UsageReply, VoiceFallbackView } from "@agentic/contracts";
+import type { SpeechState, UsageQuery, UsageReply, VoiceFallbackView } from "@agentic/contracts";
 import { CHAT_CONNECTIONS, type ModelRole, parseBaseUrl, roleTarget } from "../models/index.js";
 import { compatSecretName, providerForSecretName, secretNameForProvider, type ApiKeyName, type SetResult } from "../secrets/index.js";
 import { voicePlan, ENGINE_SERVER, LOCAL_SERVERS, providersFor, REPLY_LANGUAGES, VOICE_MODELS, PRESENCE_MODES, CHARACTERS, THEMES, PILL_POSITIONS, PILL_STYLES } from "./catalog.js";
@@ -35,7 +35,7 @@ export interface SettingsHttpDeps extends VoiceServicesDeps {
   voiceEnabled?: () => boolean;
   voiceHealth?: () => { fallbacks: VoiceFallbackView[]; loaded: string[] };
   retryVoice?: (model: string) => boolean;
-  usage?: (from: number) => UsageReply | undefined;
+  usage?: (from: number, by?: UsageQuery["by"]) => UsageReply | undefined;
   engineModels?: EngineModelLibrary;
   rules?: RuleBook;
   changes?: SettingChanges;
@@ -71,7 +71,7 @@ export function settingsRoutes(deps: SettingsHttpDeps): HttpSurfaceBinding<"sett
         const provider = url.searchParams.get("provider");
         return Response.json(await (provider !== null ? listProviderModels(provider, deps.remoteFetch) : listRemoteModels(url.searchParams.get("endpoint") ?? "", deps.remoteFetch)));
       },
-      "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from")),
+      "settings.usage": (_req, { url }) => usageRoute(deps, url.searchParams.get("from"), url.searchParams.get("by")),
       "settings.turns": () => turnsRoute(deps),
       ...rulesRoutes({ ...(deps.rules ? { rules: deps.rules } : {}), ...(deps.changes ? { changes: deps.changes } : {}), readJson: (r) => readJson(r) }),
       ...engineModelsRoutes({ ...(deps.engineModels ? { engineModels: deps.engineModels } : {}), settings: deps.settings, readJson: (r) => readJson(r) }),
@@ -190,9 +190,10 @@ function turnsRoute(deps: SettingsHttpDeps): Response {
   });
 }
 
-function usageRoute(deps: SettingsHttpDeps, from: string | null): Response {
+function usageRoute(deps: SettingsHttpDeps, from: string | null, by: string | null): Response {
   if (from !== null && !/^\d{1,15}$/.test(from)) return Response.json({ error: "bad_from" }, { status: 400 });
-  const usage = deps.usage?.(Number(from ?? 0));
+  if (by !== null && by !== "day") return Response.json({ error: "bad_by" }, { status: 400 });
+  const usage = by === null ? deps.usage?.(Number(from ?? 0)) : deps.usage?.(Number(from ?? 0), by);
   return usage === undefined ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(usage);
 }
 
